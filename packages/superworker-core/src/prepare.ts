@@ -210,6 +210,8 @@ function buildRunDoc(input: {
   readonly nodeId: string;
   readonly specPath: string;
   readonly method: string | null;
+  /** The width the chain answered for this line; the Policy line spells it with the folded set. */
+  readonly parallel: number;
   readonly knobs: {
     readonly test_tier: ConfigValue | null;
     readonly worktree_mode: ConfigValue | null;
@@ -228,7 +230,7 @@ function buildRunDoc(input: {
     : [];
   // The policy line is spelled like the Policy line of `cycle current`: defaults underneath, what was written
   // on the line laid on top, as `k=v, k=v` in the key order of the effective set.
-  const policyText = Object.entries(cyclePolicy(cycle))
+  const policyText = Object.entries({ ...cyclePolicy(cycle), parallel: input.parallel })
     .map(([key, value]) => `${key}=${String(value)}`)
     .join(', ');
   const holding = cycleHoldingIds(cycle).map(short);
@@ -269,7 +271,30 @@ export async function prepareDispatch(
   options: PrepareOptions = {},
 ): Promise<PreparedDispatch> {
   const paths: RecordPaths = recordPaths(root);
-  const plan = await planNext(root, { cycle: target.cycle });
+  // The template's reading cells come from the plugin declarations (the `source: ticket` ones); with no plugins installed this cell never appears.
+  const folders = options.assembly === undefined
+    ? (await loadPlugins(pluginsDirOf(root, options.pluginsDir))).folders
+    : await options.assembly.folders();
+  // One reading of the whole settings chain for the whole preparation: the plan's width, the run doc's
+  // three settings readings and the knobs the ticket readings gate on are the same chain, and the layers
+  // every slot shares (machine, project, this line's own) are read once here instead of once per slot — a
+  // preparation of many slots does not re-read the chain once per slot on top. The line named, the reading
+  // happens here and the plan takes its width from it; the line unnamed, the plan names it first and the
+  // reading happens after, with the line layer it named.
+  const earlyChain =
+    target.cycle === undefined || target.cycle === null
+      ? null
+      : await resolveConfig(root, {
+          homeDir: options.homeDir,
+          declaredKnobs: declaredKnobSpecs(folders),
+          cycle: target.cycle,
+        });
+  const plan = await planNext(root, { cycle: target.cycle }, {
+    homeDir: options.homeDir,
+    ...(earlyChain === null || typeof earlyChain['parallel']?.value !== 'number'
+      ? {}
+      : { parallel: earlyChain['parallel']!.value }),
+  });
   if (plan.action !== 'dispatch') {
     throw new Error(
       `the preparation of conductor.dispatch only accepts a dispatch plan; the plan hands back ${plan.action} right now. ` +
@@ -291,15 +316,7 @@ export async function prepareDispatch(
   assertLedgerInitialized(paths);
   const dag = createDagNamespace(root);
   const cycle = await createCyclesNamespace(root).show(plan.cycle);
-  // The template's reading cells come from the plugin declarations (the `source: ticket` ones); with no plugins installed this cell never appears.
-  const folders = options.assembly === undefined
-    ? (await loadPlugins(pluginsDirOf(root, options.pluginsDir))).folders
-    : await options.assembly.folders();
-  // One reading of the whole settings chain for the whole preparation: the run doc's three settings
-  // readings and the knobs the ticket readings gate on are the same chain, and the layers every slot
-  // shares (machine, project, this line's own) are read once here instead of once per slot — a
-  // preparation of many slots does not re-read the chain once per slot on top.
-  const chain = await resolveConfig(root, {
+  const chain = earlyChain ?? await resolveConfig(root, {
     homeDir: options.homeDir,
     declaredKnobs: declaredKnobSpecs(folders),
     cycle: plan.cycle,
@@ -315,6 +332,7 @@ export async function prepareDispatch(
       nodeId: entry.node_id,
       specPath,
       method,
+      parallel: typeof chain['parallel']?.value === 'number' ? chain['parallel']!.value : 1,
       knobs: {
         test_tier: chain['test_tier']?.value ?? null,
         worktree_mode: chain['worktree_mode']?.value ?? null,

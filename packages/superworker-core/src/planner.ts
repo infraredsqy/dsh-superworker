@@ -11,7 +11,15 @@ import type {
   StopPlan,
   WaitPlan,
 } from './conductor';
-import { cycleHoldingIds, cyclePolicy, defaultRunningCycle, deliveryApproved, readStateLedger } from './cycles';
+import {
+  cycleHoldingIds,
+  cycleParallel,
+  cyclePolicy,
+  defaultRunningCycle,
+  deliveryApproved,
+  readStateLedger,
+  type CycleChainOptions,
+} from './cycles';
 import {
   eisenhowerOrder,
   inTagScope,
@@ -306,11 +314,15 @@ function rankedReady(
 }
 
 /**
- * How many cells this line may still pin: the line's own `parallel` minus what it holds right now.
- * A line wider than its `parallel` cap (a record edited by hand) answers 0 rather than a negative.
+ * How many cells this line may still pin: the width the chain answers for (`cycleParallel`) minus what it
+ * holds right now. A line wider than that cap (a record edited by hand) answers 0 rather than a negative.
  */
-export function freeSlots(cycle: CycleRecord): number {
-  const cap = cyclePolicy(cycle).parallel;
+export async function freeSlots(
+  root: string,
+  cycle: CycleRecord,
+  options: CycleChainOptions = {},
+): Promise<number> {
+  const cap = await cycleParallel(root, { ...options, cycle: String(cycle.id) });
   return Math.max(cap - cycleHoldingIds(cycle).length, 0);
 }
 
@@ -323,8 +335,12 @@ export function freeSlots(cycle: CycleRecord): number {
  * back here (the claim table drops them), and neither does a node another line holds, nor one outside
  * the line's picking range, nor one whose dependencies are not delivered.
  */
-export async function pinSlots(root: string, cycle: CycleRecord): Promise<ReadyRow[]> {
-  const slots = freeSlots(cycle);
+export async function pinSlots(
+  root: string,
+  cycle: CycleRecord,
+  options: CycleChainOptions = {},
+): Promise<ReadyRow[]> {
+  const slots = await freeSlots(root, cycle, options);
   if (slots === 0) return [];
   const view = await readLedger(recordPaths(root));
   const line = view.cycles.find((row) => String(row.id) === String(cycle.id)) ?? cycle;
@@ -831,13 +847,13 @@ async function readLedger(paths: RecordPaths): Promise<LedgerView> {
  * The ordering decides unattended at every close, so a line's first pick and its slot-filling use the same rows;
  * nodes kept out by the range and nodes another line holds each state their own reason (see `blockedReason`).
  */
-async function pickNext(cycle: CycleRecord, view: LedgerView): Promise<NextPlan> {
+async function pickNext(cycle: CycleRecord, view: LedgerView, parallel: number): Promise<NextPlan> {
   const gate = lineStopGate(cycle, view.nodes);
   if (gate !== null) {
     return stopAction(view.nodes, cycle, gate.reason, { nodeId: gate.nodeId });
   }
   const tags = Array.isArray(cycle.tags) ? cycle.tags : [];
-  const slots = cyclePolicy(cycle).parallel;
+  const slots = parallel;
   const ready = rankedReady(view.nodes, view.cycles, { limit: slots, tags });
   if (ready.length > 0) return openAction(cycle, ready);
   const holders = nodeHolders(view.cycles);
@@ -883,9 +899,11 @@ export async function settleClose(
   cycle: CycleRecord,
   nodeId: string,
   signal: Record<string, unknown>,
+  options: CycleChainOptions = {},
 ): Promise<CloseSettlement> {
   const view = await readLedger(recordPaths(root));
-  return settleAnswers(cycle, nodeId, signal, view);
+  const parallel = await cycleParallel(root, { ...options, cycle: String(cycle.id) });
+  return settleAnswers(cycle, nodeId, signal, view, parallel);
 }
 
 /**
@@ -898,6 +916,7 @@ async function settleAnswers(
   nodeId: string,
   signal: Record<string, unknown>,
   view: LedgerView,
+  parallel: number,
 ): Promise<CloseSettlement> {
   const nodes = view.nodes;
   const delivered = signal.status === 'completed';
@@ -909,15 +928,13 @@ async function settleAnswers(
   const others = cycleHoldingIds(cycle).filter((id) => id !== nodeId);
   let decision: 'continue' | 'stop' = carryOn ? 'continue' : 'stop';
   const tags = Array.isArray(cycle.tags) ? cycle.tags : [];
-  // How many slots this close can open, and whether the line takes one at a time or several: the line's own
-  // `parallel` minus what is still in hand. The reading (`cyclePolicy`) normalizes parallel to a number,
-  // so no caller guards the kind a second time.
-  const parallel = policy.parallel;
-  const slots = Math.max(parallel - others.length, 0);
-  const several = parallel > 1;
+  // How many slots this close can open, and whether the line takes one at a time or several: the width the
+  // chain answered for (`cycleParallel`, read by the entry that handed it down) minus what is still in hand.
   // The closing command has not run yet and this node is still todo on the graph. Only by reading "delivered" in
   // can the downstream it just unlocked be asked about — excluding it would only hide those nodes, and the slots
   // would not fill with the ones just released.
+  const slots = Math.max(parallel - others.length, 0);
+  const several = parallel > 1;
   const assumed = delivered ? [nodeId] : [];
 
   // ── filling the slots: one node per empty slot ────────────────────────────
@@ -1024,10 +1041,11 @@ async function closeOwnNode(
   nodeId: string,
   signal: Record<string, unknown>,
   view: LedgerView,
+  parallel: number,
 ): Promise<NextPlan> {
-  const settle = await settleAnswers(cycle, nodeId, signal, view);
+  const settle = await settleAnswers(cycle, nodeId, signal, view, parallel);
   const nodes = view.nodes;
-  const several = cyclePolicy(cycle).parallel > 1;
+  const several = parallel > 1;
   const others = cycleHoldingIds(cycle).filter((id) => id !== nodeId);
   if (settle.decision === 'stop' || settle.filled.length === 0) {
     return stopAction(nodes, cycle, settle.reason, {
@@ -1071,7 +1089,11 @@ async function closeOwnNode(
  * Both paths answer with the same action bag (the closing rehearsal goes through another read-only pure function,
  * and the caller is the one hooking it onto the closing action).
  */
-export async function planNext(root: string, query: NextQuery = {}): Promise<NextPlan> {
+export async function planNext(
+  root: string,
+  query: NextQuery = {},
+  options: CycleChainOptions & { parallel?: number } = {},
+): Promise<NextPlan> {
   const paths = recordPaths(root);
   const view = await readLedger(paths);
   const requested = query.cycle ?? null;
@@ -1089,10 +1111,15 @@ export async function planNext(root: string, query: NextQuery = {}): Promise<Nex
 
   const selfVerified = query.after !== undefined && query.after !== null;
   const holding = cycleHoldingIds(cycle);
+  // The width every branch below plans against: one the caller already resolved is taken as it is (a
+  // preparation reads the chain once for the whole round), otherwise the chain answers here.
+  const parallel =
+    options.parallel ??
+    (await cycleParallel(root, { homeDir: options.homeDir, cycle: String(cycle.id) }));
 
   // Nothing in hand: the line just opened, or everything it held is settled. Both cases ask the same question, and
   // the answer follows the same rule.
-  if (holding.length === 0) return pickNext(cycle, view);
+  if (holding.length === 0) return pickNext(cycle, view, parallel);
 
   if (selfVerified) {
     // A session's own close: settle the node that has already written its ticket. The other nodes the same line
@@ -1118,7 +1145,7 @@ export async function planNext(root: string, query: NextQuery = {}): Promise<Nex
         note: `${gate.reason}.`,
       };
     }
-    return closeOwnNode(cycle, closing, gate.ticket, view);
+    return closeOwnNode(cycle, closing, gate.ticket, view, parallel);
   }
 
   // Every node in hand already has a ticket in a terminal state: this batch is over, and the close is what consumes

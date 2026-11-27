@@ -90,6 +90,13 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     kind: 'num',
     group: 'general',
   },
+  parallel: {
+    key: 'parallel',
+    name: 'config.row.parallel.name',
+    caption: 'config.row.parallel.caption',
+    kind: 'num',
+    group: 'general',
+  },
   issue_repair: {
     key: 'issue_repair',
     name: 'config.row.issue_repair.name',

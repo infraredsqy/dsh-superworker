@@ -175,6 +175,23 @@ describe('planning: readiness criterion and picking', () => {
     if (plan.action !== 'open_node') return;
     expect(plan.nodes).toEqual(order.slice(0, 2));
   });
+
+  it('cycle width: a line that states none takes the width the chain answers for — the project layer widens the pick', async () => {
+    const root = freshRoot();
+    const superworker = open(root);
+    await superworker.ledger.init();
+    await superworker.ledger.dag.add({ title: 'one' });
+    await superworker.ledger.dag.add({ title: 'two' });
+    await superworker.ledger.dag.add({ title: 'three' });
+    await superworker.ledger.dag.add({ title: 'four' });
+    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.config.set('parallel', 3, { project: true });
+    const order = (await superworker.ledger.dag.list({ ready: true })).map((row) => row.id);
+    const plan = await open(root).conductor.next({ cycle: 'c1' });
+    expect(actionOf(plan)).toBe('open_node');
+    if (plan.action !== 'open_node') return;
+    expect(plan.nodes).toEqual(order.slice(0, 3));
+  });
 });
 
 describe('planning: when to stop', () => {

@@ -93,15 +93,38 @@ describe('the handle names the shipped plugin folder', () => {
     const superworker = handle(true);
     // The line's own policies take the line layer alone: the wide vocabulary does not carry them, and
     // naming `--cycle` is what widens `key` to them.
-    expect(await superworker.config.keys()).not.toContain('parallel');
-    expect(await superworker.config.keys({ cycle: 'c1' })).toContain('parallel');
+    expect(await superworker.config.keys()).not.toContain('when_shelved');
+    expect(await superworker.config.keys({ cycle: 'c1' })).toContain('when_shelved');
 
-    await expect(superworker.config.set('parallel', 2, { project: true })).rejects.toThrow(
-      'parallel does not take the project layer (it takes: cycle); nothing was written',
+    await expect(superworker.config.set('when_shelved', 'continue', { project: true })).rejects.toThrow(
+      'when_shelved does not take the project layer (it takes: cycle); nothing was written',
     );
-    await expect(superworker.config.get('parallel')).rejects.toThrow(
-      'parallel takes only the cycle layer: name it to read it',
+    await expect(superworker.config.get('when_shelved')).rejects.toThrow(
+      'when_shelved takes only the cycle layer: name it to read it',
     );
+  });
+
+  it('the width knob takes the line layer and the wide layers: the chain answers for a line that states none', async () => {
+    await handle(false).ledger.init();
+    const superworker = handle(true);
+    expect(await superworker.config.keys()).toContain('parallel');
+    expect(await superworker.config.keys({ cycle: 'c1' })).toContain('parallel');
+    // No layer speaks: the factory value answers, on the wide door and through a line alike.
+    expect(await superworker.config.get('parallel')).toEqual({ value: 1, source: 'builtin' });
+
+    await superworker.ledger.cycles.create({ id: 'c1', tags: ['coding'] });
+    await superworker.config.set('parallel', 3, { project: true });
+    expect(await superworker.config.get('parallel')).toEqual({ value: 3, source: 'project' });
+    expect(await superworker.config.get('parallel', { cycle: 'c1' })).toEqual({ value: 3, source: 'project' });
+
+    // The machine layer underneath: it shows where no project value stands, and the line slot covers both.
+    await superworker.config.set('parallel', 2, { global: true });
+    await superworker.config.unset('parallel', { project: true });
+    expect(await superworker.config.get('parallel')).toEqual({ value: 2, source: 'global' });
+    await superworker.config.set('parallel', 4, { cycle: 'c1' });
+    expect(await superworker.config.get('parallel', { cycle: 'c1' })).toEqual({ value: 4, source: 'cycle' });
+    await superworker.config.unset('parallel', { cycle: 'c1' });
+    expect(await superworker.config.get('parallel', { cycle: 'c1' })).toEqual({ value: 2, source: 'global' });
   });
 });
 

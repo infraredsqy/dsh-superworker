@@ -248,7 +248,7 @@ export interface CycleCreateInput {
 
 /** Set up a line and pin the node that opens it: parallel lands in this line's policy-layer parallel slot. */
 export interface CycleStartInput extends CycleCreateInput {
-  /** How many nodes this line claims at once; 1 by default. */
+  /** How many nodes this line claims at once; absent leaves the slot unset and the chain answers (project layer, machine layer, factory 1). */
   parallel?: number;
 }
 
@@ -381,15 +381,16 @@ export interface LedgerNamespace {
 
 /**
  * Assemble the ledger namespace: init, register, migrate, the temp sweep and the three blocks of
- * graph and lines (the locations come from the caller's project root).
+ * graph and lines (the locations come from the caller's project root). The machine layer's home is
+ * shut in by the caller — the lines' chain reads go through it.
  */
-export function createLedgerNamespace(root: string): LedgerNamespace {
+export function createLedgerNamespace(root: string, options: { homeDir?: string } = {}): LedgerNamespace {
   return {
     init: (initOptions) => initLedger(root, initOptions),
     register: (registerOptions) => registerLedger(root, registerOptions),
     migrate: (generation, migrateOptions) => migrateLedger(root, generation, migrateOptions),
     cleanTemp: (cleanOptions) => cleanTemp(recordPaths(root), cleanOptions),
     dag: createDagNamespace(root),
-    cycles: createCyclesNamespace(root),
+    cycles: createCyclesNamespace(root, { homeDir: options.homeDir }),
   };
 }

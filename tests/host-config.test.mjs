@@ -238,8 +238,10 @@ test('The global door reads the machine layer alone, and the write lands in the 
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
     const reading = await gateway.readGlobalConfig('s1', '')
     assert.equal(reading.ok, true, reading.refusal?.detail)
-    // A knob only the line layer takes is not in a machine-layer reading.
-    assert.equal(reading.entries['parallel'], undefined)
+    // A knob only the line layer takes is not in a machine-layer reading; the width knob takes the
+    // wide layers too, so it reads here at its factory value.
+    assert.equal(reading.entries['when_shelved'], undefined)
+    assert.equal(reading.entries['parallel']?.layer, 'default')
     assert.equal(reading.entries['answer']?.layer, 'default')
 
     const write = await gateway.setGlobalConfig('s1', '', 'answer', 'technical')

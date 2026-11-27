@@ -519,7 +519,9 @@ export function createConductorNamespace(
 ): ConductorNamespace {
   const paths = recordPaths(root);
   const dag = createDagNamespace(root);
-  const cycles = createCyclesNamespace(root);
+  const cycles = createCyclesNamespace(root, { homeDir: options.homeDir });
+  // The machine layer's home as one read for the planner calls: `applySteps` shadows `options` with its own steps, so the chain reads take this copy.
+  const chainOptions = { homeDir: options.homeDir };
 
   /**
    * The reading of a line record: name an id and find that line; without a name the one running line is
@@ -747,7 +749,7 @@ export function createConductorNamespace(
       if (!gate.ok) throw nothingToSettle(cycleId, nodeId, gate.reason);
       // The settling criteria are shared with the plan (settleClose): the verdict word, whether the line carries
       // on, the slot list its freed slots open, and whether it parks. The head of that list is the seam's target.
-      const settle = await settleClose(root, line, nodeId, gate.ticket);
+      const settle = await settleClose(root, line, nodeId, gate.ticket, { homeDir: options.homeDir });
       const target = settle.filled[0]?.id ?? null;
       // Transactional: a snapshot is taken before the records move, and a mid-way failure puts them back by the
       // snapshot — no half record is left. The node directories on disk are counted here too: the closing
@@ -836,25 +838,25 @@ export function createConductorNamespace(
   ): Promise<AdvanceReceipt> {
     const line = await resolveCycle(cycleId);
     const pinned: string[] = [];
-    for (const pick of await pinSlots(root, line)) {
+    for (const pick of await pinSlots(root, line, chainOptions)) {
       await cycles.hold(cycleId, pick.id);
       pinned.push(pick.id);
     }
-    const plan = await planNext(root, { cycle: cycleId });
+    const plan = await planNext(root, { cycle: cycleId }, chainOptions);
     const dispatches: Array<{ node_id: string; receipt: DispatchReceipt }> = [];
     if (plan.action === 'dispatch' && options.openSessions && options.dispatch !== undefined) {
       for (const cell of plan.nodes) {
         dispatches.push({ node_id: cell.node_id, receipt: await options.dispatch(cell.node_id) });
       }
     }
-    const after = await planNext(root, { cycle: cycleId });
+    const after = await planNext(root, { cycle: cycleId }, chainOptions);
     return { cycle: cycleId, pinned, dispatches, plan: after };
   }
 
   const base: Omit<ConductorNamespace, 'advance'> = {
     next: async (input) => {
       const query = input ?? {};
-      return planNext(root, query);
+      return planNext(root, query, { homeDir: options.homeDir });
     },
 
     prepare: async (input) => {
@@ -1075,10 +1077,10 @@ export function createConductorNamespace(
     settlePreview: async (input) => {
       const { cycle, cycleId, nodeId, sig } = await settleScene(input);
       const { assembly, folders, ctx, warnings } = await pluginContext({ cycle, nodeId, sig, preview: true });
-      const settle = await settleClose(root, cycle, nodeId, sig);
+      const settle = await settleClose(root, cycle, nodeId, sig, { homeDir: options.homeDir });
       const target = settle.filled[0]?.id ?? null;
       const offers = await collectOffers('close', ctx, folders, warnings, true, assembly);
-      const plan = await planNext(root, { cycle: cycleId, after: nodeId });
+      const plan = await planNext(root, { cycle: cycleId, after: nodeId }, { homeDir: options.homeDir });
       return {
         action: 'settle' as const,
         dry_run: true as const,

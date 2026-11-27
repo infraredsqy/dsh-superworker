@@ -98,6 +98,28 @@ describe('start: make a cycle and pin the nodes it opens with', () => {
       .rejects.toThrow('takes a positive integer');
   });
 
+  it('the chain answers for a line that states no width: the project layer widens the opening pin, and a line that states its own wins', async () => {
+    const first = await addNode('first item', { tags: ['coding'] });
+    const secondNode = await addNode('second item', { tags: ['coding'] });
+    const third = await addNode('third item', { tags: ['coding'] });
+    await superworker.config.set('parallel', 3, { project: true });
+    const started = await superworker.ledger.cycles.start({ id: 'main', tags: ['coding'] });
+    expect(started.holding).toHaveLength(3);
+    // No line slot is written: the width rides the chain, and the line account carries no copy of it.
+    expect(started.policies).toBeUndefined();
+    expect([first.id, secondNode.id, third.id]).toEqual(
+      expect.arrayContaining(started.holding.map((item) => item.id)),
+    );
+    expect((await superworker.ledger.cycles.policies('main')).parallel).toBe(3);
+
+    // The line's own slot is the narrowest word: it covers the project layer.
+    const spare = await addNode('the leftover item', { tags: ['coding'] });
+    const next = await superworker.ledger.cycles.start({ id: 'next', tags: ['coding'], parallel: 1 });
+    expect(next.holding).toHaveLength(1);
+    expect(next.policies).toEqual({ parallel: 1 });
+    expect(spare.id).toBeTruthy();
+  });
+
   it('tags are the picking range: a ready node outside it stays out of the ranking, and when everything is kept out the tags are blamed', async () => {
     await addNode('outside ring item', { tags: ['art'] });
     await expect(superworker.ledger.cycles.start({ id: 'main', tags: ['coding'] })).rejects.toThrow('kept out by tag');

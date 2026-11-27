@@ -214,8 +214,8 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
   parallel: {
     kind: 'integer',
     default: 1,
-    layers: ['cycle'],
-    summary: "how many nodes this line holds and how many sessions it opens at once (a cap: whether they can run side by side is the graph's call)",
+    layers: ['cycle', 'project', 'global'],
+    summary: "how many nodes this line holds and how many sessions it opens at once (a cap: whether they can run side by side is the graph's call); a line that states none inherits the project layer, then the machine layer",
   },
   stop_after_nodes: {
     kind: 'integer',

@@ -863,7 +863,7 @@ describe('the line layer: the policies of a line are knobs', () => {
       await config.set('model', 'deepseek/deepseek-v4.1', { cycle: 'c1' });
       expect(await config.get('when_shelved', { cycle: 'c1' })).toEqual({ value: 'continue', source: 'cycle' });
       expect(await config.get('parallel', { cycle: 'c1' })).toEqual({ value: 2, source: 'cycle' });
-      // The planner's one read (`cyclePolicy`) folds the same slot the chain wrote: no second table.
+      // The chain lays the line's own slot on top of the folded set: one whole reading, no second table.
       const effective = await open(root).ledger.cycles.policies('c1');
       expect(effective.when_shelved).toBe('continue');
       expect(effective.parallel).toBe(2);
@@ -879,14 +879,14 @@ describe('the line layer: the policies of a line are knobs', () => {
     }
   });
 
-  it('the wide vocabulary does not carry the line policies, and naming the line widens `key` to them', async () => {
+  it('the wide vocabulary does not carry the folded line policies, and naming the line widens `key` to them', async () => {
     const { root, config } = await makeProject();
     try {
       seedCycle(root, 'c1');
-      for (const key of ['when_shelved', 'parallel', 'stop_after_nodes', 'model']) {
+      for (const key of ['when_shelved', 'stop_after_nodes', 'model']) {
         expect(await config.keys()).not.toContain(key);
         expect(await config.keys({ cycle: 'c1' })).toContain(key);
-        await expect(config.set(key, key === 'parallel' ? 2 : key === 'when_shelved' ? 'continue' : 'x', { project: true }))
+        await expect(config.set(key, key === 'when_shelved' ? 'continue' : 'x', { project: true }))
           .rejects.toThrow('does not take the project layer');
       }
     } finally {

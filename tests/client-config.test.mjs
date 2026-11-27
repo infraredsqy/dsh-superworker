@@ -108,7 +108,7 @@ test('the line category\'s rows grow out of a line reading: the engine\'s four f
   const lineEntry = (value, layer = 'cycle', extra) => ({ value, layer, ...extra })
   const rows = lineRowsOf({
     when_shelved: lineEntry('continue', 'cycle', { options: ['stop', 'continue'], layers: ['cycle'] }),
-    parallel: lineEntry('2', 'cycle', { layers: ['cycle'] }),
+    parallel: lineEntry('2', 'cycle', { layers: ['cycle', 'project', 'global'] }),
     stop_after_nodes: lineEntry('-', 'default', { layers: ['cycle'] }),
     model: lineEntry('-', 'default', { layers: ['cycle'] }),
     issue_pool: lineEntry('on', 'project', { layers: ['node', 'cycle', 'project', 'global'] }),

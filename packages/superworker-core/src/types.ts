@@ -72,7 +72,7 @@ export interface CyclePathStep {
 export interface CyclePolicies {
   /** When a node is put down without being delivered: stop the line and wait for someone, or record it as shelved and keep picking. Defaults to stop. */
   when_shelved?: 'stop' | 'continue';
-  /** How many nodes this line claims at once and how many sessions it opens; 1 by default. It is a ceiling: whether they can run in parallel is up to the graph. */
+  /** How many nodes this line claims at once and how many sessions it opens. It is a ceiling: whether they can run in parallel is up to the graph. A line that states none inherits the chain (project layer, machine layer, factory 1). */
   parallel?: number;
   /** Stop this line once this many of its nodes have closed. The node's own `mode` keeps its gate; this key can only add a stop point, never take one away. Absent means no count. */
   stop_after_nodes?: number;

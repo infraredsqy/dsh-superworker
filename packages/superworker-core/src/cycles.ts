@@ -1,4 +1,4 @@
-import { acceptedLayers, BUILTIN_KNOBS, parseConfigValue } from './config';
+import { acceptedLayers, BUILTIN_KNOBS, parseConfigValue, resolveConfig } from './config';
 import { nowSeconds } from './clock';
 import { RecordError } from './errors';
 import { unlinkWithRetry } from './fs-helpers';
@@ -54,8 +54,9 @@ import {
  * - starting a line pins the opening nodes by the graph's ranking: ready = todo and every dependency
  *   delivered (absent counts as delivered); the ranking puts importance first and urgency after (the same
  *   ordering rule as `dag list`); nodes another line is holding do not enter the ranking; the line's own tags only
- *   delete rows, they never reorder; parallel is this line's claim ceiling (1 by default), and an empty
- *   ranking refuses to start.
+ *   delete rows, they never reorder; the claim ceiling is the line's `parallel` read off the chain (a
+ *   line that states none inherits the project layer, then the machine layer, then the factory 1), and
+ *   an empty ranking refuses to start.
  * - claims are mutually exclusive across lines: one node is on only one line's roster at a time
  *   (re-claiming one's own is legitimate, the restart reading).
  * - settling writes only the line account: the verdict goes into path, the claim is laid down; the handoff
@@ -74,13 +75,13 @@ const VALID_NODE_RESULTS: readonly NodeResult[] = ['completed', 'failed', 'stopp
 const CYCLE_TAGS_VOCABULARY = ['writing', 'coding', 'art'] as const;
 
 /**
- * The line's own policies, read off the settings list's one table: a line policy is exactly a knob the
- * engine declares for the line layer (`when_shelved` / `parallel` / `stop_after_nodes` / `model`, in
- * `config.ts`), so the kind, the vocabulary and the factory value are read from the knob cell and this
- * module keeps no second copy — the word surface (`config set <key> <value> --cycle <id>`), the chain's
- * own reading and this record-side writer cannot drift apart. A plugin knob that also takes the line
- * layer is a chain knob: the chain reads it with its own fall-through to the project layer, and it is
- * not folded here.
+ * The line's cycle-only policies, read off the settings list's one table: a folded policy is exactly a
+ * knob the engine declares for the cycle layer and no wide layer (`when_shelved` / `stop_after_nodes` /
+ * `model`, in `config.ts`), so the kind, the vocabulary and the factory value are read from the knob cell
+ * and this module keeps no second copy — the word surface (`config set <key> <value> --cycle <id>`), the
+ * chain's own reading and this record-side writer cannot drift apart. A knob that also takes a wide layer
+ * (`parallel`, and a plugin knob that takes the line layer) is a chain knob: the chain reads it with its
+ * own fall-through to the project layer, and it is not folded here.
  *
  * The table is derived on first use rather than at import time: this module and `config.ts` import each
  * other, so a module-scope read of the knob list would run before that cell exists.
@@ -111,11 +112,25 @@ function policyTable(): PolicyTable {
   return policyTableCell;
 }
 
-/** The defaults of the always-present policies: they go underneath when reading the effective set. */
+/** The defaults of the always-present folded policies: they go underneath when reading the effective set. */
 function policyDefaults(): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const [key, spec] of Object.entries(policyTable())) {
     if (spec.default !== null) out[key] = spec.default;
+  }
+  return out;
+}
+
+/** The gate table of the line layer: every engine knob that takes the cycle layer, with the kind and vocabulary the write side judges by — the same cells the chain reads, so a write refuses exactly what a read would skip. */
+function cycleGateTable(): PolicyTable {
+  const out: PolicyTable = {};
+  for (const [name, spec] of Object.entries(BUILTIN_KNOBS)) {
+    if (!acceptedLayers(spec).includes('cycle')) continue;
+    out[name] = {
+      kind: spec.kind === 'integer' ? 'integer' : 'word',
+      ...(spec.values === undefined ? {} : { values: spec.values }),
+      default: spec.default as string | number | null,
+    };
   }
   return out;
 }
@@ -226,17 +241,13 @@ function parsePolicyValue(kind: PolicyKind, value: unknown, values?: readonly st
 }
 
 /**
- * The effective policy set of one line: the defaults underneath, the values written on the line parsed by
- * kind, and the ones that do not parse taken as never written.
- *
- * The one read-side place: the line account's own verbs use it, and the planner (parallel / when_shelved)
- * reads from here too — the same defaults and the same parsing are not written a second time anywhere else.
- * `parallel` is normalized right here: the default table states a number and the gate only lets integers
- * land, so the parallel this set carries always reads as a number — the callers read it, none of them
- * guards the kind a second time.
+ * The effective set of one line's folded policies: the defaults underneath, the values written on the line
+ * parsed by kind, and the ones that do not parse taken as never written. `parallel` is not in the set — it
+ * takes the wide layers too, so the chain reads it (`cycleParallel`); the verbs that print a whole set lay
+ * the chain's width on top.
  */
-export function cyclePolicy(record: CycleRecord): CyclePolicySet & { parallel: number } {
-  const out: CyclePolicySet & { parallel: number } = { ...policyDefaults(), parallel: 1 };
+export function cyclePolicy(record: CycleRecord): CyclePolicySet {
+  const out: CyclePolicySet = { ...policyDefaults() };
   const stated = record.policies;
   if (stated === undefined || stated === null || typeof stated !== 'object') return out;
   for (const [key, value] of Object.entries(stated as CyclePolicies)) {
@@ -248,11 +259,33 @@ export function cyclePolicy(record: CycleRecord): CyclePolicySet & { parallel: n
   return out;
 }
 
+/** The home and line slot a chain read of the line layer names: tests shut the home into a temporary directory, and a line not yet on the record has no slot. */
+export interface CycleChainOptions {
+  /** The home of the machine layer (`<home>/.superworker/config.json`); absent falls back to `SUPERWORKER_HOME_DIR`, then this user's home. */
+  readonly homeDir?: string;
+}
+
+/**
+ * The width one line claims at, read off the chain's one reading (`resolveConfig`): the line's own slot
+ * when named, then the project layer, the machine layer, and the factory default underneath. The knob's own
+ * gate has already judged every value the chain lays on, so the answer is always a number of at least one —
+ * the callers read it and none of them guards the kind a second time. The verbs that plan a line's moves
+ * (`start`'s opening pin, the planner's slot count) read the width here, and nowhere else.
+ */
+export async function cycleParallel(
+  root: string,
+  options: CycleChainOptions & { cycle?: string } = {},
+): Promise<number> {
+  const readings = await resolveConfig(root, { homeDir: options.homeDir, cycle: options.cycle });
+  const value = readings['parallel']?.value;
+  return typeof value === 'number' && value >= 1 ? value : 1;
+}
+
 /** One policy value on the write side: `off` / null clears the entry; the value is judged by the one gate (`parsePolicyValue`), and a value that fails it is refused. */
 function policyValueForRecord(key: string, value: CyclePolicyValue): string | number | null {
-  const spec = policyTable()[key];
+  const spec = cycleGateTable()[key];
   if (spec === undefined) {
-    throw new Error(`unknown policy ${JSON.stringify(key)}; valid keys: ${Object.keys(policyTable()).join(', ')}`);
+    throw new Error(`unknown policy ${JSON.stringify(key)}; valid keys: ${Object.keys(cycleGateTable()).join(', ')}`);
   }
   if (value === null) return null;
   if (typeof value === 'string' && value.trim().toLowerCase() === 'off') return null;
@@ -344,8 +377,8 @@ export function deliveryApproved(node: NodeRecord): boolean {
   return approved >= completed;
 }
 
-/** Build the cycles namespace: one per project root. */
-export function createCyclesNamespace(root: string): CyclesNamespace {
+/** Build the cycles namespace: one per project root; the machine layer's home is shut in by the caller (tests use a temporary directory). */
+export function createCyclesNamespace(root: string, options: CycleChainOptions = {}): CyclesNamespace {
   const paths = recordPaths(root);
 
   /** The record's one reading (see `readStateLedger`), on this tree's paths. */
@@ -445,13 +478,14 @@ export function createCyclesNamespace(root: string): CyclesNamespace {
               'fine too; it is taken as given).',
           );
         }
-        // parallel lands in the parallel slot of this line's policy layer: a positive integer lands on disk, off/null falls back to the default.
+        // parallel lands in the parallel slot of this line's policy layer: a positive integer lands on disk, off/null leaves the slot unset (the chain answers).
         let stated: number | null = null;
         if (input.parallel !== undefined && input.parallel !== null) {
           const parsed = policyValueForRecord('parallel', input.parallel);
           stated = parsed === null ? null : (parsed as number);
         }
-        const cap = stated ?? (policyTable().parallel?.default as number);
+        // The opening pin reads the width off the wide layers alone: the line's own slot is being created here, so no line layer exists to read.
+        const cap = stated ?? (await cycleParallel(root, { homeDir: options.homeDir }));
 
         // Picking happens before the account is written (under the same lock): the nodes the starting line pins come from
         // the graph's one reading of ideas.json, so a bad table is refused the same way here as on every other verb.
@@ -513,7 +547,7 @@ export function createCyclesNamespace(root: string): CyclesNamespace {
         record.policies = policies;
         record.updated_at = nowSeconds();
         await writeState(ledger);
-        return cyclePolicy(record);
+        return { ...cyclePolicy(record), parallel: await cycleParallel(root, { homeDir: options.homeDir, cycle: id }) };
       });
     },
 
@@ -560,10 +594,11 @@ export function createCyclesNamespace(root: string): CyclesNamespace {
       };
     },
 
-    /** One line's effective policy set: the defaults, then whatever this line states, in one reading. */
+    /** One line's effective policy set: the folded defaults, then whatever this line states, with the width the chain answers for. */
     async policies(id: string): Promise<CyclePolicySet> {
       const ledger = await readState();
-      return cyclePolicy(cycleRecordOrRefuse(paths, ledger, id));
+      const record = cycleRecordOrRefuse(paths, ledger, id);
+      return { ...cyclePolicy(record), parallel: await cycleParallel(root, { homeDir: options.homeDir, cycle: id }) };
     },
 
     /**

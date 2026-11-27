@@ -68,7 +68,7 @@ export function open(root: string, options: RecordOpenOptions = {}): Superworker
   }
   const superworker: Superworker = {
     root,
-    ledger: createLedgerNamespace(root),
+    ledger: createLedgerNamespace(root, { homeDir: options.homeDir }),
     conductor: createConductorNamespace(root, options.executor, {
       homeDir: options.homeDir,
       pluginsDir: options.pluginsDir,
