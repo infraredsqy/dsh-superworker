@@ -43,3 +43,57 @@
   margin-left: auto;
   padding-top: 0;
 }
+
+/* ---- The unassigned gate ---------------------------------------------------
+ * The page's one gate: the cells no line colors in. It stands over the band, on the page's own left
+ * edge, and wears the same hairline the band does so the readings under it start at one line.
+ *
+ * The figure and its word are one reading — a number with no unit tells nobody anything — and the two
+ * targets beside it are the panel's own objects: the picker `tokens.css` states once, and the quiet
+ * button. Each press sits on the control it acts on, so the row needs no sentence of its own. It is
+ * drawn only while such cells exist, which is why it carries no empty state. */
+.superworker-page .superworker-board .superworker-unassigned {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-board .superworker-unassigned-figs {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* The new line's words: the panel's text field (the object `tokens.css` states), at this row's type
+ * tier and with a floor on its width. The field takes the room the picker and the two presses leave,
+ * so a long name is readable while it is being typed instead of being squeezed off the edge. */
+.superworker-page .superworker-board .superworker-unassigned-new {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+}
+
+.superworker-page .superworker-board .superworker-unassigned-new .superworker-textin {
+  min-width: 96px;
+  padding: 4px 8px;
+  font: var(--dsw-font-xxs-12);
+}
+
+/* A press that cannot run right now reads as unavailable rather than disappearing: the control it
+ * belongs to is still there, and the target it would use is not. */
+.superworker-page .superworker-board .superworker-unassigned .superworker-mini:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.superworker-page .superworker-board .superworker-unassigned .superworker-mini:disabled:hover {
+  background: none;
+  color: var(--dsw-alias-label-dimmed);
+}

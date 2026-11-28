@@ -628,6 +628,30 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* ---- the other typed box ---------------------------------------------------
+ * The number box above states the figure a line writes; this is the box a reader
+ * types words into — the sentence a note adds, and the name a gate's new line
+ * takes. Both rows are the same object: one fill, one hairline, one corner, one
+ * placeholder ink, so what a view adds is only its row's type tier and the floor
+ * that row gives it. It takes the room its row leaves, so a long word stays
+ * readable while it is typed instead of being squeezed off the edge.
+ *
+ * The placeholder is part of the box's own drawing, not an ink a call site picks:
+ * it stays at the dim step so the typed words lead, and it is stated here so a
+ * second row cannot paint it another colour. */
+.superworker-page .superworker-textin {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+}
+
+.superworker-page .superworker-textin::placeholder {
+  color: var(--dsw-alias-label-dimmed);
+}
+
 /* ---- a small action -------------------------------------------------------
  * The panel's quiet button: a word, a hairline, R4. It owns nothing but its own drawing:
  * a view that only reveals it under the pointer hides it from its own selector,

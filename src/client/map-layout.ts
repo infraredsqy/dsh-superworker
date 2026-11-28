@@ -535,9 +535,9 @@ export function wirePath(from: Point, to: Point): string {
  * picked up yet in the middle (it is still the future this line may lead to), everything else dim.
  */
 export interface Emphasis {
-  /** Full ink: the focus's ring, or every card the picked line has touched — the one in its hand included. */
+  /** Full ink: the focus's ring, or every card the picked line owns — the one in its hand included. */
   readonly lit: ReadonlySet<string>
-  /** One step down: cards no line has picked up yet. Empty unless a line is picked. */
+  /** One step down: cards no line owns yet. Empty unless a line is picked. */
   readonly ahead: ReadonlySet<string>
 }
 

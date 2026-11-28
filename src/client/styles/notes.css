@@ -154,19 +154,11 @@
   min-width: 96px;
 }
 
-.superworker-page .superworker-add input {
-  flex: 1 1 auto;
-  min-width: 0;
+/* The sentence field is the panel's text field (the object `tokens.css` states); this row gives it
+ * the reading tier's type and the room its scope and press leave. */
+.superworker-page .superworker-add .superworker-textin {
   padding: 5px 10px;
   font: var(--dsw-font-xs-13);
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-1);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-xs);
-}
-
-.superworker-page .superworker-add input::placeholder {
-  color: var(--dsw-alias-label-dimmed);
 }
 
 /* The nothing-here reading: say which it is — "none in force right now", or "the record never had any". */

@@ -6,7 +6,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readProject } from '../src/model/index.ts'
+import { ownersOf, readProject } from '../src/model/index.ts'
 import { AT, cycle, node, record } from './helpers/record-fixtures.mjs'
 
 function step(id, started, ended, result) {
@@ -384,4 +384,48 @@ test('reading does not change the record handed to it', () => {
   readProject(input)
 
   assert.deepEqual(input, snapshot, 'none of the four records nor the moment may be changed')
+})
+
+test('the unassigned list: an unfinished cell no subgraph colors in and no cycle holds; a colored or held one is out, and so is a delivered one', () => {
+  const reading = readProject(record({
+    nodes: {
+      colored: node(),
+      held: node(),
+      free: node(),
+      parkedFree: node({ status: 'shelved', updated_at: '2026-03-09T00:00:00.000Z' }),
+      delivered: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+    },
+    cycles: [cycle({
+      nodes: ['colored'],
+      holding: [{ id: 'held', since: '2026-03-10T11:00:00.000Z' }],
+    })],
+  }))
+
+  assert.deepEqual(ids(reading.unassigned), ['free', 'parkedFree'],
+    'the not-started and the parked cells nobody owns, in record order')
+  assert.deepEqual(ids(reading.unassigned), ids(reading.nodes.filter((one) => one.state !== 'completed' && ownersOf(one).length === 0)),
+    'the list is the reading\'s own ownership criterion, not a second one')
+  assert.equal(reading.nodeById.delivered.id, 'delivered')
+  assert.deepEqual(ownersOf(reading.nodeById.delivered), [], 'an unowned cell is still unowned when it is delivered - it is simply no longer owed a line')
+})
+
+test('the unassigned list is empty when every unfinished cell has an owner: the page then has no gate to draw', () => {
+  const reading = readProject(record({
+    nodes: { a: node(), b: node() },
+    cycles: [
+      cycle({ nodes: ['a'] }),
+      cycle({ id: 'c2', holding: [{ id: 'b', since: '2026-03-10T11:00:00.000Z' }] }),
+    ],
+  }))
+
+  assert.deepEqual(reading.unassigned, [], 'nothing unassigned: an empty list, never a zero to print')
+})
+
+test('the unassigned reading follows an older line\'s walked steps and not its path: only coloring and claims assign', () => {
+  const reading = readProject(record({
+    nodes: { old: node() },
+    cycles: [cycle({ path: [step('old', '2026-03-10T08:00:00.000Z', '2026-03-10T09:00:00.000Z', 'completed')] })],
+  }))
+
+  assert.deepEqual(ids(reading.unassigned), ['old'], 'a line that walked the cell but never colored it in owns nothing')
 })

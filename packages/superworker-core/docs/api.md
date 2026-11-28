@@ -64,7 +64,7 @@ topHelp
 usageError
 ```
 
-`BUILTIN_KNOBS` 是引擎自己的设置声明（`KnobSpec`：种类、出厂默认、词表、所收的层），`knobSpecs(declared?)`
+`BUILTIN_KNOBS` 是引擎自己的设置声明（`KnobSpec`：种类、出厂默认、词表、所收的层，以及可选的 `recordSlot`——线层旋钮落在记录自己的哪个字段上，而不是 `policies` 槽里），`knobSpecs(declared?)`
 是它与插件声明并成一张表的唯一并点；谁要给别人递一份设置的候选值（面板给每行递的下拉词）就从这里读，
 不抄第二份。`declaredKnobSpecs(folders)` 是插件声明的那一半（doctor 读的同一张表）：扫好的插件目录进来，
 交回插件声明的那几个设置格，并过 `knobSpecs` 即全表。`PLUGIN_SKILL_FILE` 是技能文件名（`SKILL.md`）；`SimulatedExecutor` 是执行者接缝；`open` 是句柄入口。`LEGACY_DIR_NAME` / `legacyRecordDir` / `hasLegacyRecord` / `isRecognizableLegacyRecord` / `migrationPreconditions` / `CONSULT_PROMPT` 是旧目录那一问的六个词，见下面「旧目录与迁移」。
@@ -288,13 +288,18 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 （同时认领几个节点；线层没写时沿链读——project、global、出厂缺省 1——所以它也在
 `config` 的宽层门上读写）、`stop_after_nodes`（这条线跑够几个节点就停，正整数，缺省不写＝
 没有这个停点；它只能加停、不能放宽节点自己的 `mode`）、`model`（这条线开的会话用哪条模型路由，一个
-`provider/model` 的词）；其余是插件声明的旋钮。线记录里残留别的键（别的实现写下的旧词那种）
+`provider/model` 的词）；其余是插件声明的旋钮。这四个都住在记录的 `policies` 槽里。线的
+`kind`（`code` / `art` / `doc` / `none`，缺省 `code`）也是只收线层的旋钮，但它的值落在记录自己的
+`kind` 字段上、不在 `policies` 槽里：读写照样只经设置链（`config set / get / unset kind --cycle <id>`，
+`config list --cycle <id>` 连来源层一起列出），写回缺省词 `code` 或 `unset` 都等于不写这个键。
+它不进 `cycle policies` 的有效策略集，`setPolicy` 也不收它。线记录里残留别的键（别的实现写下的旧词那种）
 当未知键跳过：不抛、不拒读整条线，也不进入有效集。
 
 ## superworker.config
 
 设置：一条解析链上的读写，动词如下。链上窄的盖宽的：node（`<root>/.superworker/nodes/<节点>/config.json`）
-→ cycle（线记录的 `policies` 槽）→ project（`.superworker/config.json`）→ global（`<home>/.superworker/config.json`），
+→ cycle（线记录的 `policies` 槽；线自己 `kind` 那一个旋钮的值落在线记录的 `kind` 字段上，同一个线层）
+→ project（`.superworker/config.json`）→ global（`<home>/.superworker/config.json`），
 最底下是旋钮声明里的出厂缺省。
 
 `ConfigLayer` 一次点一层，四种拼法：`{ project: true }`、`{ global: true }`、`{ cycle: '<线 id>' }`、
@@ -307,7 +312,7 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 | `config.set` | `set(key, value, at, dir?)` | 往点名的那一层写一个设置项 |
 | `config.unset` | `unset(key, at, dir?)` | 撤掉点名那一层的设置项，露出下一层 |
 | `config.list` | `list(at?, dir?)` | 到点名那一层为止的全部设置，每一项都是 `{ value, source }` |
-| `config.keys` | `keys(dir?)` | 这几个设置动词此刻认得的旋钮名，排序后的字符串数组 |
+| `config.keys` | `keys(at?, dir?)` | 这几个设置动词此刻认得的旋钮名，排序后的字符串数组 |
 
 `get` 与 `list` 都交回 `ConfigReading { value: ConfigValue | null; source: ConfigSource }`；
 `source` 是五个词之一：`node` / `cycle` / `project` / `global`，或 `builtin`——链上没人说话，
@@ -316,10 +321,11 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 不点名 `at` 时读两层宽层（global → project）。`list` 没有键可拒，就照那一层往上给：旋钮不收那一层的，
 读数来自它下面那层。
 
-`keys(dir?)` 交回此刻这份清单上的名字，排序后的字符串数组：引擎自己的设置加上已装插件声明的旋钮，
-只留收宽层（project 或 global）的那些——三个设置动词读写的就是这两层，`--global` 点的正是后面那层；
-收窄到 global 一层的旋钮也在里面，不然 doctor 列得出、`list` 印得出，却没有一个词点得到它。调用方要印
-「这几个动词收哪些名字」时印的就是这一份，插件装上或摘掉，下一次调用就换。
+`keys(at?, dir?)` 交回此刻这份清单上的名字，排序后的字符串数组：引擎自己的设置加上已装插件声明的旋钮。
+不点名 `at` 时只留收宽层（project 或 global）的那些——三个设置动词读写的就是这两层，`--global` 点的
+正是后面那层；点名一层时只留收那一层的那些，问线层就是线自己的四个策略、`kind` 与收线层的插件旋钮。
+收窄到 global 一层的旋钮也在不点名那一档里，不然 doctor 列得出、`list` 印得出，却没有一个词点得到它。
+调用方要印「这几个动词收哪些名字」时印的就是这一份，插件装上或摘掉，下一次调用就换。
 
 五个动词都带一个可选目录 `dir`：缺席时用句柄自己的项目根。无论哪种，那个目录都得自己有一份
 `.superworker`——没有就是 `not_a_project`，不会往上找更宽的目录。句柄自己的根也不豁免：fork 档的节点在
@@ -338,7 +344,8 @@ superworker 项目」，主树的设置一个字都漏不出来。相对路径�
   节点要不要自己的 worktree。`reuse` 在词汇表里，但这台引擎只在 `off` / `fork` 两档里干活，
   按模式读它、读到 `reuse` 就拒绝（`worktree_mode_unsupported`）。
 
-三个都只收 project / global 两层（`layer_not_allowed` 的拒绝里点名它收哪几层）。其余旋钮由插件声明，
+三个都只收 project / global 两层（`layer_not_allowed` 的拒绝里点名它收哪几层）。引擎另有一批只收
+线层的旋钮——上一节线自己的四个策略与 `kind`，读写要点名 `--cycle`——其余旋钮由插件声明，
 顺着整条链收。
 
 出厂缺省的规矩，只管引擎自己的声明：每一项都带一个缺省（字面量，或按项目根现算的函数）——缺了它、

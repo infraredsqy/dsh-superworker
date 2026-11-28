@@ -44,7 +44,6 @@ const record = () => ({
     cycles: [
       {
         id: 'c1',
-        status: 'active',
         updated_at: '2026-01-06T00:00:00.000Z',
         holding: [],
         path: [{ node: 'n1', started_at: '2026-01-01T00:00:00.000Z', ended_at: '2026-01-02T00:00:00.000Z', result: 'delivered' }],

@@ -61,7 +61,7 @@ function syntheticWorkspace({ note = true } = {}) {
     edges: [],
   }))
   writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({
-    cycles: [{ id: 'line-1', status: 'active', created_at: '2026-10-01T00:00:00Z', path: [], holding: [] }],
+    cycles: [{ id: 'line-1', created_at: '2026-10-01T00:00:00Z', path: [], holding: [] }],
   }))
   writeFileSync(join(root, '.superworker', 'instructions.json'), JSON.stringify({
     instructions: [{ id: 'i-1', text: 'one sentence', scope: 'global', state: 'live', at: '2026-10-01T00:00:00Z' }],
@@ -102,7 +102,7 @@ function recordTree(marker) {
     nodes: { 'n-1': { status: 'todo', title: `the cell of ${marker}`, mode: 'auto', dependencies: [] } },
   }))
   writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({
-    cycles: [{ id: 'c-1', status: 'active', tags: [], holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] }],
+    cycles: [{ id: 'c-1', holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] }],
   }))
   writeFileSync(join(root, '.superworker', 'instructions.json'), JSON.stringify({
     instructions: [
@@ -460,7 +460,7 @@ test('The frame samples the roster after the whole reading lands: an agent that 
   const GATED = '.superworker/issues/issues.json'
   const dict = {
     '.superworker/ideas.json': JSON.stringify({ nodes: { 'n-1': { id: 'n-1', title: 'one cell', status: 'todo', created_at: '2026-10-01T00:00:00Z' } } }),
-    '.superworker/state.json': JSON.stringify({ cycles: [{ id: 'line-1', status: 'active', created_at: '2026-10-01T00:00:00Z', path: [], holding: [] }] }),
+    '.superworker/state.json': JSON.stringify({ cycles: [{ id: 'line-1', created_at: '2026-10-01T00:00:00Z', path: [], holding: [] }] }),
     '.superworker/instructions.json': JSON.stringify({ instructions: [{ id: 'i-1', text: 'one sentence', scope: 'global', state: 'live', at: '2026-10-01T00:00:00Z' }] }),
     '.superworker/issues/issues.json': JSON.stringify({ issues: {} }),
   }

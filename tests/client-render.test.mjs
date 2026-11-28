@@ -6,9 +6,9 @@
  * layout are deliberately not measured here — they move far more often than the four things below,
  * and a test pinning them costs an edit per change; the readings that do need a record are walked by
  * hand. The one reading from a record that is measured here is which lines the panel names: the
- * record tells of one cell two lines walked and one cell only a line holds, and the board's two
- * drawings have to say both. The map's touch road has its own file (`client-map-gesture`): it is the
- * map's wiring, not this artifact smoke test's business.
+ * record tells of one cell two lines color into their subgraph and one cell only a line holds, and
+ * the board's two drawings have to say both. The map's touch road has its own file
+ * (`client-map-gesture`): it is the map's wiring, not this artifact smoke test's business.
  *
  * Needs `lib/client.js`; `npm test` builds it first. Run `node --test tests/` without that build and
  * this file skips itself, saying so.
@@ -27,7 +27,6 @@ const record = () => ({
     nodes: {
       n1: {
         title: 'the first node',
-        tags: ['t0'],
         mode: 'auto',
         status: 'completed',
         created_at: '2026-01-01T00:00:00.000Z',
@@ -36,7 +35,6 @@ const record = () => ({
       },
       n2: {
         title: 'the second node',
-        tags: [],
         mode: 'manual',
         status: 'todo',
         created_at: '2026-01-04T00:00:00.000Z',
@@ -44,7 +42,6 @@ const record = () => ({
       },
       n3: {
         title: 'a shelved one',
-        tags: ['t0'],
         mode: 'auto',
         status: 'shelved',
         created_at: '2026-01-05T00:00:00.000Z',
@@ -57,28 +54,26 @@ const record = () => ({
       {
         id: 'c1',
         title: 'a cycle',
-        status: 'active',
-        tags: ['main'],
         created_at: '2026-01-01T00:00:00.000Z',
         updated_at: '2026-01-06T00:00:00.000Z',
         policies: { issue_pool_weight_limit: 8 },
+        nodes: ['n1', 'n2'],
         holding: [{ id: 'n2', since: '2026-01-06T00:00:00.000Z' }],
         path: [
-          { node: 'n1', started_at: '2026-01-01T00:00:00.000Z', ended_at: '2026-01-02T00:00:00.000Z', result: 'delivered' },
+          { node: 'n1', started_at: '2026-01-01T00:00:00.000Z', ended_at: '2026-01-02T00:00:00.000Z', result: 'completed' },
         ],
       },
       {
-        /* A re-run of the same cell: two lines have walked n1, and a card's foot owes both of them. */
+        /* The same cell colored in a second time: two lines own n1, and a card's foot names both. */
         id: 'c2',
         title: 'a rerun cycle',
-        status: 'active',
-        tags: [],
         created_at: '2026-01-01T00:00:00.000Z',
         updated_at: '2026-01-07T00:00:00.000Z',
         policies: { issue_pool_weight_limit: 8 },
+        nodes: ['n1'],
         holding: [],
         path: [
-          { node: 'n1', started_at: '2026-01-03T00:00:00.000Z', ended_at: '2026-01-03T01:00:00.000Z', result: 'delivered' },
+          { node: 'n1', started_at: '2026-01-03T00:00:00.000Z', ended_at: '2026-01-03T01:00:00.000Z', result: 'completed' },
         ],
       },
     ],
@@ -149,18 +144,18 @@ test('this build: the shell loads, the panel draws, every tab opens, cycle names
   assert.notEqual(boardTab, undefined, 'the board tab is not in the tab strip')
   await act(async () => { boardTab.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   await settle()
-  /* A card's foot names every line the model says this cell belongs to, in the model's own order —
-   * the lines that walked it first, then the one holding it — and a cell no line has touched wears
-   * no id at all. Printing only the first walker leaves a cell that is merely in a line's hand with
+  /* A card's foot names every line the model says owns this cell, in the model's own order — the
+   * lines whose subgraph colors it in first, then the one holding it — and a cell no line owns wears
+   * no id at all. Printing only the first owner leaves a cell that is merely in a line's hand with
    * no name on it, so the three cells below are the whole of this reading. */
   const tagsOf = (id) => {
     const card = container.querySelector(`.superworker-mnode[data-id="${id}"]`)
     assert.notEqual(card, null, `card ${id} is not on the map`)
     return [...card.querySelectorAll('.superworker-mtag')].map((tag) => tag.textContent)
   }
-  assert.deepEqual(tagsOf('n1'), ['c1·c2'], 'a cell walked by two cycles: both are printed, in record order')
-  assert.deepEqual(tagsOf('n2'), ['c1'], 'a cycle only holds it, has not walked it: that cycle still prints')
-  assert.deepEqual(tagsOf('n3'), [], 'no cycle has touched it: no tag printed')
+  assert.deepEqual(tagsOf('n1'), ['c1·c2'], 'a cell two cycles color in: both are printed, in record order')
+  assert.deepEqual(tagsOf('n2'), ['c1'], 'a cycle only holds it, does not color it in: that cycle still prints')
+  assert.deepEqual(tagsOf('n3'), [], 'no cycle owns it and none holds it: no tag printed')
 
   /* The other drawing of the same reading. The scope is the board's own control, and both drawings
    * read it: over the whole workspace the list holds every cell the map draws. */

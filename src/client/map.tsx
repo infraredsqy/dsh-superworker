@@ -625,8 +625,8 @@ function Card(props: {
   const canGo = target !== null
   const moment = node.stampAt
   const dead = props.dead !== null && props.dead.length > 0
-  /* The lines this cell belongs to, in the model's own order: every line that has walked it (a
-   * re-run included) first, then any line holding it now. */
+  /* The lines this cell belongs to, in the model's own order: every line whose subgraph colors it in
+   * first, then any line holding it now. */
   const owners = ownersOf(node)
   return (
     <button
@@ -643,8 +643,8 @@ function Card(props: {
         {/* The mark leads the row: a round in hand wears the ring, and one whose session is gone
             wears the stranded × in its place — the same slot, because it is the same reading (what
             is happening to this cell right now). The lines' ids follow, in the order the model gives
-            them (`ownersOf`: every line that walked this cell, then any line holding it), and a card
-            no line has touched renders no id at all rather than an empty one — nothing is drawn for
+            them (`ownersOf`: every line that colors this cell in, then any line holding it), and a
+            card no line owns renders no id at all rather than an empty one — nothing is drawn for
             what the record does not have. Under one scope the control beside the drawing has
             already said which line every card on it belongs to, so the tag would be the same word
             on every card and is left off. */}

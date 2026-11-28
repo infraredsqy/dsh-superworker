@@ -46,6 +46,19 @@ import { CommitNumberInput, PaneFrame } from './widgets.tsx'
 /** The two words of the on / off control, as keys; the pressed one states the value the tool holds. */
 const SIDES: readonly (readonly [WordKey, boolean])[] = [['config.toggle.on', true], ['config.toggle.off', false]]
 
+/**
+ * What the line picker's head says about the picked line: the record's own five state words, one key
+ * per word. Which word a line wears is the model's one derivation (`CycleReading.state`); this table
+ * only says it in the reader's language.
+ */
+const LINE_STATE_WORDS: Readonly<Record<CycleState, WordKey>> = {
+  running: 'config.line.state.running',
+  waiting: 'config.line.state.waiting',
+  paused: 'config.line.state.paused',
+  archived: 'config.line.state.archived',
+  idle: 'config.line.state.idle',
+}
+
 /** How far this pane's own read has got; the shape is the client's one reading-of-a-read. */
 type Load = LoadOf<SuperworkerConfigReading>
 
@@ -580,11 +593,6 @@ function LineSection(props: {
     : held?.state === 'waiting'
       ? ' is-waiting'
       : ''
-  const stateWord: WordKey = held?.state === 'running'
-    ? 'config.line.state.running'
-    : held?.state === 'waiting'
-      ? 'config.line.state.waiting'
-      : 'config.line.state.idle'
   return (
     <section className="superworker-cfgsec" data-cat="line">
       <header className="superworker-cfgsechead">
@@ -601,7 +609,7 @@ function LineSection(props: {
         </span>
         {held === null ? null : (
           <span className={`superworker-linehead-state${stateClass}`}>
-            {t(stateWord)}
+            {t(LINE_STATE_WORDS[held.state])}
           </span>
         )}
         <span className="superworker-cfgserule" aria-hidden="true" />

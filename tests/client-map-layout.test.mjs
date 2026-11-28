@@ -79,7 +79,7 @@ test('triage: a gate waiting on someone first, then in hand, ready, still waitin
       held: node(),
       gate: node({ mode: 'checkpoint', status: 'completed', completed_at: '2026-03-10T10:00:00.000Z' }),
     },
-    cycles: [{ id: 'w', status: 'active', holding: [{ id: 'held', since: '2026-03-10T08:00:00.000Z' }], path: [] }],
+    cycles: [{ id: 'w', holding: [{ id: 'held', since: '2026-03-10T08:00:00.000Z' }], path: [] }],
   })
 
   assert.deepEqual(
@@ -246,7 +246,7 @@ test('inking: the focus, what it owes, what owes it, plus its own hit scope', ()
       elsewhere: node(),
       gate: node({ mode: 'manual', status: 'todo' }),
     },
-    cycles: [{ id: 'w', path: [{ node: 'elsewhere', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-10T09:00:00.000Z', result: 'completed' }] }],
+    cycles: [{ id: 'w', nodes: ['elsewhere'], path: [{ node: 'elsewhere', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-10T09:00:00.000Z', result: 'completed' }] }],
   })
   const placement = place({ nodes: reading.nodes, edges: reading.graph.edges })
   const global = emphasisOf(placement, 'focus', null)
@@ -257,7 +257,7 @@ test('inking: the focus, what it owes, what owes it, plus its own hit scope', ()
 
   const scoped = emphasisOf(placement, 'focus', 'w')
   assert.deepEqual([...scoped.lit].sort(), ['focus', 'elsewhere'].sort(),
-    'with a cycle selected, what lights is every cell that cycle touched, plus the cell the reader pressed; gates and neighbours are no longer lit on their own')
+    'with a cycle selected, what lights is every cell its subgraph colors in, plus the cell the reader pressed; gates and neighbours are no longer lit on their own')
 })
 
 test('inking: with a cycle selected, its cells are fully lit, unlined cells one step lower, other cycles take neither kind', () => {
@@ -269,8 +269,8 @@ test('inking: with a cycle selected, its cells are fully lit, unlined cells one 
       gate: node({ mode: 'manual', status: 'todo' }),
     },
     cycles: [
-      { id: 'w', path: [{ node: 'mine', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-10T09:00:00.000Z', result: 'completed' }] },
-      { id: 'v', path: [
+      { id: 'w', nodes: ['mine'], path: [{ node: 'mine', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-10T09:00:00.000Z', result: 'completed' }] },
+      { id: 'v', nodes: ['other', 'gate'], path: [
         { node: 'other', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-10T09:00:00.000Z', result: 'completed' },
         { node: 'gate', started_at: '2026-03-10T09:00:00.000Z', ended_at: '2026-03-10T10:00:00.000Z', result: 'completed' },
       ] },
@@ -280,7 +280,7 @@ test('inking: with a cycle selected, its cells are fully lit, unlined cells one 
   const emphasis = emphasisOf(placement, 'mine', 'w')
 
   assert.ok(emphasis.lit.has('mine'), 'this cycle\'s cells are all inked')
-  assert.ok(emphasis.ahead.has('future'), 'a cell no cycle has touched yet is this cycle\'s future: one step lower')
+  assert.ok(emphasis.ahead.has('future'), 'a cell no cycle owns yet is this cycle\'s future: one step lower')
   assert.ok(!emphasis.lit.has('other') && !emphasis.ahead.has('other'), 'cells of other cycles take neither kind')
   assert.ok(!emphasis.lit.has('gate') && !emphasis.ahead.has('gate'), 'another cycle\'s gate does not light just because it is a gate')
   assert.ok(emphasisOf(placement, 'mine', null).lit.has('gate'), 'back to global, the gates are in the ink again')

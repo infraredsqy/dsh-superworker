@@ -79,6 +79,11 @@ export interface PanelPort {
   readGlobalConfig(sessionId: string, workspaceRoot: string): Promise<SuperworkerConfigReading>
   /** Write one setting onto the machine layer. */
   setGlobalConfig(sessionId: string, workspaceRoot: string, key: string, value: string): Promise<Outcome>
+  /**
+   * Take cells no line owns into a line: the one named by id, or a new one opened under the words the
+   * reader typed. An empty `cycle` means "open a new one"; an empty `title` means "use the named one".
+   */
+  adoptNodes(sessionId: string, workspaceRoot: string, nodes: readonly string[], cycle: string, title: string): Promise<Outcome>
   /** Open, on the host, the session that works one node of one line: the plan's prompt goes in as the first instruction. */
   openNodeSession(sessionId: string, workspaceRoot: string, cycle: string, node: string): Promise<Outcome>
   /** Hand a legacy record directory's migration to an agent: the host opens the session that does it. */
@@ -263,6 +268,7 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   unsetLineConfig: ['sessionId', 'workspaceRoot', 'cycle', 'key'],
   readGlobalConfig: ['sessionId', 'workspaceRoot'],
   setGlobalConfig: ['sessionId', 'workspaceRoot', 'key', 'value'],
+  adoptNodes: ['sessionId', 'workspaceRoot', 'nodes', 'cycle', 'title'],
   openNodeSession: ['sessionId', 'workspaceRoot', 'cycle', 'node'],
   consultMigration: ['sessionId', 'workspaceRoot'],
   consultRoute: ['sessionId', 'workspaceRoot'],
@@ -422,6 +428,13 @@ const PANEL_FACE = {
     endpoint: 'setGlobalConfig',
     unfold: 'refuse',
     args: (sessionId: string, workspaceRoot: string, key: string, value: string) => ({ sessionId, workspaceRoot, key, value }),
+  },
+  adoptNodes: {
+    endpoint: 'adoptNodes',
+    unfold: 'refuse',
+    /* The batch rides whole, in one call: the host colors it in in one write (or opens the line and
+     * colors it in), and only a refusal has a word for the note line. */
+    args: (sessionId: string, workspaceRoot: string, nodes: readonly string[], cycle: string, title: string) => ({ sessionId, workspaceRoot, nodes, cycle, title }),
   },
   openNodeSession: {
     endpoint: 'openNodeSession',

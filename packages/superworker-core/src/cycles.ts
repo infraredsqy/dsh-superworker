@@ -80,7 +80,9 @@ const VALID_NODE_RESULTS: readonly NodeResult[] = ['completed', 'failed', 'stopp
  * and this module keeps no second copy — the word surface (`config set <key> <value> --cycle <id>`), the
  * chain's own reading and this record-side writer cannot drift apart. A knob that also takes a wide layer
  * (`parallel`, and a plugin knob that takes the line layer) is a chain knob: the chain reads it with its
- * own fall-through to the project layer, and it is not folded here.
+ * own fall-through to the project layer, and it is not folded here. Nor is a knob whose value rides on a
+ * field of the line record itself (`kind`): the `policies` slot is not its home, so it is not part of the
+ * set this fold reads and writes — the settings chain is its one door.
  *
  * The table is derived on first use rather than at import time: this module and `config.ts` import each
  * other, so a module-scope read of the knob list would run before that cell exists.
@@ -98,6 +100,9 @@ function policyTable(): PolicyTable {
       const layers = acceptedLayers(spec);
       if (!layers.includes('cycle')) continue;
       if (layers.some((layer) => layer === 'project' || layer === 'global')) continue;
+      // A knob that lands on a field of the record itself is no policy: its home is that field (see the
+      // table's own note), and this set reads and writes the `policies` slot alone.
+      if (spec.recordSlot !== undefined) continue;
       // An engine cell's default is a literal or `null` (the worktree mode's per-project function takes
       // wide layers, so it never reaches this fold).
       out[name] = {
@@ -120,11 +125,12 @@ function policyDefaults(): Record<string, string | number> {
   return out;
 }
 
-/** The gate table of the line layer: every engine knob that takes the cycle layer, with the kind and vocabulary the write side judges by — the same cells the chain reads, so a write refuses exactly what a read would skip. */
+/** The gate table of the line layer: every engine knob that takes the cycle layer and rides in the `policies` slot, with the kind and vocabulary the write side judges by — the same cells the chain reads, so a write refuses exactly what a read would skip. A knob that owns a field of the record itself is left out: this gate opens `setPolicy`, which writes the slot, and that knob's one door is the settings chain. */
 function cycleGateTable(): PolicyTable {
   const out: PolicyTable = {};
   for (const [name, spec] of Object.entries(BUILTIN_KNOBS)) {
     if (!acceptedLayers(spec).includes('cycle')) continue;
+    if (spec.recordSlot !== undefined) continue;
     out[name] = {
       kind: spec.kind === 'integer' ? 'integer' : 'word',
       ...(spec.values === undefined ? {} : { values: spec.values }),

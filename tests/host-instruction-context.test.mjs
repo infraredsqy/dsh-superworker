@@ -389,8 +389,8 @@ test('two lines in parallel: each session carries its own line\'s listing, not t
     }))
     writeFileSync(join(stage.root, '.superworker', 'state.json'), JSON.stringify({
       cycles: [
-        { id: 'line-a', status: 'active', tags: [], holding: [{ id: 'n-a', since: '2026-10-18T00:00:00Z' }], path: [] },
-        { id: 'line-b', status: 'active', tags: [], holding: [{ id: 'n-b', since: '2026-10-18T00:00:00Z' }], path: [] },
+        { id: 'line-a', holding: [{ id: 'n-a', since: '2026-10-18T00:00:00Z' }], path: [] },
+        { id: 'line-b', holding: [{ id: 'n-b', since: '2026-10-18T00:00:00Z' }], path: [] },
       ],
     }))
 
@@ -457,7 +457,7 @@ test('the dispatch claim pins; a birth note claims nothing', async () => {
     }))
     writeFileSync(join(stage.root, '.superworker', 'state.json'), JSON.stringify({
       cycles: [
-        { id: 'line-a', status: 'active', tags: [], holding: [{ id: 'n-a', since: '2026-10-18T00:00:00Z' }], path: [] },
+        { id: 'line-a', holding: [{ id: 'n-a', since: '2026-10-18T00:00:00Z' }], path: [] },
       ],
     }))
     await answer(['instruction', 'add', '--scope', 'cycle', '--cycle', 'line-a', '--text', 'the working rule of line-a'], ioAt(stage.root))

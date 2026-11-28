@@ -54,7 +54,7 @@ function rigRecordRoot(holding) {
   }
   writeFileSync(join(root, '.superworker', 'ideas.json'), JSON.stringify({ nodes }))
   writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({
-    cycles: [{ id: 'c-1', tags: [], holding: holding.map((id) => ({ id, since: '2026-10-18T00:00:00Z' })), path: [] }],
+    cycles: [{ id: 'c-1', holding: holding.map((id) => ({ id, since: '2026-10-18T00:00:00Z' })), path: [] }],
   }))
   return root
 }
@@ -682,8 +682,8 @@ test('Parallel cycles: two cycles running side by side relay independently by th
   const statePath = join(root, '.superworker', 'state.json')
   writeFileSync(statePath, JSON.stringify({
     cycles: [
-      { id: 'c-1', tags: [], holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] },
-      { id: 'c-2', tags: [], holding: [{ id: 'n-3', since: '2026-10-18T00:00:00Z' }], path: [] },
+      { id: 'c-1', holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] },
+      { id: 'c-2', holding: [{ id: 'n-3', since: '2026-10-18T00:00:00Z' }], path: [] },
     ],
   }))
   const agents = fakeAgents()

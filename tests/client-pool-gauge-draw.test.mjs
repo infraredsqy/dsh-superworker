@@ -37,8 +37,6 @@ const record = () => ({
     cycles: [{
       id: 'c1',
       title: 'a cycle',
-      status: 'active',
-      tags: [],
       created_at: '2026-01-01T00:00:00.000Z',
       updated_at: '2026-01-06T00:00:00.000Z',
       /* Above the pool's weight, so the scale has empty slots and the line has somewhere to sit. */

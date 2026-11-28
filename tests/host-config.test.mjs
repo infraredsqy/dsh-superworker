@@ -186,7 +186,7 @@ test('A failed read: it says so plainly, invents no line, and the reason is stil
 function seedLine(root, cycleId) {
   writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({
     cycles: [{
-      id: cycleId, title: `cycle ${cycleId}`, status: 'active', holding: [], path: [],
+      id: cycleId, title: `cycle ${cycleId}`, holding: [], path: [],
       created_at: '2020-01-01T00:00:00Z', updated_at: '2020-01-01T00:00:00Z',
     }],
   }, null, 2), 'utf8')

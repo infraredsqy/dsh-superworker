@@ -145,12 +145,19 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
 const UNREGISTERED_CAPTION: WordKey = 'config.unregistered-caption'
 
 /**
- * The line's own rows, in the order readers meet them: the engine's four line policies first (the
- * order the engine declares them), then any plugin knob the declaration lets a line carry, in the
- * reading's order. Names and captions are dictionary keys; the plugin knobs keep the names the
+ * The line's own rows, in the order readers meet them: the knobs the engine declares for the line
+ * layer (the order the engine declares them), then any plugin knob the declaration lets a line carry,
+ * in the reading's order. Names and captions are dictionary keys; the plugin knobs keep the names the
  * project rows use — the same knob, one name — and speak line-flavored captions.
  */
 const KNOWN_LINE_ROWS: Readonly<Record<string, ConfigRow>> = {
+  kind: {
+    key: 'kind',
+    name: 'config.line.row.kind.name',
+    caption: 'config.line.row.kind.caption',
+    kind: 'pick',
+    group: 'line',
+  },
   when_shelved: {
     key: 'when_shelved',
     name: 'config.line.row.when_shelved.name',
@@ -196,8 +203,9 @@ function takesLineLayer(entry: ConfigEntry | undefined): boolean {
 
 /**
  * Grow the line category's rows out of a line reading: only keys the declaration lets a line carry
- * get rows, the engine's four in their own order first, the plugin knobs after, and a key this table
- * does not know drawn last with a text box — the same fallback the project rows keep.
+ * get rows, the engine's own line-layer knobs in their declared order first, the plugin knobs after,
+ * and a key this table does not know drawn last with a text box — the same fallback the project rows
+ * keep.
  * @param entries - The key to "value + layer (+ candidates, layers)" table read out of `config list --cycle`.
  */
 export function lineRowsOf(entries: Readonly<Record<string, ConfigEntry>>): readonly ConfigRow[] {

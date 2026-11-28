@@ -56,6 +56,24 @@ function instructionSaying(root, text) {
   return instructionsOnDisk(root).find((entry) => entry.text === text)
 }
 
+/** The state.json document as it sits on disk: the lines table plus whatever else it carries. */
+function stateOnDisk(root) {
+  try {
+    return JSON.parse(readFileSync(join(root, '.superworker', 'state.json'), 'utf8'))
+  } catch {
+    return { cycles: [] }
+  }
+}
+
+/** The ids on the graph, in record order. */
+function nodeIdsOnDisk(root) {
+  try {
+    return Object.keys(JSON.parse(readFileSync(join(root, '.superworker', 'ideas.json'), 'utf8')).nodes ?? {})
+  } catch {
+    return []
+  }
+}
+
 /**
  * A minimal host context: the session stands in the named project, and no process gateway exists at
  * all. Asking for one throws — a write that reached for a command would fail right here.
@@ -105,7 +123,7 @@ test('Binding a line: the named cycle lands in the record, and the sentence\'s s
     const io = ioOf(stage.root)
     const built = await answer(['dag', 'add', 'this line stops here'], io)
     assert.equal(built.code, 0, built.stderr)
-    const started = await answer(['cycle', 'start', 'this-line', '--tags', 'coding'], io)
+    const started = await answer(['cycle', 'create', 'this-line', '--title', 'this line stops here'], io)
     assert.equal(started.code, 0, started.stderr)
 
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
@@ -332,6 +350,71 @@ test('An unregistered key is still handed over: this side keeps no allow-list, t
     assert.equal(outcome.code, 'tool-refused')
     assert.match(outcome.detail, /spawner/u, 'the key name is in that sentence')
     assert.equal(configOnDisk(stage.root).spawner, undefined, 'an unknown key never lands on disk')
+  } finally {
+    stage.done()
+  }
+})
+
+test('Adopting into a line already on the record: the batch is colored into its subgraph, with the engine\'s own line back', async () => {
+  const stage = await project()
+  try {
+    const io = ioOf(stage.root)
+    await answer(['dag', 'add', 'first'], io)
+    await answer(['dag', 'add', 'second'], io)
+    await answer(['cycle', 'create', 'main-line', '--title', 'the line already here'], io)
+    const [first, second] = nodeIdsOnDisk(stage.root)
+
+    const gateway = new SuperworkerRecordsGateway(context(stage.root))
+    const outcome = await gateway.adoptNodes('s1', '', [first, second], 'main-line', '')
+
+    assert.equal(outcome.ok, true, outcome.detail)
+    assert.match(outcome.text, /^COLORED: main-line ← /u, 'the engine\'s own coloring line comes back verbatim')
+    const cycles = stateOnDisk(stage.root).cycles
+    assert.equal(cycles.length, 1, 'no second line was opened')
+    assert.deepEqual(cycles[0].nodes, [first, second], 'both cells are colored in, in the order handed over')
+  } finally {
+    stage.done()
+  }
+})
+
+test('Adopting into a new line: the words are the title, the address is derived from them, and the batch is colored in after it', async () => {
+  const stage = await project()
+  try {
+    const io = ioOf(stage.root)
+    await answer(['dag', 'add', 'first'], io)
+    await answer(['dag', 'add', 'second'], io)
+    const ids = nodeIdsOnDisk(stage.root)
+    const words = 'ship the panel / 面板 upgrades'
+
+    const gateway = new SuperworkerRecordsGateway(context(stage.root))
+    const outcome = await gateway.adoptNodes('s1', '', ids, '', words)
+
+    assert.equal(outcome.ok, true, outcome.detail)
+    const cycles = stateOnDisk(stage.root).cycles
+    assert.equal(cycles.length, 1, 'one new line, not one per cell')
+    assert.equal(cycles[0].title, words, 'the reader\'s words are the title verbatim: this side invents no name')
+    assert.equal(cycles[0].id, 'ship-the-panel-面板-upgrades', 'the address is the same words reduced to one path segment')
+    assert.deepEqual(cycles[0].nodes, ids, 'and the batch is colored into it')
+  } finally {
+    stage.done()
+  }
+})
+
+test('Adoption refuses a batch with no cell and a target it was not given, and an unknown line is the engine\'s own refusal', async () => {
+  const stage = await project()
+  try {
+    const io = ioOf(stage.root)
+    await answer(['dag', 'add', 'lonely'], io)
+    const [only] = nodeIdsOnDisk(stage.root)
+
+    const gateway = new SuperworkerRecordsGateway(context(stage.root))
+    assert.deepEqual(await gateway.adoptNodes('s1', '', [], 'main-line', ''), { ok: false, code: 'arg-not-allowed', detail: 'nodes' })
+    assert.deepEqual(await gateway.adoptNodes('s1', '', [only], '', '   '), { ok: false, code: 'arg-not-allowed', detail: 'title' })
+    const missing = await gateway.adoptNodes('s1', '', [only], 'no-such-line', '')
+    assert.equal(missing.ok, false)
+    assert.equal(missing.code, 'tool-refused', 'an unknown line is the engine\'s judgement, never this side\'s')
+    assert.match(missing.detail, /no-such-line/u, 'its own sentence comes back as it was')
+    assert.deepEqual(stateOnDisk(stage.root).cycles, [], 'nothing was opened and nothing was colored')
   } finally {
     stage.done()
   }

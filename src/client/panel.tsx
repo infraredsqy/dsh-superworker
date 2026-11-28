@@ -720,6 +720,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               setOpeningNode(nodeId)
               void onWrite(() => port.openNodeSession(sessionId ?? '', workspaceRoot, cycle, nodeId)).finally(() => setOpeningNode(null))
             }}
+            onAdopt={(nodes, cycle, title) => (
+              onWrite(() => port.adoptNodes(sessionId ?? '', workspaceRoot, nodes, cycle, title))
+            )}
           />
 
           <NotesPane

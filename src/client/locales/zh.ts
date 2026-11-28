@@ -120,6 +120,16 @@ export const zh = {
   'board.mode.detail': '明细',
   /* The one thing a press on a row does, for a row that has no gate sentence to wear in its hover. */
   'board.row.go': '去这条会话',
+  /* The cells no line colors in: a gate, so it stands over the band and sorts first. The figure is the
+   * record's own word for them, the pick and the title beside it are the two targets, and each press
+   * sits on the control it acts on — nothing here explains the row in prose. */
+  'board.unassigned.aria': '未归属节点',
+  'board.unassigned.word': ' 个节点未归属',
+  'board.unassigned.line.aria': '归入哪条管线',
+  'board.unassigned.adopt': '归入',
+  'board.unassigned.title.aria': '新管线的名字',
+  'board.unassigned.title.placeholder': '新管线名字',
+  'board.unassigned.create': '新建',
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': '整张图',
@@ -187,6 +197,8 @@ export const zh = {
   'config.line.pick.aria': '选择要设置的管线',
   'config.line.state.running': '进行中',
   'config.line.state.waiting': '等待处理',
+  'config.line.state.paused': '已暂停',
+  'config.line.state.archived': '已归档',
   'config.line.state.idle': '空闲',
   'config.line.empty': '这个工作区还没有线。',
   'config.toggle.on': '开',
@@ -215,8 +227,10 @@ export const zh = {
   'config.row.test_audit.caption': '节点完成时若完整测试耗时超限，自动插入精简节点',
   'config.row.test_seconds_limit.name': '测试耗时上限（秒）',
   'config.row.test_seconds_limit.caption': '触发测试精简的完整套件耗时阈值，留空则不限制',
-  /* The line category's rows: the engine's four line policies, then the plugin knobs a line may
+  /* The line category's rows: the engine's own line-layer knobs, then the plugin knobs a line may
    * carry — the knobs keep the names the project rows use, and speak these captions under the picker. */
+  'config.line.row.kind.name': '管线类型',
+  'config.line.row.kind.caption': '这条线的工作类型：code 写代码、art 做美术、doc 写文档、none 纯执行（不询问任何按类型订阅的插件）',
   'config.line.row.when_shelved.name': '节点未交付处理',
   'config.line.row.when_shelved.caption': '节点未交付时，管线暂停等待（stop）或搁置后继续（continue）',
   'config.line.row.parallel.name': '管线最大并发数',

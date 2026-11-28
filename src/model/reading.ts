@@ -49,17 +49,18 @@ export function rankOf(node: NodeReading): NodeRank {
 }
 
 /**
- * Which lines a cell belongs to: every line that has walked it, in record order, plus any line holding
- * it right now.
+ * Which lines a cell belongs to: the lines whose explicit `nodes` subgraph colors it in, in record
+ * order, plus any line holding it right now.
  *
  * One criterion, judged here and consumed everywhere the question comes up — the detail's sections,
- * the line's own parked count, and the map's ink all read this and not `cycleIds` / `heldBy` on
- * their own. The record lists the walkers in the order they came, so the line the cell happened
- * before stands first; a re-run leaves a second walker, and that line walked the cell too. A hold
- * has not landed in `cycleIds` yet, so a line in whose hand the cell is belongs to it as well.
+ * the line's own parked count, the map's ink and the board's scope control all read this and not
+ * `ownedBy` / `heldBy` on their own. The record states ownership explicitly (coloring is the one path
+ * to scheduling), so a cell no line colored in and nobody holds belongs to nobody — the steps it
+ * walked (`cycleIds`) say where it has been, not who owns it now. A hold has not landed in `ownedBy`
+ * yet when the claim is the newer fact, so a line in whose hand the cell is belongs to it as well.
  */
 export function ownersOf(node: NodeReading): readonly string[] {
-  const owners = [...node.cycleIds]
+  const owners = [...node.ownedBy]
   for (const holder of node.heldBy) {
     if (!owners.includes(holder)) owners.push(holder)
   }
@@ -68,32 +69,30 @@ export function ownersOf(node: NodeReading): readonly string[] {
 
 /** Whether that line has this cell: see {@link ownersOf}. */
 export function belongsTo(node: NodeReading, cycleId: string): boolean {
-  return node.cycleIds.includes(cycleId) || node.heldBy.includes(cycleId)
+  return node.ownedBy.includes(cycleId) || node.heldBy.includes(cycleId)
 }
 
 /**
- * Which line to name when a session is opened for this cell: the last line that walked it.
+ * Which line to name when a session is opened for this cell: the last line that owns it.
  *
  * The port's call carries a line and a cell, and for a cell that may start there is nothing else to
- * read the line off: a ready cell is held by nobody (`heldBy` is empty by definition, which is
- * one of its three conditions), and a dispatch prompt lands at `<launch>/<line>/<cell>/` — the record
- * keeps no index pointing from a cell back to its lines. So the line that left this cell standing
- * here is the one a fresh round belongs to.
+ * read the line off: a ready cell is held by nobody (`heldBy` is empty by definition, which is one of
+ * its three conditions), and a dispatch prompt lands at `<launch>/<line>/<cell>/` — the record keeps
+ * no index pointing from a cell back to its lines. The line that colored this cell in is the one a
+ * fresh round belongs to, and where several did, the newest of them.
  *
- * `null` when no line has ever touched the cell: there is no line to open the session under, and the
- * panel draws no action rather than guessing one.
- *
- * Only this cell's own record is read. A line's `active` flag says whether the line is in service,
- * which is a different question — the panel answers the one it was asked.
+ * `null` when no line owns the cell: there is no line to open the session under, and the panel draws
+ * no action rather than guessing one.
  */
 export function dispatchCycleOf(node: NodeReading): string | null {
-  const last = node.cycleIds[node.cycleIds.length - 1]
-  return last ?? null
+  const owners = ownersOf(node)
+  return owners[owners.length - 1] ?? null
 }
 
 /**
- * A line's own state, in one word: `running` (holding nodes), `waiting` (stopped at a human gate),
- * or `idle`. Computed once on `CycleReading.state`.
+ * A line's own state, in one of the record's five words: `paused` (the explicit pause bit), `archived`
+ * (its subgraph is fully delivered and nothing is held), `running` (holding nodes), `waiting` (stopped
+ * at a human gate), or `idle`. Computed once on `CycleReading.state`.
  */
 export function lineStateOf(cycle: CycleReading): CycleState {
   return cycle.state
@@ -113,9 +112,9 @@ export function everySourceIs(reading: SuperworkerReading, state: SuperworkerSou
 }
 
 /**
- * Which nodes a scope's own detail section collects: those it walked through,
- * and those it is holding right now — or, for the whole-workspace scope, every
- * node in that section.
+ * Which nodes a scope's own detail section collects: those in the lines' explicit subgraphs it belongs
+ * to, and those it is holding right now — or, for the whole-workspace scope, every node in that
+ * section.
  *
  * The scope is a filter and nothing else, so the unfiltered case is the same
  * expression with nothing taken out rather than a second list of its own: the

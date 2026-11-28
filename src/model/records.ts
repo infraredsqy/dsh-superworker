@@ -53,7 +53,6 @@ export type SuperworkerReadingState = 'records' | 'legacy'
 /** A node in the records: fields copied from the record, value types as written by whichever spelling actually appears in the record. */
 export interface SuperworkerNode {
   readonly title?: string
-  readonly tags?: readonly string[]
   /** The mode this node runs in, e.g. `auto`／`manual`／`checkpoint`. */
   readonly mode?: string
   /** The node's current verdict: `completed`／`shelved`／`todo`. */
@@ -91,12 +90,16 @@ export interface SuperworkerHolding {
 export interface SuperworkerCycle {
   readonly id?: string
   readonly title?: string
-  readonly status?: string
-  readonly tags?: readonly string[]
   readonly created_at?: string | null
   readonly updated_at?: string | null
   /** The policies this cycle hangs: keys and values as in the record. */
   readonly policies?: Readonly<Record<string, unknown>>
+  /** The subgraph this cycle colors in: the ids it may schedule. Absent when nothing was colored into it. */
+  readonly nodes?: readonly string[]
+  /** The work kind the cycle declared (`code`／`art`／`doc`／`none`); absent reads as the default `code`. */
+  readonly kind?: string
+  /** The explicit pause bit; absent means the cycle is not paused. */
+  readonly paused?: boolean
   /** Who is working it: the list-of-holdings spelling. */
   readonly holding?: readonly SuperworkerHolding[]
   /** Who is working it: the single-value spelling. */

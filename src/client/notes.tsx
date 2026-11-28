@@ -133,6 +133,7 @@ function InstructionAdd(props: {
       <input
         ref={box}
         type="text"
+        className="superworker-textin"
         placeholder={t('notes.text.placeholder')}
         aria-label={t('notes.text.aria')}
         autoComplete="off"

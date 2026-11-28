@@ -209,8 +209,9 @@ workspace with a live `.superworker/` record (this repository has one):
 - **Partial workspace**: with only an issue pool or only a pipeline present, the absent view
   collapses to a single-line notice.
 - **Interactive actions**: switch map layouts, change scope, pan and zoom the graph, cycle through
-  all tabs, switch locale, add/archive/delete an instruction, and modify a setting to confirm disk
-  persistence.
+  all tabs, switch locale, add/archive/delete an instruction, modify a setting to confirm disk
+  persistence, and adopt the unassigned cells into a line—both a line the record already holds and
+  one named on the spot.
 - **Overview Full / Compact toggle**: switching to Compact collapses each window to one row per step
   with active-step phrasing and a title no smaller than its step rows; the selection survives
   toggling back and reloading the page (persisted as `overviewMode`, not duplicated on the Settings

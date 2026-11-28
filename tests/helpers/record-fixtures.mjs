@@ -17,9 +17,9 @@ export function node(fields = {}) {
   return { mode: 'auto', status: 'todo', dependencies: [], ...fields }
 }
 
-/** A legal default cycle. */
+/** A legal default cycle: the record's own keys, its explicit subgraph among them. */
 export function cycle(fields = {}) {
-  return { id: 'c1', status: 'active', holding: [], path: [], ...fields }
+  return { id: 'c1', holding: [], path: [], ...fields }
 }
 
 /** A legal default issue in the pool. */

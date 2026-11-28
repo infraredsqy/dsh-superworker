@@ -117,12 +117,20 @@ export interface NodeReading {
   readonly openDependencies: readonly string[]
   /** Ids of the cycles holding it at that moment, in record order. */
   readonly heldBy: readonly string[]
+  /**
+   * Ids of the cycles that color it into their subgraph (`nodes`), in record order: the ownership the
+   * record states explicitly. A card no cycle colors in and no cycle holds is owned by nobody — the
+   * reading reports it as unowned rather than guessing a line from the steps it walked.
+   */
+  readonly ownedBy: readonly string[]
   /** The holdings' own moment: when it was first picked up; `null` when unrecorded or not yet reached. */
   readonly heldSince: Date | null
   /** Creation moment, cut by that moment. */
   readonly createdAt: Date | null
   /** Completion moment, cut by that moment. */
   readonly completedAt: Date | null
+  /** When a person approved that delivery, cut by that moment; `null` when the record never wrote one. */
+  readonly approvedAt: Date | null
   /** When its own step started. */
   readonly startedAt: Date | null
   /** When its own step ended. */
@@ -175,14 +183,18 @@ export interface HoldingReading {
   readonly since: Date | null
 }
 
-/** Derived 3-state view of a cycle: holding nodes (`running`), blocked at a human gate (`waiting`), or idle. */
-export type CycleState = 'running' | 'waiting' | 'idle'
+/**
+ * Derived view of a cycle, the record's own five words: the explicit pause bit (`paused` dominates,
+ * whatever else is true), the derived archive (its subgraph is fully delivered and nothing is held),
+ * holding nodes (`running`), a human gate on the last step (`waiting`), and `idle` underneath.
+ */
+export type CycleState = 'running' | 'waiting' | 'paused' | 'archived' | 'idle'
 
 /** One cycle's reading at that moment. */
 export interface CycleReading {
   readonly id: string
   readonly title?: string
-  /** Derived state at that moment: running (holding nodes), waiting (human gate on last step), or idle. */
+  /** Derived state at that moment, in the record's five words. */
   readonly state: CycleState
   readonly holding: readonly HoldingReading[]
   /** The steps it has walked by that moment (a step not yet ended in the records does not count as walked). */
@@ -374,6 +386,12 @@ export interface ProjectReading {
   /** The same readings keyed by id. */
   readonly nodeById: Readonly<Record<string, NodeReading>>
   readonly columns: ColumnReadings
+  /**
+   * The cells no cycle owns and no cycle holds: unfinished, and outside every cycle's explicit subgraph.
+   * Only the record's own ownership reading counts here (`ownedBy` / `heldBy`), never the steps a cell
+   * walked; an empty list is the ordinary answer, and nothing is drawn for it.
+   */
+  readonly unassigned: readonly NodeReading[]
   readonly cycles: readonly CycleReading[]
   /** The same readings keyed by id. */
   readonly cycleById: Readonly<Record<string, CycleReading>>

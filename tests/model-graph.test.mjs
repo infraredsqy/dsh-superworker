@@ -88,7 +88,7 @@ test('the dependency sentence: ready counts only the reading\'s own value, other
       done: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
     },
     cycles: [
-      { id: 'w', status: 'active', holding: [{ id: 'held', since: '2026-03-10T08:00:00.000Z' }], path: [] },
+      { id: 'w', holding: [{ id: 'held', since: '2026-03-10T08:00:00.000Z' }], path: [] },
     ],
   }))
 

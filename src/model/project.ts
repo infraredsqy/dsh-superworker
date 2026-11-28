@@ -8,6 +8,10 @@
  * from the records stays empty — never filled with 0. Running is judged by
  * the cycle records' holdings: who is working a node is recorded on the cycle
  * side, and the card's own fields only answer "completed or not".
+ *
+ * Which line a cell belongs to is the record's explicit coloring (`nodes` of
+ * the cycle) plus the claims it holds right now; the steps a cell walked are a
+ * fact of their own (`cycleIds`) and never stand in for ownership.
  */
 import type { SuperworkerCycle, SuperworkerNode, SuperworkerStep } from './records.ts'
 import type {
@@ -26,7 +30,7 @@ import { cutAt, field, happenedAt, secondsBetween, text, toMoment, writtenBy } f
 import { readGraph } from './graph.ts'
 import { readInstructions } from './instructions.ts'
 import { readPool } from './pool.ts'
-import { belongsTo } from './reading.ts'
+import { belongsTo, ownersOf } from './reading.ts'
 
 /** The two verdicts that mean not completed: on a card, the node is shelved. */
 const PARKED_RESULTS = new Set(['failed', 'stopped'])
@@ -48,6 +52,10 @@ interface CutCycle {
   readonly id: string
   readonly title: string | undefined
   readonly whenShelved: string | undefined
+  /** The subgraph it colors in, in record order; empty when it colored nothing in. */
+  readonly nodes: readonly string[]
+  /** The explicit pause bit: `cycle pause` put it on. */
+  readonly paused: boolean
   readonly holding: readonly CutHolding[]
   readonly path: readonly StepReading[]
   readonly lastStep: StepReading | null
@@ -61,6 +69,7 @@ interface NodeFacts {
   readonly state: NodeState
   readonly steps: readonly StepReading[]
   readonly walkedBy: readonly string[]
+  readonly ownedBy: readonly string[]
   readonly held: readonly CutHolding[]
   readonly firstStep: StepReading | undefined
   /** The last step that came to rest, with its own verdict; absent when no step has come to rest. */
@@ -89,12 +98,16 @@ export function readProject(input: RecordsAtMoment): ProjectReading {
   const nodeById = Object.fromEntries(nodes.map((node) => [node.id, node]))
   const cycles = cut.map((item) => finishCycle(item, nodes, nodeById))
   const cycleById = Object.fromEntries(cycles.map((cycle) => [cycle.id, cycle]))
+  /* The cells nobody owns: unfinished, and outside every cycle's explicit subgraph and every claim.
+     One criterion, asked once here — the same `ownersOf` the boards and the sections read. */
+  const unassigned = nodes.filter((node) => node.state !== 'completed' && ownersOf(node).length === 0)
 
   return {
     at,
     nodes,
     nodeById,
     columns: columnsOf(nodes),
+    unassigned,
     cycles,
     cycleById,
     instructions: readInstructions(input.instructions, cycleById, at),
@@ -120,11 +133,28 @@ function cutCycle(cycle: SuperworkerCycle, at: Date): CutCycle {
     id,
     title: text(cycle.title),
     whenShelved,
+    nodes: subgraphOf(cycle),
+    paused: cycle.paused === true,
     holding,
     path,
     lastStep: path.length > 0 ? (path[path.length - 1] ?? null) : null,
     steps,
   }
+}
+
+/**
+ * The subgraph one cycle colors in: the ids of its `nodes` set, deduped, in record order. A record
+ * without the key (an older line, or one nothing was colored into) reads as an empty subgraph — the
+ * same reading the engine's own `cycleNodesOf` gives it.
+ */
+function subgraphOf(cycle: SuperworkerCycle): readonly string[] {
+  const nodes = cycle.nodes
+  if (!Array.isArray(nodes)) return []
+  const out: string[] = []
+  for (const id of nodes) {
+    if (typeof id === 'string' && id !== '' && !out.includes(id)) out.push(id)
+  }
+  return out
 }
 
 /** Whom a cycle holds at that moment: both the list and the single-value spellings are read. */
@@ -203,8 +233,12 @@ function readFacts(
 ): readonly NodeFacts[] {
   const stepsOf = new Map<string, StepReading[]>()
   const walkedBy = new Map<string, string[]>()
+  const ownedBy = new Map<string, string[]>()
   const heldOf = new Map<string, CutHolding[]>()
   for (const cycle of cut) {
+    /* The record's explicit coloring is the ownership reading: a cell belongs to the lines whose
+       `nodes` set names it, in record order. */
+    for (const nodeId of cycle.nodes) collect(ownedBy, nodeId, cycle.id)
     for (const step of cycle.steps) {
       if (step.nodeId === null) continue
       collect(stepsOf, step.nodeId, step.reading)
@@ -230,6 +264,7 @@ function readFacts(
       state: stateOf(node, lastVerdict, at),
       steps,
       walkedBy: walkedBy.get(id) ?? [],
+      ownedBy: ownedBy.get(id) ?? [],
       held: heldOf.get(id) ?? [],
       firstStep,
       lastVerdict,
@@ -281,7 +316,7 @@ function pickedUpAtOf(
 }
 
 function readNode(facts: NodeFacts, at: Date): NodeReading {
-  const { id, node, state, steps, held, firstStep, lastVerdict, dependentPickedUpAt, openDependencies } = facts
+  const { id, node, state, steps, held, ownedBy, firstStep, lastVerdict, dependentPickedUpAt, openDependencies } = facts
   const completedAt = cutAt(toMoment(node.completed_at), at)
   const approvedAt = cutAt(toMoment(node.approved_at), at)
   const startedAt = firstStep?.startedAt ?? null
@@ -320,10 +355,12 @@ function readNode(facts: NodeFacts, at: Date): NodeReading {
     dependencies: [...(node.dependencies ?? [])],
     openDependencies,
     heldBy: heldByIDs,
+    ownedBy: [...ownedBy],
     /* The moment it was picked up: the earliest hold; empty when the record has none. */
     heldSince,
     createdAt,
     completedAt,
+    approvedAt,
     startedAt,
     endedAt,
     seconds: firstStep?.seconds ?? null,
@@ -393,20 +430,82 @@ function approvedDelivery(completedAt: Date | null, approvedAt: Date | null): bo
   return approvedAt.getTime() >= completedAt.getTime()
 }
 
+/**
+ * A cycle's state in the record's own five words, in the record's own order: the explicit pause bit
+ * dominates (a paused line claims nothing new, whatever else is true), then the derived archive (its
+ * subgraph is fully delivered and nothing is held), then holding (`running`), then a human gate on the
+ * last step (`waiting`), then `idle`. Every input is a persisted record fact cut at that moment; none of
+ * the five words is ever written down.
+ *
+ * The order and the criteria are the engine's (`cycleDerivedState`): the panel projects the record's own
+ * reading rather than keeping a second opinion about it.
+ */
 function cycleStateOf(
   cycle: CutCycle,
   nodeById: Readonly<Record<string, NodeReading>>,
 ): CycleState {
+  if (cycle.paused) return 'paused'
+  if (cycleArchived(cycle, nodeById)) return 'archived'
   if (cycle.holding.length > 0) return 'running'
-  const last = cycle.lastStep
-  if (last?.node !== undefined) {
-    const node = nodeById[last.node]
-    if (node !== undefined) {
-      if (last.result === 'completed' && node.gate?.kind === 'checkpoint') return 'waiting'
-      if (last.result !== 'completed' && cycle.whenShelved !== 'continue' && node.state === 'shelved') return 'waiting'
-    }
-  }
+  if (cycleWaiting(cycle, nodeById)) return 'waiting'
   return 'idle'
+}
+
+/**
+ * Whether a cycle is archived — the derived milestone, never stored. A cycle that colored a subgraph in
+ * is archived once that subgraph is fully delivered and nothing is held; an older line without a
+ * subgraph once nothing is held and every node it walked is delivered. A line that never colored and
+ * never walked anything is not archived: there is nothing finished to have archived.
+ */
+function cycleArchived(
+  cycle: CutCycle,
+  nodeById: Readonly<Record<string, NodeReading>>,
+): boolean {
+  if (cycle.holding.length > 0) return false
+  if (cycle.nodes.length > 0) return cycleUnfinished(cycle, nodeById).length === 0
+  if (cycle.path.length === 0) return false
+  return cycle.path.every((step) => {
+    const node = step.node === undefined ? undefined : nodeById[step.node]
+    /* A node no longer on the record reads as finished: a removed node cannot hold a line open. */
+    return node === undefined ? true : node.state === 'completed'
+  })
+}
+
+/** The subgraph's ids that are still unfinished at that moment; an id no longer on the record reads as finished. */
+function cycleUnfinished(
+  cycle: CutCycle,
+  nodeById: Readonly<Record<string, NodeReading>>,
+): readonly string[] {
+  return cycle.nodes.filter((id) => {
+    const node = nodeById[id]
+    return node === undefined ? false : node.state !== 'completed'
+  })
+}
+
+/**
+ * Whether a cycle is stopped at a human gate: the two gates a person has to clear. An unapproved
+ * `checkpoint` delivery ends the round until someone approves it, and a node that came back not
+ * delivered and is shelved stops a line that does not say `when_shelved=continue`. The other stop the
+ * engine has (`stop_after_nodes`) is a count, not a person, so it reads as `idle` here — the same word
+ * the engine gives it.
+ */
+function cycleWaiting(
+  cycle: CutCycle,
+  nodeById: Readonly<Record<string, NodeReading>>,
+): boolean {
+  const last = cycle.lastStep
+  if (last === null || last.node === undefined) return false
+  const node = nodeById[last.node]
+  if (node === undefined) return false
+  if (
+    last.result === 'completed' &&
+    node.state === 'completed' &&
+    node.mode === 'checkpoint' &&
+    !approvedDelivery(node.completedAt, node.approvedAt)
+  ) {
+    return true
+  }
+  return last.result !== 'completed' && cycle.whenShelved !== 'continue' && node.state === 'shelved'
 }
 
 function finishCycle(

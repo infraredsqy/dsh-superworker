@@ -907,6 +907,48 @@ describe('the line layer: the policies of a line are knobs', () => {
       cleanup(root);
     }
   });
+
+  it('the line kind rides the chain like a knob and lands on the record field its cell names, never in the policies slot', async () => {
+    const { root, config } = await makeProject();
+    const stateOf = (): Array<Record<string, unknown>> =>
+      (JSON.parse(readFileSync(join(root, '.superworker', 'state.json'), 'utf8')) as {
+        cycles: Array<Record<string, unknown>>;
+      }).cycles;
+    try {
+      seedCycle(root, 'c1');
+      // A line that states no kind reads the record's default; the wide door does not answer it.
+      expect(await config.get('kind', { cycle: 'c1' })).toEqual({ value: 'code', source: 'builtin' });
+      expect(await config.keys()).not.toContain('kind');
+      expect(await config.keys({ cycle: 'c1' })).toContain('kind');
+      await expect(config.get('kind')).rejects.toThrow('takes only the cycle layer');
+      await expect(config.set('kind', 'art', { project: true })).rejects.toThrow('does not take the project layer');
+      await expect(config.set('kind', 'word', { cycle: 'c1' })).rejects.toThrow('wants one of');
+
+      await config.set('kind', 'art', { cycle: 'c1' });
+      expect(await config.get('kind', { cycle: 'c1' })).toEqual({ value: 'art', source: 'cycle' });
+      expect((await config.list({ cycle: 'c1' }))['kind']).toEqual({ value: 'art', source: 'cycle' });
+      expect(stateOf()[0]!['kind']).toBe('art');
+      expect(Object.hasOwn(stateOf()[0]!, 'policies')).toBe(false);
+      // Not a policy: the record-side writer refuses it by name, and the effective set leaves it out.
+      await expect(open(root).ledger.cycles.setPolicy('c1', 'kind', 'doc')).rejects.toThrow('unknown policy');
+      expect((await open(root).ledger.cycles.policies('c1')).kind).toBeUndefined();
+
+      // The record's own rule: the default word writes no key at all, so absence and `code` read the same.
+      await config.set('kind', 'code', { cycle: 'c1' });
+      expect(Object.hasOwn(stateOf()[0]!, 'kind')).toBe(false);
+      expect(await config.get('kind', { cycle: 'c1' })).toEqual({ value: 'code', source: 'builtin' });
+
+      // A line set up through the record's own verbs reads back through the chain: one home on disk.
+      await config.set('kind', 'doc', { cycle: 'c1' });
+      await config.unset('kind', { cycle: 'c1' });
+      expect(Object.hasOwn(stateOf()[0]!, 'kind')).toBe(false);
+      const created = await open(root).ledger.cycles.create({ id: 'c2', title: 'two', kind: 'none' });
+      expect(created.kind).toBe('none');
+      expect(await config.get('kind', { cycle: 'c2' })).toEqual({ value: 'none', source: 'cycle' });
+    } finally {
+      cleanup(root);
+    }
+  });
 });
 
 describe('list: every setting with its value and source', () => {

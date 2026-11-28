@@ -43,7 +43,6 @@ const record = () => ({
     nodes: {
       n0: {
         title: 'the driven node',
-        tags: [],
         mode: 'auto',
         status: 'completed',
         created_at: '2026-01-08T00:00:00.000Z',
@@ -57,8 +56,6 @@ const record = () => ({
       {
         id: 'c0',
         title: 'a line',
-        status: 'active',
-        tags: [],
         created_at: '2026-01-08T00:00:00.000Z',
         updated_at: '2026-01-09T00:00:00.000Z',
         policies: {},
@@ -149,7 +146,6 @@ const recordOfADeadLeg = () => ({
     nodes: {
       n0: {
         title: 'the driven node',
-        tags: [],
         mode: 'auto',
         status: 'completed',
         created_at: '2026-01-08T00:00:00.000Z',
@@ -158,7 +154,6 @@ const recordOfADeadLeg = () => ({
       },
       n1: {
         title: 'the leg that died',
-        tags: [],
         mode: 'auto',
         status: 'todo',
         created_at: '2026-01-08T00:00:00.000Z',
@@ -171,8 +166,6 @@ const recordOfADeadLeg = () => ({
       {
         id: 'c0',
         title: 'a line',
-        status: 'active',
-        tags: [],
         created_at: '2026-01-08T00:00:00.000Z',
         updated_at: '2026-01-09T00:00:00.000Z',
         policies: {},
@@ -666,7 +659,6 @@ const recordUnstarted = () => ({
     nodes: {
       n0: {
         title: 'the driven node',
-        tags: [],
         mode: 'auto',
         status: 'todo',
         created_at: '2026-01-08T00:00:00.000Z',

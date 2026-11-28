@@ -96,6 +96,15 @@ export const en: Readonly<Record<WordKey, string>> = {
   'board.mode.map': 'Map',
   'board.mode.detail': 'List',
   'board.row.go': 'Go to this session',
+  /* The cells no line colors in: a gate over the band, its figure the record's own word for them and
+   * each press on the control it acts on. No prose explains the row. */
+  'board.unassigned.aria': 'Unassigned cells',
+  'board.unassigned.word': ' unassigned',
+  'board.unassigned.line.aria': 'Which line to take them',
+  'board.unassigned.adopt': 'Adopt',
+  'board.unassigned.title.aria': 'The new line name',
+  'board.unassigned.title.placeholder': 'New line name',
+  'board.unassigned.create': 'Create',
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': 'The whole drawing',
@@ -161,6 +170,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.line.pick.aria': 'Choose the pipeline to set',
   'config.line.state.running': 'running',
   'config.line.state.waiting': 'waiting',
+  'config.line.state.paused': 'paused',
+  'config.line.state.archived': 'archived',
   'config.line.state.idle': 'idle',
   'config.line.empty': 'No line in this workspace yet.',
   'config.toggle.on': 'On',
@@ -189,8 +200,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.row.test_audit.caption': 'Insert a test-trimming node at node close if full test runtime exceeds the limit',
   'config.row.test_seconds_limit.name': 'Test runtime limit (seconds)',
   'config.row.test_seconds_limit.caption': 'Maximum full-suite runtime before triggering a test audit; leave blank for no limit',
-  /* The line category's rows: the engine's four line policies, then the plugin knobs a line may
+  /* The line category's rows: the engine's own line-layer knobs, then the plugin knobs a line may
    * carry — the knobs keep the names the project rows use, and speak these captions under the picker. */
+  'config.line.row.kind.name': 'Line kind',
+  'config.line.row.kind.caption': 'What this line works on: code, art, doc, or none for pure execution (no type-scoped plugin is asked)',
   'config.line.row.when_shelved.name': 'On undelivered node',
   'config.line.row.when_shelved.caption': 'Pause the pipeline for review (stop) or shelve the node and continue (continue)',
   'config.line.row.parallel.name': 'Pipeline concurrency',

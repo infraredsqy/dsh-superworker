@@ -178,8 +178,8 @@ function Row(props: {
   const { node, group, at } = props
   const target = props.go === null ? null : props.go.targetOf(node)
   /* The line a fresh round opens under. Under one scope it is that line — every row on the page
-   * belongs to it, the scope being a filter; over the whole workspace it is the last line that
-   * walked the cell, and a cell no line has touched has none, so its row offers no action. */
+   * belongs to it, the scope being a filter; over the whole workspace it is the last line that owns
+   * the cell, and a cell no line owns has none, so its row offers no action. */
   const cycle = props.cycle?.id ?? dispatchCycleOf(node)
   const owners = ownersOf(node)
   const moment = node.stampAt

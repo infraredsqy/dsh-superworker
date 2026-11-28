@@ -81,12 +81,14 @@ test('a closed moment later than the reading moment: at that moment it still cou
   assert.equal(out[0].closedAt, null, 'not yet closed at that moment: the reading carries no such moment')
 })
 
-test('scope: a bound cycle that is idle does not count; running or waiting counts, and an unmeasurable binding still counts', () => {
+test('scope: a bound cycle at rest (idle or archived) does not count; running, waiting and paused count, and an unmeasurable binding still counts', () => {
   const out = read([
     instruction({ id: 'global', scope: 'global' }),
     instruction({ id: 'running-line', scope: 'cycle', cycle: 'c1' }),
     instruction({ id: 'waiting-line', scope: 'cycle', cycle: 'c3' }),
     instruction({ id: 'idle-line', scope: 'cycle', cycle: 'c2' }),
+    instruction({ id: 'archived-line', scope: 'cycle', cycle: 'c4' }),
+    instruction({ id: 'paused-line', scope: 'cycle', cycle: 'c5' }),
     instruction({ id: 'gone-cycle', scope: 'cycle', cycle: 'c9' }),
     instruction({ id: 'no-binding', scope: 'cycle' }),
     instruction({ id: 'no-scope' }),
@@ -95,20 +97,24 @@ test('scope: a bound cycle that is idle does not count; running or waiting count
     nodes: {
       n1: { title: 'running', status: 'todo', mode: 'auto', dependencies: [] },
       cp: { title: 'gate', status: 'completed', mode: 'checkpoint', completed_at: '2026-03-10T09:00:00.000Z', dependencies: [] },
+      later: { title: 'still owed', status: 'todo', mode: 'auto', dependencies: [] },
+      done: { title: 'delivered', status: 'completed', completed_at: '2026-03-10T09:00:00.000Z', dependencies: [] },
     },
     cycles: [
       { id: 'c1', holding: [{ id: 'n1', since: '2026-03-10T09:00:00.000Z' }], path: [] },
       { id: 'c2', holding: [], path: [] },
-      { id: 'c3', holding: [], path: [{ node: 'cp', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-10T09:00:00.000Z', result: 'completed' }] },
+      { id: 'c3', nodes: ['cp', 'later'], holding: [], path: [{ node: 'cp', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-10T09:00:00.000Z', result: 'completed' }] },
+      { id: 'c4', nodes: ['done'], holding: [], path: [{ node: 'done', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-10T09:00:00.000Z', result: 'completed' }] },
+      { id: 'c5', paused: true, nodes: ['later'], holding: [], path: [] },
     ],
   })
 
   assert.deepEqual(
     ids(out.filter((item) => item.inForce)),
-    ['global', 'running-line', 'waiting-line', 'gone-cycle', 'no-binding', 'no-scope', 'other-scope'],
-    'running, waiting, and unmeasurable bindings count; idle lines drop out of scope',
+    ['global', 'running-line', 'waiting-line', 'paused-line', 'gone-cycle', 'no-binding', 'no-scope', 'other-scope'],
+    'running, waiting and paused lines count, and so do unmeasurable bindings; a line at rest drops out of scope',
   )
-  assert.deepEqual(ids(out.filter((item) => !item.inScope)), ['idle-line'])
+  assert.deepEqual(ids(out.filter((item) => !item.inScope)), ['idle-line', 'archived-line'])
 })
 
 test('a field the record did not write stays empty, no default filled in', () => {
@@ -136,8 +142,8 @@ test('grouping comes from the reading: the globals first, cycles in record order
   const project = readProject({
     nodes: {},
     cycles: [
-      { id: 'c2', status: 'active', holding: [], path: [] },
-      { id: 'c1', status: 'active', holding: [], path: [] },
+      { id: 'c2', holding: [], path: [] },
+      { id: 'c1', holding: [], path: [] },
     ],
     instructions: [
       instruction({ id: 'line-c1', scope: 'cycle', cycle: 'c1' }),
@@ -165,7 +171,7 @@ test('grouping comes from the reading: the globals first, cycles in record order
 test('order within a group: still-standing first, newest first; empty groups are dropped', () => {
   const project = readProject({
     nodes: {},
-    cycles: [{ id: 'c1', status: 'active', holding: [], path: [] }],
+    cycles: [{ id: 'c1', holding: [], path: [] }],
     instructions: [
       instruction({ id: 'old-live', at: '2026-03-10T08:00:00.000Z' }),
       instruction({ id: 'new-dead', state: 'withdrawn', resolved_at: '2026-03-10T11:00:00.000Z' }),

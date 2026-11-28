@@ -7,6 +7,10 @@
  * in the settings document (`nodeMode`), the way the tab is; which scope they are looking at is this
  * page's own state and goes away with it.
  *
+ * Over the band stands the page's one gate: the cells no line colors in. It exists only while there
+ * are such cells, and it carries the two targets the record's own words offer — a line already on the
+ * record (`cycle add`), or a new one the reader names (`cycle create` + `cycle add`).
+ *
  * Both drawings stay mounted while the page stands: the map's camera, the list's folds and its
  * scroll are the reader's place on the page, and a switch to the other drawing is a look at the same
  * cells from the other side, not a fresh arrival.
@@ -29,10 +33,11 @@ const MODE_WORDS: Readonly<Record<NodeMode, WordKey>> = {
 }
 
 /**
- * The page's shell: the band over both drawings, and the two drawings themselves.
+ * The page's shell: the unassigned gate, the band over both drawings, and the two drawings themselves.
  * @param props - Visibility, whether the workspace has any cell at all, the reading, which drawing is
  *   in front (and where a pick is written back), where a cell's press goes, the stranded claims, the
- *   refresh, and the open-session action with the cell whose write is in flight.
+ *   refresh, the open-session action with the cell whose write is in flight, and the adoption write
+ *   (which resolves to whether it landed).
  */
 export function BoardPane(props: {
   readonly active: boolean
@@ -49,6 +54,11 @@ export function BoardPane(props: {
   readonly openingNode: string | null
   /** Open a session for a ready cell under the line the row resolved. */
   readonly onOpenNode: (nodeId: string, cycle: string) => void
+  /**
+   * Take the cells no line owns into a line: the one named by id, or a new one opened under these
+   * words. An empty `cycle` opens a new one, an empty `title` takes the named one.
+   */
+  readonly onAdopt: (nodes: readonly string[], cycle: string, title: string) => Promise<boolean>
 }): React.ReactElement {
   const t = useT()
   const [scope, setScope] = React.useState<string | null>(null)
@@ -59,6 +69,22 @@ export function BoardPane(props: {
   const line = scope === null || project === null ? null : (project.cycles.find((cycle) => cycle.id === scope) ?? null)
   const live = line?.id ?? null
   const nodes = project?.nodes ?? []
+  /* The cells no line colors in: the page's own gate, empty in the ordinary case and then not drawn
+   * at all. One list from the model, so the figure and the batch the presses hand over are one set. */
+  const unassigned = project?.unassigned ?? []
+  /* The adoption targets. The pick starts on this page's own scope (a reader looking at one line is
+   * taking the cells there), falls back to the first line on the record, and a line the record no
+   * longer holds stops being the target instead of squatting in the state. */
+  const [into, setInto] = React.useState<string | null>(null)
+  const [title, setTitle] = React.useState('')
+  const [adopting, setAdopting] = React.useState(false)
+  const cycles = project?.cycles ?? []
+  const target = into !== null && cycles.some((one) => one.id === into) ? into : (live ?? cycles[0]?.id ?? '')
+  const adopt = React.useCallback((cycleId: string, words: string): void => {
+    if (adopting || unassigned.length === 0) return
+    setAdopting(true)
+    void props.onAdopt(unassigned.map((node) => node.id), cycleId, words).finally(() => setAdopting(false))
+  }, [adopting, unassigned, props.onAdopt])
   /* What the scope holds, in the one arithmetic the band says: the sections whose cells are in hand,
    * counted by the same `nodesOf` the list groups by — so the number and the rows under it can never
    * disagree. A section with nothing in it draws nothing: a zero is not a reading the band owes, and
@@ -68,6 +94,58 @@ export function BoardPane(props: {
     .filter((one) => one.n > 0)
   return (
     <PaneFrame id="nodes" active={props.active} noNodes={props.noNodes} className="superworker-board">
+      {unassigned.length === 0 ? null : (
+        <section className="superworker-unassigned" aria-label={t('board.unassigned.aria')}>
+          {/* The figure and the record's own word for those cells: a bare number would carry no unit. */}
+          <span className="superworker-unassigned-figs">
+            <b className="superworker-num">{String(unassigned.length)}</b>
+            {t('board.unassigned.word')}
+          </span>
+          {/* Two targets, each press on its own control: a line the record already holds, or the
+              reader's words for a new one. A record with no line yet has no first target to draw —
+              nothing is drawn for what is not there — so only the words stand then. */}
+          {cycles.length === 0 ? null : (
+            <React.Fragment>
+              <span className="superworker-pick">
+                <select
+                  aria-label={t('board.unassigned.line.aria')}
+                  value={target}
+                  disabled={adopting}
+                  onChange={(event) => setInto(event.target.value)}
+                >
+                  {cycles.map((cycle) => <option key={cycle.id} value={cycle.id}>{cycle.id}</option>)}
+                </select>
+              </span>
+              <button
+                type="button"
+                className="superworker-mini"
+                disabled={adopting || target === ''}
+                onClick={() => adopt(target, '')}
+              >
+                {t('board.unassigned.adopt')}
+              </button>
+            </React.Fragment>
+          )}
+          <span className="superworker-unassigned-new">
+            <input
+              type="text"
+              className="superworker-textin"
+              aria-label={t('board.unassigned.title.aria')}
+              placeholder={t('board.unassigned.title.placeholder')}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+          </span>
+          <button
+            type="button"
+            className="superworker-mini"
+            disabled={adopting || title.trim() === ''}
+            onClick={() => adopt('', title.trim())}
+          >
+            {t('board.unassigned.create')}
+          </button>
+        </section>
+      )}
       <section className="superworker-band">
         {/* The scope control is the workspace selector's own object: a native list, wearing this
             panel's picker dress. Its rows are the record's lines by their own names — a line is a
@@ -84,7 +162,7 @@ export function BoardPane(props: {
               <option
                 key={cycle.id}
                 value={cycle.id}
-                /* A line that has touched nothing in this workspace holds no press and is drawn
+                /* A line that owns nothing in this workspace holds no press and is drawn
                    greyed: the row itself is the reading — this line has done nothing here. */
                 disabled={!nodes.some((node) => belongsTo(node, cycle.id))}
               >

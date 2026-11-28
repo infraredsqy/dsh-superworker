@@ -66,7 +66,7 @@ async function rigRecord() {
     nodes: { 'n-1': { status: 'todo', title: 'first', mode: 'auto', dependencies: [] } },
   }))
   writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({
-    cycles: [{ id: 'c-1', status: 'active', tags: [], holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] }],
+    cycles: [{ id: 'c-1', holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] }],
   }))
   return root
 }

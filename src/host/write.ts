@@ -53,3 +53,22 @@ export async function runWords(workspaceRoot: string, args: readonly string[]): 
   const detail = [settled.stderr, settled.stdout].join('\n').trim()
   return { ok: false, code: 'tool-refused', ...(detail.length > 0 ? { detail } : {}) }
 }
+
+/**
+ * The record id the words a reader typed give a new line: one path segment — the record keeps line ids
+ * in directory names (the handoff tickets and the launch cells live under `<line>/`), so a separator or
+ * a character a path cannot carry is dropped, whitespace runs fold to one dash, the ends are trimmed and
+ * the length is capped. Nothing is invented: the panel never writes a title of its own, the words stay
+ * the line's title verbatim, and this address is the only thing derived from them. Words that reduce to
+ * nothing at all fall back to `line`, because a line has to be addressable either way.
+ * @param title - The user's own words for the new line.
+ */
+export function lineIdOf(title: string): string {
+  const folded = title
+    .normalize('NFC')
+    .replace(/\s+/gu, '-')
+    .replace(/[/\\:*?"<>|\u0000-\u001f]/gu, '')
+    .replace(/-{2,}/gu, '-')
+    .replace(/^[-.]+|[-.]+$/gu, '')
+  return folded.slice(0, 60).replace(/[-.]+$/u, '') || 'line'
+}

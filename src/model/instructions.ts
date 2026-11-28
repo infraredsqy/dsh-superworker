@@ -20,8 +20,11 @@
  * (the host half's read), so no spelling of it arrives here.
  */
 import type { SuperworkerInstruction } from './records.ts'
-import type { CycleReading, InstructionGroupReading, InstructionReading } from './contract.ts'
+import type { CycleReading, CycleState, InstructionGroupReading, InstructionReading } from './contract.ts'
 import { cutAt, field, text, toMoment } from './fields.ts'
+
+/** The two state words that mean a line is not carrying anything right now: nothing to count a sentence on. */
+const RESTING_STATES: ReadonlySet<CycleState> = new Set<CycleState>(['idle', 'archived'])
 
 /**
  * Read the instructions at that moment.
@@ -45,8 +48,11 @@ export function readInstructions(
     const cycleId = text(entry.cycle) ?? null
     /* Still standing = the word says `live` and no already-reached moment has collected it. A different word in the record (legacy values included), or no readable word at all, counts as archived: anything but `live` is never in force. */
     const standing = recordState === 'live' && closedAt === null
+    /* A sentence bound to a line counts on a line that is in service. The record's two resting words
+     * are `idle` (nothing in hand and no gate, so nothing is being carried) and `archived` (the line is
+     * a finished milestone); a paused line keeps the work it holds settling, so it is in service. */
     const inScope = scope === 'cycle' && cycleId !== null
-      ? (cycleById[cycleId] === undefined ? true : cycleById[cycleId].state !== 'idle')
+      ? (cycleById[cycleId] === undefined ? true : !RESTING_STATES.has(cycleById[cycleId].state))
       : true
     const text_ = text(entry.text)
     const note = text(entry.note)

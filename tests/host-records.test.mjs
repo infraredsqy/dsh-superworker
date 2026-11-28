@@ -52,7 +52,6 @@ const own = (map) => ({ ...map })
 const NODES = {
   n1: {
     title: 'first',
-    tags: ['t0'],
     mode: 'auto',
     weight: 'w1',
     dsh_session: 'sess-1',
@@ -65,7 +64,6 @@ const NODES = {
   // The second node deliberately carries no weight and no dsh_session: absent in the record, absent in the payload.
   n2: {
     title: 'second',
-    tags: [],
     mode: 'manual',
     status: 'todo',
     created_at: '2026-01-04T00:00:00.000Z',
@@ -77,7 +75,6 @@ const CYCLES = [
   {
     id: 'c1',
     title: 'a line',
-    status: 'active',
     created_at: '2026-01-01T00:00:00.000Z',
     updated_at: '2026-01-06T00:00:00.000Z',
     policies: { issue_pool_weight_limit: 8 },

@@ -8,6 +8,7 @@ import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
 import { assertLedgerInitialized } from './initledger';
 import { withLedgerLock } from './ledgerlock';
 import { globalConfigPath, globalHomeDir, nodeConfigPath, RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths';
+import { CYCLE_KINDS } from './types';
 import type { CyclePolicies, CycleRecord } from './types';
 
 /**
@@ -64,7 +65,9 @@ import type { CyclePolicies, CycleRecord } from './types';
  * `get` refuses the same way; `list` has no key to refuse, so it shows the chain up to the named layer — a
  * knob that does not take that layer is shown from the layer below it. The line-level policy keys
  * (parallel / when_shelved / stop_after_nodes / model) live on the line record and are written by
- * `ledger.cycles.setPolicy`; this module does not know them.
+ * `ledger.cycles.setPolicy`; this module does not know them. One line-layer knob is not a policy though:
+ * `kind` is a field of the line record itself, and its cell names that field (`KnobSpec.recordSlot`) so
+ * the chain reads and writes it there — the settings pane keeps one generic vocabulary either way.
  *
  * Defaults: every setting the engine declares carries one — a literal, or a function of the project root
  * when the answer is worked out per project (the worktree mode follows whether the project has a `.git`).
@@ -90,7 +93,9 @@ import type { CyclePolicies, CycleRecord } from './types';
  *
  * Writing the line layer: the `policies` slot of `state.json` is written from this one place
  * (`ledger.cycles.setPolicy` goes through the same slot), read and rewritten as a whole document, holding
- * the record tree's lock throughout, past the init gate first. Writing the machine layer is one record
+ * the record tree's lock throughout, past the init gate first; a knob that owns a field of the record
+ * itself (`kind`) is written onto that field in the same locked read-change-write. Writing the machine
+ * layer is one record
  * file's write under the lock of the record directory it lives in (`<home>/.superworker/meta/ledger.lock`) — the
  * same protocol, its own file, never the project tree's.
  */
@@ -172,6 +177,13 @@ export interface KnobSpec {
   readonly values?: readonly string[];
   /** Which layers this knob accepts; absent takes all four (the reading of a plugin knob). */
   readonly layers?: readonly ConfigLayerName[];
+  /**
+   * The field of the line record this knob's line-layer value lands on, when that value does not ride
+   * in the record's `policies` slot: the record owns the field (`CycleRecord.kind` reads its default
+   * when the key is absent), and the chain reads and writes it there, so one knob keeps one home on
+   * disk. Absent means the value rides in `policies`, like every other line-layer knob.
+   */
+  readonly recordSlot?: 'kind';
   readonly summary: string;
 }
 
@@ -181,7 +193,7 @@ export const CHAIN_LAYERS: readonly ConfigLayerName[] = ['node', 'cycle', 'proje
 /** The layers a built-in setting accepts: a setting governs the whole project or the whole machine, and the two narrow layers have no reader. */
 export const SETTING_LAYERS: readonly ConfigLayerName[] = ['project', 'global'];
 
-/** The settings the core itself reads. Vocabulary and defaults are in the table below. The four line policies live here too: a line policy is a knob that takes the line layer only, so `config set --cycle` is their one door. */
+/** The settings the core itself reads. Vocabulary and defaults are in the table below. The line policies live here too: a line policy is a knob that takes the line layer only, so `config set --cycle` is their one door. */
 export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
   max_agents: {
     kind: 'integer',
@@ -203,6 +215,15 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
     default: (root: string) => (existsSync(join(root, '.git')) ? 'fork' : 'off'),
     layers: SETTING_LAYERS,
     summary: 'whether a node gets a worktree of its own: fork by default in a git project, off otherwise',
+  },
+  kind: {
+    kind: 'word',
+    values: CYCLE_KINDS,
+    // The record's own rule: a line that is not `code` names its kind, a `code` line carries no key.
+    default: 'code',
+    layers: ['cycle'],
+    recordSlot: 'kind',
+    summary: 'what this line works on: type-scoped plugins are asked only on a line whose kind they declare, and `none` subscribes none of them',
   },
   when_shelved: {
     kind: 'word',
@@ -604,13 +625,38 @@ async function readLayerValues(
   return mergeLayerValues(data as Record<string, unknown>, specs, layer, read.numberLiterals);
 }
 
-/** The line layer: the knobs recognised in the `policies` slot, read loosely — an unrecognised value counts as unsaid (the old rule of the state record). */
+/** The line layer: the knobs recognised in the `policies` slot, read loosely — an unrecognised value counts as unsaid (the old rule of the state record). A knob whose value rides on a field of the record itself is not read here: that field is its one home (`cycleRecordValues`). */
 function cycleLayerValues(
   policies: unknown,
   specs: Readonly<Record<string, KnobSpec>>,
 ): Record<string, ConfigValue> {
   if (policies === null || typeof policies !== 'object' || Array.isArray(policies)) return {};
-  return mergeLayerValues(policies as Record<string, unknown>, specs, 'cycle');
+  const out = mergeLayerValues(policies as Record<string, unknown>, specs, 'cycle');
+  for (const [key, spec] of Object.entries(specs)) {
+    if (spec.recordSlot !== undefined) delete out[key];
+  }
+  return out;
+}
+
+/**
+ * The line layer's other half: the knobs whose value is written on a field of the line record rather
+ * than in its `policies` slot (see `KnobSpec.recordSlot`). Read through the same gate as every other
+ * layer value, so a word outside the vocabulary counts as unsaid exactly as it would in a file layer,
+ * and the cell's factory default is what a record stating nothing reads as.
+ */
+function cycleRecordValues(
+  record: CycleRecord,
+  specs: Readonly<Record<string, KnobSpec>>,
+): Record<string, ConfigValue> {
+  const out: Record<string, ConfigValue> = {};
+  for (const [key, spec] of Object.entries(specs)) {
+    const field = spec.recordSlot;
+    if (field === undefined) continue;
+    if (!acceptedLayers(spec).includes('cycle')) continue;
+    const parsed = parseConfigValue(spec.kind, (record as unknown as Record<string, unknown>)[field], spec.values);
+    if (parsed !== null) out[key] = parsed;
+  }
+  return out;
 }
 
 /** Find one line's record in state.json through the engine's one lines reading; an id that is not there reports `cycle_not_found` — the one finding-and-refusing (`cycleRecordOrRefuse`) the cycles verbs and the conductor's line reader answer through too. */
@@ -700,7 +746,10 @@ async function chainValues(
     const lineId = narrow.cycle ?? (narrow.node === undefined ? null : cycleHoldingNode(ledger, paths, narrow.node));
     if (lineId !== null) {
       const record = cycleRecordOrRefuse(paths, ledger, lineId);
-      stated.push(['cycle', cycleLayerValues(record.policies, specs)]);
+      stated.push([
+        'cycle',
+        { ...cycleLayerValues(record.policies, specs), ...cycleRecordValues(record, specs) },
+      ]);
     }
   }
   if (narrow.node !== undefined) {
@@ -778,27 +827,50 @@ async function writeLayerFile(path: string, key: string, stored: ConfigValue | n
 }
 
 /**
+ * Finding the line layer's home for one value: the record field a record-slot knob writes, together with
+ * the spelling that field carries no key for. The cell's factory default is that spelling — the record
+ * reads its absence as the default (`CycleRecord.kind` absent is `code`), so writing it back would be a
+ * second spelling of one fact. `null` for a knob that rides in the `policies` slot.
+ */
+function recordSlotOf(spec: KnobSpec): { readonly field: 'kind'; readonly blank: ConfigValue | null } | null {
+  const field = spec.recordSlot;
+  if (field === undefined) return null;
+  const stated = spec.default;
+  return { field, blank: stated === null || typeof stated === 'function' ? null : stated };
+}
+
+/**
  * Writing the line layer: the `policies` slot of this line's record in `state.json`, read and rewritten as
  * a whole document, past the init gate first, holding the lock throughout. After everything is taken off,
  * the emptied `policies` slot stays on the record, and `updated_at` moves with every write.
+ *
+ * A knob that owns a field of the record instead (`slot`) is written there: `unset` and the factory
+ * default both take the key off, so the record keeps one spelling for "nobody stated it".
  */
 async function writeCyclePolicy(
   paths: RecordPaths,
   cycleId: string,
   key: string,
   stored: ConfigValue | null,
+  slot: { readonly field: 'kind'; readonly blank: ConfigValue | null } | null,
 ): Promise<void> {
   assertLedgerInitialized(paths);
   await withLedgerLock(paths, async () => {
     const ledger = await readStateLedger(paths);
     const record = cycleRecordOrRefuse(paths, ledger, cycleId);
-    const raw: unknown = record.policies;
-    const stated: CyclePolicies = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
-      ? (raw as CyclePolicies)
-      : {};
-    if (stored === null) delete stated[key];
-    else stated[key] = stored;
-    record.policies = stated;
+    if (slot !== null) {
+      const fields = record as unknown as Record<string, unknown>;
+      if (stored === null || stored === slot.blank) delete fields[slot.field];
+      else fields[slot.field] = stored;
+    } else {
+      const raw: unknown = record.policies;
+      const stated: CyclePolicies = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+        ? (raw as CyclePolicies)
+        : {};
+      if (stored === null) delete stated[key];
+      else stated[key] = stored;
+      record.policies = stated;
+    }
     record.updated_at = nowSeconds();
     await atomicWriteJson(paths.stateJson, ledger.data, jsonOptionsForRecord('state'));
   });
@@ -871,9 +943,10 @@ async function landWrite(
   key: string,
   stored: ConfigValue | null,
   options: ConfigNamespaceOptions,
+  spec: KnobSpec,
 ): Promise<void> {
   if (point.layer === 'cycle') {
-    await writeCyclePolicy(paths, point.cycle, key, stored);
+    await writeCyclePolicy(paths, point.cycle, key, stored, recordSlotOf(spec));
     return;
   }
   const path = layerPathOf(paths, point, options);
@@ -961,16 +1034,16 @@ export function createConfigNamespace(
       const point = layerPointOf(at, 'set');
       const rootHere = rootOf(dir, root, point.layer !== 'global');
       const specs = await specsHere(rootHere);
-      const { stored } = await validated(rootHere, key, value, point, specs);
-      await landWrite(recordPaths(rootHere), point, key, stored, options);
+      const { spec, stored } = await validated(rootHere, key, value, point, specs);
+      await landWrite(recordPaths(rootHere), point, key, stored, options, spec);
     },
 
     unset: async (key: string, at: ConfigLayer, dir?: string) => {
       const point = layerPointOf(at, 'unset');
       const rootHere = rootOf(dir, root, point.layer !== 'global');
       const specs = await specsHere(rootHere);
-      await validated(rootHere, key, null, point, specs);
-      await landWrite(recordPaths(rootHere), point, key, null, options);
+      const { spec } = await validated(rootHere, key, null, point, specs);
+      await landWrite(recordPaths(rootHere), point, key, null, options, spec);
     },
 
     list: async (at?: ConfigLayer, dir?: string) => {
