@@ -28,9 +28,9 @@ import type { WordKey } from './locales/index.ts'
 export type ControlKind = 'pick' | 'num' | 'toggle' | 'text'
 
 /** The categories the index names, in the order they stand there. `line` is the pane's own category — one line picked at its head, not keys of the wide reading. */
-export type ConfigGroup = 'general' | 'issue' | 'test' | 'review' | 'line'
+export type ConfigGroup = 'general' | 'issue' | 'test' | 'review' | 'split' | 'line'
 
-export const CONFIG_GROUPS: readonly ConfigGroup[] = ['general', 'issue', 'test', 'review', 'line']
+export const CONFIG_GROUPS: readonly ConfigGroup[] = ['general', 'issue', 'test', 'review', 'split', 'line']
 
 /** Each category's name, as a dictionary key. */
 export const GROUP_WORDS: Readonly<Record<ConfigGroup, WordKey>> = {
@@ -38,6 +38,7 @@ export const GROUP_WORDS: Readonly<Record<ConfigGroup, WordKey>> = {
   issue: 'config.group.issue',
   test: 'config.group.test',
   review: 'config.group.review',
+  split: 'config.group.split',
   line: 'config.group.line',
 }
 
@@ -147,6 +148,20 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     kind: 'num',
     group: 'review',
   },
+  file_split: {
+    key: 'file_split',
+    name: 'config.row.file_split.name',
+    caption: 'config.row.file_split.caption',
+    kind: 'toggle',
+    group: 'split',
+  },
+  split_line_threshold: {
+    key: 'split_line_threshold',
+    name: 'config.row.split_line_threshold.name',
+    caption: 'config.row.split_line_threshold.caption',
+    kind: 'num',
+    group: 'split',
+  },
   answer: {
     key: 'answer',
     name: 'config.row.answer.name',
@@ -211,6 +226,8 @@ const KNOWN_LINE_PLUGIN_CAPTIONS: Readonly<Record<string, WordKey>> = {
   test_seconds_limit: 'config.line.row.test_seconds_limit.caption',
   review_auto: 'config.line.row.review_auto.caption',
   max_review_rounds: 'config.line.row.max_review_rounds.caption',
+  file_split: 'config.line.row.file_split.caption',
+  split_line_threshold: 'config.line.row.split_line_threshold.caption',
 }
 
 /** Whether this key's declaration lets a line carry it: the reading hands the layers the engine declared. */
@@ -257,6 +274,7 @@ export function groupOfUnregistered(key: string): ConfigGroup {
   if (key.startsWith('issue_')) return 'issue'
   if (key.startsWith('test_')) return 'test'
   if (key.startsWith('review_') || key.startsWith('max_review_')) return 'review'
+  if (key.startsWith('split_')) return 'split'
   return 'general'
 }
 

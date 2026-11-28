@@ -11,4 +11,4 @@
 - `ledger-*` `layout` `atomic-write` — 立起记录目录、布局与写入底座；`ledger-merge` 锁合并规则，`merge-ledger-bin` 锁进程入口的 argv 与退出码映射
 - `conductor-*` `config` `sessions` `env-switches` `clock` `tempclean` `handle-additions` `doctor-*` — 推线、设置、会话、运行期开关、时刻、清理与体检
 - `executor` `fs-helpers` `handle-home` `global-setup` — 几条接缝（含句柄的机器层）与全库的前后哈希守卫
-- `plugin-*` — 插件框架，外加自带的四份插件
+- `plugin-*` — 插件框架，外加自带的五份插件

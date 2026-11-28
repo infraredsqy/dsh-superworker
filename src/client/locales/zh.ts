@@ -194,6 +194,7 @@ export const zh = {
   'config.group.issue': '问题',
   'config.group.test': '测试',
   'config.group.review': '验收',
+  'config.group.split': '拆分',
   'config.group.line': '管线',
   'config.line.pick.aria': '选择要设置的管线',
   'config.line.state.running': '进行中',
@@ -232,6 +233,10 @@ export const zh = {
   'config.row.review_auto.caption': '管线排空时自动插入验收节点，对照规划意图做整线验收后归档',
   'config.row.max_review_rounds.name': '最大自动验收轮次',
   'config.row.max_review_rounds.caption': '自动验收最多进行的轮数，上限那一轮只判不再加节点；留空则不限制',
+  'config.row.file_split.name': '大文件自动拆分',
+  'config.row.file_split.caption': '节点完成时若其改动过的源码文件超过行数阈值，自动插入拆分节点评估',
+  'config.row.split_line_threshold.name': '文件行数阈值',
+  'config.row.split_line_threshold.caption': '改动过的源码文件达到该行数才触发拆分评估，出厂 1500 行',
   /* The line category's rows: the engine's own line-layer knobs, then the plugin knobs a line may
    * carry — the knobs keep the names the project rows use, and speak these captions under the picker. */
   'config.line.row.kind.name': '管线类型',
@@ -250,6 +255,8 @@ export const zh = {
   'config.line.row.test_seconds_limit.caption': '该管线专属的测试耗时阈值（秒），留空则继承项目配置',
   'config.line.row.review_auto.caption': '该管线排空时是否自动插入验收节点，设置后覆盖项目配置；none 线需在此层显式开启',
   'config.line.row.max_review_rounds.caption': '该管线专属的自动验收轮数上限，留空则继承项目配置',
+  'config.line.row.file_split.caption': '该管线节点完成时是否检查大文件并插入拆分节点，设置后覆盖项目配置',
+  'config.line.row.split_line_threshold.caption': '该管线专属的文件行数阈值，留空则继承项目配置',
 
   /* ── What a node is waiting on ────────────────────────────────────────────────────────────── */
   /* The owed-prerequisite sentence is asked for in two pieces, around the number: the panel styles

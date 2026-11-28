@@ -324,3 +324,65 @@ test('both languages describe the acceptance-review section with the same keys',
     assert.ok(typeof enWords[key] === 'string' && enWords[key].length > 0, `en misses ${key}`)
   }
 })
+
+/* ── The file-split section: exactly two controls, in both languages ────────────────────────── */
+
+test('the split section is exactly two controls: the switch and the line threshold, both described', () => {
+  assert.equal(KNOWN_CONFIG_ROWS['file_split'].kind, 'toggle', 'the large-file switch draws as on / off')
+  assert.equal(KNOWN_CONFIG_ROWS['file_split'].group, 'split')
+  assert.equal(KNOWN_CONFIG_ROWS['split_line_threshold'].kind, 'num', 'the line threshold draws as a number')
+  assert.equal(KNOWN_CONFIG_ROWS['split_line_threshold'].group, 'split')
+  for (const key of ['file_split', 'split_line_threshold']) {
+    const words = rowWords(t, KNOWN_CONFIG_ROWS[key])
+    assert.ok(words.name.length > 0 && words.caption.length > 0, `${key} has its own name and caption`)
+  }
+})
+
+test('the split keys form their own section, after review and before the pipelines, with no other keys in it', () => {
+  const sections = configSectionsOf({
+    worktree_mode: entry('off'),
+    review_auto: entry('on', 'default'),
+    file_split: entry('on', 'default'),
+    split_line_threshold: entry('-', 'default'),
+  })
+  assert.deepEqual(sections.map((section) => section.group), ['general', 'review', 'split'])
+  assert.deepEqual(sections.map((section) => section.rows.map((row) => row.key)), [
+    ['worktree_mode'],
+    ['review_auto'],
+    ['file_split', 'split_line_threshold'],
+  ])
+  assert.equal(t(GROUP_WORDS[sections[2].group]), '拆分')
+})
+
+test('the split knobs carry on the line layer, with the line-flavored captions and one name', () => {
+  const rows = lineRowsOf({
+    file_split: { value: 'on', layer: 'cycle', layers: ['node', 'cycle', 'project', 'global'] },
+    split_line_threshold: { value: '-', layer: 'default', layers: ['node', 'cycle', 'project', 'global'] },
+  })
+  assert.deepEqual(rows.map((row) => row.key), ['file_split', 'split_line_threshold'])
+  const switchRow = rows[0]
+  assert.equal(switchRow.name, KNOWN_CONFIG_ROWS['file_split'].name, 'the same knob, one name')
+  assert.notEqual(switchRow.caption, KNOWN_CONFIG_ROWS['file_split'].caption, 'its caption under the picker is the line-flavored one')
+  assert.ok(rowWords(t, switchRow).caption.includes('该管线'), 'the line caption speaks the line layer')
+  assert.equal(rows[1].kind, 'num')
+})
+
+test('an unregistered split-plugin key falls into the split section by its prefix', () => {
+  assert.equal(groupOfUnregistered('split_extra'), 'split')
+})
+
+test('both languages describe the file-split section with the same keys', () => {
+  const keys = [
+    'config.group.split',
+    'config.row.file_split.name',
+    'config.row.file_split.caption',
+    'config.row.split_line_threshold.name',
+    'config.row.split_line_threshold.caption',
+    'config.line.row.file_split.caption',
+    'config.line.row.split_line_threshold.caption',
+  ]
+  for (const key of keys) {
+    assert.ok(typeof zhWords[key] === 'string' && zhWords[key].length > 0, `zh misses ${key}`)
+    assert.ok(typeof enWords[key] === 'string' && enWords[key].length > 0, `en misses ${key}`)
+  }
+})
