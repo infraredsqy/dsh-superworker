@@ -1,0 +1,189 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SimulatedExecutor } from '../src/executor';
+import { open } from '../src/open';
+import { answer } from '../src/words/router';
+import type { WordsIO } from '../src/words/types';
+
+/**
+ * `dag list` opens on the unfinished graph. `completed` nodes are history: they only pile up, and a
+ * bare listing of a graph holding hundreds of them would pour all of it into the caller's context.
+ * Two escape hatches put the history back — `--all` and an explicit `--status` — and the count the
+ * default kept back is one sentence on stderr, never on stdout, whose JSON array is the contract every
+ * caller parses. The engine's own `ledger.dag.list()` keeps answering a bare call with the whole
+ * table: the default is the word's, not the record layer's.
+ */
+
+let root: string;
+let superworker: ReturnType<typeof open>;
+
+/** The fixture's nodes, by the name the assertions read them under. */
+interface Fixture {
+  readonly open: string;
+  readonly openTagged: string;
+  readonly parked: string;
+  readonly done: string;
+  readonly doneTagged: string;
+}
+
+let nodes: Fixture;
+
+function io(): WordsIO {
+  return { root, homeDir: join(root, '_home'), executor: new SimulatedExecutor(), openerAvailable: true };
+}
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'superworker-dag-list-'));
+  superworker = open(root);
+  await superworker.ledger.init();
+  const openOne = await superworker.ledger.dag.add({ title: 'an open node' });
+  const openTagged = await superworker.ledger.dag.add({ title: 'an open tagged node', tags: ['coding'] });
+  const parked = await superworker.ledger.dag.add({ title: 'a parked node' });
+  const done = await superworker.ledger.dag.add({ title: 'a delivered node' });
+  const doneTagged = await superworker.ledger.dag.add({ title: 'a delivered tagged node', tags: ['writing'] });
+  await superworker.ledger.dag.setStatus(parked.id, 'shelved');
+  await superworker.ledger.dag.setStatus(done.id, 'completed');
+  await superworker.ledger.dag.setStatus(doneTagged.id, 'completed');
+  nodes = {
+    open: openOne.id,
+    openTagged: openTagged.id,
+    parked: parked.id,
+    done: done.id,
+    doneTagged: doneTagged.id,
+  };
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+  root = undefined!;
+  superworker = undefined!;
+});
+
+/** One word's answer, with the listing parsed off stdout. */
+async function listing(argv: readonly string[]) {
+  const result = await answer(argv, io());
+  expect(result.code, `${argv.join(' ')} answered ${result.code}: ${result.stderr}`).toBe(0);
+  const rows = JSON.parse(result.stdout) as Array<{ id: string; status: string }>;
+  return { result, rows, ids: rows.map((row) => row.id).sort() };
+}
+
+describe('the default listing: unfinished nodes only', () => {
+  it('leaves the completed history out, keeps stdout a plain JSON array, and names the count on stderr', async () => {
+    const { result, rows, ids } = await listing(['dag', 'list']);
+    expect(ids).toEqual([nodes.open, nodes.openTagged, nodes.parked].sort());
+    expect(rows.every((row) => row.status !== 'completed')).toBe(true);
+    // stdout is the array the callers parse: the note rides on the other stream, in its own words.
+    expect(result.stdout).not.toContain('hidden');
+    expect(result.stderr).toContain('2 completed node(s) hidden');
+    expect(result.stderr).toContain('--all');
+    expect(result.stderr).toContain('--status completed');
+    expect(result.stderr).toContain('dag search');
+  });
+
+  it('the engine keeps its own default: `ledger.dag.list()` still answers the whole table', async () => {
+    expect(await superworker.ledger.dag.list()).toHaveLength(5);
+  });
+
+  it('nothing is hidden when there is no history: no note, stdout the same array', async () => {
+    const empty = mkdtempSync(join(tmpdir(), 'superworker-dag-list-empty-'));
+    try {
+      const bare = open(empty);
+      await bare.ledger.init();
+      await bare.ledger.dag.add({ title: 'the only node' });
+      const answered = await answer(['dag', 'list'], { root: empty, homeDir: join(empty, '_home') });
+      expect(answered.code).toBe(0);
+      expect(JSON.parse(answered.stdout)).toHaveLength(1);
+      expect(answered.stderr).toBe('');
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
+  it('--limit caps the rows this line shows, not the count the default kept back', async () => {
+    const { rows, result, ids } = await listing(['dag', 'list', '--limit', '2']);
+    expect(rows).toHaveLength(2);
+    expect(ids.every((id) => id !== nodes.done && id !== nodes.doneTagged)).toBe(true);
+    expect(result.stderr).toContain('2 completed node(s) hidden');
+  });
+
+  it('--verbose grows the unfinished rows and hides the same way', async () => {
+    const { rows, result } = await listing(['dag', 'list', '--verbose']);
+    expect(rows.every((row) => row.status !== 'completed')).toBe(true);
+    for (const row of rows as unknown as Array<Record<string, unknown>>) {
+      expect(Array.isArray(row.deps)).toBe(true);
+      expect(Array.isArray(row.dependents)).toBe(true);
+    }
+    expect(result.stderr).toContain('2 completed node(s) hidden');
+  });
+
+  it('--ready answers runnable nodes only, and the note stays away: no completed row could have shown', async () => {
+    const { rows, result } = await listing(['dag', 'list', '--ready']);
+    expect(rows.every((row) => row.status === 'todo')).toBe(true);
+    expect(result.stderr).toBe('');
+  });
+
+  it('--tags counts what that range would have shown: a completed row inside it is hidden and named', async () => {
+    // The untagged rows stay in every range, the coding one does not enter this one, and both tagged
+    // and untagged completed rows would have shown — so both are what the default keeps back.
+    const { ids, result } = await listing(['dag', 'list', '--tags', 'writing']);
+    expect(ids).toEqual([nodes.open, nodes.parked].sort());
+    expect(result.stderr).toContain('2 completed node(s) hidden');
+  });
+});
+
+describe('the escape hatches: --all, -a, and an explicit --status', () => {
+  it('--all lists every status and leaves no note', async () => {
+    const { ids, result } = await listing(['dag', 'list', '--all']);
+    expect(ids).toEqual([nodes.open, nodes.openTagged, nodes.parked, nodes.done, nodes.doneTagged].sort());
+    expect(result.stderr).toBe('');
+  });
+
+  it('-a is the same flag', async () => {
+    expect((await listing(['dag', 'list', '-a'])).ids).toEqual(
+      [nodes.open, nodes.openTagged, nodes.parked, nodes.done, nodes.doneTagged].sort(),
+    );
+  });
+
+  it('--status completed reads the history alone, and --status with every status reads all of it', async () => {
+    const completed = await listing(['dag', 'list', '--status', 'completed']);
+    expect(completed.ids).toEqual([nodes.done, nodes.doneTagged].sort());
+    expect(completed.result.stderr).toBe('');
+
+    const every = await listing(['dag', 'list', '--status', 'todo', 'shelved', 'completed']);
+    expect(every.ids).toEqual([nodes.open, nodes.openTagged, nodes.parked, nodes.done, nodes.doneTagged].sort());
+    expect(every.result.stderr).toBe('');
+  });
+
+  it('an explicit --status outranks --all: the named statuses are what is listed', async () => {
+    const { ids } = await listing(['dag', 'list', '--all', '--status', 'shelved']);
+    expect(ids).toEqual([nodes.parked]);
+  });
+});
+
+describe('a graph with a long history', () => {
+  it('a bare listing answers the open nodes only, however many completed ones sit behind them', async () => {
+    for (let index = 0; index < 30; index += 1) {
+      const node = await superworker.ledger.dag.add({ title: `delivered ${index}` });
+      await superworker.ledger.dag.setStatus(node.id, 'completed');
+    }
+    const { rows, result } = await listing(['dag', 'list']);
+    expect(rows).toHaveLength(3);
+    expect(result.stderr).toContain('32 completed node(s) hidden');
+    expect(Buffer.byteLength(result.stdout, 'utf8')).toBeLessThan(2000);
+  });
+});
+
+describe('the page', () => {
+  it('reads the default out and names both escape hatches, with no stale claim of a default that includes history', async () => {
+    const page = await answer(['dag', 'list', '--help'], io());
+    expect(page.code).toBe(0);
+    expect(page.stdout).toContain('unfinished graph');
+    expect(page.stdout).toContain('--all');
+    expect(page.stdout).toContain('-a');
+    expect(page.stdout).not.toContain('Includes `completed` nodes at the end by default');
+    // The usage line carries the new flag beside the others.
+    expect(page.stdout).toMatch(/usage: dag list[\s\S]*?\[--all\]/u);
+  });
+});

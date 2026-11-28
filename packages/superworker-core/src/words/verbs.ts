@@ -654,17 +654,40 @@ export const dagReviveVerb = run("dag revive", async (call) => {
   return { stdout: `REVIVED: ${node.title ?? ''} -> todo` };
 });
 
-/** `dag list`: the rows as one JSON line (the compact spelling). */
+/**
+ * `dag list`: the rows as one JSON line (the compact spelling).
+ *
+ * The listing opens on the unfinished graph: `completed` nodes are history, they only pile up, and a
+ * bare listing of a graph holding hundreds of them would pour all of it into the caller's context.
+ * `--all` puts the history back, and an explicit `--status` names its own answer — the default only
+ * shapes the line that says neither. The unfinished rows are kept back here rather than by the
+ * engine's own status filter so that `--limit` still counts the rows this line shows; how many rows
+ * the default kept back is one sentence on stderr, never on stdout, whose JSON array is what
+ * callers parse.
+ */
 export const dagListVerb = run("dag list", async (call) => {
   const { values, superworker } = call;
+  const statuses: NodeStatus[] | undefined =
+    values.status === undefined || values.status.length === 0 ? undefined : values.status;
+  const unfinished = statuses === undefined && values.all !== true;
+  const limit = values.limit === undefined ? 0 : Number(values.limit);
   const filter: Record<string, unknown> = {};
   if (values.ready === true) filter.ready = true;
-  if (values.status !== undefined && values.status.length > 0) filter.status = values.status;
+  if (statuses !== undefined) filter.status = statuses;
   if (values.tags !== undefined) filter.tags = splitTags(values.tags);
-  if (values.limit !== undefined) filter.limit = Number(values.limit);
-  const rows = await superworker.ledger.dag.list(filter);
-  return { stdout: pyCompact(values.verbose === true ? await verboseList(superworker, rows) : rows) };
+  if (!unfinished) filter.limit = limit;
+  const listed = await superworker.ledger.dag.list(filter);
+  const shown = unfinished ? listed.filter((row) => row.status !== 'completed') : listed;
+  const rows = unfinished && limit > 0 ? shown.slice(0, limit) : shown;
+  const stdout = pyCompact(values.verbose === true ? await verboseList(superworker, rows) : rows);
+  const hidden = listed.length - shown.length;
+  return hidden > 0 ? { stdout, stderr: hiddenNote(hidden) } : { stdout };
 });
+
+/** The one line a default listing leaves when it kept `completed` nodes back. */
+function hiddenNote(hidden: number): string {
+  return `(${hidden} completed node(s) hidden; pass --all or --status completed, or run dag search, to see them)`;
+}
 
 /** `dag list --verbose`: each row grows its two dependency lists, spelled the same way. */
 async function verboseList(superworker: Superworker, rows: readonly unknown[]): Promise<unknown[]> {

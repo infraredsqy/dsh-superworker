@@ -37,7 +37,7 @@ disable-model-invocation: true
 1. 读 `shared/superworker/philosophy.md`；与用户沟通遵守 `shared/superworker/talking.md`（每次一个问题、四要素齐全、术语层级按 `config get answer`）。
 2. 读项目 `docs/` 与相关规格文档。
 3. **建图或改图时**（纯查图跳过），用 `config get test_tier` 查看测试档（`full` / `minimal`，默认 `full`）。若该项目尚未配置且本次需要 `minimal`，只问一次并给出建议（demo/快速原型 → `minimal`，长期维护产品 → `full`），由用户拍板后执行 `config set test_tier minimal` 写入 `.superworker/config.json`。两档定义见 [`../sw-conduct/SKILL.md`](../sw-conduct/SKILL.md) 的「测试档与验证」。**禁止把配置写入项目根的 `AGENTS.md` / `CLAUDE.md`**；`worktree_mode` 同理，走 `config set worktree_mode`。
-4. 读图与 cycle 状态：先调用 `dag --help` 确认命令集，再用 `dag list` 看图骨架（或针对具体功能用 `dag search` 合并正则如 `a|b|c` 检索），命中节点后用 `dag info` 查看详情与直接依赖，需要时按路径读 `spec.md`。同时执行 `cycle list` 和 `cycle current`，确认当前活跃的 cycle 及其 `tags` 覆盖范围。
+4. 读图与 cycle 状态：先调用 `dag --help` 确认命令集，再用 `dag list` 看图骨架（默认只列未完成节点，`completed` 历史不在其中——确实要看历史时加 `--all` 或 `--status completed`；或针对具体功能用 `dag search` 合并正则如 `a|b|c` 检索），命中节点后用 `dag info` 查看详情与直接依赖，需要时按路径读 `spec.md`。同时执行 `cycle list` 和 `cycle current`，确认当前活跃的 cycle 及其 `tags` 覆盖范围。
 
 用户已定过的全局/cycle 约束会随上下文注入，直接遵守，不要猜测。
 
@@ -127,7 +127,7 @@ disable-model-invocation: true
 
 ## 查询模式
 
-查询图结构、就绪状态或节点详情时，使用 `dag` 查询命令（`dag list` 默认按 urgency×importance 排序、`completed` 沉底；定位节点优先 `dag search`，看详情用 `dag info`，看内容再读 `spec.md`）。提炼关键信息作答，不要直接 dump 原始 JSON。
+查询图结构、就绪状态或节点详情时，使用 `dag` 查询命令（`dag list` 按 urgency×importance 排序未完成节点、不列 `completed` 历史——看历史用 `--all` 或 `--status completed`；定位节点优先 `dag search`，看详情用 `dag info`，看内容再读 `spec.md`）。提炼关键信息作答，不要直接 dump 原始 JSON。
 
 ## 边界
 

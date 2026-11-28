@@ -37,7 +37,7 @@ Write in a crisp, professional specification register rather than prose. Choose 
 1. Read `shared/superworker/philosophy.md`; communicate with the user following `shared/superworker/talking.md` (one question at a time, all four elements, terminology matched to `config get answer`).
 2. Read the project's `docs/` and relevant specifications.
 3. **When creating or modifying the graph** (skip for pure queries), check `config get test_tier` (`full` / `minimal`, default `full`). If unset on this project and this run needs `minimal`, ask once with a recommendation (demo/prototype → `minimal`; long-term product → `full`), then write the user's decision with `config set test_tier minimal` into `.superworker/config.json`. See "Test Tier and Verification" in [`../sw-conduct/SKILL.md`](../sw-conduct/SKILL.md). **Never write settings into root `AGENTS.md` or `CLAUDE.md`**; `worktree_mode` works the same way via `config set worktree_mode`.
-4. Read the DAG and cycles: run `dag --help` to confirm commands, then `dag list` for the skeleton (or `dag search` with a merged regex like `a|b|c` for a specific feature). For matching nodes, inspect `dag info` and direct dependencies, and read `spec.md` by path if needed. Run `cycle list` and `cycle current` to see running/waiting cycles and their `tags` coverage.
+4. Read the DAG and cycles: run `dag --help` to confirm commands, then `dag list` for the skeleton—it lists the unfinished nodes only (`--all` or `--status completed` adds the `completed` history back when that history is what you are reading), or `dag search` with a merged regex like `a|b|c` for a specific feature. For matching nodes, inspect `dag info` and direct dependencies, and read `spec.md` by path if needed. Run `cycle list` and `cycle current` to see running/waiting cycles and their `tags` coverage.
 
 Active global/cycle constraints are already injected into context; follow them directly rather than guessing.
 
@@ -127,7 +127,7 @@ Commits (up to two, as applicable):
 
 ## Query Mode
 
-Use `dag` query commands (`dag list` sorts by urgency×importance with `completed` at the bottom; prefer `dag search` to locate nodes, `dag info` for details, and read `spec.md` when judging content). Summarize key findings; never dump raw JSON.
+Use `dag` query commands (`dag list` sorts the unfinished nodes by urgency×importance and leaves the `completed` history out—`--all` or `--status completed` reads that history; prefer `dag search` to locate nodes, `dag info` for details, and read `spec.md` when judging content). Summarize key findings; never dump raw JSON.
 
 ## Boundaries
 

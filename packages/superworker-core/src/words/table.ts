@@ -1159,7 +1159,7 @@ const GROUPS = {
       {
         "word": "list",
         "prog": "dag list",
-        "description": "List nodes sorted by urgency × importance. Includes `completed` nodes at the end by default (without score); use `--status todo --limit N` when inspecting active work, or `--status completed` to verify unfamiliar UUIDs in `deps` before treating them as dangling refs.",
+        "description": "List nodes sorted by urgency × importance. The default listing is the unfinished graph (`todo` and `shelved`); `completed` nodes are history and stay out of it unless `--all` asks for them, and an explicit `--status` lists whatever it names (`--status completed` is how an unfamiliar UUID in `deps` is checked before it is treated as a dangling ref).",
         "positionals": [],
         "options": [
           {
@@ -1187,6 +1187,13 @@ const GROUPS = {
               "completed"
             ],
             "help": "Filter by status(es): --status todo shelved completed",
+          },
+          {
+            "flags": [
+              "--all",
+              "-a"
+            ],
+            "help": "Include `completed` nodes; without it the listing is the unfinished graph (`todo`, `shelved`). An explicit `--status` outranks this flag and the default",
           },
           {
             "flags": [
