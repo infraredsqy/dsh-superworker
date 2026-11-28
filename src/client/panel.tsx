@@ -1,5 +1,5 @@
 /**
- * The main panel's shell: the five-pane tab row, switching between views, the fetch lines for
+ * The main panel's shell: the six-pane tab row, switching between views, the fetch lines for
  * readings and preferences, and the assembly of each pane.
  *
  * Each pane's own layout is its own document: the node page `board.tsx` (the band, and the two
@@ -7,11 +7,11 @@
  * the list `detail.tsx`), the overview `overview.tsx` (with its layout in `overview-geom.ts`, the
  * session-event windows in `session-events.ts`, its empty stage in `overview-empty.tsx`, and its
  * standing launch corner in `overview-launch.tsx`), instruction book `notes.tsx`, project settings
- * `config.tsx`, and the issue pane `pool.tsx`; the modal is `delete-confirm.tsx`; the legacy-directory
- * notice that replaces the whole stage is `legacy.tsx`; the reading widgets shared by the node page
- * and the instruction book are in `marks.tsx`.
+ * `config.tsx`, the issue pane `pool.tsx`, and the spark pool `spark.tsx`; the modal is
+ * `delete-confirm.tsx`; the legacy-directory notice that replaces the whole stage is `legacy.tsx`;
+ * the reading widgets shared by the node page and the instruction book are in `marks.tsx`.
  *
- * Not a single reading is computed here: the four records arrive through the port, and the pure
+ * Not a single reading is computed here: the five records arrive through the port, and the pure
  * functions in `src/model` read them into the reading for this moment; this layer only draws it. The
  * panel's own display preferences live in the Host's settings document, read and written through
  * the port in `prefs.ts`.
@@ -41,9 +41,10 @@ import { DeleteConfirm } from './delete-confirm.tsx'
 import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
 import { IssuePool } from './pool.tsx'
+import { SparkPool } from './spark.tsx'
 import { PaneFrame } from './widgets.tsx'
 
-/* The five views, in tab order: the ids are the settings document's own list (VIEW_IDS). Every pane
+/* The six views, in tab order: the ids are the settings document's own list (VIEW_IDS). Every pane
  * fills the stage's footprint; the word on each tab is looked up when the tab row is drawn. */
 const VIEWS = VIEW_IDS
 
@@ -199,6 +200,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * pane's own corner control writes it back at once. */
   const [overviewMode, setOverviewMode] = usePreference<OverviewMode>(stored.overviewMode)
   const [otherStates, setOtherStates] = usePreference<boolean>(stored.otherStates)
+  /* The spark pool's own filter: the settings page is where it is flipped, and this screen reads it
+   * on the same road as the archived flag below — the document leads. */
+  const [closedSparks] = usePreference<boolean>(stored.closedSparks)
   /* This screen only reads the archived flag — the settings page is where it is flipped — but it
    * takes the same road as the three above: one hook is what every preference this pane reads goes
    * through, so the next field that becomes writable here does not have to be re-plumbed onto a
@@ -247,7 +251,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * open a second migration session for the same workspace. */
   const [consulting, setConsulting] = React.useState(false)
 
-  /* The one channel: every reading this panel draws arrives as a frame — the four records and the
+  /* The one channel: every reading this panel draws arrives as a frame — the five records and the
    * record's session side, read together at one moment by the host and pushed whenever they change
    * (a word writing files, a session starting or ending, this panel's own write). So there is no
    * fetch beat to keep in step with anything: the panes render one fact, and the frame's own moment
@@ -345,6 +349,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
         cycles: reading.cycles,
         instructions: reading.instructions,
         issues: reading.issues,
+        sparks: reading.sparks,
         /* The table travels with the reading, read on the host off the issue plugin's own declaration:
          * the browser half cannot open a file, and a second copy of the numbers here would be the
          * drift this whole arrangement exists to prevent. */
@@ -367,9 +372,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   }, [project, claims, notes, alive])
 
   /* Whether this workspace has any nodes: not a single cell in the reading means none. When there
-   * are none, the five node-following panes each collapse to one sentence, and the header's count
+   * are none, the node-following panes each collapse to one sentence, and the header's count
    * row goes away with them — empty column heads and three zeros would be speaking for a record
-   * that says nothing. The invariant "the four sources are disjoint and together the whole" holds in
+   * that says nothing. The invariant "the five sources are disjoint and together the whole" holds in
    * one place, the model layer; it is not re-derived here by summing column lengths. */
   const noNodes = project !== null && project.nodes.length === 0
 
@@ -617,10 +622,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   }, [keep, setOverviewMode])
 
   /* Whether this screen has anything to say. Picking "ungrouped" while this session has a home
-   * means that pane has no record under it; none of the four sources listed means this workspace
+   * means that pane has no record under it; none of the five sources listed means this workspace
    * has no such record; listed but none parseable means unreadable. Each is one sentence in place
    * of the body — the plaque and the workspace selector stay with it. The record's own absence
-   * (`noRecord`) is the one nothing that keeps the tabs: the five views stand wherever the panel
+   * (`noRecord`) is the one nothing that keeps the tabs: the six views stand wherever the panel
    * stands, and that sentence is each of their whole content, so the row stays and every view says
    * it. The rest are states of this screen itself, not of the record, and they still take the tabs
    * away with the body. */
@@ -744,6 +749,14 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           <PaneFrame id="issue" active={tab === 'issue'} noNodes={false} className="is-frame is-embed superworker-issue" fill>
             {project === null ? null : (
               <IssuePool project={project} showOtherStates={otherStates} onShowOtherStates={pickOtherStates} />
+            )}
+          </PaneFrame>
+
+          {/* The spark pool: ideas parked outside the graph. Its own page root is the pane, and the
+              platform switch decides whether the closed history joins the parked rows. */}
+          <PaneFrame id="spark" active={tab === 'spark'} noNodes={false} className="is-frame superworker-spark" fill>
+            {project === null ? null : (
+              <SparkPool project={project} showClosed={closedSparks} />
             )}
           </PaneFrame>
 

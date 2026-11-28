@@ -24,13 +24,14 @@ export { NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, VIE
 /** Which settings-document field the panel writes back to; the names are the document's keys. */
 export type PrefField = (typeof PANEL_PREF_FIELDS)[keyof typeof PANEL_PREF_FIELDS]
 
-/** What each of the five views is called, as a key rather than as a word: the tab row renders it
+/** What each of the six views is called, as a key rather than as a word: the tab row renders it
  * through the translator when it draws, so the word can change language without the row knowing. */
 export const VIEW_WORDS: Readonly<Record<ViewId, WordKey>> = {
   overview: 'view.overview',
   nodes: 'view.nodes',
   notes: 'view.notes',
   issue: 'view.issue',
+  spark: 'view.spark',
   config: 'view.config',
 }
 
@@ -58,6 +59,8 @@ export interface PanelPrefs {
   readonly archived: boolean
   /** Whether the issues view also puts the three handled states back on the page. */
   readonly otherStates: boolean
+  /** Whether the spark view also puts the sparks that were turned into work or set aside back on the page. */
+  readonly closedSparks: boolean
   /** Whether the host carries the constraints in force into every session step as runtime context. */
   readonly injectInstructions: boolean
   /** Whether the host opens the next round itself after a session settles and the plan says dispatch. */
@@ -70,6 +73,7 @@ export const DEFAULT_PREFS: PanelPrefs = {
   overviewMode: PANEL_PREF_DEFAULTS.overviewMode,
   archived: PANEL_PREF_DEFAULTS.showArchived,
   otherStates: PANEL_PREF_DEFAULTS.showOtherStates,
+  closedSparks: PANEL_PREF_DEFAULTS.showClosedSparks,
   autoRelay: PANEL_PREF_DEFAULTS.autoRelay,
   injectInstructions: PANEL_PREF_DEFAULTS.injectInstructions,
 }
@@ -96,6 +100,7 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     overviewMode: OVERVIEW_MODES.includes(draw as OverviewMode) ? (draw as OverviewMode) : DEFAULT_PREFS.overviewMode,
     archived: held[PANEL_PREF_FIELDS.showArchived] === true,
     otherStates: held[PANEL_PREF_FIELDS.showOtherStates] === true,
+    closedSparks: held[PANEL_PREF_FIELDS.showClosedSparks] === true,
     autoRelay: typeof relay === 'boolean' ? relay : DEFAULT_PREFS.autoRelay,
     /* The one field whose default is "on": a workspace that holds standing constraints carries them
      * without anyone visiting this page first, so an unreadable value reads as on. */

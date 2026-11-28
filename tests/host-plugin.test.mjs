@@ -119,7 +119,7 @@ test('A session nobody knows still goes to the sandbox policy root, and the read
   const reading = await provided.superworker.read('nobody-knows-me', '', { signal })
 
   assert.equal(reading.workspaceRoot, 'C:\\sandbox-root-for-tests')
-  assert.deepEqual(reading.sources, { nodes: 'missing', cycles: 'missing', instructions: 'missing', issues: 'missing' })
+  assert.deepEqual(reading.sources, { nodes: 'missing', cycles: 'missing', instructions: 'missing', issues: 'missing', sparks: 'missing' })
   assert.deepEqual(own(reading.nodes), {})
 })
 

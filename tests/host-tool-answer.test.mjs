@@ -60,12 +60,15 @@ test('Byte lock one: the tool description is ≤400 bytes', () => {
   assert.ok(bytes <= 400, `${bytes} bytes`)
 })
 
-test('Byte lock two: the whole index is ≤2600 bytes, and it is the top-level listing text', async () => {
+/* The index's byte budget grows only when the word set does, and then in the same change that
+ * spends it: the spark pool's word joined the plugin section of the listing, and this lock moved up
+ * with it — a budget nobody ever raises is a budget that ends up forcing prose out of the page. */
+test('Byte lock two: the whole index is ≤2700 bytes, and it is the top-level listing text', async () => {
   const tool = toolOver('C:\\no-such-workspace')
   const answer = await tool.execute({ help: true }, { agent: { id: 'agent-tool' } })
   assert.equal(answer.code, 0, answer.stderr)
   const bytes = Buffer.byteLength(answer.stdout, 'utf8')
-  assert.ok(bytes <= 2600, `${bytes} bytes for the index`)
+  assert.ok(bytes <= 2700, `${bytes} bytes for the index`)
   assert.match(answer.stdout, /superworker -- the agent pipeline/u)
 })
 

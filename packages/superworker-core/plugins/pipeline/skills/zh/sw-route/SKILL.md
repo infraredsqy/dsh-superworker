@@ -38,6 +38,7 @@ disable-model-invocation: true
 2. 读项目 `docs/` 与相关规格文档。
 3. **建图或改图时**（纯查图跳过），用 `config get test_tier` 查看测试档（`full` / `minimal`，默认 `full`）。若该项目尚未配置且本次需要 `minimal`，只问一次并给出建议（demo/快速原型 → `minimal`，长期维护产品 → `full`），由用户拍板后执行 `config set test_tier minimal` 写入 `.superworker/config.json`。两档定义见 [`../sw-conduct/SKILL.md`](../sw-conduct/SKILL.md) 的「测试档与验证」。**禁止把配置写入项目根的 `AGENTS.md` / `CLAUDE.md`**；`worktree_mode` 同理，走 `config set worktree_mode`。
 4. 读图与 cycle 状态：先调用 `dag --help` 确认命令集，再用 `dag list` 看图骨架（默认只列未完成节点，`completed` 历史不在其中——确实要看历史时加 `--all` 或 `--status completed`；或针对具体功能用 `dag search` 合并正则如 `a|b|c` 检索），命中节点后用 `dag info` 查看详情与直接依赖，需要时按路径读 `spec.md`。同时执行 `cycle list` 和 `cycle current`，确认在跑的线（各自的状态与 `kind`）；还没有任何线认领的工作会在 `dag list` 行里带 `"unassigned": true` 点名。
+5. 开规划前先浏览脑洞池：`spark list` 看还有哪些 `open` 想法停泊在图外（`spark list --status promoted` 可回看已转化的），本轮目标相关的先挑出来，别重复造节点。
 
 用户已定过的全局/cycle 约束会随上下文注入，直接遵守，不要猜测。
 
@@ -49,6 +50,7 @@ disable-model-invocation: true
 - **要达到的目标**：综合用户输入、项目目标文档、已有节点与当前现状推导
 - **本次必须敲定的决策**：范围、取舍、边界、与已有节点的关系
 - **明确不做什么**：本次排除的范围（不说清容易被当成遗漏）
+- **排除但值得留的**：本次明确不做、却可能在未来迭代里值得捡起的长远想法，别随讨论丢掉——用 `spark add <一句话标题> --note <为什么值得留>` 停泊进脑洞池；它是轻记录，不进图、不排期。
 
 **未收敛前绝不落笔**，尤其是用户刚提出需求的第一轮。未敲定的细节保持留白，不要替用户猜测。
 
@@ -61,6 +63,7 @@ disable-model-invocation: true
 - **与已有节点的关系**：判断是否同属某特性、存在先后顺序、共享前置或完全独立；「独立」必须经过核查再下结论。
 - **依赖边**：基于图、文档与实际代码推断前后置。**改动同一批文件的两个节点必须连先后边**（并行节点各自开 worktree，缺边会导致合并冲突）。重叠判断以实现层实际文件集为准，不确定时派 subagent 查清，不凭 spec 印象猜。**分工原则**：文件冲突靠加边解决，不靠调低 `parallel` 规避；若多个节点两两冲突无法成无环图，说明应合并为一个节点。
 - **归线（cycle）**：归属是显式的——只有被线染进 `nodes` 子图的节点才会被调度，且一个未完成节点同一时刻只归属一条线。给出两个选项让用户选——收编进已有线（`cycle add <line> <node…>`；建节点时就入线用 `dag add <title> --cycle <line>`；`hold <node> --cycle <line>` 则染色加认领一步到位），或新开一条线（`cycle start <slug> --nodes <ids>`，见 [`docs/cycle-launch.md`](docs/cycle-launch.md)）。**是否复用旧线只能由用户决定**。
+- **接手已停泊的脑洞**：本轮要做的想法已经在脑洞池里（第一步 `spark list` 见过），节点落定后记下它变成了什么：归到具体节点的用 `spark promote <id> --node <node-id>`，整条线一起接手的用 `spark promote <id> --cycle <线名>`；一次规划接手多个脑洞，就逐个 promote，让每个脑洞都留下自己的来源。脑洞池只记这条关联，图本身仍然只由 `dag` / `cycle` 改。
 
 #### 为每项任务选路
 
@@ -122,7 +125,7 @@ disable-model-invocation: true
 - **暂不起跑**：跳过落线与起跑，直接完成下面两笔提交并回报拓扑与提交 SHA。
 
 提交清单（按实际改动分最多两笔）：
-- **图、spec 与 cycle 记录**（`docs:`，写明增改了哪些节点）：`.superworker/ideas.json`、`.superworker/state.json` 及 `.superworker/nodes/<uuid>/` 下的 `intention.md` / `spec.md`。
+- **图、spec 与 cycle 记录**（`docs:`，写明增改了哪些节点）：`.superworker/ideas.json`、`.superworker/state.json`、`.superworker/sparks.json`（本轮停泊或转化的脑洞，与图一起提交）、及 `.superworker/nodes/<uuid>/` 下的 `intention.md` / `spec.md`。
 - **「现在就做」的产出**（按内容选 `docs:` / `style:` / `chore:`）。
 
 ## 查询模式

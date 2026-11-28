@@ -47,7 +47,7 @@ export interface PanelPort {
   /**
    * The one channel: every reading this panel draws, pushed when the records change.
    *
-   * A frame carries the four records and the record's session side read at one moment, so no pane
+   * A frame carries the five records and the record's session side read at one moment, so no pane
    * keeps its own fetch beat. The first frame arrives on the spot — a panel that just opened has
    * nothing to draw until it does — and later ones when the host sees a change: the record directory
    * changing, a session notice, or one of this panel's own writes. A channel that cannot be opened
@@ -57,7 +57,7 @@ export interface PanelPort {
    * @returns The cancellation: no frame arrives after it, and the host's stream is closed.
    */
   watch(sessionId: string, workspaceRoot: string, onFrame: (frame: SuperworkerFrame) => void): () => void
-  /** Read the four records of the named workspace; rejects with a {@link RefusedError} when it cannot. */
+  /** Read the five records of the named workspace; rejects with a {@link RefusedError} when it cannot. */
   read(sessionId: string, workspaceRoot: string): Promise<SuperworkerReading>
   /** The most recent session opened for each cell in the named workspace: where card clicks go. */
   readSessions(sessionId: string, workspaceRoot: string): Promise<SuperworkerSessionsReading>

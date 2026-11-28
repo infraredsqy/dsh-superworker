@@ -1,4 +1,4 @@
-/* Two judgments the panel needs before it can put words on the screen: whether the four sources all
+/* Two judgments the panel needs before it can put words on the screen: whether the five sources all
  * landed on the same outcome, and which nodes a cycle's detail section collects. Plus the readings
  * the drawing layer consumes instead of judging again: a card's bucket, its place in the triage
  * order, the one moment it speaks of, which line owns it, and a line's own state word.
@@ -16,10 +16,10 @@ import { belongsTo, bucketOf, dispatchCycleOf, everySourceIs, lineStateOf, nodes
 import { cycle, node, record } from './helpers/record-fixtures.mjs'
 
 function readingWithSources(sources) {
-  return { sources: Object.fromEntries(['nodes', 'cycles', 'instructions', 'issues'].map((key) => [key, sources[key] ?? sources.all])) }
+  return { sources: Object.fromEntries(['nodes', 'cycles', 'instructions', 'issues', 'sparks'].map((key) => [key, sources[key] ?? sources.all])) }
 }
 
-test('all four sources must land on the same outcome; with none at all it does not count as "all present"', () => {
+test('all five sources must land on the same outcome; with none at all it does not count as "all present"', () => {
   assert.equal(everySourceIs(readingWithSources({ all: 'missing' }), 'missing'), true)
   assert.equal(everySourceIs(readingWithSources({ all: 'unusable' }), 'unusable'), true)
   assert.equal(everySourceIs(readingWithSources({ all: 'read' }), 'read'), true)

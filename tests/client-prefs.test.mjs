@@ -65,10 +65,11 @@ test('a fully written settings document reads as those panel values', () => {
     overviewMode: 'brief',
     showArchived: true,
     showOtherStates: true,
+    showClosedSparks: true,
     autoRelay: false,
     injectInstructions: false,
   })
-  assert.deepEqual(prefs, { tab: 'nodes', nodeMode: 'detail', overviewMode: 'brief', archived: true, otherStates: true, autoRelay: false, injectInstructions: false })
+  assert.deepEqual(prefs, { tab: 'nodes', nodeMode: 'detail', overviewMode: 'brief', archived: true, otherStates: true, closedSparks: true, autoRelay: false, injectInstructions: false })
 })
 
 test('sections that cannot be read fall back to the factory ones, the rest read through', () => {
@@ -96,8 +97,14 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', nodeMode: DEFAULT_PREFS.nodeMode, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, autoRelay: true, injectInstructions: true },
+    { tab: 'issue', nodeMode: DEFAULT_PREFS.nodeMode, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true },
   )
+  /* The spark filter is off unless the document says exactly `true`: an older document never named
+   * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
+  assert.equal(prefsFromSection({}).closedSparks, false)
+  assert.equal(prefsFromSection({ showClosedSparks: true }).closedSparks, true)
+  assert.equal(prefsFromSection({ showClosedSparks: 'yes' }).closedSparks, false)
+  assert.equal(prefsFromSection({ showClosedSparks: 1 }).closedSparks, false)
   /* The relay switch reads `false` when the document says false; a value that is not a boolean
      (an older document, a hand edit) falls back to the factory default, which is on. */
   assert.deepEqual(prefsFromSection({ autoRelay: true }).autoRelay, true)
@@ -167,7 +174,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', nodeMode: 'detail', overviewMode: 'full', archived: true, otherStates: false, autoRelay: true, injectInstructions: true })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', nodeMode: 'detail', overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)
@@ -342,6 +349,14 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     defaults: [PANEL_PREF_DEFAULTS.showOtherStates],
     extra: {},
   })
+  /* The spark filter: the same boolean shape, and the default that keeps the closed history off
+   * the page until a reader asks for it. */
+  assert.deepEqual(read(PANEL_PREF_FIELDS.showClosedSparks), {
+    kind: 'boolean',
+    defaults: [PANEL_PREF_DEFAULTS.showClosedSparks],
+    extra: {},
+  })
+  assert.equal(PANEL_PREF_DEFAULTS.showClosedSparks, false)
   /* The relay switch defaults to on: an untouched row must not silently turn the relay off. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.autoRelay), {
     kind: 'boolean',

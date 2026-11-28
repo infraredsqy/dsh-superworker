@@ -4,7 +4,7 @@
  *
  * The notes live inside the record store's own directory layer, as small
  * per-node note files. Fetching goes
- * through the same gateway as the four records, read-only; this only moves
+ * through the same gateway as the five records, read-only; this only moves
  * each file back verbatim — which files count as notes, which node they
  * belong to, and which to show are reading judgments, the model layer's pure
  * functions. When the directory layer cannot be fetched, an empty reading is
@@ -15,7 +15,7 @@ import { isAbsent, readWholeFile, type SuperworkerScope, type WorkspaceDirectory
 
 /** What the panel gets when it fetches session notes. */
 export interface SuperworkerSessionsReading {
-  /** The absolute workspace root read this time, same name as the four-records reading. */
+  /** The absolute workspace root read this time, same name as the five-records reading. */
   readonly workspaceRoot: string
   /** The directory layer where the notes live, workspace-relative. */
   readonly recordPath: string

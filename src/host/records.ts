@@ -22,6 +22,7 @@ import type {
   SuperworkerReading,
   SuperworkerReadingState,
   SuperworkerSourceState,
+  SuperworkerSpark,
 } from './contract.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
@@ -76,6 +77,7 @@ const COLLECTION_KEY = {
   cycles: 'cycles',
   instructions: 'instructions',
   issues: 'issues',
+  sparks: 'sparks',
 } as const
 
 /**
@@ -135,7 +137,7 @@ function isPageRefused(error: unknown): boolean {
   return error.code === PAGE_TOO_LARGE || error.code === PAGE_LIMIT_REFUSED
 }
 
-/** The records store nodes and the issue pool as id-keyed maps; cycles and instructions as lists. */
+/** The records store nodes, the issue pool and the spark pool as id-keyed maps; cycles and instructions as lists. */
 function isMapLike(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -150,6 +152,7 @@ type Collected =
   | { readonly slot: 'cycles'; readonly value: readonly SuperworkerCycle[] }
   | { readonly slot: 'instructions'; readonly value: readonly SuperworkerInstruction[] }
   | { readonly slot: 'issues'; readonly value: Record<string, SuperworkerIssue> }
+  | { readonly slot: 'sparks'; readonly value: Record<string, SuperworkerSpark> }
 
 /**
  * Collect one collection: key names as in the records, entries copied
@@ -182,6 +185,16 @@ function collect(key: keyof typeof COLLECTION_KEY, parsed: unknown): Collected |
       entries[id] = { ...item }
     }
     return { slot: 'nodes', value: entries }
+  }
+  // The two plugin-owned pools walk the same way (an ill-shaped entry sinks its own source, not the
+  // reading): each builds its own entry type, so the copy lands through a judged write.
+  if (key === 'sparks') {
+    const entries: Record<string, SuperworkerSpark> = Object.create(null)
+    for (const [id, item] of Object.entries(value)) {
+      if (!isMapLike(item)) return undefined
+      entries[id] = { ...item }
+    }
+    return { slot: 'sparks', value: entries }
   }
   const entries: Record<string, SuperworkerIssue> = Object.create(null)
   for (const [id, item] of Object.entries(value)) {
@@ -240,7 +253,7 @@ export async function readWholeFile(
 /**
  * Read one workspace's records.
  *
- * The four sources that cannot be fetched yield empty collections and the
+ * The sources that cannot be fetched yield empty collections and the
  * reading still returns: a workspace without records is a normal reading,
  * and the panel draws "nothing happened" from it. A workspace whose records
  * sit only in the older layer gets the `legacy` reading instead — every source
@@ -283,12 +296,14 @@ export async function readReading(
     cycles: 'missing',
     instructions: 'missing',
     issues: 'missing',
+    sparks: 'missing',
   }
   /* The accumulators wear the reading's own field types: every fill below is judged against them. The reading itself is assembled only by the contextually typed literal in `finish`, at the legacy exit, at the no-records exit and at the end alike. The map containers carry no borrowed prototype (`Object.create(null)`): a JSON-parsed own key `__proto__` is a real key and lands as a data property, and the merges below cannot set a node's or an issue's record as the container's prototype by accident. */
   const nodes: Record<string, SuperworkerNode> = Object.create(null)
   const cycles: SuperworkerCycle[] = []
   const instructions: SuperworkerInstruction[] = []
   const issues: Record<string, SuperworkerIssue> = Object.create(null)
+  const sparks: Record<string, SuperworkerSpark> = Object.create(null)
   const finish = (state: SuperworkerReadingState): SuperworkerReading => ({
     workspaceRoot: scope.workspaceRoot,
     recordPath: RECORD_DIR,
@@ -299,6 +314,7 @@ export async function readReading(
     cycles,
     instructions,
     issues,
+    sparks,
   })
 
   // List the records' directory layer once first: a listing means the workspace has records; no
@@ -334,6 +350,7 @@ export async function readReading(
       /* Fill the accumulator the piece names: the map slots merge by key, the array slots append in order — the slot's own field types judge every write, so a mistyped or misplaced fill fails to compile. */
       if (collection.slot === 'nodes') for (const [id, node] of Object.entries(collection.value)) nodes[id] = node
       else if (collection.slot === 'issues') for (const [id, issue] of Object.entries(collection.value)) issues[id] = issue
+      else if (collection.slot === 'sparks') for (const [id, spark] of Object.entries(collection.value)) sparks[id] = spark
       else if (collection.slot === 'cycles') for (const cycle of collection.value) cycles.push(cycle)
       /* The instruction rows pass the one door where a retired scope word is judged: the row stays on
        * the workspace's disk byte for byte, but the reading the panel draws carries no trace of it. */

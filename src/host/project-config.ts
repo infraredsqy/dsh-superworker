@@ -97,7 +97,7 @@ export interface ConfigEntry {
  * `refusal.detail`.
  */
 export interface SuperworkerConfigReading {
-  /** The absolute workspace root read this time, same name as the four-records reading; settings land in its record. */
+  /** The absolute workspace root read this time, same name as the five-records reading; settings land in its record. */
   readonly workspaceRoot: string
   readonly ok: boolean
   /** The tool's own output on success; empty on failure, whose reason is a code. */

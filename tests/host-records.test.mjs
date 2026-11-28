@@ -104,24 +104,37 @@ const ISSUES = {
   },
 }
 
+const SPARKS = {
+  s1: {
+    id: 's1',
+    title: 'an idea parked for later',
+    note: 'worth keeping out of the graph for now',
+    status: 'promoted',
+    promoted_to: 'n2',
+    created_at: '2026-01-10T00:00:00Z',
+  },
+}
+
 const record = () => ({
   '.superworker/ideas.json': json({ nodes: NODES }),
   '.superworker/state.json': json({ cycles: CYCLES }),
   '.superworker/instructions.json': json({ instructions: INSTRUCTIONS }),
   '.superworker/issues/issues.json': json({ version: 1, issues: ISSUES }),
+  '.superworker/sparks.json': json({ version: 1, sparks: SPARKS }),
 })
 
 test('Every source was read, and the entries are the record\'s own (weight / dsh_session as they are)', async () => {
   const { port } = fakeWorkspace(record(), { pageLines: 500 })
   const reading = await readReading(port, scope, signal, null, null)
 
-  assert.deepEqual(reading.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read' })
+  assert.deepEqual(reading.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'read' })
   assert.equal(reading.recordPath, '.superworker')
   assert.equal(reading.workspaceRoot, scope.workspaceRoot)
   assert.deepEqual(own(reading.nodes), NODES)
   assert.deepEqual(reading.cycles, CYCLES)
   assert.deepEqual(reading.instructions, INSTRUCTIONS)
   assert.deepEqual(own(reading.issues), ISSUES)
+  assert.deepEqual(own(reading.sparks), SPARKS)
 })
 
 test('A record spanning several pages still comes back whole', async () => {
@@ -142,11 +155,12 @@ test('No record in the workspace: an empty reading comes back without a sound', 
   const { port } = fakeWorkspace({})
   const reading = await readReading(port, scope, signal, null, null)
 
-  assert.deepEqual(reading.sources, { nodes: 'missing', cycles: 'missing', instructions: 'missing', issues: 'missing' })
+  assert.deepEqual(reading.sources, { nodes: 'missing', cycles: 'missing', instructions: 'missing', issues: 'missing', sparks: 'missing' })
   assert.deepEqual(own(reading.nodes), {})
   assert.deepEqual(reading.cycles, [])
   assert.deepEqual(reading.instructions, [])
   assert.deepEqual(own(reading.issues), {})
+  assert.deepEqual(own(reading.sparks), {})
 })
 
 test('Record present, one file short: only that one reports missing, the rest still read', async () => {
@@ -155,7 +169,7 @@ test('Record present, one file short: only that one reports missing, the rest st
   const { port } = fakeWorkspace(files, { pageLines: 500 })
   const reading = await readReading(port, scope, signal, null, null)
 
-  assert.deepEqual(reading.sources, { nodes: 'read', cycles: 'missing', instructions: 'read', issues: 'read' })
+  assert.deepEqual(reading.sources, { nodes: 'read', cycles: 'missing', instructions: 'read', issues: 'read', sparks: 'read' })
   assert.deepEqual(reading.cycles, [])
   assert.deepEqual(own(reading.nodes), NODES)
 })
@@ -167,7 +181,7 @@ test('The unreadable one reports unusable, the reading still comes back', async 
   const { port } = fakeWorkspace(files, { pageLines: 500 })
   const reading = await readReading(port, scope, signal, null, null)
 
-  assert.deepEqual(reading.sources, { nodes: 'read', cycles: 'unusable', instructions: 'unusable', issues: 'read' })
+  assert.deepEqual(reading.sources, { nodes: 'read', cycles: 'unusable', instructions: 'unusable', issues: 'read', sparks: 'read' })
   assert.deepEqual(reading.cycles, [])
   assert.deepEqual(reading.instructions, [])
   assert.deepEqual(own(reading.nodes), NODES)
@@ -208,7 +222,7 @@ test('When a page breaches the byte cap it shrinks and retries: the whole record
   const { port, calls, refusals } = fakeWorkspace(files, { pageLines: 500, maxBytes: 4096 })
   const reading = await readReading(port, scope, signal, null, null)
 
-  assert.deepEqual(reading.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read' })
+  assert.deepEqual(reading.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'read' })
   assert.deepEqual(own(reading.nodes), many)
 
   assert.ok(refusals.length > 0, 'this one must hit the port byte cap once first')
@@ -229,7 +243,7 @@ test('A requested line count above the port tier shrinks and retries too: the wh
   const { port, refusals } = fakeWorkspace(files, { pageLines: 40, maxBytes: 8192 })
   const reading = await readReading(port, scope, signal, null, null)
 
-  assert.deepEqual(reading.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read' })
+  assert.deepEqual(reading.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'read' })
   assert.deepEqual(own(reading.nodes), many)
   assert.ok(
     refusals.some(({ code }) => code === 'gateway/bad-request'),
@@ -244,7 +258,7 @@ test('When one line alone breaches the cap, that one really is unreadable', asyn
   const reading = await readReading(port, scope, signal, null, null)
 
   // That line cannot pass even as a page of its own; shrinking pages cannot save it.
-  assert.deepEqual(reading.sources, { nodes: 'unusable', cycles: 'read', instructions: 'read', issues: 'read' })
+  assert.deepEqual(reading.sources, { nodes: 'unusable', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'read' })
   assert.deepEqual(own(reading.nodes), {})
 })
 
@@ -293,6 +307,43 @@ test('An issue whose own key is __proto__ itself still lands in the reading', as
   assert.equal(reading.sources.issues, 'read')
   assert.ok(Object.hasOwn(reading.issues, '__proto__'), "the cell sits in the reading's own key table, not on a borrowed prototype")
   assert.deepEqual(own(reading.issues), issues)
+})
+
+/* The spark pool is the third plugin-owned record and a map like the issue pool: the entries ride
+ * verbatim (the host judges no vocabulary of its own), an own key `__proto__` is a real key, and a
+ * cell that is not a record reports that one source unusable instead of inventing an empty pool. */
+test('A spark whose own key is __proto__ itself still lands in the reading', async () => {
+  const proto = { ...SPARKS.s1, id: 'proto', title: 'proto spark' }
+  const sparks = JSON.parse(`{"s1": ${JSON.stringify(SPARKS.s1)}, "__proto__": ${JSON.stringify(proto)}}`);
+  const files = record()
+  files['.superworker/sparks.json'] = json({ version: 1, sparks })
+  const { port } = fakeWorkspace(files, { pageLines: 500 })
+  const reading = await readReading(port, scope, signal, null, null)
+
+  assert.equal(reading.sources.sparks, 'read')
+  assert.ok(Object.hasOwn(reading.sparks, '__proto__'), "the spark sits in the reading's own key table, not on a borrowed prototype")
+  assert.deepEqual(own(reading.sparks), sparks)
+})
+
+test('A spark table holding a cell that is not a record reports that source unusable; the rest of the reading still comes back', async () => {
+  const files = record()
+  files['.superworker/sparks.json'] = json({ version: 1, sparks: { s1: SPARKS.s1, junk: 'not a spark' } })
+  const { port } = fakeWorkspace(files, { pageLines: 500 })
+  const reading = await readReading(port, scope, signal, null, null)
+
+  assert.equal(reading.sources.sparks, 'unusable')
+  assert.deepEqual(own(reading.sparks), {}, 'no invented pool: the unreadable source yields nothing')
+  assert.equal(reading.sources.nodes, 'read')
+})
+
+test('A workspace without a spark pool reads every other source as usual: parking ideas is not required to have a record', async () => {
+  const files = record()
+  delete files['.superworker/sparks.json']
+  const { port } = fakeWorkspace(files, { pageLines: 500 })
+  const reading = await readReading(port, scope, signal, null, null)
+
+  assert.deepEqual(reading.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'missing' })
+  assert.deepEqual(own(reading.sparks), {})
 })
 
 /* The one door instruction rows enter the reading through: a scope word the vocabulary retires stops

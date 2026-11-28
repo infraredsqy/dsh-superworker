@@ -1,8 +1,8 @@
 /**
- * The model layer's outward shapes: what goes in is the four records plus a
+ * The model layer's outward shapes: what goes in is the five records plus a
  * moment; what comes out is the reading at that moment.
  *
- * The input is the records' own shapes, all four passed in verbatim — no
+ * The input is the records' own shapes, all five passed in verbatim — no
  * field renamed, no default filled in. Readings are always given as lists:
  * when a reading has nothing at all, an empty list is produced, never a `0`
  * for someone to print.
@@ -12,10 +12,11 @@ import type {
   SuperworkerInstruction,
   SuperworkerIssue,
   SuperworkerNode,
+  SuperworkerSpark,
   PoolWeights,
 } from './records.ts'
 
-/** What the model needs: the four records, plus "read up to which moment". */
+/** What the model needs: the five records, plus "read up to which moment". */
 export interface RecordsAtMoment {
   /** Keys are node ids; entries are the records verbatim. */
   readonly nodes: Readonly<Record<string, SuperworkerNode>>
@@ -23,8 +24,10 @@ export interface RecordsAtMoment {
   readonly instructions: readonly SuperworkerInstruction[]
   /** The issue pool reading's own input: which entries are on the books is decided by each one's discovered moment. */
   readonly issues: Readonly<Record<string, SuperworkerIssue>>
+  /** The spark pool's own input: ideas parked outside the graph, each read in its own three words. */
+  readonly sparks: Readonly<Record<string, SuperworkerSpark>>
   /**
-   * The issue pool's weight table, when this host could read it: not one of the four records, but
+   * The issue pool's weight table, when this host could read it: not one of the five records, but
    * the issue plugin's own declaration of how each tier counts, carried in beside them because the
    * pool reading is computed from both. `null` (or absent) means no table was obtained — and then
    * the reading says so rather than inventing a weight.
@@ -379,6 +382,43 @@ export interface PoolCensus {
   readonly resolved: number
 }
 
+/** The three states a spark sits in, the record's own words: parked, turned into work, or set aside. */
+export type SparkState = 'open' | 'promoted' | 'dropped'
+
+/**
+ * One spark at that moment: an idea parked outside the graph, and — once promoted — what it became.
+ *
+ * The association is the record's own value, carried verbatim: which node or cycle a spark's words
+ * were turned into is a fact the promoting caller wrote down, and this layer neither invents nor
+ * resolves it. A spark that was set aside carries no association at all.
+ */
+export interface SparkReading {
+  readonly id: string
+  readonly title?: string
+  readonly note?: string
+  /** Which state it sits in: the record's own word, `open` when the word is outside the vocabulary. */
+  readonly state: SparkState
+  /** What a promotion turned it into (a node id or a cycle name), verbatim; absent unless promoted. */
+  readonly promotedTo?: string
+  /** When it was parked, cut by that moment; `null` when the record carries no readable moment. */
+  readonly createdAt: Date | null
+}
+
+/** The spark pool's counts, one per state plus the total. */
+export interface SparkCensus {
+  readonly total: number
+  readonly open: number
+  readonly promoted: number
+  readonly dropped: number
+}
+
+/** The spark pool at that moment. */
+export interface SparkPoolReading {
+  /** The sparks in reading order: open first (newest first), then promoted, then dropped. */
+  readonly rows: readonly SparkReading[]
+  readonly census: SparkCensus
+}
+
 /** The project reading at that moment. */
 export interface ProjectReading {
   readonly at: Date
@@ -400,4 +440,6 @@ export interface ProjectReading {
   /** The dependency field at that moment: who blocks whom. */
   readonly graph: GraphReading
   readonly pool: PoolReading
+  /** The spark pool at that moment: the ideas parked outside the graph, and what became of them. */
+  readonly sparks: SparkPoolReading
 }

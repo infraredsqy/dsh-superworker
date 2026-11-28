@@ -18,10 +18,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 
 const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
-/** A record with something in every one of the four sources: the panes draw content rather than an empty state. */
+/** A record with something in every one of the five sources: the panes draw content rather than an empty state. */
 const record = () => ({
   '.superworker/ideas.json': json({
     nodes: {
@@ -102,6 +103,14 @@ const record = () => ({
         description: 'what is wrong',
         suggestion: 'what to do',
       },
+    },
+  }),
+  '.superworker/sparks.json': json({
+    version: 1,
+    sparks: {
+      s1: { id: 's1', title: 'an idea parked for later', note: 'worth keeping', status: 'open', promoted_to: null, created_at: '2026-01-10T00:00:00Z' },
+      s2: { id: 's2', title: 'an idea turned into a node', note: '', status: 'promoted', promoted_to: 'n2', created_at: '2026-01-11T00:00:00Z' },
+      s3: { id: 's3', title: 'an idea set aside', note: '', status: 'dropped', promoted_to: null, created_at: '2026-01-12T00:00:00Z' },
     },
   }),
 })
@@ -266,10 +275,10 @@ test('a workspace with no record keeps the tab strip: every tab still opens, and
   const mounted = await mountBuiltPanel({ record: {} })
   const { window, act, container, consoleErrors, settle } = mounted
 
-  /* All four sources missing is the one nothing-to-draw state that keeps its tabs: the sentence
+  /* All five sources missing is the one nothing-to-draw state that keeps its tabs: the sentence
    * replaces each pane's body, and the strip stays so the reader can move between the views. */
   const tabs = mounted.tabs()
-  assert.equal(tabs.length, 5, 'the tab strip is not drawn over an empty workspace')
+  assert.equal(tabs.length, 6, 'the tab strip is not drawn over an empty workspace')
   for (const tab of tabs) {
     await act(async () => { tab.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     await settle()
@@ -282,6 +291,42 @@ test('a workspace with no record keeps the tab strip: every tab still opens, and
 
   await mounted.unmount()
   assert.deepEqual(consoleErrors, [], 'there is an error in the console')
+})
+
+test('the spark pane opens on the parked ideas only; the platform switch puts the promoted and dropped rows back', { skip: bundleSkip }, async () => {
+  /* The default document: the switch is off, so the pane must hold the parked spark and nothing
+   * else — a promoted row on this page with the switch off is the behaviour the switch exists to
+   * forbid. */
+  const narrow = await mountBuiltPanel({ record: record() })
+  const press = async (mounted, pane) => {
+    const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === pane)
+    assert.notEqual(tab, undefined, `the ${pane} tab is not in the row`)
+    await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+    await mounted.settle()
+  }
+  const titles = (container) => [...container.querySelectorAll('#pane-spark .superworker-spark-title')].map((one) => one.textContent)
+  await press(narrow, 'pane-spark')
+  assert.deepEqual(titles(narrow.container), ['an idea parked for later'], 'with the switch off the page holds the parked ideas only')
+  assert.deepEqual(narrow.consoleErrors, [], 'there is an error in the console')
+  await narrow.unmount()
+
+  /* The switch on: the whole pool, in the reading order the model gave it, and a promoted row says
+   * what it became. */
+  const wide = await mountBuiltPanel({ record: record(), settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
+  await press(wide, 'pane-spark')
+  assert.deepEqual(
+    titles(wide.container),
+    ['an idea parked for later', 'an idea turned into a node', 'an idea set aside'],
+    'with the switch on the closed history joins the parked ideas, in reading order',
+  )
+  const promoted = [...wide.container.querySelectorAll('#pane-spark .superworker-spark-row')]
+    .find((row) => row.classList.contains('is-promoted'))
+  assert.equal(promoted.querySelector('.superworker-spark-to').textContent, 'n2', 'the promoted row names what it became')
+  const dropped = [...wide.container.querySelectorAll('#pane-spark .superworker-spark-row')]
+    .find((row) => row.classList.contains('is-dropped'))
+  assert.equal(dropped.querySelector('.superworker-spark-to'), null, 'a dropped row draws no association')
+  assert.deepEqual(wide.consoleErrors, [], 'there is an error in the console')
+  await wide.unmount()
 })
 
 test('SettingsSection forwards port to AnswerRow and reads/writes global answer without a session', { skip: bundleSkip }, async () => {

@@ -1,5 +1,5 @@
 /**
- * The model layer's entry: four records + one moment → the reading at that
+ * The model layer's entry: five records + one moment → the reading at that
  * moment.
  *
  * It fetches nothing (the records are handed in by the data bridge), draws no
@@ -30,6 +30,7 @@ export { briefRowsOf } from './brief.ts'
 export type { BriefCategory, BriefReply, BriefRow, BriefStep } from './brief.ts'
 export type { OverviewMainFrom } from './overview-main.ts'
 export { readLine, readPool } from './pool.ts'
+export { readSparks } from './spark.ts'
 export { belongsTo, bucketOf, dispatchCycleOf, everySourceIs, lineStateOf, nodesOf, ownersOf, rankOf } from './reading.ts'
 export type { CycleState, DetailGroupKey, NodeBucket, NodeRank } from './reading.ts'
 export { clock, dayParts, elapsedParts } from './format.ts'

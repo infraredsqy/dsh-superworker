@@ -7,9 +7,9 @@
 /** The moment every fixture record is cut at. */
 export const AT = new Date('2026-03-10T12:00:00.000Z')
 
-/** A record at AT: the four collections present and empty unless the case names them. */
+/** A record at AT: the five collections present and empty unless the case names them. */
 export function record(parts = {}) {
-  return { nodes: {}, cycles: [], instructions: [], issues: {}, ...parts, at: parts.at ?? AT }
+  return { nodes: {}, cycles: [], instructions: [], issues: {}, sparks: {}, ...parts, at: parts.at ?? AT }
 }
 
 /** A legal default node. */
@@ -30,4 +30,9 @@ export function issue(fields = {}) {
 /** A legal default instruction. */
 export function instruction(fields = {}) {
   return { id: 'i1', text: 'one sentence', scope: 'global', state: 'live', at: '2026-03-10T00:00:00.000Z', ...fields }
+}
+
+/** A legal default spark: parked, no association, one moment. */
+export function spark(fields = {}) {
+  return { id: 's1', title: 'an idea parked for later', note: '', status: 'open', promoted_to: null, created_at: '2026-03-01T00:00:00.000Z', ...fields }
 }

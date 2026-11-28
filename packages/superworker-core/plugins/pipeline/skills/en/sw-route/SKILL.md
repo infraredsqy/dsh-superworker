@@ -38,6 +38,7 @@ Write in a crisp, professional specification register rather than prose. Choose 
 2. Read the project's `docs/` and relevant specifications.
 3. **When creating or modifying the graph** (skip for pure queries), check `config get test_tier` (`full` / `minimal`, default `full`). If unset on this project and this run needs `minimal`, ask once with a recommendation (demo/prototype → `minimal`; long-term product → `full`), then write the user's decision with `config set test_tier minimal` into `.superworker/config.json`. See "Test Tier and Verification" in [`../sw-conduct/SKILL.md`](../sw-conduct/SKILL.md). **Never write settings into root `AGENTS.md` or `CLAUDE.md`**; `worktree_mode` works the same way via `config set worktree_mode`.
 4. Read the DAG and cycles: run `dag --help` to confirm commands, then `dag list` for the skeleton—it lists the unfinished nodes only (`--all` or `--status completed` adds the `completed` history back when that history is what you are reading), or `dag search` with a merged regex like `a|b|c` for a specific feature. For matching nodes, inspect `dag info` and direct dependencies, and read `spec.md` by path if needed. Run `cycle list` and `cycle current` to see the lines in flight (their state and `kind`); `dag list` rows name the work no line owns yet (`"unassigned": true`).
+5. Before planning, read the spark pool: `spark list` shows the ideas still parked outside the graph as `open` (`spark list --status promoted` reads back what was already turned into work). Bring the ones this pass relates to into the conversation instead of minting the same node twice.
 
 Active global/cycle constraints are already injected into context; follow them directly rather than guessing.
 
@@ -49,6 +50,7 @@ Present three things together for confirmation:
 - **Target outcome**: synthesized from the user's request, project goal docs, existing DAG nodes, and current state
 - **Decisions to settle now**: scope, trade-offs, boundaries, and relationship to existing nodes
 - **Explicit non-goals**: what this pass intentionally excludes (unstated exclusions look like omissions)
+- **Excluded but worth keeping**: a long-term idea this pass excludes on purpose and that a later iteration might pick up does not get lost with the discussion—park it with `spark add <one-line title> --note <why it is worth keeping>`. It is a light record: it never enters the graph and buys no scheduling.
 
 **Do not write nodes until alignment is reached**, especially on the first turn. Leave unsettled details open rather than guessing.
 
@@ -61,6 +63,7 @@ Check four things while splitting:
 - **Relation to existing nodes**: check whether it shares a feature, has an ordering, shares a prerequisite, or is truly independent ("independent" requires verification).
 - **Dependencies**: infer prerequisites from the graph, docs, and code. **Two nodes that modify the same set of files must have a precedence edge** (parallel nodes run in separate worktrees; missing edges cause merge collisions). Judge overlap from actual implementation files (dispatch a subagent to inspect if unsure), not from impressions of the spec. **Edge vs `parallel` rule**: resolve file collisions with edges, never by lowering `parallel`; if pairwise collisions form a cycle, merge those nodes into one.
 - **Cycle assignment**: ownership is explicit—only nodes a line colors into its `nodes` subgraph ever run, and one unfinished node belongs to one line at a time. Offer the user two choices: take the nodes into an existing line (`cycle add <line> <node…>`, or `dag add <title> --cycle <line>` right at birth; `hold <node> --cycle <line>` colors and claims in one step), or open a new line (`cycle start <slug> --nodes <ids>`, see [`docs/cycle-launch.md`](docs/cycle-launch.md)). **Only the user can decide to reuse an existing line.**
+- **Taking over a parked spark**: when the idea this pass runs with was already parked (seen in `spark list` in Step 1), record what it became once its node is settled—`spark promote <id> --node <node-id>` for one node, or `spark promote <id> --cycle <line-name>` when a whole line takes it over; when one pass takes over several parked sparks, promote them one by one so every journey keeps its source. The pool records that association only; the graph itself still changes through `dag` / `cycle` alone.
 
 #### Choosing a Path per Item
 
@@ -122,7 +125,7 @@ Check first whether to run immediately (default unless the user says "not yet"):
 - **Not running now**: skip landing and launching; make the commits below and report both SHAs and the topology.
 
 Commits (up to two, as applicable):
-- **Graph, specs, and cycle records** (`docs:`, naming added/changed nodes): `.superworker/ideas.json`, `.superworker/state.json`, and `intention.md` / `spec.md` under `.superworker/nodes/<uuid>/`.
+- **Graph, specs, and cycle records** (`docs:`, naming added/changed nodes): `.superworker/ideas.json`, `.superworker/state.json`, `.superworker/sparks.json` (the sparks parked or promoted this pass, committed with the graph), and `intention.md` / `spec.md` under `.superworker/nodes/<uuid>/`.
 - **"Do it now" outputs** (`docs:` / `style:` / `chore:` as appropriate).
 
 ## Query Mode

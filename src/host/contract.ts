@@ -2,7 +2,7 @@
  * Type contract between the host and the browser half: where the records live
  * and the shape of the reading service.
  *
- * The raw record shapes (field-for-field copies of the four records) and the
+ * The raw record shapes (field-for-field copies of the five records) and the
  * reading result types are owned by the model layer in `src/model/records.ts`;
  * this module re-exports them and keeps only the path constants and the
  * service shape.
@@ -25,6 +25,7 @@ export type {
   SuperworkerReading,
   SuperworkerReadingState,
   SuperworkerSourceState,
+  SuperworkerSpark,
   SuperworkerStep,
 } from '../model/records.ts'
 
@@ -38,7 +39,7 @@ export type {
  */
 export const RECORD_DIR = RECORD_DIR_NAME
 
-/** Workspace-relative locations of the four sources; keys match the model layer's source keys ({@link RecordSourceKey}). */
+/** Workspace-relative locations of the record sources; keys match the model layer's source keys ({@link RecordSourceKey}). */
 export const RECORD_SOURCES: Readonly<Record<RecordSourceKey, string>> = {
   /** `nodes` of `ideas.json`, keyed by node id. */
   nodes: `${RECORD_DIR}/ideas.json`,
@@ -48,6 +49,8 @@ export const RECORD_SOURCES: Readonly<Record<RecordSourceKey, string>> = {
   instructions: `${RECORD_DIR}/instructions.json`,
   /** `issues` of `issues/issues.json`, keyed by issue id. */
   issues: `${RECORD_DIR}/issues/issues.json`,
+  /** `sparks` of `sparks.json`, keyed by spark id: the spark plugin's own pool, outside the graph. */
+  sparks: `${RECORD_DIR}/sparks.json`,
 }
 
 /**
@@ -115,7 +118,7 @@ export interface SuperworkerReadOptions {
  * shape every pane of this plugin draws from.
  *
  * The two halves are the two reads the panel used to make in two calls — the
- * four records, and the session side (notes, dispatch claims, the live roster) —
+ * five records, and the session side (notes, dispatch claims, the live roster) —
  * carried together because they are read at one moment and any pane reads across
  * both. One of them being unreadable is a frame that says so (`failure`), never a
  * frame that pretends: a half that could not be read stands `null`, and the panel
@@ -126,7 +129,7 @@ export interface SuperworkerFrame {
   readonly workspaceRoot: string
   /** When the read happened, epoch milliseconds by this host's clock. */
   readonly at: number
-  /** The four records' reading; `null` when this pass could not read them. */
+  /** The five records' reading; `null` when this pass could not read them. */
   readonly reading: SuperworkerReading | null
   /** The records' session side; `null` on the same terms as {@link reading}. */
   readonly sessions: SuperworkerSessionsReading | null
@@ -137,9 +140,9 @@ export interface SuperworkerFrame {
 /**
  * The service the host exposes to the browser half: given a session id and a
  * workspace root, it reads that workspace's records into a reading. Missing
- * records yield an empty reading (all four sources `missing`, all collections
+ * records yield an empty reading (all five sources `missing`, all collections
  * empty). A workspace whose records sit only in the older layer yields the
- * `legacy` reading instead — all four sources `legacy`, all collections empty,
+ * `legacy` reading instead — all five sources `legacy`, all collections empty,
  * and no old file read to produce them.
  *
  * The workspace root is named by the caller, selecting which workspace to

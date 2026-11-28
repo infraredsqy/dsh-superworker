@@ -8,8 +8,8 @@
  * here.
  */
 
-/** Ids of the five views; a tab element is `tab-<id>` and its pane `pane-<id>`. */
-export type ViewId = 'overview' | 'nodes' | 'notes' | 'issue' | 'config'
+/** Ids of the six views; a tab element is `tab-<id>` and its pane `pane-<id>`. */
+export type ViewId = 'overview' | 'nodes' | 'notes' | 'issue' | 'spark' | 'config'
 
 /**
  * The two ways the node page can be drawn: the map, and the list.
@@ -47,12 +47,13 @@ export const PANEL_PREF_FIELDS = {
   overviewMode: 'overviewMode',
   showArchived: 'showArchived',
   showOtherStates: 'showOtherStates',
+  showClosedSparks: 'showClosedSparks',
   autoRelay: 'autoRelay',
   injectInstructions: 'injectInstructions',
 } as const
 
-/** The five views, ordered as the row of tabs. */
-export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'notes', 'issue', 'config']
+/** The six views, ordered as the row of tabs. */
+export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'notes', 'issue', 'spark', 'config']
 
 /**
  * The shape before anything has been recorded.
@@ -80,6 +81,9 @@ export const PANEL_PREF_DEFAULTS = {
   overviewMode: 'full',
   showArchived: false,
   showOtherStates: false,
+  /* A spark that was turned into graph work or set aside is no longer a candidate for the next plan:
+   * the pool opens on what still waits on a decision, and the history is the reader's ask. */
+  showClosedSparks: false,
   autoRelay: true,
   injectInstructions: true,
 } as const

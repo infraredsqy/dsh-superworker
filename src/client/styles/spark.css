@@ -1,0 +1,153 @@
+/* dsh-superworker · the spark pane (f-spark) —— ideas parked outside the graph, read the way an
+ * idea register is read: one row per spark, the pool's own three-word state at the row's left, the
+ * idea's sentence and note in the middle, and — once turned into work — what it became at the right.
+ * The pane is a list and nothing else: no split, no gauge, no second column, because a spark answers
+ * one question ("what is still parked?") and carries no work to compare.
+ *
+ * Inks are the panel's shared ladder: a parked spark reads at the normal row ink, one that was turned
+ * into work one step quieter (it is history now), and one set aside quieter still and struck through,
+ * the way a register strikes a line. A promoted spark's association is the record's own value, so it
+ * is set in the code face — a node id and a cycle name are spellings, not prose. */
+
+.superworker-page .superworker-spark {
+  /* The row's three tracks: the state word, the idea, and what it became. */
+  --superworker-spark-state: 64px;
+  --superworker-spark-to: 26%;
+}
+
+/* The pane is this page's root: the host already carries the panel's side gutters and lays 8px under
+ * the tab row, so the inner page keeps no padding of its own and only the band's own top spacing
+ * stands — the same arrangement the issue pane keeps. */
+.superworker-page.superworker-spark {
+  padding: 0;
+}
+
+/* The band over the list: the counts this page holds, and nothing that the rows already say.
+ * It keeps the hairline the pool's band keeps, so the two list pages open the same way. */
+.superworker-page .superworker-spark .superworker-band {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 12px 0 10px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-spark .superworker-band .superworker-count {
+  margin-left: auto;
+  padding-top: 0;
+}
+
+/* The list is the page: it takes the height the pane gives it and scrolls what does not fit,
+ * so the body never scrolls instead. The foot keeps the list's last row off the pane's edge. */
+.superworker-page .superworker-spark-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 0 56px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* One spark: three tracks on one baseline, so the state, the sentence and the association read
+ * across the page as columns do. The hairline between rows is the register's, at the quiet tier. */
+.superworker-page .superworker-spark-row {
+  display: grid;
+  grid-template-columns: var(--superworker-spark-state) minmax(0, 1fr) minmax(0, var(--superworker-spark-to));
+  column-gap: 14px;
+  align-items: baseline;
+  padding: 8px 8px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-xs);
+}
+
+/* The state word: the pool's own vocabulary, in the quiet reading ink. A parked spark is the one
+ * the page opens for, so it is the one that stands at full strength. */
+.superworker-page .superworker-spark-state {
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-spark-row.is-open .superworker-spark-state {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* The idea: its sentence leads, its note follows underneath in the caption ink. Both are one line
+ * with an ellipsis — a long note is read on hover, never by widening the row. */
+.superworker-page .superworker-spark-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.superworker-page .superworker-spark-title {
+  min-width: 0;
+  font: var(--dsw-font-s-14);
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-spark-note {
+  min-width: 0;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What a promotion turned the spark into: the record's own value (a node id or a cycle name), in
+ * the code face at the row's right end. The arrow is a mark, not a word, so it stays in the
+ * reading face and at the dimmest step. */
+.superworker-page .superworker-spark-to {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-spark-to::before {
+  content: '\2192';
+  flex: none;
+  font-family: var(--dsw-font-family);
+  color: var(--dsw-alias-label-dimmed);
+}
+
+/* One that became graph work: known history, so it reads one step quieter than a parked idea. */
+.superworker-page .superworker-spark-row.is-promoted .superworker-spark-title {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* Set aside, drawn the way a register strikes a line: still readable, plainly not in play. */
+.superworker-page .superworker-spark-row.is-dropped .superworker-spark-title {
+  color: var(--dsw-alias-label-dimmed);
+  text-decoration: line-through;
+}
+
+/* Stacked before the three tracks would each be too narrow to read a sentence in: the association
+ * drops under the idea, right-aligned, instead of squeezing the sentence. */
+@media (max-width: 700px) {
+  .superworker-page .superworker-spark-row {
+    grid-template-columns: var(--superworker-spark-state) minmax(0, 1fr);
+  }
+
+  .superworker-page .superworker-spark-to {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 2px;
+  }
+}

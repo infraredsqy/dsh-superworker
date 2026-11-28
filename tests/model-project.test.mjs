@@ -348,11 +348,12 @@ test('the payload the data bridge hands in works as input directly', () => {
   const payload = {
     workspaceRoot: 'C:\\workspace-for-tests',
     recordPath: '.superworker',
-    sources: { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'missing' },
+    sources: { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'missing', sparks: 'missing' },
     nodes: { n1: node() },
     cycles: [cycle()],
     instructions: [],
     issues: {},
+    sparks: {},
   }
   const reading = readProject({ ...payload, at: AT })
 
@@ -383,7 +384,7 @@ test('reading does not change the record handed to it', () => {
 
   readProject(input)
 
-  assert.deepEqual(input, snapshot, 'none of the four records nor the moment may be changed')
+  assert.deepEqual(input, snapshot, 'none of the five records nor the moment may be changed')
 })
 
 test('the unassigned list: an unfinished cell no subgraph colors in and no cycle holds; a colored or held one is out, and so is a delivered one', () => {

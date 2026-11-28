@@ -1,5 +1,5 @@
 /* dsh-superworker · main panel (f-main) —— this page's skeleton: the header's two-row grid, the tab
- * row, the box shared by the five panes, and the modal ("delete one"). Each pane's own layout lives
+ * row, the box shared by the six panes, and the modal ("delete one"). Each pane's own layout lives
  * in the module stylesheet beside it; the page never touches vh / vw (headless screenshots re-wrap
  * viewport-hooked sizes mid-shutter). */
 .superworker-page {

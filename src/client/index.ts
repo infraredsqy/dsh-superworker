@@ -74,7 +74,7 @@ export interface SuperworkerPanelApi {
   readonly id: string
   /** The panel's declared name, in the language in force when it is read. */
   readonly title: string
-  /** The port for talking to the host: reads the four records, writes archive / restore / delete and the three policy numbers. */
+  /** The port for talking to the host: reads the five records, writes archive / restore / delete and the three policy numbers. */
   readonly port: PanelPort
   /** The port the panel uses to read and write settings; the settings page reads it too. */
   readonly prefs: PrefsStore

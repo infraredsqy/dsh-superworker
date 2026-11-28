@@ -57,11 +57,19 @@ export const en: Readonly<Record<WordKey, string>> = {
   'issue.rejected': 'Rejected',
   'issue.resolved': 'Resolved',
 
+  /* ── The three states a spark can sit in ──────────────────────────────────────────────────── */
+  'spark.state.open': 'Unpromoted',
+  'spark.state.promoted': 'Promoted',
+  'spark.state.dropped': 'Dropped',
+  'spark.empty': 'This record holds no sparks yet.',
+  'spark.list.aria': 'Spark pool',
+
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
   'view.overview': 'Now',
   'view.nodes': 'Board',
   'view.notes': 'Instructions',
   'view.issue': 'Issues',
+  'view.spark': 'Sparks',
   'view.config': 'Settings',
 
   /* ── The settings section ─────────────────────────────────────────────────────────────────── */
@@ -69,6 +77,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.archived.desc': 'Include archived instructions in the Instructions panel.',
   'settings.other-states.label': 'Show all issue states',
   'settings.other-states.desc': 'Include acknowledged, rejected, and resolved issues in the Issues panel.',
+  'settings.closed-sparks.label': 'Show promoted and dropped sparks',
+  'settings.closed-sparks.desc': 'Include promoted and dropped sparks in the Sparks panel.',
   'settings.auto-relay.label': 'Auto-dispatch next node',
   'settings.auto-relay.desc': 'Automatically open the next node’s session when the current one settles and is ready; when off, wait for manual dispatch.',
   'settings.inject.label': 'Inject active instructions into session context',

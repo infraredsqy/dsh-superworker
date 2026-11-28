@@ -4,8 +4,8 @@
  * This section lives in DSH's own settings panel, not in the same tree as the main panel, so it
  * cannot reach the sheets bundled into `.superworker-page` at build time — it carries its own stylesheet,
  * class names all use the `superworker-settings-` prefix, and colors use only DSH's theme tokens. The page holds
- * the panel's four switches -- archived, other states, auto relay, and the injection of the
- * instructions in force -- and one machine-layer knob, the terminology level, which travels with
+ * the panel's five switches -- archived, other states, the promoted-and-dropped sparks, auto relay, and the
+ * injection of the instructions in force -- and one machine-layer knob, the terminology level, which travels with
  * the person: its read and write borrow the current session's workspace through the port, the one
  * road the engine answers settings verbs on. It reads the same settings form as the panel, so
  * flipping a switch changes the panel (or that injection) on the spot.
@@ -194,6 +194,13 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         desc={t('settings.other-states.desc')}
         field={PANEL_PREF_FIELDS.showOtherStates}
         value={prefs.otherStates}
+        write={write}
+      />
+      <SwitchRow
+        label={t('settings.closed-sparks.label')}
+        desc={t('settings.closed-sparks.desc')}
+        field={PANEL_PREF_FIELDS.showClosedSparks}
+        value={prefs.closedSparks}
         write={write}
       />
       <SwitchRow

@@ -71,6 +71,15 @@ export const zh = {
   'issue.rejected': '已驳回',
   'issue.resolved': '已解决',
 
+  /* ── The three states a spark can sit in ──────────────────────────────────────────────────── */
+  /* 转化 is what happens to a parked idea when it becomes graph work: the two closed words are the
+   * pair the platform switch names, and the open one is the negated form of the same verb. */
+  'spark.state.open': '未转化',
+  'spark.state.promoted': '已转化',
+  'spark.state.dropped': '已放弃',
+  'spark.empty': '这份记录里还没有脑洞。',
+  'spark.list.aria': '脑洞池',
+
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
   /* 当前 is the session windows; 概览 is the record's own board — the map and the list drawn from
    * one reading. Two pages, two words, and neither language may give them the one word. */
@@ -78,6 +87,7 @@ export const zh = {
   'view.nodes': '概览',
   'view.notes': '指令',
   'view.issue': '问题',
+  'view.spark': '脑洞',
   'view.config': '设置',
 
   /* ── The settings section ─────────────────────────────────────────────────────────────────── */
@@ -89,6 +99,8 @@ export const zh = {
   'settings.archived.desc': '开启后，指令列表中同时显示已归档的历史指令。',
   'settings.other-states.label': '问题面板显示全部状态的问题',
   'settings.other-states.desc': '开启后，除未解决问题外，一并显示已承认、已驳回与已解决的问题。',
+  'settings.closed-sparks.label': '脑洞面板显示已转化/已放弃的脑洞',
+  'settings.closed-sparks.desc': '开启后，除未转化的脑洞外，一并显示已转化与已放弃的脑洞。',
   'settings.auto-relay.label': '节点完成后自动启动下一节点',
   'settings.auto-relay.desc': '开启后，当前节点完成并满足派发条件时自动开启下一节点会话；关闭则暂停等待手动启动。',
   'settings.inject.label': '向会话上下文注入生效指令',

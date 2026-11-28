@@ -194,7 +194,8 @@ frequently; the real-record visual checks below are verified by hand in a profil
 workspace with a live `.superworker/` record (this repository has one):
 
 - **Live record across all views**: every view renders cleanly — Overview windows and rows, Map/Graph
-  cards and edges, Issue Pool readings, and Instructions scopes (global and per-line only; no
+  cards and edges, Issue Pool readings, Spark Pool rows (promoted and dropped sparks appear only with
+  the platform switch on), and Instructions scopes (global and per-line only; no
   per-node option in the scope selector).
 - **Overview summary bar**: footer counts (`waiting` / `running` / `ready`) match the detail
   segments, update when switching scopes, and omit empty segments rather than printing zeros.

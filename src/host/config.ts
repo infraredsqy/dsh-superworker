@@ -55,6 +55,9 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.showOtherStates]: live(
       z.boolean().default(PANEL_PREF_DEFAULTS.showOtherStates),
     ),
+    [PANEL_PREF_FIELDS.showClosedSparks]: live(
+      z.boolean().default(PANEL_PREF_DEFAULTS.showClosedSparks),
+    ),
     [PANEL_PREF_FIELDS.autoRelay]: live(
       z.boolean().default(PANEL_PREF_DEFAULTS.autoRelay),
     ),

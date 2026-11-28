@@ -1,6 +1,6 @@
 /**
  * Two judgments the panel needs before it can put words on the screen: whether
- * the four sources all landed on the same outcome, and which nodes a cycle's
+ * the five sources all landed on the same outcome, and which nodes a cycle's
  * detail section collects.
  *
  * Judging belongs to this layer; the drawing layer only consumes the results:
@@ -99,7 +99,7 @@ export function lineStateOf(cycle: CycleReading): CycleState {
 }
 
 /**
- * Whether all four sources landed on the same outcome.
+ * Whether all five sources landed on the same outcome.
  *
  * When there is not a single source (this reading has not listed any yet), it
  * does not count: the empty set and "all of them are" are two different

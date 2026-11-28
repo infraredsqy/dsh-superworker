@@ -6,7 +6,7 @@
  * Each exists only once: the drag measurement differs in three places, but draggable + keyboard +
  * double-click-to-default is written down in one way; the modal's overlay, Escape, and focus all
  * come from one place, with each pane contributing only its body; and the pane shell's tab wiring
- * and "no record yet" sentence are stated once for the five views.
+ * and "no record yet" sentence are stated once for the six views.
  */
 import * as React from 'react'
 import { NOT_ENABLED_WORD } from './constants.ts'

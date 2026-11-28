@@ -26,6 +26,8 @@ import type {
   NodeReading,
   NodeState,
   PoolReading,
+  SparkCensus,
+  SparkState,
   SuperworkerReading,
 } from '../model/index.ts'
 
@@ -90,6 +92,25 @@ export function issueWord(t: Translate, state: IssueState): string {
 export function otherStatesWord(t: Translate, pool: PoolReading): string {
   return (['acknowledged', 'rejected', 'resolved'] as const)
     .map((key) => `${issueWord(t, key)} ${String(pool.census[key])}`)
+    .join(' · ')
+}
+
+/** The spark pool's three words: the one a row wears, and the combined phrase the hidden closed pairs are counted by. */
+const SPARK_WORDS: Readonly<Record<SparkState, WordKey>> = {
+  open: 'spark.state.open',
+  promoted: 'spark.state.promoted',
+  dropped: 'spark.state.dropped',
+}
+
+/** A spark's own state, in words. */
+export function sparkWord(t: Translate, state: SparkState): string {
+  return t(SPARK_WORDS[state])
+}
+
+/** The two closed spark states, counted in one phrase: what the pool holds back while the filter is off. */
+export function closedSparksWord(t: Translate, census: SparkCensus): string {
+  return (['promoted', 'dropped'] as const)
+    .map((key) => `${sparkWord(t, key)} ${String(census[key])}`)
     .join(' · ')
 }
 

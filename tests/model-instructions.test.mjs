@@ -154,6 +154,7 @@ test('grouping comes from the reading: the globals first, cycles in record order
       instruction({ id: 'no-scope', scope: undefined }),
     ],
     issues: {},
+    sparks: {},
     at: AT,
   })
   const groups = groupInstructions(project.cycles, project.instructions)
@@ -178,6 +179,7 @@ test('order within a group: still-standing first, newest first; empty groups are
       instruction({ id: 'new-live', at: '2026-03-10T10:00:00.000Z' }),
     ],
     issues: {},
+    sparks: {},
     at: AT,
   })
   const groups = groupInstructions(project.cycles, project.instructions)

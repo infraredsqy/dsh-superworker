@@ -236,7 +236,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   }
 
   /**
-   * Read the four records of the named workspace.
+   * Read the five records of the named workspace.
    *
    * No default values in the parameter list and no trailing comma: the
    * gateway parses parameters from the method source, and either pattern
@@ -257,7 +257,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     const root = recordRootOf((await workspaceRootOf(this.ctx, { sessionId, named: argument.verdict === 'string' ? argument.root : '' })).root)
     /* The two plugin declarations the reading leans on — the pool's weight table and the instruction
      * account's scope vocabulary — are read off the same shipped plugins folder before the records:
-     * neither is one of the four records, and both cost a cached lookup after the first frame. */
+     * neither is one of the five records, and both cost a cached lookup after the first frame. */
     const scope = { sessionId, workspaceRoot: root }
     return readReading(
       this.ctx.workspaceFiles,
@@ -271,7 +271,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   /**
    * The panel's one channel: the whole reading of this workspace, pushed whenever it changes.
    *
-   * This is what every pane draws from — the four records and the session side read at one moment
+   * This is what every pane draws from — the five records and the session side read at one moment
    * and sent as one frame ({@link SuperworkerFrame}) — so no part of the panel has to decide when to
    * ask again. The first frame goes out at once (a panel that just opened has nothing), then one per
    * change, coalesced by the pump (`pump.ts`): the record directory watched on this host, the
@@ -368,7 +368,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async #frameOf(sessionId: SessionId, workspaceRoot: string, signal: AbortSignal): Promise<SuperworkerFrame> {
     const scope = { sessionId, workspaceRoot }
     const recordScope = { sessionId, workspaceRoot: recordRootOf(workspaceRoot) }
-    /* The weight table first, then the records weighed by it: it is not one of the four records, but
+    /* The weight table first, then the records weighed by it: it is not one of the five records, but
      * the frame that carries the issues has to carry the table they are weighed by. The read is a
      * module load off the shipped plugin folder — after the first frame it costs a cached lookup — and
      * it never touches the workspace's own files. The scope vocabulary rides the same folder and the
@@ -684,7 +684,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * the per-node note files, the dispatch claims on disk (`started` markers
    * under the launch cells), and which sessions have a live agent in this
    * host right now. Session identity lives on this machine's own notes, and
-   * a session exists only on the machine that opened it. Like the four
+   * a session exists only on the machine that opened it. Like the five
    * records, this lives in the workspace, so the notes and the claims go
    * through the same read-only gateway; the live-agents half comes from the
    * host's own registry and answers `null` when this host cannot say. This

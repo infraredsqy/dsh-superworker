@@ -314,7 +314,7 @@ test('The channel endpoint is a real stream: the gateway opens it as one and its
     }
     assert.equal(frames.length, 1, 'the channel sent no first frame')
     assert.equal(frames[0].workspaceRoot, root)
-    assert.deepEqual(frames[0].reading.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read' })
+    assert.deepEqual(frames[0].reading.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'missing' })
     assert.equal(frames[0].sessions.state, 'read', 'the frame carried no session half')
     assert.equal(typeof frames[0].at, 'number')
   } finally {
@@ -329,7 +329,7 @@ test('The read endpoint: the gateway reads the named workspace into a real readi
     const answer = await call('read', { sessionId: 's1', workspaceRoot: '', options: {} })
     assert.equal(answer.ok, true, String(answer.message))
     assert.equal(answer.value.workspaceRoot, root)
-    assert.deepEqual(answer.value.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read' })
+    assert.deepEqual(answer.value.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'missing' })
     assert.deepEqual(Object.keys(answer.value.nodes), ['n-1'])
     assert.equal(answer.value.cycles.length, 1)
   } finally {
@@ -345,7 +345,7 @@ test('The read endpoint: the named root wins, wherever this session itself sits'
     const answer = await call('read', { sessionId: 's1', workspaceRoot: other, options: {} })
     assert.equal(answer.ok, true, String(answer.message))
     assert.equal(answer.value.workspaceRoot, other)
-    assert.deepEqual(answer.value.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read' })
+    assert.deepEqual(answer.value.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'missing' })
   } finally {
     await ctx.stop?.()
   }

@@ -30,6 +30,7 @@ import { cutAt, field, happenedAt, secondsBetween, text, toMoment, writtenBy } f
 import { readGraph } from './graph.ts'
 import { readInstructions } from './instructions.ts'
 import { readPool } from './pool.ts'
+import { readSparks } from './spark.ts'
 import { belongsTo, ownersOf } from './reading.ts'
 
 /** The two verdicts that mean not completed: on a card, the node is shelved. */
@@ -113,6 +114,7 @@ export function readProject(input: RecordsAtMoment): ProjectReading {
     instructions: readInstructions(input.instructions, cycleById, at),
     graph: readGraph(nodes),
     pool: readPool(input.cycles, input.issues, input.poolWeights ?? null, at),
+    sparks: readSparks(input.sparks, at),
   }
 }
 

@@ -88,7 +88,7 @@ export async function loadSpecOnly() {
 /**
  * Boot the built panel and mount it on the in-memory port.
  *
- * `record` is the port's filename → text dict (the four sources with something in each, when a case
+ * `record` is the port's filename → text dict (the five sources with something in each, when a case
  * wants a drawn panel), or a function of the scope for a case that puts **two records** under one
  * mount — the scope carries the root being read, so a switch between workspaces draws a different
  * record; `workspaceRoot` is the root the session header hands the gateway.

@@ -1,5 +1,5 @@
 /**
- * The raw records: field-for-field copies of the four record files' own
+ * The raw records: field-for-field copies of the five record files' own
  * fields — no field renamed, no unit converted, no moment folded, and any
  * other fields a record carries come along untouched — plus the result shape
  * the host half hands back from one fetch.
@@ -164,8 +164,22 @@ export interface SuperworkerIssue {
   readonly [field: string]: unknown
 }
 
-/** The key of each of the four sources in a fetch result, one-to-one with the records' own top-level collections. */
-export type RecordSourceKey = 'nodes' | 'cycles' | 'instructions' | 'issues'
+/** One spark in the pool: an idea parked outside the graph, and what it became (if anything). */
+export interface SuperworkerSpark {
+  readonly id?: string
+  readonly title?: string
+  /** The reader's own words about the idea; an empty string when the record carries none. */
+  readonly note?: string | null
+  /** `open` / `promoted` / `dropped` as the record wrote it; read by the projection, never repaired here. */
+  readonly status?: string
+  /** What a promotion turned it into: a node id or a cycle name, verbatim; `null` while it is not promoted. */
+  readonly promoted_to?: string | null
+  readonly created_at?: string | null
+  readonly [field: string]: unknown
+}
+
+/** The key of each source in a fetch result, one-to-one with the records' own top-level collections. */
+export type RecordSourceKey = 'nodes' | 'cycles' | 'instructions' | 'issues' | 'sparks'
 
 /** The result of one fetch. */
 export interface SuperworkerReading {
@@ -181,13 +195,13 @@ export interface SuperworkerReading {
    */
   readonly state: SuperworkerReadingState
   /**
-   * Each of the four sources' outcome this round, keyed by {@link RecordSourceKey}.
+   * Each source's outcome this round, keyed by {@link RecordSourceKey}.
    * Sources that could not be fetched yield empty collections below: the panel draws "absent from the records".
    */
   readonly sources: Readonly<Record<RecordSourceKey, SuperworkerSourceState>>
   /**
    * The issue pool's weight table, read off the issue plugin's own declaration of it — the same
-   * constant its `issue weight` command adds up by. Not one of the four records and not a record
+   * constant its `issue weight` command adds up by. Not one of the five records and not a record
    * field: it travels with the reading because every weighted reading is computed from it.
    * `null` when this host could not obtain it, and then no weight is printed anywhere.
    */
@@ -198,4 +212,6 @@ export interface SuperworkerReading {
   readonly instructions: readonly SuperworkerInstruction[]
   /** Keys are issue ids. */
   readonly issues: Readonly<Record<string, SuperworkerIssue>>
+  /** Keys are spark ids: the plugin-owned pool of ideas parked outside the graph. */
+  readonly sparks: Readonly<Record<string, SuperworkerSpark>>
 }

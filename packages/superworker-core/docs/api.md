@@ -25,8 +25,8 @@
   `conductor.dispatch` / `conductor.dispatchPreview` / `conductor.doctor` / `conductor.handoff` /
   `conductor.handoffForm` / `conductor.pluginCommand` / `conductor.pluginCommands` / `conductor.prepare` /
   `conductor.startedHolding`
-  都在句柄上，全是真实现；没有一个桩。动词各有几张，看各节的表就知道——表由 `api-docs`
-  对拍钉着名字，表里数几行就是几个，这里不再另抄一份手维护的总数。
+  都在句柄上，全是真实现；没有一个桩。动词各有几张，看各节的表就知道——表里数几行就是几个，
+  这里不再另抄一份手维护的总数。
 - 动作路径即 API 路径：`ledger.dag.add` 这样的动作路径，同时就是将来 API 的命名空间路径——
   按这个拼写找方法，从句柄一路点下去就能到。
 
@@ -670,5 +670,11 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 `.superworker/instructions.json`）、它的锁路径、词汇与「键序即构造序」那条字节习惯都在
 `plugins/instruction/`，字节格式、锁协议与时刻的拼写走底座那一份，引擎不读也不写——
 引擎的源码树里没有这条记录的拼写，那个插件的装与卸不改变引擎的任何一格。
+
+脑洞池是第七份记录，归仓库自带的 `spark` 插件：形状（`id` / `title` / `note` / `status` /
+`promoted_to` / `created_at`）、落点（该插件自己读写的 `.superworker/sparks.json`）、它的锁路径
+（`.superworker/meta/sparks.lock`）与词汇（`open` / `promoted` / `dropped`）都在 `plugins/spark/`，
+字节格式、锁协议与时刻的拼写同样走底座那一份，引擎不读也不写——引擎的源码树里没有这条记录的
+拼写，那个插件的装与卸不改变引擎的任何一格。
 
 时刻有两种拼写，都是 UTC 加字面 `Z`：微秒形用于节点与问题的时刻；秒形用于线、交接单与会话档。
