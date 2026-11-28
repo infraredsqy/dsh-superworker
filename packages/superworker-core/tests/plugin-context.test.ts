@@ -126,14 +126,15 @@ describe('readings: one path through the ticket, one through the claimed source'
   });
 });
 
-describe('nodes by tag', () => {
-  it('nodesWithTag returns only the nodes still open (todo) that carry the tag, sorted', async () => {
+describe('nodes by identity', () => {
+  it('nodesInsertedBy returns only the nodes still open (todo) that one identity inserted, sorted', async () => {
     const lab = makeLab('superworker-plugin-ctx-');
     try {
       await lab.superworker.ledger.init();
-      const a = (await lab.superworker.ledger.dag.add({ title: 'a', tags: ['debt'] })).id;
-      const b = (await lab.superworker.ledger.dag.add({ title: 'b', tags: ['debt', 'x'] })).id;
-      const c = (await lab.superworker.ledger.dag.add({ title: 'c', tags: ['other'] })).id;
+      const a = (await lab.superworker.ledger.dag.add({ title: 'a', inserted_by: 'issue' })).id;
+      const b = (await lab.superworker.ledger.dag.add({ title: 'b', inserted_by: 'issue' })).id;
+      const c = (await lab.superworker.ledger.dag.add({ title: 'c', inserted_by: 'other' })).id;
+      const d = (await lab.superworker.ledger.dag.add({ title: 'd' })).id;
       await lab.superworker.ledger.dag.setStatus(b, 'completed');
       const ctx = createContext({
         root: lab.root,
@@ -142,9 +143,10 @@ describe('nodes by tag', () => {
         warnings: [],
         dag: await readGraphSnapshot(recordPaths(lab.root)),
       });
-      expect(ctx.nodesWithTag('debt')).toEqual([a]); // b is completed, c does not carry the tag
-      expect(ctx.nodesWithTag('other')).toEqual([c]);
-      expect(ctx.nodesWithTag('nothing')).toEqual([]);
+      // b is completed, c carries another identity, d was added by a person.
+      expect(ctx.nodesInsertedBy('issue')).toEqual([a]);
+      expect(ctx.nodesInsertedBy('other')).toEqual([c]);
+      expect(ctx.nodesInsertedBy('nothing')).toEqual([]);
     } finally {
       lab.cleanup();
     }

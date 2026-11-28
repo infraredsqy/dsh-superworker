@@ -1,6 +1,6 @@
 /**
  * The test-audit plugin's own implementation: the judgement, plus the node's own body (the reading,
- * the threshold, the dedup tag, the body verbatim).
+ * the threshold, the dedupe identity, the body verbatim).
  *
  * The core loads this file **by path**, so it is a module of its own: it and the `plugin.json` beside
  * it (this plugin's declaration) are the two things in one folder, and beyond that it imports nothing
@@ -8,7 +8,7 @@
  *
  *     await ctx.knob(name)      the effective value of one knob down the whole chain
  *     await ctx.reading(key)    the number one declared reading answers with (the one the ticket reports)
- *     ctx.nodesWithTag(tag)     the ids of nodes still open (todo) carrying this tag
+ *     ctx.nodesInsertedBy(id)   the ids of nodes still open (todo) that one dedupe identity inserted
  *     ctx.specPath(nodeId)      where one node's spec.md lands (this tree's own layout, not a guess here)
  *     ctx.cycle / ctx.nodeId / ctx.sig / ctx.dag / ctx.target
  *
@@ -17,12 +17,13 @@
  * of it is here; the other one in the same batch of plugins (the one watching the issue pool) carries
  * its own copy of the same machinery: this thing is not shared between plugins, and it is not lifted
  * into the core either. The core merges names, looks for collisions, and turns an offer into a node in
- * `src/plugins/insertion.ts`.
+ * `src/plugins/insertion.ts`. Whether this plugin is asked at all is the host's two gates (`enable_knob`,
+ * and the declaration's `applies_to` against the line's `kind`) — no judgement of that lives here.
  *
  * `offer(ctx)` is the whole contract between it and the core: the insertion wanted right now (title,
- * tags, body builder, plus its own two lines), or `null` — the common one. It never writes a file,
- * never opens a session, and never throws because a number is missing: the close of a project with no
- * line configured gets `null` here, which is where "a close without the plugin is the same bytes as
+ * dedupe identity, body builder, plus its own two lines), or `null` — the common one. It never writes a
+ * file, never opens a session, and never throws because a number is missing: the close of a project with
+ * no line configured gets `null` here, which is where "a close without the plugin is the same bytes as
  * before" comes from.
  *
  * **A number may be missing, and a number that cannot be read counts as "not known this pass".** The
@@ -34,10 +35,10 @@
 import { readFileSync } from 'node:fs';
 
 // ── The declaration beside it ────────────────────────────────────────────────
-// The names (which reading is taken, which line it is compared against, what the dedup tag is spelled,
-// what the method is called) live in `plugin.json` and are never copied a second time here; this is
-// where it is read. A declaration that cannot be read equals no judgement this round for this plugin
-// (the same path as blowing up inside `offer`).
+// The names (which reading is taken, which line it is compared against, what the dedupe method is
+// called) live in `plugin.json` and are never copied a second time here; this is where it is read. A
+// declaration that cannot be read equals no judgement this round for this plugin (the same path as
+// blowing up inside `offer`).
 
 const DECLARATION = new URL('./plugin.json', import.meta.url);
 
@@ -68,8 +69,8 @@ function objectOf(value) {
 }
 
 // ── The body: what this metric measures ──────────────────────────────────────
-// The declaration carries the mechanical half (which line it is compared against, what the dedup tag
-// is spelled, what the method is called); this is where only the prose lives, and a metric the
+// The declaration carries the mechanical half (which line it is compared against, what the dedupe
+// method is called); this is where only the prose lives, and a metric the
 // declaration names but this file does not know is not judged (a declared reading nobody knows is
 // doctor's to report).
 //
@@ -123,21 +124,6 @@ function metrics(decl) {
   return out;
 }
 
-/** The tags of one line, read as they are written (non-strings dropped). */
-function tagsOf(cycle) {
-  return Array.isArray(cycle.tags) ? cycle.tags.filter((tag) => typeof tag === 'string') : [];
-}
-
-/** Only a line about code is judged: this metric is debt on the code branch. */
-function isCoding(cycle) {
-  return tagsOf(cycle).includes('coding');
-}
-
-/** This line's own filter set, read as written; an inserted node carries the same tags. */
-function lineTags(cycle) {
-  return tagsOf(cycle);
-}
-
 // ── Judgement ────────────────────────────────────────────────────────────────
 
 /**
@@ -158,8 +144,6 @@ function wired(metric, values, lines) {
 export async function offer(ctx) {
   const decl = declaration();
   if (decl === null) return null;
-  const cycle = objectOf(ctx.cycle);
-  if (!isCoding(cycle)) return null;
   const declared = metrics(decl);
   if (declared.length === 0) return null;
 
@@ -188,8 +172,8 @@ export async function offer(ctx) {
   for (const metric of declared) {
     const got = wired(metric, values, lines);
     if (got === null) continue;
-    if (ctx.nodesWithTag(metric.tag).length > 0) {
-      // One metric, one live node: while that one is still live, the next crossing waits.
+    if (ctx.nodesInsertedBy(metric.method).length > 0) {
+      // One identity, one live node: while this metric's node is still open, the next crossing waits.
       continue;
     }
     const [value, line] = got;
@@ -198,7 +182,7 @@ export async function offer(ctx) {
     // What comes back is a function: the node's uuid decides where its body lands, and the uuid only
     // exists once the node does.
     hit.spec_of = (nodeId) => spec(hit, ctx.specPath(nodeId));
-    return offerText(ctx, cycle, hit);
+    return offerText(ctx, hit);
   }
   return null;
 }
@@ -230,12 +214,13 @@ function gFormat(value) {
 }
 
 /** This crossing, as the core reads it: what to insert, plus the few sentences around it. */
-function offerText(ctx, cycle, hit) {
+function offerText(ctx, hit) {
   const target = objectOf(ctx.target);
   const targetId = typeof target.id === 'string' ? target.id : '';
   const closed = typeof ctx.nodeId === 'string' ? ctx.nodeId : '';
   const reading = shown(hit.value, hit.unit);
   const line = shown(hit.at, hit.unit);
+  const cycleId = objectOf(ctx.cycle).id;
   const note =
     `${hit.subject} read ${reading}, over the line ${line} in force for this close ` +
     `(the \`${hit.line}\` knob): a node is inserted between the just-closed ${closed.slice(0, 8)} ` +
@@ -243,11 +228,11 @@ function offerText(ctx, cycle, hit) {
     `and the inserted node is not pinned: which node the next dispatch picks is the usual ` +
     `ranking's call (on a line that fills several slots, this same close may have pinned ` +
     `the rest of its fill). After committing and pushing: ` +
-    `\`plan --cycle ${cycle.id} --json\`, then \`hold <that node> --cycle ${cycle.id}\` and ` +
-    `\`dispatch ${cycle.id}\` — or the composed \`advance --cycle ${cycle.id}\`.`;
+    `\`plan --cycle ${cycleId} --json\`, then \`hold <that node> --cycle ${cycleId}\` and ` +
+    `\`dispatch ${cycleId}\` — or the composed \`advance --cycle ${cycleId}\`.`;
   return {
     title: hit.title,
-    tags: [hit.tag, ...lineTags(cycle)],
+    identity: hit.method,
     spec_of: hit.spec_of,
     why: `${hit.reading} = ${reading} (line ${line})`,
     note,

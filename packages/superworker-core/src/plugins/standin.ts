@@ -7,7 +7,7 @@ import type { PluginContext, PluginDeclaration, PluginInsertTarget } from './typ
 
 /**
  * doctor's stand-in context: the scene used when the implementation a declaration names is really asked once — a
- * temporary project, a stand-in line without tags, an empty graph. A knob the declaration configured takes the
+ * temporary project, a stand-in line of the default kind, an empty graph. A knob the declaration configured takes the
  * first usable value of its kind (number / integer take 1, word takes its first word, switch takes on); a declared
  * reading whose source the core or the declaration itself can supply is given 1; every other reading honestly
  * answers "none this round".
@@ -45,7 +45,7 @@ export function standInContext(decl: PluginDeclaration, project: string): Plugin
   const cycle: Record<string, unknown> = {
     id: 'validator',
     title: "the validator's stand-in line",
-    tags: [],
+    kind: 'code',
     status: 'active',
   };
 
@@ -62,7 +62,7 @@ export function standInContext(decl: PluginDeclaration, project: string): Plugin
     projectRootOf,
     knob: (name: string) => Promise.resolve(values.get(name) ?? null),
     reading: (key: string) => Promise.resolve(numbers.get(key) ?? null),
-    nodesWithTag: () => [],
+    nodesInsertedBy: () => [],
     capture: () => Promise.resolve(''),
     run: () => Promise.resolve(true),
     specPath: (nodeId: string) => join(project, 'stand-in', `${nodeId}.md`),

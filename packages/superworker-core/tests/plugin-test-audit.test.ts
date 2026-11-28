@@ -18,8 +18,8 @@ import { makeLab, type PluginLab } from './helpers/plugin-lab';
 
 const SHIPPED = fileURLToPath(new URL('../plugins/test-audit', import.meta.url));
 
-/** The dedupe tag this metric hangs on a node, spelled the same as `metrics.test_seconds.tag` in the declaration. */
-const DEDUPE_TAG = 'test-audit:test_seconds';
+/** The dedupe identity this metric hangs on a node — `metrics.test_seconds.method` in the declaration, spelled the same as the `inserted_by` cell it lands as. */
+const DEDUPE_IDENTITY = 'sw-test-audit';
 
 /** The mark that identifies this plugin. */
 const TITLE_HEAD = 'Maintenance:';
@@ -31,12 +31,12 @@ function installShipped(lab: PluginLab): string {
   return folder;
 }
 
-/** Lay a cycle down in state.json: tags and the cycle-layer knob take the given values (`line: 'unset'` means nothing configured). */
+/** Lay a cycle down in state.json: the kind and the cycle-layer knob take the given values (`line: 'unset'` means nothing configured). */
 function holdingCycle(
   root: string,
   id: string,
   nodes: readonly string[],
-  options: { readonly tags?: readonly string[]; readonly line?: number | 'unset' } = {},
+  options: { readonly line?: number | 'unset' } = {},
 ): void {
   const record: Record<string, unknown> = {
     id,
@@ -44,7 +44,7 @@ function holdingCycle(
     status: 'active',
     holding: nodes.map((node) => ({ id: node, since: '2020-01-01T00:00:02Z' })),
     path: [],
-    tags: options.tags ?? ['coding'],
+    kind: 'code',
     created_at: '2020-01-01T00:00:02Z',
     updated_at: '2020-01-01T00:00:02Z',
   };
@@ -85,13 +85,12 @@ async function seeded(
   options: {
     readonly reading?: Record<string, unknown>;
     readonly line?: number | 'unset';
-    readonly tags?: readonly string[];
   } = {},
 ) {
   const lab = makeLab(prefix);
   await lab.superworker.ledger.init();
   const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
-  holdingCycle(lab.root, 'c1', [nodeId], { line: options.line, tags: options.tags });
+  holdingCycle(lab.root, 'c1', [nodeId], { line: options.line });
   putSignal(lab.root, 'c1', nodeId, options.reading);
   installShipped(lab);
   return { lab, nodeId };
@@ -103,7 +102,7 @@ async function insertedRows(lab: PluginLab) {
 }
 
 describe('insertion at close: only over the line, one live node per cycle', () => {
-  it('over the line: one node inserted, the dedupe tag and the cycle tags on it, the body written into spec.md', async () => {
+  it('over the line: one node inserted, the dedupe identity on it and colored into the cycle, the body written into spec.md', async () => {
     const { lab, nodeId } = await seeded('sw-test-audit-', { reading: { test_seconds: 900 } });
     try {
       await closer(lab).close({ cycle: 'c1', node: nodeId });
@@ -112,15 +111,17 @@ describe('insertion at close: only over the line, one live node per cycle', () =
       expect(rows[0]!.title).toBe(
         "Maintenance: the project test suite's full wall clock (seconds) = 900s, over the line 300s",
       );
-      expect(rows[0]!.tags).toEqual([DEDUPE_TAG, 'coding']);
+      expect(rows[0]!.unassigned).toBeUndefined(); // it colored into c1's subgraph
       const record = await lab.superworker.ledger.dag.get(rows[0]!.id);
       expect(record!.status).toBe('todo');
       expect(record!.mode).toBe('auto');
       expect(record!.dependencies).toEqual([nodeId]);
+      // The dedupe identity is the landed node's `inserted_by` cell: one live node per identity.
+      expect(record!.inserted_by).toBe(DEDUPE_IDENTITY);
       // The record carries no cell for the body: the node's text lives in spec.md alone, where the
       // self-reference is the real id while the offer spoke of the placeholder.
       expect(Object.keys(record!).sort()).toEqual([
-        'created_at', 'dependencies', 'mode', 'status', 'tags', 'title', 'updated_at',
+        'created_at', 'dependencies', 'inserted_by', 'mode', 'status', 'title', 'updated_at',
       ]);
       const specFile = join(lab.root, '.superworker', 'nodes', rows[0]!.id, 'spec.md');
       const text = readFileSync(specFile, 'utf8');
@@ -128,6 +129,10 @@ describe('insertion at close: only over the line, one live node per cycle', () =
       expect(text).toContain('`method: sw-test-audit`');
       expect(text).toContain("must be **below** 300s");
       expect(text).toContain(rows[0]!.id);
+      // The inserted node is c1's work now: the line's subgraph colored it in.
+      const line = JSON.parse(readFileSync(join(lab.root, '.superworker', 'state.json'), 'utf8'))
+        .cycles.find((cycle: { id: string }) => cycle.id === 'c1');
+      expect(line.nodes).toContain(rows[0]!.id);
     } finally {
       lab.cleanup();
     }
@@ -157,10 +162,10 @@ describe('insertion at close: only over the line, one live node per cycle', () =
     }
   });
 
-  it('no duplicate on the same cycle: a todo node already carrying the dedupe tag means no insert, wait for it', async () => {
+  it('no duplicate on the same cycle: a todo node already carrying the dedupe identity means no insert, wait for it', async () => {
     const { lab, nodeId } = await seeded('sw-test-audit-', { reading: { test_seconds: 900 } });
     try {
-      await lab.superworker.ledger.dag.add({ title: 'already open audit debt', tags: [DEDUPE_TAG] });
+      await lab.superworker.ledger.dag.add({ title: 'already open audit debt', inserted_by: DEDUPE_IDENTITY });
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toEqual([]);
       // That debt stays on the graph by itself, waiting to be closed.

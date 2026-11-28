@@ -22,7 +22,7 @@ import { closeInsertDecl, dispatchBlockDecl, makeLab } from './helpers/plugin-la
 const GOOD_IMPL = [
   'const SPEC = "# good spec\\n";',
   'export function offer() {',
-  "  return { title: 'good node', tags: ['good'], spec_of: () => SPEC, why: 'good reason' };",
+  "  return { title: 'good node', identity: 'good:probe', spec_of: () => SPEC, why: 'good reason' };",
   '}',
 ].join('\n');
 
@@ -375,7 +375,7 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
 });
 
 describe('the listing side of doctor: one block per installed plugin, all of it read off the declaration', () => {
-  it('the summary, every knob with its kind, vocabulary, default and summary, the tags, methods, sources and commands are all there', async () => {
+  it('the summary, every knob with its kind, vocabulary, default and summary, the kinds it applies to, methods, sources and commands are all there', async () => {
     const lab = makeLab('superworker-plugin-listing-');
     try {
       await lab.superworker.ledger.init();
@@ -385,6 +385,7 @@ describe('the listing side of doctor: one block per installed plugin, all of it 
         summary: 'one of everything a declaration can carry',
         timing: 'close',
         action: 'insert',
+        applies_to: ['code'],
         commands: { poll: { summary: 'the poll', keep_name: false } },
         sources: { poll_pool: { by: 'pool_weight' } },
         knobs: {
@@ -393,7 +394,7 @@ describe('the listing side of doctor: one block per installed plugin, all of it 
           poll_line: { kind: 'number', default: null, summary: 'no factory value at all' },
         },
         readings: { poll_weight: { source: 'poll_pool' } },
-        metrics: { poll_weight: { line: 'poll_limit', tag: 'poll:poll_weight', method: 'superworker-poll-repair' } },
+        metrics: { poll_weight: { line: 'poll_limit', method: 'superworker-poll-repair' } },
       }, {
         'impl.mjs': 'export function offer() { return null; }\nexport function pool_weight() { return 1; }\n',
         'skills/en/superworker-poll-repair/SKILL.md': '# superworker-poll-repair\n',
@@ -419,18 +420,18 @@ describe('the listing side of doctor: one block per installed plugin, all of it 
         '             poll_mode (word: one of fast / slow, default fast) — which way the poll reads');
       expect(detail).toContain('             poll_line (number) — no factory value at all');
       // The rest of the block, each item on its own line.
-      expect(detail).toContain('      tags: poll:poll_weight');
+      expect(detail).toContain('      applies_to: code');
       expect(detail).toContain('      methods: superworker-poll-repair');
       expect(detail).toContain('      sources: poll_pool (computed by pool_weight())');
       expect(detail).toContain('      commands: poll');
       // The skills the folder ships are its own reading (a folder convention, not a declaration cell):
       // one item per method, with the languages it comes in.
       expect(detail).toContain('      skills: superworker-poll-repair (en)');
-      // The plugin that declares none of those prints nothing under its name: no empty `knobs:` / `tags:`
-      // line, and no item borrowed from the neighbour's block.
+      // The plugin that declares none of those prints nothing under its name: no empty `knobs:` /
+      // `applies_to:` line, and no item borrowed from the neighbour's block.
       const block = detail.slice(detail.indexOf('  · bare'), detail.indexOf('  · lister'));
       expect(block).not.toContain('knobs:');
-      expect(block).not.toContain('tags:');
+      expect(block).not.toContain('applies_to:');
       expect(block).not.toContain('commands:');
       expect(block).not.toContain('skills:');
       expect(report.ok).toBe(true);
@@ -449,7 +450,7 @@ describe('the offer contract is the shape the core uses: nothing beside it is ca
         'impl.mjs': [
           'const SPEC = "# talker spec\\n";',
           'export function offer() {',
-          "  return { title: 't', tags: ['x'], spec_of: () => SPEC, note: 'n', why: 'w',",
+          "  return { title: 't', identity: 'talker:probe', spec_of: () => SPEC, note: 'n', why: 'w',",
           "    fields: { cycle: 'c2', mine: 1 } };",
           '}',
         ].join('\n'),
@@ -467,11 +468,14 @@ describe('the offer contract is the shape the core uses: nothing beside it is ca
       expect(offers).toHaveLength(1);
       const closed = (await lab.superworker.ledger.dag.add({ title: 'the node being closed' })).id;
       const applied = await applyInsertion(lab.root, lab.superworker.ledger.dag, offers[0]!, closed, null);
-      // The four cells the mechanism reads, and nothing else: a cell the offer's shape does not name is
-      // neither carried along nor stripped with a warning — the core never interprets it.
+      // The cells the mechanism reads, and nothing else: a cell the offer's shape does not name is
+      // neither carried along nor stripped with a warning — the core never interprets it. The identity
+      // lands as the node's own `inserted_by` marker (the dedupe reading), and the AppliedInsertion
+      // carries it in `identity`.
       expect(Object.keys(applied).sort()).toEqual(
-        ['nodeId', 'note', 'plugin', 'specPath', 'tags', 'title', 'why'],
+        ['identity', 'nodeId', 'note', 'plugin', 'specPath', 'title', 'why'],
       );
+      expect(applied.identity).toBe('talker:probe');
       expect(readFileSync(applied.specPath, 'utf8')).toBe('# talker spec\n');
       expect(warnings).toEqual([]);
     } finally {

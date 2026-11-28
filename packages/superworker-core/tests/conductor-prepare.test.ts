@@ -191,8 +191,9 @@ describe('dispatch preparation: only plans that dispatch', () => {
     const root = freshRoot();
     const superworker = open(root);
     await superworker.ledger.init();
-    await superworker.ledger.dag.add({ title: 'not pinned yet' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    const node = await superworker.ledger.dag.add({ title: 'not pinned yet' });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', node.id);
     await expect(
       prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home') }),
     ).rejects.toThrow(/open_node/);

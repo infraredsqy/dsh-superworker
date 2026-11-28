@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolveConfig, withNodeLayer } from './config';
 import type { ConfigReading, ConfigValue } from './config';
 import type { ConductorTarget } from './conductor';
-import { createCyclesNamespace, cycleHoldingIds, cyclePolicy } from './cycles';
+import { createCyclesNamespace, cycleHoldingIds, cycleKindOf, cyclePolicy } from './cycles';
 import { createDagNamespace } from './dag';
 import { isExistingPath } from './fs-helpers';
 import { assertLedgerInitialized } from './initledger';
@@ -29,8 +29,8 @@ import type { CycleRecord, NodeRecord } from './types';
  * - **The run doc**: this round's run document, landing in the node directory
  *   (`<record>/nodes/<node>/run.md`). Its sections follow the run.md reading — "what was done",
  *   "self-decisions", "known unresolved", "verified facts" are the four fixed sections; this
- *   preparation step fills in "verified facts" (the node's mode/weight/tags, the spec's location and
- *   its `method:` line, this line's status/tags/policies/holding, and three settings readings), and the
+ *   preparation step fills in "verified facts" (the node's mode/weight, the spec's location and
+ *   its `method:` line, this line's kind/Policy/holding, and three settings readings), and the
  *   other three sections are left for this round's session to write. Every word comes from records and
  *   the spec, nothing is improvised; the first preparation sets the document up by exclusive creation
  *   and later ones leave it alone (once written it belongs to the session), and a repeated preparation
@@ -222,12 +222,7 @@ function buildRunDoc(input: {
   const title = typeof node?.title === 'string' ? node.title : '';
   const mode = typeof node?.mode === 'string' ? node.mode : 'auto';
   const weight = node?.weight ?? 'standard';
-  const tags = Array.isArray(node?.tags)
-    ? node.tags.filter((tag): tag is string => typeof tag === 'string')
-    : [];
-  const cycleTags = Array.isArray(cycle.tags)
-    ? cycle.tags.filter((tag): tag is string => typeof tag === 'string')
-    : [];
+  const kind = cycleKindOf(cycle as unknown as Record<string, unknown>);
   // The policy line is spelled like the Policy line of `cycle current`: defaults underneath, what was written
   // on the line laid on top, as `k=v, k=v` in the key order of the effective set.
   const policyText = Object.entries({ ...cyclePolicy(cycle), parallel: input.parallel })
@@ -245,10 +240,10 @@ function buildRunDoc(input: {
     '',
     '## Facts checked',
     '',
-    `- node: ${short(nodeId)} (mode=${mode}, weight=${weight}, tags=${pyList(tags)})`,
+    `- node: ${short(nodeId)} (mode=${mode}, weight=${weight})`,
     `- spec: ${specPath}`,
     ...(method === null ? [] : [`- method: ${method}`]),
-    `- cycle ${cycle.id}: tags=${pyList(cycleTags)}, Policy: ${policyText}, ` +
+    `- cycle ${cycle.id}: kind=${kind}, Policy: ${policyText}, ` +
       `holding=${pyList(holding)}`,
     `- test_tier=${shown(knobs.test_tier)}`,
     `- worktree_mode=${shown(knobs.worktree_mode)}`,

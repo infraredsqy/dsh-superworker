@@ -83,12 +83,12 @@ export async function readGraphSnapshot(paths: RecordPaths): Promise<{ readonly 
   return { nodes: (await readNodeTable(paths)).nodes };
 }
 
-// ── tags ─────────────────────────────────────────────────────────────────────
-// The one reading of a tag list and of a picking range: a tag is a word with the blanks taken off,
-// the empty word is not a tag, and a node without tags is visible to every range. Every reader
-// (the graph's own filter, a line's picking range, the plan's rows) goes through these two.
+// ── word-list cells ──────────────────────────────────────────────────────────
+// The one normalisation of a string-list cell (a node's dependencies, a line's subgraph): trim each
+// word, drop the empty ones, keep the given order, drop duplicates. Node-level tags are retired —
+// the graph record carries no filter vocabulary, and ownership is the line's explicit subgraph.
 
-/** Normalise a tag list: trim each word, drop the empty ones, keep the given order, drop duplicates. */
+/** Normalise a list of words: trim each word, drop the empty ones, keep the given order, drop duplicates. */
 export function normalizeTags(raw: Iterable<unknown>): string[] {
   const out: string[] = [];
   for (const item of raw) {
@@ -96,20 +96,6 @@ export function normalizeTags(raw: Iterable<unknown>): string[] {
     if (tag && !out.includes(tag)) out.push(tag);
   }
   return out;
-}
-
-/** The tags one record carries, normalised; a record with no tags (or none spelled as words) carries none. */
-export function tagsOf(node: { tags?: unknown }): string[] {
-  return normalizeTags(Array.isArray(node.tags) ? (node.tags as unknown[]) : []);
-}
-
-/** Whether a node's tags fall inside a picking range: a shared tag is a hit, and a node without tags is visible everywhere. Both sides are normalised first, so a tag spelled with blanks meets one spelled without. */
-export function inTagScope(nodeTags: readonly string[], range: readonly string[]): boolean {
-  const wanted = normalizeTags(range);
-  if (wanted.length === 0) return true;
-  const tags = normalizeTags(nodeTags);
-  if (tags.length === 0) return true;
-  return tags.some((tag) => wanted.includes(tag));
 }
 
 /** The adjacency table: {node: [the nodes it depends on, ...]}. */

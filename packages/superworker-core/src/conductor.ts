@@ -34,7 +34,17 @@ import { launchPromptPath, nodeDir, recordPaths, sessionNotePath, signalPath, st
 import type { CycleRecord, HandoffRecord, NodeMode, NodeRecord, NodeResult } from './types';
 import type { PluginCommandEntry, PluginContext, PluginFolder } from './plugins/types';
 import { withLedgerLock } from './ledgerlock';
-import { createCyclesNamespace, cycleHoldingIds, cyclePolicy, cycleRecordOrRefuse, defaultRunningCycle, notHoldingError, readStateLedger } from './cycles';
+import {
+  createCyclesNamespace,
+  cycleDrainReady,
+  cycleHoldingIds,
+  cyclePolicy,
+  cycleRecordOrRefuse,
+  cycleScheduleBlock,
+  notHoldingError,
+  readStateLedger,
+  resolveDefaultCycle,
+} from './cycles';
 
 /** The verdict words a handoff ticket takes: these three only (`pending` is the marker a re-run leaves, coming from the re-run verb, not from a session). */
 const HANDOFF_RESULTS: readonly NodeResult[] = ['completed', 'failed', 'stopped'];
@@ -147,7 +157,8 @@ export interface DispatchPreview {
 export interface SettlePreviewSeam {
   readonly plugin: string;
   readonly title: string;
-  readonly tags: readonly string[];
+  /** The dedupe identity the node would carry (`inserted_by`): the plugin's method name, or the plugin itself. */
+  readonly identity: string;
   readonly note: string;
   readonly why: string;
 }
@@ -470,7 +481,9 @@ const PLUGIN_LOAD_NOTE =
  *   the session on the next one.
  * - `dispatch`'s **whole dispatch**: the claim of an earlier dispatch is read first — when this
  *   (line, node)'s `started` marker is already on disk the answer is `already_open`, with no executor
- *   call and not one byte written. Otherwise: the plugin blocking seam (a blocker lists every reason
+ *   call and not one byte written. Otherwise the line's own schedule gate is asked first — a paused
+ *   or an archived line opens nothing new, the same one refusal every picking reading answers with —
+ *   and then: the plugin blocking seam (a blocker lists every reason
  *   and throws `dispatch_blocked`) → dispatch preparation → build the `DispatchRequest` (the line's
  *   and the node's identity carried as they are, `role` carried by the request, the prompt being the
  *   one line preparation handed back) and give it to the injected executor → take the `OpenedSession`
@@ -486,18 +499,18 @@ const PLUGIN_LOAD_NOTE =
  * - `close`'s **closing settle**: the blockers refuse first (the ticket is missing or still `pending`, so
  *   there is no verdict to settle); the settling criteria are shared with the plan (`settleClose`) — the
  *   verdict goes into path, the claim is laid down, the node lands `completed` / `shelved`, the filled slots
- *   are pinned one by one, and a line decided to stop is turned `inactive` (only recorded when the line is not
- *   in service); the record tree's lock is held throughout, the records that moved get a byte snapshot first,
- *   and a mid-way failure puts them back by the snapshot (no half record is left); the closing insertion seam
- *   runs after the settle as before (zero semantic change). A broken plugin's WARNING hangs on the returned
- *   line record (read with `warningsOf`).
+ *   are pinned one by one, and a line decided to stop reads as parked (a derived reading; a stop records
+ *   nothing on the line itself); the record tree's lock is held throughout, the records that moved get a byte
+ *   snapshot first, and a mid-way failure puts them back by the snapshot (no half record is left); the close
+ *   seams run inside that same lock, in the settle's four serial steps. A broken plugin's WARNING hangs on the
+ *   returned line record (read with `warningsOf`).
  * - `handoff`'s **landing the ticket**: the line must exist and the node must be on its claim list (otherwise
  *   it refuses having written nothing), and the ticket's six keys land in `signals/<line>/<node>.json` in the
  *   fixed shape and key order (the write is atomic; a second ticket for the same node is legitimate and
  *   overwrites the whole file).
  * - `doctor`'s **strict plugin face**: the installed plugins are listed one by one first (each folder's
- *   name and its own summary, the knobs it declares with kind, default and summary, its tags, methods,
- *   sources and commands — all read off the declarations, none of it restated), then the bad spots are
+ *   name and its own summary, the knobs it declares with kind, default and summary, its applies_to,
+ *   methods, sources and commands — all read off the declarations, none of it restated), then the bad spots are
  *   listed one by one (the declaration, loading the implementation, the skills, the sources, and a real
  *   question put to the implementation against a stand-in project), plus two tables — a knob shadowing a
  *   built-in name, a command claiming a core word; the
@@ -524,9 +537,10 @@ export function createConductorNamespace(
   const chainOptions = { homeDir: options.homeDir };
 
   /**
-   * The reading of a line record: name an id and find that line; without a name the one running line is
-   * taken — the same criterion every unnamed line call reads by (`defaultRunningCycle`): none refuses,
-   * several refuses naming the lines, one is taken. The named reading refuses with the engine's one
+   * The reading of a line record: name an id and find that line; without a name the line to act on is
+   * taken — the same criterion every unnamed line call reads by (`resolveDefaultCycle`): the explicit
+   * pointer first (`state.json`'s top-level `current`), the single line holding nodes underneath it;
+   * none refuses, several refuses naming the lines. The named reading refuses with the engine's one
    * finding-and-refusing (`cycleRecordOrRefuse`). The table comes from the engine's one reading of
    * `state.json` (`readStateLedger`) — normalized once, so a hand-edited entry cannot crash this reader
    * while it is looked past elsewhere.
@@ -534,7 +548,7 @@ export function createConductorNamespace(
   async function resolveCycle(targetCycle: string | undefined): Promise<CycleRecord> {
     const ledger = await readStateLedger(paths);
     if (targetCycle !== undefined) return cycleRecordOrRefuse(paths, ledger, targetCycle);
-    const pick = defaultRunningCycle(ledger.cycles);
+    const pick = resolveDefaultCycle(ledger);
     if (pick.kind === 'none') {
       throw new RecordError(
         'cycle_not_found',
@@ -645,6 +659,21 @@ export function createConductorNamespace(
   }
 
   /**
+   * The line's own schedule gate, asked the way every picking reading asks it (`cycleScheduleBlock`):
+   * a paused or an archived line opens nothing new. A dispatch and its rehearsal ask it before any
+   * plugin gate — a landed prompt with no `started` stamp counts as a dispatch by the material gate,
+   * and without this question such a cell would pull a fresh session out of a line that has none to
+   * give. The block's own sentence is the refusal: it already names the way back (`cycle resume`,
+   * `cycle add` / `dag add --cycle`), so nothing is spelled a second time here.
+   */
+  async function refuseBlockedSchedule(cycle: CycleRecord): Promise<void> {
+    const block = cycleScheduleBlock(cycle, (await readGraphSnapshot(paths)).nodes);
+    if (block !== null) {
+      throw new RecordError('dispatch_blocked', paths.stateJson, `${block}; nothing was opened`);
+    }
+  }
+
+  /**
    * The two gates of a settle, and the scene they read: the line must hold the node, and the ticket on disk must
    * state a verdict. The write and its rehearsal share this one block — a rehearsal refuses exactly what the write
    * refuses (refusing is not a write), and neither copies the other's sentences.
@@ -718,31 +747,34 @@ export function createConductorNamespace(
   }
 
   /**
-   * The settle: one node's end, recorded — and nothing else.
+   * The settle: one node's end, recorded — and the whole close-time seam under the same lock.
    *
-   * The gates first (the line must hold the node; the ticket must be on disk with a verdict), then the
-   * plugin half of the close asked **before the lock** on one snapshot of the scene, then one transaction
-   * over the records: the verdict into `path`, the claim laid down, the graph node marked, and the closing
-   * insertion seam. No slot is filled, no line is parked, no material lands and no session opens — those
+   * The gates first (the line must hold the node; the ticket must be on disk with a verdict), then one
+   * transaction holding the record tree's lock through **four steps, strictly serial**:
+   *
+   * 1. the settle itself: the verdict into `path`, the claim laid down, the graph node marked;
+   * 2. every ('close', 'insert') node-level plugin is asked and landed — an offer lands its node into
+   *    the graph and colors it into this line's subgraph. **Any insertion ends the round here**: the
+   *    subgraph is not drained, and the drain seam is not asked.
+   * 3. only when the line's subgraph has no unfinished node left and nothing is held, the
+   *    ('cycle_drain', 'insert') plugins are asked and landed the same way;
+   * 4. only when no drain plugin inserted anything (the subgraph is still fully delivered) the line
+   *    reads as archived from here on — a derived reading, not one byte: the milestone is the state.
+   *
+   * The seam is asked on a snapshot of the scene taken after the settle, inside the lock: the plugins
+   * judge the records as they now stand, and no writer can interleave between the insertions and the
+   * drain reading. No slot is filled, no line is parked, no material lands and no session opens — those
    * are the applier's steps (`applySteps`), and which node they touch is the plan's answer.
    *
-   * The seam's target is the node this close **would have opened next** — the head of the slot-filling
-   * list the criteria name, read before anything is inserted. An offered node is wired in front of it, so
-   * the ordinary ranking picks the inserted node before the work that was going to run: the close decides
-   * the ordering by what it puts into the graph, not by claiming anything.
+   * The close seam's target is the node this close **would have opened next** — the head of the
+   * slot-filling list the criteria name, read before anything is inserted. An offered node is wired in
+   * front of it, so the ordinary ranking picks the inserted node before the work that was going to run.
    */
   const settleNode = async (input: ConductorTarget | undefined): Promise<CycleRecord> => {
-    const { cycle, cycleId, nodeId, sig } = await settleScene(input);
-    // The plugin half of the close — the scan, the dynamic load, every plugin's question — is asked here, before
-    // the lock is taken, on one snapshot of the scene (the line and the ticket as read just above). How long a
-    // plugin takes to answer is how long it takes and no writer waits on it: no record of this ledger is written
-    // in this stretch. What the answered offers want in the graph is landed under the lock by the mechanism below.
-    const { assembly, folders, ctx, warnings } = await pluginContext({ cycle, nodeId, sig });
-    const offers = await collectOffers('close', ctx, folders, warnings, false, assembly);
+    const { cycleId, nodeId } = await settleScene(input);
     return withLedgerLock(paths, async () => {
       // The first thing under the lock: the line and the ticket are read again, and the settle answers to these
-      // bytes. What the plugin half was handed above is a snapshot taken before the lock — the plugins judge on
-      // that scene, they do not decide the verdict.
+      // bytes — the gates are the same ones the rehearsal ran, judged on the records as they stand now.
       const line = await resolveCycle(cycleId);
       const ticket = await ticketOf(cycleId, nodeId);
       const gate = settleGate(cycleId, nodeId, ticket);
@@ -752,9 +784,9 @@ export function createConductorNamespace(
       const settle = await settleClose(root, line, nodeId, gate.ticket, { homeDir: options.homeDir });
       const target = settle.filled[0]?.id ?? null;
       // Transactional: a snapshot is taken before the records move, and a mid-way failure puts them back by the
-      // snapshot — no half record is left. The node directories on disk are counted here too: the closing
-      // insertion seam's `dag.add` sets directories (and session notes) up inside the transaction, and the
-      // two record snapshots do not carry them.
+      // snapshot — no half record is left. The node directories on disk are counted here too: the seams'
+      // `dag.add` sets directories (and session notes) up inside the transaction, and the two record
+      // snapshots do not carry them.
       const before = [
         await snapshotRecord(paths.stateJson),
         await snapshotRecord(paths.ideasJson),
@@ -765,29 +797,85 @@ export function createConductorNamespace(
           : [],
       );
       try {
-        // The mechanical steps of the settle, and only these: the step goes into path (the verdict with it), the
-        // graph node is marked (a delivery lands completed, a non-delivery lands shelved), and the record's own
-        // status is what it was. What fills the freed slots, parks a stopped line, lands material or opens a
-        // session belongs to the applier, and the plan is where it is read.
+        // ── step 1: the settle, and only the settle ──
         await cycles.close(cycleId, { node: nodeId, result: settle.outcome });
         await dag.setStatus(nodeId, settle.delivered ? 'completed' : 'shelved');
-        // The closing insertion seam: the offers were asked before the lock, and a broken plugin folds into one
-        // WARNING line and does not take part this round, while the main flow goes on as usual.
-        for (const offer of offers) {
-          try {
-            await applyInsertion(root, dag, offer, nodeId, target);
-          } catch (error) {
-            warnings.push(warnLine(offer.plugin, 'failed', error));
+        let warnings: string[] = [];
+        let inserted = 0;
+        let current = await cycles.show(cycleId);
+        // ── step 2: the node-level close seam, asked and landed inside this same lock ──
+        {
+          const seam = await pluginContext({ cycle: current, nodeId, sig: gate.ticket });
+          warnings = seam.warnings;
+          const offers = await collectOffers('close', seam.ctx, seam.folders, seam.warnings, false, seam.assembly);
+          for (const offer of offers) {
+            const landed: string[] = [];
+            try {
+              // The count lands the moment `dag.add` does: a node on the graph is an insertion even
+              // when the plugin's edges or spec write fail right after (that failure still folds to
+              // the WARNING below), and the drain gate must see it — a half-landed insertion
+              // re-opens the subgraph all the same, so step 3 must not run this round.
+              const applied = await applyInsertion(root, dag, offer, nodeId, target, {
+                onAdded: (id) => {
+                  inserted += 1;
+                  landed.push(id);
+                },
+              });
+              // The inserted node colors into this line's subgraph: it is this line's work now.
+              await cycles.attach(cycleId, applied.nodeId);
+            } catch (error) {
+              // The aftermath of a half-landed insertion: the node is on the graph but uncolored, so
+              // the catch colors it in anyway — a landed node is this line's work, never left reading
+              // `unassigned` (uncolored, the subgraph would read finished and this same round would
+              // read the milestone over work nobody owns). The plugin's failure itself still folds
+              // to the WARNING below.
+              for (const id of landed) await cycles.attach(cycleId, id);
+              warnings.push(warnLine(offer.plugin, 'failed', error));
+            }
           }
         }
-        const updated = await cycles.show(cycleId);
-        warningsByResult.set(updated, warnings);
-        return updated;
+        current = await cycles.show(cycleId);
+        // An insertion re-opens the subgraph: the four steps end here, and the drain seam is not asked.
+        if (inserted === 0) {
+          // ── step 3: the drain seam — only a finished subgraph with an empty hand reaches it ──
+          const nodesNow = (await readGraphSnapshot(paths)).nodes;
+          if (cycleDrainReady(current, nodesNow)) {
+            const drain = await pluginContext({ cycle: current, nodeId: null });
+            const drainOffers = await collectOffers('cycle_drain', drain.ctx, drain.folders, drain.warnings, false, drain.assembly);
+            warnings = [...warnings, ...drain.warnings];
+            for (const offer of drainOffers) {
+              const landed: string[] = [];
+              try {
+                // Counted at the same moment as the close seam's insertions: a drain offer that
+                // lands its node and fails right after is still an insertion, and step 4's
+                // milestone reading must not fire over work the line does not own yet.
+                const applied = await applyInsertion(root, dag, offer, null, null, {
+                  onAdded: (id) => {
+                    inserted += 1;
+                    landed.push(id);
+                  },
+                });
+                await cycles.attach(cycleId, applied.nodeId);
+              } catch (error) {
+                // The same aftermath as the close seam: the landed node colors in anyway, so the
+                // line keeps the work and the archive reading stays off; the failure still folds
+                // to the WARNING below.
+                for (const id of landed) await cycles.attach(cycleId, id);
+                warnings.push(warnLine(offer.plugin, 'failed', error));
+              }
+            }
+            current = await cycles.show(cycleId);
+          }
+        }
+        // ── step 4: archive is a reading, not a byte — a drained line no drain plugin re-opened reads
+        // as archived (the milestone) from here on; every gate and listing derives it.
+        warningsByResult.set(current, warnings);
+        return current;
       } catch (error) {
         for (const snap of before) {
           if (snap !== null) await atomicWriteBytes(snap.path, snap.bytes);
         }
-        // The directories the insertion seam laid down this round are not records the snapshots restore:
+        // The directories the seams laid down this round are not records the snapshots restore:
         // the restore above took their graph rows back out of ideas.json, so the directories — and the
         // session notes dag.add may have hung beside them — would stay behind naming nodes no record
         // holds. They go with the rollback, the same pair dag.remove takes away.
@@ -820,10 +908,10 @@ export function createConductorNamespace(
    * cells in hand to the executor, and park a line that stopped with nothing left to run.
    *
    * One reading, then the steps in this order: `pinSlots` says who may be claimed (the head of the graph's
-   * ordering, as many as the line's `parallel` has room for), the claims are written, the plan is read on
-   * that state (a `dispatch` is the cells in hand whose session is not out yet), and the executor is called
-   * when this caller opens sessions. A stop with nothing in hand turns the line inactive, which is how a
-   * stopped line reads from then on.
+   * ordering within the line's own subgraph, as many as the line's `parallel` has room for), the claims are
+   * written, the plan is read on that state (a `dispatch` is the cells in hand whose session is not out yet),
+   * and the executor is called when this caller opens sessions. A stop with nothing in hand parks the line
+   * only as a reading — a paused or archived line answers its own stop, and nothing is recorded for it.
    *
    * The executor is handed in as a function by the caller (`advance` passes the namespace's own dispatch),
    * so this one implementation serves `close` (no session) and `advance` (with sessions) alike.
@@ -941,6 +1029,10 @@ export function createConductorNamespace(
           prompt_text: promptTextOf(nodeId),
         };
       }
+      // The line's own schedule gate, before any plugin gate: a paused or an archived line opens
+      // nothing new, whatever the material on disk says (a landed prompt with no claim still counts
+      // as a dispatch — that is the leak this gate closes).
+      await refuseBlockedSchedule(cycle);
       const {
         assembly,
         folders,
@@ -1033,6 +1125,10 @@ export function createConductorNamespace(
      */
     dispatchPreview: async (input) => {
       const { cycle, cycleId, nodeId, known, material: cell } = await dispatchScene(input);
+      // The schedule gate the real dispatch asks first is part of what the rehearsal rehearses: it
+      // refuses the same way the real call would — the exception itself, not a row in `blocked`
+      // (the block is the line's own gate, not a plugin's reason).
+      await refuseBlockedSchedule(cycle);
       const { assembly, folders, ctx, warnings } = await pluginContext({ cycle, nodeId, preview: true });
       // Refusing is the thing being rehearsed: the reasons come back as data, in the same order the real gate
       // would join them, instead of the refusal's exception.
@@ -1094,7 +1190,7 @@ export function createConductorNamespace(
         seam: offers.map((offer) => ({
           plugin: offer.plugin,
           title: offer.title,
-          tags: [...offer.tags],
+          identity: offer.identity,
           note: offer.note,
           why: offer.why,
         })),
@@ -1175,8 +1271,8 @@ export function createConductorNamespace(
         {
           name: 'plugins',
           ok: problems.length === 0,
-          // The count, then one block per installed plugin (its own summary, its knobs, tags, methods,
-          // sources and commands — all read off the declaration), then every bad spot one by one, then the
+          // The count, then one block per installed plugin (its own summary, its knobs, applies_to,
+          // methods, sources and commands — all read off the declaration), then every bad spot one by one, then the
           // freshness line: what is loaded stays loaded, so whoever changed a plugin can read here why the
           // change is not in force yet.
           detail: [pluginDetail, ...pluginListing(folders, skillNamesOf), ...problems, ...(gaps.length === 0

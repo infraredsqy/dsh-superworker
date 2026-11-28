@@ -140,6 +140,29 @@ function plantGraph(body: string): void {
   writeFileSync(join(root, '.superworker', 'ideas.json'), body, 'utf8');
 }
 
+/**
+ * Plant one line record by hand: the visibility matrix sometimes needs a binding the verbs refuse to
+ * write (a line holding a node that is already delivered — a shape a legacy ledger or a half merge
+ * can carry, which the reader must tolerate), so the record lands the way a hand merge would.
+ */
+function plantLine(id: string, holding: string[]): void {
+  const path = join(root, '.superworker', 'state.json');
+  const data = existsSync(path)
+    ? (JSON.parse(readFileSync(path, 'utf8')) as { cycles: unknown[] })
+    : { cycles: [] as unknown[] };
+  data.cycles.push({
+    id,
+    title: `cycle ${id}`,
+    status: 'active',
+    holding: holding.map((held) => ({ id: held, since: null })),
+    path: [],
+    nodes: holding,
+    created_at: '2026-01-01T00:00:02Z',
+    updated_at: '2026-01-01T00:00:02Z',
+  });
+  writeFileSync(path, JSON.stringify(data, null, 2), 'utf8');
+}
+
 const add = (text: string, rest: string[] = []): Promise<string> => out(['add', '--scope', 'global', ...rest, '--text', text]);
 
 describe('add: registering one instruction', () => {
@@ -277,7 +300,6 @@ describe('the visibility matrix: scope x binding state x position', () => {
   async function plantScenario(): Promise<{ ids: Record<string, string>; nodeA: string; nodeB: string }> {
     const nodeA = (await superworker.ledger.dag.add({ title: 'A' })).id;
     const nodeB = (await superworker.ledger.dag.add({ title: 'B' })).id;
-    await superworker.ledger.dag.setStatus(nodeB, 'completed');
     const nodeC = (await superworker.ledger.dag.add({ title: 'C' })).id;
     await superworker.ledger.cycles.create({ id: 'one', tags: ['coding'] });
     await superworker.ledger.cycles.hold('one', nodeA);
@@ -285,6 +307,9 @@ describe('the visibility matrix: scope x binding state x position', () => {
     await superworker.ledger.cycles.create({ id: 'two', tags: ['writing'] });
     // Line `two` has already finished nodeC and holds nothing: idle (out of scope).
     await superworker.ledger.cycles.hold('two', nodeC);
+    // The claims are in; the deliveries land after them (a claim on a delivered node is refused —
+    // the coloring gate — so the todo claims are taken first and marked delivered afterwards).
+    await superworker.ledger.dag.setStatus(nodeB, 'completed');
     await superworker.ledger.dag.setStatus(nodeC, 'completed');
     await superworker.ledger.cycles.close('two', { node: nodeC, result: 'completed' });
 
@@ -522,8 +547,7 @@ describe('rm: taking away and tombstones', () => {
 
 describe('list: position, order and the two views', () => {
   it('account order: neither view sorts; the rows come back in the order the file holds them', async () => {
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['coding'] });
-    await superworker.ledger.cycles.hold('c1', 'node-a');
+    await plantLine('c1', ['node-a']);
     await plantInstructions([
       { id: 'i-0001', text: 'old global', scope: 'global', target: 'stage', state: 'live', cycle: null, node: null, said_by: 'user', at: '2026-01-01T00:00:00Z', resolved_at: null, note: null },
       { id: 'i-0002', text: 'on the line', scope: 'cycle', target: 'stage', state: 'live', cycle: 'c1', node: 'node-a', said_by: 'user', at: '2026-01-02T00:00:00Z', resolved_at: null, note: null },
@@ -573,8 +597,7 @@ describe('list: position, order and the two views', () => {
   });
 
   it('an old record with no binding is visible everywhere; an unrecognized scope word reads as global; a retired word reads nowhere', async () => {
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['coding'] });
-    await superworker.ledger.cycles.hold('c1', 'node-a');
+    await plantLine('c1', ['node-a']);
     await plantInstructions([
       { id: 'i-0001', text: 'cycle scope with nothing bound', scope: 'cycle', target: 'stage', state: 'live', cycle: null, node: null, said_by: 'user', at: '2026-01-01T00:00:00Z', resolved_at: null, note: null },
       { id: 'i-0002', text: 'the retired level, written by an older account', scope: 'node', target: 'stage', state: 'live', cycle: null, node: null, said_by: 'user', at: '2026-01-02T00:00:00Z', resolved_at: null, note: null },

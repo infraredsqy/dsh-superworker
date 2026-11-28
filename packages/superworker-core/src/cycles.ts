@@ -18,61 +18,60 @@ import { withLedgerLock } from './ledgerlock';
 import { recordPaths, signalPath, startedMarkerPath, type RecordPaths } from './paths';
 import type {
   CycleHolding,
+  CycleKind,
   CyclePolicies,
   CycleRecord,
   NodeRecord,
   NodeResult,
   SecondsTimestamp,
 } from './types';
+import { CYCLE_KINDS } from './types';
 import {
   eisenhowerOrder,
-  inTagScope,
   nodeReady,
-  normalizeTags,
   rankScores,
   readNodeTable,
+  resolveNodeId,
   short,
-  tagsOf,
   type NodeMap,
 } from './graph';
 
 /**
- * The real implementation of the cycles namespace: set up a line, start it, rename it, bring it into and
- * out of service, line-level policies, list, current, show the record, claim, settle, re-run. Behaviour and
- * on-disk bytes are fixed point by point:
+ * The real implementation of the cycles namespace: set up a line, start it, rename it, color nodes
+ * into its subgraph, pause and resume it, line-level policies, list, current, show the record, claim,
+ * settle, re-run. Behaviour and on-disk bytes are fixed point by point:
  *
  * - every verb that changes state.json holds the record tree's lock through the whole "read → change →
  *   write"; the init gate comes before the lock (the gate sits before the lock creates any directory, so a
  *   `.superworker` that was never initialised gets not one byte). Read-side verbs (list / current / show) hold no
  *   lock and ask no gate: writes are atomic, and a never-initialised line account reads as an empty one.
  * - state.json is read and rewritten as a whole document: the lines own only the `cycles` table, and every
- *   other top-level key is carried back as it was. Key order lands in the writer's construction order (no
- *   sorting); the timestamps of line records are always the seconds shape.
- * - the picking range (tags) must be declared when a line is set up; only one line may be active at a time
- *   (another one still active is refused, force overrides it explicitly); the default title takes the date
- *   of the moment the line is set up (`Cycle <YYYY-MM-DD>`).
- * - starting a line pins the opening nodes by the graph's ranking: ready = todo and every dependency
+ *   other top-level key is carried back as it was. The top-level `current` key (a line id, or absent) is the
+ *   explicit default-line pointer: `cycle start` writes it, and every unnamed-line reading takes the line it
+ *   names when it is on the record, falling back to "the single line holding nodes" when it is not. Key order
+ *   lands in the writer's construction order (no sorting); the timestamps of line records are always the
+ *   seconds shape.
+ * - a line's subgraph is colored in explicitly (its `nodes` set): `cycle start --node`, `cycle add` and
+ *   `dag add --cycle` write it, and only nodes in the set are ever scheduled, by DAG dependency order.
+ *   Ownership is exclusive: an unfinished node is colored into at most one line at a time. Claiming
+ *   (`hold`) colors the node in too, in the same write.
+ * - starting a line colors and pins its opening nodes (`--node`): ready = todo and every dependency
  *   delivered (absent counts as delivered); the ranking puts importance first and urgency after (the same
- *   ordering rule as `dag list`); nodes another line is holding do not enter the ranking; the line's own tags only
- *   delete rows, they never reorder; the claim ceiling is the line's `parallel` read off the chain (a
- *   line that states none inherits the project layer, then the machine layer, then the factory 1), and
- *   an empty ranking refuses to start.
+ *   ordering rule as `dag list`); the claim ceiling is the line's `parallel` read off the chain (a line
+ *   that states none inherits the project layer, then the machine layer, then the factory 1), and a line
+ *   whose opening nodes hold nothing ready refuses to start.
  * - claims are mutually exclusive across lines: one node is on only one line's roster at a time
  *   (re-claiming one's own is legitimate, the restart reading).
  * - settling writes only the line account: the verdict goes into path, the claim is laid down; the handoff
- *   ticket is a conductor-layer action and is not written here (the summary / outputs of CycleCloseInput do
- *   not land on this layer, and the return value is still the whole line record).
+ *   ticket is a conductor-layer action and is not written here.
  * - the reading of a re-run: the old ticket of that step is cleared and rewritten as pending (the marker a
  *   re-run leaves), and the line account is not changed by one character; node defaults to the single step
  *   in hand, otherwise the step walked most recently.
- * - the switch from out of service to in service has an acceptance gate: when the most recent landing is a
- *   checkpoint node and a person has not approved this batch of deliveries yet, the approval is written onto
- *   the node (through dag's approve, landing in ideas.json) — "bring the line back into service" is exactly
- *   that continue.
+ * - the pause bit is explicit (`cycle pause` / `cycle resume`); archived and every other state word are
+ *   derived readings of the graph, the claims and the walked path — none of them is stored.
  */
 
 const VALID_NODE_RESULTS: readonly NodeResult[] = ['completed', 'failed', 'stopped'];
-const CYCLE_TAGS_VOCABULARY = ['writing', 'coding', 'art'] as const;
 
 /**
  * The line's cycle-only policies, read off the settings list's one table: a folded policy is exactly a
@@ -203,9 +202,9 @@ export function cycleRecordOrRefuse(paths: RecordPaths, ledger: StateLedger, cyc
 }
 
 /**
- * The default line when the caller names none: exactly one line currently holding nodes is taken;
- * none reads as "no default"; several is a refusal that names the lines — never a silent pick.
- * Stateless: no persisted pointer, no status bit.
+ * The default line when the caller names none, as the records alone answer it: exactly one line
+ * currently holding nodes is taken; none reads as "no default"; several is a refusal that names the
+ * lines — never a silent pick. The fallback reading: the explicit pointer above it decides first.
  */
 export type DefaultRunningCycle =
   | { readonly kind: 'one'; readonly cycle: CycleRecord }
@@ -219,14 +218,143 @@ export function defaultRunningCycle(cycles: readonly CycleRecord[]): DefaultRunn
   return { kind: 'several', ids: running.map((record) => String(record.id)) };
 }
 
+/**
+ * The default-line pointer of one state.json reading: the top-level `current` key, a line id. Absent,
+ * empty, or naming a line that is not on the record all read as "no pointer" — the fallback derivation
+ * answers instead, so a hand-edited or half-merged pointer can never blackhole the unnamed reading.
+ */
+export function defaultCycleId(ledger: StateLedger): string | null {
+  const pointer = ledger.data['current'];
+  if (typeof pointer !== 'string' || pointer === '') return null;
+  return ledger.cycles.some((record) => record.id === pointer) ? pointer : null;
+}
+
+/**
+ * The one reading of "the line to act on when the caller names none": the explicit pointer first
+ * (`cycle start` wrote it), the single line holding nodes underneath it. A pointed line answers even
+ * when it holds nothing — the pointer is what makes the default explicit — and an archived pointed
+ * line is refused by the callers' own gates, not silently swapped here.
+ */
+export function resolveDefaultCycle(ledger: StateLedger): DefaultRunningCycle {
+  const pointer = defaultCycleId(ledger);
+  if (pointer !== null) {
+    const named = ledger.cycles.find((record) => record.id === pointer)!;
+    return { kind: 'one', cycle: named };
+  }
+  return defaultRunningCycle(ledger.cycles);
+}
+
+// ── derived readings: subgraph, kind, pause, archive ─────────────────────────
+
+/**
+ * The subgraph one line colors in, canonical: a list of node ids, in the order they were colored,
+ * duplicates dropped. A record without the key (an old line, or one nothing was colored into) reads
+ * as an empty subgraph — the one exit of the read side.
+ */
+export function cycleNodesOf(record: CycleRecord): string[] {
+  const nodes = record.nodes;
+  if (!Array.isArray(nodes)) return [];
+  const out: string[] = [];
+  for (const item of nodes) {
+    if (typeof item === 'string' && item !== '' && !out.includes(item)) out.push(item);
+  }
+  return out;
+}
+
+/** The ids of the nodes of one line's subgraph that are still unfinished (not `completed` on the graph); an id no longer on the graph reads as finished — a removed node cannot hold a line open. */
+export function cycleUnfinished(record: CycleRecord, nodes: NodeMap): string[] {
+  return cycleNodesOf(record).filter((id) => {
+    const node = nodes[id];
+    if (node === undefined) return false;
+    return (node.status ?? 'todo') !== 'completed';
+  });
+}
+
+/**
+ * Whether one line is archived — a derived reading, never stored. A line with a colored subgraph is
+ * archived when the subgraph is fully delivered and nothing is held; an old line without a `nodes`
+ * key is archived when nothing is held and every node it walked is delivered (the smooth reading of a
+ * pre-coloring account). A line that never colored anything and never walked anything is not archived:
+ * there is nothing finished to have archived.
+ */
+export function cycleArchived(record: CycleRecord, nodes: NodeMap): boolean {
+  if (cycleHoldingIds(record).length > 0) return false;
+  const colored = cycleNodesOf(record);
+  if (colored.length > 0) return cycleUnfinished(record, nodes).length === 0;
+  const path = Array.isArray(record.path) ? record.path : [];
+  if (path.length === 0) return false;
+  return path.every((step) => {
+    const id = (step as { node?: unknown }).node;
+    const node = typeof id === 'string' ? nodes[id] : undefined;
+    return node === undefined ? true : (node.status ?? 'todo') === 'completed';
+  });
+}
+
+/** Whether one line is drained — the cycle_drain reading: its subgraph is colored, nothing is held, and nothing in the subgraph is unfinished. An old line without a subgraph never drains (it can never auto-archive). */
+export function cycleDrainReady(record: CycleRecord, nodes: NodeMap): boolean {
+  if (cycleNodesOf(record).length === 0) return false;
+  return cycleHoldingIds(record).length === 0 && cycleUnfinished(record, nodes).length === 0;
+}
+
+/** The explicit pause bit: a line the word `cycle pause` put on pause. Absent reads as not paused. */
+export function cyclePaused(record: CycleRecord): boolean {
+  return record.paused === true;
+}
+
+/** The work kind one line declared: the word on the record; absent (the default) or an unknown word reads `code` — the write side refuses an unknown word, the read side stays tolerant. */
+export function cycleKindOf(record: CycleRecord | Readonly<Record<string, unknown>>): CycleKind {
+  const kind = (record as Record<string, unknown>).kind;
+  return (CYCLE_KINDS as readonly string[]).includes(kind as string) ? (kind as CycleKind) : 'code';
+}
+
+/**
+ * Whether one line may schedule right now — the one gate every picking reading passes through:
+ * a paused line claims and opens nothing new (what it holds keeps settling), and an archived line
+ * has nothing left to pick by definition. `reason` spells the refusal when the answer is no.
+ */
+export function cycleScheduleBlock(record: CycleRecord, nodes: NodeMap): string | null {
+  if (cyclePaused(record)) {
+    return (
+      `cycle "${String(record.id)}" is paused (the \`cycle pause\` bit is on): it claims and opens ` +
+      `nothing new. To carry on: cycle resume ${String(record.id)}`
+    );
+  }
+  if (cycleArchived(record, nodes)) {
+    return (
+      `cycle "${String(record.id)}" is archived (its subgraph is fully delivered -- a milestone): ` +
+      'it refuses new work until nodes are colored back in. To run again: ' +
+      `\`cycle add ${String(record.id)} <node…>\` or \`dag add <title> --cycle ${String(record.id)}\``
+    );
+  }
+  return null;
+}
+
+/**
+ * Every node id some line has a claim on — colored into a subgraph or held right now. The one
+ * membership reading of "assigned": a node outside this set and not delivered is `unassigned`.
+ */
+export function assignedNodeIds(ledger: StateLedger): Set<string> {
+  const out = new Set<string>();
+  for (const record of ledger.cycles) {
+    for (const id of cycleNodesOf(record)) out.add(id);
+    for (const id of holdingIds(record)) out.add(id);
+  }
+  return out;
+}
+
+/** The gate of a kind word on the write side: absent reads as the default `code`; anything else outside the vocabulary is refused with the words it could have been. */
+function kindOrRefuse(verb: string, kind: unknown): CycleKind | undefined {
+  if (kind === undefined || kind === null) return undefined;
+  if (typeof kind === 'string' && (CYCLE_KINDS as readonly string[]).includes(kind)) return kind as CycleKind;
+  throw new Error(
+    `${verb}: kind ${JSON.stringify(kind ?? null)} is not one of [${CYCLE_KINDS.join(', ')}] ` +
+      '(the default is `code`; `none` subscribes no type-scoped plugin)',
+  );
+}
+
 /** The lines holding one node right now, read through the same claim reader: both on-disk shapes count. */
 export function holdingCycles(ledger: StateLedger, nodeId: string): CycleRecord[] {
   return ledger.cycles.filter((record) => holdingIds(record).includes(nodeId));
-}
-
-/** Split a list of tags: the graph layer's one normalisation (trim, drop empty words, keep the order, dedupe); the vocabulary is only a human convention, and the engine takes whatever it is given. */
-function parseCycleTags(raw: Iterable<string>): string[] {
-  return normalizeTags(raw);
 }
 
 /** Parse one policy value by kind: whether a value belongs to its kind, and what it reads as in the record's own domain — `undefined` when it does not. The one gate both sides of the line layer come through: the read side (`cyclePolicy`) takes a value that fails as never written, the write side (`policyValueForRecord`) refuses with its own sentence — one judgement, two faces. Both branches are the settings chain's own gate (`parseConfigValue`), so the spellings a write takes are exactly the spellings a read takes. */
@@ -349,6 +477,31 @@ function setHolding(record: CycleRecord, items: CycleHolding[]): void {
   record.holding = items.map((item) => ({ id: item.id, since: item.since ?? null }));
 }
 
+/**
+ * Write the subgraph back onto this line: `nodes` lands only when there is something in it — a line
+ * that colors nothing keeps today's shape (no key at all). The canonical shape (deduped, order kept)
+ * is the only shape on disk.
+ */
+function setNodes(record: CycleRecord, ids: readonly string[]): void {
+  const colored: string[] = [];
+  for (const id of ids) {
+    if (typeof id === 'string' && id !== '' && !colored.includes(id)) colored.push(id);
+  }
+  if (colored.length === 0) delete record.nodes;
+  else record.nodes = colored;
+}
+
+/**
+ * The canonical view of one line handed back by a verb: the claims and the subgraph both normalized
+ * (the old bare-id holding shape reads as since null; the `nodes` key stays absent when the record
+ * has none). The on-disk bytes are not touched by a read.
+ */
+function viewOf(record: CycleRecord): CycleRecord {
+  const view: CycleRecord = { ...record, holding: holdingOf(record) };
+  if (Array.isArray(record.nodes)) view.nodes = cycleNodesOf(record);
+  return view;
+}
+
 /** Both timestamp spellings parse into epoch microseconds, null when unrecognisable (comparisons are only made on these two shapes). */
 function momentToUs(value: string): number | null {
   const seconds = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(value);
@@ -391,17 +544,12 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
     await atomicWriteJson(paths.stateJson, ledger.data, jsonOptionsForRecord('state'));
   }
 
-  /** The block both set-up verbs share: tags must be declared and the id must be unused. */
+  /**
+   * The block both set-up verbs share: the kind is judged (absent = the default `code`), the id must
+   * be unused, and no key beyond what was stated lands (a `code` line writes no `kind` key at all).
+   */
   function createEntry(ledger: StateLedger, verb: string, input: CycleCreateInput, now: SecondsTimestamp): CycleRecord {
-    const tags = parseCycleTags(input.tags ?? []);
-    if (tags.length === 0) {
-      throw new Error(
-        `${verb} must be given tags (the range this line picks from). ` +
-          `For example: tags: ['coding']. Known words: ${CYCLE_TAGS_VOCABULARY.join('/')} ` +
-          '(a word outside the vocabulary is fine too; it is taken as given). ' +
-          'Every pick this line makes reads this one range.',
-      );
-    }
+    const kind = kindOrRefuse(verb, input.kind);
     if (ledger.cycles.some((record) => record.id === input.id)) {
       throw new Error(`cycle "${input.id}" already exists`);
     }
@@ -415,7 +563,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
       created_at: now,
       updated_at: now,
     };
-    entry.tags = tags;
+    if (kind !== undefined && kind !== 'code') entry.kind = kind;
     ledger.cycles.push(entry);
     return entry;
   }
@@ -424,13 +572,15 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
    * The ranking of ready nodes: todo and every dependency delivered (the graph layer's one ready
    * criterion); importance first, urgency after (the graph layer's one ordering, the same rule as
    * `dag list`, and the stable sort keeps the on-disk order); nodes another line holds right now do
-   * not enter the ranking; the line's tags only delete rows, they never reorder.
+   * not enter the ranking; only the line's own subgraph (`scope`) is visible — coloring is the one
+   * path to scheduling, so an uncolored node is never ranked, whatever its readiness.
    */
-  function rankedReadyNodes(nodes: NodeMap, busyElsewhere: Set<string>, tags: string[]): string[] {
+  function rankedReadyNodes(nodes: NodeMap, busyElsewhere: Set<string>, scope: readonly string[]): string[] {
+    const inScope = new Set(scope);
     const ready = Object.entries(nodes)
+      .filter(([uid]) => inScope.has(uid))
       .filter(([uid]) => nodeReady(uid, nodes))
       .filter(([uid]) => !busyElsewhere.has(uid))
-      .filter(([, node]) => inTagScope(tagsOf(node), tags))
       .map(([uid]) => uid);
     return eisenhowerOrder(ready, rankScores(nodes));
   }
@@ -443,6 +593,35 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
       for (const id of holdingIds(record)) busy.add(id);
     }
     return busy;
+  }
+
+  /**
+   * The refusal of a coloring that would break exclusive ownership: an unfinished node belongs to at
+   * most one line at a time, by subgraph and by claim alike. Throws with the sentence that names the
+   * other line; returns silently when the node is free. `selfId` is the line being colored (null while
+   * it is still being created).
+   */
+  function refuseColorConflict(ledger: StateLedger, selfId: string | null, nodeId: string): void {
+    const coloredBy = ledger.cycles.find(
+      (other) => other.id !== selfId && cycleNodesOf(other).includes(nodeId),
+    );
+    if (coloredBy !== undefined) {
+      throw new Error(
+        `node "${short(nodeId)}" is already colored into cycle "${String(coloredBy.id)}" ` +
+          '-- one unfinished node belongs to one cycle at a time. ' +
+          'Run it there, or take it in there first.',
+      );
+    }
+    const heldBy = ledger.cycles.find(
+      (other) => other.id !== selfId && holdingIds(other).includes(nodeId),
+    );
+    if (heldBy !== undefined) {
+      throw new Error(
+        `node "${short(nodeId)}" is already held by cycle "${String(heldBy.id)}" ` +
+          '-- one node belongs to one cycle at a time. ' +
+          'Close it there first, or pick another node.',
+      );
+    }
   }
 
   /** The one gate the verbs that change the line account share: the init decision first (which creates no directory), then the lock and the read-change-write. */
@@ -462,7 +641,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
   return {
     async create(input: CycleCreateInput): Promise<CycleRecord> {
       return mutate(async (ledger) => {
-        const entry = createEntry(ledger, 'ledger.cycles.create', input, nowSeconds());
+        const entry = viewOf(createEntry(ledger, 'ledger.cycles.create', input, nowSeconds()));
         await writeState(ledger);
         return entry;
       });
@@ -470,12 +649,16 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
 
     async start(input: CycleStartInput): Promise<CycleRecord> {
       return mutate(async (ledger) => {
-        const tags = parseCycleTags(input.tags ?? []);
-        if (tags.length === 0) {
+        // Coloring happens before the account is written (under the same lock): the nodes the starting
+        // line colors and pins are resolved against the graph's one reading of ideas.json, so an unknown
+        // id is refused the same way here as on every other verb.
+        const wanted = (typeof input.nodes === 'string' ? [input.nodes] : [...(input.nodes ?? [])])
+          .filter((node) => node !== '');
+        if (wanted.length === 0) {
           throw new Error(
-            'ledger.cycles.start must be given tags (the range this line picks from). ' +
-              `Known words: ${CYCLE_TAGS_VOCABULARY.join('/')} (a word outside the vocabulary is ` +
-              'fine too; it is taken as given).',
+            'ledger.cycles.start colors and pins the opening nodes: pass `nodes` (the ids to color ' +
+              'into this line, or refs resolved on the graph). To set a line up without pinning, use ' +
+              '`create`, then color work in with `attach` / the graph\'s `cycle` cell.',
           );
         }
         // parallel lands in the parallel slot of this line's policy layer: a positive integer lands on disk, off/null leaves the slot unset (the chain answers).
@@ -487,27 +670,9 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
         // The opening pin reads the width off the wide layers alone: the line's own slot is being created here, so no line layer exists to read.
         const cap = stated ?? (await cycleParallel(root, { homeDir: options.homeDir }));
 
-        // Picking happens before the account is written (under the same lock): the nodes the starting line pins come from
-        // the graph's one reading of ideas.json, so a bad table is refused the same way here as on every other verb.
         const { nodes } = await readNodeTable(paths);
-        const busy = nodesHeldElsewhere(ledger, null);
-        const ranked = rankedReadyNodes(nodes, busy, tags).slice(0, cap);
-        if (ranked.length === 0) {
-          // The reading of the refusal direction only goes through tags, not through busy: this scan does not
-          // subtract "held by another line" — something held by another line is the topic "go start that
-          // line", and calling it "no work on the graph" would report the direction backwards.
-          const blocked = rankedReadyNodes(nodes, new Set<string>(), []);
-          if (blocked.some((uid) => !inTagScope(tagsOf(nodes[uid]!), tags))) {
-            throw new Error(
-              `--tags ${tags.join(',')}: this filter set has no ready node; there are ready ` +
-                'nodes in the graph kept out by tag. Widen tags (a node with no tag is in every range).',
-            );
-          }
-          throw new Error(
-            'the graph has no ready node -- there is no work to run. Have the route be built ' +
-              'first, then start the line.',
-          );
-        }
+        const keys = wanted.map((node) => resolveNodeId(node, nodes));
+        for (const key of keys) refuseColorConflict(ledger, null, key);
 
         const now = nowSeconds();
         const entry = createEntry(ledger, 'ledger.cycles.start', input, now);
@@ -517,13 +682,85 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
           policies.parallel = stated;
           entry.policies = policies;
         }
+        // The line's subgraph is exactly what it was told to color: ownership is explicit from birth.
+        setNodes(entry, keys);
+        // The opening pins come out of that subgraph, ready ones first, as many as the width allows.
+        const busy = nodesHeldElsewhere(ledger, null);
+        const ranked = rankedReadyNodes(nodes, busy, keys).slice(0, cap);
+        if (ranked.length === 0) {
+          throw new Error(
+            `cycle "${entry.id}": none of its opening nodes is ready yet (each must be todo with ` +
+              'every dependency delivered, and held by no other line). Color in the nodes whose ' +
+              'dependencies are delivered, or deliver the blockers first.',
+          );
+        }
         // The nodes the starting line pins; the claim timestamp is the moment the line was set up.
         setHolding(
           entry,
           ranked.map((uid) => ({ id: uid, since: entry.created_at })),
         );
+        // The default-line pointer is explicit from here on: this line is where an unnamed call lands.
+        ledger.data['current'] = entry.id;
         await writeState(ledger);
-        return entry;
+        return viewOf(entry);
+      });
+    },
+
+    /**
+     * Color nodes into one line's subgraph — the word `cycle add` answers to. Explicit ownership is
+     * the one path to scheduling: an unassigned node taken in here becomes this line's to run, and
+     * coloring unfinished work into an archived line is the explicit un-archive. The whole batch is
+     * one write: every id is resolved and judged first, and a refusal colors nothing.
+     */
+    async attach(id: string, nodes: string | readonly string[]): Promise<CycleRecord> {
+      const wanted = (typeof nodes === 'string' ? [nodes] : [...nodes]).filter((node) => node !== '');
+      if (wanted.length === 0) {
+        throw new Error('attach needs at least one node id; nothing was changed.');
+      }
+      return mutate(async (ledger) => {
+        const record = cycleRecordOrRefuse(paths, ledger, id);
+        const { nodes: graph } = await readNodeTable(paths);
+        const keys = wanted.map((node) => resolveNodeId(node, graph));
+        for (const key of keys) {
+          const row = graph[key]!;
+          if ((row.status ?? 'todo') === 'completed') {
+            throw new Error(
+              `node "${short(key)}" is already delivered; coloring is for work, and a delivered node ` +
+                `cannot enter cycle "${String(record.id)}"'s subgraph.`,
+            );
+          }
+          refuseColorConflict(ledger, id, key);
+        }
+        setNodes(record, [...cycleNodesOf(record), ...keys]);
+        record.updated_at = nowSeconds();
+        await writeState(ledger);
+        return viewOf(record);
+      });
+    },
+
+    /** Put one line on pause: the explicit bit that stops it claiming and opening anything new (what it holds keeps settling). Idempotent. */
+    async pause(id: string): Promise<CycleRecord> {
+      return mutate(async (ledger) => {
+        const record = cycleRecordOrRefuse(paths, ledger, id);
+        if (record.paused !== true) {
+          record.paused = true;
+          record.updated_at = nowSeconds();
+          await writeState(ledger);
+        }
+        return viewOf(record);
+      });
+    },
+
+    /** Take one line off pause: the bit comes off the record, and nothing else moves. Idempotent. */
+    async resume(id: string): Promise<CycleRecord> {
+      return mutate(async (ledger) => {
+        const record = cycleRecordOrRefuse(paths, ledger, id);
+        if (record.paused === true) {
+          delete record.paused;
+          record.updated_at = nowSeconds();
+          await writeState(ledger);
+        }
+        return viewOf(record);
       });
     },
 
@@ -553,26 +790,26 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
 
     async list(): Promise<CycleRecord[]> {
       const { cycles } = await readState();
-      // The reading hands back the canonical shape: the old bare-id shape reads as since null, and the on-disk bytes are not touched.
-      return cycles.map((record) => ({ ...record, holding: holdingOf(record) }));
+      // The reading hands back the canonical shape: the old bare-id holding shape reads as since null,
+      // and the on-disk bytes are not touched.
+      return cycles.map((record) => viewOf(record));
     },
 
     async current(): Promise<CycleRecord | null> {
-      const { cycles } = await readState();
-      const pick = defaultRunningCycle(cycles);
+      const ledger = await readState();
+      const pick = resolveDefaultCycle(ledger);
       if (pick.kind === 'several') {
         // Several lines holding nodes at once: it has to be named, never picked for the caller.
         throw new Error(`several running cycles: continue which one? ${JSON.stringify(pick.ids)}`);
       }
       if (pick.kind === 'none') return null;
-      const record = pick.cycle;
-      return { ...record, holding: holdingOf(record) };
+      return viewOf(pick.cycle);
     },
 
     async show(id: string): Promise<CycleRecord> {
       const ledger = await readState();
       const record = cycleRecordOrRefuse(paths, ledger, id);
-      return { ...record, holding: holdingOf(record) };
+      return viewOf(record);
     },
 
     /**
@@ -582,7 +819,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
      */
     async holder(node: string): Promise<CycleHolder> {
       const { cycles } = await readState();
-      const lines = cycles.map((record) => ({ ...record, holding: holdingOf(record) }));
+      const lines = cycles.map((record) => viewOf(record));
       const holders = lines.filter((line) => holdingOf(line).some((item) => item.id === node));
       const closedOn = lines.filter((line) =>
         ((line.path ?? []) as readonly { node?: unknown }[]).some((step) => step.node === node),
@@ -644,8 +881,8 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
 
     async hold(id: string, nodes: string | readonly string[]): Promise<CycleRecord> {
       // One claim or a batch of them: the caller's own words are read the same way, and the write is
-      // one record either way. The whole batch lands or none of it does — a node another line holds
-      // stops the call before anything is written.
+      // one record either way. The whole batch lands or none of it does — a node another line holds,
+      // or one colored into another line's subgraph, stops the call before anything is written.
       const wanted = (typeof nodes === 'string' ? [nodes] : [...nodes]).filter((node) => node !== '');
       if (wanted.length === 0) {
         throw new Error('hold needs at least one node id; nothing was changed.');
@@ -653,26 +890,32 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
       return mutate(async (ledger) => {
         const record = cycleRecordOrRefuse(paths, ledger, id);
         const holding = holdingOf(record);
+        const colored = cycleNodesOf(record);
         const now = nowSeconds();
-        for (const node of wanted) {
-          const holder = ledger.cycles.find(
-            (other) => other.id !== id && holdingIds(other).includes(node),
-          );
-          if (holder !== undefined) {
+        // The claim is a claim on work: the node has to be on the graph, and not delivered — a
+        // delivered node is history, and a claim on it would strand a cell no session may run.
+        const { nodes: graph } = await readNodeTable(paths);
+        const keys = wanted.map((node) => resolveNodeId(node, graph));
+        for (const key of keys) {
+          const row = graph[key]!;
+          if ((row.status ?? 'todo') === 'completed') {
             throw new Error(
-              `node "${node}" is already held by cycle "${holder.id}" ` +
-                '-- one node belongs to one cycle at a time. ' +
-                'Close it there first, or pick another node.',
+              `node "${short(key)}" is already delivered; there is nothing here to hold.`,
             );
           }
-          if (!holding.some((item) => item.id === node)) {
-            holding.push({ id: node, since: now });
+          refuseColorConflict(ledger, id, key);
+          if (!holding.some((item) => item.id === key)) {
+            holding.push({ id: key, since: now });
           }
+          // The claim colors the node in when it was not part of this line's subgraph yet: explicit
+          // ownership is the one path to scheduling, and a claim is as explicit as it gets.
+          if (!colored.includes(key)) colored.push(key);
         }
         setHolding(record, holding);
+        setNodes(record, colored);
         record.updated_at = now;
         await writeState(ledger);
-        return { ...record, holding: holdingOf(record) };
+        return viewOf(record);
       });
     },
 
@@ -701,7 +944,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
         setHolding(record, holding.filter((entry) => entry.id !== input.node));
         record.updated_at = now;
         await writeState(ledger);
-        return { ...record, holding: holdingOf(record) };
+        return viewOf(record);
       });
     },
 
@@ -731,7 +974,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
         // plan waits on the pending ticket, and dispatching it again refuses on a session that is gone.
         if (options?.drop === true) {
           await unlinkWithRetry(startedMarkerPath(paths, id, target));
-          return { ...record, holding: holdingOf(record) };
+          return viewOf(record);
         }
         const ticket = {
           cycle: id,
@@ -747,7 +990,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
           timestamp: nowSeconds(),
         };
         await atomicWriteJson(signalPath(paths, id, target), ticket, jsonOptionsForRecord('signal'));
-        return { ...record, holding: holdingOf(record) };
+        return viewOf(record);
       });
     },
   };

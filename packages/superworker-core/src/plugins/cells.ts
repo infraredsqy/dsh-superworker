@@ -65,8 +65,8 @@ export function isKnownKind(kind: unknown): kind is ConfigKind {
   return kind === 'number' || kind === 'integer' || kind === 'word' || kind === 'switch';
 }
 
-/** The two timings the seam serves, in the order the vocabulary states them. */
-export const PLUGIN_TIMINGS: readonly PluginTiming[] = ['close', 'dispatch'];
+/** The three timings the seam serves, in the order the vocabulary states them. */
+export const PLUGIN_TIMINGS: readonly PluginTiming[] = ['close', 'cycle_drain', 'dispatch'];
 
 /** The two actions the seam serves, in the order the vocabulary states them. */
 export const PLUGIN_ACTIONS: readonly PluginAction[] = ['insert', 'block'];

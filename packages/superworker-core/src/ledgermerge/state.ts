@@ -7,13 +7,17 @@
  * - `path` is append-only: when one side is a prefix of the other take the longer one, and two different tails are
  *   unioned by the order they were walked; the same node recorded twice with two different verdicts is a conflict
  *   (that rule is handed to `extendOrUnion`).
- * - legacy `status` keys left by older records are dropped on merge rather than conflicting.
+ * - `nodes` (the colored subgraph) is a set: both sides' colorings are unioned, in ours-then-theirs order — two
+ *   machines coloring different work into one line is two claims, not a disagreement.
+ * - legacy `status` keys left by older records are dropped on merge rather than conflicting, and so are the
+ *   retired `tags` keys.
  * - line entries are never deleted: neither side's engine has a command that deletes one, so an absent entry is
  *   "this side never had it" and it comes back (`propagateDelete` off).
  */
 
 import {
   MISSING,
+  UNDECIDED,
   type FieldResolver,
   type MergeReport,
   asRecord,
@@ -24,6 +28,7 @@ import {
   plainField,
   stampField,
   stampOf,
+  threeWay,
 } from './generic';
 
 /** The line account: the `cycles` list is walked entry by entry, the remaining fields follow the ordinary rules. */
@@ -50,7 +55,7 @@ function indexCycles(cycles: unknown): Map<string, unknown> {
   return indexBy(cycles, (cycle) => cycle['id']);
 }
 
-/** One line: field by field, with custom rules for path and legacy status cleanup. */
+/** One line: field by field, with custom rules for path, the subgraph set, and the legacy-key cleanup. */
 function mergeCycle(
   label: string,
   base: unknown,
@@ -60,7 +65,9 @@ function mergeCycle(
 ): Record<string, unknown> {
   const resolve: FieldResolver = (key, baseValue, oursValue, theirsValue) => {
     if (key === 'path') return cyclePath(label, baseValue, oursValue, theirsValue, report);
+    if (key === 'nodes') return cycleNodes(label, baseValue, oursValue, theirsValue, report);
     if (key === 'status') return MISSING;
+    if (key === 'tags') return MISSING;
     if (key === 'updated_at') {
       return stampField(label, key, baseValue, oursValue, theirsValue, report, 'max');
     }
@@ -88,4 +95,22 @@ function cyclePath(
       `the same node ${tag.slice(0, 8)} has different results on the two sides` +
       ` (ours=${JSON.stringify(previous['result'])} theirs=${JSON.stringify(step['result'])})`,
   });
+}
+
+/** `nodes` is a set: the two sides' colorings are unioned (ours first, theirs appended), never conflicted — two machines coloring work into one line are two claims, both kept. */
+function cycleNodes(
+  label: string,
+  baseValue: unknown,
+  oursValue: unknown,
+  theirsValue: unknown,
+  report: MergeReport,
+): unknown {
+  const got = threeWay(baseValue, oursValue, theirsValue);
+  if (got !== UNDECIDED) return got;
+  const ids = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+  const oursIds = ids(oursValue);
+  const merged = [...oursIds, ...ids(theirsValue).filter((id) => !oursIds.includes(id))];
+  report.decide(`${label}: the colored subgraph takes the union (${merged.length} id(s))`);
+  return merged;
 }

@@ -33,6 +33,7 @@ import {
 } from './types';
 import { MERGE_STRATEGIES } from '../ledgermerge/generic';
 import { CHAIN_LAYERS } from '../config';
+import { CYCLE_KINDS } from '../types';
 
 /**
  * The closed-set validation of one declaration, and the names across plugins: what a declaration may
@@ -114,6 +115,27 @@ export function declarationProblems(folder: PluginFolder): string[] {
           out.push(`plugin ${JSON.stringify(name)}: files holds ${JSON.stringify(entry)}, which is not inside ` +
             'its own folder');
         }
+      }
+    }
+  }
+
+  // applies_to: the type subscription. A non-empty list of words of the line-kind vocabulary; an empty
+  // one would subscribe to nothing while looking subscribed, so it is refused rather than honored.
+  const applies = record.applies_to;
+  if (applies !== undefined && applies !== null) {
+    if (!Array.isArray(applies) || applies.some((word) => typeof word !== 'string' || word.trim() === '')) {
+      out.push(`plugin ${JSON.stringify(name)}: applies_to must be a non-empty list of line kinds ` +
+        `([${CYCLE_KINDS.join(', ')}]), got ${JSON.stringify(applies ?? null)}`);
+    } else {
+      const unknown = (applies as unknown[]).filter((word) => !(CYCLE_KINDS as readonly string[]).includes(word as string));
+      if (unknown.length > 0) {
+        out.push(`plugin ${JSON.stringify(name)}: applies_to names ${unknown.map((w) => JSON.stringify(w)).join(', ')}, ` +
+          `which is not a line kind (the vocabulary: [${CYCLE_KINDS.join(', ')}]); a line whose kind is ` +
+          'not named never asks this plugin');
+      }
+      if ((applies as unknown[]).length === 0) {
+        out.push(`plugin ${JSON.stringify(name)}: applies_to is an empty list: a plugin subscribed to no kind ` +
+          'is never asked at all -- drop the cell (asked on every line) or name the kinds');
       }
     }
   }
@@ -223,12 +245,10 @@ export function declarationProblems(folder: PluginFolder): string[] {
       out.push(`plugin ${JSON.stringify(name)}: metric ${JSON.stringify(key)} is judged against ` +
         `${JSON.stringify(line ?? null)}, which the plugin does not declare as a knob`);
     }
-    for (const field of ['tag', 'method'] as const) {
-      const value = cell[field];
-      if (typeof value !== 'string' || value.trim() === '') {
-        out.push(`plugin ${JSON.stringify(name)}: metric ${JSON.stringify(key)} needs a ${field} ` +
-          '(the string the outside writes down to name this debt)');
-      }
+    const method = cell.method;
+    if (typeof method !== 'string' || method.trim() === '') {
+      out.push(`plugin ${JSON.stringify(name)}: metric ${JSON.stringify(key)} needs a method ` +
+        '(the name of the skill that does this pass; it is also the node\'s dedupe identity)');
     }
   }
 
@@ -385,14 +405,14 @@ function firstClaims(label: string, values: ReadonlyArray<readonly [string, stri
   return out;
 }
 
-/** Name conflicts: plugin names (the folder scan already guarantees uniqueness), knobs, readings, sources, dedupe tags, commands. */
+/** Name conflicts: plugin names (the folder scan already guarantees uniqueness), knobs, readings, sources, dedupe methods, commands. */
 export function conflicts(folders: readonly PluginFolder[]): string[] {
   return [
     ...firstClaims('plugin name', folders.map((f) => [f.name, f.name] as const)),
     ...firstClaims('knob', claimedNames(folders, 'knobs')),
     ...firstClaims('reading', claimedNames(folders, 'readings')),
     ...firstClaims('source', claimedNames(folders, 'sources')),
-    ...firstClaims('dedupe tag', claimedNames(folders, 'metrics', 'tag')),
+    ...firstClaims('method', claimedNames(folders, 'metrics', 'method')),
     ...firstClaims('command', claimedNames(folders, 'commands')),
   ];
 }

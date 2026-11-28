@@ -42,9 +42,11 @@ async function station(io: WordsIO): Promise<string> {
   await call(io, ['init']);
   await call(io, ['dag', 'add', 'the first node']);
   await call(io, ['dag', 'add', 'the second node']);
-  await call(io, ['cycle', 'start', 'c1', '--tags', 'coding']);
-  return JSON.parse(readFileSync(join(io.root, '.superworker', 'state.json'), 'utf8'))
-    .cycles.find((cycle: { id: string }) => cycle.id === 'c1').holding[0].id as string;
+  const ids = graphIds(io);
+  // The start colors both in and pins the ready head (the cap defaults to one): one in hand, one
+  // waiting in the subgraph for the close to refill the slot with.
+  await call(io, ['cycle', 'start', 'c1', '--nodes', ids.join(',')]);
+  return ids[0]!;
 }
 
 function state(io: WordsIO) {
@@ -63,29 +65,34 @@ describe('hold: the claim step, a verb of its own', () => {
     await call(io, ['init']);
     for (const title of ['a', 'b', 'c']) await call(io, ['dag', 'add', title]);
     const [a, b, c] = graphIds(io);
-    await call(io, ['cycle', 'create', 'c1', '--tags', 'coding']);
+    await call(io, ['cycle', 'create', 'c1']);
     const batch = await call(io, ['hold', a!, b!, '--cycle', 'c1']);
     expect(batch.stdout).toContain(`CURRENT_NODE: c1 → ${a}`);
     expect(batch.stdout).toContain(`HOLDING   : c1 → ${b}`);
     expect(state(io).holding.map((item: { id: string }) => item.id)).toEqual([a, b]);
+    // The claim colored both into the line's subgraph; c stays unassigned.
+    expect(state(io).nodes).toEqual([a, b]);
     await call(io, ['hold', a!, '--cycle', 'c1']);
     expect(state(io).holding.map((item: { id: string }) => item.id)).toEqual([a, b]);
+    expect(c).toBeTruthy();
   });
 
-  it('refuses the whole batch when another line holds one of its nodes, writing nothing', async () => {
+  it('refuses the whole batch when another line owns one of its nodes, writing nothing', async () => {
     const { io } = project();
     await call(io, ['init']);
     for (const title of ['a', 'b']) await call(io, ['dag', 'add', title]);
     const [a, b] = graphIds(io);
-    await call(io, ['cycle', 'create', 'c1', '--tags', 'coding']);
-    await call(io, ['cycle', 'create', 'c2', '--tags', 'coding']);
+    await call(io, ['cycle', 'create', 'c1']);
+    await call(io, ['cycle', 'create', 'c2']);
     await call(io, ['hold', a!, '--cycle', 'c1']);
     const refused = await answer(['hold', a!, b!, '--cycle', 'c2'], io);
     expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain('already held by cycle "c1"');
+    // The claim colored it into c1's subgraph, and the refusal names that ownership.
+    expect(refused.stderr).toMatch(/already (colored into|held by) cycle "c1"/);
     const c2 = JSON.parse(readFileSync(join(io.root, '.superworker', 'state.json'), 'utf8'))
       .cycles.find((cycle: { id: string }) => cycle.id === 'c2');
     expect(c2.holding).toEqual([]);
+    expect(c2.nodes).toBeUndefined();
   });
 
   it('takes the single active line without --cycle, and names the missing line when there is none', async () => {
@@ -96,7 +103,7 @@ describe('hold: the claim step, a verb of its own', () => {
     const noLine = await answer(['hold', only!], io);
     expect(noLine.code).toBe(2);
     expect(noLine.stderr).toContain('no cycle is currently running');
-    await call(io, ['cycle', 'start', 'c1', '--tags', 'coding']);
+    await call(io, ['cycle', 'start', 'c1', '--nodes', only!]);
     await call(io, ['hold', only!]);
     expect(state(io).holding.map((item: { id: string }) => item.id)).toEqual([only]);
   });
@@ -241,6 +248,29 @@ describe('dag update: the word that names no change', () => {
       .filter((flag) => flag !== '-h' && flag !== '--help');
     expect([...new Set(named)].sort()).toEqual([...new Set(carried)].sort());
     expect(named).not.toContain('--desc');
+  });
+});
+
+describe('cycle add: taking an unassigned node in', () => {
+  it('colors the named nodes into the line without claiming them; an unknown id refuses with nothing changed', async () => {
+    const { io } = project();
+    await call(io, ['init']);
+    for (const title of ['a', 'b']) await call(io, ['dag', 'add', title]);
+    const [a, b] = graphIds(io);
+    await call(io, ['cycle', 'create', 'c1']);
+    const colored = await call(io, ['cycle', 'add', 'c1', a!, b!]);
+    expect(colored.stdout).toContain(`COLORED: c1 ← ${a!.slice(0, 8)}, ${b!.slice(0, 8)}`);
+    const line = state(io);
+    expect(line.nodes).toEqual([a, b]);
+    expect(line.holding).toEqual([]);
+    // The rows stopped reading unassigned: the line owns them now.
+    const listed = JSON.parse((await call(io, ['dag', 'list'])).stdout) as Array<{ id: string; unassigned?: true }>;
+    expect(listed.every((row) => row.unassigned === undefined)).toBe(true);
+
+    const refused = await answer(['cycle', 'add', 'c1', 'no-such-node'], io);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('not found');
+    expect(state(io).nodes).toEqual([a, b]);
   });
 });
 

@@ -107,14 +107,4 @@ export const LEDGER_MERGE_CASES: readonly LedgerMergeCase[] = [
     expectCode: 0,
     expectMerged: "{\n  \"cycle\": \"superworker-core\",\n  \"node\": \"aaaaaaaa-1111-4111-8111-111111111111\",\n  \"status\": \"failed\",\n  \"summary\": \"pending rerun\",\n  \"outputs\": {\n    \"notes\": [\n      \"one entry\"\n    ]\n  },\n  \"timestamp\": \"2026-02-01T01:00:00Z\"\n}",
   },
-  {
-    name: "issues-table-merge",
-    kind: "by-entry",
-    path: ".superworker/issues/issues.json",
-    base: "{\n  \"version\": 1,\n  \"issues\": {}\n}",
-    ours: "{\n  \"version\": 1,\n  \"issues\": {\n    \"aaaaaaaa-1111-4111-8111-111111111111\": {\n      \"id\": \"aaaaaaaa-1111-4111-8111-111111111111\",\n      \"severity\": \"P2\",\n      \"module\": \"core\",\n      \"title\": \"title changed on the A side\",\n      \"decision\": \"autofix\",\n      \"source\": \"scan\",\n      \"status\": \"open\",\n      \"discovered\": \"2026-02-01T00:00:00.000000Z\",\n      \"updated_at\": \"2026-02-01T01:00:00.000000Z\",\n      \"check_count\": 1,\n      \"files\": [],\n      \"functions\": [],\n      \"description\": \"\",\n      \"suggestion\": \"\",\n      \"reason\": null,\n      \"plan_path\": null\n    }\n  }\n}",
-    theirs: "{\n  \"version\": 1,\n  \"issues\": {}\n}",
-    expectCode: 0,
-    expectMerged: "{\n  \"version\": 1,\n  \"issues\": {\n    \"aaaaaaaa-1111-4111-8111-111111111111\": {\n      \"id\": \"aaaaaaaa-1111-4111-8111-111111111111\",\n      \"severity\": \"P2\",\n      \"module\": \"core\",\n      \"title\": \"title changed on the A side\",\n      \"decision\": \"autofix\",\n      \"source\": \"scan\",\n      \"status\": \"open\",\n      \"discovered\": \"2026-02-01T00:00:00.000000Z\",\n      \"updated_at\": \"2026-02-01T01:00:00.000000Z\",\n      \"check_count\": 1,\n      \"files\": [],\n      \"functions\": [],\n      \"description\": \"\",\n      \"suggestion\": \"\",\n      \"reason\": null,\n      \"plan_path\": null\n    }\n  }\n}",
-  },
 ];

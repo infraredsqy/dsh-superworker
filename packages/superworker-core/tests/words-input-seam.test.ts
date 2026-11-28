@@ -39,7 +39,8 @@ async function call(io: WordsIO, argv: readonly string[]): Promise<string> {
 async function stage(io: WordsIO): Promise<string> {
   await call(io, ['init']);
   await call(io, ['dag', 'add', 'a node one line holds']);
-  await call(io, ['cycle', 'start', 'c1', '--tags', 'coding']);
+  const id = Object.keys(JSON.parse(readFileSync(join(io.root, '.superworker', 'ideas.json'), 'utf8')).nodes)[0]!;
+  await call(io, ['cycle', 'start', 'c1', '--nodes', id]);
   return (JSON.parse(readFileSync(join(io.root, '.superworker', 'state.json'), 'utf8')) as {
     cycles: Array<{ id: string; holding: Array<{ id: string }> }>;
   }).cycles.find((cycle) => cycle.id === 'c1')!.holding[0]!.id;

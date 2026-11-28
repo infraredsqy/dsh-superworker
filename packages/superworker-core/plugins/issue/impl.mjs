@@ -12,9 +12,10 @@
  *      hand each plugin its own parsed declaration;
  *   2. pairing it with the prose (the summary, the unit) — each side carries its own, held by the
  *      pairing test: the prose is the plugin's own words;
- *   3. the `isCoding` / line-tag reading — into a `ctx` seam: the engine already reads cycles and tags;
+ *   3. the kind reading — gone: the host gate reads the declaration's `applies_to` against the
+ *      line's `kind`, so this file carries no judgement of its own any more;
  *   4. the `>=` comparison against the line — into a `ctx` seam: one comparison, in one place;
- *   5. assembling the offer (title, tags, body builder, one line of why) — each side carries its own,
+ *   5. assembling the offer (title, dedupe identity, body builder, one line of why) — each side carries its own,
  *      held by the pairing test: the shape is shared, the words are not;
  *   6. the six-significant-digit formatter — into a `ctx` seam: one number is spelled one way;
  *   7. the generated spec template — into a `ctx` seam: the landing path and the sections are the
@@ -38,7 +39,7 @@
  *     ctx.reading(key)          the number behind one declared reading; the source it claims is the
  *                               function that supplies it (the `pool_weight` below), so the pool's
  *                               own number arrives this way
- *     ctx.nodesWithTag(tag)     the ids of nodes still open (todo) carrying one tag
+ *     ctx.nodesInsertedBy(identity) the ids of nodes still open (todo) that this identity inserted
  *     ctx.capture(argv)         run one command inside this process and hand back its output (kept for
  *                               a plugin that really has to ask another word; this one does not: the
  *                               pool's number is computed by a function it imports)
@@ -54,7 +55,7 @@
  * and the insertion mechanism that turns an offer into a node.
  *
  * `offer(ctx)` is the whole contract between this file and the engine: hand back the insertion this
- * pass wants (title, tags, body builder, a line of why), or `null` (the usual answer). It does not
+ * pass wants (title, dedupe identity, body builder, a line of why), or `null` (the usual answer). It does not
  * land a byte, does not open a session, and does not stop for a number it cannot read: a project with
  * no line configured gets `null` here — so a close in a project that never configured a line stays
  * byte-for-byte what it was before this plugin existed.
@@ -70,7 +71,7 @@ import { fileURLToPath } from 'node:url';
 import { main as runCommand, poolWeight } from './tools/commands.mjs';
 
 // ── The declaration beside this file ─────────────────────────────────────────
-// The names (which reading, which line, which tag, which method) live in `plugin.json`; they are not
+// The names (which reading, which line, which method) live in `plugin.json`; they are not
 // written a second time here. A declaration that cannot be read leaves this plugin without any
 // judgement for the pass — the same treatment as throwing inside `offer`.
 
@@ -96,7 +97,7 @@ function declaration() {
 
 /**
  * What this one reading measures, in the words shown to whoever reads it. The declaration carries the
- * mechanical half (which line, which tag, which method, the source this reading takes its number
+ * mechanical half (which line, which method, the source this reading takes its number
  * from); this table carries only the words, and a metric the declaration names but this table does
  * not know is simply not judged (a declared reading nobody knows is what doctor reports).
  *
@@ -155,16 +156,7 @@ function asRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
-/** Only a line about code is judged: this metric measures debt on the code branch. */
-function isCoding(cycle) {
-  const tags = Array.isArray(cycle.tags) ? cycle.tags.filter((tag) => typeof tag === 'string') : [];
-  return tags.includes('coding');
-}
-
-/** The filter set of the line that asked for this insertion, read as it is written. */
-function lineTags(cycle) {
-  return Array.isArray(cycle.tags) ? cycle.tags.filter((tag) => typeof tag === 'string') : [];
-}
+/** Only a line whose kind subscribes this plugin reaches the offer at all: the host gate reads the declaration's `applies_to`, so no judgement lives in this file. */
 
 // ── Judgement ────────────────────────────────────────────────────────────────
 
@@ -186,9 +178,10 @@ function wired(metric, values, lines) {
  * The insertion this plugin wants right now, or `null` (the usual answer).
  *
  * `null` covers every way this plugin stays silent: the metric has no number, no line is drawn on this
- * line, the number is under the line, the line is not about code, and the metric's node in the graph is
- * still open — one metric has one live node at a time. A switch turned off is not one of them: that is
- * the host's gate, and this door is not asked at all in that case.
+ * line, the number is under the line, and this metric's node is still open — one identity has one live
+ * node at a time (the dedupe reads the `inserted_by` cell the landed node carries). Whether this plugin
+ * is asked at all is not one of them: the host's gates (`enable_knob`, and the declaration's
+ * `applies_to` against the line's `kind`) are answered before this door is knocked on.
  *
  * Asking the pool late is deliberate: a line with nothing drawn on it does not read the pool at all.
  */
@@ -196,7 +189,6 @@ export async function offer(ctx) {
   const decl = declaration();
   if (!decl) return null;
   const cycle = ctx.cycle || {};
-  if (!isCoding(cycle)) return null;
   const declared = metricsOf(decl);
   if (declared.length === 0) return null;
   const lines = {};
@@ -226,8 +218,8 @@ export async function offer(ctx) {
   for (const metric of declared) {
     const got = wired(metric, values, lines);
     if (got === null) continue;
-    if (ctx.nodesWithTag(metric.tag).length > 0) {
-      // One metric, one live node: while it is still live, the next crossing waits.
+    if (ctx.nodesInsertedBy(metric.method).length > 0) {
+      // One identity, one live node: while this metric's node is still open, the next crossing waits.
       continue;
     }
     const [value, line] = got;
@@ -294,7 +286,7 @@ function offerOf(ctx, cycle, hit, specOf) {
     + `\`dispatch ${cycle.id}\` — or the composed \`advance --cycle ${cycle.id}\`.`;
   return {
     title: hit.title,
-    tags: [hit.tag, ...lineTags(cycle)],
+    identity: hit.method,
     spec_of: specOf,
     why: `${hit.reading} = ${reading} (line ${line})`,
     note,

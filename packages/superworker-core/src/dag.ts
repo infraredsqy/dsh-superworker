@@ -9,6 +9,7 @@ import {
   jsonOptionsForRecord,
 } from './jsonio';
 import { assertLedgerInitialized } from './initledger';
+import { assignedNodeIds, readStateLedger } from './cycles';
 import type {
   AddedNode,
   DagAddInput,
@@ -36,7 +37,6 @@ import {
   canReach,
   detectCycle,
   eisenhowerOrder,
-  inTagScope,
   nodeReady,
   normalizeTags,
   ownsKey,
@@ -45,7 +45,6 @@ import {
   resolveNodeId,
   resolveNodeKey,
   reverseAdjacency,
-  tagsOf,
   type NodeMap,
   type NodeTable,
   type RankScores,
@@ -83,8 +82,8 @@ const DEFAULT_MODE: NodeMode = 'auto';
 const DEFAULT_WEIGHT: NodeWeight = 'standard';
 const VALID_MODES: readonly NodeMode[] = ['auto', 'checkpoint', 'manual'];
 const VALID_WEIGHTS: readonly NodeWeight[] = ['light', 'standard'];
-/** The cells one batch row may carry; any other key is a typo the batch is refused for. */
-const BATCH_ROW_KEYS: readonly string[] = ['ref', 'title', 'mode', 'weight', 'tags', 'depends_on'];
+/** The cells one batch row may carry; any other key is a typo the batch is refused for. Node-level tags are retired: a row carrying `tags` is one typo of that kind. */
+const BATCH_ROW_KEYS: readonly string[] = ['ref', 'title', 'mode', 'weight', 'depends_on'];
 
 /** One row's string-array cell: anything but an array of strings is a bad row. */
 function stringArrayCell(value: unknown, field: string, row: number): string[] {
@@ -182,10 +181,11 @@ export function createDagNamespace(root: string): DagNamespace {
           created_at: now,
           updated_at: now,
         };
-        // Tags and weight land as keys only when there is really something: a node with no tags and standard weight keeps today's shape, not one byte more.
-        const tags = normalizeTags(input.tags ?? []);
-        if (tags.length > 0) node.tags = tags;
+        // Weight lands as a key only when there is really something: a standard-weight node keeps the lean shape, and so does a person-added node (no `inserted_by` — that cell is a plugin's signature alone).
         if (input.weight === 'light') node.weight = 'light';
+        if (input.inserted_by !== undefined && input.inserted_by !== '') {
+          node.inserted_by = input.inserted_by;
+        }
         nodes[uid] = node;
 
         // The node directory is set up by add; spec.md is left for the one who writes the requirements, so a
@@ -260,7 +260,6 @@ export function createDagNamespace(root: string): DagNamespace {
           if (cells.weight !== undefined && !VALID_WEIGHTS.includes(cells.weight as NodeWeight)) {
             throw new Error(`row ${at}: weight must be one of ${VALID_WEIGHTS.join(', ')}`);
           }
-          const tags = cells.tags === undefined ? [] : stringArrayCell(cells.tags, 'tags', at);
           const dependsOn = cells.depends_on === undefined
             ? []
             : stringArrayCell(cells.depends_on, 'depends_on', at);
@@ -282,9 +281,7 @@ export function createDagNamespace(root: string): DagNamespace {
             created_at: now,
             updated_at: now,
           };
-          // The same shape a single add writes: tags and weight land as keys only when there is really something.
-          const normalized = normalizeTags(tags);
-          if (normalized.length > 0) node.tags = normalized;
+          // The same shape a single add writes: weight lands as a key only for light.
           if (cells.weight === 'light') node.weight = 'light';
           nodes[uid] = node;
           if (ref !== undefined) byRef.set(ref, uid);
@@ -368,18 +365,6 @@ export function createDagNamespace(root: string): DagNamespace {
           // Writing standard back takes the key off: only light lands in the record, and a missing key is standard.
           if (patch.weight === 'light') node.weight = 'light';
           else delete node.weight;
-          changed = true;
-        }
-        if (Array.isArray(patch.tags)) {
-          const tags = normalizeTags(patch.tags);
-          if (tags.length > 0) {
-            node.tags = tags;
-            changed = true;
-          }
-          // An empty array is not a change: use null to take all the tags off.
-        } else if (patch.tags === null) {
-          // Taking them all off means back to "visible to every filter set".
-          delete node.tags;
           changed = true;
         }
         if (changed) {
@@ -526,6 +511,7 @@ export function createDagNamespace(root: string): DagNamespace {
       const { nodes } = await readNodeTable(paths);
       const uid = resolveNodeId(id, nodes);
       const node = nodes[uid]!;
+      const assigned = assignedNodeIds(await readStateLedger(paths));
 
       // Upstream: the edges this node's own record names, in the order the record has them. A dependency
       // the graph no longer holds reads (unknown) — the same two defaults the read side always gives.
@@ -581,6 +567,9 @@ export function createDagNamespace(root: string): DagNamespace {
       }
       if (node.completed_at !== undefined) info.completed_at = node.completed_at;
       if (node.approved_at !== undefined) info.approved_at = node.approved_at;
+      // The ownership reading: an unfinished node no line colors in and no line holds waits to be
+      // taken in — named here so a query says it as plainly as the listing does.
+      if ((node.status ?? 'todo') !== 'completed' && !assigned.has(uid)) info.unassigned = true;
       return info;
     },
 
@@ -676,6 +665,7 @@ export function createDagNamespace(root: string): DagNamespace {
 
     async list(filter: DagListFilter = {}): Promise<NodeSummary[]> {
       const { nodes } = await readNodeTable(paths);
+      const assigned = assignedNodeIds(await readStateLedger(paths));
 
       // The accumulator is an own-key table like the one reading's (`Object.create(null)`): a node
       // whose id spells `__proto__` would otherwise be assigned onto this object's prototype instead
@@ -704,8 +694,7 @@ export function createDagNamespace(root: string): DagNamespace {
           mode: node.mode ?? DEFAULT_MODE,
           ready: nodeReady(uid, nodes),
         };
-        const tags = tagsOf(node);
-        if (tags.length > 0) entry.tags = tags;
+        if (status !== 'completed' && !assigned.has(uid)) entry.unassigned = true;
         if (weightOf(node) === 'light') entry.weight = 'light';
         if (status !== 'completed' && !blocked) {
           entry.urgency_level = scores.urgency[uid] ?? 0;
@@ -715,8 +704,7 @@ export function createDagNamespace(root: string): DagNamespace {
       }
 
       const filtered = rows
-        .filter((entry) => filter.ready !== true || entry.ready)
-        .filter((entry) => inTagScope(entry.tags ?? [], filter.tags ?? []));
+        .filter((entry) => filter.ready !== true || entry.ready);
 
       // The Eisenhower reading: importance first, urgency after; the ones with no score (completed
       // and shelved) sink. The ordering itself is the graph layer's own; the cells it orders by are the

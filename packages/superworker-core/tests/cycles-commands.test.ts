@@ -6,10 +6,10 @@ import { isRecordError } from '../src/errors';
 import { open } from '../src/open';
 
 /**
- * The cycle command surface: creating, starting, active/inactive, claim exclusion, path and retry,
- * cycle-level policy. Only invariants are locked — a refusal that should happen has a reason
- * (parallel cap, empty graph, claim exclusion), the timestamps that should move move, and policy
- * lands only in the cycle record.
+ * The cycle command surface: creating, starting, coloring, pause/resume, claim exclusion, path and
+ * retry, cycle-level policy. Only invariants are locked — a refusal that should happen has a reason
+ * (parallel cap, nothing ready, claim and coloring exclusivity), the timestamps that should move
+ * move, and the derived states (pointer, pause, archive) land only where the spec says.
  */
 
 let root: string;
@@ -30,8 +30,8 @@ afterEach(() => {
   superworker = undefined!;
 });
 
-async function addNode(title: string, options: { tags?: string[]; mode?: 'auto' | 'checkpoint' | 'manual'; dependsOn?: string } = {}) {
-  const node = await superworker.ledger.dag.add({ title, tags: options.tags, mode: options.mode });
+async function addNode(title: string, options: { mode?: 'auto' | 'checkpoint' | 'manual'; dependsOn?: string } = {}) {
+  const node = await superworker.ledger.dag.add({ title, mode: options.mode });
   if (options.dependsOn !== undefined) {
     await superworker.ledger.dag.link(node.id, options.dependsOn);
   }
@@ -39,71 +39,99 @@ async function addNode(title: string, options: { tags?: string[]; mode?: 'auto' 
 }
 
 describe('create: making a cycle', () => {
-  it('tags must be declared: an empty range is refused, words outside the vocabulary are taken as they come', async () => {
-    await expect(superworker.ledger.cycles.create({ id: 'main', tags: [] })).rejects.toThrow('must be given tags');
-    await expect(superworker.ledger.cycles.create({ id: 'main', tags: ['  '] })).rejects.toThrow('must be given tags');
-    const cycle = await superworker.ledger.cycles.create({ id: 'main', tags: ['köching'] });
-    expect(cycle.tags).toEqual(['köching']);
+  it('kind is judged on the write side: the default is code (no key at all), and a word outside the vocabulary is refused', async () => {
+    const plain = await superworker.ledger.cycles.create({ id: 'main' });
+    expect(plain.kind).toBeUndefined();
+    expect(plain.nodes).toBeUndefined();
+    expect(plain.holding).toEqual([]);
+    const art = await superworker.ledger.cycles.create({ id: 'arty', kind: 'art' });
+    expect(art.kind).toBe('art');
+    const pure = await superworker.ledger.cycles.create({ id: 'pure', kind: 'none' });
+    expect(pure.kind).toBe('none');
+    await expect(superworker.ledger.cycles.create({ id: 'bad', kind: 'all' as 'code' }))
+      .rejects.toThrow('is not one of [code, art, doc, none]');
+    await expect(superworker.ledger.cycles.create({ id: 'bad2', kind: 'coding' as 'code' }))
+      .rejects.toThrow('is not one of');
   });
 
-  it('a duplicate name is refused; creating a second cycle succeeds directly without any status gate', async () => {
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
-    await expect(superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] })).rejects.toThrow('already exists');
-    const second = await superworker.ledger.cycles.create({ id: 'second', tags: ['coding'] });
+  it('a duplicate name is refused; creating a second cycle succeeds directly without any gate', async () => {
+    await superworker.ledger.cycles.create({ id: 'main' });
+    await expect(superworker.ledger.cycles.create({ id: 'main' })).rejects.toThrow('already exists');
+    const second = await superworker.ledger.cycles.create({ id: 'second' });
     expect(second.id).toBe('second');
     expect('status' in second).toBe(false);
   });
 });
 
-describe('start: make a cycle and pin the nodes it opens with', () => {
-  it('an empty graph refuses to start, and not a character of state.json is written', async () => {
-    await expect(superworker.ledger.cycles.start({ id: 'main', tags: ['coding'] })).rejects.toThrow('no ready node');
+describe('start: make a cycle, color its opening nodes in, and pin the ready ones', () => {
+  it('a start with nothing to color refuses, and not a character of state.json is written', async () => {
+    await expect(superworker.ledger.cycles.start({ id: 'main', nodes: [] })).rejects.toThrow('colors and pins');
+    expect(existsSync(join(root, '.superworker', 'state.json'))).toBe(false);
+  });
+
+  it('an unknown opening node refuses the whole start', async () => {
+    await expect(superworker.ledger.cycles.start({ id: 'main', nodes: ['no-such-node'] }))
+      .rejects.toThrow('not found');
+    expect(existsSync(join(root, '.superworker', 'state.json'))).toBe(false);
+  });
+
+  it('none of the opening nodes is ready yet: the start refuses and names the direction', async () => {
+    const hub = await addNode('hub');
+    const leaf = await addNode('leaf', { dependsOn: hub.id });
+    // The leaf waits on the hub: coloring only the leaf in leaves nothing ready to pin.
+    await expect(superworker.ledger.cycles.start({ id: 'main', nodes: [leaf.id] })).rejects.toThrow('is ready yet');
     expect(existsSync(join(root, '.superworker', 'state.json'))).toBe(false);
   });
 
   it('parallel cap: as many ready slots as parallel allows are pinned in one go by rank, and the node with more dependents ranks first', async () => {
-    const hub = await addNode('hub', { tags: ['coding'] });
-    await addNode('leaf', { tags: ['coding'], dependsOn: hub.id });
-    const extra = await addNode('side item', { tags: ['coding'] });
+    const hub = await addNode('hub');
+    const leaf = await addNode('leaf', { dependsOn: hub.id });
+    const extra = await addNode('side item');
     // What is ready is the hub and the spare (the leaf waits for the hub); the hub has dependents,
-    // so its importance score is higher and it ranks first.
-    const started = await superworker.ledger.cycles.start({ id: 'main', tags: ['coding'], parallel: 2 });
+    // so its importance score is higher and it ranks first. All four nodes are colored in; the
+    // not-ready leaf stays colored but unpinned.
+    const started = await superworker.ledger.cycles.start({
+      id: 'main',
+      nodes: [hub.id, leaf.id, extra.id],
+      parallel: 2,
+    });
     expect(started.holding.map((item) => item.id)).toEqual([hub.id, extra.id]);
     expect(started.holding.every((item) => item.since === started.created_at)).toBe(true);
+    expect(started.nodes).toEqual([hub.id, leaf.id, extra.id]);
     expect(started.policies).toEqual({ parallel: 2 });
   });
 
   it('parallel defaults to one; a non-positive integer is refused; the cap is a ceiling, not a quota, so as many as remain are pinned', async () => {
-    const first = await addNode('first item', { tags: ['coding'] });
-    const secondNode = await addNode('second item', { tags: ['coding'] });
-    const started = await superworker.ledger.cycles.start({ id: 'main', tags: ['coding'] });
+    const first = await addNode('first item');
+    const secondNode = await addNode('second item');
+    const started = await superworker.ledger.cycles.start({ id: 'main', nodes: [first.id, secondNode.id] });
     // When two rows tie (same score) the rank falls to the on-disk key order; the cap defaults to
     // one, so either of them is the one pinned.
     expect(started.holding).toHaveLength(1);
     expect([first.id, secondNode.id]).toContain(started.holding[0]!.id);
     expect(started.policies).toBeUndefined();
-    const spare = await addNode('the leftover item', { tags: ['coding'] });
-    const second = await superworker.ledger.cycles.start({ id: 'next', tags: ['coding'], parallel: 5 });
-    // What another cycle holds does not enter the ranking; everything else fills the slots (cap 5,
-    // and with only two ready nodes two are pinned).
+    const spare = await addNode('the leftover item');
+    const second = await superworker.ledger.cycles.start({ id: 'next', nodes: [spare.id], parallel: 5 });
+    // What another cycle holds does not enter the ranking; the fresh spare is the one pinned.
     const held = started.holding[0]!.id;
-    expect(second.holding).toHaveLength(2);
+    expect(second.holding).toHaveLength(1);
+    expect(second.holding.map((item) => item.id)).toEqual([spare.id]);
     expect(second.holding.map((item) => item.id)).not.toContain(held);
-    expect(second.holding.map((item) => item.id)).toEqual(
-      expect.arrayContaining([first.id === held ? secondNode.id : first.id, spare.id]),
-    );
-    await expect(superworker.ledger.cycles.start({ id: 'bad', tags: ['coding'], parallel: 0 }))
+    await expect(superworker.ledger.cycles.start({ id: 'bad', nodes: [first.id], parallel: 0 }))
       .rejects.toThrow('at least 1');
-    await expect(superworker.ledger.cycles.start({ id: 'worse', tags: ['coding'], parallel: 1.5 }))
+    await expect(superworker.ledger.cycles.start({ id: 'worse', nodes: [first.id], parallel: 1.5 }))
       .rejects.toThrow('takes a positive integer');
   });
 
   it('the chain answers for a line that states no width: the project layer widens the opening pin, and a line that states its own wins', async () => {
-    const first = await addNode('first item', { tags: ['coding'] });
-    const secondNode = await addNode('second item', { tags: ['coding'] });
-    const third = await addNode('third item', { tags: ['coding'] });
+    const first = await addNode('first item');
+    const secondNode = await addNode('second item');
+    const third = await addNode('third item');
     await superworker.config.set('parallel', 3, { project: true });
-    const started = await superworker.ledger.cycles.start({ id: 'main', tags: ['coding'] });
+    const started = await superworker.ledger.cycles.start({
+      id: 'main',
+      nodes: [first.id, secondNode.id, third.id],
+    });
     expect(started.holding).toHaveLength(3);
     // No line slot is written: the width rides the chain, and the line account carries no copy of it.
     expect(started.policies).toBeUndefined();
@@ -113,56 +141,62 @@ describe('start: make a cycle and pin the nodes it opens with', () => {
     expect((await superworker.ledger.cycles.policies('main')).parallel).toBe(3);
 
     // The line's own slot is the narrowest word: it covers the project layer.
-    const spare = await addNode('the leftover item', { tags: ['coding'] });
-    const next = await superworker.ledger.cycles.start({ id: 'next', tags: ['coding'], parallel: 1 });
+    const spare = await addNode('the leftover item');
+    const next = await superworker.ledger.cycles.start({ id: 'next', nodes: [spare.id], parallel: 1 });
     expect(next.holding).toHaveLength(1);
     expect(next.policies).toEqual({ parallel: 1 });
     expect(spare.id).toBeTruthy();
   });
 
-  it('tags are the picking range: a ready node outside it stays out of the ranking, and when everything is kept out the tags are blamed', async () => {
-    await addNode('outside ring item', { tags: ['art'] });
-    await expect(superworker.ledger.cycles.start({ id: 'main', tags: ['coding'] })).rejects.toThrow('kept out by tag');
-    await addNode('in ring item', { tags: ['coding'] });
-    const started = await superworker.ledger.cycles.start({ id: 'main', tags: ['coding'] });
+  it('the subgraph is the picking range: a ready node outside it stays out of the ranking, and the start pins only its own', async () => {
+    const outside = await addNode('outside ring item');
+    const inside = await addNode('in ring item');
+    const started = await superworker.ledger.cycles.start({ id: 'main', nodes: [inside.id] });
     expect(started.holding).toHaveLength(1);
-    const pinned = await superworker.ledger.dag.get(started.holding[0]!.id);
-    expect(pinned!.title).toBe('in ring item');
-  });
-
-  it('a tag-based refusal does not count another cycle\'s hold: when the only ready node is both held elsewhere and outside the range, the refusal still blames the tags', async () => {
-    const held = await addNode('outside the ring and claimed too', { tags: ['art'] });
-    await superworker.ledger.cycles.create({ id: 'holder', tags: ['art'] });
-    await superworker.ledger.cycles.hold('holder', held.id);
-    const before = readFileSync(join(root, '.superworker', 'state.json'), 'utf8');
-    // The reason this cycle cannot pick a node is the tag (the only ready node is art, the cycle
-    // wants coding); another cycle's hold cannot turn that around.
-    await expect(superworker.ledger.cycles.start({ id: 'main', tags: ['coding'] }))
-      .rejects.toThrow('kept out by tag');
-    expect(readFileSync(join(root, '.superworker', 'state.json'), 'utf8')).toBe(before);
+    expect(started.holding[0]!.id).toBe(inside.id);
+    expect(started.nodes).toEqual([inside.id]);
+    // The outside node stays unassigned: colored into nothing, held by nobody.
+    expect((await superworker.ledger.dag.list()).find((row) => row.id === outside.id)!.unassigned).toBe(true);
   });
 
   it('a node another cycle is holding stays out of the ranking', async () => {
-    const held = await addNode('the claimed one', { tags: ['coding'] });
-    const first = await superworker.ledger.cycles.start({ id: 'first', tags: ['coding'] });
+    const held = await addNode('the claimed one');
+    const first = await superworker.ledger.cycles.start({ id: 'first', nodes: [held.id] });
     expect(first.holding.map((item) => item.id)).toEqual([held.id]);
-    const free = await addNode('the empty one', { tags: ['coding'] });
-    const second = await superworker.ledger.cycles.create({ id: 'second', tags: ['coding'] });
-    expect(second.holding).toEqual([]);
-    const claimed = await superworker.ledger.cycles.hold('second', free.id);
-    expect(claimed.holding.map((item) => item.id)).toEqual([free.id]);
-    const spare = await addNode('one more item', { tags: ['coding'] });
-    const startedThird = await superworker.ledger.cycles.start({ id: 'third', tags: ['coding'] });
-    expect(startedThird.holding.map((item) => item.id)).toEqual([spare.id]);
-    expect((await superworker.ledger.cycles.show('second')).holding.map((item) => item.id)).toEqual([free.id]);
+    const free = await addNode('the empty one');
+    const spare = await addNode('one more item');
+    // The second line colors both the free node and its own spare in; the pin takes exactly one
+    // of them (both tie at zero, and the tie keeps the on-disk order — ideas.json is sorted by
+    // uuid, so which of the two heads the order is up to the ids). The held node of the first line
+    // is nowhere in it, and the first line's hand is untouched.
+    const startedThird = await superworker.ledger.cycles.start({ id: 'third', nodes: [free.id, spare.id] });
+    expect(startedThird.holding).toHaveLength(1);
+    expect([free.id, spare.id]).toContain(startedThird.holding[0]!.id);
+    expect((await superworker.ledger.cycles.show('first')).holding.map((item) => item.id)).toEqual([held.id]);
+  });
+
+  it('starting writes the default-line pointer; an unknown pointer reads as none', async () => {
+    const node = await addNode('the one to run');
+    await superworker.ledger.cycles.start({ id: 'main', nodes: [node.id] });
+    const statePath = join(root, '.superworker', 'state.json');
+    expect(JSON.parse(readFileSync(statePath, 'utf8')).current).toBe('main');
+    expect((await superworker.ledger.cycles.current())!.id).toBe('main');
+    // The pointer names the line even when it holds nothing: the default is explicit now.
+    await superworker.ledger.cycles.close('main', { node: node.id, result: 'completed' });
+    expect((await superworker.ledger.cycles.current())!.id).toBe('main');
+    // A hand-edited pointer naming a line that is not there falls back to the derivation.
+    const state = JSON.parse(readFileSync(statePath, 'utf8'));
+    state.current = 'ghost';
+    writeFileSync(statePath, JSON.stringify(state, null, 2));
+    expect(await superworker.ledger.cycles.current()).toBeNull();
   });
 });
 
 describe('current: derived from holding (no persisted status or pointer)', () => {
   it('current returns the single cycle holding nodes; empty cycles return null', async () => {
-    const n1 = await addNode('task one', { tags: ['coding'] });
+    const n1 = await addNode('task one');
     expect(await superworker.ledger.cycles.current()).toBeNull();
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'main' });
     expect(await superworker.ledger.cycles.current()).toBeNull();
     await superworker.ledger.cycles.hold('main', n1.id);
     expect((await superworker.ledger.cycles.current())!.id).toBe('main');
@@ -171,10 +205,10 @@ describe('current: derived from holding (no persisted status or pointer)', () =>
   });
 
   it('two cycles holding nodes at once: current refuses to pick on the caller\'s behalf', async () => {
-    const n1 = await addNode('one', { tags: ['coding'] });
-    const n2 = await addNode('two', { tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'a', tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'b', tags: ['coding'] });
+    const n1 = await addNode('one');
+    const n2 = await addNode('two');
+    await superworker.ledger.cycles.create({ id: 'a' });
+    await superworker.ledger.cycles.create({ id: 'b' });
     await superworker.ledger.cycles.hold('a', n1.id);
     await superworker.ledger.cycles.hold('b', n2.id);
     await expect(superworker.ledger.cycles.current()).rejects.toThrow('several running cycles');
@@ -183,8 +217,8 @@ describe('current: derived from holding (no persisted status or pointer)', () =>
 
 describe('hold: claiming', () => {
   it('a claim lands in the registered list and since records the moment; re-claiming it yourself does not duplicate (restart semantics)', async () => {
-    const node = await addNode('to do', { tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    const node = await addNode('to do');
+    await superworker.ledger.cycles.create({ id: 'main' });
     const first = await superworker.ledger.cycles.hold('main', node.id);
     expect(first.holding).toEqual([{ id: node.id, since: expect.stringMatching(SECONDS_SHAPE) }]);
     const again = await superworker.ledger.cycles.hold('main', node.id);
@@ -192,24 +226,44 @@ describe('hold: claiming', () => {
     expect(again.updated_at >= first.updated_at).toBe(true);
   });
 
-  it('claim exclusion holds across cycles: a node in someone else\'s hands cannot be taken', async () => {
-    const node = await addNode('the only one', { tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'a', tags: ['coding'] });
+  it('claim exclusion holds across cycles: a node colored into someone else\'s subgraph cannot be taken', async () => {
+    const node = await addNode('the only one');
+    await superworker.ledger.cycles.create({ id: 'a' });
     await superworker.ledger.cycles.hold('a', node.id);
-    await superworker.ledger.cycles.create({ id: 'b', tags: ['coding'] });
-    await expect(superworker.ledger.cycles.hold('b', node.id)).rejects.toThrow('already held by cycle "a"');
+    await superworker.ledger.cycles.create({ id: 'b' });
+    // The claim colored it into a's subgraph, so b's refusal names the coloring first — one unfinished
+    // node, one line, by subgraph and by claim alike.
+    await expect(superworker.ledger.cycles.hold('b', node.id))
+      .rejects.toThrow(/already colored into cycle "a"|already held by cycle "a"/);
+    // A node colored but not held refuses the same way.
+    const spare = await addNode('the colored one');
+    await superworker.ledger.cycles.attach('a', spare.id);
+    await expect(superworker.ledger.cycles.hold('b', spare.id))
+      .rejects.toThrow('already colored into cycle "a"');
+  });
+
+  it('a delivered node refuses the claim: there is nothing here to hold', async () => {
+    const node = await addNode('already done');
+    await superworker.ledger.dag.setStatus(node.id, 'completed');
+    await superworker.ledger.cycles.create({ id: 'a' });
+    await expect(superworker.ledger.cycles.hold('a', node.id)).rejects.toThrow('already delivered');
+  });
+
+  it('a node that is not on the graph refuses the claim', async () => {
+    await superworker.ledger.cycles.create({ id: 'a' });
+    await expect(superworker.ledger.cycles.hold('a', 'ghost-node')).rejects.toThrow('not found');
   });
 
   it('a cycle not on the books: the claim is refused', async () => {
-    const node = await addNode('unowned', { tags: ['coding'] });
+    const node = await addNode('unowned');
     await expect(superworker.ledger.cycles.hold('ghost', node.id)).rejects.toThrow('not found in state.json');
   });
 });
 
 describe('close: closing and the path', () => {
   it('the verdict enters path (who, from when to when, and the result), and the claim drops with it', async () => {
-    const node = await addNode('one step', { tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    const node = await addNode('one step');
+    await superworker.ledger.cycles.create({ id: 'main' });
     const held = await superworker.ledger.cycles.hold('main', node.id);
     const closed = await superworker.ledger.cycles.close('main', { node: node.id, result: 'completed' });
     expect(closed.holding).toEqual([]);
@@ -224,8 +278,8 @@ describe('close: closing and the path', () => {
   });
 
   it('a node not in hand cannot be closed; a verdict outside the result vocabulary is refused; the cycle records do not move', async () => {
-    const node = await addNode('another project', { tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    const node = await addNode('another project');
+    await superworker.ledger.cycles.create({ id: 'main' });
     await expect(superworker.ledger.cycles.close('main', { node: node.id, result: 'completed' }))
       .rejects.toThrow('is not holding');
     await superworker.ledger.cycles.hold('main', node.id);
@@ -235,8 +289,8 @@ describe('close: closing and the path', () => {
   });
 
   it('a node not in hand is the coded refusal (not_holding), the same error the settle gate and the ticket gate throw', async () => {
-    const node = await addNode('not in hand', { tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    const node = await addNode('not in hand');
+    await superworker.ledger.cycles.create({ id: 'main' });
     const refusal = await superworker.ledger.cycles
       .close('main', { node: node.id, result: 'completed' })
       .catch((error: unknown) => error);
@@ -249,8 +303,8 @@ describe('close: closing and the path', () => {
   });
 
   it('a retry is legal: the same node enters path again and again, one step per run', async () => {
-    const node = await addNode('rework', { tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    const node = await addNode('rework');
+    await superworker.ledger.cycles.create({ id: 'main' });
     await superworker.ledger.cycles.hold('main', node.id);
     await superworker.ledger.cycles.close('main', { node: node.id, result: 'failed' });
     await superworker.ledger.cycles.hold('main', node.id);
@@ -263,8 +317,8 @@ describe('close: closing and the path', () => {
 
 describe('retry: a retry only clears the ticket', () => {
   it('the old ticket is taken down and rewritten as a six-key pending ticket; the cycle record is not changed by a character', async () => {
-    const node = await addNode('to rerun', { tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    const node = await addNode('to rerun');
+    await superworker.ledger.cycles.create({ id: 'main' });
     await superworker.ledger.cycles.hold('main', node.id);
     const signalPath = join(root, '.superworker', 'signals', 'main', `${node.id}.json`);
     mkdirSync(dirname(signalPath), { recursive: true });
@@ -283,8 +337,8 @@ describe('retry: a retry only clears the ticket', () => {
   });
 
   it('the retry ticket carries the sentence the caller gave; without one the fixed note stays', async () => {
-    const node = await addNode('reissued ticket', { tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    const node = await addNode('reissued ticket');
+    await superworker.ledger.cycles.create({ id: 'main' });
     await superworker.ledger.cycles.hold('main', node.id);
     const signalPath = join(root, '.superworker', 'signals', 'main', `${node.id}.json`);
 
@@ -302,8 +356,8 @@ describe('retry: a retry only clears the ticket', () => {
   });
 
   it('node defaults to the one in hand; empty-handed and with nothing walked, there is nothing to retry', async () => {
-    const node = await addNode('in-hand item', { tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    const node = await addNode('in-hand item');
+    await superworker.ledger.cycles.create({ id: 'main' });
     await superworker.ledger.cycles.hold('main', node.id);
     const retried = await superworker.ledger.cycles.retry('main');
     expect(retried.holding.map((item) => item.id)).toEqual([node.id]);
@@ -320,7 +374,7 @@ describe('retry: a retry only clears the ticket', () => {
 
 describe('policy: the cycle\'s own policies', () => {
   it('the effective set = the defaults underneath plus what the cycle wrote: writing one entry returns the whole effective set', async () => {
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'main' });
     expect(await superworker.ledger.cycles.setPolicy('main', 'parallel', 3)).toEqual({
       when_shelved: 'stop',
       parallel: 3,
@@ -334,7 +388,7 @@ describe('policy: the cycle\'s own policies', () => {
   });
 
   it('stop_after_nodes: a positive integer lands, a zero and a word are refused, and off drops it back to "no count"', async () => {
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'main' });
     expect(await superworker.ledger.cycles.setPolicy('main', 'stop_after_nodes', 2)).toEqual({
       when_shelved: 'stop',
       parallel: 1,
@@ -356,7 +410,7 @@ describe('policy: the cycle\'s own policies', () => {
     // The line policy's integer gate is the settings chain's own (`parseConfigValue`), so a write that
     // takes a spelling is a read that takes it — `1_000` used to be refused on the write and skipped
     // on the read, two grammars that could drift apart.
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'main' });
     expect(await superworker.ledger.cycles.setPolicy('main', 'parallel', '1_000')).toEqual({
       when_shelved: 'stop',
       parallel: 1000,
@@ -371,7 +425,7 @@ describe('policy: the cycle\'s own policies', () => {
   it('a policy key this engine does not know is skipped as an unknown key: the line still reads, and the word is in no effective set', async () => {
     // A record another implementation wrote carries a word of its own in the same `policies` slot.
     // It stays on disk as data; the reading neither throws nor leaves it out of the line record.
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'main' });
     const statePath = join(root, '.superworker', 'state.json');
     const state = JSON.parse(readFileSync(statePath, 'utf8'));
     state.cycles[0].policies = { parallel: 2, spawner: 'zcode' };
@@ -392,7 +446,7 @@ describe('policy: the cycle\'s own policies', () => {
   });
 
   it('the write side checks: a word outside the vocabulary, a value that fails its kind, and a key with no name are all refused', async () => {
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'main' });
     await expect(superworker.ledger.cycles.setPolicy('main', 'when_shelved', 'pause')).rejects.toThrow('must be one of');
     await expect(superworker.ledger.cycles.setPolicy('main', 'parallel', 'many')).rejects.toThrow('positive integer');
     await expect(superworker.ledger.cycles.setPolicy('main', 'spawner', 'dsh')).rejects.toThrow('unknown policy');
@@ -400,7 +454,7 @@ describe('policy: the cycle\'s own policies', () => {
   });
 
   it('off / null clears one entry: the policies key stays (as an empty object) and the default shows again', async () => {
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'main' });
     await superworker.ledger.cycles.setPolicy('main', 'parallel', 2);
     const cleared = await superworker.ledger.cycles.setPolicy('main', 'parallel', 'off');
     expect(cleared).toEqual({ when_shelved: 'stop', parallel: 1 });
@@ -412,8 +466,8 @@ describe('policy: the cycle\'s own policies', () => {
 
 describe('list / show / current: the read side', () => {
   it('list gives every cycle in on-disk order; show names one; a ledger never init-ed is an empty ledger', async () => {
-    await superworker.ledger.cycles.create({ id: 'first', tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'second', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'first' });
+    await superworker.ledger.cycles.create({ id: 'second' });
     const listed = await superworker.ledger.cycles.list();
     expect(listed.map((cycle) => cycle.id)).toEqual(['first', 'second']);
     expect((await superworker.ledger.cycles.show('second')).id).toBe('second');
@@ -422,7 +476,7 @@ describe('list / show / current: the read side', () => {
   });
 
   it('a line id this record does not have refuses with cycle_not_found, the same code the settings chain uses', async () => {
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'main' });
     for (const call of [
       () => superworker.ledger.cycles.show('ghost'),
       () => superworker.ledger.cycles.policies('ghost'),
@@ -444,7 +498,7 @@ describe('list / show / current: the read side', () => {
     const bare = mkdtempSync(join(tmpdir(), 'superworker-cycle-bare-'));
     try {
       const barePf = open(bare);
-      await expect(barePf.ledger.cycles.create({ id: 'main', tags: ['coding'] })).rejects.toThrow('never init-ed');
+      await expect(barePf.ledger.cycles.create({ id: 'main' })).rejects.toThrow('never init-ed');
       expect(existsSync(join(bare, '.superworker'))).toBe(false);
       expect(await barePf.ledger.cycles.list()).toEqual([]);
       expect(await barePf.ledger.cycles.current()).toBeNull();

@@ -4,6 +4,7 @@ import { warnLine } from './context';
 import { usable } from './declare';
 import { doorOf, doorWarningLine, noDoor, noneThisRound } from './doors';
 import { implOf } from './scan';
+import { cycleKindOf } from '../cycles';
 
 /**
  * The two timings each ask their own question:
@@ -16,6 +17,10 @@ import { implOf } from './scan';
  * pipeline goes on as usual. `enable_knob` is gated here in one place: a switch that resolves to off skips this
  * plugin and nothing its implementation says counts; an unreadable switch counts as off — a plugin whose own
  * switch is broken is not a plugin that should be acting.
+ *
+ * **`applies_to` is the type subscription, gated in the same place**: a declaration naming it is asked only on
+ * a line whose `kind` is in the list, so a `none` line never sees a type-subscribed plugin; a declaration
+ * without `applies_to` is asked on every line (the shape plugins carried before the cell existed).
  *
  * An offer's shape is checked here, before the graph edit happens: a half offer that got into the edit would
  * only blow up in the edit once the close has landed, which is the one moment the pipeline cannot take back.
@@ -38,6 +43,19 @@ async function enabled(folder: PluginFolder, ctx: PluginContext, warnings: strin
   }
 }
 
+/**
+ * Whether this plugin is subscribed to the line this round runs on: a declaration without `applies_to`
+ * subscribes to nothing (asked everywhere, the shape before the cell existed); one with it is asked only
+ * when the line's `kind` is one of the words it names.
+ */
+function subscribedToLine(folder: PluginFolder, ctx: PluginContext): boolean {
+  const applies = (folder.decl as Record<string, unknown> | null)?.applies_to;
+  if (applies === undefined || applies === null) return true;
+  if (!Array.isArray(applies)) return true; // a shape problem is doctor's to report; the gate stays tolerant
+  if (applies.length === 0) return true;
+  return applies.includes(cycleKindOf(ctx.cycle));
+}
+
 /** Turn a shape-valid offer into the host's internal shape; one wrong cell spends this plugin's round (one warning). */
 function normalizeOffer(plugin: string, offer: unknown, warnings: string[]): NormalizedOffer | null {
   if (offer === null || typeof offer !== 'object' || Array.isArray(offer)) {
@@ -57,19 +75,13 @@ function normalizeOffer(plugin: string, offer: unknown, warnings: string[]): Nor
     return null;
   }
 
-  const rawTags = cell.tags;
-  const tags: string[] = rawTags === undefined || rawTags === null
-    ? []
-    : Array.isArray(rawTags) && rawTags.every((tag) => typeof tag === 'string')
-      ? (rawTags as string[])
-      : [];
-  const tagsUsable = rawTags === undefined || rawTags === null || tags.length > 0 || (Array.isArray(rawTags) && rawTags.length === 0);
-  if (!tagsUsable) {
-    // A single string would be read as a tag per character: refuse it instead of wrapping it — whoever writes
-    // `"tags": "coding"` should see this line.
-    warnings.push(warnLine(plugin, 'returned an unusable offer', `\`tags\` must be a list of strings, got ${JSON.stringify(rawTags)}`));
-    return null;
-  }
+  // The dedupe identity: the method name a metric hands back, or the plugin's own name underneath. A
+  // cell of any other shape reads as absent (the plugin's name) — the identity only names the node,
+  // so a wrong one cannot corrupt anything.
+  const rawIdentity = cell.identity;
+  const identity = typeof rawIdentity === 'string' && rawIdentity.trim() !== ''
+    ? rawIdentity.trim()
+    : plugin;
 
   const note = cell.note === undefined || cell.note === null ? '' : cell.note;
   if (typeof note !== 'string') {
@@ -85,7 +97,7 @@ function normalizeOffer(plugin: string, offer: unknown, warnings: string[]): Nor
   return {
     plugin,
     title,
-    tags,
+    identity,
     specOf: specOf as (nodeId: string) => string | Promise<string>,
     note,
     why,
@@ -136,6 +148,7 @@ async function askDoors(
     const record = decl as Record<string, unknown>;
     if (record.timing !== timing || record.action !== action) continue;
     if (!(await enabled(folder, ctx, warnings))) continue;
+    if (!subscribedToLine(folder, ctx)) continue;
     const impl = await implOf(folder);
     if (impl === null) continue; // a load failure is already recorded in the runtime problem table, which doctor reports.
     const call = (impl as Record<string, unknown>)[door];

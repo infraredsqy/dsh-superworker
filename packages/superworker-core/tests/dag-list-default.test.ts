@@ -39,10 +39,10 @@ beforeEach(async () => {
   superworker = open(root);
   await superworker.ledger.init();
   const openOne = await superworker.ledger.dag.add({ title: 'an open node' });
-  const openTagged = await superworker.ledger.dag.add({ title: 'an open tagged node', tags: ['coding'] });
+  const openTagged = await superworker.ledger.dag.add({ title: 'an open tagged node' });
   const parked = await superworker.ledger.dag.add({ title: 'a parked node' });
   const done = await superworker.ledger.dag.add({ title: 'a delivered node' });
-  const doneTagged = await superworker.ledger.dag.add({ title: 'a delivered tagged node', tags: ['writing'] });
+  const doneTagged = await superworker.ledger.dag.add({ title: 'a delivered tagged node' });
   await superworker.ledger.dag.setStatus(parked.id, 'shelved');
   await superworker.ledger.dag.setStatus(done.id, 'completed');
   await superworker.ledger.dag.setStatus(doneTagged.id, 'completed');
@@ -124,12 +124,23 @@ describe('the default listing: unfinished nodes only', () => {
     expect(result.stderr).toBe('');
   });
 
-  it('--tags counts what that range would have shown: a completed row inside it is hidden and named', async () => {
-    // The untagged rows stay in every range, the coding one does not enter this one, and both tagged
-    // and untagged completed rows would have shown — so both are what the default keeps back.
-    const { ids, result } = await listing(['dag', 'list', '--tags', 'writing']);
-    expect(ids).toEqual([nodes.open, nodes.parked].sort());
-    expect(result.stderr).toContain('2 completed node(s) hidden');
+  it('the unfinished rows read unassigned while no line owns them, and a line naming --cycle at add clears the mark', async () => {
+    // No cycle colors anything in yet: the two unfinished todo rows are unassigned, the shelved one
+    // is marked too (it is equally waiting for someone), the delivered ones are not.
+    const bare = await listing(['dag', 'list']);
+    const byId = new Map(bare.rows.map((row) => [row.id, row as unknown as Record<string, unknown>]));
+    expect(byId.get(nodes.open)!.unassigned).toBe(true);
+    expect(byId.get(nodes.openTagged)!.unassigned).toBe(true);
+    expect(byId.get(nodes.parked)!.unassigned).toBe(true);
+
+    // A line colors one of them in: that row loses the mark, the others keep it.
+    await superworker.ledger.cycles.create({ id: 'main' });
+    await superworker.ledger.cycles.attach('main', nodes.open);
+    const colored = await listing(['dag', 'list']);
+    const coloredById = new Map(colored.rows.map((row) => [row.id, row as unknown as Record<string, unknown>]));
+    expect(coloredById.get(nodes.open)!.unassigned).toBeUndefined();
+    expect(coloredById.get(nodes.openTagged)!.unassigned).toBe(true);
+    expect(coloredById.get(nodes.parked)!.unassigned).toBe(true);
   });
 });
 

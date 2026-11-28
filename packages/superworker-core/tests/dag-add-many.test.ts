@@ -44,7 +44,7 @@ describe('addMany: one batch, one graph write', () => {
   it('a row may name a batch ref and a node already on the graph: three nodes, the declared edges, the refs handed back', async () => {
     const existing = await superworker.ledger.dag.add({ title: 'already on the graph' });
     const added = await superworker.ledger.dag.addMany([
-      { ref: 'base', title: 'first batch', tags: ['coding'], weight: 'light' },
+      { ref: 'base', title: 'first batch', weight: 'light' },
       { ref: 'top', title: 'second batch', depends_on: ['base', existing.id] },
     ]);
 
@@ -52,10 +52,11 @@ describe('addMany: one batch, one graph write', () => {
     const [base, top] = added;
     expect(base!.ref).toBe('base');
     expect(top!.ref).toBe('top');
-    // The registry shape is add's own: todo / auto, an empty dependency list, tags and weight only when given.
+    // The registry shape is add's own: todo / auto, an empty dependency list, weight only when given —
+    // and a person-added node carries no `inserted_by` (that cell is a plugin's signature alone).
     expect(base).toMatchObject({ title: 'first batch', status: 'todo', mode: 'auto', dependencies: [] });
-    expect(base!.tags).toEqual(['coding']);
     expect(base!.weight).toBe('light');
+    expect(base!.inserted_by).toBeUndefined();
     expect(top!.weight).toBeUndefined();
     // One moment covers the whole batch.
     expect(base!.created_at).toBe(top!.created_at);
@@ -122,7 +123,7 @@ describe('addMany: one batch, one graph write', () => {
     expect(nodeDirs()).toEqual(dirsBefore);
   });
 
-  it('a bad title, mode, weight, tags or dependency cell refuses the batch too', async () => {
+  it('a bad title, mode, weight or dependency cell refuses the batch too', async () => {
     await expect(superworker.ledger.dag.addMany([{ title: '' }])).rejects.toThrow('row 1: title cannot be empty');
     await expect(
       superworker.ledger.dag.addMany([{ title: 'mode', mode: 'always' } as unknown as DagAddManyRow]),
@@ -130,9 +131,10 @@ describe('addMany: one batch, one graph write', () => {
     await expect(
       superworker.ledger.dag.addMany([{ title: 'weight', weight: 'heavy' } as unknown as DagAddManyRow]),
     ).rejects.toThrow(/row 1: weight must be one of/);
+    // The retired `tags` cell is an unknown field like any other: refused with the row named.
     await expect(
-      superworker.ledger.dag.addMany([{ title: 'tags', tags: 'coding' } as unknown as DagAddManyRow]),
-    ).rejects.toThrow('row 1: tags must be an array of strings');
+      superworker.ledger.dag.addMany([{ title: 'tags', tags: ['coding'] } as unknown as DagAddManyRow]),
+    ).rejects.toThrow(/row 1: unknown field "tags"/);
     await expect(superworker.ledger.dag.addMany([])).rejects.toThrow('non-empty array of rows');
   });
 });

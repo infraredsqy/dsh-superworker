@@ -407,6 +407,7 @@ describe('the record directory was never init-ed: not a byte is written', () => 
 describe('the rules', () => {
   const nodeA = 'aaaaaaaa-1111-4111-8111-111111111111';
   const nodeB = 'bbbbbbbb-2222-4222-8222-222222222222';
+  const nodeC = 'cccccccc-3333-4333-8333-333333333333';
 
   function node(title: string, status: string, stamp: string, dependencies: string[] = []) {
     return {
@@ -816,6 +817,55 @@ describe('the side branches of the decision: each branch has a case of its own',
     const merged = JSON.parse(run1.oursBytes.toString('utf8')) as { cycles: Record<string, unknown>[] };
     expect('status' in merged.cycles[0]!).toBe(false);
     expect(merged.cycles[0]!.id).toBe('superworker-core');
+  });
+
+  it('the line: the two sides\u2019 colorings of one subgraph take the union, and the retired tags cell is dropped with it', async () => {
+    const cycle = (nodes?: string[], tags?: string[]) => ({
+      id: 'superworker-core',
+      title: 'main thread',
+      holding: [] as string[],
+      path: [] as unknown[],
+      ...(nodes === undefined ? {} : { nodes }),
+      ...(tags === undefined ? {} : { tags }),
+      created_at: '2026-02-01T00:00:00Z',
+      updated_at: '2026-02-01T00:10:00Z',
+    });
+    const base = JSON.stringify({ cycles: [cycle()] }, null, 2);
+    // Both sides colored work in; the retired tags cells disagree (they would conflict under the
+    // ordinary rule — the drop is what keeps an old ledger merging clean).
+    const ours = JSON.stringify({ current: 'superworker-core', cycles: [cycle([nodeA, nodeB], ['coding'])] }, null, 2);
+    const theirs = JSON.stringify({ cycles: [cycle([nodeB, nodeC], ['writing'])] }, null, 2);
+    const run1 = await run({ base, ours, theirs, path: '.superworker/state.json' });
+    expect(run1.code).toBe(0);
+    const merged = JSON.parse(run1.oursBytes.toString('utf8')) as {
+      current?: string;
+      cycles: Array<{ nodes?: string[]; tags?: string[] }>;
+    };
+    // The subgraph is a set: ours first, theirs appended, duplicates collapsed. Two machines
+    // coloring work into one line are two claims, not a disagreement.
+    expect(merged.cycles[0]!.nodes).toEqual([nodeA, nodeB, nodeC]);
+    expect('tags' in merged.cycles[0]!).toBe(false);
+    // The explicit pointer only ours wrote stays (the other side never said anything about it).
+    expect(merged.current).toBe('superworker-core');
+  });
+
+  it('the graph: the retired tags cell is dropped on merge, even when the two sides disagree on it', async () => {
+    const node = (tags: string[], stamp: string) => ({
+      title: 'A',
+      status: 'todo',
+      mode: 'auto',
+      dependencies: [],
+      ...(tags.length === 0 ? {} : { tags }),
+      created_at: '2026-02-01T00:00:00.000000Z',
+      updated_at: stamp,
+    });
+    const base = JSON.stringify({ nodes: { [nodeA]: node(['coding'], '2026-02-01T00:00:00.000000Z') } }, null, 2);
+    const ours = JSON.stringify({ nodes: { [nodeA]: node(['coding'], '2026-02-01T01:00:00.000000Z') } }, null, 2);
+    const theirs = JSON.stringify({ nodes: { [nodeA]: node(['writing'], '2026-02-01T00:00:00.000000Z') } }, null, 2);
+    const run1 = await run({ base, ours, theirs, path: '.superworker/ideas.json' });
+    expect(run1.code).toBe(0);
+    const merged = JSON.parse(run1.oursBytes.toString('utf8')) as { nodes: Record<string, Record<string, unknown>> };
+    expect('tags' in merged.nodes[nodeA]!).toBe(false);
   });
 });
 

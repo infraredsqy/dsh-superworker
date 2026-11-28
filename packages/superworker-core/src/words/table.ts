@@ -563,7 +563,7 @@ const GROUPS = {
     "word": "cycle",
     "prog": "cycle",
     "summary": "one line of work",
-    "description": "A cycle is one line of work: it picks ONE DAG node at a time, hands it to a session, and records the step when that session reports back. This group owns the line itself -- its identity, whether it is in service, its policies, and the path it has walked. Which nodes it holds is the `hold` word's business.",
+    "description": "A cycle is one line of work over an explicitly colored subgraph: the nodes it owns live in its `nodes` set, it schedules only inside that set by DAG dependency order, and it records each step it walks. This group owns the line itself -- its identity, its kind (which type-scoped plugins subscribe), its policies, and the path it has walked. Which nodes it holds is the `hold` word's business; which nodes it owns is `cycle add` and `dag add --cycle`.",
     "dest": "cycle_command",
     "commands": [
       {
@@ -594,14 +594,20 @@ const GROUPS = {
           },
           {
             "flags": [
-              "--tags"
+              "--kind"
             ],
-            "metavar": "TAGS",
-            "help": "Comma-separated filter set for what this cycle picks from: writing / coding / art. Required -- a call without it is refused: an empty scope leaves this line nothing to pick from",
+            "metavar": "{code,art,doc,none}",
+            "choices": [
+              "code",
+              "art",
+              "doc",
+              "none"
+            ],
+            "help": "The line's work kind (default: code; a code line writes no kind key). Type-scoped plugins declare the kinds they apply to and are asked only on a matching line; `none` is pure execution -- no type-scoped plugin is asked at all",
           }
         ],
         "group": "cycle",
-        "summary": "Create a new cycle"
+        "summary": "Create a new cycle (an empty subgraph; color work in with cycle add / dag add --cycle)"
       },
       {
         "word": "start",
@@ -631,10 +637,23 @@ const GROUPS = {
           },
           {
             "flags": [
-              "--tags"
+              "--kind"
             ],
-            "metavar": "TAGS",
-            "help": "Comma-separated filter set for this cycle: it decides which nodes the first pick and every later pick may take (writing / coding / art). Required -- a call without it is refused: an empty scope leaves this line nothing to pick from",
+            "metavar": "{code,art,doc,none}",
+            "choices": [
+              "code",
+              "art",
+              "doc",
+              "none"
+            ],
+            "help": "The line's work kind (default: code). Type-scoped plugins declare the kinds they apply to and are asked only on a matching line; `none` subscribes none of them",
+          },
+          {
+            "flags": [
+              "--nodes"
+            ],
+            "metavar": "NODES",
+            "help": "Comma-separated node ids to color into this line at birth (the line's first subgraph); the ready ones are pinned as the opening cells. Required -- a start pins, and nothing to pin refuses",
           },
           {
             "flags": [
@@ -645,7 +664,84 @@ const GROUPS = {
           }
         ],
         "group": "cycle",
-        "summary": "Create a cycle AND pin it on the node the rule picks (one command for the launcher). Refuses on an empty graph"
+        "summary": "Create a cycle, color its opening nodes in, and pin the ready ones (one command for the launcher). Also writes the default-line pointer"
+      },
+      {
+        "word": "add",
+        "prog": "cycle add",
+        "description": null,
+        "positionals": [
+          {
+            "name": "id",
+            "metavar": "id",
+            "required": true,
+            "help": "Cycle id"
+          },
+          {
+            "name": "node",
+            "metavar": "node",
+            "required": true,
+            "nargs": "+",
+            "help": "Node id(s) to color into this line's subgraph"
+          }
+        ],
+        "options": [
+          {
+            "flags": [
+              "-h",
+              "--help"
+            ],
+            "help": "show this help message and exit",
+          }
+        ],
+        "group": "cycle",
+        "summary": "Color nodes into a cycle's subgraph (the way an `unassigned` node is taken in; coloring into an archived cycle is the explicit un-archive)"
+      },
+      {
+        "word": "pause",
+        "prog": "cycle pause",
+        "description": null,
+        "positionals": [
+          {
+            "name": "id",
+            "metavar": "id",
+            "required": true
+          }
+        ],
+        "options": [
+          {
+            "flags": [
+              "-h",
+              "--help"
+            ],
+            "help": "show this help message and exit",
+          }
+        ],
+        "group": "cycle",
+        "summary": "Pause a line: it claims and opens nothing new until cycle resume (what it holds keeps settling)"
+      },
+      {
+        "word": "resume",
+        "prog": "cycle resume",
+        "description": null,
+        "positionals": [
+          {
+            "name": "id",
+            "metavar": "id",
+            "required": true
+          }
+        ],
+        "options": [
+          {
+            "flags": [
+              "-h",
+              "--help"
+            ],
+            "help": "show this help message and exit",
+          }
+        ],
+        "group": "cycle",
+        "summary": "Take a paused line off its pause bit"
       },
       {
         "word": "rename",
@@ -883,10 +979,10 @@ const GROUPS = {
           },
           {
             "flags": [
-              "--tags"
+              "--cycle"
             ],
-            "metavar": "TAGS",
-            "help": "Comma-separated tags: writing / coding / art. Untagged = never filtered",
+            "metavar": "CYCLE",
+            "help": "Color the fresh node into this cycle's subgraph right at birth (its `nodes` set). Two serial writes: the graph first, then the coloring -- a refused coloring (an unknown cycle id, or the node already belonging to another line) leaves the node on the graph, reading `unassigned`, taken in later with `cycle add`. A node added without the flag stays `unassigned` too: visible in `dag list`, scheduled by nothing",
           },
           {
             "flags": [
@@ -978,23 +1074,10 @@ const GROUPS = {
               "standard"
             ],
             "help": "New weight: light/standard (standard drops the key)",
-          },
-          {
-            "flags": [
-              "--tags"
-            ],
-            "metavar": "TAGS",
-            "help": "New tag set, comma-separated (replaces what the node carries)",
-          },
-          {
-            "flags": [
-              "--clear-tags"
-            ],
-            "help": "Drop every tag: the node becomes visible to all filter sets again",
           }
         ],
         "group": "dag",
-        "summary": "Update the title, mode, weight or tags"
+        "summary": "Update the title, mode or weight"
       },
       {
         "word": "depend",
@@ -1209,13 +1292,6 @@ const GROUPS = {
             ],
             "metavar": "LIMIT",
             "help": "Max items to output (0 = unlimited)",
-          },
-          {
-            "flags": [
-              "--tags"
-            ],
-            "metavar": "TAGS",
-            "help": "Show only what a filter set like this would pick from: comma-separated tags. An untagged node always stays in view",
           }
         ],
         "group": "dag",

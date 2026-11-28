@@ -8,6 +8,7 @@ import { recordPaths } from './paths';
 import { cleanTemp } from './tempclean';
 import type { CleanTempOptions, CleanTempReport } from './tempclean';
 import type {
+  CycleKind,
   CycleRecord,
   MicroTimestamp,
   NodeMode,
@@ -25,8 +26,13 @@ import type {
 export interface DagAddInput {
   title: string;
   mode?: NodeMode;
-  tags?: string[];
   weight?: NodeWeight;
+  /**
+   * The plugin that puts this node on the graph (its identity: the folder name, or the dedupe
+   * identity the offer handed in). Lands in the record as `inserted_by`, and it is what dedupe
+   * reads — one inserted node per identity stays live at a time. Never spelled by a person.
+   */
+  inserted_by?: string;
   /** Dependencies declared right at node creation (node ids). */
   depends_on?: string[];
 }
@@ -41,7 +47,6 @@ export interface DagAddManyRow {
   title: string;
   mode?: NodeMode;
   weight?: NodeWeight;
-  tags?: string[];
   /** Dependency ids, or refs of other rows of this batch. */
   depends_on?: string[];
 }
@@ -50,8 +55,6 @@ export interface DagAddManyRow {
 export interface DagUpdateInput {
   title?: string;
   mode?: NodeMode;
-  /** Replace with a new set of tags; null takes them all off (back to visible to every filter set). */
-  tags?: string[] | null;
   /** Writing standard takes the weight key off (a missing key means standard). */
   weight?: NodeWeight;
 }
@@ -62,13 +65,11 @@ export interface DagRemoveOptions {
   force?: boolean;
 }
 
-/** The filter of list: by status, by readiness, by tag range, and a limit. */
+/** The filter of list: by status, by readiness, and a limit. */
 export interface DagListFilter {
   status?: NodeStatus[];
   /** Ready ones only (the node itself is todo and every dependency is completed). */
   ready?: boolean;
-  /** The filter range: in range means hitting at least one tag, or neither side having tags. */
-  tags?: string[];
   limit?: number;
 }
 
@@ -93,7 +94,8 @@ export interface NodeSummary {
   mode: NodeMode;
   /** The node itself is todo and every dependency is completed. */
   ready: boolean;
-  tags?: string[];
+  /** Lands only on an unfinished node no line colors in and no line holds: it waits to be taken in (`cycle add <cycle> <node…>` / `dag add --cycle`). */
+  unassigned?: true;
   weight?: NodeWeight;
   urgency_level?: number;
   importance_score?: number;
@@ -195,6 +197,8 @@ export interface DagInfo {
   sessions?: { discussion: SessionNoteEntry[]; run: SessionNoteEntry[] };
   completed_at?: MicroTimestamp;
   approved_at?: MicroTimestamp;
+  /** Lands only on an unfinished node no line colors in and no line holds (the same reading `list` marks). */
+  unassigned?: true;
 }
 
 /** The graph namespace: reading and writing nodes and edges, these sixteen verbs. */
@@ -238,16 +242,18 @@ export interface DagNamespace {
 
 // ── cycles: lines ────────────────────────────────────────────────────────────
 
-/** Set up a line: the id and the picking range are required. */
+/** Set up a line: the id is required; the work kind defaults to `code` (a `code` line writes no `kind` key at all). */
 export interface CycleCreateInput {
   id: string;
   title?: string;
-  /** The filter range this line picks nodes by. */
-  tags: string[];
+  /** The line's work kind: what type-scoped plugins match their `applies_to` against; `none` subscribes none of them. */
+  kind?: CycleKind;
 }
 
-/** Set up a line and pin the node that opens it: parallel lands in this line's policy-layer parallel slot. */
+/** Set up a line and color and pin its opening nodes: the nodes are the line's first subgraph, the ready ones are pinned up to `parallel`. */
 export interface CycleStartInput extends CycleCreateInput {
+  /** The node ids (or unique prefixes) to color into this line at birth. Required: a start pins. */
+  nodes: string | readonly string[];
   /** How many nodes this line claims at once; absent leaves the slot unset and the chain answers (project layer, machine layer, factory 1). */
   parallel?: number;
 }
@@ -305,15 +311,24 @@ export interface CycleHolder {
   readonly lines: readonly CycleRecord[];
 }
 
-/** The cycles namespace: setting up, running and settling one work line, these thirteen verbs. */
+/** The cycles namespace: setting up, coloring, running and settling one work line, these sixteen verbs. */
 export interface CyclesNamespace {
   create(input: CycleCreateInput): Promise<CycleRecord>;
   start(input: CycleStartInput): Promise<CycleRecord>;
   rename(id: string, title: string): Promise<CycleRecord>;
+  /**
+   * Color nodes into one line's subgraph (the word `cycle add`): explicit ownership, exclusive per
+   * unfinished node. Coloring unfinished work into an archived line is the explicit un-archive.
+   */
+  attach(id: string, nodes: string | readonly string[]): Promise<CycleRecord>;
+  /** Put one line on pause: the explicit bit that stops it claiming and opening anything new. Idempotent. */
+  pause(id: string): Promise<CycleRecord>;
+  /** Take one line off pause. Idempotent. */
+  resume(id: string): Promise<CycleRecord>;
   /** Write one policy of a line's own and hand back the whole effective set. */
   setPolicy(id: string, key: string, value: CyclePolicyValue): Promise<CyclePolicySet>;
   list(): Promise<CycleRecord[]>;
-  /** The single line currently holding nodes; null when none holds any. */
+  /** The line an unnamed call lands on: the explicit pointer (`current`) first, the single line holding nodes underneath. */
   current(): Promise<CycleRecord | null>;
   show(id: string): Promise<CycleRecord>;
   /** Which line holds one node now: the claim read in one place, for whoever has to say it in words. */

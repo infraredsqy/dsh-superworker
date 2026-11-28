@@ -4,8 +4,8 @@ import type { PluginDeclaration, PluginFolder, PluginReadingEntry } from './type
 
 /**
  * The merged tables: what the declarations say, read the same way by every reader — the command words,
- * the method names, the dedupe tags, the knobs folded into one settings table, the reading table, and
- * the listing printed one item per line.
+ * the method names (a metric's dedupe identities), the knobs folded into one settings table, the reading
+ * table, and the listing printed one item per line.
  *
  * One table per reader, and one reader per table: the merged settings list and the listing walk the
  * same `knobSpecOf` gate, so the two never disagree about which cells are really knobs.
@@ -35,18 +35,6 @@ export function methodsOf(folder: PluginFolder): string[] {
   for (const raw of Object.values(group(decl, 'metrics'))) {
     const method = cellOf(raw)?.method;
     if (typeof method === 'string' && method.trim() !== '' && !out.includes(method)) out.push(method);
-  }
-  return out;
-}
-
-/** The dedupe tags of one plugin, in declaration order (deduped). */
-export function tagsOf(folder: PluginFolder): string[] {
-  const decl = declOf(folder);
-  if (decl === null) return [];
-  const out: string[] = [];
-  for (const raw of Object.values(group(decl, 'metrics'))) {
-    const tag = cellOf(raw)?.tag;
-    if (typeof tag === 'string' && tag.trim() !== '' && !out.includes(tag)) out.push(tag);
   }
   return out;
 }
@@ -146,9 +134,10 @@ function knobLine(name: string, spec: KnobSpec): string {
 
 /**
  * The listing of the installed plugins, one block per folder in folder order: the folder's name and its
- * own summary, then the knobs it declares, its dedupe tags, its method names, the reading sources it
- * computes and the command words it claims. Everything here is data the declaration owns, which is why a
- * listing answers "how does this plugin work" without running any of it.
+ * own summary, the line kinds its `applies_to` subscribes to (never printed for a declaration without
+ * the cell — it is asked on every line), then the knobs it declares, its method names, the reading
+ * sources it computes and the command words it claims. Everything here is data the declaration owns,
+ * which is why a listing answers "how does this plugin work" without running any of it.
  *
  * The two readers walk one table: a knob whose cell cannot be honoured never enters the merged settings
  * list, so it is not printed here either, and a name an earlier folder already holds is not printed twice
@@ -175,8 +164,10 @@ export function pluginListing(
         lead = '             ';
       }
     }
-    const tags = tagsOf(folder);
-    if (tags.length > 0) out.push(`      tags: ${tags.join(', ')}`);
+    const applies = (decl as Record<string, unknown> | null)?.applies_to;
+    if (Array.isArray(applies) && applies.length > 0) {
+      out.push(`      applies_to: ${applies.filter((word) => typeof word === 'string').join(', ')}`);
+    }
     const methods = methodsOf(folder);
     if (methods.length > 0) out.push(`      methods: ${methods.join(', ')}`);
     const sources = sourcesOf(folder);

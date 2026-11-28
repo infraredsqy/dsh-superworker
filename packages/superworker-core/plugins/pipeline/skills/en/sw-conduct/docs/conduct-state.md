@@ -2,7 +2,7 @@
 
 > Architectural design reference for `conduct`: the execution line model, the single state writer, and intentional design trade-offs.
 > Command syntax, field schemas, and output formats are not duplicated here—refer to `--help`, `plan --help`, and the source code.
-> For conductor operations, see [`../SKILL.md`](../SKILL.md); for dispatch, see [`conduct-dsh-dispatch.md`](conduct-dsh-dispatch.md); for node tags and cycle routing, see [`conduct-node-tags.md`](conduct-node-tags.md).
+> For conductor operations, see [`../SKILL.md`](../SKILL.md); for dispatch, see [`conduct-dsh-dispatch.md`](conduct-dsh-dispatch.md); for node ownership and `unassigned` intake, see [`conduct-node-tags.md`](conduct-node-tags.md).
 >
 > Agents do not read this file at runtime—conductors read and write state exclusively through the engine CLI and never edit JSON directly.
 
@@ -67,7 +67,7 @@ Key design choices:
 - **`worktree_mode` does not alter settlement's disk-only checks**: `worktree_mode` accepts `off` or `fork` (defaulting to `fork` in git repos and `off` elsewhere, overridable at project or global layer; see Section 8). `reuse` is rejected immediately (`worktree_mode_unsupported`). Sessions run git commands to create, merge, and remove worktrees; the engine owns only records and naming, so `settle` never inspects worktrees.
 - **`advance` enforces derived stop gates**: If the last step is an unapproved `checkpoint`, a still-`shelved` node under `when_shelved=stop`, or `path.length >= stop_after_nodes`, `advance` pins nothing and returns `stop_pipeline` with the clearing command.
 
-**No writable cycle status bit**: Cycle records carry no `active / inactive` toggle and no persisted default-cycle pointer. Whether a cycle is `running` (holding nodes), `waiting` (stopped at an unapproved checkpoint or shelved stop), or `idle` is derived live from `holding`, `path`, and graph node states.
+**No writable cycle status bit**: Cycle records carry no `active / inactive` toggle. A line's state word is derived live from the graph, its `holding`, its `path`, and one explicit bit—the `paused` flag (`cycle pause` / `cycle resume`): `running` (holding nodes), `waiting` (stopped at an unapproved checkpoint or shelved stop), `paused`, `archived` (its subgraph fully delivered, hand empty—a milestone), or `idle`. The one pointer the record tree keeps is `state.json`'s top-level `current` (the default line `cycle start` wrote), and it is explicit data, not a state word.
 
 Aligning the target cycle during `sw-route` ensures `/sw-conduct` starts against an explicit cycle without guessing.
 
@@ -78,7 +78,7 @@ Aligning the target cycle during `sw-route` ensures `/sw-conduct` starts against
 - **Stop points follow node `mode` first**: `auto` has no human gate; `manual` confirms within the session; `checkpoint` pauses immediately after close-out for the user to approve. Cycle `stop_after_nodes` can only add stricter stop points on top of `mode`, never relax it.
 - **Human approval is persisted per delivery on the node**: `checkpoint` gates are evaluated live from `approved_at >= completed_at` on the node itself; `dag approve <node>` is the sole write entry point. Approval is **per delivery, not per node**: a subsequent re-delivery moves the delivery timestamp past the old approval, invalidating it automatically with no manual revocation or secondary ledger.
 - **Derived 3-state view, never stored**: A cycle reads as `running` (holding nodes), `waiting` (stopped at a human gate), or `idle` (everything else)—derived on read since the DAG can grow at any time.
-- **One canonical ranking**: The engine pulls full rankings from the DAG layer and filters rows by readiness and cycle tags without re-implementing scoring, preventing ranking drift.
+- **One canonical ranking**: The engine pulls full rankings from the DAG layer and filters rows by readiness and the line's own `nodes` subgraph without re-implementing scoring, preventing ranking drift.
 
 ## 6. Core Invariants
 
@@ -113,19 +113,19 @@ Each invariant below prevented a real production bug:
 ## 9. Plugins and the Maintenance Channel
 
 **A plugin is a directory**: `plugins/<name>/` holds three parts:
-1. **Declaration (`plugin.json`)**: Pure data declaring timing, registered knobs and readings, action type, dedupe tag, and method skill names.
+1. **Declaration (`plugin.json`)**: Pure data declaring timing, the line kinds it applies to (`applies_to`), registered knobs and readings, action type, dedupe method, and method skill names.
 2. **Implementation (`impl.mjs`)**: Executable code invoked at the declared timing, plus any helper files listed in `files`.
 3. **Bundled skills (`skills/<lang>/<method>/`)**: Installed by `installPluginSkills` in `src/host/skills.ts` by copying each method folder for the host's language into `<dshHome>/skills/<method>/` and recording the manifest at `<dshHome>/superworker/skills.json` so skills install and uninstall alongside the plugin.
 
 The folder name is the plugin's identity: delete it to uninstall, restore it to reinstall, with zero core code changes.
 
-**Core validates closed types, never hardcoded names**: The closed set comprises the four knob types, two timings (`close` / `dispatch`), and two actions (`insert` / `block`). Only two combinations are valid: **insert at `close`, block at `dispatch`**—any other combination is skipped at runtime and flagged by `doctor`. The registry (`packages/superworker-core/src/plugins/registry.ts`) enforces uniqueness across knobs, readings, reading sources, dedupe tags, method names, and skill names—no cross-plugin sharing or borrowing is allowed. Because declarations are pure data, listing plugins or rendering help never executes implementation code, ensuring one broken plugin cannot break help or diagnostics.
+**Core validates closed types, never hardcoded names**: The closed set comprises the four knob types, three timings (`close` / `cycle_drain` / `dispatch`), and two actions (`insert` / `block`). Only three combinations are valid: **insert at `close`, insert at `cycle_drain`, block at `dispatch`**—any other combination is skipped at runtime and flagged by `doctor`. The registry (`packages/superworker-core/src/plugins/registry.ts`) enforces uniqueness across knobs, readings, reading sources, dedupe methods, method names, and skill names—no cross-plugin sharing or borrowing is allowed. Because declarations are pure data, listing plugins or rendering help never executes implementation code, ensuring one broken plugin cannot break help or diagnostics.
 
 **Exclusive reading sources**: A reading comes either from a session report or a tool computation. The core defines one built-in source; plugins measuring custom metrics claim their own source name in `plugin.json` and point to a function in `impl.mjs`. Core passes values through without interpreting them, treating wrong types as "unknown this run." Source names are exclusive to the claiming plugin and cannot be borrowed by another plugin—unauthorized references fail `doctor` and are skipped at runtime without halting the pipeline.
 
 **Command word registration**: Declarations may also bind CLI command words (`<word> ...`), routing invocations to `main` in `impl.mjs`. Command-only plugins need not declare a pipeline timing or action; plugins with no command words must declare both. Command ownership, help entries, and collision resolution appear in `doctor`.
 
-**Close-time insertion**: `settle` invokes all `close`-timing plugins; each triggered plugin contributes at most one node per close (multiple breached metrics insert multiple sibling nodes). Inserted nodes are wired ahead of the next candidate so normal ranking selects them first. **A plugin that wants the cycle to keep advancing must stop triggering while its maintenance node is still open** (typically via dedupe tags)—the core does not guess this on the plugin's behalf.
+**Close-time insertion**: `settle` runs its four serial steps in one lock—settle the node, then ask all `close`-timing plugins (each triggered plugin contributes at most one node per close); **any insertion ends the round there and the drain seam is not asked**. Only when the line's subgraph is fully delivered and its hand is empty does the `cycle_drain` seam fire; if every drain plugin stays silent, the line reads as archived (a milestone, derived—not stored). Inserted nodes are colored into the line's `nodes` subgraph and wired ahead of the next candidate so normal ranking selects them first. **A plugin that wants the cycle to keep advancing must stop triggering while its maintenance node is still open** (via the `identity` it hands its offer; the landed node carries it as `inserted_by`)—the core does not guess this on the plugin's behalf.
 
 **Tolerant at runtime, strict in `doctor`**:
 - **Runtime**: Unreadable declarations are skipped silently. Load failures, thrown errors, or `process.exit` in implementations attach a `WARNING:` payload to the close/dispatch return value for the caller to display, without blocking other plugins or the active pipeline.
@@ -133,18 +133,18 @@ The folder name is the plugin's identity: delete it to uninstall, restore it to 
 
 **Enable/disable via `switch` knobs**: Follows the five-layer chain in Section 8; plugins without a switch stay always on. The host's `enabled()` check skips disabled or unreadable (`off`) plugins before invoking them, so implementations need not track their own enabled state.
 
-**Dispatch-time blocking gate**: A `dispatch`-timing plugin may refuse launch with reasons recorded in `dispatch_blocked` while keeping the cycle `active` (ideal for rate-limit or time-window gates). The gate must be **cheap, idempotent, and read-only**, invoked by `conductor.dispatch` after reading `started` and before writing prompts or opening sessions—a blocked dispatch writes no prompt, opens no session, and leaves the pinned node intact for the next attempt. Gates must never count calls, write to disk, or change answers on repeated identical checks.
+**Dispatch-time blocking gate**: A `dispatch`-timing plugin may refuse launch with reasons recorded in `dispatch_blocked`, leaving the pinned node untouched (ideal for rate-limit or time-window gates). The gate must be **cheap, idempotent, and read-only**, invoked by `conductor.dispatch` after reading `started` and before writing prompts or opening sessions—a blocked dispatch writes no prompt, opens no session, and leaves the pinned node intact for the next attempt. Gates must never count calls, write to disk, or change answers on repeated identical checks.
 
 ### Maintenance Channel
 
 **Each maintenance debt corresponds to one metric in a plugin declaration.** At close-out, a `close`-timing plugin checks whether its metric meets or exceeds the configured threshold (defined as the maximum acceptable value; `reading >= threshold` breaches) and requests a maintenance node when breached. **Each debt is self-contained**: data source, evaluation logic, spec template, and payoff criteria belong entirely to its owning plugin.
 
 - **Project-level debt entry point**: Maintenance work has no business dependency edges and would otherwise sink to the bottom of the DAG ranking. The channel injects it at close-out according to the cycle's configured thresholds.
-- **Independent evaluation**: Switches, thresholds, dedupe tags, and method names are private per plugin (inspectable via `doctor`). Multiple simultaneous breaches insert one node per breached plugin.
+- **Independent evaluation**: Switches, thresholds, dedupe identities, and method names are private per plugin (inspectable via `doctor`). Multiple simultaneous breaches insert one node per breached plugin.
 - **Decisions stay in the engine**: Close-out evaluates the handoff ticket and graph snapshot; sessions report only raw readings and never decide whether maintenance is due.
 - **Zero-config regression floor**: Unconfigured thresholds stay inactive with byte-identical close output; plugins switched `off` neither insert nodes nor request readings.
 - **Priority via graph edges, not ranking hacks**: Inserted nodes add one edge (`maintenance node → next scheduled node`), letting standard DAG scoring promote them to the front without changing ranking code.
 - **Sibling insertions**: Multiple maintenance nodes inserted during the same close all point to the same successor node with no ordering between them.
-- **Inherited cycle tags**: Inserted nodes receive the current cycle's tags so they remain visible within that cycle's selection filter.
-- **Deduplication**: Dedupe tags ensure at most one open maintenance node per metric exists in the graph at a time; subsequent breaches wait until it closes.
+- **Colored into the line**: Inserted nodes join the current cycle's `nodes` subgraph, so the line schedules them like its own work.
+- **Deduplication**: The dedupe identity ensures at most one open maintenance node per metric exists in the graph at a time; subsequent breaches wait until it closes.
 - **Standardized generated specs**: Generated specs follow normal node conventions—a one-sentence scope (bring this metric back within threshold), a runnable done criterion, the trigger context (metric name, reading, and threshold), and the method skill directive. Templates never guess implementation details (no function names, file paths, or line numbers); work that cannot be expressed as a runnable criterion stays out of the maintenance channel.

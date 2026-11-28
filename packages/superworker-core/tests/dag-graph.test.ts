@@ -227,10 +227,10 @@ describe('list: the ordering rule and filtering', () => {
     expect(shelved.every((row) => row.ready === false)).toBe(true);
   });
 
-  it('ready, status, tags and limit each filter on their own; a tagged node is invisible to an outside scope', async () => {
-    const a = await superworker.ledger.dag.add({ title: 'coding work', tags: ['coding'] });
-    const b = await superworker.ledger.dag.add({ title: 'writing work', tags: ['writing'] });
-    const c = await superworker.ledger.dag.add({ title: 'untagged work' });
+  it('ready, status and limit each filter on their own; an unfinished node no line owns reads unassigned', async () => {
+    const a = await superworker.ledger.dag.add({ title: 'first work' });
+    const b = await superworker.ledger.dag.add({ title: 'second work' });
+    const c = await superworker.ledger.dag.add({ title: 'delivered work' });
     await superworker.ledger.dag.setStatus(c.id, 'completed');
 
     const ready = await superworker.ledger.dag.list({ ready: true });
@@ -241,11 +241,12 @@ describe('list: the ordering rule and filtering', () => {
     expect((await superworker.ledger.dag.list({ status: ['completed'] })).map((row) => row.id))
       .toEqual([c.id]);
 
-    // The writing scope sees only the writing task and the untagged one; an untagged node is visible everywhere.
-    const writing = await superworker.ledger.dag.list({ tags: ['writing'] });
-    expect(writing.map((row) => row.id).sort()).toEqual([b.id, c.id].sort());
-    const coding = await superworker.ledger.dag.list({ tags: ['coding'] });
-    expect(coding.map((row) => row.id).sort()).toEqual([a.id, c.id].sort());
+    // No line colors anything in yet: the two unfinished rows read `unassigned`, the delivered one
+    // does not (delivery is its own answer; ownership is about work still to run).
+    const listed = await superworker.ledger.dag.list();
+    expect(listed.find((row) => row.id === a.id)!.unassigned).toBe(true);
+    expect(listed.find((row) => row.id === b.id)!.unassigned).toBe(true);
+    expect(listed.find((row) => row.id === c.id)!.unassigned).toBeUndefined();
 
     const limited = await superworker.ledger.dag.list({ limit: 1 });
     expect(limited).toHaveLength(1);
@@ -253,10 +254,10 @@ describe('list: the ordering rule and filtering', () => {
     expect(await superworker.ledger.dag.list()).toHaveLength(3);
   });
 
-  it('a tag spelled with blanks meets the same word, and a tag of blanks only is no tag', async () => {
-    // The on-disk shapes a hand merge leaves: a tag written with a leading blank, and one that is only
-    // blanks. The read side trims both, so the first meets the word `coding` and the second reads as a
-    // node without tags (visible in every picking range). A line's own range has to answer the same.
+  it('legacy tag keys are ignored on the read side, and a line sees only its own subgraph', async () => {
+    // The on-disk shapes an old ledger leaves: tags written with leading blanks, blank-only tags,
+    // and real words. All of them are read as nothing at all — the filter vocabulary is retired, so
+    // none of them may route a pick again; ownership is the line's own `nodes` set.
     const padded = 'aaaaaaaa-1111-4111-8111-111111111111';
     const blanks = 'bbbbbbbb-2222-4222-8222-222222222222';
     const other = 'cccccccc-3333-4333-8333-333333333333';
@@ -266,16 +267,16 @@ describe('list: the ordering rule and filtering', () => {
       [other]: { ...nodeOf('another scope', []), tags: ['writing'] },
     });
 
-    const coding = await superworker.ledger.dag.list({ tags: ['coding'] });
-    expect(coding.map((row) => row.id).sort()).toEqual([padded, blanks].sort());
-    // The padded word is printed normalised, and the blank-only tag is not a tag at all.
-    expect(coding.find((row) => row.id === padded)!.tags).toEqual(['coding']);
-    expect(coding.find((row) => row.id === blanks)!.tags).toBeUndefined();
+    // Every unfinished node reads, with its retired tag cells silently ignored.
+    const rows = await superworker.ledger.dag.list();
+    expect(rows.map((row) => row.id).sort()).toEqual([padded, blanks, other].sort());
+    for (const row of rows) expect(row.tags).toBeUndefined();
 
-    // The same two words decide what a line pins: the padded tag is inside the range, the blank-only
-    // tag is no tag (visible everywhere), and the writing one is kept out.
-    const line = await superworker.ledger.cycles.start({ id: 'c1', tags: ['coding'], parallel: 2 });
+    // A line colors two of the three in: its picks come out of that set only — the third stays
+    // invisible to it no matter what its retired tags used to say.
+    const line = await superworker.ledger.cycles.start({ id: 'c1', nodes: [padded, blanks], parallel: 2 });
     expect(line.holding.map((held) => held.id).sort()).toEqual([padded, blanks].sort());
+    expect(line.nodes).toEqual([padded, blanks]);
   });
 
   it('importance runs before urgency: more dependents outranks more urgent', async () => {
@@ -307,15 +308,13 @@ describe('list: the ordering rule and filtering', () => {
     );
   });
 
-  it('the summary skeleton: tags and weight appear only when they really have content', async () => {
+  it('the summary skeleton: weight appears only when it really has content', async () => {
     const plain = await superworker.ledger.dag.add({ title: 'bare node' });
-    const light = await superworker.ledger.dag.add({ title: 'light node', tags: ['art'], weight: 'light' });
+    const light = await superworker.ledger.dag.add({ title: 'light node', weight: 'light' });
     const rows = await superworker.ledger.dag.list();
     const plainRow = rows.find((row) => row.id === plain.id)!;
     const lightRow = rows.find((row) => row.id === light.id)!;
-    expect(plainRow.tags).toBeUndefined();
     expect(plainRow.weight).toBeUndefined();
-    expect(lightRow.tags).toEqual(['art']);
     expect(lightRow.weight).toBe('light');
   });
 });
@@ -364,8 +363,13 @@ describe('ready: an absent status reads todo, in every reader', () => {
     }
 
     // The line's own ranking (what `cycles start` pins) answers the same two nodes: both read todo, so
-    // both are pinnable, and the unknown word and the delivered one stay out.
-    const line = await superworker.ledger.cycles.start({ id: 'c1', tags: ['coding'], parallel: 2 });
+    // both are pinnable, and the unknown word and the delivered one stay out. The line colors all five
+    // in, so the two ready ones are what it pins.
+    const line = await superworker.ledger.cycles.start({
+      id: 'c1',
+      nodes: [bare, nulled, odd, done, child],
+      parallel: 2,
+    });
     expect(line.holding.map((held) => held.id)).toEqual([bare, nulled]);
 
     // And the plan hands the head of that same list to the dispatch step.

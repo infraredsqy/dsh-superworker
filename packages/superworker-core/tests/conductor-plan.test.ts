@@ -70,7 +70,8 @@ describe('planning: readiness criterion and picking', () => {
     const superworker = open(root);
     await superworker.ledger.init();
     const node = await superworker.ledger.dag.add({ title: 'write it' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [node.id]);
     const plan = await open(root).conductor.next({ cycle: 'c1' });
     expect(actionOf(plan)).toBe('open_node');
     if (plan.action !== 'open_node') return;
@@ -85,9 +86,25 @@ describe('planning: readiness criterion and picking', () => {
     await superworker.ledger.init();
     const busy = await superworker.ledger.dag.add({ title: 'busy elsewhere' });
     const mine = await superworker.ledger.dag.add({ title: 'mine', depends_on: [busy.id] });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
-    await superworker.ledger.cycles.create({ id: 'c2', tags: ['writing'] });
-    await superworker.ledger.cycles.hold('c2', busy.id);
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [busy.id, mine.id]);
+    // The hand-built state a legacy ledger (or a half-finished merge) can carry: the claim table
+    // says c2 holds the node while c1's subgraph still colors it in. Exclusivity is enforced at the
+    // coloring gate, so this shape only arises on records written around it — the reading stays
+    // safe: the plan never offers a node somebody else holds, and the reason names that cycle.
+    const statePath = join(root, '.superworker', 'state.json');
+    const state = JSON.parse(readFileSync(statePath, 'utf8')) as {
+      cycles: Array<Record<string, unknown>>;
+    };
+    state.cycles.push({
+      id: 'c2',
+      title: 'the other line',
+      holding: [{ id: busy.id, since: null }],
+      path: [],
+      created_at: '2020-01-01T00:00:00Z',
+      updated_at: '2020-01-01T00:00:00Z',
+    });
+    writeFileSync(statePath, JSON.stringify(state, null, 2));
     const plan = await open(root).conductor.next({ cycle: 'c1' });
     expect(actionOf(plan)).toBe('stop_pipeline');
     if (plan.action !== 'stop_pipeline') return;
@@ -103,8 +120,9 @@ describe('planning: readiness criterion and picking', () => {
     await superworker.ledger.init();
     const first = await superworker.ledger.dag.add({ title: 'first' });
     const second = await superworker.ledger.dag.add({ title: 'second', depends_on: [first.id] });
-    await superworker.ledger.dag.add({ title: 'third', depends_on: [second.id] });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    const third = await superworker.ledger.dag.add({ title: 'third', depends_on: [second.id] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [first.id, second.id, third.id]);
     const plan = await open(root).conductor.next({ cycle: 'c1' });
     expect(actionOf(plan)).toBe('open_node');
     if (plan.action !== 'open_node') return;
@@ -117,7 +135,8 @@ describe('planning: readiness criterion and picking', () => {
     const superworker = open(root);
     await superworker.ledger.init();
     const node = await superworker.ledger.dag.add({ title: 'write it' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [node.id]);
     const records = JSON.parse(readFileSync(join(root, '.superworker', 'state.json'), 'utf8')) as {
       cycles: unknown[];
     };
@@ -136,10 +155,11 @@ describe('planning: readiness criterion and picking', () => {
     const root = freshRoot();
     const superworker = open(root);
     await superworker.ledger.init();
-    await superworker.ledger.dag.add({ title: 'beta' });
-    await superworker.ledger.dag.add({ title: 'alpha' });
-    await superworker.ledger.dag.add({ title: 'gamma' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    const beta = await superworker.ledger.dag.add({ title: 'beta' });
+    const alpha = await superworker.ledger.dag.add({ title: 'alpha' });
+    const gamma = await superworker.ledger.dag.add({ title: 'gamma' });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [beta.id, alpha.id, gamma.id]);
     const head = (await superworker.ledger.dag.list({ ready: true }))[0]!;
     const plan = await open(root).conductor.next({ cycle: 'c1' });
     expect(actionOf(plan)).toBe('open_node');
@@ -147,27 +167,31 @@ describe('planning: readiness criterion and picking', () => {
     expect(plan.node_id).toBe(head.id);
   });
 
-  it('tag filter: a ready node outside the range is named, and the reason carries the filter set and its own tags', async () => {
+  it('the subgraph is the picking range: a ready node outside it is invisible to the pick and stays unassigned', async () => {
     const root = freshRoot();
     const superworker = open(root);
     await superworker.ledger.init();
-    await superworker.ledger.dag.add({ title: 'drawing', tags: ['art'] });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    const drawing = await superworker.ledger.dag.add({ title: 'drawing' });
+    const mine = await superworker.ledger.dag.add({ title: 'mine' });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [mine.id]);
     const plan = await open(root).conductor.next({ cycle: 'c1' });
-    expect(actionOf(plan)).toBe('stop_pipeline');
-    if (plan.action !== 'stop_pipeline') return;
-    expect(plan.reason).toContain("filter set ['writing']");
-    expect(plan.reason).toContain("tags=['art']");
-    expect(plan.reason).toContain('--tags art');
+    expect(actionOf(plan)).toBe('open_node');
+    if (plan.action === 'open_node') expect(plan.node_id).toBe(mine.id);
+    // The node outside the subgraph is nobody's work: named in the listing, scheduled by nothing.
+    const rows = await superworker.ledger.dag.list();
+    expect(rows.find((row) => row.id === drawing.id)!.unassigned).toBe(true);
+    expect(rows.find((row) => row.id === mine.id)!.unassigned).toBeUndefined();
   });
 
   it('cycle width: a cycle with parallel=2 picks both ready nodes at once, in graph order', async () => {
     const root = freshRoot();
     const superworker = open(root);
     await superworker.ledger.init();
-    await superworker.ledger.dag.add({ title: 'one' });
-    await superworker.ledger.dag.add({ title: 'two' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    const one = await superworker.ledger.dag.add({ title: 'one' });
+    const two = await superworker.ledger.dag.add({ title: 'two' });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [one.id, two.id]);
     await superworker.ledger.cycles.setPolicy('c1', 'parallel', 2);
     const order = (await superworker.ledger.dag.list({ ready: true })).map((row) => row.id);
     const plan = await open(root).conductor.next({ cycle: 'c1' });
@@ -180,11 +204,12 @@ describe('planning: readiness criterion and picking', () => {
     const root = freshRoot();
     const superworker = open(root);
     await superworker.ledger.init();
-    await superworker.ledger.dag.add({ title: 'one' });
-    await superworker.ledger.dag.add({ title: 'two' });
-    await superworker.ledger.dag.add({ title: 'three' });
-    await superworker.ledger.dag.add({ title: 'four' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    const one = await superworker.ledger.dag.add({ title: 'one' });
+    const two = await superworker.ledger.dag.add({ title: 'two' });
+    const three = await superworker.ledger.dag.add({ title: 'three' });
+    const four = await superworker.ledger.dag.add({ title: 'four' });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [one.id, two.id, three.id, four.id]);
     await superworker.config.set('parallel', 3, { project: true });
     const order = (await superworker.ledger.dag.list({ ready: true })).map((row) => row.id);
     const plan = await open(root).conductor.next({ cycle: 'c1' });
@@ -201,7 +226,7 @@ describe('planning: when to stop', () => {
     await superworker.ledger.init();
     const slips = await superworker.ledger.dag.add({ title: 'slips' });
     await superworker.ledger.dag.add({ title: 'next' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.hold('c1', slips.id);
     putSignal(root, 'c1', slips.id, 'failed', 'it broke');
     const plan = await open(root).conductor.next({ after: slips.id });
@@ -217,7 +242,8 @@ describe('planning: when to stop', () => {
     await superworker.ledger.init();
     const slips = await superworker.ledger.dag.add({ title: 'slips' });
     const next = await superworker.ledger.dag.add({ title: 'next' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [slips.id, next.id]);
     await superworker.ledger.cycles.hold('c1', slips.id);
     await superworker.ledger.cycles.setPolicy('c1', 'when_shelved', 'continue');
     putSignal(root, 'c1', slips.id, 'failed', 'it broke');
@@ -233,7 +259,8 @@ describe('planning: when to stop', () => {
     await superworker.ledger.init();
     const round = await superworker.ledger.dag.add({ title: 'round', mode: 'checkpoint' });
     const next = await superworker.ledger.dag.add({ title: 'next' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [round.id, next.id]);
     await superworker.ledger.cycles.hold('c1', round.id);
     putSignal(root, 'c1', round.id, 'completed');
     const stopped = await open(root).conductor.next({ after: round.id });
@@ -264,7 +291,7 @@ describe('planning: when to stop', () => {
     const round = await superworker.ledger.dag.add({ title: 'the gate', mode: 'checkpoint' });
     const sibling = await superworker.ledger.dag.add({ title: 'the sibling' });
     const behind = await superworker.ledger.dag.add({ title: 'behind the gate', dependencies: [round.id] });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.setPolicy('c1', 'parallel', 2);
     /* The gate and one other cell in hand: one slot sits open while the gate closes. */
     await superworker.ledger.cycles.hold('c1', round.id);
@@ -292,8 +319,9 @@ describe('planning: when to stop', () => {
     const first = await superworker.ledger.dag.add({ title: 'first round' });
     const second = await superworker.ledger.dag.add({ title: 'second round' });
     const next = await superworker.ledger.dag.add({ title: 'next' });
-    // One round is done: one step in the path, and the graph marks that step as delivered the same way the write side does.
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    // One round is done: one step in the path, and the graph marks that step as delivered the same way the write side does. The next pick is colored in too, so the line carries on when the count allows.
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [first.id, second.id, next.id]);
     await superworker.ledger.cycles.hold('c1', first.id);
     await superworker.ledger.cycles.close('c1', { node: first.id, result: 'completed' });
     await superworker.ledger.dag.setStatus(first.id, 'completed');
@@ -323,7 +351,7 @@ describe('planning: when to stop', () => {
     const superworker = open(root);
     await superworker.ledger.init();
     const round = await superworker.ledger.dag.add({ title: 'round', mode: 'checkpoint' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.hold('c1', round.id);
     await superworker.ledger.cycles.setPolicy('c1', 'stop_after_nodes', 99);
     putSignal(root, 'c1', round.id, 'completed');
@@ -343,7 +371,8 @@ describe('planning: when to stop', () => {
     const first = await superworker.ledger.dag.add({ title: 'first round' });
     const second = await superworker.ledger.dag.add({ title: 'second round' });
     const next = await superworker.ledger.dag.add({ title: 'next' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [first.id, second.id, next.id]);
     await superworker.ledger.cycles.hold('c1', first.id);
     await superworker.ledger.cycles.close('c1', { node: first.id, result: 'completed' });
     await superworker.ledger.dag.setStatus(first.id, 'completed');
@@ -375,7 +404,8 @@ describe('planning: when to stop', () => {
     const gate = await superworker.ledger.dag.add({ title: 'checkpoint round', mode: 'checkpoint' });
     const flaky = await superworker.ledger.dag.add({ title: 'flaky round' });
     const extra = await superworker.ledger.dag.add({ title: 'independent ready node' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [gate.id, flaky.id, extra.id]);
 
     // 1. Unapproved checkpoint blocks pickNext & advance until dag.approve is called.
     await superworker.ledger.cycles.hold('c1', gate.id);
@@ -428,7 +458,7 @@ describe('planning: read only', () => {
     await superworker.ledger.init();
     const slips = await superworker.ledger.dag.add({ title: 'slips' });
     const next = await superworker.ledger.dag.add({ title: 'next', mode: 'checkpoint' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.hold('c1', slips.id);
     putSignal(root, 'c1', slips.id, 'completed');
     const before = hashDirectory(join(root, '.superworker'));
@@ -447,7 +477,7 @@ describe('planning: read only', () => {
     const superworker = open(root);
     await superworker.ledger.init();
     const slips = await superworker.ledger.dag.add({ title: 'slips' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.hold('c1', slips.id);
     putSignal(root, 'c1', slips.id, 'completed');
     const before = hashDirectory(join(root, '.superworker'));

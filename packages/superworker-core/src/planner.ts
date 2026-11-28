@@ -15,19 +15,22 @@ import {
   cycleHoldingIds,
   cycleParallel,
   cyclePolicy,
-  defaultRunningCycle,
+  cycleNodesOf,
+  cyclePaused,
+  cycleArchived,
+  cycleScheduleBlock,
+  resolveDefaultCycle,
   deliveryApproved,
   readStateLedger,
   type CycleChainOptions,
+  type StateLedger,
 } from './cycles';
 import {
   eisenhowerOrder,
-  inTagScope,
   nodeReady,
   rankScores,
   readNodeTable,
   short,
-  tagsOf,
   type NodeMap,
 } from './graph';
 import { readJsonFile } from './jsonio';
@@ -39,7 +42,7 @@ import {
   startedMarkerPath,
   type RecordPaths,
 } from './paths';
-import type { CycleRecord, NodeMode, NodeRecord } from './types';
+import type { CycleRecord, CycleStateWord, NodeMode, NodeRecord } from './types';
 
 /**
  * The planner layer: read the graph, the lines and the dispatch pieces, and hand back "what
@@ -85,11 +88,6 @@ async function loadNodes(paths: RecordPaths): Promise<NodeMap> {
   const { nodes } = await readNodeTable(paths);
   for (const node of Object.values(nodes)) node.mode = normalizeMode(node.mode);
   return nodes;
-}
-
-/** The line account and its rosters: the `cycles` table of state.json, read through the engine's one reading of it. */
-async function loadCycles(paths: RecordPaths): Promise<CycleRecord[]> {
-  return (await readStateLedger(paths)).cycles;
 }
 
 /** One handoff ticket; absent or still `pending` both read as "no answer". */
@@ -187,11 +185,13 @@ function normalizeMode(mode: unknown): NodeMode {
 }
 
 /**
- * The single running line by default; a named line that is not on the account hands back null.
+ * The single running line by default: the explicit pointer first (`state.json`'s top-level
+ * `current`), the single line holding nodes underneath it; a named line that is not on the account
+ * hands back null.
  */
-function findCycle(cycles: CycleRecord[], cycleId: string | null): CycleRecord | null {
-  if (cycleId !== null) return cycles.find((cycle) => cycle.id === cycleId) ?? null;
-  const pick = defaultRunningCycle(cycles);
+function findCycle(ledger: StateLedger, cycleId: string | null): CycleRecord | null {
+  if (cycleId !== null) return ledger.cycles.find((cycle) => cycle.id === cycleId) ?? null;
+  const pick = resolveDefaultCycle(ledger);
   return pick.kind === 'one' ? pick.cycle : null;
 }
 
@@ -228,7 +228,7 @@ function pyQuote(text: string): string {
   return `${quote}${escaped}${quote}`;
 }
 
-/** The spelling of a list of words (or an empty table): `['a', 'b']` / `[]`. The run doc quotes tags the same way. */
+/** The spelling of a list of words (or an empty table): `['a', 'b']` / `[]`. The run doc quotes a holding list the same way. */
 export function pyList(items: readonly string[]): string {
   return `[${items.map(pyQuote).join(', ')}]`;
 }
@@ -238,12 +238,11 @@ export { short } from './graph';
 
 // ── readiness, ordering and picking ──────────────────────────────────────────
 
-/** One readiness candidate: id, title, mode, tags (the cells of a graph row). */
+/** One readiness candidate: id, title, mode (the cells of a graph row). */
 export interface ReadyRow {
   id: string;
   title: string;
   mode: NodeMode;
-  tags: string[];
 }
 
 /** The group of conditions used when picking. */
@@ -252,7 +251,8 @@ interface RankOptions {
   exclude?: string | null;
   excludeMany?: readonly string[];
   assumeCompleted?: readonly string[];
-  tags?: readonly string[];
+  /** The line's own subgraph: only these ids may enter the ranking (coloring is the one path to scheduling). */
+  scope?: readonly string[];
 }
 
 /**
@@ -260,8 +260,8 @@ interface RankOptions {
  * with the closing moment's `assumeCompleted`, and — this is all this layer adds — the named
  * exclusions.
  *
- * The holding and the picking-range deletions are left to the three readers below, each deleting its
- * own rows: one ordering serves three uses (what can be picked, what the range keeps out, what
+ * The holding and the subgraph deletions are left to the three readers below, each deleting its
+ * own rows: one ordering serves three uses (what can be picked, what the subgraph keeps out, what
  * another line holds), and the ordering is computed once, from the node table already in hand.
  */
 function readyRows(
@@ -280,7 +280,6 @@ function readyRows(
       id: uid,
       title: node.title ?? '',
       mode: normalizeMode(node.mode),
-      tags: tagsOf(node),
     });
   }
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -292,9 +291,9 @@ function readyRows(
  *
  * Four deletions, none of them touching the ordering: the readiness criteria (`nodeReady`), the named
  * exclusions, **nodes another line holds right now** (that line has it, so this one cannot pick it),
- * and this line's own picking range (which only deletes rows, never reorders). `limit` counts slots:
- * it cuts a stretch as wide as the slots this line can occupy at once (the line's own `parallel`), and
- * the graph's order still runs from the top.
+ * and everything outside this line's own subgraph (which only deletes rows, never reorders).
+ * `limit` counts slots: it cuts a stretch as wide as the slots this line can occupy at once (the
+ * line's own `parallel`), and the graph's order still runs from the top.
  */
 function rankedReady(
   nodes: NodeMap,
@@ -305,11 +304,13 @@ function rankedReady(
   if (ready.length === 0) return [];
   const drop = new Set(options.excludeMany ?? []);
   if (options.exclude !== undefined && options.exclude !== null) drop.add(options.exclude);
+  const scope = new Set(options.scope ?? []);
   const holders = nodeHolders(cycles);
   // A named exclusion is "the caller's own", and must not be counted as "somebody else holds it" a second time.
-  const free = ready.filter((row) => drop.has(row.id) || !holders.has(row.id));
-  const tags = options.tags ?? [];
-  const visible = free.filter((row) => inTagScope(row.tags, tags));
+  const visible = ready.filter((row) =>
+    scope.has(row.id) &&
+    (drop.has(row.id) || !holders.has(row.id)),
+  );
   return options.limit === undefined ? visible : visible.slice(0, options.limit);
 }
 
@@ -344,23 +345,14 @@ export async function pinSlots(
   if (slots === 0) return [];
   const view = await readLedger(recordPaths(root));
   const line = view.cycles.find((row) => String(row.id) === String(cycle.id)) ?? cycle;
+  // A stop gate (an unapproved checkpoint, a shelved stop, the node count) or the explicit pause /
+  // archive bits — any of them means this line claims nothing: the plan answers the stop itself.
   if (lineStopGate(line, view.nodes) !== null) return [];
-  const tags = Array.isArray(line.tags) ? line.tags : [];
-  return rankedReady(view.nodes, view.cycles, { limit: slots, tags });
+  if (cycleScheduleBlock(line, view.nodes) !== null) return [];
+  return rankedReady(view.nodes, view.cycles, { limit: slots, scope: cycleNodesOf(line) });
 }
 
-/** The nodes that are ready but kept outside by this line's picking range (always empty when there is no filter set). */
-function tagBlockedReady(
-  nodes: NodeMap,
-  tags: readonly string[],
-  options: RankOptions = {},
-): ReadyRow[] {
-  if (tags.length === 0) return [];
-  const ranked = readyRows(nodes, options);
-  return ranked.filter((row) => !inTagScope(row.tags, tags));
-}
-
-/** The nodes that are ready but another line holds right now: this one cannot pick them, and they should not be told as "hidden by a tag". */
+/** The ready nodes another line holds right now: this one cannot pick them, whatever its own subgraph says. */
 function holdingReady(
   nodes: NodeMap,
   cycles: CycleRecord[],
@@ -369,67 +361,6 @@ function holdingReady(
   const holders = nodeHolders(cycles);
   const ranked = readyRows(nodes, options);
   return ranked.filter((row) => holders.has(row.id));
-}
-
-/** The ready nodes the filter set keeps out, one line each: title, id, tags (as a person reads them). */
-function tagBlockedLines(blocked: readonly ReadyRow[]): string[] {
-  return blocked.map(
-    (row) => `  - ${row.title || '(untitled)'} (${row.id}) tags=${pyList(row.tags)}`,
-  );
-}
-
-/**
- * The passage for "this line has nothing left in its picking range, but the graph still has ready nodes".
- *
- * It tells the reader three things: which nodes are ready, what tags keep them out, and a command that can be
- * copied as it is to open a line for them. Stopping here **hands the choice back to a person**: one line has
- * finished its work, and whether and when another line starts is theirs to decide.
- */
-function crossLineReason(tags: readonly string[], blocked: readonly ReadyRow[]): string {
-  const need: string[] = [];
-  for (const row of blocked) {
-    for (const tag of row.tags) if (!need.includes(tag)) need.push(tag);
-  }
-  const head =
-    `This cycle has no ready node left in its filter set ${pyList(tags)}, but the graph still ` +
-    `has ${blocked.length} ready node(s), only hidden outside by their tags:`;
-  const tail =
-    'One line has finished its work; whether and when another line starts is yours to ' +
-    'decide.\n' +
-    `Open another cycle to take it: cycle start <slug> --tags ${need.join(',')}`;
-  return [head, ...tagBlockedLines(blocked), tail].join('\n');
-}
-
-/**
- * The two ways of saying "this line has no node to pick".
- *
- * To the inside of the pipeline the two reasons are one thing (nothing in hand), but to a reader they are two:
- * the filter set hid the nodes, or another line is running them. Calling the second the first sends the reader
- * to look at a tag that is not in the way.
- */
-function blockedReason(
-  holders: Map<string, string>,
-  tags: readonly string[],
-  tagged: readonly ReadyRow[],
-  holding: readonly ReadyRow[],
-): string {
-  const lines: string[] = [];
-  if (tagged.length > 0) lines.push(crossLineReason(tags, tagged));
-  if (holding.length > 0) {
-    const holdingLines = holding.map(
-      (row) =>
-        `  - ${row.title || '(untitled)'} (${row.id}): cycle ` +
-        `${holders.get(row.id) ?? '?'} is holding it`,
-    );
-    lines.push(
-      'These nodes in the graph are ready, but another cycle already occupies ' +
-        'them, so this line cannot pick them:\n' +
-        holdingLines.join('\n') +
-        '\nTo get them, wait for that line to run them out (another line being ' +
-        'busy is not a fault of this line).',
-    );
-  }
-  return lines.join('\n');
 }
 
 /** The reading of one node's graph row (the row carries the id); when it is not on the graph, an empty row with only the id. */
@@ -529,10 +460,15 @@ export function lineStopGate(cycle: CycleRecord, nodes: NodeMap): LineStopGate |
   return null;
 }
 
-/** Derived 3-state view of a cycle: holding nodes (`running`), blocked on a human gate (`waiting`), or idle. */
-export type CycleDerivedState = 'running' | 'waiting' | 'idle';
-
-export function cycleDerivedState(cycle: CycleRecord, nodes: NodeMap): CycleDerivedState {
+/**
+ * Derived state word of a cycle — on disk there is none of it. Checked in this order: the explicit
+ * pause bit (`paused` dominates: a paused line claims nothing new, whatever else is true), the
+ * derived archive (its subgraph is fully delivered and nothing is held), holding nodes (`running`),
+ * a human gate (`waiting`), and `idle` underneath.
+ */
+export function cycleDerivedState(cycle: CycleRecord, nodes: NodeMap): CycleStateWord {
+  if (cyclePaused(cycle)) return 'paused';
+  if (cycleArchived(cycle, nodes)) return 'archived';
   if (cycleHoldingIds(cycle).length > 0) return 'running';
   const gate = lineStopGate(cycle, nodes);
   if (gate !== null && (gate.kind === 'checkpoint' || gate.kind === 'shelved')) return 'waiting';
@@ -595,7 +531,7 @@ function stopAction(
       : 'the line stays in service: the nodes still in hand carry it on when their own closes run',
     attention: attentionItems(nodes, cycle, options.shelvedNodes ?? []),
     // There are always mechanical steps left on this path (closing the node, marking the graph, pinning the next
-    // one / turning the line inactive): the preview therefore always carries settling. This tree has no plugins,
+    // one / leaving the line reading as parked): the preview therefore always carries settling. This tree has no plugins,
     // so the "not one command" gate (a plugin blocking the dispatch) is never reached and this cell is always
     // true.
     settling: true,
@@ -704,7 +640,6 @@ function dispatchAction(
       id: nodeId,
       title: nodes[nodeId]?.title ?? '',
       mode: normalizeMode(nodes[nodeId]?.mode),
-      tags: tagsOf(nodes[nodeId] ?? {}),
     }),
   );
   const head = entries[0]!;
@@ -827,42 +762,80 @@ function retryWait(cycle: CycleRecord, nodeId: string, holding: readonly string[
 
 // ── planning ─────────────────────────────────────────────────────────────────
 
-/** One whole reading that planning uses: what was read from disk, handed once to the judgements below to share. */
+/** One whole reading that planning uses: what was read from disk, handed once to the judgements below to share. The document travels with it, so the default-line pointer answers without a second read. */
 interface LedgerView {
   nodes: NodeMap;
   cycles: CycleRecord[];
+  ledger: StateLedger;
 }
 
 /** Read the two records on disk in one go (graph, lines; tickets are read per node when needed). */
 async function readLedger(paths: RecordPaths): Promise<LedgerView> {
+  const ledger = await readStateLedger(paths);
   return {
     nodes: await loadNodes(paths),
-    cycles: await loadCycles(paths),
+    cycles: ledger.cycles,
+    ledger,
   };
 }
 
 /**
  * When the line holds no node: name the next one (or several), or stop at a place whose reason can be read.
  *
- * The ordering decides unattended at every close, so a line's first pick and its slot-filling use the same rows;
- * nodes kept out by the range and nodes another line holds each state their own reason (see `blockedReason`).
+ * The ordering decides unattended at every close, so a line's first pick and its slot-filling use the same rows.
+ * The reading answers only within the line's own subgraph: the pause and archive bits stop first with their own
+ * sentence, then whatever is ready inside the subgraph, then — nothing ready — the two honest reasons left:
+ * another line holds the ready ones, or the unfinished ones still wait on their dependencies.
  */
 async function pickNext(cycle: CycleRecord, view: LedgerView, parallel: number): Promise<NextPlan> {
+  const blocked = cycleScheduleBlock(cycle, view.nodes);
+  if (blocked !== null) return stopAction(view.nodes, cycle, blocked);
   const gate = lineStopGate(cycle, view.nodes);
   if (gate !== null) {
     return stopAction(view.nodes, cycle, gate.reason, { nodeId: gate.nodeId });
   }
-  const tags = Array.isArray(cycle.tags) ? cycle.tags : [];
+  const scope = cycleNodesOf(cycle);
   const slots = parallel;
-  const ready = rankedReady(view.nodes, view.cycles, { limit: slots, tags });
+  const ready = rankedReady(view.nodes, view.cycles, { limit: slots, scope });
   if (ready.length > 0) return openAction(cycle, ready);
   const holders = nodeHolders(view.cycles);
-  const tagged = tagBlockedReady(view.nodes, tags);
-  const holding = holdingReady(view.nodes, view.cycles);
-  if (tagged.length > 0 || holding.length > 0) {
-    return stopAction(view.nodes, cycle, blockedReason(holders, tags, tagged, holding));
+  const holding = holdingReady(view.nodes, view.cycles).filter((row) => scope.includes(row.id));
+  if (holding.length > 0) {
+    const holdingLines = holding.map(
+      (row) =>
+        `  - ${row.title || '(untitled)'} (${row.id}): cycle ` +
+        `${holders.get(row.id) ?? '?'} is holding it`,
+    );
+    return stopAction(
+      view.nodes,
+      cycle,
+      'These nodes of this line\'s subgraph are ready, but another cycle already occupies ' +
+        'them, so this line cannot pick them:\n' +
+        holdingLines.join('\n') +
+        '\nTo get them, wait for that line to run them out (another line being ' +
+        'busy is not a fault of this line).',
+    );
+  }
+  const unfinished = cycleUnfinishedOf(cycle, view.nodes).filter((id) => !holders.has(id));
+  if (unfinished.length > 0) {
+    return stopAction(
+      view.nodes,
+      cycle,
+      `this cycle's subgraph still has ${unfinished.length} unfinished node(s) waiting on their ` +
+        `dependencies: ${unfinished.map(short).join(', ')}. Deliver the blockers (on this line or ` +
+        'another) and it picks again.',
+    );
   }
   return stopAction(view.nodes, cycle, 'the DAG has no ready node left');
+}
+
+/** The unfinished (non-delivered) ids of one line's subgraph, minus the ones another line holds — the reading the "nothing ready" reason names. */
+function cycleUnfinishedOf(cycle: CycleRecord, nodes: NodeMap): string[] {
+  return cycleNodesOf(cycle).filter((id) => {
+    const node = nodes[id];
+    if (node === undefined) return false;
+    return (node.status ?? 'todo') !== 'completed';
+  });
 }
 
 /**
@@ -927,7 +900,7 @@ async function settleAnswers(
   const carryOn = delivered || policyCarries;
   const others = cycleHoldingIds(cycle).filter((id) => id !== nodeId);
   let decision: 'continue' | 'stop' = carryOn ? 'continue' : 'stop';
-  const tags = Array.isArray(cycle.tags) ? cycle.tags : [];
+  const scope = cycleNodesOf(cycle);
   // How many slots this close can open, and whether the line takes one at a time or several: the width the
   // chain answered for (`cycleParallel`, read by the entry that handed it down) minus what is still in hand.
   // The closing command has not run yet and this node is still todo on the graph. Only by reading "delivered" in
@@ -945,7 +918,7 @@ async function settleAnswers(
       exclude: nodeId,
       excludeMany: others,
       assumeCompleted: assumed,
-      tags,
+      scope,
     });
   }
 
@@ -993,20 +966,35 @@ async function settleAnswers(
           'the remaining held nodes carry this line on when their own closes run.';
       } else {
         const assumedForBlocked = several ? [] : assumed;
-        const tagged = tagBlockedReady(nodes, tags, {
-          exclude: nodeId,
-          excludeMany: others,
-          assumeCompleted: assumedForBlocked,
-        });
         const holding = holdingReady(nodes, view.cycles, {
           exclude: nodeId,
           excludeMany: others,
           assumeCompleted: assumedForBlocked,
-        });
-        if (tagged.length > 0 || holding.length > 0) {
-          reason = blockedReason(nodeHolders(view.cycles), tags, tagged, holding);
+        }).filter((row) => scope.includes(row.id));
+        if (holding.length > 0) {
+          const holders = nodeHolders(view.cycles);
+          const holdingLines = holding.map(
+            (row) =>
+              `  - ${row.title || '(untitled)'} (${row.id}): cycle ` +
+              `${holders.get(row.id) ?? '?'} is holding it`,
+          );
+          reason =
+            'These nodes of this line\'s subgraph are ready, but another cycle already occupies ' +
+              'them, so this line cannot pick them:\n' +
+            holdingLines.join('\n') +
+            '\nTo get them, wait for that line to run them out (another line being ' +
+            'busy is not a fault of this line).';
         } else {
-          reason = 'the graph has no ready node left';
+          const unfinished = cycleNodesOf(cycle).filter((id) => {
+            if (id === nodeId && delivered) return false;
+            const node = nodes[id];
+            if (node === undefined) return false;
+            return (node.status ?? 'todo') !== 'completed';
+          });
+          reason = unfinished.length > 0
+            ? `this cycle's subgraph still has ${unfinished.length} unfinished node(s) waiting on ` +
+              `their dependencies: ${unfinished.map(short).join(', ')}.`
+            : 'the graph has no ready node left';
         }
       }
     } else {
@@ -1097,7 +1085,7 @@ export async function planNext(
   const paths = recordPaths(root);
   const view = await readLedger(paths);
   const requested = query.cycle ?? null;
-  const cycle = findCycle(view.cycles, requested);
+  const cycle = findCycle(view.ledger, requested);
   if (cycle === null) {
     if (requested !== null) {
       return askAction(
@@ -1111,6 +1099,13 @@ export async function planNext(
 
   const selfVerified = query.after !== undefined && query.after !== null;
   const holding = cycleHoldingIds(cycle);
+  // The pause bit speaks before every branch: a paused line opens nothing new — not a pick, and not
+  // a session for a cell already in hand. (Settling what is in hand still works; the pause is on
+  // the line's forward motion, not on recording what finished.) An archived line cannot be here:
+  // the archive requires an empty hand, and pickNext answers it below.
+  if (cyclePaused(cycle) && !selfVerified) {
+    return stopAction(view.nodes, cycle, cycleScheduleBlock(cycle, view.nodes) ?? '');
+  }
   // The width every branch below plans against: one the caller already resolved is taken as it is (a
   // preparation reads the chain once for the whole round), otherwise the chain answers here.
   const parallel =

@@ -33,7 +33,7 @@ disable-model-invocation: true
 | worktree 档 | `off` / `fork`（默认）/ `reuse` | `config get worktree_mode` | 准备 fork 与收尾合回（见 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)） |
 | 子 agent 上限 | 正整数 | `config get max_agents` | 并行派发上限（见 [`shared/superworker/subagents.md`](shared/superworker/subagents.md)） |
 | 并行策略（`parallel`） | 正整数 | `cycle current` 的 `Policy:` 行 | 当前线同时持有几个节点 |
-| 节点 tag | `writing` / `coding` / `art` 等 | 图上（只读） | cycle 选材过滤（见 [`docs/conduct-node-tags.md`](docs/conduct-node-tags.md)） |
+| 线类型（`kind`） | `code` / `art` / `doc` / `none` | `cycle current` / `cycle list` | 哪些按类型订阅的插件在这条线上应答（`none` = 纯净执行，一概不触发） |
 
 ### 模式（`mode`）
 
@@ -208,7 +208,7 @@ disable-model-invocation: true
 - 手动开局与选线：[`docs/startup.md`](docs/startup.md)
 - 同步、双档提交与 worktree 手册：[`docs/git-and-worktree.md`](docs/git-and-worktree.md)
 - 收尾命令、交接单读数与 `advance` 动作：[`docs/close-and-handoff.md`](docs/close-and-handoff.md)
-- 节点 tag 过滤语义：[`docs/conduct-node-tags.md`](docs/conduct-node-tags.md)
+- 节点归属与 `unassigned` 收编：[`docs/conduct-node-tags.md`](docs/conduct-node-tags.md)
 - 派发通路与宿主接力机制：[`docs/conduct-dsh-dispatch.md`](docs/conduct-dsh-dispatch.md)
 - 角色卡：`subagent-prompts/`（`execute.md` / `review.md` / `fix.md` / `doc-sync.md`）
 - 插件清单与旋钮名：运行 `doctor`

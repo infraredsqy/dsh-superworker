@@ -40,7 +40,8 @@ async function stageTwoNodeLine(lab: PluginLab): Promise<{ a: string; b: string 
   await lab.superworker.ledger.init();
   const a = (await lab.superworker.ledger.dag.add({ title: 'first slot' })).id;
   const b = (await lab.superworker.ledger.dag.add({ title: 'second slot', depends_on: [a] })).id;
-  lab.cycle('c1', [a]);
+  // Both are this line's work: a in hand, b colored in and waiting on a.
+  lab.cycle('c1', [a], [a, b]);
   return { a, b };
 }
 
@@ -149,7 +150,7 @@ describe('the loop: failed / stopped tickets end to end (shelved, and the line s
     // The successor does not depend on the failed slot: a not being delivered does not keep b from being ready, so the line's continue policy can refill it.
     const a = (await lab.superworker.ledger.dag.add({ title: 'slips' })).id;
     const b = (await lab.superworker.ledger.dag.add({ title: 'independent next' })).id;
-    lab.cycle('c1', [a]);
+    lab.cycle('c1', [a], [a, b]);
     await lab.superworker.ledger.cycles.setPolicy('c1', 'when_shelved', 'continue');
     const superworker = open(lab.root, { executor: new SimulatedExecutor() });
     await superworker.conductor.dispatch({ cycle: 'c1' });

@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe('add: registering a node', () => {
-  it('the default shape: todo, auto, no dependencies, and tags and weight only get a key when really given', async () => {
+  it('the default shape: todo, auto, no dependencies, and weight only gets a key when really given', async () => {
     const plain = await superworker.ledger.dag.add({ title: 'plain node' });
     expect(plain).toMatchObject({
       title: 'plain node',
@@ -37,18 +37,17 @@ describe('add: registering a node', () => {
       mode: 'auto',
       dependencies: [],
     });
-    expect(plain.tags).toBeUndefined();
     expect(plain.weight).toBeUndefined();
+    // A person-added node carries no `inserted_by`: that cell is a plugin's signature alone.
+    expect(plain.inserted_by).toBeUndefined();
     expect(plain.created_at).toBe(plain.updated_at);
     expect(plain.created_at).toMatch(MICRO_SHAPE);
 
     const dressed = await superworker.ledger.dag.add({
       title: 'dressed up',
-      tags: ['coding'],
       weight: 'light',
       mode: 'checkpoint',
     });
-    expect(dressed.tags).toEqual(['coding']);
     expect(dressed.weight).toBe('light');
     expect(dressed.mode).toBe('checkpoint');
   });
@@ -88,9 +87,12 @@ describe('add: registering a node', () => {
     expect(graph).toEqual([]);
   });
 
-  it('tags are trimmed, deduplicated and kept in order', async () => {
-    const node = await superworker.ledger.dag.add({ title: 'with tags', tags: [' coding ', 'art', 'coding'] });
-    expect(node.tags).toEqual(['coding', 'art']);
+  it('a plugin-added node carries the identity it was given', async () => {
+    const node = await superworker.ledger.dag.add({ title: 'inserted by a plugin', inserted_by: 'issue' });
+    expect(node.inserted_by).toBe('issue');
+    // The one marker dedupe reads: it names who put the node on the graph, nothing else.
+    const listed = await superworker.ledger.dag.list();
+    expect(listed.find((row) => row.id === node.id)!.status).toBe('todo');
   });
 });
 
@@ -103,15 +105,12 @@ describe('update: changing a node', () => {
     expect(updated.updated_at > node.updated_at).toBe(true);
   });
 
-  it('tags swap groups, null removes them all, and an empty array changes nothing', async () => {
-    const node = await superworker.ledger.dag.add({ title: 'the tagged one', tags: ['coding'] });
-    const swapped = await superworker.ledger.dag.update(node.id, { tags: ['art', 'writing'] });
-    expect(swapped.tags).toEqual(['art', 'writing']);
-    const cleared = await superworker.ledger.dag.update(node.id, { tags: null });
-    expect(cleared.tags).toBeUndefined();
-    const stale = cleared.updated_at;
-    const untouched = await superworker.ledger.dag.update(node.id, { tags: [] });
-    expect(untouched.tags).toBeUndefined();
+  it('a patch naming no known cell writes nothing: updated_at does not move', async () => {
+    const node = await superworker.ledger.dag.add({ title: 'the steady one' });
+    const stale = node.updated_at;
+    // The retired `tags` cell is not a patch cell any more: a patch carrying it changes nothing
+    // (the write side does not know the key), and an empty patch writes no record at all.
+    const untouched = await superworker.ledger.dag.update(node.id, {} as { title?: string });
     expect(untouched.updated_at).toBe(stale);
   });
 

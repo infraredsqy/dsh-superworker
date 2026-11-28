@@ -16,8 +16,13 @@ export interface PluginLab {
   readonly superworker: Superworker;
   /** Write one plugin folder: a declaration (object or raw text) plus any number of accompanying files. */
   plugin(name: string, decl: unknown, files?: Record<string, string>): string;
-  /** Set up one active cycle in state.json (the items it holds come along). */
-  cycle(id: string, holding: string[]): void;
+  /**
+   * Set up one active cycle in state.json: the items it holds come along, and (unless `nodes` is
+   * given) they are its subgraph too. Pass `nodes` to color more work in (a successor the close will
+   * refill the slot with, for one). The `status` key stays legacy on purpose: the reading must
+   * tolerate a record that carries it.
+   */
+  cycle(id: string, holding: string[], nodes?: string[]): void;
   cleanup(): void;
 }
 
@@ -42,8 +47,9 @@ export function makeLab(prefix: string): PluginLab {
       }
       return folder;
     },
-    cycle(id, holding) {
-      const record = {
+    cycle(id, holding, nodes) {
+      const colored = nodes ?? holding;
+      const record: Record<string, unknown> = {
         id,
         title: `cycle ${id}`,
         status: 'active',
@@ -52,6 +58,7 @@ export function makeLab(prefix: string): PluginLab {
         created_at: '2020-01-01T00:00:00Z',
         updated_at: '2020-01-01T00:00:00Z',
       };
+      if (colored.length > 0) record.nodes = colored;
       writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
     },
     cleanup() {

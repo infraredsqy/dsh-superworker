@@ -12,6 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ConfigLayer } from '../config';
+import { cycleKindOf } from '../cycles';
 import { readNodeTable } from '../graph';
 import type { DagAddManyRow } from '../ledger';
 import { runMergeDriver } from '../ledgermerge/driver';
@@ -25,7 +26,6 @@ import {
   posix,
   pyCompact,
   pyIndented,
-  pyList,
   pyScalar,
   readCount,
   refuse,
@@ -292,21 +292,11 @@ async function readOutputs(
 
 // ═══ cycle: one line of work ═════════════════════════════════════════════════
 
-/** The refusal of a line that names no picking range: the range is required, so it is refused here. */
-function noTagsRefusal(verb: string) {
-  return refuse(
-    `cycle ${verb} must be given --tags (the range this line picks from). For example: ` +
-      `cycle ${verb} <slug> --tags coding. Known words: writing/coding/art ` +
-      '(a word outside the vocabulary is fine too; it is taken as given). Every pick this line ' +
-      'makes, and which plugins may react to it, reads this one range.',
-    EXIT.refused,
-  );
-}
-
-/** The `CREATED:` line both creating words spell: the id, and the tags when the line carries any. */
-function createdLine(record: { id: unknown; tags?: readonly string[] }): string {
-  const tags = Array.isArray(record.tags) ? record.tags : [];
-  return `CREATED: cycle "${record.id}"${tags.length > 0 ? ` (tags=${pyList(tags)})` : ''}`;
+/** The `CREATED:` line both creating words spell: the id, and the kind when the line is not the default `code`. */
+function createdLine(record: { id: unknown; kind?: unknown }): string {
+  return `CREATED: cycle "${record.id}"${
+    typeof record.kind === 'string' && record.kind !== 'code' ? ` (kind=${record.kind})` : ''
+  }`;
 }
 
 /** The `name=value` run both policy-printing words spell: the `POLICY:` echo and `cycle current`'s line. */
@@ -318,28 +308,23 @@ function policyLine(policy: object): string {
 export const cycleCreateVerb = run("cycle create", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
-  if (values.tags === undefined || splitTags(values.tags).length === 0) {
-    return noTagsRefusal('create');
-  }
   const record = await superworker.ledger.cycles.create({
     id,
     ...(values.title === undefined ? {} : { title: values.title }),
-    tags: splitTags(values.tags),
+    ...(values.kind === undefined ? {} : { kind: values.kind }),
   });
   return { stdout: createdLine(record) };
 });
 
-/** `cycle start`: create and pin the opening node — two lines, the creation and the pinning. */
+/** `cycle start`: create the line, color its opening nodes in, pin the ready ones. */
 export const cycleStartVerb = run("cycle start", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
-  if (values.tags === undefined || splitTags(values.tags).length === 0) {
-    return noTagsRefusal('start');
-  }
   const record = await superworker.ledger.cycles.start({
     id,
     ...(values.title === undefined ? {} : { title: values.title }),
-    tags: splitTags(values.tags),
+    ...(values.kind === undefined ? {} : { kind: values.kind }),
+    nodes: values.nodes === undefined ? [] : splitTags(values.nodes),
     ...(values.parallel === undefined ? {} : { parallel: readCount(values.parallel) as number }),
   });
   const holding = Array.isArray(record.holding) ? record.holding : [];
@@ -353,6 +338,38 @@ export const cycleStartVerb = run("cycle start", async (call) => {
       `STARTED: cycle "${record.id}" → ${title}` +
       (holding.length > 1 ? `  (${holding.length} node(s) pinned)` : ''),
   };
+});
+
+/** `cycle add`: color nodes into one line's subgraph — the way an `unassigned` node is taken in. */
+export const cycleAddVerb = run("cycle add", async (call) => {
+  const { positionals, superworker } = call;
+  const [id, nodeWords] = positionals;
+  const nodes = (nodeWords ?? []).filter((node) => node !== '');
+  if (nodes.length === 0) {
+    return refuse('cycle add names at least one node id. Nothing was changed.', EXIT.refused);
+  }
+  const record = await superworker.ledger.cycles.attach(String(id), nodes);
+  return {
+    stdout:
+      `COLORED: ${record.id} ← ${nodes.map(short).join(', ')}` +
+      `  (its subgraph now holds ${Array.isArray(record.nodes) ? record.nodes.length : 0} node(s))`,
+  };
+});
+
+/** `cycle pause`: the explicit pause bit. */
+export const cyclePauseVerb = run("cycle pause", async (call) => {
+  const { superworker } = call;
+  const id = call.at(0)!;
+  await superworker.ledger.cycles.pause(id);
+  return { stdout: `PAUSED: ${id} (it claims and opens nothing new; what it holds keeps settling)` };
+});
+
+/** `cycle resume`. */
+export const cycleResumeVerb = run("cycle resume", async (call) => {
+  const { superworker } = call;
+  const id = call.at(0)!;
+  await superworker.ledger.cycles.resume(id);
+  return { stdout: `RESUMED: ${id}` };
 });
 
 /** `cycle rename`. */
@@ -370,39 +387,39 @@ export const cycleListVerb = run("cycle list", async (call) => {
   if (cycles.length === 0) return { stdout: 'No cycles found.' };
   const { nodes } = await readNodeTable(recordPaths(root));
   const lines: string[] = [
-    `${'ID'.padEnd(22)} ${'Title'.padEnd(34)} ${'State'.padEnd(12)} ${'Steps'.padEnd(6)} ${'Node'.padEnd(10)} ${'Tags'.padEnd(14)}`,
-    '-'.repeat(108),
+    `${'ID'.padEnd(22)} ${'Title'.padEnd(34)} ${'State'.padEnd(12)} ${'Kind'.padEnd(8)} ${'Steps'.padEnd(6)} ${'Node'.padEnd(10)}`,
+    '-'.repeat(96),
   ];
   for (const cycle of cycles) {
     const holding = Array.isArray(cycle.holding) ? cycle.holding : [];
     let node = holding.length === 0 ? '-' : short(holding[0]!.id);
     if (holding.length > 1) node += `+${holding.length - 1}`;
-    const tags = Array.isArray(cycle.tags) && cycle.tags.length > 0 ? cycle.tags.join(',') : '-';
+    const kind = cycleKindOf(cycle);
     const steps = String((cycle.path ?? []).length);
     const state = cycleDerivedState(cycle, nodes);
     lines.push(
       `${String(cycle.id).padEnd(22)} ${String(cycle.title ?? '?').padEnd(34)} ` +
-        `${state.padEnd(12)} ${steps.padEnd(6)} ${node.padEnd(10)} ${tags.padEnd(14)}`,
+        `${state.padEnd(12)} ${kind.padEnd(8)} ${steps.padEnd(6)} ${node.padEnd(10)}`,
     );
   }
   return { stdout: lines.join('\n') };
 });
 
-/** `cycle current`: every line currently running or waiting on a human gate. */
+/** `cycle current`: every line currently running, paused, or waiting on a human gate — the archived ones are history and stay out. */
 export const cycleCurrentVerb = run("cycle current", async (call) => {
   const { superworker, root } = call;
   const cycles = await superworker.ledger.cycles.list();
   const { nodes } = await readNodeTable(recordPaths(root));
   const entries = cycles
     .map((cycle) => ({ cycle, state: cycleDerivedState(cycle, nodes) }))
-    .filter(({ state }) => state !== 'idle');
+    .filter(({ state }) => state !== 'idle' && state !== 'archived');
   if (entries.length === 0) return { stdout: 'No running cycles.' };
   const out: string[] = [];
   for (const { cycle, state } of entries) {
     const mark = state === 'running' ? '●' : '○';
-    const tags = Array.isArray(cycle.tags) && cycle.tags.length > 0 ? cycle.tags.join(',') : '(none)';
+    const kind = cycleKindOf(cycle);
     const policy = await superworker.ledger.cycles.policies(String(cycle.id));
-    out.push(`${mark} ${cycle.id} — ${cycle.title ?? ''}  [${state}]  tags: ${tags}`);
+    out.push(`${mark} ${cycle.id} — ${cycle.title ?? ''}  [${state}]  kind: ${kind}`);
     out.push(
       `  Policy: ${policyLine(policy)}  ` +
         `Steps walked: ${(cycle.path ?? []).length}`,
@@ -522,7 +539,7 @@ export const dagAddVerb = run("dag add", async (call) => {
   if (values.from_file !== undefined) {
     if (titleWords.length > 0) return refuse('give either a title or --from-file', 2);
     // A batch carries the rows' own fields: a per-node option alongside it has nothing to shape.
-    const alongside = ['mode', 'weight', 'tags', 'depends_on']
+    const alongside = ['mode', 'weight', 'depends_on', 'cycle']
       .filter((cell) => values[cell] !== undefined)
       .map((cell) => `--${cell.replace(/_/gu, '-')}`);
     if (alongside.length > 0) {
@@ -563,11 +580,23 @@ export const dagAddVerb = run("dag add", async (call) => {
     title,
     ...(values.mode === undefined ? {} : { mode: values.mode }),
     ...(values.weight === undefined ? {} : { weight: values.weight }),
-    ...(values.tags === undefined ? {} : { tags: splitTags(values.tags) }),
     ...(values.depends_on === undefined ? {} : { depends_on: splitTags(values.depends_on) }),
   });
+  // `--cycle` colors the fresh node into a line's subgraph right at birth: explicit ownership from
+  // the first byte. The two writes are the graph's and the line's, in that order — a coloring that
+  // is refused (the line does not exist, or the exclusivity gate) leaves the node on the graph,
+  // plainly `unassigned`, to be taken in later with `cycle add`.
+  let colored: string | undefined;
+  if (values.cycle !== undefined && values.cycle !== '') {
+    const line = await superworker.ledger.cycles.attach(String(values.cycle), node.id);
+    colored = String(line.id);
+  }
   const spec = await superworker.ledger.dag.specPath(node.id);
-  return { stdout: `Node created: ${node.id}\nSpec path (nonexistent): ${posix(spec)}` };
+  return {
+    stdout:
+      `Node created: ${node.id}${colored !== undefined ? `  (cycle ${colored})` : ''}\n` +
+      `Spec path (nonexistent): ${posix(spec)}`,
+  };
 });
 
 /** `dag rm`. */
@@ -586,13 +615,11 @@ export const dagUpdateVerb = run("dag update", async (call) => {
   if (values.title !== undefined) patch.title = values.title;
   if (values.mode !== undefined) patch.mode = values.mode;
   if (values.weight !== undefined) patch.weight = values.weight;
-  if (values.tags !== undefined) patch.tags = splitTags(values.tags);
-  if (values.clear_tags === true) patch.tags = null;
   if (Object.keys(patch).length === 0) {
     // A call that names no change is a line this word cannot take, and it answers like one: the
     // sentence on stderr, and the refusal's own code (never a success code with an error sentence).
     return refuse(
-      'No changes: provide --title, --mode, --weight, --tags and/or --clear-tags',
+      'No changes: provide --title, --mode and/or --weight',
       EXIT.refused,
     );
   }
@@ -674,7 +701,6 @@ export const dagListVerb = run("dag list", async (call) => {
   const filter: Record<string, unknown> = {};
   if (values.ready === true) filter.ready = true;
   if (statuses !== undefined) filter.status = statuses;
-  if (values.tags !== undefined) filter.tags = splitTags(values.tags);
   if (!unfinished) filter.limit = limit;
   const listed = await superworker.ledger.dag.list(filter);
   const shown = unfinished ? listed.filter((row) => row.status !== 'completed') : listed;

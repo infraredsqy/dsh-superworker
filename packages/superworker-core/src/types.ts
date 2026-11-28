@@ -39,8 +39,12 @@ export interface NodeRecord {
   dependencies: string[];
   created_at: MicroTimestamp;
   updated_at: MicroTimestamp;
-  /** Tags (the words of a filter range). Present only when tags were given; a node without tags is visible to every filter set. */
-  tags?: string[];
+  /**
+   * The plugin that put this node on the graph (its folder name, or the dedupe identity the
+   * plugin handed in with its offer). Lands only for nodes a close-time or drain-time plugin
+   * inserted; a node a person added carries no such key.
+   */
+  inserted_by?: string;
   /** Lands only for light; standard does not write this key. */
   weight?: NodeWeight;
   /** Present only while status is completed; leaving completed takes it off. */
@@ -68,6 +72,19 @@ export interface CyclePathStep {
   result: NodeResult;
 }
 
+/**
+ * A line's work kind: the one type word a line declares itself with, and what type-subscribed
+ * plugins match their `applies_to` against. `code` is the default (a record without the key reads
+ * `code`); `none` is pure execution — no plugin that declares an `applies_to` is asked on that line.
+ */
+export type CycleKind = 'code' | 'art' | 'doc' | 'none';
+
+/** The closed vocabulary of `CycleKind`; the one home of the words (the write gate and the declaration check both read it here). */
+export const CYCLE_KINDS: readonly CycleKind[] = ['code', 'art', 'doc', 'none'];
+
+/** The line state words a reading derives; on disk there is none of it (see `CycleRecord`). */
+export type CycleStateWord = 'running' | 'waiting' | 'paused' | 'archived' | 'idle';
+
 /** The policy layer a line declares itself; besides the core keys these are knobs a plugin declares, which land on this layer under the same name. */
 export interface CyclePolicies {
   /** When a node is put down without being delivered: stop the line and wait for someone, or record it as shelved and keep picking. Defaults to stop. */
@@ -80,18 +97,31 @@ export interface CyclePolicies {
   [key: string]: unknown;
 }
 
-/** A line (an entry of the `cycles` table in state.json): one work line, whose claims and walked path both live in this record. */
+/**
+ * A line (an entry of the `cycles` table in state.json): one work line. Its subgraph is colored in
+ * explicitly (the `nodes` set) — nothing is picked by a filter at runtime; running, waiting, paused,
+ * finished and archived are all derived readings (of the graph, the claims, the walked path and the
+ * explicit pause bit), never stored.
+ */
 export interface CycleRecord {
   id: string;
   title: string;
-  /** The nodes it holds right now. */
+  /** The nodes it holds right now (its claims). */
   holding: CycleHolding[];
   /** Every step walked. */
   path: CyclePathStep[];
   created_at: SecondsTimestamp;
   updated_at: SecondsTimestamp;
-  /** The filter range this line picks nodes by; it must be declared when the line is set up. */
-  tags?: string[];
+  /**
+   * The subgraph this line colors in: the ids of the nodes it may schedule. Explicit ownership is
+   * the one path to execution — a node no line colors in is `unassigned` and never auto-runs.
+   * Present only when non-empty; exclusive: an unfinished node belongs to at most one line.
+   */
+  nodes?: string[];
+  /** The line's work kind; lands only when it is not the default `code`. */
+  kind?: CycleKind;
+  /** The explicit pause bit; lands only when paused. A paused line claims and opens nothing new. */
+  paused?: true;
   /** The policy layer the line declares itself. */
   policies?: CyclePolicies;
 }

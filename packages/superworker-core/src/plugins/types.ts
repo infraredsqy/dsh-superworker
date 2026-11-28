@@ -9,16 +9,17 @@ import type { PluginBase } from './base';
  *
  * - **four kinds and no others** (number / integer / word / switch): a declared kind cell may only use these
  *   four, and a fifth would be a change to the core that must not come in with a plugin.
- * - **two timings** (close / dispatch) and **two actions** (insert / block), the two axes making one cell: the
- *   cells the core really serves are only (close, insert) and (dispatch, block). A declaration outside that table
- *   is refused as a declaration problem, so every cell the vocabulary accepts is one a gate really asks about.
+ * - **three timings** (close / dispatch / cycle_drain) and **two actions** (insert / block), the two axes making
+ *   one cell: the cells the core really serves are (close, insert), (cycle_drain, insert) and (dispatch, block).
+ *   A declaration outside that table is refused as a declaration problem, so every cell the vocabulary accepts
+ *   is one a gate really asks about.
+ * - **`applies_to` is the type subscription**: a declaration naming it is asked only on lines whose `kind` is
+ *   in the list; a declaration without one is not type-subscribed and is asked on every line. A `none` line
+ *   therefore never sees a type-subscribed plugin — pure execution.
  * - **a declaration is a pure data file**: listing, help and the check-up all read it, and loading never
  *   executes it; the implementation (the impl entry) is another thing in the folder, called only by a timing's
  *   gate.
- * - the seam has only two timings: the close insertion and the dispatch block. A timing the runtime never asks
- *   about is not in the vocabulary at all — the vocabulary and the table above are one set, not two, so no
- *   declaration passes the check on a cell that can never fire.
- * - **the merge strategy is the driver's word, and only its word**: a declaration may name one of the rules the
+ * - the merge strategy is the driver's word, and only its word: a declaration may name one of the rules the
  *   merge driver implements (`MERGE_STRATEGIES`), and a strategy nothing implements is a declaration problem. The
  *   cell stops at declaration time on purpose: a merge is one process call with no plugin loaded, so the driver
  *   merges the record with the rule it has (see `src/ledgermerge/`).
@@ -27,8 +28,8 @@ import type { PluginBase } from './base';
 /** The kind of a declared knob cell: the same four as the settings chain, plugins add no kind. */
 export type PluginKnobKind = ConfigKind;
 
-/** The timing a plugin may act at: close / dispatch. */
-export type PluginTiming = 'close' | 'dispatch';
+/** The timing a plugin may act at: close (a node's settle) / dispatch / cycle_drain (the line's subgraph finished). */
+export type PluginTiming = 'close' | 'dispatch' | 'cycle_drain';
 
 /** What a plugin may do at a timing: put a node into the graph, or block a gate. */
 export type PluginAction = 'insert' | 'block';
@@ -36,6 +37,7 @@ export type PluginAction = 'insert' | 'block';
 /** The (timing, action) cells the core really serves; a declaration outside this table is a declaration problem. */
 export const TIMING_ACTION_CELLS: ReadonlyArray<readonly [PluginTiming, PluginAction]> = [
   ['close', 'insert'],
+  ['cycle_drain', 'insert'],
   ['dispatch', 'block'],
 ];
 
@@ -49,6 +51,7 @@ export const DECLARATION_KEYS: readonly string[] = [
   'enable_knob',
   'timing',
   'action',
+  'applies_to',
   'commands',
   'sources',
   'files',
@@ -65,7 +68,7 @@ export const KNOB_CELL_KEYS: readonly string[] = ['kind', 'default', 'values', '
 export const READING_CELL_KEYS: readonly string[] = ['source', 'ask', 'when_knob'];
 
 /** The closed set of keys of a metric cell. */
-export const METRIC_CELL_KEYS: readonly string[] = ['line', 'tag', 'method'];
+export const METRIC_CELL_KEYS: readonly string[] = ['line', 'method'];
 
 /** The closed set of keys of a source cell: a claimed source names the implementation function that computes this number. */
 export const SOURCE_CELL_KEYS: readonly string[] = ['by'];
@@ -103,10 +106,9 @@ export interface PluginReadingCell {
   readonly when_knob?: unknown;
 }
 
-/** One declared metric cell: which line it is compared against, what dedupe tag to write, and what the skill method is called. */
+/** One declared metric cell: which line it is compared against, and what the skill method is called. */
 export interface PluginMetricCell {
   readonly line?: unknown;
-  readonly tag?: unknown;
   readonly method?: unknown;
 }
 
@@ -149,12 +151,16 @@ export interface PluginFolder {
   readonly problems: readonly string[];
 }
 
-/** The insertion wish a plugin hands back: one node declared (title, tags, body builder) together with its own words (why, a one-line account). */
+/** The insertion wish a plugin hands back: one node declared (title, dedupe identity, body builder) together with its own words (why, a one-line account). */
 export interface PluginOffer {
   /** The node title: a non-empty string. */
   readonly title: string;
-  /** The node tags: a table of strings, not one string (a single string would be taken as a tag per character). */
-  readonly tags?: readonly string[];
+  /**
+   * The dedupe identity the node carries once landed (its `inserted_by` cell): the plugin's method
+   * name for a metric, or the plugin's own name. One live node per identity — the next crossing of
+   * the same metric waits while this one is still open. Absent reads as the plugin's own name.
+   */
+  readonly identity?: string;
   /** The node body: a builder taking the node id (the uuid does not exist before the node is set up, so a placeholder stands in first). */
   readonly spec_of: (nodeId: string) => string | Promise<string>;
   /** A one-line account (prose, carried to the reader as it is). */
@@ -163,11 +169,11 @@ export interface PluginOffer {
   readonly why?: string;
 }
 
-/** The insertion wish after shape validation (the host's internal shape: spec_of has settled into a function, defaults filled in). */
+/** The insertion wish after shape validation (the host's internal shape: spec_of has settled into a function, the identity defaulted to the plugin's name). */
 export interface NormalizedOffer {
   readonly plugin: string;
   readonly title: string;
-  readonly tags: string[];
+  readonly identity: string;
   readonly specOf: (nodeId: string) => string | Promise<string>;
   readonly note: string;
   readonly why: string;
@@ -244,8 +250,8 @@ export interface PluginContext {
   knob(name: string): Promise<ConfigValue | null>;
   /** One reading's number: the one the ticket reports, or the one computed by a claimed source; null when there is none. */
   reading(key: string): Promise<number | null>;
-  /** The ids of the nodes still open (todo) and carrying this tag, handed back sorted. */
-  nodesWithTag(tag: string): string[];
+  /** The ids of the nodes still open (todo) that one plugin identity inserted (the `inserted_by` cell), handed back sorted. */
+  nodesInsertedBy(identity: string): string[];
   /** Run one plugin command in this process and hand back the text it answers; null when there is no answer (no such command, a failure, not text). */
   capture(argv: readonly string[]): Promise<string | null>;
   /**

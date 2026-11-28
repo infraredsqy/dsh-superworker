@@ -15,15 +15,15 @@
 
 ## 开机（无 cycle 时）
 
-前提：图里必须已有就绪节点；空图直接刹车，提示用户先去 `/sw-route` 建图。
+前提：图里必须已有就绪节点，且它们属于这条新线——用 `--nodes` 染入（或事后 `cycle add`）。空图直接刹车，提示用户先去 `/sw-route` 建图。
 
 ```pwsh
-cycle start <slug> --title "<用户原话>" --tags coding,writing
+cycle start <slug> --title "<用户原话>" --nodes <就绪节点 id>
 advance --json
 ```
 
-- 多条线可随时并行创建，无互斥锁；并行时裸 `advance` 会提示点名 `--cycle <id>`。
-- `--tags` **必填**，即使只有一条线也必须传入；`--title` 只填用户原话，仅用作 cycle 名称，不进入任何 prompt。
+- 多条线可随时并行创建；不带 `--cycle` 的调用落到默认线指针（`current`）命中的线——需要别的线时显式点名 `--cycle <id>`。
+- `cycle start` 的 `--nodes` **必填**（start 要染色并钉节点；一条没有染色任何节点的线会拒绝开机）。染进去的节点就是这条线的全部子图：本线只调度它们。`kind` 缺省 `code`；纯净执行线传 `--kind none`（按类型订阅的插件一概不触发）。`--title` 只填用户原话，仅用作 cycle 名称，不进入任何 prompt。
 
 ## `advance` 之后的收手规则
 

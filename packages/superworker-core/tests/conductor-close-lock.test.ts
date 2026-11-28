@@ -2,27 +2,25 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isRecordError } from '../src/errors';
-import type { AddedNode } from '../src/ledger';
 import { makeLab } from './helpers/plugin-lab';
 
 /**
- * The lock boundary of one close: the plugin half — the scan, the dynamic load, every plugin's
- * question — is done before the lock is taken, on one snapshot of the scene; under the lock the line
- * and the ticket are read again, the settle answers to those bytes, and what is left in there is the
- * record write.
+ * The lock boundary of one close: the whole close-time seam — the scan, the dynamic load, every
+ * plugin's question and every landing — runs **inside the record tree's lock**, in the settle's four
+ * serial steps (settle → close inserts → drain inserts → the derived archive). Under that lock the
+ * line and the ticket are read again first, the settle answers to those bytes, and the plugins judge
+ * the settled scene.
  *
  * The four invariants this file locks:
  *
- * - a plugin that takes its time answering does not keep another writer **in this process** waiting:
- *   its question is not asked inside the lock, so the other writer lands while the plugin is parked;
- * - a ticket rewritten in that window — here by the plugin that got its turn first — is the one the
- *   settle answers to: the verdict comes from the bytes read under the lock, not from the ones the
- *   plugin half was handed.
- * - the graph snapshot the plugin judges on is the one taken before the lock: the node this very
- *   close is closing is still `todo` in it, so a plugin whose gate asks `nodesWithTag` counts the
- *   closing node itself and stays shut;
- * - the ticket is read a third time under the lock, and a plugin that takes the cell's ticket away
- *   (or leaves it stating `pending`) in the window is refused with `nothing_to_settle`, before the
+ * - a plugin that takes its time answering **does** keep another writer in this process waiting: the
+ *   question is asked under the lock (the drain reading may not race the insertions), so the other
+ *   writer lands only after the round is over;
+ * - the verdict comes from the gate: a seam plugin rewriting or taking the cell's ticket away during
+ *   the round cannot change the verdict this settle already recorded;
+ * - the graph snapshot a close plugin judges on is the **settled** scene: the node this very close
+ *   closed is already `completed` in it, and its claim is released;
+ * - a ticket that states no verdict before the settle is refused with `nothing_to_settle`, before the
  *   record snapshot and before any write.
  *
  * The implementation of these plugins is written by the test itself (the lab writer lays the
@@ -57,8 +55,8 @@ async function stageTicketedLine(prefix: string): Promise<{ lab: ReturnType<type
   return { lab, node };
 }
 
-describe('the lock boundary of a close: the plugin half is asked outside the lock', () => {
-  it('a plugin that answers late does not keep another writer in this process waiting', async () => {
+describe('the lock boundary of a close: the seam runs inside the lock', () => {
+  it('a plugin that answers late keeps another writer in this process waiting until the round is over', async () => {
     const { lab, node } = await stageTicketedLine('superworker-close-lock-');
     try {
       const entered = join(lab.root, 'plugin-entered');
@@ -87,42 +85,41 @@ describe('the lock boundary of a close: the plugin half is asked outside the loc
 
       const closing = lab.superworker.conductor.close({ cycle: 'c1', node });
       await waitForFile(entered, "the plugin's question to be asked");
-      // The plugin is parked in its question here. A second writer in the same process lands while that
-      // question is still outstanding: it is the lock the writer has to wait on, and the question is
-      // not asked under it. The bound is a failure sentinel, not a poll: the expected answer is a
-      // resolved promise, so the race is decided by that promise settling, never by the clock.
+      // The plugin is parked in its question — inside the lock. A second writer in the same process
+      // waits for exactly that lock: it may not land while the drain reading can still be racing an
+      // insertion. The bound is a failure sentinel, not a poll: while the guard wins, the writer has
+      // not landed, and once the plugin is released the same promise settles.
+      let landed: 'pending' | 'landed' = 'pending';
+      const addPromise = lab.superworker.ledger.dag
+        .add({ title: 'written while the plugin was asked' })
+        .then(() => { landed = 'landed'; });
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const guard = new Promise<'blocked'>((resolveGuard) => {
-        timer = setTimeout(() => resolveGuard('blocked'), 1000);
-      });
-      let landed: AddedNode | 'blocked';
-      try {
-        landed = await Promise.race([
-          lab.superworker.ledger.dag.add({ title: 'written while the plugin was asked' }),
-          guard,
-        ]);
-      } finally {
+      const stillWaiting = await new Promise<'waiting'>((resolveGuard) => {
+        timer = setTimeout(() => resolveGuard('waiting'), 1000);
+      }).finally(() => {
         if (timer !== undefined) clearTimeout(timer);
-        // Release the plugin and let the close come to its end before the tree is taken away.
-        writeFileSync(released, '');
-        await closing.catch(() => undefined);
-      }
-      expect(landed).not.toBe('blocked');
-      expect((landed as AddedNode).title).toBe('written while the plugin was asked');
+      });
+      expect(stillWaiting).toBe('waiting');
+      expect(landed).toBe('pending');
+      // Release the plugin: the round ends, the lock lets go, and the waiting writer lands.
+      writeFileSync(released, '');
+      await addPromise;
+      expect(landed).toBe('landed');
       await closing;
     } finally {
       lab.cleanup();
     }
   }, 15000);
 
-  it('a ticket rewritten before the lock is taken: the settle answers to the bytes read under the lock', async () => {
+  it('the verdict comes from the gate: a seam plugin rewriting the ticket cannot change what this settle recorded', async () => {
     const { lab, node } = await stageTicketedLine('superworker-close-settle-');
     try {
-      // The plugin is asked in the window before the lock: it rewrites this cell's ticket there and
-      // offers nothing, so the one thing the whole call is about is which ticket the settle reads.
+      // The plugin is asked after the settle, inside the lock: it rewrites this cell's ticket there
+      // and offers nothing. By then the verdict is already in path — the rewrite says nothing about
+      // this round.
       lab.plugin('rewriter', {
         name: 'rewriter',
-        summary: 'a close plugin that rewrites the ticket before the lock is taken',
+        summary: 'a close plugin that rewrites the ticket during the seam',
         timing: 'close',
         action: 'insert',
       }, {
@@ -140,33 +137,33 @@ describe('the lock boundary of a close: the plugin half is asked outside the loc
       });
 
       const settled = await lab.superworker.conductor.close({ cycle: 'c1', node });
-      // The ticket said `failed` by the time the lock was taken, and that is the verdict that landed:
-      // the pre-lock reading (the one the plugin half was handed) said `completed`.
+      // The gate read `completed`, and that is the verdict that landed; the plugin's rewrite came
+      // after it and stays on the ticket file only.
+      expect(settled.path[0]).toMatchObject({ node, result: 'completed' });
+      expect(settled.holding).toEqual([]);
+      expect((await lab.superworker.ledger.dag.get(node))!.status).toBe('completed');
       expect(JSON.parse(readFileSync(ticketPathOf(lab.root, 'c1', node), 'utf8')))
         .toMatchObject({ status: 'failed' });
-      expect(settled.path[0]).toMatchObject({ node, result: 'failed' });
-      expect(settled.holding).toEqual([]);
-      expect((await lab.superworker.ledger.dag.get(node))!.status).toBe('shelved');
     } finally {
       lab.cleanup();
     }
   });
 
-  it('the scene a close plugin judges on is the one read before the lock: the node being closed is still `todo` in it', async () => {
+  it('the scene a close plugin judges on is the settled one: the node being closed is already completed in it', async () => {
     const lab = makeLab('superworker-close-snapshot-');
     try {
       await lab.superworker.ledger.init();
-      const node = (await lab.superworker.ledger.dag.add({ title: 'watched node', tags: ['watched'] })).id;
+      const node = (await lab.superworker.ledger.dag.add({ title: 'watched node' })).id;
       lab.cycle('c1', [node]);
       await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done', outputs: {} });
 
       const reading = join(lab.root, 'plugin-reading.json');
-      // A gate of the same shape as the issue pool's close plugin (one tagged metric, one live node):
-      // it writes down what it saw of the graph, and it offers its insert only while no node carrying
-      // the tag is still open.
+      // A gate of the same shape as the shipped maintenance plugins (one identity, one live node):
+      // it writes down what it saw of the graph, and it offers its insert only once the closing node
+      // has taken its `completed`.
       lab.plugin('watcher', {
         name: 'watcher',
-        summary: 'a close plugin whose gate counts the tagged nodes it sees',
+        summary: 'a close plugin whose gate reads the settled scene',
         timing: 'close',
         action: 'insert',
       }, {
@@ -174,48 +171,51 @@ describe('the lock boundary of a close: the plugin half is asked outside the loc
           "import { writeFileSync } from 'node:fs';",
           `const READING = ${JSON.stringify(reading)};`,
           'export function offer(ctx) {',
-          "  const ids = ctx.nodesWithTag('watched');",
           '  const closed = String(ctx.nodeId);',
           '  const seen = ctx.dag.nodes[closed];',
+          "  const claimLeft = Array.isArray(ctx.cycle.holding) && ctx.cycle.holding.some((h) => String(h.id || h) === closed);",
           '  writeFileSync(READING, JSON.stringify({',
-          '    count: ids.length,',
-          '    closedNodeIdIsInIt: ids.includes(closed),',
           '    closedStatusInSnapshot: seen ? seen.status : null,',
+          '    claimStillOnTheLine: claimLeft,',
           '  }), "utf8");',
-          '  if (ids.length > 0) return null;',
+          "  if (!seen || seen.status !== 'completed') return null;",
           '  return {',
-          "    title: 'inserted by the liveness gate',",
-          "    tags: ['watched'],",
-          '    spec_of: () => "# inserted by the liveness gate\\n",',
-          "    why: 'no tagged node was open',",
-          "    note: 'inserted by the liveness gate',",
+          "    title: 'inserted by the settled-scene gate',",
+          "    identity: 'watcher:probe',",
+          '    spec_of: () => "# inserted by the settled-scene gate\\n",',
+          "    why: 'the closing node is completed',",
+          "    note: 'inserted by the settled-scene gate',",
           '  };',
           '}',
         ].join('\n'),
       });
 
       const settled = await lab.superworker.conductor.close({ cycle: 'c1', node });
-      // The snapshot is the scene read before the lock, so the closing node has not taken its
-      // `completed` yet: the gate counts that very node and finds the tag occupied.
+      // The snapshot is the settled scene: the closing node has taken its `completed`, and the claim
+      // is already laid down.
       expect(JSON.parse(readFileSync(reading, 'utf8'))).toEqual({
-        count: 1,
-        closedNodeIdIsInIt: true,
-        closedStatusInSnapshot: 'todo',
+        closedStatusInSnapshot: 'completed',
+        claimStillOnTheLine: false,
       });
-      // The gate stayed shut: nothing was inserted...
-      const titles = ((await lab.superworker.ledger.dag.list()) as unknown as Array<{ title: string }>)
-        .map((row) => row.title);
-      expect(titles).not.toContain('inserted by the liveness gate');
-      // ...while the settle itself went through as usual.
+      // The gate fired, and the inserted node colored into this line's subgraph (beside the node the
+      // line already owned).
+      const listed = (await lab.superworker.ledger.dag.list()) as unknown as Array<{ title: string }>;
+      expect(listed.map((row) => row.title)).toContain('inserted by the settled-scene gate');
+      const line = await lab.superworker.ledger.cycles.show('c1');
+      expect((line.nodes ?? []).length).toBe(2);
+      // The settle itself went through as usual: the closed node's verdict is in path and its claim
+      // is laid down — and the freed slot was filled by the close's own applier with the inserted
+      // node, the ranking's call as ever (the insertion colored it into this line, so it is the pick).
       expect(settled.path[0]).toMatchObject({ node, result: 'completed' });
-      expect(settled.holding).toEqual([]);
+      expect(settled.holding.map((item) => item.id))
+        .toEqual((line.nodes ?? []).filter((id) => id !== node));
       expect((await lab.superworker.ledger.dag.get(node))!.status).toBe('completed');
     } finally {
       lab.cleanup();
     }
   });
 
-  it('the ticket taken away in the plugin window: close refuses with nothing_to_settle and not one record byte moves', async () => {
+  it('a ticket that states no verdict: close refuses with nothing_to_settle and not one record byte moves', async () => {
     for (const spelling of ['deleted', 'pending']) {
       const lab = makeLab(`superworker-close-vanish-${spelling}-`);
       try {
@@ -223,32 +223,16 @@ describe('the lock boundary of a close: the plugin half is asked outside the loc
         const node = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
         lab.cycle('c1', [node]);
         await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done', outputs: {} });
-
-        // The plugin is asked in the window before the lock, and it takes this cell's ticket out from
-        // under the settle there: it either deletes the file, or rewrites it into the `pending` mark.
-        const body = spelling === 'deleted' ? [
-          "import { rmSync } from 'node:fs';",
-          "import { join } from 'node:path';",
-          'export function offer(ctx) {',
-          "  rmSync(join(ctx.root, '.superworker', 'signals', String(ctx.cycle.id), ctx.nodeId + '.json'));",
-          '  return null;',
-          '}',
-        ] : [
-          "import { readFileSync, writeFileSync } from 'node:fs';",
-          "import { join } from 'node:path';",
-          'export function offer(ctx) {',
-          "  const cell = join(ctx.root, '.superworker', 'signals', String(ctx.cycle.id), ctx.nodeId + '.json');",
-          "  const record = JSON.parse(readFileSync(cell, 'utf8'));",
-          "  writeFileSync(cell, JSON.stringify({ ...record, status: 'pending' }, null, 2) + '\\n', 'utf8');",
-          '  return null;',
-          '}',
-        ];
-        lab.plugin('vanisher', {
-          name: 'vanisher',
-          summary: 'a close plugin that takes the cell ticket away before the lock is taken',
-          timing: 'close',
-          action: 'insert',
-        }, { 'impl.mjs': body.join('\n') });
+        // The ticket is taken away before the call: either deleted, or rewritten into the `pending`
+        // mark a retry leaves.
+        const ticket = ticketPathOf(lab.root, 'c1', node);
+        if (spelling === 'deleted') {
+          const { rmSync } = await import('node:fs');
+          rmSync(ticket);
+        } else {
+          const record = JSON.parse(readFileSync(ticket, 'utf8')) as Record<string, unknown>;
+          writeFileSync(ticket, JSON.stringify({ ...record, status: 'pending' }, null, 2) + '\n', 'utf8');
+        }
 
         const statePath = join(lab.root, '.superworker', 'state.json');
         const ideasPath = join(lab.root, '.superworker', 'ideas.json');
@@ -261,8 +245,7 @@ describe('the lock boundary of a close: the plugin half is asked outside the loc
         } catch (error) {
           caught = error;
         }
-        // The re-read under the lock finds no verdict to settle and refuses on the spot — before the
-        // record snapshot is taken, so no byte of the records moves.
+        // The gates run before the record snapshot is taken, so no byte of the records moves.
         expect(isRecordError(caught, 'nothing_to_settle')).toBe(true);
         expect(readFileSync(statePath)).toEqual(stateBefore);
         expect(readFileSync(ideasPath)).toEqual(ideasBefore);

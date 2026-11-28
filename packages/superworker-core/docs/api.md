@@ -201,29 +201,34 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 
 | 动作 | 签名 | 一句话语义 |
 | --- | --- | --- |
-| `ledger.dag.add` | `add(input)` | 登记一个节点：标题必填，依赖、标签、模式、重量可选 |
+| `ledger.dag.add` | `add(input)` | 登记一个节点：标题必填，依赖、模式、重量可选（`inserted_by` 是插件落插入件时带的身份格，人写的 add 不写它） |
 | `ledger.dag.addMany` | `addMany(rows)` | 一批登记为一次图的写：行可带 `ref`，坏行 / 悬空依赖 / 成环拒整批，一个字节不落 |
 | `ledger.dag.remove` | `remove(id, options?)` | 把节点取下图，它的会话档一并删掉；还有依赖者时拒绝，除非 `force` |
-| `ledger.dag.update` | `update(id, patch)` | 改节点的标题 / 模式 / 标签 / 重量 |
+| `ledger.dag.update` | `update(id, patch)` | 改节点的标题 / 模式 / 重量 |
 | `ledger.dag.link` | `link(id, dependsOn \| dependsOn[])` | 加依赖边；自查环，成环即拒绝；交数组时是一批、一次写入，全部落或一条都不落 |
 | `ledger.dag.unlink` | `unlink(id, dependency)` | 摘一条依赖边 |
 | `ledger.dag.setStatus` | `setStatus(id, status)` | 改状态；落 completed 时写完成时刻，离开即摘除 |
 | `ledger.dag.approve` | `approve(id, at?)` | 记人对本次交付的认可；时刻不得早于完成时刻 |
 | `ledger.dag.revive` | `revive(id)` | 把 shelved 的节点放回 todo |
 | `ledger.dag.get` | `get(id)` | 读一个节点的记录；不在图上时为 `null` |
-| `ledger.dag.info` | `info(id, options?)` | 读一个节点的详情：记录 + 两个方向的边、就绪、两个读数与会话名单 |
+| `ledger.dag.info` | `info(id, options?)` | 读一个节点的详情：记录 + 两个方向的边、就绪、两个读数与会话名单；未完成且无线所属时带 `unassigned: true` |
 | `ledger.dag.context` | `context(id)` | 读上下游传递闭包 |
 | `ledger.dag.search` | `search(query, options?)` | 按正则搜：默认档只搜标题、纯内存，不打开节点目录里任何文件；`verbose` 深档把候选节点的 `spec.md` 正文也读进来匹配，命中带 `match`（`title` / `spec`），正文命中另带片段，缺 spec.md 的候选跳过 |
-| `ledger.dag.list` | `list(filter?)` | 按状态 / 就绪 / 标签列出，重要与紧急排序 |
+| `ledger.dag.list` | `list(filter?)` | 按状态 / 就绪列出，重要与紧急排序；未完成且无任何线染色、无线持有的行带 `unassigned: true` |
 | `ledger.dag.specPath` | `specPath(id)` | 节点 spec.md 的落点路径 |
 | `ledger.dag.validate` | `validate()` | 查环、悬空引用与重复边；孤立点点名不翻红 |
 
 **`addMany(rows)` 是一批的一次写入。** 每一行与 `add` 同形，多一格 `ref`：这一批自己的
 `depends_on` 先点 `ref`，点不到才按图上的 id 解析；交回按行的次序，带 `id` 与行上有过的 `ref`。
 整批先校验每一行、先在内存里连边，最后才立节点目录、写一次图——坏行（不认得的字段、空标题、
-认不得的 `mode` / `weight`、不是字符串数组的 `tags` / `depends_on`、重复或撞上已有 id 的 `ref`）、
+认不得的 `mode` / `weight`、不是字符串数组的 `depends_on`、重复或撞上已有 id 的 `ref`——已退役的
+`tags` 字段按不认得的字段拒）、
 点不到的依赖、成环，三者任一都拒整批，一个字节都不落。`link` 交一个数组时是同一把尺子：每一条
 依赖先解析完再逐条连边，一次写入，全部落或一条都不落。
+
+**`dag add --cycle` 是两段串行写。** 词面先落图、再把新节点 `attach` 进命中的线：染色被拒（线的 id
+不在册，或排他闸命中——节点已属另一条线）时，图上那一写不回滚，节点留在图上、读作 `unassigned`，
+等 `cycle add` 收编。
 
 **`info(id, options?)` 是节点详情。** `get` 原样交回记录；`info` 多给只有图能回答的那几格。它的选项是 `DagInfoOptions { verbose?: boolean }`，交回 `DagInfo`，键序固定：
 
@@ -238,6 +243,7 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 | `created_at` / `updated_at` | 只在 `verbose` 时有 |
 | `sessions` | 会话档的两个名单；两个都空时整格缺席 |
 | `completed_at` / `approved_at` | 有那个时刻才给 |
+| `unassigned` | 只在未完成且没有任何线染色、无线持有时有（`true`）：等 `cycle add` / `dag add --cycle` 收编 |
 
 `verbose` 时两个方向的每一项多一个 `status`：依赖那侧缺席读 `(unknown)`（与它的标题同一格），被依赖那侧缺席读空串。`info` 与 `get` 一样是读动词：不持锁、不问 init 门槛；图上没有这个 id 时当场停下。
 
@@ -249,19 +255,29 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 
 | 动作 | 签名 | 一句话语义 |
 | --- | --- | --- |
-| `ledger.cycles.create` | `create(input)` | 立一条线；拾取范围（`tags`）必须声明 |
-| `ledger.cycles.start` | `start(input)` | 立线并按规则钉住开线的节点 |
+| `ledger.cycles.create` | `create(input)` | 立一条线；工作类型 `kind`（`code` 缺省，可选 `art` / `doc` / `none`）在写侧把关 |
+| `ledger.cycles.start` | `start(input)` | 立线、把开线节点染进 `nodes` 子图、钉住其中就绪的；同时写 state.json 顶层的 `current` 默认线指针 |
+| `ledger.cycles.attach` | `attach(id, nodes)` | 把节点染进这条线的 `nodes` 子图（收编 `unassigned`；对已归档线染色即显式解除归档）；一个未完成节点同一时刻只归属一条线，一批是一次写入、要么整批落、要么一个字节都不落 |
+| `ledger.cycles.pause` | `pause(id)` | 写上显式暂停位：不再认领、不再开会话（在手的照常结算）。幂等 |
+| `ledger.cycles.resume` | `resume(id)` | 摘掉暂停位。幂等 |
 | `ledger.cycles.rename` | `rename(id, title)` | 改线的标题 |
 | `ledger.cycles.setPolicy` | `setPolicy(id, key, value)` | 写线自己的策略，交回整个有效集 |
 | `ledger.cycles.list` | `list()` | 全部的线 |
-| `ledger.cycles.current` | `current()` | 唯一手里握着节点的线；多条同时在跑时拒绝点名；没有时为 `null` |
+| `ledger.cycles.current` | `current()` | 未点名时的落线：顶层 `current` 指针命中的线优先，其下是唯一手里握着节点的线；多条同时在跑且无指针时拒绝点名；没有时为 `null` |
 | `ledger.cycles.show` | `show(id)` | 一条线的完整记录 |
 | `ledger.cycles.policies` | `policies(id)` | 这条线的有效策略集：缺省在前，线自己写了的盖上去 |
 | `ledger.cycles.standing` | `standing(id, node)` | 一个节点在这条线里的站况：`holding` / `walked` / `nothing`，外加磁盘上那张票 |
 | `ledger.cycles.holder` | `holder(node)` | 这个节点现在归谁：握着它的那一条线（多于一条时为 `null`）、握着它的全部线、已经走过它的线，外加记录上的全部线——「谁握着」的判定只在这里读一次，词面只把它译成句子 |
-| `ledger.cycles.hold` | `hold(id, nodes)` | 认领一个节点（或一批）进这条线的在册名单：一个节点只属于一条线，一批是一次写入、要么整批落、要么一个字节都不落 |
+| `ledger.cycles.hold` | `hold(id, nodes)` | 认领一个节点（或一批）进这条线的在册名单，未染色的顺手染进 `nodes`：一个未完成节点只归属一条线（按子图与认领双重闸），一批是一次写入、要么整批落、要么一个字节都不落；已交付的节点拒绝认领 |
 | `ledger.cycles.close` | `close(id, input)` | 结算一步：判决进 path，认领放下 |
 | `ledger.cycles.retry` | `retry(id, node?, options?)` | 撤旧票、改写 pending，线册不动；`{ drop: true }` 连认领一起摘掉，会话已经死掉时重来要的是这一档；`{ summary: '…' }` 是改写后那张票上的那句话，没给时用固定的那句 |
+
+**派生读法，盘上一个字都不存。** 运行态（手里有节点）、等待态（人闸）、暂停态（显式
+`paused` 位）、完结与归档态全部派生：一条线的 `nodes` 子图全部交付且手里空着即归档
+（旧记录里没有 `nodes` 的线，手里空着且 path 内节点已全部完成，读侧直接视为已归档）；
+归档线拒绝派发，直到 `cycle add` / `dag add --cycle` 把未完成的工作显式染回去。
+线记录里残留 `status` / `tags` 这类旧键（别的实现或旧版本写下的）当未知键跳过：不抛、
+不拒读整条线，也不参与任何读法。
 
 **`standing` 交回 `CycleStanding { cycle; node; standing; since?; step?; signal }`**：`holding`
 时 `since` 是认领时刻；`walked` 时 `step` 是 path 里最近一条点名它的步（判决与起止时刻）；
@@ -396,16 +412,20 @@ id，写口认的是节点已有的那个目录。
 | `conductor.pluginCommands` | `pluginCommands()` | 装上的插件声明的命令词，按文件夹次序，带路由表认的那个名字 |
 | `conductor.doctor` | `doctor(options?)` | 体检：记录齐全、引用不悬空、没有成环 |
 
-推线几步的口径：`next` 是只读规划；`settle` 只做「这一个节点结束了」一件事——两个门先过（节点
+推线几步的口径：`next` 是只读规划；`settle` 在**同一把记录锁内严格串行四步**——两个门先过（节点
 不在认领名单是 `not_holding`，交接单缺席或还是 `pending` 是 `nothing_to_settle`，都一个字节不动），
-插件的收尾半在拿锁之前问完（扫描、载入、逐个询问都在同一份现场上做，插件答多久都不占着锁），进锁
-后线与交接单各重读一次、结算按重读的这份算，动过的记录先留字节快照、中途失败按快照放回去。落地的
-是：判决进 `path`、认领放下、图落 `completed` / `shelved`，随后收尾插入缝把插件要的节点落图——
-插进来的节点挂在**这一单本该开的下一个节点之前**（结算判据挑中的那个是插入的目标，它被重挂到新
-节点之下），于是它按排序排在那件活的前面；结算自己不补槽、不落材料、不开会话。
+进锁后线与交接单各重读一次、结算按重读的这份算；动过的记录先留字节快照、中途失败按快照放回去。
+四步是：(1) 结算这一单——判决进 `path`、认领放下、图落 `completed` / `shelved`；(2) 收尾插入缝
+（`('close', 'insert')` 的节点级插件）在同锁内询问并落图，插进来的节点挂在**这一单本该开的下一个
+节点之前**（结算判据挑中的那个是插入的目标，它被重挂到新节点之下）、并染色进这条线的 `nodes`
+子图——**任一家插入了新节点，本轮到此为止**，不触发 `cycle_drain`；(3) 仅当这条线的子图内剩余
+未完成节点数为 0 且手里空着时，触发 `('cycle_drain', 'insert')` 插件，同样的询问与落图；(4) 仅当
+所有 `cycle_drain` 插件都未插入（子图仍是清空的）时，这条线从此读作已归档（里程碑）——归档是
+派生读法，不落一个字节。结算自己不补槽、不落材料、不开会话。
 
 `close` 与 `advance` 是同一个应用步的两种收尾：先补满空槽（线自己的 `parallel` 减手里的节点数，
-按图上的次序取，受这条线的选材范围、停点门槛与别的线的持有约束），再读一次计划——交回 `dispatch`
+按图上的次序取，只在这条线自己的 `nodes` 子图内取，受停点门槛、显式暂停位与别的线的持有约束），
+再读一次计划——交回 `dispatch`
 就把手里还没开过会话的格子交给执行者（每格一个赛跑着开，一格里一个会话）。`close` 不交执行者
 （工具在 `RecordOpenOptions.executor` 缺席时的那个档），`advance` 交；两者都不结算——节点结束这件事
 归 `settle`。线自己没有可写开关：想点名下一个节点是 `ledger.cycles.hold`，审批检查点是
@@ -416,8 +436,9 @@ id，写口认的是节点已有的那个目录。
 提示词与运行稿按同样的落点落下（交接单模板随材料交回；线配了 `source: ticket` 的读数且门上有
 生效值时，模板多带一格 `reading`），不开会话、不碰执行者；`dispatch` 是整段派发——先读这一格
 （线、节点）的 `started` 记号：它已经在盘上就直接答 `already_open`（不碰执行者、不写一个字节；
-`session` 缺席，那张收据属于当初开出它的那次调用），否则先过插件的拦下缝（任何一家拦就是拦，
-错误码 `dispatch_blocked`，理由逐条列在错误文案里），再做派发准备（与 `prepare` 同一份材料）。
+`session` 缺席，那张收据属于当初开出它的那次调用），否则先问线自己的调度闸（暂停位或已归档——
+与 `next` 拒派同一把尺，错误码 `dispatch_blocked`，文案即闸句，已含放行命令），再过插件的拦下缝
+（任何一家拦就是拦，错误码同上，理由逐条列在错误文案里），再做派发准备（与 `prepare` 同一份材料）。
 这一格（线、节点）的提示词**已经在盘上**时，准备这一步整个跳过：那份提示词是应用步落的，
 而「提示词在盘上、`started` 记号不在」这一对盘上事实本身就是一次派发，哪怕规划此刻还在等交接单
 ——跳过时不落第二份材料，只落 `started` 记号。绿灯才把请求交给注入的执行者，请求带着这一格解析
@@ -431,15 +452,16 @@ id，写口认的是节点已有的那个目录。
 票据落在 `signals/<线>/<节点>.json`，同一节点的第二张票整文件顶上。
 
 **预演是同一个动作减去效果。** `settlePreview` / `dispatchPreview` 是上面两个写动作的读版：同样的
-门槛（`settle` 那对数、`heldNodeId`、`started` 记号的存在）、同一份判据（`settleClose`）、同一条
-解析链（`modelOf`），插件缝问的是各家自己的预演（`offer_preview` / `check_preview`），
-上下文带 `preview: true`、`run` 拒跑。`dispatchPreview` 把拦下的理由当数据交回（`blocked`），不抛；
+门槛（`settle` 那对数、`heldNodeId`、`started` 记号的存在、线自己的调度闸）、同一份判据
+（`settleClose`）、同一条解析链（`modelOf`），插件缝问的是各家自己的预演（`offer_preview` /
+`check_preview`），上下文带 `preview: true`、`run` 拒跑。`dispatchPreview` 把插件拦下的理由当数据
+交回（`blocked`）而不抛；线自己的调度闸不进这份名单，它与真派发一样当场抛出（错误码与文案同句）。
 `settlePreview` 的 `target` 就是插入缝的落点——这一单本该开的下一个节点，`seam` 是各家预演交回的
 节点（还没有 uuid，所以没有正文），`plan` 是这条线收完之后读到的计划。两个预演都写零字节：材料不落、
 记号不落、认领不落、图不动，进程里没有执行者也能答。命令面用 `--dry-run` 叫它们（`settle --dry-run`、
 `dispatch --dry-run`）；记录内的动作没有这个旗标——它们的预演是 `next`（收尾那半边是 `next` 的
 `after`）。
-`doctor` 两半都接：插件面是严格面——装上的插件先逐插件列一条（名字、摘要、旋钮、标签、
+`doctor` 两半都接：插件面是严格面——装上的插件先逐插件列一条（名字、摘要、旋钮、适用类型、
 方法、来源、命令，外加自带的技能——技能从插件文件夹里数出来，其余全从声明读出），再逐条列坏点；
 记录面四格——`init` 的四份布局
 齐不齐、图有没有环与悬空引用、线手里的节点还在不在图上，以及合并驱动的两个键在不在本项目
@@ -486,9 +508,9 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
   且没有别的线拿着；running = 某条线此刻拿着的 todo。盘上只有三态与线的 `holding`，两个标签
   互斥、读的时候算，谁也不解释谁。
 - **挑点只有一份排序**：紧急乘重要的次序在 `graph` 层只有一份（`rankScores` + `eisenhowerOrder`），
-  `ledger.dag.list` 与规划都从它取，规划只按就绪、这条线自己的选材范围（`tags`）与别的线的持有删行；
-  一条线一次挑到 `parallel` 所容的槽位，被挡在外面的分开说明原因（标签藏了 / 别的线拿着），并列按
-  图上已有的稳定次序。
+  `ledger.dag.list` 与规划都从它取，规划只按就绪、这条线自己的 `nodes` 子图与别的线的持有删行；
+  一条线一次挑到 `parallel` 所容的槽位，被挡在外面的分开说明原因（子图里还有没就绪的 / 别的线拿着），
+  并列按图上已有的稳定次序。显式暂停位与派生的归档态各自有一句自己的停手理由，都排在挑点之前。
 - **停手只有一处**：停手位先由节点自己的 `mode` 定（`checkpoint` 收尾即停、`manual` 的闸在会话
   里、`auto` 收尾就开下一个），线的 `stop_after_nodes` 只能在这之上再加一个停点、不能放宽（它的
   计数只压在 mode 判过之后；不写就没有这个停点）；线自己的 `when_shelved` 决定节点没交付之后这条线走不走。
@@ -511,18 +533,26 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 跑，不联网、不启动外部进程。
 
 - **闭集校验**：声明的顶层键与每格的键都过闭集，未知键拒绝；声明可以列旋钮、读数、度量、
-  来源、文件、命令与合并策略。合并策略写的是驱动实现的那条规则（`merge.strategy`，今天只有
+  来源、文件、命令、适用类型与合并策略。`applies_to` 是类型订阅：一个非空的线类型词表
+  （`code` / `art` / `doc` / `none`），声明了它的插件只在 `kind` 命中的线上被问；不写这一格的
+  插件不按类型订阅，任何线上都被问（`none` 线是纯净执行，类型订阅的插件一概不被问）。
+  合并策略写的是驱动实现的那条规则（`merge.strategy`，今天只有
   `by-entry`，按条目求并）：写一个驱动还没有的策略，声明期就拒绝、文案点名它还没实现——合并是一次
   进程调用，没有插件装载的上下文，执行归驱动（见 [merge.md](merge.md)）。旋钮格必带 `kind` 与
   `default`：`default` 写 `null` 表示这一格没有出厂值，
   写具体值就按它当出厂值（种类不合同样是声明问题）；字段缺席也是声明问题，整个插件不可用——
-  不只是这一格落空。时机只有两个（close 收尾 / dispatch 派发），与动作（insert 插入 /
-  block 拦下）合成一格才算数——close 只能插入，dispatch 只能拦下，声明出表外的格子、
+  不只是这一格落空。时机有三个（close 收尾 / cycle_drain 子图排空 / dispatch 派发），与动作（insert 插入 /
+  block 拦下）合成一格才算数——close 与 cycle_drain 只能插入，dispatch 只能拦下，声明出表外的格子、
   或只写时机不写动作，都是声明问题。
-- **两道门**：收尾插入——插件交一份 offer（节点标题、标签、正文），经核心机制落图，
-  节点、spec.md、依赖边都成为图的一部分；派发拦下——各家各交一句理由，任何一家拦就是拦
-  （错误码 `dispatch_blocked`，理由逐条列在错误文案里）。插入只发生在收尾这一步——`settle`，以及
-  把结算串起来的 `close` / `advance`；`next` 是只读规划，不写记录、不插节点。
+- **插入与拦下两道门，加一道排空门**：收尾插入——插件交一份 offer（节点标题、去重身份、正文），经核心
+  机制落图，节点、spec.md、依赖边都成为图的一部分，并染色进所属线的 `nodes` 子图；`cycle_drain`
+  插入——线自己的子图清空且手里空着时被问，插出的节点同样染色进这条线，下一轮照常调度；派发拦下——
+  各家各交一句理由，任何一家拦就是拦（错误码 `dispatch_blocked`，理由逐条列在错误文案里）。插入只
+  发生在收尾与排空这两步——都在 `settle` 的同一把锁内串行（见推线几步的口径）；`next` 是只读规划，
+  不写记录、不插节点。
+- **offer 的去重身份**：offer 可带 `identity`（度量的方法名，或插件自己的名字；缺席读插件名），
+  落地的节点把它写进 `inserted_by` 格。`ctx.nodesInsertedBy(identity)` 读回还开着（todo）的同身份
+  节点——一度量同时只有一个活节点，就是靠这一格去重。
 - **每个时机欠一份预演**：实现入口在 `offer` / `check` 旁边交出 `offer_preview` / `check_preview`，
   同一条判据、同一套上下文——预演的上下文能读（`knob` / `reading` / `capture`），`run` 拒跑并留
   一句 WARNING（效果归真时机）。没有预演的插件照常在真时机里生效；预演时它被跳过、留一条点名的
@@ -533,7 +563,7 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
   内置设置名、插件命令撞核心动词，都是核心赢并报告。
 - **宿主上下文**：插件在一个时机看到的是调用方已读好的现场（线记录、手里的节点、交接单、
   图快照）加几样能力：按名字取旋钮（走 `superworker.config` 的整条解析链，插件声明的旋钮并入同一张
-  清单）、取读数、按标签取节点、在本进程内跑一个插件命令（交回它是否真的跑起来了：词没人
+  清单）、取读数、按去重身份取还开着的插入节点、在本进程内跑一个插件命令（交回它是否真的跑起来了：词没人
   认领、实现没有入口、命令抛错都是没跑起来；跑完而没答文本仍算跑起来了）、节点 spec.md
   的落点、把命令行上一个目录换成「它落在哪个项目根上」（`ctx.projectRootOf(named, start)`：运行期与
   doctor 替身两处装配递进去的都是引擎那一个 `projectRootOf`，插件问到的就是引擎自己的词答的那一个
@@ -603,7 +633,7 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 | 设置 | `not_a_project` | 交给设置动词的那个目录自己没有 `.superworker`（不往上猜） |
 | 设置 | `invalid_config_file` | 那一层文件的 JSON 顶层得是一个对象（键 -> 值），别的形状报这个码 |
 | 设置 | `worktree_mode_unsupported` | 按模式读 `worktree_mode` 读到的不是 `off` / `fork`（`reuse` 一读到就拒绝）；模式原样交回，什么都没改 |
-| 流水线 | `dispatch_blocked` | 派发被插件的门拦下（理由逐条在文案里，什么都没改） |
+| 流水线 | `dispatch_blocked` | 派发被门拦下：插件的拦下缝（理由逐条在文案里），或线自己的调度闸（暂停位 / 已归档，文案即闸句、带放行命令）；什么都没改 |
 | 流水线 | `nothing_to_settle` | 收线结算被拒：这个节点的交接单缺席或还是 `pending`，没有判决可结算 |
 | 流水线 | `not_holding` | 点名的节点不在这条线的认领名单上：票没处写、这条线没东西可结算 |
 

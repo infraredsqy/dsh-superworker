@@ -6,19 +6,19 @@ Landing and launching are two distinct steps: **landing writes records without o
 
 ## 1. Land the Cycle
 
-- **Reuse an existing cycle**: no reactivation command is needed—keep the cycle id and advance or hold directly in Step 4 (`advance --cycle <line>` or `hold <node> --cycle <line>` + `dispatch <line>`; if stopped on a checkpoint or shelved node, run `dag approve <node>` or `dag revive <node>` first).
-- **Open a new cycle (standard, auto-picking by rank)**:
+- **Reuse an existing cycle**: no reactivation command is needed—color the new nodes into its subgraph first (`cycle add <line> <node…>`; `hold <node> --cycle <line>` colors and claims in one step), keep the cycle id, and advance in Step 4 (`advance --cycle <line>`; if stopped on a checkpoint or shelved node, run `dag approve <node>` or `dag revive <node>` first; an archived line un-archives the moment unfinished work is colored in).
+- **Open a new cycle (standard, one step: create, color, pin the ready ones)**:
   ```pwsh
-  cycle start <slug> --title "<user's exact words>" --tags <tags>
+  cycle start <slug> --title "<user's exact words>" --nodes <id1,id2,…>
   ```
-  Creates the cycle and pins the top-ranked ready node(s) (`--parallel` defaults to 1).
-- **Open a new cycle (user explicitly named one node to start)**:
+  The ready nodes among `--nodes` become the opening cells (`--parallel` defaults to 1).
+- **Open a new cycle (no pinning yet)**:
   ```pwsh
-  cycle create <slug> --title "<user's exact words>" --tags <tags>
+  cycle create <slug> --title "<user's exact words>" --kind <code|art|doc|none>
   ```
-  Creates the cycle without pinning any node, leaving Step 4's `hold` to pin the named node.
+  Then color the subgraph in with `cycle add <slug> <node…>`, leaving Step 4's `hold` to pin the named node.
 
-`--tags` is required and must match the new nodes' tags. The `Node:` lines in `cycle current` and `STARTED:` from `cycle start` record which nodes the cycle holds; sessions do not open until Step 4.
+`kind` defaults to `code`; `none` is pure execution—type-subscribed plugins (issue, test-audit, anything declaring `applies_to`) are never asked on such a line. `cycle start` also writes the default-line pointer (`current`), so later calls without `--cycle` land on this line. The `Node:` lines in `cycle current` and `STARTED:` from `cycle start` record which nodes the cycle holds; sessions do not open until Step 4.
 
 ## 2. Commit Records
 
@@ -33,7 +33,7 @@ plan --cycle <line> --json
 (Omit `--cycle` when only one cycle is currently running.)
 
 - The output must point to a dispatchable node.
-- If no node is ready, go back and fix the graph; if blocked by tags or a gate, report the `reason` verbatim—**never hand over a command that cannot run**.
+- If no node is ready, go back and fix the graph; if blocked by a gate, the pause bit, or the derived archive, report the `reason` verbatim (a pause lifts with `cycle resume <line>`; an archived line runs again once `cycle add` colors unfinished work back in)—**never hand over a command that cannot run**.
 - If the user named a specific node, also check `dag info <node_id>`: it must be `todo` with every dependency `completed`. Otherwise report its current state and wait until it is ready.
 
 ## 4. Launch

@@ -47,13 +47,13 @@ describe('doctor is strict about a copy of the issue plugin', () => {
     expect(report.ok).toBe(true);
   });
 
-  it('a deliberately broken copy: doctor names each spot — unknown key, line not declared, missing dedup tag, implementation that will not load', async () => {
+  it('a deliberately broken copy: doctor names each spot — unknown key, line not declared, missing dedup method, implementation that will not load', async () => {
     await lab.superworker.ledger.init();
     installCorruptedCopy((decl) => {
       decl.wat = 1;
       const metrics = (decl.metrics as Record<string, Record<string, unknown>>).issue_pool_weight;
       metrics.line = 'not_declared';
-      delete metrics.tag;
+      delete metrics.method;
     }, true);
     const report = await lab.superworker.conductor.doctor();
     expect(report.ok).toBe(false);
@@ -61,7 +61,7 @@ describe('doctor is strict about a copy of the issue plugin', () => {
     expect(detail).toContain('plugin "issue"');
     expect(detail).toContain('unknown key "wat"');
     expect(detail).toContain('metric "issue_pool_weight" is judged against "not_declared", which the plugin does not declare as a knob');
-    expect(detail).toContain('metric "issue_pool_weight" needs a tag');
+    expect(detail).toContain('metric "issue_pool_weight" needs a method');
     expect(detail).toContain('impl.mjs failed to load');
   });
 });

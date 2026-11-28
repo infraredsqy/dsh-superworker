@@ -8,6 +8,11 @@
       "path": [],
       "created_at": "@t1@",
       "updated_at": "@t2@",
+      "nodes": [
+        "@node-a@",
+        "@node-b@",
+        "@node-c@"
+      ],
       "tags": [
         "writing"
       ]

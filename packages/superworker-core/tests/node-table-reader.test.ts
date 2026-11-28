@@ -119,7 +119,7 @@ function graphVerbs(): Array<[string, () => Promise<unknown>]> {
     ['config.unset { node }', () => config.unset('proj_depth', { node: 'a' })],
     ['sessions.list', () => sessions.list()],
     ['sessions.show', () => sessions.show('a')],
-    ['cycles.start', () => cycles.start({ id: 'c1', tags: ['coding'] })],
+    ['cycles.start', () => cycles.start({ id: 'c1', nodes: ['a'] })],
   ];
 }
 
@@ -173,9 +173,10 @@ describe('what a missing key reads as: one table, so every verb sees the same gr
     // A node nobody owns the id of is not on the graph (this is the node layer's own word for it).
     const config = createConfigNamespace(root, { homeDir: home, declaredKnobs: DECLARED });
     expect(await refusalCodeOf(() => config.get('proj_depth', { node: 'a' }))).toBe('node_not_found');
-    // And a line cannot be started on an empty graph: the graph answered "nothing ready", not "no record".
-    await expect(createCyclesNamespace(root).start({ id: 'c1', tags: ['coding'] }))
-      .rejects.toThrow('no ready node');
+    // And a line cannot be started on an empty graph: the graph's own reading answers first — the
+    // opening id resolves against nothing.
+    await expect(createCyclesNamespace(root).start({ id: 'c1', nodes: ['a'] }))
+      .rejects.toThrow('not found');
   });
 
   it('cells that cannot be a node record are dropped by the one reading, so no verb reads a phantom node', async () => {
@@ -277,8 +278,8 @@ describe('the table owns its keys: an inherited name is no node', () => {
     expect(await dag.validate()).toMatchObject({ ok: true, total: 2, status_counts: { todo: 2 } });
     expect(await sessions.show('__proto__')).toMatchObject({ node: '__proto__', title: 'owned proto' });
     expect(await config.get('proj_depth', { node: '__proto__' })).toEqual({ value: 6, source: 'builtin' });
-    // A line claims it like any other node: the ranking it picks through is the same score tables.
-    const line = await cycles.start({ id: 'c1', tags: ['coding'] });
+    // A line colors and pins it like any other node: the ranking it picks through is the same score tables.
+    const line = await cycles.start({ id: 'c1', nodes: ['__proto__', 'real'] });
     expect(line.holding.map((cell) => cell.id)).toContain('__proto__');
   });
 

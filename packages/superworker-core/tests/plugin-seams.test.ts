@@ -25,7 +25,7 @@ function greeterFiles(spec: string): Record<string, string> {
     'impl.mjs': [
       'const SPEC = ' + JSON.stringify(spec) + ';',
       'export function offer() {',
-      "  return { title: 'Greeter: say hello', tags: ['demo'], spec_of: () => SPEC,",
+      "  return { title: 'Greeter: say hello', identity: 'greeter:demo', spec_of: () => SPEC,",
       "          why: 'greeter fires at every close', note: 'fixed offer' };",
       '}',
     ].join('\n'),
@@ -72,21 +72,24 @@ describe('close: settlement and the insertion seam each land their own part', ()
       const graph = await lab.superworker.ledger.dag.list();
       const inserted = graph.find((row) => row.title === 'Greeter: say hello');
       expect(inserted).toBeDefined();
-      expect(inserted!.tags).toEqual(['demo']);
+      expect(inserted!.unassigned).toBeUndefined(); // it colored into c1's subgraph
       const record = await lab.superworker.ledger.dag.get(inserted!.id);
       expect(record).not.toBeNull();
       expect(record!.status).toBe('todo');
       expect(record!.mode).toBe('auto');
-      // The text travels one way: it is the new node's spec.md and nothing is copied onto the record.
+      // The dedupe identity is the landed node's `inserted_by` cell.
+      expect(record!.inserted_by).toBe('greeter:demo');
+      // The text travels one way: it is the new node's spec.md and nothing else is copied onto the record.
       expect(Object.keys(record!).sort()).toEqual([
-        'created_at', 'dependencies', 'mode', 'status', 'tags', 'title', 'updated_at',
+        'created_at', 'dependencies', 'inserted_by', 'mode', 'status', 'title', 'updated_at',
       ]);
       expect(record!.dependencies).toEqual([nodeId]);
       expect(readFileSync(join(recordPaths(lab.root).nodesDir, inserted!.id, 'spec.md'), 'utf8')).toBe(SPEC_A);
       // Settlement and insertion in one close: the verdict enters path, the closed node lands completed, and the
-      // freed slot is claimed for the inserted node — it precedes the next pick in the ranking, so the open hand
-      // fills with it rather than with the work that was going to run.
+      // freed slot is claimed for the inserted node — it is this line's work now (colored in), and it precedes
+      // the next pick in the ranking. The subgraph carries both: the closed node it walked, and the insertion.
       expect(returned.holding.map((item) => item.id)).toEqual([inserted!.id]);
+      expect(returned.nodes).toEqual([nodeId, inserted!.id]);
       expect(returned.path).toHaveLength(1);
       expect(returned.path[0]).toMatchObject({ node: nodeId, result: 'completed' });
       expect((await lab.superworker.ledger.dag.get(nodeId))!.status).toBe('completed');
@@ -103,7 +106,7 @@ describe('close: settlement and the insertion seam each land their own part', ()
         'impl.mjs': [
           'const SPEC = ' + JSON.stringify(SPEC_B) + ';',
           'export function offer() {',
-          "  return { title: 'Second node', tags: [], spec_of: () => SPEC };",
+          "  return { title: 'Second node', identity: 'second:probe', spec_of: () => SPEC };",
           '}',
         ].join('\n'),
       });

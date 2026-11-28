@@ -15,15 +15,15 @@ Run `cycle list` first, then route by input and state:
 
 ## Start-up (No Cycle Yet)
 
-Prerequisite: the graph must have at least one ready node. If the graph is empty, stop and ask the user to design the graph via `/sw-route` first.
+Prerequisite: the graph must have at least one ready node, and that node must belong to the new line—color work in with `--nodes` (or `cycle add`). If the graph is empty, stop and ask the user to design the graph via `/sw-route` first.
 
 ```pwsh
-cycle start <slug> --title "<user's exact words>" --tags coding,writing
+cycle start <slug> --title "<user's exact words>" --nodes <ready node ids>
 advance --json
 ```
 
-- Multiple cycles can be created concurrently without any status lock; bare `advance` requires `--cycle <id>` when more than one cycle is running.
-- `--tags` is **required** even when the graph has only one line. `--title` takes only the user's exact words (used as the cycle name, never injected into prompts).
+- Multiple cycles can be created concurrently; bare `advance` lands on the line the default pointer (`current`) names—name `--cycle <id>` explicitly to override it.
+- `--nodes` is **required** for `cycle start` (a start colors and pins; a line with nothing colored in refuses). The nodes colored in are the line's whole subgraph: only they will ever be scheduled on this line. `kind` defaults to `code`; pass `--kind none` for a pure-execution line with no type-subscribed plugins. `--title` takes only the user's exact words (used as the cycle name, never injected into prompts).
 
 ## Stopping After `advance`
 

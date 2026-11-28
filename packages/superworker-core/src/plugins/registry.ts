@@ -4,7 +4,7 @@
  *
  * - `scan.ts` — the load scan: the plugin directory, the folder entries, the implementation loader;
  * - `declare.ts` — the closed-set validation of one declaration, and the names across plugins;
- * - `tables.ts` — the merged tables: knobs, readings, tags, methods, the listing;
+ * - `tables.ts` — the merged tables: knobs, readings, methods, the listing;
  * - `skills.ts` — a plugin's own skills, and the two ways they disagree with a declaration;
  * - `doctor.ts` — doctor's strict face: declarations, implementations, sources, a real question put to
  *   each implementation on a stand-in project;
@@ -29,7 +29,6 @@ export {
   readingsOf,
   shadowedKnobs,
   sourcesOf,
-  tagsOf,
 } from './tables';
 
 export { PLUGIN_SKILL_FILE, PLUGIN_SKILLS_DIR, skillFolders, skillProblems } from './skills';

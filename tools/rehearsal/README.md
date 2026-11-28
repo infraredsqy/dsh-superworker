@@ -27,10 +27,8 @@ git -C C:\Users\inf_NAS\dsh-rehearsal init
 
 ```pwsh
 superworker init
-superworker cycle create rehearsal --tags writing
-superworker cycle start rehearsal --tags writing      # create/start 都强制 --tags
-superworker config set parallel 2 --cycle rehearsal  # 并行旋钮现名 parallel，写在线层
-superworker dag add --from-file <仓库>\tools\rehearsal\graph.json   # 不带 --project，在场地 cwd 下执行
+superworker dag add --from-file <仓库>\tools\rehearsal\graph.json   # 不带 --project，在场地 cwd 下执行；从回显抄下五个节点 id
+superworker cycle start rehearsal --nodes <五个节点id逗号分隔> --parallel 2  # 立线即染五节点、钉开场；kind 缺省 code，--parallel 写线层
 ```
 
 - 登记前抹掉 `DSH_SESSION_ID` 再执行 `dag add`：否则注册者会话会被记成节点出生条目，杀死 t0 空态。

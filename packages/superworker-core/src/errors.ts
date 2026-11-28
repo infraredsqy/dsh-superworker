@@ -33,8 +33,10 @@
  *
  * The pipeline (`src/conductor.ts`) adds two codes of its own besides `dispatch_blocked`:
  *
- * - `dispatch_blocked`   dispatch was stopped by a plugin gate (the reasons are listed one per line
- *                        in the message, nothing was touched).
+ * - `dispatch_blocked`   dispatch was stopped by a gate: a plugin's (the reasons are listed one per
+ *                        line in the message) or the line's own schedule gate (a paused or archived
+ *                        line; the message carries the block's own sentence, the way back included),
+ *                        nothing was touched.
  * - `nothing_to_settle`  closing a line is refused: this node's handoff ticket is missing or
  *                        still `pending`, so there is no verdict to settle (the marker left by a
  *                        re-run is refused the same way), nothing was touched.

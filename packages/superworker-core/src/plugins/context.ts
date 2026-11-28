@@ -160,8 +160,8 @@ export interface ContextOptions {
   readonly target?: PluginInsertTarget | null;
   /**
    * Whether this round is a rehearsal: the context then carries `preview: true`, and `run` refuses (its
-   * effect belongs to the real timing). The read side — knobs, readings, tags, `capture` — is the same,
-   * so a plugin's preview sees the scene its real door would see.
+   * effect belongs to the real timing). The read side — knobs, readings, `nodesInsertedBy`, `capture` —
+   * is the same, so a plugin's preview sees the scene its real door would see.
    */
   readonly preview?: boolean;
   /**
@@ -293,12 +293,11 @@ export function createContext(options: ContextOptions): PluginContext {
       return computedValue(key);
     },
 
-    nodesWithTag(tag: string): string[] {
+    nodesInsertedBy(identity: string): string[] {
       const out: string[] = [];
       for (const [id, node] of Object.entries(context.dag.nodes)) {
         if (node === null || typeof node !== 'object' || node.status !== 'todo') continue;
-        const tags = Array.isArray(node.tags) ? node.tags.filter((t) => typeof t === 'string') : [];
-        if (tags.includes(tag)) out.push(id);
+        if (node.inserted_by === identity) out.push(id);
       }
       return out.sort();
     },

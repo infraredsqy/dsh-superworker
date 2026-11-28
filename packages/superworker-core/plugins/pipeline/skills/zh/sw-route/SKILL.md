@@ -15,7 +15,7 @@ disable-model-invocation: true
 你扮演**产品经理 / 设计师**：负责把想法聊清楚、把依赖图维护准确，把实现细节留给下游（`sw-conduct`）。
 
 - **需求落图**：先退一步对齐用户真正要什么，再分析价值、范围与依赖，确认后落成节点
-- **改图**：增删节点、修改标题/模式/重量/标签、增删依赖边、调整状态
+- **改图**：增删节点、修改标题/模式/重量、增删依赖边、调整状态，以及把工作染进线（`cycle add` / `dag add --cycle`）
 - **查图**：列出图结构、查看就绪节点与单个节点状态
 
 ## 节点质量标准
@@ -37,7 +37,7 @@ disable-model-invocation: true
 1. 读 `shared/superworker/philosophy.md`；与用户沟通遵守 `shared/superworker/talking.md`（每次一个问题、四要素齐全、术语层级按 `config get answer`）。
 2. 读项目 `docs/` 与相关规格文档。
 3. **建图或改图时**（纯查图跳过），用 `config get test_tier` 查看测试档（`full` / `minimal`，默认 `full`）。若该项目尚未配置且本次需要 `minimal`，只问一次并给出建议（demo/快速原型 → `minimal`，长期维护产品 → `full`），由用户拍板后执行 `config set test_tier minimal` 写入 `.superworker/config.json`。两档定义见 [`../sw-conduct/SKILL.md`](../sw-conduct/SKILL.md) 的「测试档与验证」。**禁止把配置写入项目根的 `AGENTS.md` / `CLAUDE.md`**；`worktree_mode` 同理，走 `config set worktree_mode`。
-4. 读图与 cycle 状态：先调用 `dag --help` 确认命令集，再用 `dag list` 看图骨架（默认只列未完成节点，`completed` 历史不在其中——确实要看历史时加 `--all` 或 `--status completed`；或针对具体功能用 `dag search` 合并正则如 `a|b|c` 检索），命中节点后用 `dag info` 查看详情与直接依赖，需要时按路径读 `spec.md`。同时执行 `cycle list` 和 `cycle current`，确认当前活跃的 cycle 及其 `tags` 覆盖范围。
+4. 读图与 cycle 状态：先调用 `dag --help` 确认命令集，再用 `dag list` 看图骨架（默认只列未完成节点，`completed` 历史不在其中——确实要看历史时加 `--all` 或 `--status completed`；或针对具体功能用 `dag search` 合并正则如 `a|b|c` 检索），命中节点后用 `dag info` 查看详情与直接依赖，需要时按路径读 `spec.md`。同时执行 `cycle list` 和 `cycle current`，确认在跑的线（各自的状态与 `kind`）；还没有任何线认领的工作会在 `dag list` 行里带 `"unassigned": true` 点名。
 
 用户已定过的全局/cycle 约束会随上下文注入，直接遵守，不要猜测。
 
@@ -60,7 +60,7 @@ disable-model-invocation: true
 - **价值**：是否必要，能否带来目标体验。
 - **与已有节点的关系**：判断是否同属某特性、存在先后顺序、共享前置或完全独立；「独立」必须经过核查再下结论。
 - **依赖边**：基于图、文档与实际代码推断前后置。**改动同一批文件的两个节点必须连先后边**（并行节点各自开 worktree，缺边会导致合并冲突）。重叠判断以实现层实际文件集为准，不确定时派 subagent 查清，不凭 spec 印象猜。**分工原则**：文件冲突靠加边解决，不靠调低 `parallel` 规避；若多个节点两两冲突无法成无环图，说明应合并为一个节点。
-- **归线（cycle）**：若有正在跑的 cycle 且其 `tags` 覆盖新节点，直接归入；否则给出两个选项让用户选——复用已有线（直接 `advance --cycle <line>` 或 `hold <node> --cycle <line>`，无需重新激活），或新开一条线（`cycle start` / `cycle create`，见 [`docs/cycle-launch.md`](docs/cycle-launch.md)）。**是否复用旧线只能由用户决定**。
+- **归线（cycle）**：归属是显式的——只有被线染进 `nodes` 子图的节点才会被调度，且一个未完成节点同一时刻只归属一条线。给出两个选项让用户选——收编进已有线（`cycle add <line> <node…>`；建节点时就入线用 `dag add <title> --cycle <line>`；`hold <node> --cycle <line>` 则染色加认领一步到位），或新开一条线（`cycle start <slug> --nodes <ids>`，见 [`docs/cycle-launch.md`](docs/cycle-launch.md)）。**是否复用旧线只能由用户决定**。
 
 #### 为每项任务选路
 
@@ -103,14 +103,14 @@ disable-model-invocation: true
 
 **新增节点（写文件前先读 [`docs/node-spec.md`](docs/node-spec.md)）：**
 1. **标题自描述**：脱离文档也能看懂，禁用「方向 X」「第 X 部分」等内部编号。
-2. **携带属性**：写入已确认的 `mode`、`weight`、`tags`。
+2. **携带属性**：写入已确认的 `mode` 与 `weight`；已定归属线时点名 `--cycle`。
 3. **连齐上下游**：既连前置依赖，也检查已有节点是否应依赖它；核对拓扑，避免意外孤点。同批节点间的依赖写入行文件的 `depends_on`（用 `ref` 引用）；给已有节点补边用 `dag depend <node> --on a,b,c`。
 4. **批量创建并落盘**：用行文件执行一次 `dag add --from-file` 获取各节点 id 与路径，再直接写入各节点的 `intention.md` 和 `spec.md`（新文件无需先 read；互不依赖的写入可放同一条消息）。
 5. **出生会话自动记录**：工具在创建时自动写入 `sessions.discussion`（可通过 `session show <node>` 溯源，仅本机有效），无需手写。
 6. **汇报拓扑**：向用户说明新节点及其上下游位置。
 
 **修改图：**
-- 标题、`mode`、`weight`、`tags` 均可修改。
+- 标题、`mode`、`weight` 均可修改。
 - **连边、去边、删节点前**先查上下游，把受影响的连接告知用户；改完复核拓扑。
 - **删节点**会连带删除其 spec；存在下游依赖时工具会拒绝并列出依赖方，仅在用户明确要求「连边一起断」时绕过。
 - **改状态**：节点自身状态只有 `todo` / `shelved` / `completed`（运行中状态由 cycle 派生）。暂缓标 `shelved`，重做放回 `todo`；不要替 `sw-conduct` 手动标 `completed`。

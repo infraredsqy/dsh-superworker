@@ -45,9 +45,10 @@ async function station(io: WordsIO): Promise<string> {
   await call(io, ['init']);
   await call(io, ['dag', 'add', 'the first node']);
   await call(io, ['dag', 'add', 'the second node']);
-  await call(io, ['cycle', 'start', 'c1', '--tags', 'coding']);
-  return JSON.parse(readFileSync(join(io.root, '.superworker', 'state.json'), 'utf8'))
-    .cycles.find((cycle: { id: string }) => cycle.id === 'c1').holding[0].id as string;
+  const ids = graphIds(io.root);
+  // The start colors both in and pins the ready head (the cap defaults to one).
+  await call(io, ['cycle', 'start', 'c1', '--nodes', ids.join(',')]);
+  return ids[0]!;
 }
 
 function record(root: string, name: string): Buffer {

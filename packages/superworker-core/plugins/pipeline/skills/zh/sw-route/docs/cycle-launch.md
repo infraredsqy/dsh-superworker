@@ -6,19 +6,19 @@
 
 ## 1. 落线
 
-- **复用已有线**：无需任何“激活”命令，直接记下线名，第 4 步用 `advance --cycle <line>` 或 `hold <node> --cycle <line>` + `dispatch <line>` 即可推进（若该线正停在检查点或搁置节点，先 `dag approve <node>` 或 `dag revive <node>`）。
-- **开新线（常规，按排名自动挑选节点）**：
+- **复用已有线**：无需任何“激活”命令；新节点先用 `cycle add <line> <node…>` 染进它的子图（`hold <node> --cycle <line>` 则染色加认领一步到位），再记下线名，第 4 步用 `advance --cycle <line>` 推进（若该线正停在检查点或搁置节点，先 `dag approve <node>` 或 `dag revive <node>`；已归档的线在染色后即解除归档）。
+- **开新线（常规，一步到位：建线、染色、按排名钉住就绪节点）**：
   ```pwsh
-  cycle start <slug> --title "<用户原话>" --tags <tags>
+  cycle start <slug> --title "<用户原话>" --nodes <id1,id2,…>
   ```
-  建线并按排名钉住头几个节点（`--parallel` 默认 1）。
-- **开新线（用户明确点名只跑某一个节点）**：
+  `--nodes` 里就绪的那些成为开线 cell（`--parallel` 默认 1）。
+- **开新线（只建线、不预先钉节点）**：
   ```pwsh
-  cycle create <slug> --title "<用户原话>" --tags <tags>
+  cycle create <slug> --title "<用户原话>" --kind <code|art|doc|none>
   ```
-  只建线，不预先钉节点，留给第 4 步 `hold` 指定节点。
+  随后用 `cycle add <slug> <node…>` 染入子图，留给第 4 步 `hold` 指定节点。
 
-`--tags` 必填，必须与这批节点的 tag 匹配。`cycle current` 的 `Node:` 行与 `cycle start` 输出的 `STARTED:` 仅表示线已握住的节点，会话要到第 4 步才会真正打开。
+`kind` 缺省 `code`；`none` 表示纯净执行——按类型订阅的插件（issue、test-audit 等声明 `applies_to` 的）在这条线上一概不被触发。`cycle start` 同时会把默认线指针写到 `current`，之后不带 `--cycle` 的调用都落到这条线。`cycle current` 的 `Node:` 行与 `cycle start` 输出的 `STARTED:` 仅表示线已握住的节点，会话要到第 4 步才会真正打开。
 
 ## 2. 提交记录
 
@@ -33,7 +33,7 @@ plan --cycle <line> --json
 （只有一条正在跑的线时可省略 `--cycle`。）
 
 - 输出必须指向一个可派发的节点。
-- 若图里没有就绪节点，先回去补图；若被 tag 或闸门拦下，照实向用户说明 `reason`——**绝不递出一条跑不动的指令**。
+- 若图里没有就绪节点，先回去补图；若被闸门、暂停位或归档态拦下，照实向用户说明 `reason`（暂停用 `cycle resume <line>` 解除；已归档的线要 `cycle add` 染回未完成的工作才再跑）——**绝不递出一条跑不动的指令**。
 - 若用户点名了具体节点，额外用 `dag info <node_id>` 核对：必须为 `todo` 且所有依赖均为 `completed` 才能起跑；否则向用户说明当前阻塞状态，等就绪后再跑。
 
 ## 4. 起跑

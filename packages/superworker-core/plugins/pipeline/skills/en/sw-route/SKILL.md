@@ -15,7 +15,7 @@ disable-model-invocation: true
 You act as a **product manager / designer**: align on what is actually needed, keep the dependency graph accurate, and leave implementation details to downstream (`sw-conduct`).
 
 - **Requirement routing**: step back to align on the real goal, analyze value, scope, and dependencies, then write confirmed nodes into the graph
-- **Graph maintenance**: add/remove nodes, update titles/mode/weight/tags, connect/disconnect edges, adjust statuses
+- **Graph maintenance**: add/remove nodes, update titles/mode/weight, connect/disconnect edges, adjust statuses, and color work into cycles (`cycle add` / `dag add --cycle`)
 - **Graph queries**: inspect graph structure, ready nodes, and individual node states
 
 ## Node Quality Standards
@@ -37,7 +37,7 @@ Write in a crisp, professional specification register rather than prose. Choose 
 1. Read `shared/superworker/philosophy.md`; communicate with the user following `shared/superworker/talking.md` (one question at a time, all four elements, terminology matched to `config get answer`).
 2. Read the project's `docs/` and relevant specifications.
 3. **When creating or modifying the graph** (skip for pure queries), check `config get test_tier` (`full` / `minimal`, default `full`). If unset on this project and this run needs `minimal`, ask once with a recommendation (demo/prototype → `minimal`; long-term product → `full`), then write the user's decision with `config set test_tier minimal` into `.superworker/config.json`. See "Test Tier and Verification" in [`../sw-conduct/SKILL.md`](../sw-conduct/SKILL.md). **Never write settings into root `AGENTS.md` or `CLAUDE.md`**; `worktree_mode` works the same way via `config set worktree_mode`.
-4. Read the DAG and cycles: run `dag --help` to confirm commands, then `dag list` for the skeleton—it lists the unfinished nodes only (`--all` or `--status completed` adds the `completed` history back when that history is what you are reading), or `dag search` with a merged regex like `a|b|c` for a specific feature. For matching nodes, inspect `dag info` and direct dependencies, and read `spec.md` by path if needed. Run `cycle list` and `cycle current` to see running/waiting cycles and their `tags` coverage.
+4. Read the DAG and cycles: run `dag --help` to confirm commands, then `dag list` for the skeleton—it lists the unfinished nodes only (`--all` or `--status completed` adds the `completed` history back when that history is what you are reading), or `dag search` with a merged regex like `a|b|c` for a specific feature. For matching nodes, inspect `dag info` and direct dependencies, and read `spec.md` by path if needed. Run `cycle list` and `cycle current` to see the lines in flight (their state and `kind`); `dag list` rows name the work no line owns yet (`"unassigned": true`).
 
 Active global/cycle constraints are already injected into context; follow them directly rather than guessing.
 
@@ -60,7 +60,7 @@ Check four things while splitting:
 - **Value**: whether the item is necessary and delivers the target experience.
 - **Relation to existing nodes**: check whether it shares a feature, has an ordering, shares a prerequisite, or is truly independent ("independent" requires verification).
 - **Dependencies**: infer prerequisites from the graph, docs, and code. **Two nodes that modify the same set of files must have a precedence edge** (parallel nodes run in separate worktrees; missing edges cause merge collisions). Judge overlap from actual implementation files (dispatch a subagent to inspect if unsure), not from impressions of the spec. **Edge vs `parallel` rule**: resolve file collisions with edges, never by lowering `parallel`; if pairwise collisions form a cycle, merge those nodes into one.
-- **Cycle assignment**: assign to a running cycle whose `tags` cover the new nodes. If none fits, offer the user two choices: reuse an existing cycle (run `advance --cycle <line>` or `hold <node> --cycle <line>` directly—no reactivation needed) or open a new cycle (`cycle start` / `cycle create`, see [`docs/cycle-launch.md`](docs/cycle-launch.md)). **Only the user can decide to reuse an existing cycle.**
+- **Cycle assignment**: ownership is explicit—only nodes a line colors into its `nodes` subgraph ever run, and one unfinished node belongs to one line at a time. Offer the user two choices: take the nodes into an existing line (`cycle add <line> <node…>`, or `dag add <title> --cycle <line>` right at birth; `hold <node> --cycle <line>` colors and claims in one step), or open a new line (`cycle start <slug> --nodes <ids>`, see [`docs/cycle-launch.md`](docs/cycle-launch.md)). **Only the user can decide to reuse an existing line.**
 
 #### Choosing a Path per Item
 
@@ -103,14 +103,14 @@ Check the concurrency cap in [`shared/superworker/subagents.md`](shared/superwor
 
 **Adding nodes (read [`docs/node-spec.md`](docs/node-spec.md) first):**
 1. **Self-describing titles**: clear without external context; avoid internal numbering like "Direction X" or "Part X."
-2. **Set attributes**: include the confirmed `mode`, `weight`, and `tags`.
+2. **Set attributes**: include the confirmed `mode` and `weight`; name the owning line (`--cycle`) when there is one.
 3. **Connect edges**: check both upstream prerequisites and downstream dependents; verify topology to avoid unintended orphans. Intra-batch edges go in `depends_on` via `ref`; edges to existing nodes use `dag depend <node> --on a,b,c`.
 4. **Batch create and write files**: create the batch with one `dag add --from-file` call to get node IDs and paths, then directly write `intention.md` and `spec.md` for each ID (do not read nonexistent files first; batch independent writes).
 5. **Origin session**: recorded automatically (`sessions.discussion` / `session show <node>`, meaningful on this machine only); do not write it manually.
 6. **Report topology**: report the new nodes and their upstream/downstream links to the user.
 
 **Modifying the graph:**
-- Title, `mode`, `weight`, and `tags` can all be updated.
+- Title, `mode`, and `weight` can all be updated.
 - **Before connecting/disconnecting edges or deleting nodes**: inspect upstream and downstream, show affected links to the user, and re-verify topology afterward.
 - **Deleting a node** also removes its spec. If other nodes depend on it, the tool refuses and lists dependents; bypass only with explicit user approval to break those edges.
 - **Status changes**: a node's own status is only `todo` / `shelved` / `completed` (running state is derived from cycles). Use `shelved` to defer and `todo` to redo; never manually mark `completed` on `sw-conduct`'s behalf.
