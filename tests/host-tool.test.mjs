@@ -26,7 +26,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LEGACY_DIR_NAME, isRecognizableLegacyRecord, answer } from 'superworker-core'
@@ -366,6 +366,25 @@ test('A real verb run is the session walking in: help never marks it, a run does
 
     // Another session that has not walked in still carries nothing: the mark is per session.
     assert.equal(await instructionContextTextOf(stage.root, 'agent-elsewhere'), '')
+  } finally {
+    stage.done()
+  }
+})
+
+test('The tool hands its session identity to the words: the line the session creates anchors that session', async () => {
+  /* The words that create or first bind a line note the caller's session as the line's route-session
+   * anchor — the ground the acceptance-review rounds fork their round 1 from. The identity crosses as
+   * `callerSession` on the handle this tool builds; the anchor on disk is the whole of that fact,
+   * read back here through a real verb run. */
+  const stage = await throwaway('superworker-tool-anchor-')
+  try {
+    const { ctx } = context({ cwd: stage.root })
+    apply(ctx)
+    const tool = ctx.tools.entries[0].definition
+    const said = await tool.execute({ word: 'cycle', args: ['create', 'c1'] }, { agent: { id: 'agent-router' } })
+    assert.equal(said.code, 0, said.stderr)
+    const anchor = JSON.parse(readFileSync(join(stage.root, '.superworker', 'meta', 'routes', 'c1.json'), 'utf8'))
+    assert.equal(anchor.session, 'agent-router')
   } finally {
     stage.done()
   }

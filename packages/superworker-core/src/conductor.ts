@@ -1088,6 +1088,9 @@ export function createConductorNamespace(
         cycle: cycleId,
         node: nodeId,
         role: 'execute',
+        // The node's own plugin identity, as the record states it: an executor side that needs to
+        // tell a plugin-inserted step from a person's reads it here, not off the records again.
+        ...(known.inserted_by === undefined ? {} : { inserted_by: known.inserted_by }),
         prompt: material.prompt_text,
         ...(model === undefined ? {} : { model }),
         ...(dryRun ? { dryRun: true } : {}),

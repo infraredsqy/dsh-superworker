@@ -81,14 +81,16 @@ usageError
 读不动记录同答这一档），`1` 是其余失败（引擎按普通 `Error` 抛出的记录类拒绝也走这一格）。带码的
 表只做「`1` 收紧成 `2`」一个方向：其余动词遇同样的读盘失败答 `1`，而从没有一格被它放低过。
 `io` 是本次调用的
-接缝（`WordsIO { root; executor?; git?; homeDir?; pluginsDir?; openerAvailable?; readInput?; packageRoot? }`）：`root`
+接缝（`WordsIO { root; executor?; git?; homeDir?; pluginsDir?; openerAvailable?; readInput?; packageRoot?; callerSession? }`）：`root`
 替代「进程当前目录」这个隐含依赖（不接受 `--project` 的词读的就是它），`executor` /
 `git` 注入，`openerAvailable` 说出本调用能否真开会话（`dispatch` / `advance` 据此照实回答：开不出
 会话的进程里 `dispatch` 一个字节都不写就拒，`advance` 只钉节点、不落材料、不认领会话，两边都把
 面板（超级工坊）与那几份 prompt 的位置念出来），`readInput` 是「取输入」的那条接缝：`handoff -o -`
 的字节从它来（调用方自己的流，词面不碰本进程），没给的调用按名字拒绝 `-` 并指向 `@path`，
 `packageRoot` 是「这套东西部署在哪」那一格：`version` 与 `doctor` 的第一行印它，调用方知道就交进来，
-不给时按本模块所在的包根答（引擎产物的那个根）。本进程自己的四个词（checkout 的 doctor、version、
+不给时按本模块所在的包根答（引擎产物的那个根）。`callerSession` 是调用方的会话身份（调用方是
+会话时才有）：创建或首次绑定线的动词把它记成那条线的路由会话锚点——验收轮从锚点链出它的会话
+源头；锚点是本机的佐证，不随记录走，也从不进词的答案。CLI 调用不交这一格，什么也不记。本进程自己的四个词（checkout 的 doctor、version、
 migrate、合并驱动的进程交接）与其余词一样在词面的表上、由词面路由——命令面的适配器要不要先抢着答是它自己的
 选择，不是这张表缺了词。`describe()` 交出词表的静态索引数据（`WordsIndex`：形状说明、三个
 自述词、动词与组的行、版式常数），顶层清单与 agent 面的帮助页渲染同一份；`topHelp(io)` 交出拼好的
@@ -597,8 +599,10 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 - `class SimulatedExecutor implements Executor` —— 模拟开出一个会话：按次序交回 `sess-1` /
   `sess-2` …，并把收到的每次派发请求记在 `dispatched` 里；脚本是 `'open'`（缺省）、`'throw'`
   （开不出会话就抛）或 `'hang'`（永不落定），给函数就按请求与序号逐次现算。
-- `DispatchRequest { cycle?; node?; role?; prompt; model?; dryRun? }`，
-  `OpenedSession { sessionId?; host? }`。后几格都由派发这一次调用现读：
+- `DispatchRequest { cycle?; node?; role?; inserted_by?; prompt; model?; dryRun? }`，
+  `OpenedSession { sessionId?; host? }`。`inserted_by` 是收尾或排空插件把节点插上图时落进记录的
+  那格身份（offer 去重身份的那一格）：派发照记录原样带给执行者，执行者侧分辨「插件插的一步」
+  与「人钉的一步」只看这一格，不必回头读记录；人加的节点不写它。后几格都由派发这一次调用现读：
   - `model`：这场会话用哪条模型路由，一个 `provider/model` 的词、整格交给执行者。次序是本次
     调用点名的 `model` > 线的 `model` 策略 > 机器的 `DSH_CONDUCT_MODEL`；都没说时缺席，执行者
     自己的缺省说了算。

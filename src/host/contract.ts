@@ -61,6 +61,23 @@ export const RECORD_SOURCES: Readonly<Record<RecordSourceKey, string>> = {
 export const RECORD_SESSIONS = `${RECORD_DIR}/meta/sessions`
 
 /**
+ * The directory layer holding the route-session anchors, workspace-relative: one small file per
+ * line (`<routes>/<line>.json`), written by the engine's own words when a session that carries an
+ * identity creates or first binds the line. The acceptance-review rounds chain their fork sources
+ * from it. Machine-local, like the session notes: a tree that never met a session-carrying host has
+ * no directory at all.
+ */
+export const RECORD_ROUTES = `${RECORD_DIR}/meta/routes`
+
+/**
+ * The file stating what this host can do for the acceptance-review dispatch, workspace-relative:
+ * whether a session fork is reachable and whether the compaction seam is present. The review
+ * plugin reads it at the drain (no fork grounds, no inserted round), and this half keeps it true
+ * wherever it drives the pipeline.
+ */
+export const HOST_CAPABILITY_FILE = `${RECORD_DIR}/meta/host.json`
+
+/**
  * The directory layer holding the dispatch cells, workspace-relative:
  * `<launch>/<line>/<node>/`, the cell where the plan's prompt and the
  * dispatch claim (`started`, written by the dispatch itself) live. The claim

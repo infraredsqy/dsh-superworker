@@ -1,0 +1,388 @@
+import { cpSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { createConductorNamespace, warningsOf } from '../src/conductor';
+import { readRouteSession, recordRouteSession } from '../src/sessions';
+import { makeLab, type PluginLab } from './helpers/plugin-lab';
+
+/**
+ * End to end for the review plugin: the copy installed into the temp project's plugin dir is the
+ * very folder under `plugins/review/`, and the drain seam is asked through the public handle — what
+ * is pinned is the criterion, not the wording: which branch inserts, which lets the line archive,
+ * where the fork grounds and the ceiling live, and what a skip says out loud.
+ *
+ * Engine operations all land in a temp project root; home is walled into `_home` inside that root,
+ * so machine-wide settings never touch the real machine.
+ */
+
+const SHIPPED = fileURLToPath(new URL('../plugins/review', import.meta.url));
+
+/** The dedupe identity this plugin hangs on a node — its own name, spelled the same as the `inserted_by` cell it lands as. */
+const IDENTITY = 'review';
+
+/** Install this repo's copy into the temp project root: one plugin folder is its whole identity. */
+function installShipped(lab: PluginLab): string {
+  const folder = join(lab.root, 'plugins', IDENTITY);
+  cpSync(SHIPPED, folder, { recursive: true });
+  return folder;
+}
+
+/** The fork grounds: a host that can fork, and the line's route-session anchor. Either can be left out by name. */
+function putForkGrounds(
+  lab: PluginLab,
+  cycle: string,
+  options: { readonly fork?: boolean; readonly anchor?: boolean } = {},
+): void {
+  const meta = join(lab.root, '.superworker', 'meta');
+  mkdirSync(join(meta, 'routes'), { recursive: true });
+  writeFileSync(join(meta, 'host.json'), JSON.stringify({ v: 1, host: 'dsh', fork: options.fork !== false }), 'utf8');
+  if (options.anchor !== false) {
+    writeFileSync(join(meta, 'routes', `${cycle}.json`), JSON.stringify({ v: 1, session: 'session-route', at: '2020-01-01T00:00:00Z' }), 'utf8');
+  }
+}
+
+/** Drop a finished handoff ticket for one cell: the verdict the settle gate reads. */
+function putSignal(root: string, cycle: string, node: string): void {
+  const path = join(root, '.superworker', 'signals', cycle, `${node}.json`);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(
+    path,
+    JSON.stringify({ cycle, node, status: 'completed', summary: 'delivered', outputs: {}, timestamp: '2020-01-01T00:00:03Z' }, null, 2),
+    'utf8',
+  );
+}
+
+/**
+ * Lay the line down in state.json as the close is about to find it: the walked rounds behind it,
+ * the one cell in hand (the settle closes it and the drain seam is asked on that state).
+ */
+function drainedCycle(
+  root: string,
+  id: string,
+  walked: readonly string[],
+  holding: string,
+  options: {
+    readonly kind?: string;
+    readonly reviewPolicy?: boolean;
+  } = {},
+): void {
+  const record: Record<string, unknown> = {
+    id,
+    title: `cycle ${id}`,
+    holding: [{ id: holding, since: '2020-01-01T00:00:02Z' }],
+    path: walked.map((node) => ({ node, started_at: null, ended_at: '2020-01-01T00:00:03Z', result: 'completed' })),
+    nodes: [...walked, holding],
+    created_at: '2020-01-01T00:00:00Z',
+    updated_at: '2020-01-01T00:00:03Z',
+  };
+  if (options.kind !== undefined) record.kind = options.kind;
+  if (options.reviewPolicy === true) record.policies = { review_auto: 'on' };
+  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
+}
+
+/** A review node on the graph: the record a landed round carries, completed when asked. */
+async function putReviewNode(lab: PluginLab, title: string, completed: boolean): Promise<string> {
+  const added = await lab.superworker.ledger.dag.add({ title, inserted_by: IDENTITY });
+  if (completed) await lab.superworker.ledger.dag.setStatus(added.id, 'completed');
+  return added.id;
+}
+
+/** A handle for closing out: home walled into the temp project root, the plugin dir at the default `<root>/plugins`. */
+function closer(lab: PluginLab) {
+  return createConductorNamespace(lab.root, undefined, { homeDir: lab.home });
+}
+
+/** Lay out a drained scene: an init-ed root, work the line walked, and the plugin installed. */
+async function seeded(
+  prefix: string,
+  options: {
+    readonly fork?: boolean;
+    readonly anchor?: boolean;
+    readonly kind?: string;
+    readonly reviewPolicy?: boolean;
+    readonly projectKnobs?: Record<string, unknown>;
+    readonly rounds?: number;
+  } = {},
+) {
+  const lab = makeLab(prefix);
+  await lab.superworker.ledger.init();
+  const work = (await lab.superworker.ledger.dag.add({ title: 'the work' })).id;
+  // The line's real shape below the ceiling: each review round is followed by the follow-up work it
+  // added; the cell in hand is the ordinary work the drain judges last.
+  const walked: string[] = [];
+  for (let round = 1; round <= (options.rounds ?? 0); round += 1) {
+    const review = await putReviewNode(lab, `Review round ${round}: cycle c1`, true);
+    const fix = (await lab.superworker.ledger.dag.add({ title: `the follow-up ${round}` })).id;
+    await lab.superworker.ledger.dag.setStatus(fix, 'completed');
+    walked.push(review, fix);
+  }
+  await lab.superworker.ledger.dag.setStatus(work, 'completed');
+  putSignal(lab.root, 'c1', work);
+  drainedCycle(lab.root, 'c1', walked, work, { kind: options.kind, reviewPolicy: options.reviewPolicy });
+  if (options.projectKnobs !== undefined) {
+    writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify(options.projectKnobs, null, 2), 'utf8');
+  }
+  putForkGrounds(lab, 'c1', { fork: options.fork, anchor: options.anchor });
+  installShipped(lab);
+  return { lab, work, reviewIds: walked.filter((_, i) => i % 2 === 0) };
+}
+
+/** The rows this plugin inserted into the graph: titles like a round's, minus the rounds the scene itself seeded. */
+async function insertedRows(lab: PluginLab, except: readonly string[] = []) {
+  const rows = (await lab.superworker.ledger.dag.list()).filter((row) => row.title.startsWith('Review round'));
+  return rows.filter((row) => !except.includes(row.id));
+}
+
+/** The spec.md of one landed node, as text. */
+function specOf(lab: PluginLab, nodeId: string): string {
+  return readFileSync(join(lab.root, '.superworker', 'nodes', nodeId, 'spec.md'), 'utf8');
+}
+
+describe('the drain inserts an acceptance round', () => {
+  it('a drained line whose last step was ordinary work inserts round 1: auto mode, the identity on it, colored into the line', async () => {
+    const { lab, work } = await seeded('sw-review-');
+    try {
+      const line = await closer(lab).close({ cycle: 'c1', node: work });
+      const rows = await insertedRows(lab);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.title).toBe('Review round 1: cycle c1');
+      expect(warningsOf(line)).toEqual([]);
+      const record = await lab.superworker.ledger.dag.get(rows[0]!.id);
+      expect(record!.status).toBe('todo');
+      // The review round runs on its own: auto, never downgraded to a checkpoint.
+      expect(record!.mode).toBe('auto');
+      expect(record!.inserted_by).toBe(IDENTITY);
+      // The landed round colored into the line's subgraph: it is the line's work now, so the line
+      // is live again rather than archived.
+      const shown = await lab.superworker.ledger.cycles.show('c1');
+      expect(shown.nodes).toContain(rows[0]!.id);
+      const plan = await lab.superworker.conductor.next({ cycle: 'c1' });
+      expect(plan.action).toBe('dispatch');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a later round follows the rounds the line already had, and names the previous one', async () => {
+    const { lab, work, reviewIds } = await seeded('sw-review-r2-', { rounds: 1 });
+    try {
+      await closer(lab).close({ cycle: 'c1', node: work });
+      const rows = await insertedRows(lab, reviewIds);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.title).toBe('Review round 2: cycle c1');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('round 2 and on compact before the task: the spec says the fork chains from the previous round', async () => {
+    const { lab, work, reviewIds } = await seeded('sw-review-compact-', { rounds: 2 });
+    try {
+      await closer(lab).close({ cycle: 'c1', node: work });
+      const rows = await insertedRows(lab, reviewIds);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.title).toBe('Review round 3: cycle c1');
+      const body = specOf(lab, rows[0]!.id);
+      // The fork chain: a later round inherits the previous round's session, compacted first.
+      expect(body).toContain('compacting first');
+      expect(body).not.toBe('');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('round 1 forks from the routing anchor and carries no compact step', async () => {
+    const { lab, work } = await seeded('sw-review-r1-');
+    try {
+      await closer(lab).close({ cycle: 'c1', node: work });
+      const rows = await insertedRows(lab);
+      const body = specOf(lab, rows[0]!.id);
+      expect(body).toContain('routing conversation');
+      expect(body).not.toContain('compacting first');
+      // The skill card owns the pass: the body points at it.
+      expect(body).toContain('method: sw-review');
+    } finally {
+      lab.cleanup();
+    }
+  });
+});
+
+describe('a passed round archives: the drain without a new insert is the archive', () => {
+  it('the last walked node being a review node inserts nothing, whatever the grounds say', async () => {
+    const lab = makeLab('sw-review-passed-');
+    try {
+      await lab.superworker.ledger.init();
+      const work = (await lab.superworker.ledger.dag.add({ title: 'the work' })).id;
+      const round = await putReviewNode(lab, 'Review round 1: cycle c1', true);
+      await lab.superworker.ledger.dag.setStatus(work, 'completed');
+      putSignal(lab.root, 'c1', round);
+      // The work walked first, the review round last and in hand: the work was judged and passed.
+      drainedCycle(lab.root, 'c1', [work], round);
+      // No grounds at all — the passed check answers before the grounds would be asked.
+      installShipped(lab);
+      const line = await closer(lab).close({ cycle: 'c1', node: round });
+      expect(await insertedRows(lab, [round])).toHaveLength(0);
+      expect(warningsOf(line)).toEqual([]);
+      // The line reads as archived: nothing held, everything delivered.
+      const plan = await lab.superworker.conductor.next({ cycle: 'c1' });
+      expect(plan.action).toBe('stop_pipeline');
+    } finally {
+      lab.cleanup();
+    }
+  });
+});
+
+describe('the ceiling', () => {
+  it('a line that has had its cap rounds archives: no insert past the last allowed round', async () => {
+    const { lab, work, reviewIds } = await seeded('sw-review-cap-', { rounds: 2, projectKnobs: { max_review_rounds: 2 } });
+    try {
+      const line = await closer(lab).close({ cycle: 'c1', node: work });
+      expect(await insertedRows(lab, reviewIds)).toHaveLength(0);
+      // The ceiling is a silent archive: the cap round was asked to pass or to shelve.
+      expect(warningsOf(line)).toEqual([]);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('the cap round itself is still inserted, and its spec forbids adding nodes', async () => {
+    const { lab, work, reviewIds } = await seeded('sw-review-atcap-', { rounds: 1, projectKnobs: { max_review_rounds: 2 } });
+    try {
+      await closer(lab).close({ cycle: 'c1', node: work });
+      const rows = await insertedRows(lab, reviewIds);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.title).toBe('Review round 2: cycle c1');
+      const body = specOf(lab, rows[0]!.id);
+      // The at-cap rule: no node may be added, and a blocking defect goes to a person, not to a
+      // graded-down pass.
+      expect(body).toContain('last allowed round');
+      expect(body).toMatch(/may \*\*not add any node\*\*/);
+      expect(body).toContain('`failed`');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('no ceiling (unset) keeps inserting past any number of rounds', async () => {
+    const { lab, work, reviewIds } = await seeded('sw-review-nocap-', { rounds: 3 });
+    try {
+      await closer(lab).close({ cycle: 'c1', node: work });
+      const rows = await insertedRows(lab, reviewIds);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.title).toBe('Review round 4: cycle c1');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a stored zero reads as no ceiling, like unset', async () => {
+    // The chain's integer gate stores at least 1, so zero reaches the read side only hand-written
+    // on the layer file; the read side treats it as the no-ceiling spelling it is meant to be.
+    const { lab, work, reviewIds } = await seeded('sw-review-zero-', { rounds: 2, projectKnobs: { max_review_rounds: 0 } });
+    try {
+      await closer(lab).close({ cycle: 'c1', node: work });
+      expect(await insertedRows(lab, reviewIds)).toHaveLength(1);
+    } finally {
+      lab.cleanup();
+    }
+  });
+});
+
+describe('a line without fork grounds archives with one warning', () => {
+  it('no host capability: no insert, and the skip says so on a WARNING line', async () => {
+    const { lab, work } = await seeded('sw-review-nohost-', { fork: false });
+    try {
+      const line = await closer(lab).close({ cycle: 'c1', node: work });
+      expect(await insertedRows(lab)).toHaveLength(0);
+      const warnings = warningsOf(line);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('plugin');
+      expect(warnings[0]).toContain('review');
+      expect(warnings[0]).toMatch(/fork/);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('no route-session anchor: no insert, and the skip names the missing anchor', async () => {
+    const { lab, work } = await seeded('sw-review-noanchor-', { anchor: false });
+    try {
+      const line = await closer(lab).close({ cycle: 'c1', node: work });
+      expect(await insertedRows(lab)).toHaveLength(0);
+      const warnings = warningsOf(line);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(/anchor/);
+      // The line archives all the same: the drain without an insert is the archive reading.
+      const plan = await lab.superworker.conductor.next({ cycle: 'c1' });
+      expect(plan.action).toBe('stop_pipeline');
+    } finally {
+      lab.cleanup();
+    }
+  });
+});
+
+describe('the line kind gates the plugin', () => {
+  it('a none line stays silent: pure execution, and no warning either', async () => {
+    const { lab, work } = await seeded('sw-review-none-', { kind: 'none' });
+    try {
+      const line = await closer(lab).close({ cycle: 'c1', node: work });
+      expect(await insertedRows(lab)).toHaveLength(0);
+      expect(warningsOf(line)).toEqual([]);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a none line that states the switch on the line itself runs the review', async () => {
+    const { lab, work } = await seeded('sw-review-none-on-', { kind: 'none', reviewPolicy: true });
+    try {
+      await closer(lab).close({ cycle: 'c1', node: work });
+      expect(await insertedRows(lab)).toHaveLength(1);
+    } finally {
+      lab.cleanup();
+    }
+  });
+});
+
+describe('the route-session anchor record', () => {
+  it('first write wins: a later claimant changes nothing, and the answer says so', async () => {
+    const lab = makeLab('sw-review-anchor-');
+    try {
+      await lab.superworker.ledger.init();
+      expect(await recordRouteSession(lab.root, 'c1', 'session-first')).toBe(true);
+      expect(await recordRouteSession(lab.root, 'c1', 'session-second')).toBe(false);
+      expect(await readRouteSession(lab.root, 'c1')).toBe('session-first');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('an anchor that was never recorded reads as none, and an unreadable file is an absence', async () => {
+    const lab = makeLab('sw-review-anchor-none-');
+    try {
+      await lab.superworker.ledger.init();
+      expect(await readRouteSession(lab.root, 'c1')).toBeNull();
+      const path = join(lab.root, '.superworker', 'meta', 'routes', 'c1.json');
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, 'not json at all', 'utf8');
+      expect(await readRouteSession(lab.root, 'c1')).toBeNull();
+      // A corrupt file is no anchor: recording over it is the repair.
+      expect(await recordRouteSession(lab.root, 'c1', 'session-repair')).toBe(true);
+      expect(await readRouteSession(lab.root, 'c1')).toBe('session-repair');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a line with no session identity never records an anchor', async () => {
+    const lab = makeLab('sw-review-anchor-cli-');
+    try {
+      await lab.superworker.ledger.init();
+      await expect(recordRouteSession(lab.root, 'c1', '')).rejects.toThrow(/session id/);
+      expect(existsSync(join(lab.root, '.superworker', 'meta', 'routes'))).toBe(false);
+    } finally {
+      lab.cleanup();
+    }
+  });
+});

@@ -193,6 +193,7 @@ export const zh = {
   'config.group.general': '常规',
   'config.group.issue': '问题',
   'config.group.test': '测试',
+  'config.group.review': '验收',
   'config.group.line': '管线',
   'config.line.pick.aria': '选择要设置的管线',
   'config.line.state.running': '进行中',
@@ -227,6 +228,10 @@ export const zh = {
   'config.row.test_audit.caption': '节点完成时若完整测试耗时超限，自动插入精简节点',
   'config.row.test_seconds_limit.name': '测试耗时上限（秒）',
   'config.row.test_seconds_limit.caption': '触发测试精简的完整套件耗时阈值，留空则不限制',
+  'config.row.review_auto.name': '管线完成后自动总验收',
+  'config.row.review_auto.caption': '管线排空时自动插入验收节点，对照规划意图做整线验收后归档',
+  'config.row.max_review_rounds.name': '最大自动验收轮次',
+  'config.row.max_review_rounds.caption': '自动验收最多进行的轮数，上限那一轮只判不再加节点；留空则不限制',
   /* The line category's rows: the engine's own line-layer knobs, then the plugin knobs a line may
    * carry — the knobs keep the names the project rows use, and speak these captions under the picker. */
   'config.line.row.kind.name': '管线类型',
@@ -243,6 +248,8 @@ export const zh = {
   'config.line.row.issue_pool_weight_limit.caption': '该管线专属的问题池权重阈值，留空则继承项目配置',
   'config.line.row.test_audit.caption': '该管线节点完成时是否检查测试耗时，设置后覆盖项目配置',
   'config.line.row.test_seconds_limit.caption': '该管线专属的测试耗时阈值（秒），留空则继承项目配置',
+  'config.line.row.review_auto.caption': '该管线排空时是否自动插入验收节点，设置后覆盖项目配置；none 线需在此层显式开启',
+  'config.line.row.max_review_rounds.caption': '该管线专属的自动验收轮数上限，留空则继承项目配置',
 
   /* ── What a node is waiting on ────────────────────────────────────────────────────────────── */
   /* The owed-prerequisite sentence is asked for in two pieces, around the number: the panel styles

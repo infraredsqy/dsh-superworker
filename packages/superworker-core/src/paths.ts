@@ -203,6 +203,21 @@ export function ledgerLockPath(paths: RecordPaths): string {
 }
 
 /**
+ * The route-anchor directory of one record tree: `<record>/meta/routes/` — one small file per line.
+ * The anchor says which session on this machine routed (created or first bound) the line, and is the
+ * fork source the acceptance-review rounds chain from. Machine-local like the session files: it does
+ * not travel with the records, and a tree that never met a session-carrying host has no directory.
+ */
+export function routesDir(paths: RecordPaths): string {
+  return join(paths.metaDir, 'routes');
+}
+
+/** The route-session anchor of one line: `<record>/meta/routes/<line>.json`. */
+export function routeSessionPath(paths: RecordPaths, cycleId: string): string {
+  return join(routesDir(paths), `${cycleId}.json`);
+}
+
+/**
  * The record tree's own locations as one read: the directory spellings, plus the two file builders a
  * caller prints (a refusal naming the ticket it expected, a dispatch naming the prompt it wrote). A
  * caller that has to print a location asks here instead of spelling `.superworker` itself — the layout stays in

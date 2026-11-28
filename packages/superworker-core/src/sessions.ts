@@ -1,9 +1,10 @@
-import { readdirSync } from 'node:fs';
+import { mkdirSync, readdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { nowSeconds } from './clock';
 import { readNodeTable, resolveNodeId } from './graph';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
 import { withLedgerLock } from './ledgerlock';
-import { recordPaths, sessionNotePath, type RecordPaths } from './paths';
+import { recordPaths, routeSessionPath, sessionNotePath, type RecordPaths } from './paths';
 import type {
   NodeRecord,
   SessionHost,
@@ -195,6 +196,63 @@ export async function appendSessionNote(
     await atomicWriteJson(sessionNotePath(paths, nodeId), note, jsonOptionsForRecord('session-note'));
     return true;
   });
+}
+
+// ── the route-session anchor ─────────────────────────────────────────────────
+
+/**
+ * The route-session anchor of one line: which session on this machine routed it — created it, or
+ * first bound work into it (`cycle create` / `cycle start` / `cycle add` / `hold --cycle`). The
+ * caller the words layer answers for hands its own session identity in as `callerSession`; the
+ * creating verbs note it here, and the acceptance-review rounds chain their fork sources from it.
+ *
+ * Machine-local like the session files: the anchor does not travel with the records. **First write
+ * wins**: the one routing moment of a line's life is its first binding, and every later claimant
+ * (a review or fix round driving the same line) answers `false` without touching the file. The
+ * check and the write are one act under the project's ledger lock, so two sessions first-binding
+ * the same line cannot both read an empty anchor and one overwrite the other — the same hold
+ * `appendSessionNote` takes for the session files (the lock is re-entrant for the process).
+ */
+export async function recordRouteSession(root: string, cycleId: string, session: string): Promise<boolean> {
+  if (typeof session !== 'string' || session === '') {
+    throw new Error('a route-session anchor needs a session id');
+  }
+  const paths = recordPaths(root);
+  const path = routeSessionPath(paths, cycleId);
+  return withLedgerLock(paths, async () => {
+    if (await anchorSessionOf(path) !== null) return false;
+    mkdirSync(dirname(path), { recursive: true });
+    await atomicWriteJson(
+      path,
+      { v: 1, session, at: nowSeconds() },
+      jsonOptionsForRecord('session-note'),
+    );
+    return true;
+  });
+}
+
+/** The session id one anchor file names, `null` when it is absent, unreadable, or names none. */
+async function anchorSessionOf(path: string): Promise<string | null> {
+  let read: Awaited<ReturnType<typeof readJsonFile>>;
+  try {
+    read = await readJsonFile(path, 'route-session anchor');
+  } catch {
+    return null;
+  }
+  if (read.kind !== 'present') return null;
+  const record = read.value;
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return null;
+  const session = (record as Record<string, unknown>).session;
+  return typeof session === 'string' && session !== '' ? session : null;
+}
+
+/**
+ * One line's route-session anchor id, `null` when this machine never recorded one (or the file
+ * says nothing usable). The anchor is corroboration, not a record: an unreadable file is an
+ * absence, never a refusal.
+ */
+export async function readRouteSession(root: string, cycleId: string): Promise<string | null> {
+  return anchorSessionOf(routeSessionPath(recordPaths(root), cycleId));
 }
 
 /**

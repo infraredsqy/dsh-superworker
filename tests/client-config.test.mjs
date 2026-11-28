@@ -18,6 +18,7 @@ import {
   CONFIG_GROUPS,
   configRowsOf,
   configSectionsOf,
+  GROUP_WORDS,
   groupOfUnregistered,
   KNOWN_CONFIG_ROWS,
   LAYER_WORDS,
@@ -257,4 +258,69 @@ test('unregistered keys group by prefix: issue_ into issue, test_ into test, the
       ['test', ['test_shard']],
     ],
   )
+})
+
+/* ── The acceptance-review section: exactly two controls, in both languages ─────────────────── */
+
+import { en as enWords } from '../src/client/locales/en.ts'
+import { zh as zhWords } from '../src/client/locales/zh.ts'
+
+test('the review section is exactly two controls: the switch and the round cap, both described', () => {
+  assert.equal(KNOWN_CONFIG_ROWS['review_auto'].kind, 'toggle', 'the acceptance switch draws as on / off')
+  assert.equal(KNOWN_CONFIG_ROWS['review_auto'].group, 'review')
+  assert.equal(KNOWN_CONFIG_ROWS['max_review_rounds'].kind, 'num', 'the round cap draws as a number')
+  assert.equal(KNOWN_CONFIG_ROWS['max_review_rounds'].group, 'review')
+  for (const key of ['review_auto', 'max_review_rounds']) {
+    const words = rowWords(t, KNOWN_CONFIG_ROWS[key])
+    assert.ok(words.name.length > 0 && words.caption.length > 0, `${key} has its own name and caption`)
+  }
+})
+
+test('the review keys form their own section, between tests and pipelines, with no other keys in it', () => {
+  const sections = configSectionsOf({
+    worktree_mode: entry('off'),
+    review_auto: entry('on', 'default'),
+    test_tier: entry('full'),
+    max_review_rounds: entry('-', 'default'),
+  })
+  assert.deepEqual(sections.map((section) => section.group), ['general', 'review'])
+  assert.deepEqual(sections.map((section) => section.rows.map((row) => row.key)), [
+    ['worktree_mode', 'test_tier'],
+    ['review_auto', 'max_review_rounds'],
+  ])
+  assert.equal(t(GROUP_WORDS[sections[1].group]), '验收')
+})
+
+test('the review knobs carry on the line layer, with the line-flavored captions and one name', () => {
+  const rows = lineRowsOf({
+    review_auto: { value: 'on', layer: 'cycle', layers: ['node', 'cycle', 'project', 'global'] },
+    max_review_rounds: { value: '-', layer: 'default', layers: ['node', 'cycle', 'project', 'global'] },
+  })
+  assert.deepEqual(rows.map((row) => row.key), ['review_auto', 'max_review_rounds'])
+  const switchRow = rows[0]
+  assert.equal(switchRow.name, KNOWN_CONFIG_ROWS['review_auto'].name, 'the same knob, one name')
+  assert.notEqual(switchRow.caption, KNOWN_CONFIG_ROWS['review_auto'].caption, 'its caption under the picker is the line-flavored one')
+  assert.ok(rowWords(t, switchRow).caption.includes('该管线'), 'the line caption speaks the line layer')
+  assert.equal(rows[1].kind, 'num')
+})
+
+test('an unregistered review-plugin key falls into the review section by its prefix', () => {
+  assert.equal(groupOfUnregistered('review_x'), 'review')
+  assert.equal(groupOfUnregistered('max_review_extra'), 'review')
+})
+
+test('both languages describe the acceptance-review section with the same keys', () => {
+  const keys = [
+    'config.group.review',
+    'config.row.review_auto.name',
+    'config.row.review_auto.caption',
+    'config.row.max_review_rounds.name',
+    'config.row.max_review_rounds.caption',
+    'config.line.row.review_auto.caption',
+    'config.line.row.max_review_rounds.caption',
+  ]
+  for (const key of keys) {
+    assert.ok(typeof zhWords[key] === 'string' && zhWords[key].length > 0, `zh misses ${key}`)
+    assert.ok(typeof enWords[key] === 'string' && enWords[key].length > 0, `en misses ${key}`)
+  }
 })

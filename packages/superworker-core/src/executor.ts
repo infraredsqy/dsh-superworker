@@ -6,6 +6,13 @@ export interface DispatchRequest {
   readonly node?: string;
   /** The role this step plays in the pipeline (such as execute / review / fix). */
   readonly role?: string;
+  /**
+   * The plugin identity the node carries in its `inserted_by` cell, when a close-time or drain-time
+   * plugin put it on the graph — carried as the record states it, so the executor side can tell a
+   * plugin-inserted step from a person's without reading the records again. A person-added node
+   * names nothing and the cell is left out.
+   */
+  readonly inserted_by?: string;
   /** The prompt handed to the executor. */
   readonly prompt: string;
   /**

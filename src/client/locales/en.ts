@@ -166,6 +166,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.group.general': 'General',
   'config.group.issue': 'Issues',
   'config.group.test': 'Tests',
+  'config.group.review': 'Review',
   'config.group.line': 'Pipelines',
   'config.line.pick.aria': 'Choose the pipeline to set',
   'config.line.state.running': 'running',
@@ -200,6 +201,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.row.test_audit.caption': 'Insert a test-trimming node at node close if full test runtime exceeds the limit',
   'config.row.test_seconds_limit.name': 'Test runtime limit (seconds)',
   'config.row.test_seconds_limit.caption': 'Maximum full-suite runtime before triggering a test audit; leave blank for no limit',
+  'config.row.review_auto.name': 'Auto acceptance review on completion',
+  'config.row.review_auto.caption': 'Insert an acceptance-review node when a pipeline drains, judging the delivered work against the routing intent',
+  'config.row.max_review_rounds.name': 'Max automatic review rounds',
+  'config.row.max_review_rounds.caption': 'How many review rounds a pipeline may run; the last one judges only and adds no nodes; leave blank for no limit',
   /* The line category's rows: the engine's own line-layer knobs, then the plugin knobs a line may
    * carry — the knobs keep the names the project rows use, and speak these captions under the picker. */
   'config.line.row.kind.name': 'Line kind',
@@ -216,6 +221,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.line.row.issue_pool_weight_limit.caption': 'Pipeline-specific issue pool weight threshold; leave blank to inherit project setting',
   'config.line.row.test_audit.caption': 'Whether to check test runtime at node close on this pipeline; overrides project setting',
   'config.line.row.test_seconds_limit.caption': 'Pipeline-specific test runtime threshold (seconds); leave blank to inherit project setting',
+  'config.line.row.review_auto.caption': 'Whether to insert an acceptance-review node when this pipeline drains; overrides project setting (a none-kind line needs this stated on the line itself)',
+  'config.line.row.max_review_rounds.caption': 'Pipeline-specific cap on review rounds; leave blank to inherit project setting',
 
   /* ── What a node is waiting on ────────────────────────────────────────────────────────────── */
   /* The head is empty in English: the number leads, so nothing stands before it. */

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
+import { readRouteSession } from '../src/sessions';
 import { CORE_SELF_VERBS } from '../src/words/core-words';
 import { answer } from '../src/words/router';
 import { COMMAND_ROWS, GROUP_ROWS, TABLE_TOP } from '../src/words/table';
@@ -271,6 +272,34 @@ describe('cycle add: taking an unassigned node in', () => {
     expect(refused.code).toBe(1);
     expect(refused.stderr).toContain('not found');
     expect(state(io).nodes).toEqual([a, b]);
+  });
+});
+
+describe("the caller's session anchors the line", () => {
+  it('a call that hands its session identity in anchors `cycle create`, and the anchor reads back', async () => {
+    const { root, io } = project();
+    const anchored: WordsIO = { ...io, callerSession: 'session-caller' };
+    await call(anchored, ['init']);
+    await call(anchored, ['cycle', 'create', 'c1']);
+    expect(await readRouteSession(root, 'c1')).toBe('session-caller');
+  });
+
+  it('a caller with no session identity (the CLI) records nothing at all', async () => {
+    const { root, io } = project();
+    await call(io, ['init']);
+    await call(io, ['cycle', 'create', 'c1']);
+    expect(existsSync(join(root, '.superworker', 'meta', 'routes'))).toBe(false);
+  });
+
+  it('an anchor that cannot land changes no answer: the word still speaks for its own work', async () => {
+    const { root, io } = project();
+    await call(io, ['init']);
+    // The anchor's folder taken by a file: the note cannot be written there, and the word's own
+    // answer — the line it created — is exactly what it says with the note landing.
+    writeFileSync(join(root, '.superworker', 'meta', 'routes'), '', 'utf8');
+    const said = await answer(['cycle', 'create', 'c2'], { ...io, callerSession: 'session-caller' });
+    expect(said.code).toBe(0);
+    expect(said.stdout).toContain('CREATED: cycle "c2"');
   });
 });
 

@@ -177,6 +177,10 @@ export function defineSuperworkerTool(host: SuperworkerToolHost): SuperworkerToo
       if (runsAVerb(args, argv)) markSuperworkerVerbRun(sessionId)
       const outcome = await answer(argv, {
         ...answerHandleOf(root, { executor: host.executorOf(sessionId, root) }),
+        // The caller's session identity: the words that create or first bind a line note it as the
+        // line's route-session anchor, which the acceptance-review rounds fork from. A CLI caller
+        // hands none in and records nothing.
+        ...(sessionId.length > 0 ? { callerSession: sessionId } : {}),
         // The tool call carries its cells as argv and owns no stream: `-o -` has no source here, so
         // it is answered with a named refusal instead of waiting on this process's stdin (which has
         // no end coming inside the host, and used to hang the whole call).

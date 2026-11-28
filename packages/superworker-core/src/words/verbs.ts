@@ -18,6 +18,7 @@ import type { DagAddManyRow } from '../ledger';
 import { runMergeDriver } from '../ledgermerge/driver';
 import { recordPaths } from '../paths';
 import { cycleDerivedState } from '../planner';
+import { recordRouteSession } from '../sessions';
 import type { NodeResult, NodeStatus } from '../types';
 import { usageError } from './argparse';
 import {
@@ -304,6 +305,22 @@ function policyLine(policy: object): string {
   return Object.entries(policy).map(([name, held]) => `${name}=${pyScalar(held)}`).join(', ');
 }
 
+/**
+ * Note the caller's session as one line's route-session anchor: the words that create or first bind
+ * a line ask here with the line's id. The anchor is machine-local corroboration for the
+ * acceptance-review rounds — a caller that hands no session identity in (the CLI) records nothing,
+ * and a failed note changes no answer (the anchor is never part of a word's own work).
+ */
+async function noteRouteSession(call: { readonly root: string; readonly io: WordsIO }, cycleId: string): Promise<void> {
+  const session = call.io.callerSession;
+  if (session === undefined || session === '') return;
+  try {
+    await recordRouteSession(call.root, cycleId, session);
+  } catch {
+    /* The anchor is corroboration: a note that could not land is not this word's failure. */
+  }
+}
+
 /** `cycle create`. */
 export const cycleCreateVerb = run("cycle create", async (call) => {
   const { values, superworker } = call;
@@ -313,6 +330,7 @@ export const cycleCreateVerb = run("cycle create", async (call) => {
     ...(values.title === undefined ? {} : { title: values.title }),
     ...(values.kind === undefined ? {} : { kind: values.kind }),
   });
+  await noteRouteSession(call, String(record.id));
   return { stdout: createdLine(record) };
 });
 
@@ -327,6 +345,7 @@ export const cycleStartVerb = run("cycle start", async (call) => {
     nodes: values.nodes === undefined ? [] : splitTags(values.nodes),
     ...(values.parallel === undefined ? {} : { parallel: readCount(values.parallel) as number }),
   });
+  await noteRouteSession(call, String(record.id));
   const holding = Array.isArray(record.holding) ? record.holding : [];
   const pin = holding[0];
   const title = pin === undefined
@@ -349,6 +368,7 @@ export const cycleAddVerb = run("cycle add", async (call) => {
     return refuse('cycle add names at least one node id. Nothing was changed.', EXIT.refused);
   }
   const record = await superworker.ledger.cycles.attach(String(id), nodes);
+  await noteRouteSession(call, record.id);
   return {
     stdout:
       `COLORED: ${record.id} ← ${nodes.map(short).join(', ')}` +
@@ -483,6 +503,7 @@ export const holdVerb = run("hold", async (call) => {
     cycleId = String(line.id);
   }
   const record = await superworker.ledger.cycles.hold(cycleId, nodes);
+  await noteRouteSession(call, cycleId);
   const holding = Array.isArray(record.holding) ? record.holding : [];
   const lines = holding.map((item, index) =>
     `${index === 0 ? 'CURRENT_NODE' : 'HOLDING   '}: ${cycleId} → ${item.id}`,

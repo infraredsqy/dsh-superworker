@@ -131,6 +131,13 @@ export interface WordsIO {
    * package this module sits in answers, which is the engine product's own root.
    */
   readonly packageRoot?: string;
+  /**
+   * The session identity of the caller, when the caller is one (`session-…`, opaque to this layer):
+   * the words that create or first bind a line note it as the line's route-session anchor
+   * (`recordRouteSession`). A CLI caller hands none in and records nothing — the anchor is
+   * machine-local corroboration, never part of a word's answer.
+   */
+  readonly callerSession?: string;
 }
 
 import type { Executor } from '../executor';

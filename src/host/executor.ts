@@ -70,6 +70,7 @@ import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { LAUNCH_PROMPT_FILE, RECORD_LAUNCH } from './contract.ts'
 import type { RecordFailure, RecordRefusalCode } from './failure.ts'
 import { isAbsent, readWholeFile, type SuperworkerScope } from './records.ts'
+import { REVIEW_INSERTED_BY, ensureHostCapability, openReviewSession } from './review.ts'
 import {
   agentsOf,
   logLineOf,
@@ -208,6 +209,30 @@ export function executorOf(
         throw new Error('the dispatch request named no cell (cycle and node are both required here)')
       }
       if (request.dryRun === true) return { host: 'drill' }
+      /* Keep the capability file true wherever this host drives the pipeline: the review plugin
+       * reads it at the drain, before any round it would insert exists. One read-and-compare per
+       * dispatch, a write only when the answer changed. */
+      await ensureHostCapability(ctx, workspaceRoot)
+      /* A review round walks its own opener: forked from the round's anchor (the routing
+       * conversation, or the previous round's session), compacted from the second round on. When
+       * that open refuses — an anchor this host cannot reach, a host with no fork — one warning
+       * line says so and the ordinary open takes the cell: a review round is never the cell the
+       * line wedges on. */
+      if (request.inserted_by === REVIEW_INSERTED_BY) {
+        const review = await openReviewSession(ctx, sessionId, workspaceRoot, cycle, node, {
+          ...(request.model === undefined ? {} : { model: request.model }),
+          ...(onOpened === undefined ? {} : { onOpened: (session) => onOpened(session, cycle) }),
+        })
+        if (!review.ok) {
+          logLineOf(
+            ctx,
+            'warn',
+            `review fork refused for ${cycle}/${node}: ${review.code}${review.detail === undefined ? '' : ` — ${review.detail}`}; opening a fresh session instead`,
+          )
+        } else {
+          return { sessionId: review.session, host: 'dsh' }
+        }
+      }
       const outcome = await openNodeSession(ctx, sessionId, workspaceRoot, cycle, node, {
         ...(onOpened === undefined ? {} : { onOpened: (session) => onOpened(session, cycle) }),
         ...(request.model === undefined ? {} : { model: request.model }),
