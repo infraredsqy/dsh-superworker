@@ -32,7 +32,7 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory = $true)][ValidateSet('up', 'check', 'down')][string]$Action,
+  [Parameter(Mandatory = $true)][ValidateSet('up', 'check', 'down', 'fingerprint')][string]$Action,
   [string]$Root = '',
   [string]$Profile = 'superworker-testbed',
   [string]$Workspace = 'workspace-alpha',
@@ -90,7 +90,7 @@ if ($Action -eq 'fingerprint') {
   $fingerprintStart = Get-Date
   $snapshot = Get-MainHomeFingerprint -MainHome $MainHome
   $fingerprintSeconds = [math]::Round(((Get-Date) - $fingerprintStart).TotalSeconds, 2)
-  $snapDir = Join-Path ($Root.TrimEnd('\') + '-evidence')
+  $snapDir = $Root.TrimEnd('\') + '-evidence'
   if (-not (Test-Path -LiteralPath $snapDir)) { New-Item -ItemType Directory -Force -Path $snapDir | Out-Null }
   $snapPath = Join-Path $snapDir 'mainhome-fingerprint.json'
   $summary = [ordered]@{
@@ -267,14 +267,18 @@ $witnessDwellSeconds = 6
 $null = Stop-TestbedInstance -Root $safeRoot -Profile $Profile
 $window1Seconds = 0.0
 $window2Seconds = 0.0
-$metaScanSeconds = 0.0
-$preRunObservationStart = Get-Date
+# Pure metadata-scan time, accumulated per scan — never includes the dwell, so the elapsed line
+# can report the two costs under accurate labels.
+$metaScanOnlySeconds = 0.0
+$scanStart = Get-Date
 $scanBeforeRun = Get-MainHomeMetaScan -MainHome $MainHome
+$metaScanOnlySeconds += ((Get-Date) - $scanStart).TotalSeconds
 $w1Open = Get-Date
 Start-Sleep -Seconds $witnessDwellSeconds
+$scanStart = Get-Date
 $scanWindow1Close = Get-MainHomeMetaScan -MainHome $MainHome
+$metaScanOnlySeconds += ((Get-Date) - $scanStart).TotalSeconds
 $window1Seconds = [math]::Round(((Get-Date) - $w1Open).TotalSeconds, 2)
-$metaScanSeconds = [math]::Round(((Get-Date) - $preRunObservationStart).TotalSeconds, 2)
 
 $witnessBeforeRun = [ordered]@{}
 $liveWitness = New-Object System.Collections.Generic.HashSet[string]
@@ -326,13 +330,15 @@ try {
 
   # Open the second observation window only after the instance is fully stopped (again "no testbed
   # instance running"); the witness set is the union of both windows.
-  $postRunObservationStart = Get-Date
+  $scanStart = Get-Date
   $scanAfterRun = Get-MainHomeMetaScan -MainHome $MainHome
+  $metaScanOnlySeconds += ((Get-Date) - $scanStart).TotalSeconds
   $w2Open = Get-Date
   Start-Sleep -Seconds $witnessDwellSeconds
+  $scanStart = Get-Date
   $scanWindow2Close = Get-MainHomeMetaScan -MainHome $MainHome
+  $metaScanOnlySeconds += ((Get-Date) - $scanStart).TotalSeconds
   $window2Seconds = [math]::Round(((Get-Date) - $w2Open).TotalSeconds, 2)
-  $metaScanSeconds = [math]::Round(($metaScanSeconds + ((Get-Date) - $postRunObservationStart).TotalSeconds), 2)
   $witnessAfterRun = [ordered]@{}
   foreach ($name in $scanAfterRun.Keys) {
     $areaWitness = New-Object System.Collections.Generic.List[string]
@@ -414,12 +420,13 @@ finally {
 }
 
 $elapsed = [math]::Round(((Get-Date) - $startedAt).TotalSeconds, 1)
+$metaScanOnly = [math]::Round($metaScanOnlySeconds, 2)
 $readings['elapsedSeconds'] = $elapsed
-$readings['metaScanSeconds'] = $metaScanSeconds
+$readings['metaScanOnlySeconds'] = $metaScanOnly
 $readings['witnessWindowDwellSeconds'] = $witnessDwellSeconds
 $readings['witnessWindowMeasuredSeconds'] = @($window1Seconds, $window2Seconds)
 Add-Report ''
-Add-Report "elapsed: $elapsed s (criterion 4 evidence: metadata scans ~$metaScanSeconds s total + two witness windows held open ~$witnessDwellSeconds s each (measured ${window1Seconds}s / ${window2Seconds}s) — the gate runs no full main-home fingerprint; the manual instrument is -Action fingerprint)"
+Add-Report "elapsed: $elapsed s (criterion 4 evidence: four metadata scans ~$metaScanOnly s total, never reads content + two fixed witness-window dwells of ~$witnessDwellSeconds s each (measured ${window1Seconds}s / ${window2Seconds}s) — the gate runs no full main-home fingerprint; the manual instrument is -Action fingerprint)"
 Add-Report "failed criteria: $(if ($failures.Count -eq 0) { 'none' } else { ($failures -join ', ') })"
 if ($failures.Count -gt 0) { Add-DshVersionComparison -Context 'failed criteria' }
 
