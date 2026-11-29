@@ -739,7 +739,19 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
 
         const { nodes } = await readNodeTable(paths);
         const keys = wanted.map((node) => resolveNodeId(node, nodes));
-        for (const key of keys) refuseColorConflict(ledger, null, key);
+        // A delivered node cannot enter the subgraph here either: the same judgement `attach` makes,
+        // made before the line exists — a start that names finished work colors nothing and creates
+        // nothing.
+        for (const key of keys) {
+          const row = nodes[key]!;
+          if ((row.status ?? 'todo') === 'completed') {
+            throw new Error(
+              `node "${short(key)}" is already delivered; starting colors work, and a delivered node ` +
+                `cannot enter cycle "${String(input.id)}"'s subgraph.`,
+            );
+          }
+          refuseColorConflict(ledger, null, key);
+        }
 
         const now = nowSeconds();
         const entry = createEntry(ledger, 'ledger.cycles.start', input, now);

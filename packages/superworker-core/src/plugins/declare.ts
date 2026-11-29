@@ -120,7 +120,9 @@ export function declarationProblems(folder: PluginFolder): string[] {
   }
 
   // applies_to: the type subscription. A non-empty list of words of the line-kind vocabulary; an empty
-  // one would subscribe to nothing while looking subscribed, so it is refused rather than honored.
+  // one would subscribe to nothing while looking subscribed, so it is refused rather than honored. The
+  // pure-execution kind is refused as a subscription too: a `none` line asks no type-subscribed plugin,
+  // so a declaration naming it holds a subscription that can never fire.
   const applies = record.applies_to;
   if (applies !== undefined && applies !== null) {
     if (!Array.isArray(applies) || applies.some((word) => typeof word !== 'string' || word.trim() === '')) {
@@ -136,6 +138,11 @@ export function declarationProblems(folder: PluginFolder): string[] {
       if ((applies as unknown[]).length === 0) {
         out.push(`plugin ${JSON.stringify(name)}: applies_to is an empty list: a plugin subscribed to no kind ` +
           'is never asked at all -- drop the cell (asked on every line) or name the kinds');
+      }
+      if ((applies as unknown[]).includes('none')) {
+        out.push(`plugin ${JSON.stringify(name)}: applies_to names "none", the pure-execution kind: a line of ` +
+          'that kind asks no type-subscribed plugin, so the subscription could never fire; name the real ' +
+          'work kinds, or drop the cell to be asked on every line');
       }
     }
   }

@@ -214,6 +214,11 @@ const CASES: readonly Case[] = [
     decl: closeInsertDecl({ merge: { strategy: 'by-entry', on_conflict: 'theirs' } }),
     expect: 'unknown key(s) "on_conflict"',
   },
+  {
+    name: 'applies_to subscribing to the pure-execution kind (the subscription could never fire)',
+    decl: closeInsertDecl({ applies_to: ['none'] }),
+    expect: 'applies_to names "none"',
+  },
 ];
 
 async function folderOf(lab: PluginLab, name: string, decl: unknown, files: Record<string, string>, omitImpl: boolean) {

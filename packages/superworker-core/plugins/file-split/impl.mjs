@@ -20,26 +20,33 @@
  *
  * The order of the questions, cheapest first:
  *
- * 1. the closed node was one of this plugin's own split nodes → the veto exit: a node that closes
- *    **delivered** consumes the memory for its target file; one whose ticket carries the veto
- *    exit's own verdict (`failed`, the "evaluated, cohesive, left whole" word) writes the file's
- *    line snapshot, and the file stays quiet until it has grown significantly past that snapshot.
- *    A `stopped` ticket (the evaluation was interrupted, no verdict reached) touches nothing: a
- *    file nobody judged must not go quiet;
+ * 1. the closed node was one of this plugin's own split nodes → the memory, never an insertion.
+ *    Both exits of a finished evaluation close delivered (`completed`): the split exit shrank the
+ *    target below the line and consumes its memory entry; the veto exit ("evaluated, cohesive,
+ *    left whole") left it whole, and the close writes the file's line snapshot, which keeps it
+ *    quiet until it has grown past that snapshot by either regrow door. A `failed` ticket (a split
+ *    attempt that ran into trouble) writes the snapshot too, so the same file is not picked again
+ *    on the very next close — a failing evaluation must not become a loop. A `stopped` ticket (the
+ *    evaluation was interrupted, no verdict reached) and a ticket without a readable verdict touch
+ *    nothing: a file nobody judged must not go quiet;
  * 2. a split node this cycle colored in is still open → wait (one live split evaluation per cycle);
- * 3. the changed files: `git diff --name-only` in the node's own worktree when one exists, in the
- *    project root otherwise — uncommitted changes first, and the worktree branch's commits since
- *    the merge-base with the root's branch as well (a worker that committed inside the worktree
- *    before the close is not invisible). Every git answer that cannot be read simply contributes
- *    nothing: a close outside a repository, or without readable facts, inserts nothing;
+ * 3. the changed files: in the node's own worktree when one exists, in the project root otherwise —
+ *    the uncommitted changes and the freshly created unstaged files (`ls-files --others`) count,
+ *    and so do committed changes: the worktree branch's commits since the merge-base with the
+ *    root's branch (a worker that committed inside the worktree before the close is not invisible),
+ *    and, worked directly in the root, the commits since the node's claim moment (a forkless worker
+ *    that committed before the close is not invisible either). Every git answer that cannot be
+ *    read simply contributes nothing: a close outside a repository, or without readable facts,
+ *    inserts nothing;
  * 4. the filter: binary files, build/dependency directories, lockfiles and pure data / document
  *    suffixes are out; the survivors are counted, and only those at the line cross;
  * 5. the pick: at most `max_per_close` files (one by default), the heaviest first.
  *
  * The knobs `file_split` / `split_line_threshold` are declared in `plugin.json` and ride the whole
- * settings chain; the fine-grained values (the exclusion lists, the per-close cap, the regrowth
- * ratio) are read straight from this project's `.superworker/config.json` and are deliberately not
- * declared — they must not appear in the settings pane, only in the file. An unreadable value reads
+ * settings chain; the fine-grained values (the exclusion lists, the per-close cap, and the two
+ * regrow doors a vetoed file must pass to trigger again — new lines and rise) are read straight
+ * from this project's `.superworker/config.json` and are deliberately not declared — they must not
+ * appear in the settings pane, only in the file. An unreadable value reads
  * as its factory default, never as an error: a typo in a hand-edited list must not stop a close.
  *
  * This file spawns `git` (never a shell, `windowsHide`, a fixed identity like the repo's own git
@@ -85,11 +92,14 @@ export const DEFAULT_EXCLUDE_EXTS = Object.freeze([
 export const DEFAULT_MAX_PER_CLOSE = 1;
 
 /**
- * How much a vetoed file must grow past its snapshot before it may trigger again: 0.15 says the
- * file needs to be 15% heavier than the vetoed line count (and the growth is judged on the ratio
- * alone, so the same word applies to a 300-line file and a 3000-line one).
+ * How much a vetoed file must grow past its snapshot before it may trigger again. Two doors, and
+ * either one opens: the file has gained `regrowLines` lines over the vetoed count (300 at the
+ * factory), or it has gained `regrowRatio` of it (30% at the factory) — the absolute door answers
+ * small files the ratio door answers slowly, and both are configurable in this project's
+ * `.superworker/config.json`.
  */
-export const DEFAULT_REGROW_RATIO = 0.15;
+export const DEFAULT_REGROW_LINES = 300;
+export const DEFAULT_REGROW_RATIO = 0.3;
 
 // ── Small pure pieces ────────────────────────────────────────────────────────
 
@@ -162,6 +172,7 @@ export function fineValues(root) {
     dirs: [...DEFAULT_EXCLUDE_DIRS],
     exts: [...DEFAULT_EXCLUDE_EXTS],
     maxPerClose: DEFAULT_MAX_PER_CLOSE,
+    regrowLines: DEFAULT_REGROW_LINES,
     regrowRatio: DEFAULT_REGROW_RATIO,
   };
   let data = null;
@@ -178,6 +189,8 @@ export function fineValues(root) {
   if (exts !== null) out.exts = exts;
   const max = intOf(data.split_max_per_close, 1);
   if (max !== null) out.maxPerClose = max;
+  const regrowLines = intOf(data.split_regrow_lines, 0);
+  if (regrowLines !== null) out.regrowLines = regrowLines;
   const ratio = typeof data.split_regrow_ratio === 'number' && Number.isFinite(data.split_regrow_ratio) && data.split_regrow_ratio >= 0
     ? data.split_regrow_ratio
     : null;
@@ -234,14 +247,20 @@ function gitLines(cwd, args) {
 
 /**
  * The files this close's node actually changed, as far as git can answer deterministically: the
- * uncommitted changes of the tree, plus — in a fork worktree — the commits the branch carries
- * since its merge-base with the root's branch. Any question that cannot be answered contributes
- * nothing; a tree with no readable facts at all answers an empty table.
+ * uncommitted changes of the tree, the new files the worker created without staging them
+ * (`ls-files --others` answers those — a fresh text source nobody `git add`ed is still a file the
+ * node grew), plus — in a fork worktree — the commits the branch carries since its merge-base with
+ * the root's branch, and — worked directly in the root — the commits made since the node's claim
+ * moment (`since`, the record's own timestamp: the commits a worker landed on this branch before
+ * the close are this node's work, and uncommitted alone would hide them). Any question that cannot
+ * be answered contributes nothing; a tree with no readable facts at all answers an empty table.
  */
-export async function changedFiles(root, nodeId) {
+export async function changedFiles(root, nodeId, since) {
   const worktree = worktreeOf(root, nodeId);
-  const changed = await gitLines(worktree, ['diff', '--name-only', 'HEAD']);
-  const out = new Set(changed);
+  const out = new Set(await gitLines(worktree, ['diff', '--name-only', 'HEAD']));
+  for (const file of await gitLines(worktree, ['ls-files', '--others', '--exclude-standard'])) {
+    out.add(file);
+  }
   if (worktree !== root) {
     const mainBranch = await gitLines(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
     const branch = mainBranch[0];
@@ -251,6 +270,13 @@ export async function changedFiles(root, nodeId) {
         for (const file of await gitLines(worktree, ['diff', '--name-only', base[0], 'HEAD'])) {
           out.add(file);
         }
+      }
+    }
+  } else if (typeof since === 'string' && since !== '') {
+    const base = await gitLines(root, ['rev-list', '-n', '1', '--before', since, 'HEAD']);
+    if (base[0] !== undefined && base[0] !== '') {
+      for (const file of await gitLines(root, ['diff', '--name-only', base[0], 'HEAD'])) {
+        out.add(file);
       }
     }
   }
@@ -316,11 +342,12 @@ export async function writeVetos(root, base, upsert, remove) {
   });
 }
 
-/** Whether a file's current line count clears its veto: nobody remembers it, or it grew significantly past the snapshot. */
-export function regrown(memory, file, lines, ratio) {
+/** Whether a file's current line count clears its veto: nobody remembers it, or it has grown past the snapshot by either regrow door — enough new lines, or enough of a rise. */
+export function regrown(memory, file, lines, fine) {
   const snapshot = memory[file];
   if (snapshot === undefined) return true;
-  return lines > snapshot.lines * (1 + ratio);
+  const grown = lines - snapshot.lines;
+  return grown >= fine.regrowLines || lines >= snapshot.lines * (1 + fine.regrowRatio);
 }
 
 // ── The pick: which files cross, and which of them this close may name ───────
@@ -339,7 +366,7 @@ export function pickCandidates(changed, options) {
     if (excluded(file, { dirs: fine.dirs, exts: fine.exts })) continue;
     const lines = countOf(file);
     if (lines === null || lines < threshold) continue;
-    if (!regrown(memory, file, lines, fine.regrowRatio)) continue;
+    if (!regrown(memory, file, lines, fine)) continue;
     rows.push({ file, lines });
   }
   rows.sort((a, b) => b.lines - a.lines || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
@@ -378,15 +405,54 @@ function targetLines(root, nodeId, file) {
   return countProjectFile(worktreeOf(root, nodeId), file);
 }
 
+/** The line-count line in force, as the knob chain states it: an unreadable value reads as the factory line. */
+async function effectiveThreshold(ctx) {
+  const knobThreshold = await ctx.knob('split_line_threshold');
+  return typeof knobThreshold === 'number' && Number.isFinite(knobThreshold) && knobThreshold >= 1
+    ? knobThreshold
+    : DEFAULT_THRESHOLD;
+}
+
+/**
+ * The moment this close's node began, as the records carry it: the walked path's own step carries
+ * the claim moment forward (`started_at` is the claim's `since`) — at gate time the claim itself is
+ * already laid down, so the path is where the moment lives. A node the line has not walked yet (a
+ * rehearsal, a gate asked before the settle) reads the claim, then the node's creation moment. This
+ * is the anchor the root-committed changes are asked against — without a fork worktree, the commits
+ * a worker landed before the close are found by asking what HEAD looked like when this node began.
+ */
+function claimAnchorOf(cycle, nodeId, node) {
+  const record = cycle !== null && typeof cycle === 'object' ? cycle : {};
+  const path = Array.isArray(record.path) ? record.path : [];
+  for (let at = path.length - 1; at >= 0; at -= 1) {
+    const step = path[at];
+    if (step === null || typeof step !== 'object' || step.node !== nodeId) continue;
+    if (typeof step.started_at === 'string' && step.started_at !== '') return step.started_at;
+    break;
+  }
+  const holding = Array.isArray(record.holding) ? record.holding : [];
+  const held = holding.find((item) => item !== null && typeof item === 'object' && item.id === nodeId);
+  const since = typeof held?.since === 'string' && held.since !== '' ? held.since : null;
+  if (since !== null) return since;
+  const created = node !== null && typeof node === 'object' ? node.created_at : null;
+  return typeof created === 'string' && created !== '' ? created : undefined;
+}
+
 // ── The gate ─────────────────────────────────────────────────────────────────
 
 /**
  * The insertion wanted right now, or `null`.
  *
- * The close of one of this plugin's own split nodes never inserts: it only tends the memory
- * (delivered = consumed, the veto exit's own `failed` verdict = snapshot written, `stopped` = the
- * memory is untouched), and a rehearsal tends nothing — the memory's bytes belong to the real
- * timing.
+ * The close of one of this plugin's own split nodes never inserts: it only tends the memory, and
+ * a rehearsal tends nothing — the memory's bytes belong to the real timing. Both exits of a
+ * finished evaluation close delivered now: the split exit shrank the file below the line (the
+ * memory is consumed — used up), the veto exit left it whole (the snapshot keeps it quiet until it
+ * has grown past today's count by either regrow door). The bytes tell the two apart; a file that
+ * cannot be read counts as gone. A ticket that reports failure, or one that names a verdict
+ * without reaching the line, writes the snapshot too — the evaluation ran into trouble and left
+ * the file whole, and the same file must not be picked again on the very next close (a failing
+ * evaluation must not become a loop). `stopped` (interrupted before any verdict) and a ticket that
+ * names no readable verdict touch nothing: a file nobody judged must not go quiet.
  */
 export async function offer(ctx) {
   const closed = ctx.nodeId === null ? null : ctx.dag.nodes[ctx.nodeId];
@@ -396,14 +462,17 @@ export async function offer(ctx) {
     const file = targetOf(specText);
     if (file === null) return null;
     if (closed.status === 'completed') {
-      await writeVetos(ctx.root, ctx.base, null, file);
+      const threshold = await effectiveThreshold(ctx);
+      const lines = targetLines(ctx.root, ctx.nodeId, file);
+      if (lines !== null && lines >= threshold) {
+        await writeVetos(ctx.root, ctx.base, { file, lines, node: ctx.nodeId }, null);
+      } else {
+        await writeVetos(ctx.root, ctx.base, null, file);
+      }
       return null;
     }
-    // Only the veto exit's own verdict writes the snapshot: `failed` is the ticket word the
-    // generated spec and the skill teach for "evaluated, cohesive, left whole". `stopped` (the
-    // evaluation was interrupted and reached no conclusion) and a ticket without a readable
-    // verdict write nothing — a file nobody judged must not go quiet.
-    if (verdictOf(ctx.sig) !== 'failed') return null;
+    const verdict = verdictOf(ctx.sig);
+    if (verdict === null || verdict === 'stopped') return null;
     const lines = targetLines(ctx.root, ctx.nodeId, file);
     if (lines === null) return null;
     await writeVetos(ctx.root, ctx.base, { file, lines, node: ctx.nodeId }, null);
@@ -416,16 +485,12 @@ export async function offer(ctx) {
   const liveInCycle = ctx.nodesInsertedBy(IDENTITY).filter((id) => subgraph.includes(id));
   if (liveInCycle.length > 0) return null;
 
-  const knobThreshold = await ctx.knob('split_line_threshold');
-  const threshold =
-    typeof knobThreshold === 'number' && Number.isFinite(knobThreshold) && knobThreshold >= 1
-      ? knobThreshold
-      : DEFAULT_THRESHOLD;
+  const threshold = await effectiveThreshold(ctx);
   const fine = fineValues(ctx.root);
   const memory = await readVetos(ctx.root, ctx.base);
 
   const tree = worktreeOf(ctx.root, ctx.nodeId);
-  const changed = await changedFiles(ctx.root, ctx.nodeId);
+  const changed = await changedFiles(ctx.root, ctx.nodeId, claimAnchorOf(ctx.cycle, ctx.nodeId, closed));
   if (changed.length === 0) return null;
   const picked = pickCandidates(changed, {
     threshold,
@@ -444,7 +509,7 @@ export async function offer(ctx) {
   return {
     title: `Split: ${row.file} (${row.lines} lines)`,
     identity: IDENTITY,
-    spec_of: (nodeId) => spec(row, threshold, ctx.specPath(nodeId)),
+    spec_of: (nodeId) => spec(row, threshold, ctx.specPath(nodeId), fine),
     why: `${row.file} = ${row.lines} lines (line ${threshold})`,
     note:
       `The just-closed node changed \`${row.file}\`, which now stands at ${row.lines} lines ` +
@@ -480,7 +545,8 @@ function readFileSyncSafe(path) {
  * The line `- target: <file>` is this node's machine face: the close that settles this node reads
  * it back to tend the veto memory, so it must survive any edit.
  */
-function spec(row, threshold, specPath) {
+function spec(row, threshold, specPath, fine) {
+  const regrowPercent = Number((fine.regrowRatio * 100).toFixed(2));
   return (
     '# File split node (generated by the tool)\n' +
     "This node's spec is generated by a conduct plugin and copied verbatim; it says **why this " +
@@ -513,17 +579,18 @@ function spec(row, threshold, specPath) {
     '\n' +
     '- **the veto exit**: when the project\'s constraints forbid restructuring, or the file is big ' +
     'but cohesive with no split motive (independent reuse / independent tests / fewer conflicts / ' +
-    'faster builds all out of reach), do **not** split. Hand the ticket in as `failed` with `-s` ' +
-    'saying the file was evaluated and why it stays whole — that close writes the veto memory, and ' +
-    'the file stays quiet until it has grown significantly past today\'s line count. Not delivered ' +
-    'here is the designed outcome of a "do not split" verdict, not a defect. Expect the ' +
-    'line-level consequence too: this close lands the node as `shelved`, and a line at its factory ' +
-    '`when_shelved=stop` stops there for a person — `dag revive <node>` puts it back to todo, then ' +
-    '`advance --cycle <cycle id>` carries the line past the stop; a line with splitting on can set ' +
-    '`when_shelved=continue` instead, and a veto never stops it.\n' +
+    'faster builds all out of reach), do **not** split. Report `completed` with `-s` saying the ' +
+    'file was evaluated and why it stays whole — the veto carries its conclusion on the ticket, ' +
+    'and that close writes the veto memory, so the file stays quiet until it has grown past ' +
+    "today's line count (by " + fine.regrowLines + ' lines or by ' + regrowPercent +
+    '%, the `split_regrow_lines` / `split_regrow_ratio` knobs in force). Reporting `completed` here is the designed ' +
+    'outcome of a "do not split" verdict: the node closes delivered either way, and the line ' +
+    'stops for no one.\n' +
     '- **the split exit**: when the verdict is to split, follow the skill to the end — plan, slice, ' +
     'hand-finish, then syntax check and the full test suite green, with the test count no lower ' +
-    'than before the split. Report `completed` only then.\n' +
+    'than before the split. Report `completed` only then. If the attempt runs into trouble and ' +
+    'cannot be finished, report `failed` with `-s` saying where it stopped — that close also ' +
+    'writes the veto memory, so the next close does not pick the same file again immediately.\n' +
     '- the criterion is the skill\'s own: a split is done when the pieces stand alone and the ' +
     'suite passes whole; a veto is done when the reason is written down.\n' +
     '\n' +

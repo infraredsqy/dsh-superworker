@@ -282,7 +282,7 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 | 动作 | 签名 | 一句话语义 |
 | --- | --- | --- |
 | `ledger.cycles.create` | `create(input)` | 立一条线；工作类型 `kind`（`code` 缺省，可选 `art` / `doc` / `none`）在写侧把关 |
-| `ledger.cycles.start` | `start(input)` | 立线、把开线节点染进 `nodes` 子图、钉住其中就绪的；同时写 state.json 顶层的 `current` 默认线指针 |
+| `ledger.cycles.start` | `start(input)` | 立线、把开线节点染进 `nodes` 子图、钉住其中就绪的（点名已交付的节点当场拒下，线也不立——与 `attach` 同一判定）；同时写 state.json 顶层的 `current` 默认线指针 |
 | `ledger.cycles.attach` | `attach(id, nodes)` | 把节点染进这条线的 `nodes` 子图（收编 `unassigned`；对已归档线染色即显式解除归档）；一个未完成节点同一时刻只归属一条线，一批是一次写入、要么整批落、要么一个字节都不落 |
 | `ledger.cycles.pause` | `pause(id)` | 写上显式暂停位：不再认领、不再开会话（在手的照常结算）。幂等 |
 | `ledger.cycles.resume` | `resume(id)` | 摘掉暂停位。幂等 |
@@ -564,14 +564,16 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 实现入口 `impl.mjs`，自带技能（`skills/<语言>/<方法>/SKILL.md`）也住在文件夹里、随插件装与
 卸。装载只读声明、绝不执行它，时机的门才调用实现；实现装进本进程，插件命令也在本进程内
 跑，不联网、不启动外部进程。唯一的例外是 file-split：它的收尾巡检要从工作树取改动事实，
-起无 shell 的 `git` 子进程跑 `git diff --name-only`——每一次问话都 fail-soft，答不上来就当
+起无 shell 的 `git` 子进程——每一次问话都 fail-soft，答不上来就当
 没有这份事实，读不出任何事实的收尾插不了任何东西（设计出处见
 [../plugins/file-split/docs/design.md](../plugins/file-split/docs/design.md)）。
 
 - **闭集校验**：声明的顶层键与每格的键都过闭集，未知键拒绝；声明可以列旋钮、读数、度量、
   来源、文件、命令、适用类型与合并策略。`applies_to` 是类型订阅：一个非空的线类型词表
-  （`code` / `art` / `doc` / `none`），声明了它的插件只在 `kind` 命中的线上被问；不写这一格的
-  插件不按类型订阅，任何线上都被问（`none` 线是纯净执行，类型订阅的插件一概不被问）。
+  （`code` / `art` / `doc`），声明了它的插件只在 `kind` 命中的线上被问；不写这一格的
+  插件不按类型订阅，任何线上都被问。`none` 是纯净执行，收不了订阅：声明点名它就是声明问题——
+  那种订阅永远不会命中；这道门在运行时也把 `none` 线短路在先，旧声明或手改文件里残留的
+  `none` 同样问不出去。
   合并策略写的是驱动实现的那条规则（`merge.strategy`，今天只有
   `by-entry`，按条目求并）：写一个驱动还没有的策略，声明期就拒绝、文案点名它还没实现——合并是一次
   进程调用，没有插件装载的上下文，执行归驱动（见 [merge.md](merge.md)）。旋钮格必带 `kind` 与

@@ -87,3 +87,33 @@ test('a record with no line yet: only the words target stands, because there is 
     await mounted.unmount()
   }
 })
+
+test('a new line in flight holds its words box still; a landed call clears it', { skip: bundleSkip }, async () => {
+  const mounted = await mountBuiltPanel({ record: recordWith({ free: true, lines: [] }) })
+  try {
+    const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
+    await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+    await mounted.settle()
+    const gate = mounted.container.querySelector('#pane-nodes .superworker-unassigned')
+    const input = gate.querySelector('input[type="text"]')
+    const press = gate.querySelector('button.superworker-mini')
+    // Type the reader's words the way a real keypress lands: the native setter, then the input event.
+    const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLInputElement.prototype, 'value').set
+    await mounted.act(async () => {
+      setValue.call(input, 'a fresh line')
+      input.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
+    })
+    // Hold the write open: the box and its press hold still while the call is in flight.
+    let land
+    mounted.port.adoptNodes = () => new Promise((resolve) => { land = resolve })
+    await mounted.act(async () => { press.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+    assert.equal(input.disabled, true, 'the words box does not take edits while the call is in flight')
+    assert.equal(press.disabled, true, 'the press does not fire twice')
+    // The call lands: the reader's words were taken in, so the box empties and takes edits again.
+    await mounted.act(async () => { land({ ok: true, text: '' }) })
+    assert.equal(input.value, '', 'a landed call clears the box')
+    assert.equal(input.disabled, false, 'the box takes edits again once the call has landed')
+  } finally {
+    await mounted.unmount()
+  }
+})

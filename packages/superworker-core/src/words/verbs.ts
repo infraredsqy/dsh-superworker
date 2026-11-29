@@ -639,8 +639,8 @@ export const dagAddVerb = run("dag add", async (call) => {
 /**
  * `dag split`: replace one node that has not started with a subgraph read from a row file — the same
  * rows `dag add --from-file` takes (a `ref` this file's own `depends_on` may name, and ids already on
- * the graph for anything else). The receipt names the batch the way add does (id and its `ref`),
- * prints where each spec.md would go, and says what crossed the seam: the upstreams the entry rows
+ * the graph for anything else). The receipt names the batch the way add does (id and its `ref`, each
+ * with its own node directory), and says what crossed the seam: the upstreams the entry rows
  * inherited, the downstreams the exit rows took over, and the line that colors the batch in instead. A
  * refused target (delivered, held, or already walked) is the engine's own sentence, and not one byte
  * moves.
@@ -667,7 +667,7 @@ export const dagSplitVerb = run("dag split", async (call) => {
         ? `Node created: ${node.id}`
         : `Node created: ${node.id}  (ref ${node.ref})`,
     );
-    lines.push(`Spec path (nonexistent): ${posix(await superworker.ledger.dag.specPath(node.id))}`);
+    lines.push(`Node dir: ${posix(dirname(await superworker.ledger.dag.specPath(node.id)))}`);
   }
   lines.push(
     split.upstream.length === 0

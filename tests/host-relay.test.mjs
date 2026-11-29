@@ -680,10 +680,13 @@ test('A dispatch through the alias opens as usual, and the engine reads the reco
 test('Parallel cycles: two cycles running side by side relay independently by the cycle that opened the session', async () => {
   const root = rigRecordRoot(['n-1', 'n-2', 'n-3'])
   const statePath = join(root, '.superworker', 'state.json')
+  /* The subgraph each line colored in (a claim colors its node in — `cycles.ts`): a record without
+   * the `nodes` key reads as an old pre-coloring line, and a fully walked path with nothing held
+   * derives as archived there — the schedule gate would stop c-1 before the relay could carry it. */
   writeFileSync(statePath, JSON.stringify({
     cycles: [
-      { id: 'c-1', holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] },
-      { id: 'c-2', holding: [{ id: 'n-3', since: '2026-10-18T00:00:00Z' }], path: [] },
+      { id: 'c-1', nodes: ['n-1', 'n-2'], holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] },
+      { id: 'c-2', nodes: ['n-3'], holding: [{ id: 'n-3', since: '2026-10-18T00:00:00Z' }], path: [] },
     ],
   }))
   const agents = fakeAgents()

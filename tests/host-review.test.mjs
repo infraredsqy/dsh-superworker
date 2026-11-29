@@ -1,11 +1,17 @@
 /* The host half's acceptance-review dispatch: the fork chain, the compact step, the fallbacks.
  *
- * The opener runs against the stand-ins the other host tests share (the workspace files port, a
- * session-controller namespace spy, an agents registry, a compaction seam), so the cases here judge
- * the flow, not a deployment: round 1 forks from the route-session anchor, a later round forks from
- * the previous round's session and compacts before the task goes in, the note lands on the node,
- * and every missing piece — the anchor, the fork seam, the launch prompt, the identity — answers as
- * its own refusal or warning instead of wedging the dispatch.
+ * The opener runs against the stand-ins the other host tests share (the workspace files port, the
+ * host's session controller asked by name, an agents registry, the compaction seam), so the cases
+ * here judge the flow, not a deployment: round 1 forks from the route-session anchor, a later round
+ * forks from the previous round's session and compacts before the task goes in, the note lands on
+ * the node, and every missing piece — the anchor, the controller, the launch prompt, the identity —
+ * answers as its own refusal or warning instead of wedging the dispatch.
+ *
+ * The stand-ins carry the real host's contract, not a convenient fiction: the services are reached
+ * only through `get` (a property read of an un-injected name is refused, the way a real Cordis
+ * context refuses it), `prompt` names its AbortSignal a required argument, and the compact entry
+ * runs as the child agent's own maintenance task — so a caller that wraps it in a second one meets
+ * the same `busy` the real engine answers.
  *
  * The note lands on real disk (a temporary directory per case), because the write is the engine's
  * own fs action; the records and the prompt are read through the port stand-in the other host tests
@@ -35,10 +41,11 @@ const reviewNode = (at) => ({ title: `Review round ${at}`, status: 'completed', 
 
 /**
  * A scene: a temp root, the records saying one line (`c1`) with its rounds, the launch prompt, and
- * the two DSH-specific seams as spies. `anchor: null` leaves the route anchor out; `rounds` seeds
- * that many completed rounds, each with its noted session; the flags say which seams the host carries.
+ * the host seams as spies. `anchor: null` leaves the route anchor out; `rounds` seeds that many
+ * completed rounds, each with its noted session; the flags say which seams the host carries, and
+ * `model` says whether the forked child answers the model-selection face.
  */
-function rig({ rounds = 0, anchor = 'session-route', prompt = PROMPT, fork = true, compact = true } = {}) {
+function rig({ rounds = 0, anchor = 'session-route', prompt = PROMPT, fork = true, compact = true, model = true } = {}) {
   mkdirSync(join(tmpdir(), 'superworker-review-'), { recursive: true })
   const root = mkdtempSync(join(tmpdir(), 'superworker-review-', 'ws-'))
   const subgraph = ['n-work']
@@ -64,11 +71,47 @@ function rig({ rounds = 0, anchor = 'session-route', prompt = PROMPT, fork = tru
     dict[`.superworker/meta/sessions/${id}.json`] =
       JSON.stringify({ v: 1, discussion: [], run: [{ session, host: 'dsh', at: null }] })
   }
-  const calls = { fork: [], prompt: [], compact: [], maintenance: [] }
+  const calls = { fork: [], prompt: [], signals: [], compact: [], selection: [] }
   const childAgent = {
+    /* The real agent's maintenance phase is exclusive: a second maintenance ask while one owns the
+     * agent is the `busy` refusal the real engine spells. The compact entry below runs inside this
+     * phase, the way the real `compactNow` does — so an opener that wraps the entry in one more
+     * maintenance task meets this refusal, and the round would fork uncompacted. */
+    inMaintenance: false,
     async runMaintenance(task) {
-      calls.maintenance.push('run')
-      return task(new AbortController().signal)
+      if (this.inMaintenance) throw new Error('manual compaction requires an idle agent with no waking queued work')
+      this.inMaintenance = true
+      try {
+        return await task(new AbortController().signal)
+      } finally {
+        this.inMaintenance = false
+      }
+    },
+    /* The durable model-selection face a live agent answers, when the host carries one. */
+    ...(model ? { model: { select(selection) { calls.selection.push(selection) } } } : {}),
+  }
+  const sessionController = {
+    async fork(request) {
+      calls.fork.push(request)
+      return { sessionId: 'session-child' }
+    },
+    /* The real contract names the AbortSignal a required argument: a caller without one is a
+     * caller the real host refuses, and the fixture refuses the same way instead of papering over
+     * the missing argument. */
+    async prompt(request, signal) {
+      if (!(signal instanceof AbortSignal)) throw new TypeError('prompt: the required AbortSignal is missing')
+      calls.prompt.push(request)
+      calls.signals.push(signal)
+      return { accepted: true }
+    },
+  }
+  const compaction = {
+    /* The real compact entry claims the agent's own maintenance phase itself — no caller wraps it. */
+    async compactNow(agent, signal, id) {
+      return agent.runMaintenance(async () => {
+        calls.compact.push(id)
+        return { shadowedSeqs: [] }
+      })
     },
   }
   const { ctx, warnings } = fakeContext({
@@ -76,30 +119,24 @@ function rig({ rounds = 0, anchor = 'session-route', prompt = PROMPT, fork = tru
     files: dict,
     sessions: false,
     logger: true,
-    // The agents registry is fetched through `get`, the way the opener's own seam asks it.
-    services: { agents: { list: () => [], get: (id) => (id === 'session-child' ? childAgent : undefined) } },
+    // The services are fetched through `get`, the way the opener's own seams ask them.
+    services: {
+      agents: { list: () => [], get: (id) => (id === 'session-child' ? childAgent : undefined) },
+      ...(fork ? { sessionController } : {}),
+      ...(compact ? { compaction } : {}),
+    },
   })
-  if (fork) {
-    ctx.remote = {
-      session: {
-        async fork(request) {
-          calls.fork.push(request)
-          return { sessionId: 'session-child' }
-        },
-        async prompt(request) {
-          calls.prompt.push(request)
-          return { accepted: true }
-        },
+  /* A real Cordis context refuses a property read for a name no service declares on it (`cannot get
+   * property … without inject`). The reach this opener once made — `ctx.remote` — threw exactly
+   * that on the real host, and the throw escaped the dispatch. The stand-in refuses the same names
+   * the same way, so a caller that reads a property instead of asking `get` fails here loudly, the
+   * way the real host fails. */
+  for (const name of ['remote', 'sessionController', 'compaction']) {
+    Object.defineProperty(ctx, name, {
+      get() {
+        throw new Error(`cannot get property "${name}" without inject`)
       },
-    }
-  }
-  if (compact) {
-    ctx.compaction = {
-      async compactNow(agent, signal, id) {
-        calls.compact.push(id)
-        return { shadowedSeqs: [] }
-      },
-    }
+    })
   }
   return { root, dict, ctx, warnings, calls, cleanup: () => rmSync(root, { recursive: true, force: true }) }
 }
@@ -133,7 +170,7 @@ test('plan: a later completion wins the previous slot over subgraph order', () =
   assert.equal(plan.previous, 'n-review-1')
 })
 
-test('round 1 forks from the route anchor, prompts the task, notes the session', async () => {
+test('round 1 forks from the route anchor, prompts the task with the signal, notes the session', async () => {
   const scene = rig({})
   try {
     const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
@@ -143,6 +180,8 @@ test('round 1 forks from the route anchor, prompts the task, notes the session',
     assert.equal(scene.calls.compact.length, 0)
     assert.equal(scene.calls.prompt.length, 1)
     assert.equal(scene.calls.prompt[0].sessionId, 'session-child')
+    /* The contract's required argument went in: the prompt was admitted against a real signal. */
+    assert.ok(scene.calls.signals[0] instanceof AbortSignal)
     // The port moves lines, not bytes: the line arrives without its terminator.
     assert.equal(scene.calls.prompt[0].content[0].text, PROMPT.trim())
     assert.equal(noteOnDisk(scene.root, 'n1').run[0].session, 'session-child')
@@ -158,11 +197,39 @@ test('a later round forks from the previous round and compacts before the task g
     const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
     assert.equal(outcome.ok, true)
     assert.deepEqual(scene.calls.fork, [{ sessionId: 'session-round-2' }])
+    /* The compact entry ran for real — inside the child's own maintenance phase, unwrapped: a
+     * second wrap would have met the busy refusal and left `calls.compact` empty with a warning. */
     assert.deepEqual(scene.calls.compact, ['superworker-review'])
     assert.equal(scene.calls.prompt.length, 1)
-    // The compact ran inside the child agent's own maintenance phase.
-    assert.deepEqual(scene.calls.maintenance, ['run'])
     assert.deepEqual(scene.warnings, [])
+  } finally {
+    scene.cleanup()
+  }
+})
+
+test('the pipeline model route lands on the forked child before the task goes in', async () => {
+  const scene = rig({ rounds: 1 })
+  try {
+    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1', { model: 'deepseek/deepseek-chat' })
+    assert.equal(outcome.ok, true)
+    assert.deepEqual(scene.calls.selection, [{ provider: 'deepseek', model: 'deepseek-chat' }])
+    assert.deepEqual(scene.calls.compact, ['superworker-review'])
+    assert.equal(scene.calls.prompt.length, 1)
+    assert.deepEqual(scene.warnings, [])
+  } finally {
+    scene.cleanup()
+  }
+})
+
+test('a bare model word names no complete selection: the child keeps the inherited route, one line says so', async () => {
+  const scene = rig({})
+  try {
+    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1', { model: 'big-model' })
+    assert.equal(outcome.ok, true)
+    assert.deepEqual(scene.calls.selection, [])
+    assert.equal(scene.calls.prompt.length, 1)
+    assert.equal(scene.warnings.length, 1)
+    assert.match(scene.warnings[0], /keeps the route it inherited/)
   } finally {
     scene.cleanup()
   }
@@ -194,7 +261,7 @@ test('no route anchor: the open refuses naming the missing anchor', async () => 
   }
 })
 
-test('a host with no fork seam refuses, before anything is minted', async () => {
+test('a host with no session controller refuses, before anything is minted', async () => {
   const scene = rig({ fork: false })
   try {
     const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
@@ -219,12 +286,13 @@ test('a node without the review identity is not this opener\'s cell', async () =
   }
 })
 
-test('a cell with no launch prompt refuses as prompt-missing, with no task sent', async () => {
+test('a cell with no launch prompt refuses as prompt-missing, and forks nothing', async () => {
   const scene = rig({ prompt: null })
   try {
     const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
     assert.equal(outcome.ok, false)
     assert.equal(outcome.code, 'prompt-missing')
+    assert.equal(scene.calls.fork.length, 0)
     assert.equal(scene.calls.prompt.length, 0)
   } finally {
     scene.cleanup()
@@ -273,9 +341,15 @@ test('the capability file states what this host can do, and a second pass rewrit
   mkdirSync(join(tmpdir(), 'superworker-review-'), { recursive: true })
   const root = mkdtempSync(join(tmpdir(), 'superworker-review-', 'cap-'))
   try {
-    const { ctx } = fakeContext({ root, files: {}, sessions: false })
-    ctx.remote = { session: { async fork() {}, async prompt() {} } }
-    ctx.compaction = { async compactNow() {} }
+    const { ctx } = fakeContext({
+      root,
+      files: {},
+      sessions: false,
+      services: {
+        sessionController: { async fork() {}, async prompt() {} },
+        compaction: { async compactNow() {} },
+      },
+    })
     await ensureHostCapability(ctx, root)
     const path = join(root, '.superworker', 'meta', 'host.json')
     const first = readFileSync(path, 'utf8')

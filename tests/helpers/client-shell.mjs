@@ -270,6 +270,9 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
     asked,
     consulted,
     consoleErrors,
+    /* The panel's own port object — a case that holds one write open to judge a control mid-flight
+     * replaces a member on this object (the panel looks its members up at call time). */
+    port,
     settle,
     rerender,
     unmount,

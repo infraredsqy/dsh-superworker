@@ -127,6 +127,55 @@ export function agentsOf(ctx: Context): AgentRegistry | undefined {
   return serviceOf(ctx, 'agents') as AgentRegistry | undefined
 }
 
+/**
+ * The session controller this host carries, when it answers the two verbs a review open asks: fork
+ * one session into a live child, and prompt the child — `prompt` taking the `AbortSignal` the real
+ * contract requires. Fetched by name through the Cordis-safe read (`ctx.get`, which answers
+ * `undefined` when nothing is provided under that name): a property read of a name this line does
+ * not inject is refused by a real context (`cannot get property … without inject`), so the read
+ * itself must never be one. The host service is the controller; a client-side namespace is another
+ * context's shape and is not asked here.
+ */
+export interface SessionControllerPort {
+  fork(request: { readonly sessionId: string }): Promise<{ readonly sessionId: string }>
+  prompt(
+    request: {
+      readonly requestId: string
+      readonly sessionId: string
+      readonly mode: 'queue'
+      readonly content: readonly { readonly type: 'text'; readonly text: string }[]
+    },
+    signal: AbortSignal,
+  ): Promise<unknown>
+}
+
+export function sessionControllerOf(ctx: Context): SessionControllerPort | undefined {
+  const held = serviceOf(ctx, 'sessionController')
+  const fork = memberOf(held, 'fork')
+  const prompt = memberOf(held, 'prompt')
+  if (held === undefined || fork === undefined || prompt === undefined) return undefined
+  return held as unknown as SessionControllerPort
+}
+
+/**
+ * The compaction seam this host carries, when it answers the one verb the review compact step asks:
+ * `compactNow(agent, signal, id)`. The real entry claims the agent's own maintenance phase itself —
+ * it is the caller's job to hand it the idle agent, never to wrap it in one more maintenance task.
+ * Fetched by name like every service here.
+ */
+export interface CompactionPort {
+  compactNow(agent: object, signal: AbortSignal, id: string): Promise<unknown>
+}
+
+export function compactionSeamOf(ctx: Context): CompactionPort | undefined {
+  const held = serviceOf(ctx, 'compaction')
+  const compactNow = memberOf(held, 'compactNow')
+  if (held === undefined || compactNow === undefined) return undefined
+  return {
+    compactNow: (agent, signal, id) => compactNow.call(held, agent, signal, id) as Promise<unknown>,
+  }
+}
+
 /** The preset side of one open, as a narrow local face. */
 export interface PresetPort {
   resolve(presetId?: string): Promise<{ readonly id: string }>
@@ -232,6 +281,17 @@ function routeOf(word: string | undefined): AgentOptions | undefined {
     return { provider: text.slice(0, at), model: text.slice(at + 1) }
   }
   return { model: text }
+}
+
+/**
+ * The complete selection a session that already exists can be given: the route the dispatch named,
+ * when it names both halves. A durable model selection needs provider and model together — a bare
+ * model word names no provider, so the session that inherited a route keeps it (the caller says so).
+ */
+export function fullRouteOf(named: string | undefined): { provider: string; model: string } | undefined {
+  const route = routeOf(named)
+  if (route === undefined || route.provider === undefined || route.model === undefined) return undefined
+  return { provider: route.provider, model: route.model }
 }
 
 /** One winning catalog entry, as much of it as the diagnostic reads. */

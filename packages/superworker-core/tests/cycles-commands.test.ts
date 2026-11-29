@@ -69,6 +69,14 @@ describe('start: make a cycle, color its opening nodes in, and pin the ready one
     expect(existsSync(join(root, '.superworker', 'state.json'))).toBe(false);
   });
 
+  it('a start naming a delivered node refuses, and the line never comes into being', async () => {
+    const done = await addNode('already done');
+    await superworker.ledger.dag.setStatus(done.id, 'completed');
+    await expect(superworker.ledger.cycles.start({ id: 'main', nodes: [done.id] }))
+      .rejects.toThrow('already delivered');
+    expect(existsSync(join(root, '.superworker', 'state.json'))).toBe(false);
+  });
+
   it('an unknown opening node refuses the whole start', async () => {
     await expect(superworker.ledger.cycles.start({ id: 'main', nodes: ['no-such-node'] }))
       .rejects.toThrow('not found');

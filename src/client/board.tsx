@@ -123,7 +123,14 @@ export function BoardPane(props: {
   const adopt = React.useCallback((cycleId: string, words: string): void => {
     if (adopting || unassigned.length === 0) return
     setAdopting(true)
-    void props.onAdopt(unassigned.map((node) => node.id), cycleId, words).finally(() => setAdopting(false))
+    /* The words were taken in: only a landed call clears the box — a refused one keeps the reader's
+     * title for further editing, the same courtesy the note line's own box gets. */
+    void props
+      .onAdopt(unassigned.map((node) => node.id), cycleId, words)
+      .then((landed) => {
+        if (landed) setTitle('')
+      })
+      .finally(() => setAdopting(false))
   }, [adopting, unassigned, props.onAdopt])
   /* What the scope holds, in the one arithmetic the band says: the sections whose cells are in hand,
    * counted by the same `nodesOf` the list groups by — so the number and the rows under it can never
@@ -173,6 +180,7 @@ export function BoardPane(props: {
               aria-label={t('board.unassigned.title.aria')}
               placeholder={t('board.unassigned.title.placeholder')}
               value={title}
+              disabled={adopting}
               onChange={(event) => setTitle(event.target.value)}
             />
           </span>

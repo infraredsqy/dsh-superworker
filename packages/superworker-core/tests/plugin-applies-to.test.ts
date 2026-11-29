@@ -91,4 +91,18 @@ describe('applies_to: the type subscription is the kind match', () => {
       lab.cleanup();
     }
   });
+
+  it('a declaration naming the pure-execution kind itself is asked on no line', async () => {
+    const lab = makeLab('superworker-applies-none-');
+    try {
+      await lab.superworker.ledger.init();
+      closeInsertPlugin(lab, 'purer', ['none']);
+      // The word is in the kind vocabulary, but a `none` line asks no type-subscribed plugin — the
+      // gate short-circuits on the line's own kind, so the subscription fires nowhere.
+      expect(await offersOnLine(lab, { id: 'c1', kind: 'none' })).toEqual([]);
+      expect(await offersOnLine(lab, { id: 'c1', kind: 'code' })).toEqual([]);
+    } finally {
+      lab.cleanup();
+    }
+  });
 });

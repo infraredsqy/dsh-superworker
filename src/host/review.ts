@@ -9,15 +9,27 @@
  * compacted before the round's task goes in, so a long line of rounds inherits the routing intent
  * and the conclusions so far instead of an ever-growing transcript.
  *
- * The two DSH-specific reaches are read structurally, like every seam in this half:
- * - **the fork** — the session controller's `fork` (backing the `ctx.remote.session` namespace): it
- *   forks a cold-readable prefix into a live child, composes the standing preset over it, and
- *   attaches the child to the source's workspace. A host that answers no such seam cannot host a
- *   review dispatch — the round falls back to the ordinary open with one warning line, and the
- *   capability file this half keeps (`meta/host.json`) says `fork: false`, so the plugin at the
- *   drain lets such a line archive instead of inserting a round nothing can dispatch.
- * - **the compact** — the compaction seam's `compactNow`, run as the child agent's own maintenance
- *   task. A host without the seam forks uncompacted: one warning line, and the round goes on.
+ * The two DSH-specific reaches are read structurally, like every seam in this half — by name,
+ * through the Cordis-safe `get` (a property read of a name this line does not inject is refused by
+ * a real context, so the read itself must never be one):
+ * - **the fork** — the host's session controller (`ctx.get('sessionController')`, the service that
+ *   backs the client-facing session namespace): it forks a cold-readable prefix into a live child,
+ *   composes the standing preset over it, and attaches the child to the source's workspace. A host
+ *   that answers no such seam cannot host a review dispatch — the round falls back to the ordinary
+ *   open with one warning line, and the capability file this half keeps (`meta/host.json`) says
+ *   `fork: false`, so the plugin at the drain lets such a line archive instead of inserting a round
+ *   nothing can dispatch.
+ * - **the compact** — the compaction seam's `compactNow` (`ctx.get('compaction')`), called directly:
+ *   the real entry claims the child agent's own maintenance phase itself, so wrapping it in one more
+ *   maintenance task would answer `busy` every round. A host without the seam forks uncompacted:
+ *   one warning line, and the round goes on.
+ *
+ * The order is fixed by the fork's cost: the round's task is confirmed out of the record store
+ * **before** the fork runs, so a cell with no launch prompt refuses here and forks nothing — a
+ * child session nobody instructed is an orphan room the line did not ask for. The dispatch's model
+ * route, when one was named, is selected on the child before the task goes in — the fork composes
+ * the standing preset over the inherited route, so the pipeline's own choice rides in as a durable
+ * selection, not as a hope.
  *
  * Every other step is the ordinary open's: the launch prompt read out of the record store, the
  * session noted on the node, the watch point armed before the first instruction — the dispatch
@@ -32,7 +44,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RECORD_LAUNCH, RECORD_ROUTES, RECORD_SESSIONS, RECORD_SOURCES, HOST_CAPABILITY_FILE, LAUNCH_PROMPT_FILE } from './contract.ts'
 import { isAbsent, readWholeFile, type SuperworkerScope } from './records.ts'
-import { agentsOf, canonicalRootOf, logLineOf, messageOf } from './seams.ts'
+import { agentsOf, canonicalRootOf, compactionSeamOf, fullRouteOf, logLineOf, messageOf, sessionControllerOf } from './seams.ts'
 import { noteOpenedSession } from './session-note.ts'
 import { reviewForkPlan } from '../model/review.ts'
 
@@ -45,48 +57,6 @@ export type ReviewOpenOutcome =
   | { readonly ok: false; readonly code: 'open-failed' | 'prompt-missing'; readonly detail?: string }
 
 /**
- * The session controller's fork, as far as this half uses it: fork one session (cold-readable
- * counts) into a live child, and prompt the child. Read structurally — a host that carries no such
- * namespace answers `undefined`, which is this half's answer for "cannot".
- */
-interface SessionForkPort {
-  fork(request: { readonly sessionId: string }): Promise<{ readonly sessionId: string }>
-  prompt(request: {
-    readonly requestId: string
-    readonly sessionId: string
-    readonly mode: 'queue'
-    readonly content: readonly { readonly type: 'text'; readonly text: string }[]
-  }): Promise<unknown>
-}
-
-/** The session-controller namespace this context carries, when both verbs this open needs are there. */
-function remoteSessionOf(ctx: Context): SessionForkPort | undefined {
-  const held = (ctx as { remote?: { session?: unknown } }).remote?.session
-  if (held === null || typeof held !== 'object') return undefined
-  const fork = (held as { fork?: unknown }).fork
-  const prompt = (held as { prompt?: unknown }).prompt
-  if (typeof fork !== 'function' || typeof prompt !== 'function') return undefined
-  return held as SessionForkPort
-}
-
-/**
- * The compaction seam this context carries, when it answers the one verb the compact step asks:
- * `compactNow(agent, signal, id)`, run inside the agent's own maintenance phase.
- */
-interface CompactionPort {
-  compactNow(agent: object, signal: AbortSignal, id: string): Promise<unknown>
-}
-
-/** The compaction seam this context carries, when it answers the shape above. */
-function compactionOf(ctx: Context): CompactionPort | undefined {
-  const held = (ctx as { compaction?: unknown }).compaction
-  if (held === null || typeof held !== 'object') return undefined
-  const compactNow = (held as { compactNow?: unknown }).compactNow
-  if (typeof compactNow !== 'function') return undefined
-  return held as CompactionPort
-}
-
-/**
  * Keep the capability file true wherever this host drives the pipeline: whether a session fork is
  * reachable and whether the compaction seam is present, as this very context answers. Written only
  * when the file says something else — the plugin reads it at the drain, so the file must be on the
@@ -96,8 +66,8 @@ export async function ensureHostCapability(ctx: Context, root: string): Promise<
   const capability = JSON.stringify({
     v: 1,
     host: 'dsh',
-    fork: remoteSessionOf(ctx) !== undefined,
-    compact: compactionOf(ctx) !== undefined,
+    fork: sessionControllerOf(ctx) !== undefined,
+    compact: compactionSeamOf(ctx) !== undefined,
   })
   const path = join(root, HOST_CAPABILITY_FILE)
   try {
@@ -189,6 +159,18 @@ export async function openReviewSession(
     return { ok: false, code: 'open-failed', detail: `node ${node} carries no ${REVIEW_INSERTED_BY} identity` }
   }
 
+  // The round's task, confirmed before anything is minted: the plan's launch prompt, the same one
+  // line an ordinary open hands over. A cell with no prompt refuses here and forks nothing — the
+  // fork is the one step this open cannot take back, and a child nobody instructs is an orphan room.
+  let prompt: string
+  try {
+    prompt = await readWholeFile(port, scope, `${RECORD_LAUNCH}/${cycle}/${node}/${LAUNCH_PROMPT_FILE}`, signal)
+  } catch (error) {
+    if (isAbsent(error)) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node}` }
+    return { ok: false, code: 'open-failed', detail: messageOf(error) }
+  }
+  if (prompt.trim().length === 0) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node}` }
+
   // The anchor: round 1 forks from the routing conversation; a later round from the previous
   // round's session (the one the note on that node names).
   const anchor =
@@ -206,15 +188,16 @@ export async function openReviewSession(
     }
   }
 
-  // The fork: the session controller's own verb — it mints the child, composes the standing preset
-  // over it, and attaches it to the source's workspace. The child's session id comes back here.
-  const remote = remoteSessionOf(ctx)
-  if (remote === undefined) {
+  // The fork: the host's session controller, asked for by name — it mints the child, composes the
+  // standing preset over it, and attaches it to the source's workspace. The probe refuses before
+  // anything is minted, which is what lets the caller fall back to the ordinary open.
+  const controller = sessionControllerOf(ctx)
+  if (controller === undefined) {
     return { ok: false, code: 'open-failed', detail: 'this host exposes no session fork, so the review round cannot be dispatched from its anchor' }
   }
   let child: string
   try {
-    const forked = await remote.fork({ sessionId: anchor })
+    const forked = await controller.fork({ sessionId: anchor })
     const minted = forked?.sessionId
     if (typeof minted !== 'string' || minted === '') throw new Error('the fork answered no child session id')
     child = minted
@@ -229,45 +212,73 @@ export async function openReviewSession(
     /* A caller's registration problem is not this open's failure. */
   }
 
-  // The compact, from the second round on: the child agent's own maintenance phase, before the
-  // round's task goes in. A host without the seam forks uncompacted — one line says so.
+  // The child's live agent, when either step after the fork needs one (the compact, the model route).
+  const agents = agentsOf(ctx)
+  const childAgent =
+    typeof agents?.get === 'function' ? (agents.get(child as SessionId) as unknown as object | undefined) : undefined
+
+  // The compact, from the second round on: the real entry is called directly — it claims the child
+  // agent's own maintenance phase itself, so wrapping it in one more maintenance task would answer
+  // `busy` every round. Before the round's task goes in. A host without the seam, or one whose
+  // child carries no live agent, forks uncompacted — one line says so; a seam that refuses (an
+  // agent not idle, a cancelled ask) says the same and the round goes on.
   if (plan.compact) {
-    const compaction = compactionOf(ctx)
-    const agent = agentsOf(ctx) as { get?: (id: string) => unknown } | undefined
-    const childAgent = typeof agent?.get === 'function' ? agent.get(child) : undefined
+    const compaction = compactionSeamOf(ctx)
     if (compaction === undefined) {
       logLineOf(ctx, 'warn', `review round ${plan.round} of ${cycle}/${node} forks uncompacted: this host exposes no compaction seam`)
-    } else if (childAgent === null || typeof childAgent !== 'object') {
+    } else if (childAgent === undefined) {
       logLineOf(ctx, 'warn', `review round ${plan.round} of ${cycle}/${node} forks uncompacted: the forked session carries no live agent to ask`)
     } else {
       try {
-        const live = childAgent as { runMaintenance?: unknown }
-        if (typeof live.runMaintenance !== 'function') throw new Error('the forked session carries no maintenance phase')
-        await (live.runMaintenance as (task: (signal: AbortSignal) => Promise<unknown>) => Promise<unknown>)(
-          (maintenanceSignal) => compaction.compactNow(childAgent, maintenanceSignal, 'superworker-review'),
-        )
+        await compaction.compactNow(childAgent, signal, 'superworker-review')
       } catch (error) {
         logLineOf(ctx, 'warn', `review round ${plan.round} of ${cycle}/${node} forks uncompacted: ${messageOf(error)}`)
       }
     }
   }
 
-  // The round's task: the plan's launch prompt, the same one line an ordinary open hands over.
-  let prompt: string
-  try {
-    prompt = await readWholeFile(port, scope, `${RECORD_LAUNCH}/${cycle}/${node}/${LAUNCH_PROMPT_FILE}`, signal)
-  } catch (error) {
-    if (isAbsent(error)) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node}` }
-    return { ok: false, code: 'open-failed', detail: messageOf(error) }
+  // The dispatch's model route, selected on the child before the task goes in: the fork composes
+  // the standing preset over the inherited route, so the pipeline's own choice rides in as a
+  // durable selection. A round that names no route keeps what it inherited; one that names a route
+  // it cannot spell completely (a bare model word names no provider) or a child that answers no
+  // model face keeps the inherited route too — one line says so, and the round goes on.
+  const named = options.model?.trim()
+  if (named !== undefined && named !== '') {
+    const route = fullRouteOf(named)
+    if (route === undefined) {
+      logLineOf(ctx, 'warn', `review round ${plan.round} of ${cycle}/${node} keeps the route it inherited: the named route is no complete provider/model selection`)
+    } else {
+      const model = childAgent !== undefined
+        ? (childAgent as { model?: { select?: unknown } }).model
+        : undefined
+      const select =
+        model !== null && typeof model === 'object' && typeof (model as { select?: unknown }).select === 'function'
+          ? (model as { select: (selection: { readonly provider: string; readonly model: string }) => void }).select.bind(model)
+          : undefined
+      if (select === undefined) {
+        logLineOf(ctx, 'warn', `review round ${plan.round} of ${cycle}/${node} keeps the route it inherited: the forked session answers no model selection`)
+      } else {
+        try {
+          select(route)
+        } catch (error) {
+          logLineOf(ctx, 'warn', `review round ${plan.round} of ${cycle}/${node} keeps the route it inherited: ${messageOf(error)}`)
+        }
+      }
+    }
   }
-  if (prompt.trim().length === 0) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node}` }
+
+  // The task goes in, with the signal the real contract requires: the controller admits the prompt
+  // against the caller's lifetime, and a refusal is this open's failure naming the room.
   try {
-    await remote.prompt({
-      requestId: `superworker-${randomUUID()}`,
-      sessionId: child,
-      mode: 'queue',
-      content: [{ type: 'text', text: prompt }],
-    })
+    await controller.prompt(
+      {
+        requestId: `superworker-${randomUUID()}`,
+        sessionId: child,
+        mode: 'queue',
+        content: [{ type: 'text', text: prompt }],
+      },
+      signal,
+    )
   } catch (error) {
     return { ok: false, code: 'open-failed', detail: `the round task was refused by ${child}: ${messageOf(error)}` }
   }

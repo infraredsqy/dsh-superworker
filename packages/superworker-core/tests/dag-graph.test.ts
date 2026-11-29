@@ -363,11 +363,12 @@ describe('ready: an absent status reads todo, in every reader', () => {
     }
 
     // The line's own ranking (what `cycles start` pins) answers the same two nodes: both read todo, so
-    // both are pinnable, and the unknown word and the delivered one stay out. The line colors all five
-    // in, so the two ready ones are what it pins.
+    // both are pinnable, and the unknown word stays out. The delivered one is kept off the coloring
+    // list — starting refuses delivered work — so the line colors the other four in, and the two ready
+    // ones are what it pins.
     const line = await superworker.ledger.cycles.start({
       id: 'c1',
-      nodes: [bare, nulled, odd, done, child],
+      nodes: [bare, nulled, odd, child],
       parallel: 2,
     });
     expect(line.holding.map((held) => held.id)).toEqual([bare, nulled]);

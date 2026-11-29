@@ -10,6 +10,7 @@ import { SLOW } from './helpers/slow';
 import {
   DEFAULT_EXCLUDE_DIRS,
   DEFAULT_EXCLUDE_EXTS,
+  DEFAULT_REGROW_LINES,
   DEFAULT_REGROW_RATIO,
   DEFAULT_THRESHOLD,
   IDENTITY,
@@ -172,7 +173,7 @@ describe('the filter: binary files, excluded directories and data suffixes never
 });
 
 describe('the pick: at the line, past the veto, heaviest first, capped per close', () => {
-  const fine = { dirs: [] as string[], exts: [] as string[], maxPerClose: 1, regrowRatio: 0.15 };
+  const fine = { dirs: [] as string[], exts: [] as string[], maxPerClose: 1, regrowLines: 300, regrowRatio: 0.3 };
   const counts = (table: Record<string, number>) => (file: string) => table[file] ?? null;
 
   it('the factory line is 1500 and the cap is one: a file at 1499 lines waits, at 1500 it counts', () => {
@@ -193,14 +194,21 @@ describe('the pick: at the line, past the veto, heaviest first, capped per close
       .toEqual([{ file: 'src/b.ts', lines: 2100 }, { file: 'src/d.ts', lines: 2050 }, { file: 'src/c.ts', lines: 1800 }]);
   });
 
-  it('a vetoed file stays quiet until it has grown past the snapshot by the ratio; an unknown file is free', () => {
-    expect(DEFAULT_REGROW_RATIO).toBe(0.15);
+  it('a vetoed file stays quiet until it passes the snapshot by either regrow door; an unknown file is free', () => {
+    expect(DEFAULT_REGROW_LINES).toBe(300);
+    expect(DEFAULT_REGROW_RATIO).toBe(0.3);
     const memory = { 'src/vetoed.ts': { lines: 1600 } };
-    expect(regrown({}, 'src/free.ts', 1500, 0.15)).toBe(true);
-    expect(regrown(memory, 'src/vetoed.ts', 1600, 0.15)).toBe(false);
-    expect(regrown(memory, 'src/vetoed.ts', 1700, 0.15)).toBe(false); // well short of the 15% mark
-    expect(regrown(memory, 'src/vetoed.ts', 2000, 0.15)).toBe(true); // well past it
-    expect(regrown(memory, 'src/vetoed.ts', 3000, 0)).toBe(true); // ratio 0: any growth clears it
+    expect(regrown({}, 'src/free.ts', 1500, fine)).toBe(true);
+    expect(regrown(memory, 'src/vetoed.ts', 1600, fine)).toBe(false);
+    expect(regrown(memory, 'src/vetoed.ts', 1899, fine)).toBe(false); // +299 lines, +18.7%: both doors shut
+    expect(regrown(memory, 'src/vetoed.ts', 1900, fine)).toBe(true); // the lines door opens: +300
+    // On a small snapshot the ratio door opens before the lines one: 500 lines gains 150 at +30%,
+    // and its lines door would not open until 800.
+    const small = { 'src/small.ts': { lines: 500 } };
+    expect(regrown(small, 'src/small.ts', 649, fine)).toBe(false); // +149 lines, +29.8%: both doors shut
+    expect(regrown(small, 'src/small.ts', 650, fine)).toBe(true); // the ratio door opens: exactly +30%
+    const doorsOff = { ...fine, regrowLines: 0, regrowRatio: 0 };
+    expect(regrown(memory, 'src/vetoed.ts', 1601, doorsOff)).toBe(true); // doors at zero: any growth clears it
   });
 
   it('a vetoed file that grew past the snapshot is picked again, and the winner is still the heaviest', () => {
@@ -222,7 +230,8 @@ describe('the fine-grained values: config.json only, a wrong shape reads as the 
         dirs: [...DEFAULT_EXCLUDE_DIRS],
         exts: [...DEFAULT_EXCLUDE_EXTS],
         maxPerClose: 1,
-        regrowRatio: 0.15,
+        regrowLines: 300,
+        regrowRatio: 0.3,
       });
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -238,25 +247,29 @@ describe('the fine-grained values: config.json only, a wrong shape reads as the 
         split_exclude_dirs: ['vendor', 'generated'],
         split_exclude_ext: '.proto,.sql',
         split_max_per_close: 2,
+        split_regrow_lines: 250,
         split_regrow_ratio: 0.25,
       }), 'utf8');
       expect(fineValues(root)).toEqual({
         dirs: ['vendor', 'generated'],
         exts: ['.proto', '.sql'],
         maxPerClose: 2,
+        regrowLines: 250,
         regrowRatio: 0.25,
       });
       writeFileSync(join(dir, 'config.json'), JSON.stringify({
         split_exclude_dirs: 'not,a,table,but,a,word',
         split_exclude_ext: ['ok'],
         split_max_per_close: 0, // below the floor: factory
+        split_regrow_lines: -1, // below the floor: factory
         split_regrow_ratio: 'half', // not a number: factory
       }), 'utf8');
       const mixed = fineValues(root);
       expect(mixed.dirs).toEqual(['not', 'a', 'table', 'but', 'a', 'word']); // a comma word is one shape the cell takes
       expect(mixed.exts).toEqual(['ok']);
       expect(mixed.maxPerClose).toBe(1);
-      expect(mixed.regrowRatio).toBe(0.15);
+      expect(mixed.regrowLines).toBe(300);
+      expect(mixed.regrowRatio).toBe(0.3);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -356,12 +369,14 @@ async function seededVetoScene(
   options: {
     readonly result: 'completed' | 'failed' | 'stopped';
     readonly memory?: Record<string, { lines: number }>;
+    /** The line count the target file stands at after the node's work (a delivered split shrinks it). */
+    readonly targetLines?: number;
   },
 ) {
   const lab = makeLab(prefix);
   await lab.superworker.ledger.init();
   const nodeId = (await lab.superworker.ledger.dag.add({ title: 'split node', inserted_by: IDENTITY })).id;
-  writeProjectFile(lab.root, 'src/big.ts', bigLines(1620));
+  writeProjectFile(lab.root, 'src/big.ts', bigLines(options.targetLines ?? 1620));
   const specPath = join(lab.root, '.superworker', 'nodes', nodeId, 'spec.md');
   mkdirSync(dirname(specPath), { recursive: true });
   writeFileSync(specPath, '# File split node\n\n- target: src/big.ts\n', 'utf8');
@@ -378,8 +393,11 @@ async function seededVetoScene(
 }
 
 describe('the veto exit at the close: the memory grows and shrinks, nothing is inserted', () => {
-  it('a split node closed not delivered writes its target line snapshot; nothing inserted, no warning', async () => {
-    const { lab, nodeId } = await seededVetoScene('sw-file-split-veto-', { result: 'failed' });
+  it('a split node closed delivered with the target still at the line wrote a veto: the snapshot lands; nothing inserted, no warning', async () => {
+    // The veto exit closes delivered now ("evaluated, cohesive, left whole"): the target still
+    // stands over the line, and that is what the memory reads — the snapshot keeps the same file
+    // from being picked again on the next close.
+    const { lab, nodeId } = await seededVetoScene('sw-file-split-veto-', { result: 'completed' });
     try {
       const returned = await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toEqual([]);
@@ -390,15 +408,31 @@ describe('the veto exit at the close: the memory grows and shrinks, nothing is i
     }
   });
 
-  it('a split node closed delivered consumes the memory for its target; an unknown target changes nothing', async () => {
+  it('a split node closed delivered with the target shrunk below the line consumed the memory: the split used it up', async () => {
     const { lab, nodeId } = await seededVetoScene('sw-file-split-veto-', {
       result: 'completed',
+      targetLines: 200,
       memory: { 'src/big.ts': { lines: 1400 }, 'src/other.ts': { lines: 1550 } },
     });
     try {
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toEqual([]);
       expect(memoryOnDisk(lab.root)).toEqual({ 'src/other.ts': { lines: 1550 } });
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a split node whose ticket reports failure writes the snapshot too: the next close does not pick the same file again', async () => {
+    const { lab, nodeId } = await seededVetoScene('sw-file-split-veto-', {
+      result: 'failed',
+      memory: { 'src/other.ts': { lines: 1550 } },
+    });
+    try {
+      const returned = await closer(lab).close({ cycle: 'c1', node: nodeId });
+      expect(await insertedRows(lab)).toEqual([]);
+      expect(warningsOf(returned as object)).toEqual([]);
+      expect(memoryOnDisk(lab.root)).toEqual({ 'src/big.ts': { lines: 1620 }, 'src/other.ts': { lines: 1550 } });
     } finally {
       lab.cleanup();
     }
@@ -622,13 +656,61 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
       const specText = readFileSync(join(lab.root, '.superworker', 'nodes', splitId, 'spec.md'), 'utf8');
       expect(specText).toContain('- target: src/big.ts');
       expect(specText).toContain('`method: sw-split`');
-      // The veto exit names the line-level consequence and the words that let the line past the stop.
-      expect(specText).toContain('`dag revive');
-      expect(specText).toContain('`advance --cycle');
+      // The veto exit closes delivered now: the spec teaches the completed verdict and names both
+      // regrow doors, and no shelved-stop ceremony around it.
+      expect(specText).toContain('Report `completed`');
+      expect(specText).toContain('300 lines or by 30%');
+      expect(specText).not.toContain('`dag revive');
       // The split node's own close, verdict "cohesive, do not split": the memory takes the snapshot.
-      putSignal(lab.root, 'c1', splitId, 'failed');
+      putSignal(lab.root, 'c1', splitId, 'completed');
       await closer(lab).close({ cycle: 'c1', node: splitId });
       expect(memoryOnDisk(lab.root)).toEqual({ 'src/big.ts': { lines: 1650 } });
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a freshly created file the worker never staged counts too: an untracked text source triggers', async () => {
+    const { lab, nodeId } = await gitScene('sw-file-split-slow-');
+    try {
+      // Created after the baseline commit and never `git add`-ed: only the untracked listing sees it.
+      writeProjectFile(lab.root, 'src/fresh.ts', bigLines(1700));
+      await closer(lab).close({ cycle: 'c1', node: nodeId });
+      const rows = await insertedRows(lab);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.title).toBe('Split: src/fresh.ts (1700 lines)');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a forkless worker that committed before the close is still seen: the commits since the claim answer', async () => {
+    const { lab, nodeId } = await gitScene('sw-file-split-slow-');
+    try {
+      // The fixture line's claim moment (2020-01-01T00:00:02Z) sits between the baseline commit
+      // (dated 00:00:01) and the worker's commit (dated 00:00:03): the patrol asks what HEAD looked
+      // like at the claim and diffs forward, so committed work counts though the tree is clean.
+      process.env.GIT_AUTHOR_DATE = '2020-01-01T00:00:01Z';
+      process.env.GIT_COMMITTER_DATE = '2020-01-01T00:00:01Z';
+      try {
+        writeProjectFile(lab.root, 'src/old.ts', bigLines(1600));
+        await commitFiles(lab.root, ['src/old.ts'], 'baseline with pinned date');
+        process.env.GIT_AUTHOR_DATE = '2020-01-01T00:00:03Z';
+        process.env.GIT_COMMITTER_DATE = '2020-01-01T00:00:03Z';
+        writeProjectFile(lab.root, 'src/old.ts', bigLines(1700));
+        await commitFiles(lab.root, ['src/old.ts'], 'node work, committed before the close');
+      } finally {
+        delete process.env.GIT_AUTHOR_DATE;
+        delete process.env.GIT_COMMITTER_DATE;
+      }
+      // No tracked file is touched: the commit is the only evidence (the record tree stays
+      // untracked by design, and its files are no candidates).
+      const clean = await git(lab.root, 'status', '--porcelain', '--untracked-files=no');
+      expect(clean).toBe('');
+      await closer(lab).close({ cycle: 'c1', node: nodeId });
+      const rows = await insertedRows(lab);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.title).toBe('Split: src/old.ts (1700 lines)');
     } finally {
       lab.cleanup();
     }

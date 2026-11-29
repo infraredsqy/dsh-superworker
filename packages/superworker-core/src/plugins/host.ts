@@ -46,14 +46,19 @@ async function enabled(folder: PluginFolder, ctx: PluginContext, warnings: strin
 /**
  * Whether this plugin is subscribed to the line this round runs on: a declaration without `applies_to`
  * subscribes to nothing (asked everywhere, the shape before the cell existed); one with it is asked only
- * when the line's `kind` is one of the words it names.
+ * when the line's `kind` is one of the words it names. A pure-execution line asks no type-subscribed
+ * plugin, whatever the declaration claims — the kind is read after the not-subscribed early returns and
+ * short-circuits there, so the invariant holds even when a declaration names `none` itself (a hand-edited
+ * file, or one written before the declaration check refused it).
  */
 function subscribedToLine(folder: PluginFolder, ctx: PluginContext): boolean {
   const applies = (folder.decl as Record<string, unknown> | null)?.applies_to;
   if (applies === undefined || applies === null) return true;
   if (!Array.isArray(applies)) return true; // a shape problem is doctor's to report; the gate stays tolerant
   if (applies.length === 0) return true;
-  return applies.includes(cycleKindOf(ctx.cycle));
+  const kind = cycleKindOf(ctx.cycle);
+  if (kind === 'none') return false;
+  return applies.includes(kind);
 }
 
 /** Turn a shape-valid offer into the host's internal shape; one wrong cell spends this plugin's round (one warning). */

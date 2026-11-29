@@ -413,6 +413,10 @@ describe('dag split at the words layer', () => {
     expect(lines[0]).toMatch(/^Replaced: \S+ {2}\(a coarse node\)/u);
     const created = lines.filter((line) => line.startsWith('Node created:'));
     expect(created).toHaveLength(2);
+    // The receipt names each created node's directory, the same line `dag add` answers with.
+    const dirs = lines.filter((line) => line.startsWith('Node dir:'));
+    expect(dirs).toHaveLength(2);
+    expect(lines.join('\n')).not.toContain('Spec path');
     expect(lines).toContain('Inherited upstream: none');
     expect(lines).toContain('Took over downstream: 1 node(s) → 1 exit node(s)');
 

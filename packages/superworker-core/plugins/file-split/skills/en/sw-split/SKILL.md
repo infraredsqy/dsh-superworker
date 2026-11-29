@@ -14,7 +14,7 @@ disable-model-invocation: true
 > **Hard constraints (breaking any one fails the task)**
 > 1. **The line count opens the evaluation, it never closes it**: reaching the threshold is the reason this evaluation exists; whether to split comes out of the responsibility analysis.
 > 2. **One target file**: this node handles the file the spec names; refactoring other files along the way is out of scope.
-> 3. **Report success only after verification passes**: syntax check + the full test suite green + the test count no lower than before.
+> 3. **Report `completed` only with a finished evaluation**: a split only after verification passes (syntax check + the full test suite green + the test count no lower than before); a veto only with the reason written down. An attempt that ran into trouble reports `failed` with where it stopped.
 
 ## Step 1: settle on the target
 
@@ -28,7 +28,7 @@ disable-model-invocation: true
 2. List every independently extractable unit in the file — cut along the file type's natural boundaries (code: functions / classes / constant groups; stylesheets: rule blocks; config: groups; scripts: functions / sections)
 3. Read the project's instruction files (AGENTS.md / CLAUDE.md, if any) for architectural constraints
 4. **Record the current test count** (the split is compared against it)
-5. **The veto exit**: when the project's constraints (instruction files / build setup) forbid restructuring, or the file is big yet cohesive with no split motive (independent reuse / independent tests / fewer conflicts / faster builds all out of reach) → **do not enter planning**. Hand the node's ticket in as `failed`, with `-s` saying "evaluated, cohesive, left whole" and one sentence of reason — this "not delivered" records a complete evaluation whose conclusion is that the file stays whole; the close writes the file's line snapshot into the veto memory, and the file stays undisturbed until it has grown significantly. Know the line-level consequence too: a veto close lands the node as `shelved`, and a line at its factory `when_shelved=stop` stops there for a person — `dag revive <node>` puts it back to todo, then `advance --cycle <cycle id>` lets the line past; a line with splitting on can set `when_shelved=continue` so a veto never stops it.
+5. **The veto exit**: when the project's constraints (instruction files / build setup) forbid restructuring, or the file is big yet cohesive with no split motive (independent reuse / independent tests / fewer conflicts / faster builds all out of reach) → **do not enter planning**. Report the node's ticket as `completed`, with `-s` saying "evaluated, cohesive, left whole" and one sentence of reason — the veto carries its conclusion on the ticket, the node closes delivered either way, and the line stops for no one. The close writes the file's line snapshot into the veto memory, and the file stays undisturbed until it has grown past that snapshot (by 300 lines or by 30% at the factory — the `split_regrow_lines` / `split_regrow_ratio` keys in `.superworker/config.json` adjust these).
 
 ## Step 3: the plan
 
