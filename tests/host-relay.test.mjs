@@ -114,27 +114,49 @@ function fsPort(root, seen) {
   }
 }
 
-/** The host context stand-in: the real record directory behind the port, the live session header naming it, an event bus, a logger the relay's refusals land on, and the settings surface the switch is read from (the object is shared, so a flip is seen live). `seen` collects every workspace root the port was read through. `skills` is the catalog the opener reads back, when a case needs to hold an open past its mint. `cwd` is the spelling the live session header carries, when a case needs it to differ from the record's own path. */
+/** The host context stand-in: the real record directory behind the port, the live session header naming it, an event bus, a logger the relay's refusals land on, and the settings surface the switch is read from (the object is shared, so a flip is seen live). `seen` collects every workspace root the port was read through. `skills` is the catalog the opener reads back, when a case needs to hold an open past its mint. `cwd` is the spelling the live session header carries, when a case needs it to differ from the record's own path. The workspace service is stubbed at the seam the opener attaches through (`workspaceRegistryOf` in `src/host/seams.ts`): `create` answers the entity of one canonical path — the same entity for the same path, the shape the seam states — whose `attachSession` joins a live session to it, every join recorded on the `attached` reading the result carries. Without it every open here lands on the cwd-only fallback with a `could not attach ... no workspace service` warning, which is the reading the relay issue entries carry. */
 function context({ root, agents, config, seen, skills, cwd = root } = {}) {
-  return fakeContext({
+  const attached = []
+  const entities = new Map()
+  const result = fakeContext({
     port: fsPort(root, seen),
     sessionCwd: cwd,
     sandboxRoot: cwd,
     config,
     bus: true,
     logger: true,
-    services: { sessions: {}, agents: agents.registry, ...(skills === undefined ? {} : { skills }) },
+    services: {
+      sessions: {},
+      agents: agents.registry,
+      workspaceRegistry: {
+        create: async (path) => {
+          let entity = entities.get(path)
+          if (entity === undefined) {
+            entity = { attachSession: async (session) => { attached.push({ session, path }) } }
+            entities.set(path, entity)
+          }
+          return entity
+        },
+      },
+      ...(skills === undefined ? {} : { skills }),
+    },
   })
+  return { ...result, attached }
 }
 
 test('Dispatch lands the claim: the session opens, the started marker is on disk, and the note lands too', async () => {
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
-  const { ctx } = context({ root, agents })
+  const { ctx, attached } = context({ root, agents })
   try {
     const outcome = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
     assert.equal(outcome.ok, true, JSON.stringify(outcome))
     assert.equal(agents.created.length, 1, 'exactly one session')
+    assert.deepEqual(
+      attached,
+      [{ session: agents.created[0].options.sessionId, path: realpathSync(root) }],
+      'the opener attached the session it minted to the record root, at the canonical spelling',
+    )
     assert.ok(existsSync(claimPath(root, 'c-1', 'n-1')), 'the claim lands with the dispatch')
     assert.ok(existsSync(join(root, '.superworker', 'meta', 'sessions', 'n-1.json')), 'the note is written by the opener')
     const said = agents.created[0].followups[0]
@@ -690,7 +712,7 @@ test('Parallel cycles: two cycles running side by side relay independently by th
     ],
   }))
   const agents = fakeAgents()
-  const { ctx, events, warnings } = context({ root, agents })
+  const { ctx, events, warnings, attached } = context({ root, agents })
   const installOff = installRelay(ctx)
   try {
     const leg1 = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
@@ -716,6 +738,22 @@ test('Parallel cycles: two cycles running side by side relay independently by th
       warnings,
     )
     assert.ok(existsSync(claimPath(root, 'c-1', 'n-2')))
+
+    /* The workspace attach is the stretch the relay issue entries were caught on: all three
+     * sessions — the two dispatch legs and the relay-carried one — must have been attached to the
+     * record root (none left cwd-only), at the root's canonical spelling, with no un-attached
+     * warning on the log. */
+    const opened = [leg1.session, leg2.session, agents.created[2].options.sessionId].sort()
+    assert.deepEqual(
+      attached.map((cell) => cell.session).sort(),
+      opened,
+      'every session this record ran was attached: the two dispatch legs and the relay-carried one',
+    )
+    assert.ok(
+      attached.every((cell) => cell.path === realpathSync(root)),
+      `the attach names the record root's canonical spelling: ${JSON.stringify(attached)}`,
+    )
+    assert.ok(!warnings.some((line) => line.includes('could not attach')), JSON.stringify(warnings))
   } finally {
     installOff()
     rmSync(root, { recursive: true, force: true })
