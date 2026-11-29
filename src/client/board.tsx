@@ -22,6 +22,7 @@ import type { ProjectReading } from '../model/index.ts'
 import { nodesOf, ownersOf, readMilestones } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
+import { lineKindWord } from './words.ts'
 import { NODE_MODES, type NodeMode } from './prefs.ts'
 import { foldMilestones } from './map-layout.ts'
 import { PaneFrame } from './widgets.tsx'
@@ -209,7 +210,12 @@ export function BoardPane(props: {
           >
             <option value="">{t('common.global')}</option>
             {(project?.cycles ?? []).filter((cycle) => scopeLines?.has(cycle.id) === true).map((cycle) => (
-              <option key={cycle.id} value={cycle.id}>{cycle.id}</option>
+              /* A row is a line by its own name; only a line that declared a non-default work kind
+               * says so, as one light suffix. A `code` line — the default, and most lines — draws
+               * its bare id: the absence of the suffix is the reading, not a word held back. */
+              <option key={cycle.id} value={cycle.id}>
+                {cycle.kind === 'code' ? cycle.id : `${cycle.id} · ${lineKindWord(t, cycle.kind)}`}
+              </option>
             ))}
           </select>
         </span>

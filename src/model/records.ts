@@ -60,6 +60,8 @@ export interface SuperworkerNode {
   /** The record writes it as text; copied as such. */
   readonly weight?: string
   readonly dsh_session?: string
+  /** The plugin that laid this node onto the graph, by its dedupe identity (`review`／`sw-split`／…); absent for a node the plan itself named. */
+  readonly inserted_by?: string
   /** The list of prerequisite node ids; each one a dependency edge. */
   readonly dependencies?: readonly string[]
   readonly created_at?: string | null

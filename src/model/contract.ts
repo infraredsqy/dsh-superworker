@@ -114,6 +114,11 @@ export interface NodeReading {
   readonly mode?: string
   /** Which session this node was opened on: carried out when the record itself has the field, absent otherwise. */
   readonly session?: string
+  /**
+   * The plugin that laid this node onto the graph, carried out when the record itself has the field.
+   * A node the plan itself named has no source: absent stays absent, no default is invented.
+   */
+  readonly insertedBy?: string
   /** The dependencies written in the record, verbatim, not one dropped. */
   readonly dependencies: readonly string[]
   /** The dependencies not yet completed at that moment: not one of them counts as completed. */
@@ -187,6 +192,16 @@ export interface HoldingReading {
 }
 
 /**
+ * The work kind a line declares, the record's own vocabulary. What the record's field carries
+ * verbatim is a word; this is the set of words the engine writes and reads, quoted here because
+ * this layer never imports the engine.
+ */
+export type CycleKind = 'code' | 'art' | 'doc' | 'none'
+
+/** The {@link CycleKind} words, in the record's own order: a word on the record outside this set reads as the default `code`, the engine's own tolerant read. */
+export const CYCLE_KINDS: readonly CycleKind[] = ['code', 'art', 'doc', 'none']
+
+/**
  * Derived view of a cycle, the record's own five words: the explicit pause bit (`paused` dominates,
  * whatever else is true), the derived archive (its subgraph is fully delivered and nothing is held),
  * holding nodes (`running`), a human gate on the last step (`waiting`), and `idle` underneath.
@@ -199,6 +214,8 @@ export interface CycleReading {
   readonly title?: string
   /** Derived state at that moment, in the record's five words. */
   readonly state: CycleState
+  /** The work kind the line declared: the record's own word read the engine's way — absent or unknown is the default `code`. */
+  readonly kind: CycleKind
   readonly holding: readonly HoldingReading[]
   /** The steps it has walked by that moment (a step not yet ended in the records does not count as walked). */
   readonly path: readonly StepReading[]
@@ -223,6 +240,8 @@ export interface MilestoneReading {
   readonly cycleId: string
   /** The line's own title, when the record wrote one. */
   readonly title?: string
+  /** The work kind the line declared, read the same way its {@link CycleReading} reads it: absent or unknown on the record is the default `code`. */
+  readonly kind: CycleKind
   /** The cells this milestone stands for, in reading order. A cell already claimed by an earlier line's milestone of this list belongs to that one. */
   readonly nodeIds: readonly string[]
   /** How many cells it stands for: the length of {@link nodeIds}, stated once so a reader need not count. */

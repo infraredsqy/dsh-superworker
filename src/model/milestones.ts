@@ -67,6 +67,9 @@ export function readMilestones(project: ProjectReading): readonly MilestoneReadi
     if (nodeIds.length === 0) continue
     out.push({
       cycleId: cycle.id,
+      /* The line's own work kind, said once on the card: read off the cycle reading the card folds,
+       * never judged again here. */
+      kind: cycle.kind,
       nodeIds,
       count: nodeIds.length,
       completedAt: lastDeliveryOf(nodeIds, project),

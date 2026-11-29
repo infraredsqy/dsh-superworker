@@ -43,7 +43,7 @@ import {
 } from './map-layout.ts'
 import { runningTitle, StrandedMark } from './marks.tsx'
 import { nodeHover, nodeName } from './nodes.ts'
-import { gateWord, timeOf, unit } from './words.ts'
+import { gateWord, sourceWord, timeOf, unit } from './words.ts'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
 const FALLBACK: Size = { w: 1280, h: 720 }
@@ -789,6 +789,10 @@ function Card(props: {
             : <span className="superworker-state is-run" title={runningTitle(t, node)} />)
           : null}
         {props.tag || owners.length === 0 ? null : <span className="superworker-mtag">{owners.join('·')}</span>}
+        {/* The cell's source, when a plugin laid it down: the same quiet word the list's row wears,
+            in the same slot's family. The meta row is the full tier's reading — the dot and mid
+            tiers hide the whole row, so the tag rides their existing rules and no card grows. */}
+        {node.insertedBy === undefined ? null : <span className="superworker-mtag">{sourceWord(t, node.insertedBy)}</span>}
         {node.gate === null ? null : <span className="superworker-gate">{gateWord(t, node.gate)}</span>}
         <span className="superworker-mtime superworker-num">{moment === null ? '' : timeOf(t, moment, props.at)}</span>
       </span>

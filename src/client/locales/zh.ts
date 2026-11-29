@@ -65,6 +65,20 @@ export const zh = {
   'gate.manual': '手动节点',
   'gate.checkpoint': '检查点',
 
+  /* ── 插件来源与管线类型 ────────────────────────────────────────────────────────────────────── */
+  /* 节点来源是插件写进记录的 `inserted_by` 身份词；这里的短词是它们的中性读法（quiet tag，一句话的
+   * 分量，绝不借用状态色）。四个身份词对应随包插件的落点身份，除此之外的来源统一读「自动」；人工
+   * 规划的节点根本没有来源，界面上不为它画任何词。管线类型词只在非默认 `code` 的管线上出现——
+   * `code` 没有词，是类型而非缺词。 */
+  'source.review': '验收',
+  'source.sw-split': '拆分',
+  'source.sw-issue-repair': '修问题',
+  'source.sw-test-audit': '测审',
+  'source.unknown': '自动',
+  'line.kind.art': '美术',
+  'line.kind.doc': '文档',
+  'line.kind.none': '纯执行',
+
   /* ── The four states an issue can sit in ──────────────────────────────────────────────────── */
   'issue.open': '未解决',
   'issue.acknowledged': '已承认',

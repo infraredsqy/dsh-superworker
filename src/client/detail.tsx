@@ -16,7 +16,7 @@ import type { CycleReading, DetailGroupKey, GateReading, NodeBucket, NodeReading
 import { dispatchCycleOf, nodesOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
-import { gateTitle, gateWord, NODE_WORDS, timeOf, unit } from './words.ts'
+import { gateTitle, gateWord, NODE_WORDS, sourceWord, timeOf, unit } from './words.ts'
 import { nodeName, nodeHover } from './nodes.ts'
 import { FoldSection } from './widgets.tsx'
 import { DepsChip, StateMark } from './marks.tsx'
@@ -183,6 +183,10 @@ function Row(props: {
   const cycle = props.cycle?.id ?? dispatchCycleOf(node)
   const owners = ownersOf(node)
   const moment = node.stampAt
+  /* The cell's source, when a plugin laid it down: one quiet word at the row's right end. A node the
+   * plan itself named has no source, and no word stands where none is — nothing is drawn for what
+   * the record does not have. */
+  const inserted = node.insertedBy === undefined ? null : sourceWord(t, node.insertedBy)
   /* A gate this section's head already says adds no second word; every other one stands here. */
   const gate = node.gate !== null && !group.silences.includes(node.gate.kind) ? gateWord(t, node.gate) : null
   const hover = [gateTitle(t, node, at), target === null ? '' : t('board.row.go')].filter((one) => one.length > 0).join(' · ')
@@ -209,6 +213,7 @@ function Row(props: {
       <span className="superworker-rowtitle" title={nodeHover(node)}>{nodeName(node)}</span>
       <span className="superworker-rowfigs">
         {moment === null ? null : <span className="superworker-rowtime superworker-num">{timeOf(t, moment, at)}</span>}
+        {inserted === null ? null : <span className="superworker-mtag">{inserted}</span>}
         {/* Which lines the cell belongs to is printed only over the whole workspace: under one scope
             every row on the page would wear the same word. */}
         {props.cycle !== null || owners.length === 0 ? null : <span className="superworker-mtag">{owners.join('·')}</span>}

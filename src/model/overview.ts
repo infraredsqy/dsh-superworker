@@ -77,7 +77,7 @@
  */
 import type { NodeReading } from './contract.ts'
 import type { SuperworkerNode } from './records.ts'
-import { asRecord, secondsBetween, text, toEpoch } from './fields.ts'
+import { asRecord, field, secondsBetween, text, toEpoch } from './fields.ts'
 import type { OverviewEvent, OverviewRow } from './overview-fold.ts'
 import { capped, dispatchAnchorsOf, foldRows, liveRowsOf } from './overview-fold.ts'
 import type { OverviewMainFrom } from './overview-main.ts'
@@ -154,6 +154,12 @@ export interface OverviewWindow {
   readonly weight: 'light' | 'standard' | null
   /** The node's mode, unwritten meaning `auto` — the engine's own default; absent without a node. */
   readonly mode: string | null
+  /**
+   * The plugin that laid the node onto the graph, carried when the record itself has the field
+   * (`inserted_by`): the fact the nameplate says with a source word. A node the plan itself named
+   * has no source — absent stays absent, no default is invented.
+   */
+  readonly insertedBy?: string
   /** When the conversation started: the earliest moment its own events carry; absent when none does. */
   readonly startedAt: Date | null
   /**
@@ -697,6 +703,7 @@ function windowOf(
     title: titleOf(row, node),
     weight: weightOf(node),
     mode: modeOf(node),
+    ...field('insertedBy', text(node?.inserted_by)),
     startedAt,
     /* A leg that is still moving is measured to the moment this reading was taken; one that stopped
        is measured to its own last word. Either way the number is a span this reading states, never a

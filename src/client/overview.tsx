@@ -124,7 +124,7 @@ import {
 import { useTimedMarks } from './timed-marks.ts'
 import { useT, type Translate } from './locale.ts'
 import { CheckGlyph, FaultGlyph, PauseGlyph } from './marks.tsx'
-import { elapsedOf } from './words.ts'
+import { elapsedOf, sourceWord } from './words.ts'
 import type { WordKey } from './locales/index.ts'
 import { briefLineOf } from './brief.ts'
 import { OverviewModeControl } from './overview-mode.tsx'
@@ -218,7 +218,11 @@ function modeWordOf(mode: string): WordKey {
 /** The window's `weight · mode` line, when the record names a node; a window that works no node carries no readings. */
 function readingsOf(t: Translate, window: OverviewWindow): string | null {
   if (window.weight === null || window.mode === null) return null
-  const line = `${t(WEIGHT_WORDS[window.weight])} · ${t(modeWordOf(window.mode))}`
+  /* The slot's one suffix says where the cell came from when the record says so: a plugin-laid cell
+   * wears its source word in the mode word's place — the same slot, no second line, no badge. A cell
+   * the plan itself named keeps the mode word, and a cell with neither is not drawn at all. */
+  const said = window.insertedBy !== undefined ? sourceWord(t, window.insertedBy) : t(modeWordOf(window.mode))
+  const line = `${t(WEIGHT_WORDS[window.weight])} · ${said}`
   /* A cell put out to wait is a person being owed, and its mode does not say so — a shelved `auto` cell
      still reads 自动. The gate's word rides this caption line, which is where the other two gates
      already say themselves through their mode; there is one word for it, and it is the state's own. */

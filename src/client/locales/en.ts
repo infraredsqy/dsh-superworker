@@ -51,6 +51,21 @@ export const en: Readonly<Record<WordKey, string>> = {
   'gate.manual': 'Manual step',
   'gate.checkpoint': 'Checkpoint',
 
+  /* ── Plugin sources and line kinds ────────────────────────────────────────────────────────── */
+  /* A node's source is the `inserted_by` identity a plugin wrote into the record; these are their
+   * neutral readings, worn as quiet tags that borrow no state colour. The four identities are the
+   * shipped plugins' own; any other source reads as the one word for an automatic insertion, and a
+   * node the plan itself named has no source at all — nothing is drawn for it. A line-kind word
+   * exists only for a non-default line: `code` has no word because drawing none is the point. */
+  'source.review': 'review',
+  'source.sw-split': 'split',
+  'source.sw-issue-repair': 'issue',
+  'source.sw-test-audit': 'audit',
+  'source.unknown': 'auto',
+  'line.kind.art': 'art',
+  'line.kind.doc': 'doc',
+  'line.kind.none': 'none',
+
   /* ── The four states an issue can sit in ──────────────────────────────────────────────────── */
   'issue.open': 'Open',
   'issue.acknowledged': 'Acknowledged',

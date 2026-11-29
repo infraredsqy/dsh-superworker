@@ -6,7 +6,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ownersOf, readProject } from '../src/model/index.ts'
+import { ownersOf, readMilestones, readProject } from '../src/model/index.ts'
 import { AT, cycle, node, record } from './helpers/record-fixtures.mjs'
 
 function step(id, started, ended, result) {
@@ -373,6 +373,43 @@ test('the version that writes the session on the record itself: the session come
   assert.equal(reading.nodeById.n1.session, 'session-7')
   assert.equal(reading.nodeById.n2.session, undefined)
   assert.equal(reading.nodeById.n3.session, undefined)
+})
+
+test('a plugin source: the record\'s own inserted_by comes out as insertedBy, and a cell the plan named has no such field', () => {
+  const reading = readProject(record({
+    nodes: {
+      laid: node({ inserted_by: 'review' }),
+      blank: node({ inserted_by: '' }),
+      plain: node(),
+    },
+  }))
+
+  assert.equal(reading.nodeById.laid.insertedBy, 'review', 'the source is the record\'s own word, carried verbatim')
+  assert.equal(Object.hasOwn(reading.nodeById.blank, 'insertedBy'), false, 'an empty cell counts as unwritten, like every other text field')
+  assert.equal(Object.hasOwn(reading.nodeById.plain, 'insertedBy'), false, 'a node the plan itself named has no source: absent, never a default')
+})
+
+test('a line\'s work kind: the record\'s own word, with absent and unknown reading the default code', () => {
+  const art = readProject(record({ cycles: [cycle({ kind: 'art' })] }))
+  const plain = readProject(record({ cycles: [cycle()] }))
+  const wreck = readProject(record({ cycles: [cycle({ kind: 'bogus' })] }))
+
+  assert.equal(art.cycleById.c1.kind, 'art')
+  assert.equal(plain.cycleById.c1.kind, 'code', 'a line that named no kind is the default code — the record\'s own reading, not an invented one')
+  assert.equal(wreck.cycleById.c1.kind, 'code', 'a word outside the vocabulary reads the default too, the engine\'s own tolerant read')
+})
+
+test('a milestone carries its line\'s work kind through', () => {
+  const line = (kind) => cycle({
+    ...(kind === undefined ? {} : { kind }),
+    nodes: ['a'],
+    path: [step('a', '2026-03-10T08:00:00.000Z', '2026-03-10T09:00:00.000Z', 'completed')],
+  })
+  const delivered = { a: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }) }
+  const kind = (fields) => readMilestones(readProject(record({ nodes: delivered, cycles: [fields] })))[0]?.kind
+
+  assert.equal(kind(line('doc')), 'doc', 'the milestone folds its line\'s own word, not a second judgment of it')
+  assert.equal(kind(line(undefined)), 'code', 'a line that named no kind folds into a milestone that reads the default code')
 })
 
 test('reading does not change the record handed to it', () => {
