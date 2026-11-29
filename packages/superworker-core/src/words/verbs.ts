@@ -574,8 +574,8 @@ async function batchRowsFrom(
 
 /**
  * `dag add`: one node from a title, or a whole batch from a file. The file form is the same graph
- * write for every row: each row prints its id (and its `ref`, when it carried one) and where its
- * spec.md would go.
+ * write for every row: each row prints its id (and its `ref`, when it carried one) and the node
+ * directory the requirements go in.
  */
 export const dagAddVerb = run("dag add", async (call) => {
   const { values, positionals, superworker, root } = call;
@@ -609,7 +609,7 @@ export const dagAddVerb = run("dag add", async (call) => {
           ? `Node created: ${node.id}`
           : `Node created: ${node.id}  (ref ${node.ref})`,
       );
-      lines.push(`Spec path (nonexistent): ${posix(await superworker.ledger.dag.specPath(node.id))}`);
+      lines.push(`Node dir: ${posix(dirname(await superworker.ledger.dag.specPath(node.id)))}`);
     }
     return { stdout: lines.join('\n') };
   }
@@ -628,21 +628,22 @@ export const dagAddVerb = run("dag add", async (call) => {
     const line = await superworker.ledger.cycles.attach(String(values.cycle), node.id);
     colored = String(line.id);
   }
-  const spec = await superworker.ledger.dag.specPath(node.id);
+  const specPath = await superworker.ledger.dag.specPath(node.id);
   return {
     stdout:
       `Node created: ${node.id}${colored !== undefined ? `  (cycle ${colored})` : ''}\n` +
-      `Spec path (nonexistent): ${posix(spec)}`,
+      `Node dir: ${posix(dirname(specPath))}`,
   };
 });
 
 /**
  * `dag split`: replace one node that has not started with a subgraph read from a row file — the same
  * rows `dag add --from-file` takes (a `ref` this file's own `depends_on` may name, and ids already on
- * the graph for anything else). The receipt names the batch the way add does (id, its `ref`, where its
- * spec.md would go) and says what crossed the seam: the upstreams the entry rows inherited, the
- * downstreams the exit rows took over, and the line that colors the batch in instead. A refused target
- * (delivered, held, or already walked) is the engine's own sentence, and not one byte moves.
+ * the graph for anything else). The receipt names the batch the way add does (id and its `ref`),
+ * prints where each spec.md would go, and says what crossed the seam: the upstreams the entry rows
+ * inherited, the downstreams the exit rows took over, and the line that colors the batch in instead. A
+ * refused target (delivered, held, or already walked) is the engine's own sentence, and not one byte
+ * moves.
  */
 export const dagSplitVerb = run("dag split", async (call) => {
   const { values, superworker, root } = call;

@@ -8,10 +8,12 @@ import type { DagAddManyRow } from '../src/ledger';
 import type { WordsIO } from '../src/words/types';
 
 /**
- * The two batch entries: `dag.addMany` (one graph write for a whole batch, wired by `ref` or by ids
- * already on the graph) and `dag.link` given a list. Only invariants are pinned — a refusal writes
- * nothing at all (not one byte of ideas.json, not one node directory), refs come back on the rows
- * that carried them, and the edges are the ones the rows declared.
+ * The batch entries — `dag.addMany` (one graph write for a whole batch, wired by `ref` or by ids
+ * already on the graph) and `dag.link` given a list — and the words-layer receipt printed beside a
+ * single node's: `Node created` followed by the `Node dir` the requirements go in. Only invariants
+ * are pinned — a refusal writes nothing at all (not one byte of ideas.json, not one node directory),
+ * refs come back on the rows that carried them, the edges are the ones the rows declared, and a
+ * receipt's directory line is that node's own.
  */
 
 let root: string;
@@ -139,7 +141,7 @@ describe('addMany: one batch, one graph write', () => {
   });
 });
 
-describe('addMany / link at the words layer', () => {
+describe('dag add / link at the words layer: one node and a batch', () => {
   const dirs: string[] = [];
 
   afterEach(() => {
@@ -179,12 +181,16 @@ describe('addMany / link at the words layer', () => {
     const lines = (await call(io, ['dag', 'add', '--from-file', file])).trim().split('\n');
     expect(lines).toHaveLength(4);
     expect(lines[0]).toMatch(/^Node created: \S+ {2}\(ref a\)$/u);
-    expect(lines[1]).toMatch(/^Spec path \(nonexistent\): .*\/nodes\/[^/]+\/spec\.md$/u);
+    expect(lines[1]).toMatch(/^Node dir: .*\/nodes\/[^/]+$/u);
     expect(lines[2]).toMatch(/^Node created: \S+ {2}\(ref b\)$/u);
-    expect(lines[3]).toMatch(/^Spec path \(nonexistent\): .*\/nodes\/[^/]+\/spec\.md$/u);
+    expect(lines[3]).toMatch(/^Node dir: .*\/nodes\/[^/]+$/u);
     const a = idOn(lines[0]!);
     const b = idOn(lines[2]!);
     expect(a).not.toBe(b);
+    // The directory under each id is that node's own: the line above names the id, the line below
+    // points at `<record>/nodes/<id>`, with no file named.
+    expect(lines[1]).toBe(`Node dir: ${join(projectRoot, '.superworker', 'nodes', a).split('\\').join('/')}`);
+    expect(lines[3]).toBe(`Node dir: ${join(projectRoot, '.superworker', 'nodes', b).split('\\').join('/')}`);
 
     // One comma-separated --on is one batch and one write: both edges land in this call, and the
     // receipt says so — one edge stays silent, a list answers what the whole write covered.
@@ -196,6 +202,17 @@ describe('addMany / link at the words layer', () => {
     expect(nodes[existingId].dependencies).toEqual([a, b]);
     expect(nodes[a].dependencies).toEqual([]);
     expect(nodes[b].dependencies).toEqual([a]);
+  });
+
+  it('a single dag add answers the node directory, not a spec.md the node does not have yet', async () => {
+    const { root: projectRoot, io } = project();
+    await call(io, ['init']);
+    const lines = (await call(io, ['dag', 'add', 'one node'])).trim().split('\n');
+    expect(lines).toHaveLength(2);
+    const id = idOn(lines[0]!);
+    expect(lines[1]).toBe(
+      `Node dir: ${join(projectRoot, '.superworker', 'nodes', id).split('\\').join('/')}`,
+    );
   });
 
   it('a title, or a per-node option, alongside --from-file is refused and writes nothing', async () => {
