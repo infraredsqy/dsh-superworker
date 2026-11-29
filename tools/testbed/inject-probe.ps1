@@ -1,4 +1,4 @@
-# inject-probe.ps1 -- the real-instance readings for the instruction-context node
+﻿# inject-probe.ps1 -- the real-instance readings for the instruction-context node
 # (f7206ae1): judgement 3 (a session's context carries the instructions in force, a changed
 # entry shows up on the next turn, and the panel's instruction column agrees), judgement 4
 # (with the instruction plugin moved away the injection idles, DSH still boots, the panel still

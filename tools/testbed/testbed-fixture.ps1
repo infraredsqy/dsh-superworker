@@ -1,4 +1,4 @@
-# testbed-fixture.ps1 —— the synthetic records the testbed authors: one workspace (optionally a second
+﻿# testbed-fixture.ps1 —— the synthetic records the testbed authors: one workspace (optionally a second
 # session-less one), one plaintext session log per session, the workspace registry, and the fixture's
 # own self-check of those session headers before an instance is ever started (an invalid header makes
 # a session vanish from the list silently, so the check comes first).

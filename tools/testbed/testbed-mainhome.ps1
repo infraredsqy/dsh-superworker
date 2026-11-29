@@ -1,4 +1,4 @@
-# testbed-mainhome.ps1 —— the main home as counter-evidence for completion criterion 4, and nothing
+﻿# testbed-mainhome.ps1 —— the main home as counter-evidence for completion criterion 4, and nothing
 # else, at two evidence levels: the lightweight metadata scan (length+mtime, no content reads) is
 # the release gate's evidence; the full per-area fingerprint (content SHA256, the expensive one)
 # serves only the manual `fingerprint` action. On top of both sit the observation-window witness

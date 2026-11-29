@@ -1,4 +1,4 @@
-# testbed-lib.ps1 —— the testbed's shared base, and the only file a caller dot-sources: path and on-disk
+﻿# testbed-lib.ps1 —— the testbed's shared base, and the only file a caller dot-sources: path and on-disk
 # format conversions, the file and JSON writers every part lands its readings with, the guard on -Root,
 # and then the three parts themselves, each split by its own subject:
 #

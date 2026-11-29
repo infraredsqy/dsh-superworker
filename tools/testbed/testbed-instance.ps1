@@ -1,4 +1,4 @@
-# testbed-instance.ps1 —— the isolated instance end to end: the npm pack tarball (list and extract),
+﻿# testbed-instance.ps1 —— the isolated instance end to end: the npm pack tarball (list and extract),
 # the profile built from the web template, the plugin install with its on-disk readings, the detached
 # start / readiness probe / verified stop, the stray-process and listener assertions, the HTTP calls on
 # the instance's own /api surface, and the per-criterion reading assembly that draws on those runs.
