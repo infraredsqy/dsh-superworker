@@ -1055,7 +1055,10 @@ export const versionVerb = run('version', async (call) => ({ stdout: standingLin
 /**
  * `doctor [--fix]`: the engine's check-up, printed cell by cell. With `--fix` it runs `init` once
  * afterwards — `init` recognizes what is already there, so the cell a missing layout file turned
- * red comes back green without a second setup act.
+ * red comes back green without a second setup act. An `init` that refuses (the one refusal is a
+ * record directory the project's git tracks) leaves one line saying so and the check-up itself
+ * printed: the repair of a history problem is a person's, and a `--fix` that swallowed the report
+ * on its way to the refusal would be the least useful answer of all.
  */
 export const doctorVerb = run("doctor", async (call) => {
   const { values, io, root, superworker } = call;
@@ -1068,8 +1071,12 @@ export const doctorVerb = run("doctor", async (call) => {
     if (!one) for (const line of detail) lines.push(`      ${line}`);
   }
   if (values.fix === true) {
-    await superworker.ledger.init({ git: io.git });
-    lines.push('  → `init` ran once to fill the layout files in (it recognizes what is already there)');
+    try {
+      await superworker.ledger.init({ git: io.git });
+      lines.push('  → `init` ran once to fill the layout files in (it recognizes what is already there)');
+    } catch (error) {
+      lines.push(`  → \`init\` did not run: ${messageOf(error)}`);
+    }
   }
   lines.push(report.ok ? 'every health check passed.' : `${report.checks.filter((check) => !check.ok).length} check(s) still red.`);
   return { stdout: lines.join('\n'), ...(report.ok ? {} : { code: 1 }) };
