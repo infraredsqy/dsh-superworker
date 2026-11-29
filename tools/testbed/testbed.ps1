@@ -1,15 +1,26 @@
-﻿# testbed.ps1 —— testbed entry: one command, three actions.
+# testbed.ps1 —— testbed entry: one command, four actions.
 #
-#   pwsh -File tools/testbed/testbed.ps1 -Action up      start the testbed instance (isolated home + its own profile + synthetic
-#                                                        workspaces + this repo's panel installed into that profile), left running to inspect
-#   pwsh -File tools/testbed/testbed.ps1 -Action check   run all five spec completion criteria 1-5, printing each reading; non-zero exit on failure
-#   pwsh -File tools/testbed/testbed.ps1 -Action down    stop only the PID this script recorded (verify the command line first, never kill by process name)
+#   pwsh -File tools/testbed/testbed.ps1 -Action up          start the testbed instance (isolated home + its own profile + synthetic
+#                                                            workspaces + this repo's panel installed into that profile), left running to inspect
+#   pwsh -File tools/testbed/testbed.ps1 -Action check       run all five spec completion criteria 1-5, printing each reading; non-zero exit on failure
+#   pwsh -File tools/testbed/testbed.ps1 -Action down        stop only the PID this script recorded (verify the command line first, never kill by process name)
+#   pwsh -File tools/testbed/testbed.ps1 -Action fingerprint manual, full-content fingerprint of the main home's counter-evidence areas — the
+#                                                            expensive instrument the check gate deliberately does NOT run (check judges
+#                                                            criterion 4 on metadata scans); -CompareWith <snapshot.json> prints the change set
+#
+# The DSH under test is pinned: with no -DshCmd, up and check run the pinned known-good DSH install
+# (testbed-lib.ps1's $script:TestbedDshPin — a local fixed install under
+# %LOCALAPPDATA%\dsh-superworker-testbed-pin; README.md holds the pin's where / why / how to
+# upgrade). Provision records the build into the fixture metadata (fixture.json dsh block); an
+# explicit -DshCmd overrides deliberately (e.g. validating a pin candidate) and check names the
+# pin-vs-run drift in its failure output.
 #
 # Everything it creates lives under -Root (default %LOCALAPPDATA%\dsh-superworker-testbed): not in the repo, never touches the main home.
 #
 # This file is the dispatch and the report, nothing else: which action runs, the reading assembly per criterion
 # (Add-Report / Add-Criterion) and the two files a check leaves behind. Everything an action calls lives in the
-# three parts the base loads — testbed-mainhome.ps1 (criterion 4's counter-evidence), testbed-fixture.ps1 (the
+# three parts the base loads — testbed-mainhome.ps1 (criterion 4's counter-evidence: metadata scans for the
+# gate, full fingerprints for the manual action), testbed-fixture.ps1 (the
 # synthetic records), testbed-instance.ps1 (tarball, profile, install, start/stop, HTTP) — over
 # testbed-lib.ps1, which holds the path and file helpers those parts share.
 #
@@ -29,10 +40,14 @@ param(
   [string]$EmptyWorkspace = '',
   [string]$MainHome = '',
   [int]$ReadyTimeoutSeconds = 30,
-  [string]$DshCmd = 'dsh',
+  # Empty = the pinned known-good DSH install (testbed-lib.ps1's $script:TestbedDshPin). An
+  # explicit value overrides deliberately (e.g. a pin candidate) — the check then names the drift.
+  [string]$DshCmd = '',
   [string]$NodeExe = 'node',
   [string]$Plugin = '',
-  [string]$SeedRecords = ''
+  [string]$SeedRecords = '',
+  # fingerprint action only: a previous snapshot (written by this action) to diff the new one against.
+  [string]$CompareWith = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,10 +64,6 @@ if ($Plugin.Length -eq 0) { $Plugin = Join-Path $PSScriptRoot '..\..' }
 # at the profile directory.
 $Plugin = [System.IO.Path]::GetFullPath($Plugin)
 
-# Spawn in Application form: Start-Process does not guess extensions and never touches the extensionless POSIX shim in the npm directory.
-$DshCmd = Resolve-ApplicationExecutable -Name $DshCmd
-$NodeExe = Resolve-ApplicationExecutable -Name $NodeExe
-
 
 # ---------------------------------------------------------------------------
 # Action: down
@@ -64,6 +75,64 @@ if ($Action -eq 'down') {
   Write-Host "stopped      : $stopped"
   exit 0
 }
+
+# ---------------------------------------------------------------------------
+# Action: fingerprint — the manual, full-content instrument (never part of the check gate)
+# ---------------------------------------------------------------------------
+if ($Action -eq 'fingerprint') {
+  # Full-content fingerprint of the main home's three counter-evidence areas. This is the
+  # troubleshooting instrument the release gate no longer runs: check judges criterion 4 on
+  # metadata scans, while this action reads every byte, so its cost scales with the main home's
+  # size (tens of seconds on a large home) — hence manual. The snapshot lands in a "-evidence"
+  # sibling of -Root on purpose (a provision deletes -Root wholesale; snapshots must survive it,
+  # same convention as inject-probe.ps1). Run it before and after a suspect operation, then
+  # compare the two files with -CompareWith.
+  $fingerprintStart = Get-Date
+  $snapshot = Get-MainHomeFingerprint -MainHome $MainHome
+  $fingerprintSeconds = [math]::Round(((Get-Date) - $fingerprintStart).TotalSeconds, 2)
+  $snapDir = Join-Path ($Root.TrimEnd('\') + '-evidence')
+  if (-not (Test-Path -LiteralPath $snapDir)) { New-Item -ItemType Directory -Force -Path $snapDir | Out-Null }
+  $snapPath = Join-Path $snapDir 'mainhome-fingerprint.json'
+  $summary = [ordered]@{
+    kind = 'dsh-superworker-testbed-mainhome-fingerprint'
+    createdAt = (Get-Date).ToUniversalTime().ToString('o')
+    mainHome = $MainHome
+    captureSeconds = $fingerprintSeconds
+    areas = $snapshot
+  }
+  Write-TextFile -Path $snapPath -Text (($summary | ConvertTo-Json -Depth 8) + "`n")
+  Write-Host "main home fingerprint (${fingerprintSeconds}s, full content hashing):"
+  foreach ($name in $snapshot.Keys) {
+    $area = $snapshot[$name]
+    Write-Host ("  {0}: files={1} bytes={2} sha256={3}... path={4}" -f $name, $area.fileCount, $area.totalBytes, [string]$area.contentDigest, $area.path)
+  }
+  Write-Host "snapshot    : $snapPath"
+  if ($CompareWith.Length -gt 0) {
+    if (-not (Test-Path -LiteralPath $CompareWith)) { throw "compare snapshot is missing: $CompareWith" }
+    $previous = Get-Content -LiteralPath $CompareWith -Raw | ConvertFrom-Json
+    Write-Host "compared with: $CompareWith (captured $($previous.createdAt))"
+    foreach ($name in $snapshot.Keys) {
+      $beforeEntries = [ordered]@{}
+      foreach ($p in $previous.areas.$name.entries.PSObject.Properties) { $beforeEntries[$p.Name] = [string]$p.Value }
+      $changed = @(Compare-AreaFingerprint -Before ([ordered]@{ entries = $beforeEntries }) -After $snapshot[$name])
+      Write-Host "  $name : changed=$($changed.Count)"
+      foreach ($c in ($changed | Select-Object -First 40)) { Write-Host "    $c" }
+      if ($changed.Count -gt 40) { Write-Host "    ... $($changed.Count - 40) more" }
+    }
+  }
+  exit 0
+}
+
+# ---------------------------------------------------------------------------
+# The DSH under test: empty -DshCmd = the pin (the release gate's controlled subject); an explicit
+# -DshCmd overrides deliberately. `down` and `fingerprint` never reach this — stopping the recorded
+# instance must not depend on any DSH being installed, and the fingerprint reads the main home
+# only. Spawn in Application form: Start-Process does not guess extensions and never touches the
+# extensionless POSIX shim in the npm directory.
+# ---------------------------------------------------------------------------
+if ($DshCmd.Length -eq 0) { $DshCmd = Resolve-PinnedDsh } else { $DshCmd = Resolve-ApplicationExecutable -Name $DshCmd }
+$NodeExe = Resolve-ApplicationExecutable -Name $NodeExe
+$DshVersion = Get-TestbedDshVersion -DshCmd $DshCmd
 
 # ---------------------------------------------------------------------------
 # Action: up
@@ -96,6 +165,7 @@ if ($Action -eq 'up') {
 
   Write-Host "testbed root : $safeRoot"
   Write-Host "isolated home: $testbedHome"
+  Write-Host "dsh          : $($manifest.dsh.version) ($($manifest.dsh.cmd)) pin=$($manifest.dsh.pinSpec) pinMatch=$($manifest.dsh.pinMatch)"
   foreach ($ws in $manifest.workspaces) {
     Write-Host "workspace    : $($ws.workspaceId) '$($ws.name)' sessions=$(@($ws.sessionIds).Count) path=$($ws.path)"
   }
@@ -144,37 +214,73 @@ function Add-Criterion {
   if (-not $Passed) { $failures.Add($Id) }
 }
 
+# The version legibility block: which DSH the fixture on disk was generated with, which build this
+# check is running, and the pin the fixture format is authored for. Printed wherever the check
+# fails, so a DSH contract break reads as version drift instead of an opaque gateway/internal
+# error. The fixture block is read back from logs\fixture.json on disk — the same artifact a
+# human would open when troubleshooting.
+function Add-DshVersionComparison {
+  param([string]$Context)
+  $pin = $script:TestbedDshPin
+  $fixtureDsh = $null
+  $fixturePath = Join-Path $safeRoot 'logs\fixture.json'
+  if (Test-Path -LiteralPath $fixturePath) {
+    try { $fixtureDsh = ((Get-Content -LiteralPath $fixturePath -Raw) | ConvertFrom-Json).dsh } catch { $fixtureDsh = $null }
+  }
+  if ($null -ne $fixtureDsh) {
+    $drift = ((-not [bool]$fixtureDsh.pinMatch) -or ([string]$fixtureDsh.version -ne $DshVersion))
+    Add-Report ("dsh comparison ({0}): fixture authored for pin {1} | fixture generated with {2} ({3}) | this check ran {4} ({5}) | drift={6}" -f `
+      $Context, [string]$pin.spec, [string]$fixtureDsh.version, [string]$fixtureDsh.cmd, $DshVersion, $DshCmd, $drift)
+    if ($drift) {
+      Add-Report ("dsh DRIFT: the running build is not the pinned one this fixture format is authored for ({0}) — criterion verdicts are only meaningful against the pin" -f [string]$pin.spec)
+    }
+  } else {
+    Add-Report ("dsh comparison ({0}): fixture metadata unavailable (provision did not complete) | this check ran {1} ({2}) | pin {3}" -f $Context, $DshVersion, $DshCmd, [string]$pin.spec)
+  }
+}
+
 Add-Report "testbed root : $safeRoot"
 Add-Report "isolated home: $(Join-Path $safeRoot 'home')"
 Add-Report "main home    : $MainHome"
+Add-Report "dsh pin      : $($script:TestbedDshPin.spec) (the build this fixture format is authored for; the default -DshCmd)"
+Add-Report "dsh under check: $DshVersion ($DshCmd)"
 Add-Report ''
 
-# Counter-evidence readings for the main home (criterion 4's terms):
-#   * The witness set is taken only in observation windows when no testbed instance is running:
-#     stop our own instance first, take a lightweight scan (length and mtime only), then a full
-#     fingerprint; paths touched between the two are the witness set. After the run (including the
-#     restart pass), with the instance fully stopped, take another lightweight scan and another full
-#     fingerprint for a second window. This is positive evidence that other live sessions really do
-#     write during the window — the testbed has no process running during either one.
-#   * The post-run full fingerprint is compared with the pre-run one: every change needs positive
-#     ownership evidence to be exempted, and the two kinds of evidence are unioned —
+# Counter-evidence readings for the main home (criterion 4's terms), at the gate's metadata level:
+#   * Two observation windows bracket the run, each a pair of lightweight scans (length+mtime,
+#     never content reads) held open by an explicit dwell — printed with its measured width. No
+#     testbed instance runs during a window, so paths that move inside one are positive evidence
+#     that other live writers exist and what they touch. Window 1 opens before provisioning;
+#     window 2 opens only after the instance is fully stopped at the end. The whole gate reads
+#     metadata only: it never hashes the main home's contents (that cost used to be two ~5-13 s
+#     full-content passes per check, scaling with the home — now it is the manual `fingerprint`
+#     action's job).
+#   * The pre-run and post-run scans are compared: every change needs positive ownership evidence
+#     to be exempted, and the two kinds of evidence are unioned —
 #     S1 structural (project key differs from every key this fixture derives + the encoding suffix
 #     is one this profile cannot write; both must hold) and
-#     S2 witnessed (paths really touched in a "no instance running" window). Changes with neither
-#     kind fail outright; deletions, paths carrying a testbed-made name, and any change in the two
-#     quiet areas are hard failures and never exempt. How many were exempted and on what grounds is
-#     printed line by line in the readings.
+#     S2 witnessed (paths really touched inside a window). Changes with neither kind fail outright;
+#     deletions, paths carrying a testbed-made name, and any change in the two quiet areas are hard
+#     failures and never exempt. How many were exempted and on what grounds is printed line by line
+#     in the readings.
+$witnessDwellSeconds = 6
 $null = Stop-TestbedInstance -Root $safeRoot -Profile $Profile
-$metaBeforeRun = Get-MainHomeMetaScan -MainHome $MainHome
-$fingerprintStart = Get-Date
-$pass2 = Get-MainHomeFingerprint -MainHome $MainHome
-$fingerprintPassSeconds = [math]::Round(((Get-Date) - $fingerprintStart).TotalSeconds, 2)
+$window1Seconds = 0.0
+$window2Seconds = 0.0
+$metaScanSeconds = 0.0
+$preRunObservationStart = Get-Date
+$scanBeforeRun = Get-MainHomeMetaScan -MainHome $MainHome
+$w1Open = Get-Date
+Start-Sleep -Seconds $witnessDwellSeconds
+$scanWindow1Close = Get-MainHomeMetaScan -MainHome $MainHome
+$window1Seconds = [math]::Round(((Get-Date) - $w1Open).TotalSeconds, 2)
+$metaScanSeconds = [math]::Round(((Get-Date) - $preRunObservationStart).TotalSeconds, 2)
 
 $witnessBeforeRun = [ordered]@{}
 $liveWitness = New-Object System.Collections.Generic.HashSet[string]
-foreach ($name in $pass2.Keys) {
+foreach ($name in $scanBeforeRun.Keys) {
   $areaWitness = New-Object System.Collections.Generic.List[string]
-  foreach ($rel in (Get-TouchedPaths -MetaBefore $metaBeforeRun[$name] -FingerprintAfter $pass2[$name])) {
+  foreach ($rel in (Get-TouchedPathsBetweenScans -Before $scanBeforeRun[$name] -After $scanWindow1Close[$name])) {
     $areaWitness.Add($rel)
     $null = $liveWitness.Add("$name/$rel")
   }
@@ -185,6 +291,19 @@ try {
   $manifest = Invoke-TestbedProvision -Root $safeRoot -Profile $Profile -Workspace $Workspace `
     -SessionCount $SessionCount -EmptyWorkspace $EmptyWorkspace -DshCmd $DshCmd -NodeExe $NodeExe
   $testbedHome = [string]$manifest.home
+  # The provision-time DSH identity, straight from the fixture the provision just wrote: which
+  # build generated it, and whether that is the pin. This is what makes a later failure name its
+  # versions (Add-DshVersionComparison reads the same facts back off disk).
+  $fixtureDsh = $manifest.dsh
+  Add-Report "dsh provisioned: $($fixtureDsh.version) at $($fixtureDsh.cmd) (pinMatch=$($fixtureDsh.pinMatch))"
+  $readings['dsh'] = [ordered]@{
+    pinSpec = [string]$fixtureDsh.pinSpec
+    pinVersion = [string]$fixtureDsh.pinVersion
+    pinMatch = [bool]$fixtureDsh.pinMatch
+    generatedWith = [string]$fixtureDsh.version
+    cmd = [string]$fixtureDsh.cmd
+    underCheck = $DshVersion
+  }
 
   # Completion criterion 5, reading one: before the instance starts, the isolated home holds no credentials.
   $credentialsBeforeStart = Test-Path -LiteralPath (Join-Path $testbedHome '.credentials.yaml')
@@ -207,12 +326,17 @@ try {
 
   # Open the second observation window only after the instance is fully stopped (again "no testbed
   # instance running"); the witness set is the union of both windows.
-  $metaAfterRun = Get-MainHomeMetaScan -MainHome $MainHome
-  $fingerprintEnd = Get-MainHomeFingerprint -MainHome $MainHome
+  $postRunObservationStart = Get-Date
+  $scanAfterRun = Get-MainHomeMetaScan -MainHome $MainHome
+  $w2Open = Get-Date
+  Start-Sleep -Seconds $witnessDwellSeconds
+  $scanWindow2Close = Get-MainHomeMetaScan -MainHome $MainHome
+  $window2Seconds = [math]::Round(((Get-Date) - $w2Open).TotalSeconds, 2)
+  $metaScanSeconds = [math]::Round(($metaScanSeconds + ((Get-Date) - $postRunObservationStart).TotalSeconds), 2)
   $witnessAfterRun = [ordered]@{}
-  foreach ($name in $fingerprintEnd.Keys) {
+  foreach ($name in $scanAfterRun.Keys) {
     $areaWitness = New-Object System.Collections.Generic.List[string]
-    foreach ($rel in (Get-TouchedPaths -MetaBefore $metaAfterRun[$name] -FingerprintAfter $fingerprintEnd[$name])) {
+    foreach ($rel in (Get-TouchedPathsBetweenScans -Before $scanAfterRun[$name] -After $scanWindow2Close[$name])) {
       $areaWitness.Add($rel)
       $null = $liveWitness.Add("$name/$rel")
     }
@@ -234,16 +358,17 @@ try {
   Add-Criterion -Id '3' -Title 'after restarting the instance, criteria 1 and 2 still hold' `
     -Passed $criterion3.Passed -Lines @($criterion3.Lines)
 
-  # ---- Criterion 4: the main home's three areas, every change attributed ----
+  # ---- Criterion 4: the main home's three areas, every change attributed (metadata-level) ----
   # The reading assembly — the four mutually exclusive buckets, the S1 structural / S2 witnessed
   # ownership terms, the partition self-check, and the no-listener / no-stray-process assertions —
-  # lives with the fingerprints it reads, in testbed-mainhome.ps1. This entry hands over both
-  # observation windows and prints what comes back.
+  # lives with the metadata scans it reads, in testbed-mainhome.ps1. This entry hands over both
+  # observation windows and prints what comes back; the content-level counterpart of the whole
+  # reading is the manual `fingerprint` action, not the gate.
   $criterion4 = Get-MainHomeCriterion -Root $safeRoot -Profile $Profile -Manifest $manifest `
-    -Before $pass2 -After $fingerprintEnd -LiveWitness @($liveWitness) `
+    -Before $scanWindow1Close -After $scanWindow2Close -LiveWitness @($liveWitness) `
     -WindowBeforeRun $witnessBeforeRun -WindowAfterRun $witnessAfterRun `
     -InstancePids @($instancePid, $instancePid2) -Run $run2
-  Add-Criterion -Id '4' -Title 'main home: every changed path carries its own positive ownership evidence (S1 structural or S2 witness; deletions, testbed-made names and quiet-area changes never exempt), and this testbed left no listener and no process of its own identity behind' `
+  Add-Criterion -Id '4' -Title 'main home (metadata-level scan: length+mtime, no content reads): every changed path carries its own positive ownership evidence (S1 structural or S2 witness; deletions, testbed-made names and quiet-area changes never exempt), and this testbed left no listener and no process of its own identity behind' `
     -Passed $criterion4.Passed -Lines @($criterion4.Lines)
 
   # ---- Criterion 5: the isolated environment starts without credentials ----
@@ -260,9 +385,19 @@ try {
   $readings['credentialsAfterFirstStart'] = $credentialsAfterStart
   $readings['mainHomeBefore'] = [ordered]@{}
   $readings['mainHomeAfter'] = [ordered]@{}
-  foreach ($name in $pass2.Keys) {
-    $readings['mainHomeBefore'][$name] = Get-FingerprintSummary -Fingerprint $pass2[$name]
-    $readings['mainHomeAfter'][$name] = Get-FingerprintSummary -Fingerprint $fingerprintEnd[$name]
+  foreach ($name in $scanWindow1Close.Keys) {
+    $readings['mainHomeBefore'][$name] = [ordered]@{
+      path = [string]$scanWindow1Close[$name].path
+      kind = [string]$scanWindow1Close[$name].kind
+      fileCount = $scanWindow1Close[$name].fileCount
+      metaDigest = [string]$scanWindow1Close[$name].metaDigest
+    }
+    $readings['mainHomeAfter'][$name] = [ordered]@{
+      path = [string]$scanWindow2Close[$name].path
+      kind = [string]$scanWindow2Close[$name].kind
+      fileCount = $scanWindow2Close[$name].fileCount
+      metaDigest = [string]$scanWindow2Close[$name].metaDigest
+    }
   }
   $readings['liveWriteWitness'] = @($liveWitness)
   $readings['witnessWindow1BeforeRun'] = $witnessBeforeRun
@@ -271,6 +406,7 @@ try {
 catch {
   Add-Report ("[FAIL] check aborted: " + $_.Exception.Message)
   Add-Report ($_.ScriptStackTrace)
+  Add-DshVersionComparison -Context 'check aborted'
   $failures.Add('aborted')
 }
 finally {
@@ -279,10 +415,13 @@ finally {
 
 $elapsed = [math]::Round(((Get-Date) - $startedAt).TotalSeconds, 1)
 $readings['elapsedSeconds'] = $elapsed
-$readings['fingerprintPassSeconds'] = $fingerprintPassSeconds
+$readings['metaScanSeconds'] = $metaScanSeconds
+$readings['witnessWindowDwellSeconds'] = $witnessDwellSeconds
+$readings['witnessWindowMeasuredSeconds'] = @($window1Seconds, $window2Seconds)
 Add-Report ''
-Add-Report "elapsed: $elapsed s (two full main-home fingerprints at ~$fingerprintPassSeconds s each, plus two lightweight metadata scans)"
+Add-Report "elapsed: $elapsed s (criterion 4 evidence: metadata scans ~$metaScanSeconds s total + two witness windows held open ~$witnessDwellSeconds s each (measured ${window1Seconds}s / ${window2Seconds}s) — the gate runs no full main-home fingerprint; the manual instrument is -Action fingerprint)"
 Add-Report "failed criteria: $(if ($failures.Count -eq 0) { 'none' } else { ($failures -join ', ') })"
+if ($failures.Count -gt 0) { Add-DshVersionComparison -Context 'failed criteria' }
 
 Write-TextFile -Path (Join-Path $safeRoot 'logs\check-report.txt') -Text (($report -join "`n") + "`n")
 Write-TextFile -Path (Join-Path $safeRoot 'logs\readings.json') -Text (($readings | ConvertTo-Json -Depth 20) + "`n")

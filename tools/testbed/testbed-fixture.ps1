@@ -1,4 +1,4 @@
-﻿# testbed-fixture.ps1 —— the synthetic records the testbed authors: one workspace (optionally a second
+# testbed-fixture.ps1 —— the synthetic records the testbed authors: one workspace (optionally a second
 # session-less one), one plaintext session log per session, the workspace registry, and the fixture's
 # own self-check of those session headers before an instance is ever started (an invalid header makes
 # a session vanish from the list silently, so the check comes first).
@@ -13,6 +13,9 @@
 # Parameters: -WorkspaceName / -SessionCount add a second workspace and session; -EmptyWorkspaceName adds a session-less workspace;
 # -LinkedWorktree makes the workspace the main tree of a real git repo and puts the session's cwd in a checkout of it
 # (the workspace row then reports the checkout as `path` and the main tree as `mainPath`).
+# -Dsh is the provision-time DSH identity block the caller computed (cmd path, actual `--version`
+# output, and the pin this fixture format is authored against) — it lands verbatim in the manifest
+# as the `dsh` block, so every later failure can name which DSH the fixture was generated with.
 function New-TestbedFixture {
   param(
     [Parameter(Mandatory=$true)][string]$Root,
@@ -21,7 +24,8 @@ function New-TestbedFixture {
     [int]$SessionCount = 1,
     [string]$EmptyWorkspaceName = '',
     [switch]$LinkedWorktree,
-    [string]$NodeExe = 'node'
+    [string]$NodeExe = 'node',
+    [Parameter(Mandatory=$true)]$Dsh
   )
   $testbedHome = Join-Path $Root 'home'
   $logs = Join-Path $Root 'logs'
@@ -171,6 +175,7 @@ function New-TestbedFixture {
     root = $Root
     home = $testbedHome
     profile = $Profile
+    dsh = $Dsh
     workspaces = @($workspaces.ToArray())
     sessions = @($sessionRows.ToArray())
   }

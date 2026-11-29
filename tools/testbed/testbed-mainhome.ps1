@@ -1,8 +1,10 @@
-﻿# testbed-mainhome.ps1 —— the main home as counter-evidence for completion criterion 4, and nothing
-# else: the per-area fingerprint, the lightweight metadata scan that opens an observation window, the
-# S1 structural / S2 witnessed ownership terms, and the four-bucket verdict over one area's changes
-# (exempt / deletion / testbed-made name / unattributed, mutually exclusive, plus the partition
-# self-check and the reading assembly for criterion 4's report lines).
+# testbed-mainhome.ps1 —— the main home as counter-evidence for completion criterion 4, and nothing
+# else, at two evidence levels: the lightweight metadata scan (length+mtime, no content reads) is
+# the release gate's evidence; the full per-area fingerprint (content SHA256, the expensive one)
+# serves only the manual `fingerprint` action. On top of both sit the observation-window witness
+# comparison, the S1 structural / S2 witnessed ownership terms, and the four-bucket verdict over
+# one area's changes (exempt / deletion / testbed-made name / unattributed, mutually exclusive,
+# plus the partition self-check and the reading assembly for criterion 4's report lines).
 #
 # Loaded by tools/testbed/testbed-lib.ps1; it writes nothing into the main home — every function here
 # only reads. The design notes that produced these terms live in that file's header.
@@ -92,9 +94,12 @@ function Get-ChangedPaths {
   return @($Changed | ForEach-Object { $_.Substring(1) })
 }
 
-# Lightweight scan: only "relative path -> length|mtime tick", never reads file content (the main
-# home's session store is large; reading content is reserved for the two full fingerprints the
-# criteria actually compare). For "did it move" this is enough.
+# Lightweight scan: only "relative path -> length|mtime tick", never reads file content. This is
+# the release gate's evidence level for criterion 4: any real write (append, create, rewrite)
+# moves length or mtime, so the gate catches it without reading the main home's gigabytes of
+# session store. The full content-level counterpart is Get-AreaFingerprint, reserved for the
+# manual `fingerprint` action. metaDigest is the sha256 over the sorted entry lines — the
+# equality witness at metadata level (an empty area hashes the fixed empty-set digest).
 function Get-AreaMetaScan {
   param([Parameter(Mandatory=$true)][string]$Path)
   $result = [ordered]@{ path = $Path; exists = $false; kind = 'missing'; fileCount = 0; entries = @{} }
@@ -110,27 +115,30 @@ function Get-AreaMetaScan {
     $base = (Split-Path -Parent $item.FullName)
     $files = @($item)
   }
+  $lines = New-Object System.Collections.Generic.List[string]
   foreach ($f in $files) {
     $rel = $f.FullName.Substring($base.Length).TrimStart('\')
     $result.entries[$rel] = "$($f.Length)|$($f.LastWriteTimeUtc.Ticks)"
+    $lines.Add("$rel`t$($result.entries[$rel])")
     $result.fileCount = $result.fileCount + 1
   }
+  $result['metaDigest'] = Get-TextDigest -Lines @((@($lines.ToArray()) | Sort-Object))
   return $result
 }
 
 # Relative paths touched between two observations (added / rewritten / vanished all count).
-# Before is a lightweight scan (length|mtime), After a full fingerprint (length|content hash|mtime); only length and mtime are compared.
-function Get-TouchedPaths {
-  param([Parameter(Mandatory=$true)]$MetaBefore, [Parameter(Mandatory=$true)]$FingerprintAfter)
+# Both sides are lightweight scans (length|mtime) — the witness comparison of the release gate's
+# metadata-level criterion 4. Each observation window is held open deliberately (the entry prints
+# the measured width): the window's width is what gives live foreign writers a chance to show up.
+function Get-TouchedPathsBetweenScans {
+  param([Parameter(Mandatory=$true)]$Before, [Parameter(Mandatory=$true)]$After)
   $touched = New-Object System.Collections.Generic.List[string]
-  foreach ($rel in $FingerprintAfter.entries.Keys) {
-    $parts = ([string]$FingerprintAfter.entries[$rel]) -split '\|'
-    $afterMeta = "$($parts[0])|$($parts[2])"
-    if (-not $MetaBefore.entries.ContainsKey($rel)) { $touched.Add([string]$rel) ; continue }
-    if ([string]$MetaBefore.entries[$rel] -ne $afterMeta) { $touched.Add([string]$rel) }
+  foreach ($rel in $After.entries.Keys) {
+    if (-not $Before.entries.ContainsKey($rel)) { $touched.Add([string]$rel) ; continue }
+    if ([string]$Before.entries[$rel] -ne [string]$After.entries[$rel]) { $touched.Add([string]$rel) }
   }
-  foreach ($rel in $MetaBefore.entries.Keys) {
-    if (-not $FingerprintAfter.entries.ContainsKey($rel)) { $touched.Add([string]$rel) }
+  foreach ($rel in $Before.entries.Keys) {
+    if (-not $After.entries.ContainsKey($rel)) { $touched.Add([string]$rel) }
   }
   return @($touched | Sort-Object -Unique)
 }
@@ -363,20 +371,6 @@ function Get-MainHomeAreaVerdict {
 # The fingerprint and its summaries
 # ---------------------------------------------------------------------------
 
-# Keep only summaries in the readings file: per-file lists are too long; raw readings live in check-report.txt and logs\raw.
-function Get-FingerprintSummary {
-  param([Parameter(Mandatory = $true)]$Fingerprint)
-  return [ordered]@{
-    path = $Fingerprint.path
-    exists = $Fingerprint.exists
-    kind = $Fingerprint.kind
-    fileCount = $Fingerprint.fileCount
-    totalBytes = $Fingerprint.totalBytes
-    contentDigest = $Fingerprint.contentDigest
-    entryDigest = $Fingerprint.entryDigest
-  }
-}
-
 # The three counter-evidence areas for completion criterion 4: the main home's session store, workspace records, credentials.
 function Get-MainHomeAreas {
   param([Parameter(Mandatory = $true)][string]$MainHome)
@@ -407,11 +401,13 @@ function Get-MainHomeMetaScan {
   return $areas
 }
 
-# Completion criterion 4's reading assembly: ask the verdict for each of the three areas, print every
-# ground it read (the four mutually exclusive buckets and the partition self-check), and add the two
-# assertions that make "no foreign change" hold — no listener and no process of this fixture's own
-# identity left behind. The caller supplies the two fingerprints and both witness windows; nothing
-# here touches disk.
+# Completion criterion 4's reading assembly, at the release gate's metadata level: ask the verdict
+# for each of the three areas over two lightweight scans (length+mtime, no content reads), print
+# every ground it read (the four mutually exclusive buckets and the partition self-check), and add
+# the two assertions that make "no foreign change" hold — no listener and no process of this
+# fixture's own identity left behind. The caller supplies the two scans and both witness windows;
+# nothing here touches disk. The content-level counterpart of this whole reading lives behind the
+# manual `fingerprint` action (Get-MainHomeFingerprint), not in the gate.
 #
 # The four buckets are exclusive by construction: each changed path lands in exactly one of exempt /
 # deletion / testbed-made name / unattributed, and `partitionConsistent` reconciles the counts against
@@ -461,11 +457,11 @@ function Get-MainHomeCriterion {
       -LiveWitness @($LiveWitness) -LeakSignatures $leakSignatures `
       -FixtureProjectKeys @($fixtureProjectKeys.ToArray()) -FixtureEncodings $fixtureEncodings
     $countIdentical = ($areaBefore.fileCount -eq $areaAfter.fileCount)
-    $wholeIdentical = $countIdentical -and ($areaBefore.contentDigest -eq $areaAfter.contentDigest)
-    $lines.Add("$name : before files=$($areaBefore.fileCount) bytes=$($areaBefore.totalBytes) sha256=$($areaBefore.contentDigest.Substring(0,16))... | after files=$($areaAfter.fileCount) bytes=$($areaAfter.totalBytes) sha256=$($areaAfter.contentDigest.Substring(0,16))...")
+    $wholeIdentical = $countIdentical -and ([string]$areaBefore.metaDigest -eq [string]$areaAfter.metaDigest)
+    $lines.Add("$name : before files=$($areaBefore.fileCount) meta sha256=$($areaBefore.metaDigest.Substring(0,16))... | after files=$($areaAfter.fileCount) meta sha256=$($areaAfter.metaDigest.Substring(0,16))... (metadata-level evidence: length+mtime entries; content hashing lives in the manual fingerprint action)")
     $lines.Add("$name : path=$($areaBefore.path) kind=$($areaBefore.kind)")
     $areaNote = $(if ($quietArea) { 'quiet area: no other writer here, so any change fails' } else { 'shared area: every changed path needs its own positive ownership evidence' })
-    $lines.Add("$name : raw whole-area reading (context only; $areaNote): fileCount identical=$countIdentical wholeAreaCountAndHashIdentical=$wholeIdentical")
+    $lines.Add("$name : raw whole-area reading (context only; $areaNote): fileCount identical=$countIdentical wholeAreaMetaIdentical=$wholeIdentical")
     $lines.Add("$name : changed paths=$($verdict.changed.Count), prefixes kept (+ new / ~ rewritten / - deleted)")
     $lines.Add("$name : four buckets, mutually exclusive — every changed path is filed in exactly one, in this order: deletion -> a testbed-made name -> a quiet area -> exempt or unattributed | exempt=$($verdict.exempt.Count) (S1 structural=$($verdict.exemptStructural.Count), S2 witnessed live write=$($verdict.exemptWitnessed.Count)) | deletions (hard fail, never exempt)=$($verdict.deletions.Count) | carrying a testbed-made name (hard fail, never exempt)=$($verdict.leaks.Count) | unattributed (no positive evidence)=$($verdict.unattributed.Count)")
     $lines.Add("$name : bucket self-check: changed=$($verdict.changed.Count) filed=$($verdict.filedCount) distinct=$($verdict.filedDistinctCount) partitionConsistent=$($verdict.partitionConsistent) (each changed path shows up in exactly one detail line below)")

@@ -1,4 +1,4 @@
-﻿# testbed-lib.ps1 —— the testbed's shared base, and the only file a caller dot-sources: path and on-disk
+# testbed-lib.ps1 —— the testbed's shared base, and the only file a caller dot-sources: path and on-disk
 # format conversions, the file and JSON writers every part lands its readings with, the guard on -Root,
 # and then the three parts themselves, each split by its own subject:
 #
@@ -27,6 +27,51 @@
 #     S2 witnessed (paths really touched in a "no instance running" observation window). Deletions, paths carrying a
 #     testbed-made name, and any change in the two quiet areas fail outright.
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+# ---------------------------------------------------------------------------
+# The DSH pin: the one DSH build this testbed is authored against and checks with by default
+# ---------------------------------------------------------------------------
+
+# The pin is the testbed's explicit answer to "which DSH does this fixture expect?":
+#   * spec/version —— the exact npm spec this repo's own toolchain develops against (every
+#     @deepseek-ai/dsh-* devDependency carries the same version) and the floor of engines.dsh's
+#     compatibility range ("$script:...>=0.2.2-rc.1 <0.3.0-0" in package.json).
+#   * The default -DshCmd in both entry scripts resolves to a local fixed install of this spec
+#     under %LOCALAPPDATA%\dsh-superworker-testbed-pin — never to whatever is on PATH, so a
+#     machine-wide DSH upgrade cannot silently change the release gate's test subject.
+#   * Upgrading the pin is an explicit, reviewable action: install the candidate into the pin
+#     root (command in README.md), run check against it with -DshCmd, then move this constant —
+#     the fixture's on-disk metadata (fixture.json dsh block) records which build generated it.
+$script:TestbedDshPin = [ordered]@{
+  spec    = '@deepseek-ai/dsh@0.2.2-rc.1'
+  version = '0.2.2-rc.1'
+}
+
+# The controlled install root. Sits outside the testbed -Root on purpose: a provision deletes
+# -Root wholesale, and the pin must survive it.
+function Get-TestbedDshPinRoot {
+  return (Join-Path $env:LOCALAPPDATA 'dsh-superworker-testbed-pin')
+}
+
+# The pinned launcher: npm's .bin shim for the installed spec. A missing pin is a clear one-line
+# bootstrap error, never a silent fallback to PATH (that fallback is exactly the drift this pin
+# exists to close).
+function Resolve-PinnedDsh {
+  $bin = Join-Path (Join-Path (Get-TestbedDshPinRoot) 'node_modules\.bin') 'dsh.cmd'
+  if (Test-Path -LiteralPath $bin) { return $bin }
+  $prefix = Get-TestbedDshPinRoot
+  throw "the pinned DSH install is missing: $bin — bootstrap it once with: npm install --prefix `"$prefix`" `"$($script:TestbedDshPin.spec)`""
+}
+
+# One `--version` reading off the resolved launcher: the exact string the binary prints.
+function Get-TestbedDshVersion {
+  param([Parameter(Mandatory=$true)][string]$DshCmd)
+  $out = @(& $DshCmd --version 2>&1)
+  if ($LASTEXITCODE -ne 0) { throw "dsh --version failed for '$DshCmd' (exit $LASTEXITCODE): $($out -join ' ')" }
+  $line = @($out | ForEach-Object { [string]$_ } | Where-Object { $_.Trim().Length -gt 0 } | Select-Object -First 1)
+  if ($null -eq $line -or $line.Count -eq 0) { throw "dsh --version printed nothing for '$DshCmd'" }
+  return ([string]$line[0]).Trim()
+}
 
 # ---------------------------------------------------------------------------
 # Path and on-disk format conversions

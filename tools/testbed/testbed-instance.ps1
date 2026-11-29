@@ -1,4 +1,4 @@
-﻿# testbed-instance.ps1 —— the isolated instance end to end: the npm pack tarball (list and extract),
+# testbed-instance.ps1 —— the isolated instance end to end: the npm pack tarball (list and extract),
 # the profile built from the web template, the plugin install with its on-disk readings, the detached
 # start / readiness probe / verified stop, the stray-process and listener assertions, the HTTP calls on
 # the instance's own /api surface, and the per-criterion reading assembly that draws on those runs.
@@ -394,8 +394,17 @@ function Start-TestbedInstance {
   # files/NUL. That way the long-lived cmd.exe / node never inherits the caller's (harness's) pipe
   # handles, which is what lets the caller return immediately.
   $nodeApplication = Resolve-ApplicationExecutable -Name $NodeExe
-  $entry = Join-Path (Split-Path -Parent $DshCmd) 'node_modules\@deepseek-ai\dsh\lib\bin.js'
-  if (Test-Path -LiteralPath $entry) {
+  # The direct bin.js path, tried against both layouts a resolved launcher can come from: a global
+  # npm shim (…\npm\dsh.cmd -> …\npm\node_modules\…) and the DSH pin's .bin shim
+  # (…\dsh-superworker-testbed-pin\node_modules\.bin\dsh.cmd -> one directory up). Starting node
+  # directly instead of through the .cmd keeps one cmd.exe layer out of the instance's process
+  # tree; the plain-.cmd form stays as the fallback for launchers with no recognizable layout.
+  $dshParent = Split-Path -Parent $DshCmd
+  $entry = @(
+    (Join-Path $dshParent 'node_modules\@deepseek-ai\dsh\lib\bin.js'),
+    (Join-Path (Split-Path -Parent $dshParent) 'node_modules\@deepseek-ai\dsh\lib\bin.js')
+  ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  if ($entry) {
     $command = '"' + $nodeApplication + '" "' + $entry + '" ' + ($dshArgs -join ' ')
   } else {
     $command = '"' + $DshCmd + '" ' + ($dshArgs -join ' ')
@@ -747,8 +756,22 @@ function Invoke-TestbedProvision {
   New-Item -ItemType Directory -Force -Path $testbedHome | Out-Null
 
   $profileDir = New-TestbedProfile -TestbedHome $testbedHome -Profile $Profile -DshCmd $DshCmd
+
+  # The provision-time DSH identity, recorded into the fixture metadata: which binary generated
+  # this fixture (cmd + actual --version output), and the pin this fixture format is authored
+  # against. check's failure output reads this block back, so a contract break names its versions
+  # ("fixture generated with X, pin Y, this run Z") instead of an opaque gateway error.
+  $pin = $script:TestbedDshPin
+  $dshVersion = Get-TestbedDshVersion -DshCmd $DshCmd
+  $dshBlock = [ordered]@{
+    cmd = $DshCmd
+    version = $dshVersion
+    pinSpec = [string]$pin.spec
+    pinVersion = [string]$pin.version
+    pinMatch = ($dshVersion -eq [string]$pin.version)
+  }
   $manifest = New-TestbedFixture -Root $Root -Profile $Profile -WorkspaceName $Workspace `
-    -SessionCount $SessionCount -EmptyWorkspaceName $EmptyWorkspace -LinkedWorktree:$LinkedWorktree -NodeExe $NodeExe
+    -SessionCount $SessionCount -EmptyWorkspaceName $EmptyWorkspace -LinkedWorktree:$LinkedWorktree -NodeExe $NodeExe -Dsh $dshBlock
 
   # Validate the header first, then the manifest: an invalid header makes that session vanish silently, so it must be caught here.
   foreach ($session in $manifest.sessions) {
@@ -760,6 +783,7 @@ function Invoke-TestbedProvision {
   $lines.Add("root=$Root")
   $lines.Add("home=$testbedHome")
   $lines.Add("profileDir=$profileDir")
+  $lines.Add("dsh=$dshVersion cmd=$DshCmd pin=$([string]$pin.spec) pinMatch=$($dshBlock.pinMatch)")
   foreach ($ws in $manifest.workspaces) {
     $lines.Add("workspace=$($ws.workspaceId) name=$($ws.name) sessions=$(@($ws.sessionIds).Count) path=$($ws.path)")
   }

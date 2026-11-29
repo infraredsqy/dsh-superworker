@@ -1,4 +1,4 @@
-﻿# inject-probe.ps1 -- the real-instance readings for the instruction-context node
+# inject-probe.ps1 -- the real-instance readings for the instruction-context node
 # (f7206ae1): judgement 3 (a session's context carries the instructions in force, a changed
 # entry shows up on the next turn, and the panel's instruction column agrees), judgement 4
 # (with the instruction plugin moved away the injection idles, DSH still boots, the panel still
@@ -40,7 +40,9 @@ param(
   [string]$Profile = 'superworker-inject-probe',
   [string]$Workspace = 'workspace-inject',
   [string]$MainHome = '',
-  [string]$DshCmd = 'dsh',
+  # Empty = the pinned known-good DSH install (testbed-lib.ps1's $script:TestbedDshPin), same
+  # default as testbed.ps1 — this probe's subject drifts with the machine otherwise.
+  [string]$DshCmd = '',
   [string]$NodeExe = 'node',
   [string]$Plugin = '',
   [int]$ReadyTimeoutSeconds = 30,
@@ -57,7 +59,7 @@ if ($Root.Length -eq 0) { $Root = Join-Path $env:LOCALAPPDATA 'dsh-superworker-i
 if ($MainHome.Length -eq 0) { $MainHome = Join-Path $env:USERPROFILE '.dsh' }
 if ($Plugin.Length -eq 0) { $Plugin = Join-Path $PSScriptRoot '..\..' }
 $Plugin = [System.IO.Path]::GetFullPath($Plugin)
-$DshCmd = Resolve-ApplicationExecutable -Name $DshCmd
+if ($DshCmd.Length -eq 0) { $DshCmd = Resolve-PinnedDsh } else { $DshCmd = Resolve-ApplicationExecutable -Name $DshCmd }
 $NodeExe = Resolve-ApplicationExecutable -Name $NodeExe
 
 $SnapshotMarker = 'Current runtime context. This snapshot supersedes earlier runtime-context snapshots.'
