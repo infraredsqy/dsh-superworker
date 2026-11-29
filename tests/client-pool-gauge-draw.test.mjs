@@ -113,7 +113,7 @@ test('with no table to be had: the gauge is not drawn, and no weight is printed 
 
     assert.equal(container.querySelector('#gauge'), null, 'no table and no line: the gauge must not be drawn')
     /* The cases are still on the ledger — counting them never needed a table. */
-    assert.ok(container.querySelectorAll('#pane-issue .superworker-row').length > 0, 'the pool still draws its cases')
+    assert.ok(container.querySelectorAll('#pane-issue .superworker-reg-row').length > 0, 'the pool still draws its cases')
 
     /* No badge stands in a `0` for a weight nobody read: the tip is absent rather than wrong. */
     const chips = [...container.querySelectorAll('.superworker-sev')]

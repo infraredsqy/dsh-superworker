@@ -142,7 +142,7 @@ export function IssuePool(props: {
   }
 
   const onRegisterKey = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-    const rows = [...(event.currentTarget.querySelectorAll('button.superworker-row[data-issue]'))] as HTMLElement[]
+    const rows = [...(event.currentTarget.querySelectorAll('button.superworker-reg-row[data-issue]'))] as HTMLElement[]
     if (rows.length === 0) return
     const at = rows.indexOf(event.target as HTMLElement)
     let next: HTMLElement | undefined
@@ -255,7 +255,7 @@ export function IssuePool(props: {
                     onPick={select}
                   />
                 )) : null}
-                <div className="superworker-row">
+                <div className="superworker-reg-row">
                   <span className="superworker-lead" />
                   <button
                     type="button"
@@ -364,9 +364,9 @@ function Gauge(props: { readonly pool: PoolReading; readonly line: number; reado
 function RegisterHead(props: { readonly group: IssueGroupReading }): React.ReactElement {
   const t = useT()
   return (
-    <div className="superworker-head">
+    <div className="superworker-reg-head">
       <span className="superworker-lead" />
-      <span className="superworker-head-label">{issueWord(t, props.group.key)}</span>
+      <span className="superworker-reg-head-label">{issueWord(t, props.group.key)}</span>
     </div>
   )
 }
@@ -380,7 +380,7 @@ function RegisterRow(props: {
   return (
     <button
       type="button"
-      className={`superworker-row is-${issue.status}`}
+      className={`superworker-reg-row is-${issue.status}`}
       data-issue={issue.id}
       aria-current={props.current}
       onClick={() => props.onPick(issue.id)}

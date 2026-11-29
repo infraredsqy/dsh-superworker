@@ -200,8 +200,8 @@
   outline-offset: -2px;
 }
 
-.superworker-issue .superworker-row,
-.superworker-issue .superworker-head {
+.superworker-issue .superworker-reg-row,
+.superworker-issue .superworker-reg-head {
   display: grid;
   grid-template-columns: var(--superworker-lead) minmax(0, 1fr) var(--superworker-mod);
   column-gap: var(--superworker-gap);
@@ -209,7 +209,7 @@
   width: 100%;
 }
 
-.superworker-issue .superworker-row {
+.superworker-issue .superworker-reg-row {
   height: 32px;
   margin: 0;
   padding: 0;
@@ -221,11 +221,11 @@
   cursor: pointer;
 }
 
-.superworker-issue .superworker-row:hover {
+.superworker-issue .superworker-reg-row:hover {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.superworker-issue .superworker-row[aria-current='true'] {
+.superworker-issue .superworker-reg-row[aria-current='true'] {
   background: var(--dsw-alias-interactive-bg-active);
 }
 
@@ -280,17 +280,17 @@
 
 /* A case that stands reads one step quieter than one that is still open: it is
  * known work, not work nobody has looked at. */
-.superworker-issue .superworker-row.is-acknowledged .superworker-title {
+.superworker-issue .superworker-reg-row.is-acknowledged .superworker-title {
   color: var(--dsw-alias-label-secondary);
 }
 
-.superworker-issue .superworker-row.is-resolved .superworker-title {
+.superworker-issue .superworker-reg-row.is-resolved .superworker-title {
   color: var(--dsw-alias-label-tertiary);
 }
 
 /* Dismissed, and drawn the way a register strikes a line: the sentence is
  * still readable and plainly not in play. */
-.superworker-issue .superworker-row.is-rejected .superworker-title {
+.superworker-issue .superworker-reg-row.is-rejected .superworker-title {
   color: var(--dsw-alias-label-dimmed);
   text-decoration: line-through;
 }
@@ -306,14 +306,14 @@
   white-space: nowrap;
 }
 
-.superworker-issue .superworker-head {
+.superworker-issue .superworker-reg-head {
   padding: 18px 0 8px;
   border-bottom: var(--superworker-rule) solid var(--dsw-alias-border-l2);
 }
 
 /* A head names the group and stops there: how many cases are in it is one of the
  * counts in the band, and how much the group weighs is the strip. */
-.superworker-issue .superworker-head-label {
+.superworker-issue .superworker-reg-head-label {
   font: var(--dsw-font-xs-strong-13);
   color: var(--dsw-alias-label-secondary);
 }
