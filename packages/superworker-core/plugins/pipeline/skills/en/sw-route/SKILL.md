@@ -121,12 +121,12 @@ Check the concurrency cap in [`shared/superworker/subagents.md`](shared/superwor
 ### Step 5: Close Out
 
 Check first whether to run immediately (default unless the user says "not yet"):
-- **Run immediately (default)**: **read [`docs/cycle-launch.md`](docs/cycle-launch.md)** and follow its exact order—land cycle → commit (the two commits below) → verify `plan` → start / hand over keys—so the `state.json` updated by landing the cycle is included in the commit.
-- **Not running now**: skip landing and launching; make the commits below and report both SHAs and the topology.
+- **Run immediately (default)**: **read [`docs/cycle-launch.md`](docs/cycle-launch.md)** and follow its exact order—land cycle → commit → verify `plan` → start / hand over keys.
+- **Not running now**: skip landing and launching; make the commit below and report both the SHA and the topology.
 
-Commits (up to two, as applicable):
-- **Graph, specs, and cycle records** (`docs:`, naming added/changed nodes): `.superworker/ideas.json`, `.superworker/state.json`, `.superworker/sparks.json` (the sparks parked or promoted this pass, committed with the graph), and `intention.md` / `spec.md` under `.superworker/nodes/<uuid>/`.
+Commit:
 - **"Do it now" outputs** (`docs:` / `style:` / `chore:` as appropriate).
+- **The ledger never enters the project repository**: the graph (`ideas.json`), the cycles (`state.json`), the node specs and `run.md` all live under `.superworker/`, which belongs to the machine that runs the pipeline; `init` already wrote `/.superworker/` into the repository's `info/exclude`, so never `git add` them there (`-f` even less). For a history of the records, use the `.superworker/.git` repository.
 
 ## Query Mode
 

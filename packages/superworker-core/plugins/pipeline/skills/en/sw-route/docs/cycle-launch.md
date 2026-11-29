@@ -20,9 +20,9 @@ Landing and launching are two distinct steps: **landing writes records without o
 
 `kind` defaults to `code`; `none` is pure execution—type-subscribed plugins (issue, test-audit, anything declaring `applies_to`) are never asked on such a line. `cycle start` also writes the default-line pointer (`current`), so later calls without `--cycle` land on this line. The `Node:` lines in `cycle current` and `STARTED:` from `cycle start` record which nodes the cycle holds; sessions do not open until Step 4.
 
-## 2. Commit Records
+## 2. Commit
 
-Complete the commits from Step 5 of `SKILL.md` (graph/specs/cycle records, plus any "do it now" outputs) before launching.
+Make the commit from Step 5 of `SKILL.md` (the "do it now" outputs). The records stay on this machine (or go into the `.superworker/.git` repository), never into the project repository, and launching does not wait for them.
 
 ## 3. Verify Readiness
 

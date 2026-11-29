@@ -121,12 +121,12 @@ disable-model-invocation: true
 ### 第五步：收尾
 
 先看是否立刻起跑（默认起跑，除非用户说明「先别跑」/ 暂不起跑）：
-- **立刻起跑（默认）**：**读 [`docs/cycle-launch.md`](docs/cycle-launch.md)**，严格按「落线 → 提交（下面两笔）→ `plan` 校验 → 起跑 / 交钥匙」顺序执行，确保落线修改的 `state.json` 一并进提交。
-- **暂不起跑**：跳过落线与起跑，直接完成下面两笔提交并回报拓扑与提交 SHA。
+- **立刻起跑（默认）**：**读 [`docs/cycle-launch.md`](docs/cycle-launch.md)**，严格按「落线 → 提交 → `plan` 校验 → 起跑 / 交钥匙」顺序执行。
+- **暂不起跑**：跳过落线与起跑，直接完成下面的提交并回报拓扑与提交 SHA。
 
-提交清单（按实际改动分最多两笔）：
-- **图、spec 与 cycle 记录**（`docs:`，写明增改了哪些节点）：`.superworker/ideas.json`、`.superworker/state.json`、`.superworker/sparks.json`（本轮停泊或转化的脑洞，与图一起提交）、及 `.superworker/nodes/<uuid>/` 下的 `intention.md` / `spec.md`。
+提交清单：
 - **「现在就做」的产出**（按内容选 `docs:` / `style:` / `chore:`）。
+- **记录不进项目仓库**：图（`ideas.json`）、cycle（`state.json`）、节点 spec 与 `run.md` 都在 `.superworker/` 下，归跑管线的这台机器；`init` 已把 `/​.superworker/` 写进仓库的 `info/exclude`，不要在仓库里 `git add` 它们（`-f` 更不行）。要记录的历史就用 `.superworker/.git` 那份仓库。
 
 ## 查询模式
 

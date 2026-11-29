@@ -21,11 +21,10 @@ You are the **conductor** for this node: code edits and verification are handled
 
 ## Settings Overview
 
-The `.superworker/` ledger mode is determined at Prepare step 0; read all other settings at Prepare step 2 and record them under "Facts checked" in `run.md`.
+Read the settings below at Prepare steps 0 and 2 and record them under "Facts checked" in `run.md`.
 
 | Setting | Values | Source | Affects |
 |---|---|---|---|
-| `.superworker/` mode | commit / local | `git ls-files .superworker` | Sync, merge-back, and close commits (see [`docs/git-and-worktree.md`](docs/git-and-worktree.md)) |
 | Mode (`mode`) | `manual` / `checkpoint` / `auto` | `dag info` | Stopping points and whether user questions are allowed |
 | Weight (`weight`) | `light` / omitted (`standard`) | `dag info` | Who performs Execute and Fix |
 | Method (`method`) | `method: <skill name>` in `spec.md` | Read `spec.md` | Runs the node via a named skill; overrides `weight` |
@@ -94,13 +93,12 @@ All pipeline commands go through the `superworker` tool (`word`, `args`, `help: 
 
 ## Prepare
 
-Confirm the workspace is at the project root (parent of `.superworker/`). If `.superworker/` is uninitialized (missing `.gitignore` and `.gitattributes`), run `init` once first.
+Confirm the workspace is at the project root (parent of `.superworker/`). If `.superworker/` is uninitialized (missing `.gitignore` and `.gitattributes`), run `init` once first. If the project's git tracks it, follow "When the project's git tracks the records" in [`docs/git-and-worktree.md`](docs/git-and-worktree.md).
 
 ### 0. Sync
 
-Check `git ls-files .superworker` to determine **commit mode** (output present) vs **local mode** (no output):
-- Commit mode with a remote: run `git pull --rebase` from the project root.
-- Local mode, no remote, or any rebase / merge-driver conflict: **read [`docs/git-and-worktree.md`](docs/git-and-worktree.md)**.
+From the project root, run `git pull --rebase` for code; if `.superworker/.git` exists and has a remote, run `git -C .superworker pull --rebase` for the records.
+- No remote, or any rebase / merge-driver conflict: **read [`docs/git-and-worktree.md`](docs/git-and-worktree.md)**.
 
 ### 1. Instructions and Policies
 
@@ -188,12 +186,12 @@ Execute these 9 steps in order (only Steps 1 and 2 run in parallel):
 | Step | Action |
 |---|---|
 | 1. Doc-sync | Dispatch Doc-sync (`subagent-prompts/doc-sync.md`), documenting only implemented ground truth, **in the working tree** (worktree for `fork`, main tree for `off`) |
-| 2. Write `run.md` | While Doc-sync runs, write `.superworker/nodes/<uuid>/run.md` (four sections: What I did, Autonomous decisions, Known unresolved, Facts checked + change list and report paths; append synced docs once Doc-sync returns). Commit mode → working tree; local mode → main tree |
+| 2. Write `run.md` | While Doc-sync runs, write `.superworker/nodes/<uuid>/run.md` (four sections: What I did, Autonomous decisions, Known unresolved, Facts checked + change list and report paths; append synced docs once Doc-sync returns). Goes in the **main tree** (a worktree carries no `.superworker/`) |
 | 3. Merge back | For `worktree_mode=fork`, commit and squash-merge back to main tree per [`docs/git-and-worktree.md`](docs/git-and-worktree.md) (`off` mode commits `feat:` directly) |
 | 4. Full run | Run full verification on the main tree (`full` tier including slow lane + **record measured seconds**; `minimal` tier runs project checks); fix failures here. Re-run if another cycle merged commits after your merge-back. In `fork` mode, remove the worktree and branch once passing (see [`docs/git-and-worktree.md`](docs/git-and-worktree.md)) |
 | 5. Self-check | Verify all active instructions were followed; confirm deliverables, reports, and `temp/` are in place (`temp/` is never versioned) |
 | 6. Close node | Pipeline (`[pipeline]`) only: `handoff --form` → `handoff` → `settle` (see [`docs/close-and-handoff.md`](docs/close-and-handoff.md)) |
-| 7. Commit records | Commit close-generated graph, cycle, and handoff records (commit vs local commands in [`docs/git-and-worktree.md`](docs/git-and-worktree.md)) |
+| 7. Commit records | Commit close-generated graph, cycle, and handoff records (only into the record repository `.superworker/.git`; without one the records stay on this machine — see [`docs/git-and-worktree.md`](docs/git-and-worktree.md)) |
 | 8. Push | Push all pending commits (on rejection, `git pull --rebase` and retry; escalate conflicts); **all pushes must succeed before Step 9** |
 | 9. Advance | Run `advance --cycle <cycle> --json` and follow its `action` (see [`docs/close-and-handoff.md`](docs/close-and-handoff.md)) |
 

@@ -21,11 +21,10 @@ disable-model-invocation: true
 
 ## 配置项总览
 
-`.superworker/` 档在准备第 0 步判定；其余在准备第 2 步一次读齐并记入 `run.md` 的「已核事实」。
+下列各项在准备第 0 / 2 步读齐并记入 `run.md` 的「已核事实」。
 
 | 配置项 | 取值 | 来源 | 影响范围 |
 |---|---|---|---|
-| `.superworker/` 档 | 提交档 / 本地档 | `git ls-files .superworker` | 同步、合回与收尾提交（见 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)） |
 | 模式（`mode`） | `manual` / `checkpoint` / `auto` | `dag info` | 是否停手、是否可向用户提问 |
 | 重量（`weight`） | `light` / 缺省（`standard`） | `dag info` | 执行与修复谁动手 |
 | 方法（`method`） | `spec.md` 中的 `method: <技能名>` | 读 `spec.md` | 节点按指定技能执行，优先级高于 `weight` |
@@ -94,13 +93,12 @@ disable-model-invocation: true
 
 ## 准备
 
-先确认当前工作区在项目根（`.superworker/` 的父目录）；若 `.superworker/` 尚未初始化（缺 `.gitignore` 与 `.gitattributes`），先执行一次 `init`。
+先确认当前工作区在项目根（`.superworker/` 的父目录）；若 `.superworker/` 尚未初始化（缺 `.gitignore` 与 `.gitattributes`），先执行一次 `init`。若它被项目 git 跟踪，按 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 的「记录被项目 git 跟踪时」处理。
 
 ### 0. 同步
 
-检查 `git ls-files .superworker` 判断 `.superworker/` 是**提交档**（有输出）还是**本地档**（无输出）：
-- 提交档且有 remote：在项目根执行 `git pull --rebase`。
-- 本地档、无 remote、或遇到 rebase / 合并驱动冲突时：**读 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 按规程处理**。
+在项目根执行 `git pull --rebase` 拉代码；若存在 `.superworker/.git` 且有远端，再 `git -C .superworker pull --rebase` 拉记录。
+- 无 remote、或遇到 rebase / 合并驱动冲突时：**读 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 按规程处理**。
 
 ### 1. 约束与策略
 
@@ -188,12 +186,12 @@ disable-model-invocation: true
 | 步骤 | 动作 |
 |---|---|
 | 1. 文档同步 | 派 Doc-sync subagent（`subagent-prompts/doc-sync.md`），只写已实现内容，**在工作树上跑**（`fork` 在 worktree，`off` 在主树） |
-| 2. 写 `run.md` | 趁 Doc-sync 运行期间写 `.superworker/nodes/<uuid>/run.md`（四节：做了什么、自主决策清单、已知未解决项、已核事实 + 改动清单与报告路径；Doc-sync 返回后补上同步出的文档）。提交档落工作树，本地档落主树 |
+| 2. 写 `run.md` | 趁 Doc-sync 运行期间写 `.superworker/nodes/<uuid>/run.md`（四节：做了什么、自主决策清单、已知未解决项、已核事实 + 改动清单与报告路径；Doc-sync 返回后补上同步出的文档）。落**主树**（worktree 里没有 `.superworker/`） |
 | 3. 合回 | 若走 `worktree_mode=fork`，按 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 提交节点并 squash 合回主树（`off` 档直接提交本节点 `feat:`） |
 | 4. 全量验证 | 在主树跑一次全量（`full` 档含慢档并**记录实测耗时秒数**；`minimal` 档跑项目约定检查项），失败当场修；合回后若他线又合入新提交需重跑再报数。`fork` 档全量通过后清理 worktree 与分支（见 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)） |
 | 5. 自查 | 核对指令清单无遗漏；交付物、报告集、`.superworker/nodes/<uuid>/temp/` 各归其位（`temp/` 永不进版本库） |
 | 6. 关节点 | 仅 `[pipeline]` 派发执行：`handoff --form` → `handoff` → `settle`（详规见 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)） |
-| 7. 提交记录 | 提交关节点产生的图、cycle 与交接单（提交档 vs 本地档命令见 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)） |
+| 7. 提交记录 | 提交关节点产生的图、cycle 与交接单（只进记录仓库 `.superworker/.git`；没有它则记录留在本机，见 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)） |
 | 8. Push | 推送所有应推的提交，遇拒先 `git pull --rebase` 再推，冲突交用户；**全部推成功后才进入第 9 步** |
 | 9. 推进 | 执行 `advance --cycle <cycle> --json` 并按返回的 `action` 收手或提示（详规见 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)） |
 
