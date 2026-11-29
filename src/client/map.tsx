@@ -135,6 +135,10 @@ export function MapBody(props: {
   const field = React.useRef<HTMLDivElement | null>(null)
   const view = React.useRef<View>({ s: 1, tx: 0, ty: 0 })
   const dragged = React.useRef(false)
+  /* Whether the field's last gesture was a pointer press: the fallback half of the keyboard's mark
+   * (the engine's own `:focus-visible` is asked first). A press anywhere on the field claims the
+   * next focus for the pointer; a travel key passing the map gives the claim back. */
+  const pointerDown = React.useRef(false)
   const panning = React.useRef<{ x: number; y: number; tx: number; ty: number; moved: boolean; captured: boolean } | null>(null)
   /* Which finger the touch pan belongs to: a second finger landing mid-pan must not steal it, and
    * the id has to live through the listener effect re-subscribing under a moving hand. */
@@ -638,7 +642,11 @@ export function MapBody(props: {
         ref={field}
         role="region"
         aria-label={t('map.region.aria')}
-        onPointerDown={onPointerDown}
+        onPointerDown={(event) => {
+          pointerDown.current = true
+          onPointerDown(event)
+        }}
+        onKeyDown={(event) => { if (event.key === 'Tab') pointerDown.current = false }}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}
@@ -684,6 +692,7 @@ export function MapBody(props: {
                    * already said. */
                   tag={scope !== null}
                   onSpotCycle={props.onSpotlight}
+                  pointerDown={pointerDown}
                   dead={props.stranded[node.id] ?? null}
                   onPress={() => press(node)}
                 />
@@ -758,6 +767,19 @@ export function MapBody(props: {
 }
 
 /**
+ * Whether the engine says this element's focus is the keyboard's own. Engines that cannot say —
+ * an unknown `:focus-visible`, or one that never answers yes — read as no, and the field's own
+ * pointer mark decides instead.
+ */
+function keyboardFocused(element: Element): boolean {
+  try {
+    return element.matches(':focus-visible')
+  } catch {
+    return false
+  }
+}
+
+/**
  * One card: its title, then the row that says which lines it belongs to and when, with the running
  * ring leading that row on the one card that is in hand.
  *
@@ -782,6 +804,9 @@ function Card(props: {
   readonly tag: boolean
   /** Point the spotlight at a line — the line tag's hand; `null` takes it off. */
   readonly onSpotCycle: (cycleId: string | null) => void
+  /** Whether the field's last gesture was a pointer press: the fallback mark where the engine
+   * cannot say `:focus-visible`, and the press's own claim when it takes the pointing back. */
+  readonly pointerDown: React.MutableRefObject<boolean>
   /** The line this card's stranded claim belongs to, when the round is out with nothing moving it. */
   readonly dead: string | null
   readonly onPress: () => void
@@ -806,8 +831,22 @@ function Card(props: {
       style={{ left: `${String(props.point.x)}px`, top: `${String(props.point.y)}px` }}
       title={props.focused && canGo ? `${hover} · ${t('map.card.go')}` : hover}
       aria-label={t('map.card.aria', { node: hover })}
-      onClick={props.onPress}
-      onFocus={hand ? () => props.onSpotCycle(owners[0] ?? null) : undefined}
+      onClick={(event) => {
+        /* A press answers with the focus reading, never with a pointing hand left out: the
+         * pointer's press takes the spotlight off. The keyboard's own press keeps it — the card's
+         * line is the ink the reader is traveling by. */
+        if (!keyboardFocused(event.currentTarget) && props.pointerDown.current) {
+          props.onSpotCycle(null)
+          props.pointerDown.current = false
+        }
+        props.onPress()
+      }}
+      onMouseDown={() => { props.pointerDown.current = true }}
+      onFocus={hand ? (event) => {
+        /* The engine's own mark decides where it can speak; where it cannot (`:focus-visible`
+         * unknown, or an engine that never says yes), the field's last-gesture mark answers. */
+        if (keyboardFocused(event.currentTarget) || !props.pointerDown.current) props.onSpotCycle(owners[0] ?? null)
+      } : undefined}
       onBlur={hand ? () => props.onSpotCycle(null) : undefined}
     >
       <span className="superworker-mtitle">{nodeName(node)}</span>
@@ -820,8 +859,14 @@ function Card(props: {
             what the record does not have. The tag is also the pointer's hand: resting on it holds
             the spotlight on the line it names first, and leaving it takes the spotlight off. The
             keyboard's hand is the card itself — a button may hold no focusable descendant, and the
-            tag has no act of its own to answer for — and the card's focus already reads like hover,
-            so taking and leaving it holds and drops the same spotlight. The source word beside it
+            tag has no act of its own to answer for — but only its travel holds the spotlight: a
+            pointer's press lands a focus on the card just the same, and reading that as the
+            keyboard's would lock the drawing into a line's spotlight on every click. The travel is
+            told by the engine where the engine can say it (`:focus-visible`); where it cannot, by
+            the field's own mark — a press anywhere claims the next focus for the pointer, and a
+            travel key passing the map gives the claim back. A press still hands the pointing back,
+            so the pressed card answers with its own reading rather than a line's. The source word
+            beside it
             answers to no such hand — it is a reading, not a control. Under one scope the control
             beside the drawing has already said which line every card on it belongs to, so the tag
             would be the same word on every card and is left off. */}

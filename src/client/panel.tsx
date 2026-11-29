@@ -42,7 +42,7 @@ import { DeleteConfirm } from './delete-confirm.tsx'
 import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
 import { IssuePool } from './pool.tsx'
-import type { SparkTarget } from './spark-jump.ts'
+import { sparkLandingOf, type SparkTarget } from './spark-jump.ts'
 import { SparkPool } from './spark.tsx'
 import { MilestonesBody } from './milestones.tsx'
 import { PaneFrame } from './widgets.tsx'
@@ -637,13 +637,20 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   /* The jump a promoted spark's association asks for: one object per press, handed to the board,
    * which reads the line — or the cell — on its own page. A cell ask stands the map drawing in
    * front, because the focus the ask lands on is the map's own hand; the drawing follows the ask
-   * the same way a reader's own press on the drawing control would. */
+   * the same way a reader's own press on the drawing control would. An ask the map cannot seat —
+   * a delivered line the milestone switch took off the page, or a cell folded into its phase's
+   * card — goes to the milestones page instead, where what the promotion became still stands,
+   * rather than to a map that would answer it with the whole workspace and point at nothing. */
   const [sparkJump, setSparkJump] = React.useState<SparkTarget | null>(null)
   const openSparkTarget = React.useCallback((target: SparkTarget): void => {
+    if (project !== null && sparkLandingOf(project, target, milestones) === 'milestones') {
+      pickView('milestones')
+      return
+    }
     setSparkJump(target)
     if (target.kind === 'node') pickNodeMode('map')
     pickView('nodes')
-  }, [pickNodeMode, pickView])
+  }, [project, milestones, pickNodeMode, pickView])
 
   /* Whether this screen has anything to say. Picking "ungrouped" while this session has a home
    * means that pane has no record under it; none of the five sources listed means this workspace

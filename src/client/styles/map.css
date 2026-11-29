@@ -359,6 +359,9 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
+  /* The row paints its own hover ground, so the paint takes room at both ends instead of hugging
+   * the first and the last character — the same breathing the list's rows keep. */
+  padding: 0 8px;
   min-width: 0;
   font-size: 12px;
   line-height: 18px;

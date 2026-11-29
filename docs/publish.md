@@ -208,10 +208,13 @@ workspace with a live `.superworker/` record (this repository has one):
   delivered — one card per archived line, the latest delivery first — folding open in place to its
   delivered cells, whose rows open their sessions; with nothing archived yet the pane is one
   sentence.
-- **Map spotlight and adrift frames**: pointing at a card's line tag, focusing the card itself, or
-  resting on one of the quick items beside the scope control — one per running line, and only while
-  lines run — holds the map's spotlight on that line: its cards and wires take ink, the rest steps
-  back, nothing moves, and a press on a quick item changes the scope to that line. A card no line
+- **Map spotlight and adrift frames**: pointing at a card's line tag, focusing the card by keyboard
+  travel, or resting on one of the quick items beside the scope control — one per running line, and
+  only while the whole workspace's map is the drawing in front and lines run — holds the map's
+  spotlight on that line: its cards and wires take ink, the rest steps back, nothing moves, and a
+  press on a quick item changes the scope to that line. A pointer's press on a card takes the
+  spotlight off rather than locking the map into that line's ink; only the keyboard's travel holds
+  it by focus. A card no line
   claims and none holds, not yet delivered, wears a dashed frame; the four state colours stay the
   states' alone. On every layer a line's cards stand as one run of rows — runs in the lines' own id
   order, unclaimed cards tailing — and the same record draws the same map on every open.
@@ -230,8 +233,10 @@ workspace with a live `.superworker/` record (this repository has one):
 - **Spark pane actions**: parking a spark lands in the record and clears the row only once it
   landed; an open spark carries the set-aside action and a closed row carries none; a promoted
   spark's association is a press that opens the overview scoped to its line, or focused on its
-  cell, while a word this record cannot seat stays plain text; the pane's lean/full switch and
-  the settings page's row stay in step.
+  cell, while a word this record cannot seat stays plain text; an ask the map cannot land — a
+  delivered line the milestone switch took off the page, or a cell folded into its phase's card —
+  opens the milestones page instead, where what the promotion became still stands; the pane's
+  lean/full switch and the settings page's row stay in step.
 - **Interactive actions**: switch map layouts, change scope, pan and zoom the graph, cycle through
   all tabs, switch locale, add/archive/delete an instruction, modify a setting to confirm disk
   persistence, and adopt the unassigned cells into a line—both a line the record already holds and

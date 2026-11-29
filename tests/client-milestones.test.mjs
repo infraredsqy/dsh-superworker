@@ -139,6 +139,15 @@ test('the delivered past: latest delivery first, the head carries its figures, a
       assert.ok((figs.textContent ?? '').includes(word('state.done')) === false, 'the figures say the count and the moment, not a second state word')
       assert.ok((figs.querySelector('.superworker-rowtime')?.textContent ?? '').length > 0, 'a line whose cells carry a delivery moment wears it')
     }
+
+    /* The figures are separate readings kept apart, and the count never drifts from its unit: the
+     * two are one direct-child span of the figures row itself (`:scope`, so a bare inline `b`
+     * cannot pass for it), and the row's items are the readings themselves — nothing glued between. */
+    const countSpan = (figs) => figs.querySelector(':scope > span > b.superworker-num')?.parentElement
+    assert.notEqual(countSpan(laterFigs), undefined, 'the count and its unit are one span')
+    assert.ok((countSpan(laterFigs)?.textContent ?? '').includes(`1${word('milestones.nodes.one')}`), 'the unit rides in the same span as its number')
+    assert.equal(laterFigs.children.length, 2, 'a code line\'s figures: the count\'s span, then the moment')
+    assert.equal(earlierFigs.children.length, 3, 'an art line\'s figures: the kind, the count\'s span, the moment — one reading each')
   } finally {
     await mounted.unmount()
   }

@@ -84,9 +84,16 @@ const unhover = async (mounted, element) => {
   await mounted.settle()
 }
 
-/** Reach an element by keyboard, and leave it, the way focus actually travels. */
+/** The map's field, the region a travel key inside the drawing passes through. */
+const fieldOf = (mounted) => mounted.container.querySelector('#pane-nodes .superworker-field')
+
+/** Reach an element by keyboard, and leave it, the way focus actually travels: the travel key
+ * passes the map first (from wherever focus was), then the focus lands. */
 const keyboard = async (mounted, element, kind) => {
-  await mounted.act(async () => { element.dispatchEvent(new mounted.window.FocusEvent(kind, { bubbles: true })) })
+  await mounted.act(async () => {
+    if (kind === 'focusin') fieldOf(mounted).dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    element.dispatchEvent(new mounted.window.FocusEvent(kind, { bubbles: true }))
+  })
   await mounted.settle()
 }
 
@@ -139,6 +146,48 @@ test('pointing at a card\'s line tag holds the spotlight on that line; leaving, 
   }
 })
 
+test('a pointer\'s press is not the keyboard\'s travel: a click focus holds no spotlight, and the press hands the pointing back', { skip: bundleSkip }, async () => {
+  const mounted = await boardMap(record())
+  try {
+    const taggedCard = mounted.container.querySelector('#pane-nodes .superworker-mnode[data-id="ownedTodo"]')
+    assert.deepEqual(litIds(mounted.container), ['heldNext', 'heldTodo'], 'at rest the ink is the head and its first follower')
+
+    /* The focus a pointer's press lands arrives as the press does: the button takes the pointer
+     * down, then the focus lands. The press is the pointer's own claim on that focus, so it holds
+     * no spotlight — the page keeps its own reading instead of locking into a line's. */
+    await mounted.act(async () => {
+      taggedCard.dispatchEvent(new mounted.window.MouseEvent('mousedown', { bubbles: true }))
+      taggedCard.dispatchEvent(new mounted.window.FocusEvent('focusin', { bubbles: true }))
+    })
+    await mounted.settle()
+    assert.deepEqual(litIds(mounted.container), ['heldNext', 'heldTodo'],
+      'a press\'s focus is the pointer\'s, not the keyboard\'s travel: the resting ink stays')
+
+    /* The keyboard's own travel still holds the line in ink, and leaving the focus takes it off. */
+    await keyboard(mounted, taggedCard, 'focusin')
+    assert.deepEqual(litIds(mounted.container), ['ownedTodo', 'partner'], 'the keyboard reaches the card, and its line takes the ink')
+    await keyboard(mounted, taggedCard, 'focusout')
+    assert.deepEqual(litIds(mounted.container), ['heldNext', 'heldTodo'], 'the focus leaves, the spotlight goes with it')
+
+    /* A press answers with the pressed card's own reading even while a pointing hand is out: the
+     * pointer rests on the tag, the line holds the ink — then the press takes the pointing back,
+     * and the card and the future it leads read, not the line alone. */
+    await hover(mounted, ownersTag(mounted.container, 'ownedTodo'))
+    assert.deepEqual(litIds(mounted.container), ['ownedTodo', 'partner'], 'the pointer rests on the tag, and the line holds the ink')
+    /* The press is the whole gesture: the button takes the pointer down, then the click lands. */
+    await mounted.act(async () => {
+      taggedCard.dispatchEvent(new mounted.window.MouseEvent('mousedown', { bubbles: true }))
+      taggedCard.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    })
+    await mounted.settle()
+    assert.deepEqual(litIds(mounted.container), ['freeTodo', 'ownedTodo', 'partner'],
+      'the press takes the pointing back: the pressed card and its followers stand in ink')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
 test('a running line stands as a band quick item: pointing at it lights the whole line, pressing reads it as the scope', { skip: bundleSkip }, async () => {
   const mounted = await boardMap(record())
   try {
@@ -161,6 +210,48 @@ test('a running line stands as a band quick item: pointing at it lights the whol
     assert.deepEqual(drawn, ['heldFar', 'heldNext', 'heldTodo'], 'the page reads that line: only its cells are drawn')
 
     await unhover(mounted, items[0])
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('the quick items are the global map\'s hand: the list and a picked line take none', { skip: bundleSkip }, async () => {
+  const mounted = await boardMap(record())
+  try {
+    const group = () => mounted.container.querySelector('#pane-nodes .superworker-band .superworker-running')
+    assert.notEqual(group(), null, 'the global map is the drawing in front, and a line holds work: the quick items stand')
+
+    await mounted.act(async () => {
+      mounted.container.querySelector('#node-mode-detail').dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(group(), null, 'the list is in front: the pointing hand is not on the page')
+
+    await mounted.act(async () => {
+      mounted.container.querySelector('#node-mode-map').dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    })
+    await mounted.settle()
+    assert.notEqual(group(), null, 'the map is back in front, and the hand with it')
+
+    const item = group()?.querySelector('button[data-cycle="c2"]')
+    assert.notEqual(item, undefined, 'the running line\'s own quick item')
+    await mounted.act(async () => { item.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+    await mounted.settle()
+    assert.equal(mounted.container.querySelector('#node-scope').value, 'c2', 'the press reads the line as the scope')
+    assert.equal(group(), null, 'the page now reads that line: no shortcut to it beside the control that says it')
+
+    /* The press took the pointing with it: back on the whole workspace the resting ink is the
+     * head and its follower again, not the line a gone hand pointed at. */
+    const select = mounted.container.querySelector('#node-scope')
+    const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLSelectElement.prototype, 'value').set
+    await mounted.act(async () => {
+      setValue.call(select, '')
+      select.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
+    })
+    await mounted.settle()
+    assert.deepEqual(litIds(mounted.container), ['heldNext', 'heldTodo'],
+      'back on the global map the resting ink is the resting reading, not a line held by a gone hand')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()

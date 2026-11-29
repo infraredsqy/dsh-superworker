@@ -69,8 +69,10 @@ function MilestoneCard(props: {
       figs={(
         <React.Fragment>
           {milestone.kind === 'code' ? null : <span className="superworker-mtag">{lineKindWord(t, milestone.kind)}</span>}
-          <b className="superworker-num">{String(milestone.count)}</b>
-          {unit(t, 'milestones.nodes.one', 'milestones.nodes.other', milestone.count)}
+          <span>
+            <b className="superworker-num">{String(milestone.count)}</b>
+            {unit(t, 'milestones.nodes.one', 'milestones.nodes.other', milestone.count)}
+          </span>
           {milestone.completedAt === null
             ? null
             : <span className="superworker-rowtime superworker-num">{timeOf(t, milestone.completedAt, project.at)}</span>}

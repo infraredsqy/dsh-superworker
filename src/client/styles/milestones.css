@@ -18,3 +18,12 @@
   height: 30px;
   margin-bottom: 8px;
 }
+
+/* The head's figures are separate readings — a kind word, a count with its unit, a delivery moment
+ * — and as bare inline runs they read as one glued word. One flex row with a steady gap keeps each
+ * on its own; the count and its unit stay one span, the way the number and the word belong together. */
+.superworker-page .superworker-milestones .superworker-rowhead-figs {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}

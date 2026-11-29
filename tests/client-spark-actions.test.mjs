@@ -8,8 +8,10 @@
  * The pane itself (on the built panel): the park-one row holds still while its write is in flight
  * and clears only when it landed; an open row wears the set-aside hand and a closed row wears none;
  * an association the record can seat is a press that opens the board scoped to the line — or, for a
- * cell, focused on that cell — while one it cannot seat stays the static text it is; the pane's own
- * switch leads the filter and the settings row follows.
+ * cell, focused on that cell — an association the map cannot seat (a delivered line the milestone
+ * switch took off the page, or a cell folded into its phase's card) opens the milestones page
+ * instead, while one it cannot seat stays the static text it is; the pane's own switch leads the
+ * filter and the settings row follows.
  *
  * Needs `lib/client.js` for the pane cases; `npm test` builds it first.
  *
@@ -19,7 +21,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createPanelPort } from '../src/client/data.ts'
 import { readProject } from '../src/model/index.ts'
-import { sparkTargetOf } from '../src/client/spark-jump.ts'
+import { sparkLandingOf, sparkTargetOf } from '../src/client/spark-jump.ts'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { cycle, node, record, spark } from './helpers/record-fixtures.mjs'
@@ -100,25 +102,60 @@ test('an association the record cannot seat reads as nothing: no press that land
   assert.equal(sparkTargetOf(seating, 'gone-elsewhere'), null)
 })
 
+/* ---- whether the board can seat the ask: the map's own fold decides --------------------------
+ * One line in play coloring a live cell in, one delivered line whose cell is fully handed in. The
+ * same fold the scope control asks decides where a jump can land, so the two readings never
+ * disagree. */
+
+const seatingWide = readProject(record({
+  nodes: {
+    'live-1': node({ id: 'live-1', title: 'a live cell' }),
+    'past-1': node({ id: 'past-1', title: 'a delivered cell', status: 'completed', completed_at: '2026-03-02T00:00:00.000Z' }),
+  },
+  cycles: [
+    cycle({ id: 'live', nodes: ['live-1'] }),
+    cycle({ id: 'past', nodes: ['past-1'] }),
+  ],
+}))
+
+test('an association the map holds seats on the board, whichever way it names', () => {
+  assert.equal(sparkLandingOf(seatingWide, { kind: 'node', id: 'live-1' }, false), 'board')
+  assert.equal(sparkLandingOf(seatingWide, { kind: 'cycle', id: 'live' }, false), 'board')
+})
+
+test('a delivered line the milestone switch took off the page lands on the milestones page', () => {
+  assert.equal(sparkLandingOf(seatingWide, { kind: 'cycle', id: 'past' }, false), 'milestones')
+  assert.equal(sparkLandingOf(seatingWide, { kind: 'node', id: 'past-1' }, false), 'milestones')
+})
+
+test('with the switch on the line seats as its milestone card, while the card\'s own cell does not', () => {
+  assert.equal(sparkLandingOf(seatingWide, { kind: 'cycle', id: 'past' }, true), 'board')
+  assert.equal(sparkLandingOf(seatingWide, { kind: 'node', id: 'past-1' }, true), 'milestones')
+})
+
 /* ---- the pane itself, on the built panel ------------------------------------------------------ */
 
 const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
 /**
- * One line (`c1`) coloring two cells in and holding the second, four sparks — one parked, one
- * promoted to the held cell, one promoted to a word the record cannot seat, one set aside. Every
- * source carries something, so the pane draws its pool rather than a "nothing here".
+ * One line (`c1`) coloring two cells in and holding the second, one delivered line (`c-past`) whose
+ * cell is fully handed in, and six sparks — one parked, one promoted to the held cell, one promoted
+ * to a word the record cannot seat, one set aside, one promoted to the delivered line, one promoted
+ * to the delivered line's cell. Every source carries something, so the pane draws its pool rather
+ * than a "nothing here".
  */
 const paneRecord = () => ({
   '.superworker/ideas.json': json({
     nodes: {
       n1: { title: 'the first cell', mode: 'auto', status: 'todo', dependencies: [], created_at: '2026-01-01T00:00:00.000Z' },
       n2: { title: 'the held cell', mode: 'auto', status: 'todo', dependencies: ['n1'], created_at: '2026-01-02T00:00:00.000Z', dsh_session: 'session-run' },
+      n3: { title: 'a delivered cell', mode: 'auto', status: 'completed', dependencies: [], created_at: '2026-01-03T00:00:00.000Z', completed_at: '2026-01-05T00:00:00.000Z' },
     },
   }),
   '.superworker/state.json': json({
     cycles: [
       { id: 'c1', title: 'line one', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-06T00:00:00.000Z', policies: { issue_pool_weight_limit: 8 }, nodes: ['n1', 'n2'], holding: [{ id: 'n2', since: '2026-01-06T00:00:00.000Z' }], path: [] },
+      { id: 'c-past', title: 'the delivered line', created_at: '2026-01-03T00:00:00.000Z', updated_at: '2026-01-05T00:00:00.000Z', policies: { issue_pool_weight_limit: 8 }, nodes: ['n3'], holding: [], path: [] },
     ],
   }),
   '.superworker/instructions.json': json({
@@ -132,6 +169,8 @@ const paneRecord = () => ({
       's-node': spark({ id: 's-node', title: 'an idea turned into a cell', status: 'promoted', promoted_to: 'n2', created_at: '2026-01-11T00:00:00.000Z' }),
       's-ghost': spark({ id: 's-ghost', title: 'an idea whose target is gone', status: 'promoted', promoted_to: 'ghost-target', created_at: '2026-01-12T00:00:00.000Z' }),
       's-dropped': spark({ id: 's-dropped', title: 'an idea set aside', status: 'dropped', created_at: '2026-01-13T00:00:00.000Z' }),
+      's-past': spark({ id: 's-past', title: 'an idea turned into a delivered line', status: 'promoted', promoted_to: 'c-past', created_at: '2026-01-14T00:00:00.000Z' }),
+      's-fold': spark({ id: 's-fold', title: 'an idea turned into a delivered cell', status: 'promoted', promoted_to: 'n3', created_at: '2026-01-15T00:00:00.000Z' }),
     },
   }),
 })
@@ -292,6 +331,44 @@ test('the pane\'s own switch leads the filter, and the settings row follows it',
     assert.equal(pane(mounted).querySelector('.superworker-spark-row.is-promoted'), null, 'the history is held back again')
     assert.ok(form.writes.some((write) => write.ops.some((op) => op.path[0] === 'showClosedSparks' && op.value === false)),
       'and the switch back is written back too')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('an association the map cannot seat opens the milestones page, not a board that points at nothing', { skip: bundleSkip }, async () => {
+  const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
+  try {
+    const rows = [...pane(mounted).querySelectorAll('.superworker-spark-row.is-promoted')]
+    const pastLine = rows.find((row) => row.textContent.includes('an idea turned into a delivered line'))
+    const go = pastLine?.querySelector('.superworker-spark-to button')
+    assert.notEqual(go, undefined, 'the record still seats the word, so the way over stands')
+    await press(mounted, go)
+
+    const milestonesTab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-milestones')
+    const nodesTab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
+    assert.equal(milestonesTab.getAttribute('aria-selected'), 'true',
+      'a delivered line the switch took off the map opens the milestones page')
+    assert.equal(nodesTab.getAttribute('aria-selected'), 'false', 'and not the board')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('a cell folded into its phase\'s card lands on the milestones page too', { skip: bundleSkip }, async () => {
+  const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true, showMilestones: true }) })
+  try {
+    const rows = [...pane(mounted).querySelectorAll('.superworker-spark-row.is-promoted')]
+    const pastCell = rows.find((row) => row.textContent.includes('an idea turned into a delivered cell'))
+    const go = pastCell?.querySelector('.superworker-spark-to button')
+    assert.notEqual(go, undefined, 'the fold keeps the word seatable, as a card of the past')
+    await press(mounted, go)
+
+    const milestonesTab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-milestones')
+    assert.equal(milestonesTab.getAttribute('aria-selected'), 'true',
+      'the cell the milestone card folds answers on the milestones page')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()

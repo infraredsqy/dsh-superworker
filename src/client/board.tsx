@@ -255,8 +255,11 @@ export function BoardPane(props: {
         {/* The lines in hand, as the scope's own quick items: one per running line, named by the
             record's own id. A press is the scope control's own answer — the page reads that line —
             and pointing at one, or reaching it by keyboard, holds the drawing's spotlight on that
-            line while the pointer or the focus stays. */}
-        {running.length === 0 ? null : (
+            line while the pointer or the focus stays. The hand points at the map's ink, and at the
+            whole workspace's at that: it stands only while the global map is the drawing in front,
+            since under one line's scope the page already reads that line, and over the list the
+            pointing would light nothing the page shows. */}
+        {props.mode === 'map' && live === null && running.length > 0 ? (
           <span className="superworker-running" role="group" aria-label={t('board.running.aria')}>
             {running.map((cycle) => (
               <button
@@ -268,13 +271,19 @@ export function BoardPane(props: {
                 onMouseLeave={() => setSpotlight(null)}
                 onFocus={() => setSpotlight(cycle.id)}
                 onBlur={() => setSpotlight(null)}
-                onClick={() => setScope(cycle.id)}
+                onClick={() => {
+                  /* The press takes the pointing with it: the item leaves the page together with
+                   * the scope it sets, and a blur that never comes would leave the line held in
+                   * ink with neither pointer nor focus on it. */
+                  setSpotlight(null)
+                  setScope(cycle.id)
+                }}
               >
                 {cycle.id}
               </button>
             ))}
           </span>
-        )}
+        ) : null}
         {/* The two drawings, as the issue page's segmented control says its own two levels: one of
             them in play, both named. */}
         <div className="superworker-seg" role="group" aria-label={t('board.mode.aria')}>
