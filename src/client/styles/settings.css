@@ -116,8 +116,10 @@
 }/* ---- the rows: two settings abreast while the page can hold them ---------------------------
  * Each cell is the name over its sentence, the value at the cell's right edge, and the layer tag in
  * the last column. The line between two rows is drawn on the row below, so a section's first two
- * cells sit on the head's rule with no second line. An odd count ends the section on one wide row:
- * nothing is left standing in an empty cell. */.superworker-page .superworker-cfgrows{
+ * cells sit on the head's rule with no second line. An odd count leaves the last cell alone in the
+ * first column — it spans one column, not the page, so its value and layer tag stand on the edges
+ * the cells above put theirs on. The track beside it holds nothing at all: an empty track is empty
+ * ground, not a padded empty cell. */.superworker-page .superworker-cfgrows{
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 48px;
@@ -133,8 +135,6 @@
   border-top: 0.5px solid var(--dsw-alias-border-l1);
 }.superworker-page .superworker-cfgrow:nth-child(-n + 2){
   border-top: 0;
-}.superworker-page .superworker-cfgrow:last-child:nth-child(odd){
-  grid-column: 1 / -1;
 }.superworker-page .superworker-cfgrowname{
   min-width: 0;
   display: flex;
@@ -169,8 +169,5 @@
   }
   .superworker-page .superworker-cfgrow:first-child{
     border-top: 0;
-  }
-  .superworker-page .superworker-cfgrow:last-child:nth-child(odd){
-    grid-column: auto;
   }
 }
