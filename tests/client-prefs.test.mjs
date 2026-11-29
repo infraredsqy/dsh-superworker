@@ -20,9 +20,11 @@ import assert from 'node:assert/strict'
 
 import { buildConfig } from '../src/host/config.ts'
 import {
+  ANCHOR_VIEW_IDS,
   NODE_MODES,
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
+  TAB_VIEW_IDS,
   VIEW_IDS,
 } from '../src/host/settings-fields.ts'
 import {
@@ -32,7 +34,9 @@ import {
   prefsWriteOp,
   VIEW_WORDS,
 } from '../src/client/prefs.ts'
+import { moveView, pinView, pinnedOrder, unpinView, unpinnedViews } from '../src/client/tabs.ts'
 import { createLocalePort } from '../src/client/locale.ts'
+import { en, zh } from '../src/client/locales/index.ts'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 
 /* The shared settings-document stand-in, with this file's extra face switched on: every case here
@@ -61,6 +65,7 @@ test('the field table is exactly those keys, and the factory defaults line up it
 test('a fully written settings document reads as those panel values', () => {
   const prefs = prefsFromSection({
     lastTab: 'nodes',
+    pinnedTabs: ['nodes', 'overview', 'issue', 'spark'],
     nodeMode: 'detail',
     overviewMode: 'brief',
     showArchived: true,
@@ -70,7 +75,18 @@ test('a fully written settings document reads as those panel values', () => {
     autoRelay: false,
     injectInstructions: false,
   })
-  assert.deepEqual(prefs, { tab: 'nodes', nodeMode: 'detail', overviewMode: 'brief', archived: true, otherStates: true, closedSparks: true, milestones: true, autoRelay: false, injectInstructions: false })
+  assert.deepEqual(prefs, {
+    tab: 'nodes',
+    pinned: ['nodes', 'overview', 'issue', 'spark'],
+    nodeMode: 'detail',
+    overviewMode: 'brief',
+    archived: true,
+    otherStates: true,
+    closedSparks: true,
+    milestones: true,
+    autoRelay: false,
+    injectInstructions: false,
+  })
 })
 
 test('sections that cannot be read fall back to the factory ones, the rest read through', () => {
@@ -99,7 +115,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', nodeMode: DEFAULT_PREFS.nodeMode, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, milestones: false, autoRelay: true, injectInstructions: true },
+    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, milestones: false, autoRelay: true, injectInstructions: true },
   )
   /* The spark filter is off unless the document says exactly `true`: an older document never named
    * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
@@ -150,6 +166,60 @@ test('the overview\'s own drawing reads through, and a word no drawing answers t
   assert.equal(prefsFromSection({}).overviewMode, 'full')
 })
 
+/* ---- the row's arrangement ------------------------------------------------
+ *
+ * Three invariants hold for every document, whatever it holds: the anchors are in the row, the
+ * configuration page never is, and nothing stands twice. They are asserted through the pure
+ * functions rather than the panel, because the panel's drawing is not what these facts are about —
+ * and because the same functions are what a hand-edited document meets first.
+ */
+test('the row opens on the anchors, and an unrecorded document reads as exactly those', () => {
+  assert.deepEqual(DEFAULT_PREFS.pinned, [...ANCHOR_VIEW_IDS])
+  assert.deepEqual(prefsFromSection({}).pinned, [...ANCHOR_VIEW_IDS])
+  assert.deepEqual(prefsFromSection(undefined).pinned, [...ANCHOR_VIEW_IDS])
+  assert.deepEqual(pinnedOrder(undefined), [...ANCHOR_VIEW_IDS])
+  assert.deepEqual(pinnedOrder([]), [...ANCHOR_VIEW_IDS])
+})
+
+test('the row keeps the reader\'s order, repairs what it cannot stand, and never loses an anchor', () => {
+  /* The reader's order is the document's, and a drag survives the read-back that follows its write. */
+  assert.deepEqual(pinnedOrder(['issue', 'overview', 'nodes']), ['issue', 'overview', 'nodes'])
+  /* The configuration page is the gear, not a stop: it is dropped wherever a document carries it. */
+  assert.deepEqual(pinnedOrder(['overview', 'config', 'nodes', 'issue']), ['overview', 'nodes', 'issue'])
+  /* A word no view answers to is dead weight; so is a repeat — the same view cannot stand twice. */
+  assert.deepEqual(pinnedOrder(['nodes', 'nope', 'nodes', 'overview', 'issue']), ['nodes', 'overview', 'issue'])
+  /* An anchor the document dropped rejoins at the end: the reader's arrangement stays put, and the
+   * page they need is one press away rather than silently gone. */
+  assert.deepEqual(pinnedOrder(['spark', 'notes']), ['spark', 'notes', 'overview', 'nodes', 'issue'])
+  /* A field that is not a list at all is nothing recorded: the anchors, in their own order. */
+  assert.deepEqual(pinnedOrder('overview'), [...ANCHOR_VIEW_IDS])
+  assert.deepEqual(pinnedOrder({ 0: 'spark' }), [...ANCHOR_VIEW_IDS])
+})
+
+test('pinning appends, folding removes only what the row may lose, and a drag lands on the side asked for', () => {
+  const row = ['overview', 'nodes', 'issue']
+  assert.deepEqual(pinView(row, 'spark'), ['overview', 'nodes', 'issue', 'spark'], 'a pinned view joins at the end')
+  assert.equal(pinView(row, 'overview'), row, 'pinning one already in the row is not a second copy')
+  assert.equal(pinView(row, 'config'), row, 'the configuration page is in no list')
+  assert.deepEqual(unpinView([...row, 'spark'], 'spark'), row, 'a folded view leaves the row')
+  assert.deepEqual(unpinView([...row, 'spark'], 'nodes'), [...row, 'spark'], 'an anchor stays: the row never loses one')
+  /* The drop lands where the line was drawn: on the half of the target the pointer was over. */
+  assert.deepEqual(moveView([...row, 'spark'], 'spark', 'overview', 'before'), ['spark', 'overview', 'nodes', 'issue'])
+  assert.deepEqual(moveView([...row, 'spark'], 'spark', 'overview', 'after'), ['overview', 'spark', 'nodes', 'issue'])
+  assert.deepEqual(moveView([...row, 'spark'], 'overview', 'issue', 'after'), ['nodes', 'issue', 'overview', 'spark'])
+  /* A drag that names an end not in the row is no move: the list stands exactly as it was. */
+  const held = [...row, 'spark']
+  assert.equal(moveView(held, 'notes', 'overview', 'before'), held)
+  assert.equal(moveView(held, 'overview', 'notes', 'before'), held)
+})
+
+test('what waits under the menu is every row-view the row is not holding, in the row\'s own order', () => {
+  assert.deepEqual(unpinnedViews([...ANCHOR_VIEW_IDS]), ['milestones', 'notes', 'spark'])
+  assert.deepEqual(unpinnedViews(['overview', 'nodes', 'issue', 'spark']), ['milestones', 'notes'])
+  /* Every row-view pinned: nothing waits, which is what folds the trigger away. */
+  assert.deepEqual(unpinnedViews([...TAB_VIEW_IDS]), [])
+})
+
 test('the write is one top-level set, its path the field table\'s own word', () => {
   assert.deepEqual(prefsWriteOp(PANEL_PREF_FIELDS.lastTab, 'nodes'), {
     op: 'set',
@@ -188,7 +258,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', nodeMode: 'detail', overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, milestones: false, autoRelay: true, injectInstructions: true })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, milestones: false, autoRelay: true, injectInstructions: true })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)
@@ -310,6 +380,9 @@ function fakeSchemastery() {
       default(value) { this.defaults.push(value); return this },
       min(value) { this.extra.min = value; return this },
       max(value) { this.extra.max = value; return this },
+      /* The reading a node's own failure falls back from: recorded so a case can see it was asked
+       * for, without this stand-in having to model what a schema does with it. */
+      loose() { this.marks.push('loose'); return this },
     }
     made.push(node)
     return node
@@ -319,6 +392,12 @@ function fakeSchemastery() {
     boolean: () => field('boolean'),
     number: () => field('number'),
     union: (values) => field('union', { values: [...values] }),
+    /* A value node that judges nothing: its job here is to be the list's item schema, which a case
+     * reads to see the field carries no candidate list of its own. */
+    any: () => field('any'),
+    /* A list: the inner schema is kept as the node it was handed, so a case can read what the host
+     * told the form the list may hold. */
+    array: (inner) => field('array', { inner }),
     object: (dict) => ({ kind: 'object', dict }),
   }
 }
@@ -346,6 +425,17 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     defaults: [PANEL_PREF_DEFAULTS.lastTab],
     extra: { values: [...VIEW_IDS] },
   })
+  /* The row's arrangement: a list, with no candidate words of its own. Which words the row can stand
+   * is decided by the reader that reads the field back (`pinnedOrder`), so the schema must not refuse
+   * a document by its contents: a schema that did would take the whole line down before that reader
+   * ran, and the reader would see the panel gone rather than the anchors it promises. `loose` covers
+   * the shape a list cannot absorb — a scalar where a list belongs — by standing the default in. */
+  const pinned = read(PANEL_PREF_FIELDS.pinnedTabs)
+  assert.equal(pinned.kind, 'array', 'the remembered arrangement is a list')
+  assert.deepEqual(pinned.defaults, [[...PANEL_PREF_DEFAULTS.pinnedTabs]], 'its default is the anchor set')
+  assert.equal(pinned.extra.inner.kind, 'any', 'the list judges no item: the reading repairs them')
+  assert.equal(pinned.extra.inner.extra.values, undefined, 'no candidate list rides on the item schema')
+  assert.equal(dict[PANEL_PREF_FIELDS.pinnedTabs].marks.includes('loose'), true, 'an unreadable value falls back instead of taking the line down')
   /* The node page's two drawings: the tab's own kind of memory, so the same shape — a union over
    * the table's own list, and nothing about it in this file. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.nodeMode), {
@@ -397,8 +487,98 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
   assert.equal(PANEL_PREF_DEFAULTS.injectInstructions, true)
 })
 
+test('the delivered past is called what it is: 成就 / Achievements, in both tables and through the row\'s word', () => {
+  /* The rename is a term of the panel's own vocabulary, so it is asserted where that vocabulary
+   * lives — the two tables and the key the row renders — and not through a drawn tab. */
+  assert.equal(zh['view.milestones'], '成就')
+  assert.equal(en['view.milestones'], 'Achievements')
+  /* Both languages still name the view the same key, and the key is what the row and the menu render:
+   * nothing else spells this word a second time. */
+  assert.equal(VIEW_WORDS.milestones, 'view.milestones')
+  const t = createLocalePort().getSnapshot().t
+  assert.equal(t(VIEW_WORDS.milestones), '成就', 'the bundled fallback speaks the new word')
+})
+
+test('the row\'s own words exist in both languages, and both tables carry the same keys', () => {
+  /* Three words the row needs and nothing else states: the menu the folded views wait in, and the two
+   * moves that put one there or take it back. Their absence would draw a lookup name on a control. */
+  const t = createLocalePort().getSnapshot().t
+  for (const key of ['tabs.row.aria', 'tabs.more', 'tabs.more.aria', 'tabs.pin', 'tabs.pin.aria', 'tabs.unpin', 'tabs.unpin.aria']) {
+    assert.equal(typeof zh[key], 'string', `zh is missing ${key}`)
+    assert.equal(typeof en[key], 'string', `en is missing ${key}`)
+    assert.notEqual(t(key, { view: 'x' }), key, `${key} resolves to a word, not its own name`)
+  }
+  /* The key sets are compile-checked identical; this is the same claim at runtime, so a table edited
+   * in one language alone fails here rather than at the next build. */
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
+})
+
 test('prefs no longer carries POLICY_KEYS: no second policy-key list on the panel side', async () => {
   const prefs = await import('../src/client/prefs.ts')
 
   assert.equal(prefs.POLICY_KEYS, undefined, 'the panel keeps no policy-key list of its own: whether a key is writable is the tool\'s call')
+})
+
+/* ---- the field through the REAL host machinery ----------------------------
+ *
+ * Everything above asks `buildConfig` through a stand-in. The stand-in answers "which node did the
+ * caller build"; it cannot answer "would the host have refused the whole line", and that second
+ * question is the one a document can answer wrongly: cordis validates a plugin's `Config` before the
+ * plugin's callback runs and throws on the issues, so a schema that judges the stored words takes the
+ * panel off the workspace entirely — the panel's own reader never gets the value to repair. These two
+ * cases therefore run the real schemastery and the real cordis, and skip themselves where the peers
+ * are not installed (they are peers here, not dependencies).
+ *
+ *   node --test tests/client-prefs.test.mjs
+ */
+const peers = await Promise.all([
+  import('@deepseek-ai/schemastery').then((module) => module.default, () => false),
+  import('@deepseek-ai/cordis').then((module) => module.Context, () => false),
+])
+const [realSchemastery, RealContext] = peers
+const peerSkip = realSchemastery === false || RealContext === false
+  ? 'the host (schemastery / cordis) is not installed here'
+  : false
+
+/** A document, as the settings service would hand it to the line. */
+const DOCUMENTS = [
+  ['an old document that names no such field', {}],
+  ['a legal list', { pinnedTabs: ['overview', 'nodes', 'issue', 'spark'] }],
+  ['a scalar where a list belongs', { pinnedTabs: 'overview' }],
+  ['a list with a word no view answers to', { pinnedTabs: ['overview', 'nope', 'issue'] }],
+  ['a list that names the settings page', { pinnedTabs: ['overview', 'config', 'issue'] }],
+  ['a list with repeats and then nothing', { pinnedTabs: ['overview', 'overview', 'issue'] }],
+  ['an empty list', { pinnedTabs: [] }],
+]
+
+test('the remembered row never refuses the line: every document a reader can store still loads', { skip: peerSkip }, async () => {
+  const Config = buildConfig(realSchemastery)
+  const load = async (config) => {
+    const ctx = new RealContext()
+    const ran = []
+    const plugin = (_inner, received) => { ran.push(received) }
+    plugin.Config = Config
+    ctx.plugin(plugin, config)
+    /* Cordis starts the callback on its own queue; turns, not a timer. */
+    for (let turn = 0; turn < 200 && ran.length === 0; turn += 1) await Promise.resolve()
+    return ran.length > 0
+  }
+
+  for (const [label, document] of DOCUMENTS) {
+    assert.equal(await load(document), true, `the line did not load with ${label}`)
+  }
+})
+
+test('a stored row the schema let through reads back as a row that is anchored, legal and repeat-free', { skip: peerSkip }, async () => {
+  const Config = buildConfig(realSchemastery)
+  /* A volatile field arrives wrapped (a `Volatile` with `.get()`), which is exactly the shape the
+   * settings service hands the panel; the value is read through it. */
+  const unwrap = (value) => (value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value)
+  for (const [label, document] of DOCUMENTS) {
+    const handed = unwrap(Config(document).pinnedTabs)
+    const row = prefsFromSection({ pinnedTabs: handed }).pinned
+    assert.deepEqual([...ANCHOR_VIEW_IDS].filter((id) => !row.includes(id)), [], `${label}: an anchor is missing`)
+    assert.deepEqual(row.filter((id) => !TAB_VIEW_IDS.includes(id)), [], `${label}: a view the row cannot hold stands in it`)
+    assert.equal(new Set(row).size, row.length, `${label}: the row holds a view twice`)
+  }
 })

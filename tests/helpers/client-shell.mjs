@@ -105,7 +105,8 @@ export async function loadSpecOnly() {
  * down; without it every press on the panel is inert, which is what a deployment with no gateway
  * really draws (the sessions service it switches through is the stand-in `uiWorkspace`). `rerender`
  * re-renders the mounted panel with the same props, so a case that holds a mutable snapshot can move
- * it and redraw.
+ * it and redraw. `openView` opens one view by whichever road it stands on — a tab in the row or an
+ * item under the menu — so a case that wants a pane need not also assert where the reader left it.
  */
 export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder }) {
   const window = bootPage()
@@ -277,5 +278,29 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
     rerender,
     unmount,
     tabs: () => [...container.querySelectorAll('.superworker-tab')],
+    /* Open one view, by whichever road it stands on at this moment.
+     *
+     * The row holds only what the reader pinned, so a view can be a tab in the row, an item under
+     * the menu, or — for the settings page alone — the gear at the header's right end. A case asking
+     * "does pressing this view show its pane" should not also be asserting which of those it
+     * currently is: that is a choice the reader makes, and `client-view` is the file that measures
+     * it. Returns `undefined` instead of throwing when the view stands nowhere, so a caller can
+     * assert with its own words. */
+    openView: async (pane) => {
+      const find = () => container.querySelector(`.superworker-tab[aria-controls="${pane}"]`)
+        ?? container.querySelector(`.superworker-more-pick[aria-controls="${pane}"]`)
+        ?? container.querySelector(`.superworker-gear[aria-controls="${pane}"]`)
+      let control = find()
+      if (control === null) {
+        const trigger = container.querySelector('.superworker-more-trigger')
+        if (trigger === null) return undefined
+        await act(async () => { trigger.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+        control = find()
+        if (control === null) return undefined
+      }
+      await act(async () => { control.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+      await settle()
+      return control
+    },
   }
 }

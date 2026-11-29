@@ -102,10 +102,8 @@ const snapshot = () => ({
 /** Open the milestones pane and return the mounted panel with the pane's own container. */
 async function milestonesPane(record, extra = {}) {
   const mounted = await mountBuiltPanel({ record, ...extra })
-  const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-milestones')
-  assert.notEqual(tab, undefined, 'the milestones tab is not in the tab strip')
-  await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
+  const opened = await mounted.openView('pane-milestones')
+  assert.notEqual(opened, undefined, 'the milestones view is reachable from the row or its menu')
   return mounted
 }
 

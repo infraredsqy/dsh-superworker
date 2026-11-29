@@ -29,6 +29,11 @@ declare module '@deepseek-ai/schemastery' {
     default(value: T): Schema<T>
     min(value: number): Schema<T>
     max(value: number): Schema<T>
+    /**
+     * Fall back to the field's own default when the stored value cannot be read, instead of
+     * failing validation — which on this side means the whole plugin line not loading.
+     */
+    loose(): Schema<T>
   }
 
   export interface Schemastery {
@@ -37,8 +42,12 @@ declare module '@deepseek-ai/schemastery' {
     object(dict: Readonly<Record<string, Schema>>): Schema<Record<string, unknown>>
     boolean(): Schema<boolean>
     number(): Schema<number>
+    /** Any value at all: a node that carries a shape without judging one. */
+    any<T = unknown>(): Schema<T>
     /** The value must be one of these words. */
     union(values: readonly string[]): Schema<string>
+    /** A list; the items are judged by `inner`. */
+    array(inner: Schema): Schema<unknown[]>
   }
 
   const schemastery: Schemastery

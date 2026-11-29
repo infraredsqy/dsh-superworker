@@ -194,20 +194,34 @@ frequently; the real-record visual checks below are verified by hand in a profil
 workspace with a live `.superworker/` record (this repository has one):
 
 - **Live record across all views**: every view renders cleanly — Overview windows and rows, Map/Graph
-  cards and edges, Milestones cards (one per archived line, the latest delivery first), Issue Pool
+  cards and edges, Achievements cards (one per archived line, the latest delivery first), Issue Pool
   readings, Spark Pool rows (promoted and dropped sparks join the parked rows only with the spark
   pane's own lean/full switch on), and Instructions scopes (global and per-line only; no
   per-node option in the scope selector).
+- **Header and the settings door**: the header stands in two rows — the brand mark and the workspace
+  selector above, the row of views below — with the gear at the header's right end, outside that
+  row. The gear opens the Settings view, and a second press returns to the view it was pressed from
+  (the row's own first stop when the screen has not been anywhere yet). No word for the settings
+  page stands in the row itself.
+- **Tab row and the More menu**: the row opens on its three anchors (Now / Board / Issues), and the
+  remaining views wait under More — a door beside the row rather than one of its stops. Pinning a
+  waiting view stands it at the row's end; a fold mark on a pinned view sends it back to the menu,
+  which carries the pin move on each of its rows instead, and no anchor carries either mark. Once
+  every view is pinned the trigger leaves the page entirely. While the current view waits under the
+  trigger, the trigger wears that view's own word and the row's active underline. Dragging a stop
+  draws the insertion line on the half of its target the pointer is over, and the drop lands on that
+  side. The arrangement is remembered across reloads, and a hand-edited or stale `pinnedTabs` still
+  opens a usable row rather than leaving the panel without one.
 - **Milestones on the map**: with the milestone switch on, an archived line stands as one card — its
   title, how many cells it holds, and the last delivery among them — which opens in place to list
   those cells, with one wire per outside cell standing for however many edges that relation covers;
   a listed cell with a session opens it on click, and one without stays silent. With the switch off
   those lines and the cells only they hold leave the drawing, while a cell a
   line still in play colors in stays.
-- **Milestones view**: the tab between the map and the instructions answers what the past
-  delivered — one card per archived line, the latest delivery first — folding open in place to its
-  delivered cells, whose rows open their sessions; with nothing archived yet the pane is one
-  sentence.
+- **Achievements view**: the view answers what the past delivered — one card per archived line, the
+  latest delivery first — folding open in place to its delivered cells, whose rows open their
+  sessions; with nothing archived yet the pane is one sentence. It is one of the views that waits
+  under More until the reader pins it.
 - **Map spotlight and adrift frames**: pointing at a card's line tag, focusing the card by keyboard
   travel, or resting on one of the quick items beside the scope control — one per running line, and
   only while the whole workspace's map is the drawing in front and lines run — holds the map's
@@ -235,12 +249,12 @@ workspace with a live `.superworker/` record (this repository has one):
   spark's association is a press that opens the overview scoped to its line, or focused on its
   cell, while a word this record cannot seat stays plain text; an ask the map cannot land — a
   delivered line the milestone switch took off the page, or a cell folded into its phase's card —
-  opens the milestones page instead, where what the promotion became still stands; the pane's
+  opens the Achievements page instead, where what the promotion became still stands; the pane's
   lean/full switch and the settings page's row stay in step.
-- **Interactive actions**: switch map layouts, change scope, pan and zoom the graph, cycle through
-  all tabs, switch locale, add/archive/delete an instruction, modify a setting to confirm disk
-  persistence, and adopt the unassigned cells into a line—both a line the record already holds and
-  one named on the spot.
+- **Interactive actions**: switch map layouts, change scope, pan and zoom the graph, press through
+  every view in the row and every view waiting under More, switch locale, add/archive/delete an
+  instruction, modify a setting to confirm disk persistence, and adopt the unassigned cells into a
+  line—both a line the record already holds and one named on the spot.
 - **Overview Full / Compact toggle**: switching to Compact collapses each window to one row per step
   with active-step phrasing and a title no smaller than its step rows; the selection survives
   toggling back and reloading the page (persisted as `overviewMode`, not duplicated on the Settings

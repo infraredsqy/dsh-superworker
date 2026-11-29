@@ -11,17 +11,30 @@
 import * as React from 'react'
 import { NOT_ENABLED_WORD } from './constants.ts'
 import { useT } from './locale.ts'
+import type { Translate } from './locale.ts'
 import { PaneBoundary } from './pane-boundary.tsx'
+import { VIEW_WORDS } from './prefs.ts'
+
+/** The word the row prints for one view — the pane's label, whether or not the row is showing it. */
+function paneWord(t: Translate, id: string): string {
+  const key = (VIEW_WORDS as Readonly<Record<string, Parameters<Translate>[0]>>)[id]
+  return key === undefined ? id : t(key)
+}
 
 /**
- * The shell every pane stands in: one tabpanel per view, its `id` and `aria-labelledby` derived from
- * the view id the tab row uses, and the "this workspace has no record yet" sentence in place of the
- * body.
+ * The shell every pane stands in: one tabpanel per view, its `id` derived from the view id the tab
+ * row uses, labelled with the view's own word, and the "this workspace has no record yet" sentence
+ * in place of the body.
+ *
+ * The label is the word rather than a reference to the row's element: a view can now wait under
+ * 更多 instead of standing in the row, and a `aria-labelledby` pointing at an element that is not on
+ * the page is worse than no reference at all. The word is the same one that element prints, so the
+ * two still say one thing.
  *
  * @param props - The view id (`overview`, `nodes`, `milestones`, `notes`, `issue`, `spark`, `config` — the tab row's own ids),
  *   whether the pane is the visible one, whether the workspace has no node record at all, what this
- *   pane's own sheet hangs on it beyond `superworker-pane`, whether it fills the frame's footprint, a region
- *   name for panes whose head is not their label, and the body.
+ *   pane's own sheet hangs on it beyond `superworker-pane`, whether it fills the frame's footprint, an
+ *   extra region name for panes whose head is not the only thing naming them, and the body.
  */
 export function PaneFrame(props: {
   readonly id: string
@@ -41,8 +54,7 @@ export function PaneFrame(props: {
       className={`superworker-pane${props.className === undefined ? '' : ` ${props.className}`}`}
       id={`pane-${props.id}`}
       role="tabpanel"
-      aria-labelledby={`tab-${props.id}`}
-      aria-label={props.ariaLabel}
+      aria-label={props.ariaLabel ?? paneWord(t, props.id)}
       data-fill={props.fill === true ? '' : undefined}
       hidden={!props.active}
     >

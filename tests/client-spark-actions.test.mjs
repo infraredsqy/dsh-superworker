@@ -178,14 +178,20 @@ const paneRecord = () => ({
 /** Open the spark pane and let it settle. */
 async function sparkPane(options = {}) {
   const mounted = await mountBuiltPanel({ record: paneRecord(), ...options })
-  const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-spark')
-  assert.notEqual(tab, undefined, 'the spark tab is not in the tab strip')
-  await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
+  const opened = await mounted.openView('pane-spark')
+  assert.notEqual(opened, undefined, 'the spark view is reachable from the row or its menu')
   return mounted
 }
 
 const pane = (mounted) => mounted.container.querySelector('#pane-spark')
+
+/**
+ * Which pane is the shown one, by the panel's own contract: a pane carries `hidden` while another
+ * one is the body. Read off the panes rather than off the row, because the row's own element for a
+ * view depends on where the reader put it — a tab in the row, or an item under the menu.
+ */
+const shownPane = (mounted) => [...mounted.container.querySelectorAll('.superworker-pane')]
+  .find((one) => one.hidden !== true)?.getAttribute('id')
 
 /** Type into a field the way a real keypress lands: the native setter, then the input event. */
 const type = async (mounted, field, words) => {
@@ -346,11 +352,9 @@ test('an association the map cannot seat opens the milestones page, not a board 
     assert.notEqual(go, undefined, 'the record still seats the word, so the way over stands')
     await press(mounted, go)
 
-    const milestonesTab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-milestones')
-    const nodesTab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
-    assert.equal(milestonesTab.getAttribute('aria-selected'), 'true',
+    assert.equal(shownPane(mounted), 'pane-milestones',
       'a delivered line the switch took off the map opens the milestones page')
-    assert.equal(nodesTab.getAttribute('aria-selected'), 'false', 'and not the board')
+    assert.equal(mounted.container.querySelector('#pane-nodes').hidden, true, 'and not the board')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -366,8 +370,7 @@ test('a cell folded into its phase\'s card lands on the milestones page too', { 
     assert.notEqual(go, undefined, 'the fold keeps the word seatable, as a card of the past')
     await press(mounted, go)
 
-    const milestonesTab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-milestones')
-    assert.equal(milestonesTab.getAttribute('aria-selected'), 'true',
+    assert.equal(shownPane(mounted), 'pane-milestones',
       'the cell the milestone card folds answers on the milestones page')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {

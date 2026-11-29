@@ -9,6 +9,7 @@
  */
 import type { WordKey } from './locales/index.ts'
 import { createStore, upstreamBinding } from './store.ts'
+import { pinnedOrder } from './tabs.ts'
 import {
   NODE_MODES,
   OVERVIEW_MODES,
@@ -20,7 +21,7 @@ import type { NodeMode, OverviewMode, ViewId } from '../host/settings-fields.ts'
 
 export type { NodeMode, OverviewMode, ViewId }
 export { NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, VIEW_IDS }
-
+export { AUX_VIEW_IDS, TAB_VIEW_IDS } from '../host/settings-fields.ts'
 /** Which settings-document field the panel writes back to; the names are the document's keys. */
 export type PrefField = (typeof PANEL_PREF_FIELDS)[keyof typeof PANEL_PREF_FIELDS]
 
@@ -52,6 +53,8 @@ const LEGACY_TABS: Readonly<Record<string, { readonly tab: ViewId; readonly mode
 export interface PanelPrefs {
   /** Which view the panel lands on when shown: the one it was last left on, or the overview when nothing is recorded yet. */
   readonly tab: ViewId
+  /** The views standing in the tab row, in the reader's own order; the three anchors are always among them. */
+  readonly pinned: readonly ViewId[]
   /** How the node page is drawn: the map, or the list. */
   readonly nodeMode: NodeMode
   /** How the overview's stage is drawn: the feed whole, or one line per step. */
@@ -72,6 +75,7 @@ export interface PanelPrefs {
 
 export const DEFAULT_PREFS: PanelPrefs = {
   tab: PANEL_PREF_DEFAULTS.lastTab,
+  pinned: PANEL_PREF_DEFAULTS.pinnedTabs,
   nodeMode: PANEL_PREF_DEFAULTS.nodeMode,
   overviewMode: PANEL_PREF_DEFAULTS.overviewMode,
   archived: PANEL_PREF_DEFAULTS.showArchived,
@@ -100,6 +104,7 @@ export function prefsFromSection(section: unknown): PanelPrefs {
   const inject = held[PANEL_PREF_FIELDS.injectInstructions]
   return {
     tab: VIEW_IDS.includes(rawTab as ViewId) ? (rawTab as ViewId) : (legacy?.tab ?? DEFAULT_PREFS.tab),
+    pinned: pinnedOrder(held[PANEL_PREF_FIELDS.pinnedTabs]),
     nodeMode: NODE_MODES.includes(mode as NodeMode) ? (mode as NodeMode) : (legacy?.mode ?? DEFAULT_PREFS.nodeMode),
     overviewMode: OVERVIEW_MODES.includes(draw as OverviewMode) ? (draw as OverviewMode) : DEFAULT_PREFS.overviewMode,
     archived: held[PANEL_PREF_FIELDS.showArchived] === true,
@@ -204,12 +209,29 @@ function sameSnapshot(left: PrefsSnapshot, right: PrefsSnapshot): boolean {
     && samePrefs(left.prefs, right.prefs)
 }
 
-/** Whether the panel's values say the same thing: key by key over the defaults' own key set — the
+/** Whether two lists hold the same things in the same order. */
+function sameList<T>(left: readonly T[], right: readonly T[]): boolean {
+  return left.length === right.length && left.every((entry, index) => entry === right[index])
+}
+
+/**
+ * Whether the panel's values say the same thing: key by key over the defaults' own key set — the
  * keys `DEFAULT_PREFS` carries are the keys compared, so a preference added there joins the
- * comparison on its own and the hand-written field list stays gone. */
+ * comparison on its own and the hand-written field list stays gone.
+ *
+ * A list-valued preference is compared item by item rather than by reference: every read of a
+ * settings document fabricates a fresh list, and a reference comparison would find every read
+ * different — which is the redraw-forever case this comparison exists to forbid.
+ */
 function samePrefs(left: PanelPrefs, right: PanelPrefs): boolean {
   for (const key of Object.keys(DEFAULT_PREFS) as readonly (keyof PanelPrefs)[]) {
-    if (left[key] !== right[key]) return false
+    const before = left[key]
+    const after = right[key]
+    if (Array.isArray(before) && Array.isArray(after)) {
+      if (!sameList(before, after)) return false
+      continue
+    }
+    if (before !== after) return false
   }
   return true
 }

@@ -112,11 +112,23 @@ export const zh = {
    * one reading. Two pages, two words, and neither language may give them the one word. */
   'view.overview': '当前',
   'view.nodes': '概览',
-  'view.milestones': '里程碑',
+  'view.milestones': '成就',
   'view.notes': '指令',
   'view.issue': '问题',
   'view.spark': '灵感',
   'view.config': '设置',
+
+  /* The tab row itself: the name of the row, the menu the folded-away views wait in, and the two
+   * moves that put one there or take it back. Each move's name carries the view it acts on, because
+   * three rows of "固定" beside three different views say nothing on their own to a reader who
+   * arrives at the fourth one by keyboard. */
+  'tabs.row.aria': '视图',
+  'tabs.more': '更多',
+  'tabs.more.aria': '更多视图',
+  'tabs.pin': '固定到顶栏',
+  'tabs.pin.aria': '固定{view}到顶栏',
+  'tabs.unpin': '收进更多',
+  'tabs.unpin.aria': '把{view}收进更多',
 
   /* ── The settings section ─────────────────────────────────────────────────────────────────── */
   /* Two switches over what the panel draws, each with the one line DSH's own settings rows carry

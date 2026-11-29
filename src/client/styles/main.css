@@ -52,10 +52,10 @@
   height: 100%;
 }
 
-/* ---- Header: nameplate · workspace · three numbers · a row of tabs --------
+/* ---- Header: nameplate · workspace · the settings door · a row of tabs --
  * Two grid rows, structured after DSH's session header (`ConversationRoot`'s `header`): the top
- * row holds the footprint's two ends — nameplate and workspace at left (column one), the three
- * numbers at right (column two); the whole second row is the tab row (`grid-column: 1/-1`).
+ * row holds the footprint's two ends — nameplate and workspace at left (column one), the settings
+ * door at right (column two); the whole second row is the tab row (`grid-column: 1/-1`).
  *
  * The header's 0.5px bottom edge is the tabs' rail: the `border-l3` tier, with the selected tab's
  * 2px bar pressed onto it (DSH does the same with its header line). With tabs present the header
@@ -89,6 +89,45 @@
 /* The nameplate's own voice (brand face, weight, tracking, size, ink) is stated once in
    `tokens.css`, where the nameplate is the same object on every view; this header adds nothing. */
 
+/* The header's right end: the configuration door, alone. It stands in column two against the right
+ * edge, on the nameplate row, so the row of words under it is the whole width of the page. */
+.superworker-page .superworker-head-right {
+  grid-column: 2;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---- The configuration door ------------------------------------------------
+ * A gear standing where DSH's own header puts its quiet icons: 28×28, R4, no fill until the pointer
+ * arrives, and the pressed state taking the hover fill plus the second border tier — so an open
+ * settings page reads as a lit door rather than as a fourth word in the row. It is stated here, once,
+ * because it is the only icon the header carries. */
+.superworker-page .superworker-gear {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  border: 0.5px solid transparent;
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-gear:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-gear[aria-pressed='true'] {
+  color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-interactive-bg-active);
+  border-color: var(--dsw-alias-border-l2);
+}
+
 /* Top right: three numbers, each with a framed mark. The frame is the state's language
  * (ink / blue / hollow), one frame per state, and the number follows it. Three numbers side by
  * side, the proportions read themselves. Arithmetic nobody reads ("178 edges") does not enter here. */
@@ -98,7 +137,8 @@
   justify-self: end;
 }
 
-/* The views, for the reader to pick: one button per pane, each governing only its own pane; nothing else on the page moves with it.
+/* The views, for the reader to pick: one button per view the row holds, each governing only its own
+ * pane; nothing else on the page moves with it.
  *
  * Both look and position follow DSH's pair above a conversation (conversation / trace) —
  * `ConversationRoot`'s `tabs` / `tab` / `tabActive`: plain text, 13px medium, the selected one
@@ -108,14 +148,66 @@
  *
  * It stands on the header's own left edge, on the same vertical as the nameplate: no left inset —
  * an inset would tie it to "how far the module is centered", and the reader would first see a row
- * of words on no edge of the page at all. */
+ * of words on no edge of the page at all.
+ *
+ * The flex line is stated once and shared with `.superworker-tablist`, the strip the tab role belongs
+ * to. That strip holds the views standing in the row, laid out exactly as the row around them is; it
+ * exists only so the 更多 door — no stop in the row — stands outside the tablist. Being a sibling of
+ * the row rather than a child, it cannot inherit the row's box, so the two have to read the same
+ * declarations rather than carry a copy each kept equal by a comment: a word that moves between them
+ * has to be drawn in the same place after the next gap change too, not only until then. */
+.superworker-page .superworker-tabs,
+.superworker-page .superworker-tablist {
+  display: flex;
+  align-items: flex-start;
+  gap: 36px;
+}
+
+/* Where the row itself stands: the grid column it spans, the stacking above the header's own rule,
+ * and the space a DSH heading row leaves under itself. None of these is shared with the strip. */
 .superworker-page .superworker-tabs {
   position: relative;
   z-index: 1;
   grid-column: 1 / -1;
-  display: flex;
-  gap: 36px;
   margin-top: 10px;
+}
+
+/* One stop in the row: the tab's own button and, for a view the reader may fold away, the mark that
+ * folds it. The wrapper is the drag source, so the mark travels with the word it belongs to, and it
+ * is the positioning base for the insertion line a drop draws. */
+.superworker-page .superworker-tabwrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The view being dragged stands down rather than following the pointer: what the reader has to see
+ * is where it will land, and a ghost of the word itself only covers the insertion line. */
+.superworker-page .superworker-tabwrap.is-dragging {
+  opacity: 0.35;
+}
+
+/* The drop's insertion line: the only feedback a drag gives, so it is the accent colour at the tab
+ * rail's own 2px weight, standing where the view will land — outside the wrapper on the side the
+ * pointer was over, exactly where the gap between two words opens. */
+.superworker-page .superworker-tabwrap.is-drop-before::before,
+.superworker-page .superworker-tabwrap.is-drop-after::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 9px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.superworker-page .superworker-tabwrap.is-drop-before::before {
+  left: -18px;
+}
+
+.superworker-page .superworker-tabwrap.is-drop-after::after {
+  right: -18px;
 }
 
 .superworker-page .superworker-tab {
@@ -128,6 +220,8 @@
   background: none;
   border: 0;
   cursor: pointer;
+  /* A long press on a tab would start the browser's own text selection instead of the drag. */
+  user-select: none;
 }
 
 .superworker-page .superworker-tab::after {
@@ -147,6 +241,159 @@
 
 .superworker-page .superworker-tab[aria-selected='true']::after {
   background: var(--dsw-alias-state-business-primary);
+}
+
+/* The fold mark beside a view the reader may put away. It is invisible until the row is hovered or
+ * the mark itself is reached by keyboard: the row's job is to show where the reader can go, and a
+ * cross beside every word would read as "these three are removable", which the anchors are not. */
+.superworker-page .superworker-tab-unpin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  margin-bottom: 5px;
+  color: var(--dsw-alias-label-dimmed);
+  background: none;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.superworker-page .superworker-tabwrap:hover .superworker-tab-unpin,
+.superworker-page .superworker-tab-unpin:focus-visible {
+  opacity: 1;
+}
+
+.superworker-page .superworker-tab-unpin:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* ---- The menu the folded-away views wait in -------------------------------
+ * The trigger is the row's own stop, so it is drawn as one (13px medium, the same 2px underline when
+ * the view the reader is on is the one the menu represents). The panel hangs off it as DSH's own
+ * menu material: the shared fill and backdrop filter, the prominent elevation, R8 — a second menu
+ * material would be a second thing to keep in step with the theme. */
+.superworker-page .superworker-more {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.superworker-page .superworker-more-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 0 9px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.superworker-page .superworker-more-trigger:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The reader is on a view that waits under this trigger: it says that view's name and carries the
+ * row's active mark, so "where am I" still has an answer on the row itself. */
+.superworker-page .superworker-more-trigger[data-current] {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.superworker-page .superworker-more-trigger[data-current]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--dsw-alias-state-business-primary);
+}
+
+/* The trigger's own mark: the closed triangle the menu opens under, drawn in the caption ink the
+ * row's quiet end wears. It is a path in a 9px box rather than the `▾` character, so the triangle is
+ * the same shape on every machine instead of whatever the reader's font resolved the glyph to — the
+ * gear, the pin and this are now one set of drawings rather than two drawings and a character. */
+.superworker-page .superworker-more-caret {
+  display: inline-flex;
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 5;
+  min-width: 168px;
+  padding: 4px;
+  background: var(--dsw-specific-menu);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+/* One row: the view's own word, and the mark that stands it in the row. The word is the press that
+ * opens the view; the mark is a second, separate press, so neither can swallow the other. */
+.superworker-page .superworker-more-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  border-radius: var(--dsw-radius-xs);
+}
+
+.superworker-page .superworker-more-item:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-more-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+  background: none;
+  border: 0;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+/* The view already standing: the row is where the reader is, and the menu says so in the same ink
+ * the row's own selected tab wears. */
+.superworker-page .superworker-more-pick[aria-current='page'] {
+  color: var(--dsw-alias-state-business-primary);
+  font-weight: 500;
+}
+
+.superworker-page .superworker-more-pin {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--dsw-alias-label-tertiary);
+  background: none;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-more-pin:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 /* The views share one footprint: only one pane is the body at a time (the `hidden` others join no

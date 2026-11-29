@@ -19,7 +19,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { VIEW_IDS } from '../src/host/settings-fields.ts'
+import { ANCHOR_VIEW_IDS, VIEW_IDS } from '../src/host/settings-fields.ts'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 
@@ -372,22 +372,22 @@ test('a pane that fails to draw keeps the workshop up: the guard says so, the ca
   await mounted.unmount()
 })
 
-test('a workspace with no record keeps the tab strip: every tab still opens, and the one sentence stands under each', { skip: bundleSkip }, async () => {
+test('a workspace with no record keeps the tab strip: every view still opens, and the one sentence stands under each', { skip: bundleSkip }, async () => {
   const mounted = await mountBuiltPanel({ record: {} })
-  const { window, act, container, consoleErrors, settle } = mounted
+  const { container, consoleErrors } = mounted
 
   /* All five sources missing is the one nothing-to-draw state that keeps its tabs: the sentence
-   * replaces each pane's body, and the strip stays so the reader can move between the views. The
-   * strip holds one tab per view in the settings document's own list, no more and no fewer. */
-  const tabs = mounted.tabs()
-  assert.equal(tabs.length, VIEW_IDS.length, 'the tab strip is not drawn over an empty workspace')
-  for (const tab of tabs) {
-    await act(async () => { tab.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
-    await settle()
-    assert.equal(tab.getAttribute('aria-selected'), 'true', `pressing "${tab.textContent}" did not select it`)
+   * replaces each pane's body, and the row stays so the reader can move between the views. The row
+   * opens on the working set and the rest waits under the menu — both roads lead to every view, so
+   * each one is opened by whichever road it stands on and has to say its sentence once there. */
+  const anchors = mounted.tabs()
+  assert.equal(anchors.length, ANCHOR_VIEW_IDS.length, 'the row opens on the anchors over an empty workspace')
+  for (const id of VIEW_IDS) {
+    const opened = await mounted.openView(`pane-${id}`)
+    assert.notEqual(opened, undefined, 'every view is reachable, in the row or under the menu')
     const sentence = container.querySelector('.superworker-none p')
-    assert.notEqual(sentence, null, `the "${tab.textContent}" tab has no sentence under it`)
-    assert.ok((sentence.textContent ?? '').length > 0, 'the sentence under the tab has no words')
+    assert.notEqual(sentence, null, 'the view has no sentence under it')
+    assert.ok((sentence.textContent ?? '').length > 0, 'the sentence under the view has no words')
     assert.equal(container.querySelector('.superworker-stage'), null, 'an empty pane stage stands beside the sentence')
   }
 
@@ -401,10 +401,8 @@ test('the spark pane opens on the parked ideas only; the platform switch puts th
    * forbid. */
   const narrow = await mountBuiltPanel({ record: record() })
   const press = async (mounted, pane) => {
-    const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === pane)
-    assert.notEqual(tab, undefined, `the ${pane} tab is not in the row`)
-    await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-    await mounted.settle()
+    const opened = await mounted.openView(pane)
+    assert.notEqual(opened, undefined, `the ${pane} view is not reachable`)
   }
   const titles = (container) => [...container.querySelectorAll('#pane-spark .superworker-spark-title')].map((one) => one.textContent)
   await press(narrow, 'pane-spark')

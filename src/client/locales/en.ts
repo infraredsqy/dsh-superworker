@@ -94,11 +94,23 @@ export const en: Readonly<Record<WordKey, string>> = {
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
   'view.overview': 'Now',
   'view.nodes': 'Board',
-  'view.milestones': 'Milestones',
+  'view.milestones': 'Achievements',
   'view.notes': 'Instructions',
   'view.issue': 'Issues',
   'view.spark': 'Sparks',
   'view.config': 'Settings',
+
+  /* The tab row itself: the row's name, the menu the folded-away views wait in, and the two moves
+   * that put one there or take it back. Each move's name carries the view it acts on — three rows
+   * of "Pin" beside three different views say nothing to a reader who reaches the fourth by
+   * keyboard. */
+  'tabs.row.aria': 'Views',
+  'tabs.more': 'More',
+  'tabs.more.aria': 'More views',
+  'tabs.pin': 'Pin to the tab row',
+  'tabs.pin.aria': 'Pin {view} to the tab row',
+  'tabs.unpin': 'Fold into More',
+  'tabs.unpin.aria': 'Fold {view} into More',
 
   /* ── The settings section ─────────────────────────────────────────────────────────────────── */
   'settings.archived.label': 'Show archived instructions',

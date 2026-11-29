@@ -43,6 +43,17 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.lastTab]: live(
       z.union(VIEW_IDS).default(PANEL_PREF_DEFAULTS.lastTab),
     ),
+    /* The row's own order, remembered: a list, and nothing more. Which words the row can stand is
+     * decided once, by the reader that reads this field back (`pinnedOrder` in
+     * `src/client/tabs.ts`: drop the settings page, drop words no view answers to, drop repeats,
+     * put a missing anchor back) — so a document written by hand, or by a version that spelled the
+     * field otherwise, still loads and still reads as a row. A schema that refused those words
+     * would refuse the whole line before that reader ever ran, and the reader would see the panel
+     * gone rather than the anchors it promises. `loose` covers the one shape a list cannot absorb —
+     * a scalar where a list belongs: the factory order stands in, exactly as for a missing field. */
+    [PANEL_PREF_FIELDS.pinnedTabs]: live(
+      z.array(z.any()).loose().default([...PANEL_PREF_DEFAULTS.pinnedTabs]),
+    ),
     [PANEL_PREF_FIELDS.nodeMode]: live(
       z.union(NODE_MODES).default(PANEL_PREF_DEFAULTS.nodeMode),
     ),

@@ -22,7 +22,9 @@ import type { SuperworkerReading } from '../host/contract.ts'
 import type { InstructionReading, OverviewReading, OverviewSnapshot } from '../model/index.ts'
 import { everySourceIs, owedSessions, readBirthplaces, readJudgement, readOverview, readProject, readSessions, strandedCycleOf } from '../model/index.ts'
 import type { NodeMode, OverviewMode, PrefField, PrefsSource, ViewId } from './prefs.ts'
-import { DEFAULT_SOURCE, PANEL_PREF_FIELDS, VIEW_IDS, VIEW_WORDS } from './prefs.ts'
+import { DEFAULT_PREFS, DEFAULT_SOURCE, PANEL_PREF_FIELDS } from './prefs.ts'
+import { moveView, pinView, unpinView } from './tabs.ts'
+import { SettingsDoor, TabRow, type DropSide } from './tab-row.tsx'
 import { useT } from './locale.ts'
 import { failureWord, legacyNoticeWords, overviewEmptySaid, type OverviewEmpty } from './words.ts'
 import type { Outcome } from './failure.ts'
@@ -47,9 +49,9 @@ import { SparkPool } from './spark.tsx'
 import { MilestonesBody } from './milestones.tsx'
 import { PaneFrame } from './widgets.tsx'
 
-/* The seven views, in tab order: the ids are the settings document's own list (VIEW_IDS). Every pane
- * fills the stage's footprint; the word on each tab is looked up when the tab row is drawn. */
-const VIEWS = VIEW_IDS
+/* The seven views' ids are the settings document's own list. What the tab row actually holds is the
+ * reader's remembered subset (`./tabs.ts`); every pane still stands under its own id, whether or not
+ * the row is showing it, so a view waiting under 更多 draws exactly like one standing in the row. */
 
 export interface PanelProps {
   readonly port: PanelPort
@@ -153,6 +155,30 @@ function useView(seeded: ViewId): [ViewId, (next: ViewId) => void] {
   return [held, pick]
 }
 
+/**
+ * The tab row's arrangement: the reader's pins, collapses and drags, on the same one-way road as
+ * {@link useView} and for exactly the same reason.
+ *
+ * A settings write is a round trip, and a pin or a drag is the kind of change a reader makes several
+ * of in a row — pin one view, drag it to the front, fold another away. Every one of those writes is
+ * answered by a document read-back a moment later, still carrying the arrangement before it. Adopting
+ * those (as a two-way mirror does) would snap the row back under the reader's hand mid-gesture. So the
+ * document seeds the list until the first change this screen makes, and is a sink from then on.
+ * @param seeded - The remembered arrangement the settings document states at this moment.
+ */
+function useRowOrder(seeded: readonly ViewId[]): [readonly ViewId[], (next: readonly ViewId[]) => void] {
+  const [held, setHeld] = React.useState<readonly ViewId[]>(seeded)
+  const moved = React.useRef(false)
+  React.useEffect(() => {
+    if (!moved.current) setHeld(seeded)
+  }, [seeded])
+  const put = React.useCallback((next: readonly ViewId[]) => {
+    moved.current = true
+    setHeld(next)
+  }, [])
+  return [held, put]
+}
+
 export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const { port, sessionId, openSession, knownSessions } = props
   /* Every word this pane prints comes from here. The translator reads the active language at call
@@ -196,6 +222,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * leads it, and a write echo never moves it back (`useView`). The three below mirror settings
    * rows the settings page also flips, so the document leads those. */
   const [tab, setTab] = useView(stored.tab)
+  /* The tab row's own arrangement. It takes the view's road (`useView`), not the switches' — the
+   * document is where it is remembered, and this screen is where it is decided: a write echo that
+   * lands after a pin or a drag has to be silence, not an arrangement the reader just replaced. */
+  const [pinned, setRow] = useRowOrder(stored.pinned)
   /* The node page's two drawings: the settings document leads, like the two switches below, because
    * nothing but the pane's own control writes it and that control writes it back at once. */
   const [nodeMode, setNodeMode] = usePreference<NodeMode>(stored.nodeMode)
@@ -607,6 +637,44 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     keep(PANEL_PREF_FIELDS.lastTab, id)
   }, [keep])
 
+  /* The three moves the row's arrangement takes, each writing the whole list back: the settings
+   * service's `set` replaces a field rather than merging into it, so a list field is written the way
+   * it is held. They all lead on this screen and remember afterwards, like the view's pick above —
+   * one road, so the row cannot be moved by the echo of the reader's own earlier change. */
+  const putRow = React.useCallback((next: readonly ViewId[]) => {
+    setRow(next)
+    keep(PANEL_PREF_FIELDS.pinnedTabs, [...next])
+  }, [keep])
+
+  const pinTab = React.useCallback((id: ViewId) => {
+    const next = pinView(pinned, id)
+    if (next !== pinned) putRow(next)
+  }, [pinned, putRow])
+
+  const unpinTab = React.useCallback((id: ViewId) => {
+    const next = unpinView(pinned, id)
+    if (next !== pinned) putRow(next)
+  }, [pinned, putRow])
+
+  const moveTab = React.useCallback((from: ViewId, target: ViewId, side: DropSide) => {
+    const next = moveView(pinned, from, target, side)
+    if (next !== pinned) putRow(next)
+  }, [pinned, putRow])
+
+  /* The gear is a door both ways, so it remembers where it was pressed from: the reader who opened
+   * the settings page came from a view, and a second press has to hand them back that one rather than
+   * drop them on the overview of whatever the document happened to remember. A screen that has not
+   * been anywhere yet falls back to the row's own first stop, and then to the factory landing. */
+  const behind = React.useRef<ViewId | null>(null)
+  const pressSettings = React.useCallback(() => {
+    if (tab === 'config') {
+      pickView(behind.current ?? pinned[0] ?? DEFAULT_PREFS.tab)
+      return
+    }
+    behind.current = tab
+    pickView('config')
+  }, [pickView, pinned, tab])
+
   const pickOtherStates = React.useCallback((on: boolean) => {
     setOtherStates(on)
     keep(PANEL_PREF_FIELDS.showOtherStates, on)
@@ -701,22 +769,19 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           </div>
         </div>
         {(nothing === null || noRecord) && legacy === null ? (
-          <div className="superworker-tabs" role="tablist">
-            {VIEWS.map((id) => (
-              <button
-                key={id}
-                type="button"
-                className="superworker-tab"
-                id={`tab-${id}`}
-                role="tab"
-                aria-selected={id === tab}
-                aria-controls={`pane-${id}`}
-                onClick={() => pickView(id)}
-              >
-                {t(VIEW_WORDS[id])}
-              </button>
-            ))}
+          <div className="superworker-head-right">
+            <SettingsDoor active={tab === 'config'} onPress={pressSettings} />
           </div>
+        ) : null}
+        {(nothing === null || noRecord) && legacy === null ? (
+          <TabRow
+            order={pinned}
+            active={tab}
+            onPick={pickView}
+            onPin={pinTab}
+            onUnpin={unpinTab}
+            onMove={moveTab}
+          />
         ) : null}
       </header>
 
