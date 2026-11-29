@@ -88,6 +88,7 @@ export type {
   DagRemoveOptions,
   DagSearchHit,
   DagSearchOptions,
+  DagSplitReading,
   DagUpdateInput,
   DagValidationReport,
   ExcludeReading,

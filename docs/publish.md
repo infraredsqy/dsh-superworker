@@ -197,6 +197,11 @@ workspace with a live `.superworker/` record (this repository has one):
   cards and edges, Issue Pool readings, Spark Pool rows (promoted and dropped sparks appear only with
   the platform switch on), and Instructions scopes (global and per-line only; no
   per-node option in the scope selector).
+- **Milestones on the map**: with the milestone switch on, an archived line stands as one card — its
+  title, how many cells it holds, and the last delivery among them — which opens in place to list
+  those cells, with one wire per outside cell standing for however many edges that relation covers.
+  With the switch off those lines and the cells only they hold leave the drawing, while a cell a
+  line still in play colors in stays.
 - **Overview summary bar**: footer counts (`waiting` / `running` / `ready`) match the detail
   segments, update when switching scopes, and omit empty segments rather than printing zeros.
 - **Overview windows**: primary nameplate extends cleanly to the left without clipping; child window

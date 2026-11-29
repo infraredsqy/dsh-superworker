@@ -48,6 +48,7 @@ export const PANEL_PREF_FIELDS = {
   showArchived: 'showArchived',
   showOtherStates: 'showOtherStates',
   showClosedSparks: 'showClosedSparks',
+  showMilestones: 'showMilestones',
   autoRelay: 'autoRelay',
   injectInstructions: 'injectInstructions',
 } as const
@@ -84,6 +85,9 @@ export const PANEL_PREF_DEFAULTS = {
   /* A spark that was turned into graph work or set aside is no longer a candidate for the next plan:
    * the pool opens on what still waits on a decision, and the history is the reader's ask. */
   showClosedSparks: false,
+  /* The map opens on the work still in play: a finished phase is a landmark, not a cell to act on,
+   * and a page that opens on its own history answers yesterday's question first. */
+  showMilestones: false,
   autoRelay: true,
   injectInstructions: true,
 } as const

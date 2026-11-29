@@ -61,6 +61,8 @@ export interface PanelPrefs {
   readonly otherStates: boolean
   /** Whether the spark view also puts the sparks that were turned into work or set aside back on the page. */
   readonly closedSparks: boolean
+  /** Whether the map stands a delivered line on its page as that line's milestone. */
+  readonly milestones: boolean
   /** Whether the host carries the constraints in force into every session step as runtime context. */
   readonly injectInstructions: boolean
   /** Whether the host opens the next round itself after a session settles and the plan says dispatch. */
@@ -74,6 +76,7 @@ export const DEFAULT_PREFS: PanelPrefs = {
   archived: PANEL_PREF_DEFAULTS.showArchived,
   otherStates: PANEL_PREF_DEFAULTS.showOtherStates,
   closedSparks: PANEL_PREF_DEFAULTS.showClosedSparks,
+  milestones: PANEL_PREF_DEFAULTS.showMilestones,
   autoRelay: PANEL_PREF_DEFAULTS.autoRelay,
   injectInstructions: PANEL_PREF_DEFAULTS.injectInstructions,
 }
@@ -101,6 +104,7 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     archived: held[PANEL_PREF_FIELDS.showArchived] === true,
     otherStates: held[PANEL_PREF_FIELDS.showOtherStates] === true,
     closedSparks: held[PANEL_PREF_FIELDS.showClosedSparks] === true,
+    milestones: held[PANEL_PREF_FIELDS.showMilestones] === true,
     autoRelay: typeof relay === 'boolean' ? relay : DEFAULT_PREFS.autoRelay,
     /* The one field whose default is "on": a workspace that holds standing constraints carries them
      * without anyone visiting this page first, so an unreadable value reads as on. */

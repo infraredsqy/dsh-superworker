@@ -1,12 +1,16 @@
 /* The map's placement and its camera (src/client/map-layout.ts): behaviour only — which card comes
  * first, which island a card lands in and on which row, where the camera stands, which cards stay in
- * ink. No snapshots, no pixel values beyond the geometry the engine states itself.
+ * ink, which delivered lines fold into a milestone, and where an opened history's box stands. The one
+ * sheet rule the box's anchor lives in is read here too, because `top` means the same edge on both
+ * sides of it and a sheet that moves the panel vertically is the other half of that promise.
+ * No snapshots, no pixel values beyond the geometry the engine states itself.
  *
  *   node --test tests/
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readProject } from '../src/model/index.ts'
+import { readFileSync } from 'node:fs'
+import { readMilestones, readProject } from '../src/model/index.ts'
 import { node, record } from './helpers/record-fixtures.mjs'
 import {
   CARD_H,
@@ -14,6 +18,7 @@ import {
   COL_GAP,
   FOCUS_SCALE,
   ISLAND_GAP,
+  MILESTONE_PREFIX,
   PAD,
   ROW_GAP,
   TITLE_AT,
@@ -21,6 +26,12 @@ import {
   emphasisOf,
   fitView,
   focusView,
+  foldMilestones,
+  HISTORY_EDGE,
+  HISTORY_GAP,
+  HISTORY_MIN_H,
+  historyBox,
+  historyLeft,
   lodOf,
   panBounds,
   panView,
@@ -451,4 +462,223 @@ test('level of detail: each scale reads at its own step, and the two thresholds 
   assert.equal(lodOf(TITLE_AT), 'mid')
   assert.equal(lodOf(0.8), 'mid')
   assert.equal(lodOf(0.92), 'full')
+})
+
+/* ---- Milestones: the delivered lines, folded ----------------------------- */
+
+/*
+ * A record with two delivered lines and live work between them:
+ *
+ *   outside ─┬→ a1 ─→ a3        A = the first phase, its three cells delivered
+ *            └→ a2 ─→ b1        B = the second phase, one cell delivered
+ *                 ↑     ↑
+ *                 └─────┘        (b1 waits on a2, so the two phases are related)
+ *   live waits on b1, and shared is colored in by A and by a line still in play
+ */
+function phaseReading() {
+  return readingOf({
+    nodes: {
+      outside: node(),
+      a1: node({ completed_at: '2026-03-10T09:00:00.000Z', dependencies: ['outside'] }),
+      a2: node({ completed_at: '2026-03-10T11:00:00.000Z', dependencies: ['outside'] }),
+      a3: node({ completed_at: '2026-03-10T10:00:00.000Z', dependencies: ['a1'] }),
+      b1: node({ completed_at: '2026-03-10T11:30:00.000Z', dependencies: ['a2'] }),
+      live: node({ dependencies: ['b1'] }),
+      shared: node({ completed_at: '2026-03-10T08:00:00.000Z' }),
+    },
+    cycles: [
+      { id: 'first', title: 'phase one', nodes: ['a1', 'a2', 'a3', 'shared'] },
+      { id: 'second', title: 'phase two', nodes: ['b1'] },
+      /* Still in play: it holds one cell, and it shares a delivered one with the first phase. */
+      { id: 'now', nodes: ['shared', 'live'] },
+    ],
+  })
+}
+
+test('milestones: a line is one only once it is archived, and only while it still stands for a cell', () => {
+  const reading = phaseReading()
+  const milestones = readMilestones(reading)
+
+  assert.deepEqual(milestones.map((one) => one.cycleId), ['first', 'second'],
+    'the two delivered lines are the milestones; the live one is not, and a line that only walked nodes owns no cell to fold')
+  assert.equal(milestones[0].title, 'phase one', 'a milestone carries the line\'s own title')
+  assert.deepEqual([...milestones[0].nodeIds].sort(), ['a1', 'a2', 'a3'],
+    'the cell the live line also colors in stays out of the phase\'s card: the current work still needs it')
+  assert.equal(milestones[0].count, 3)
+  assert.deepEqual(milestones[1].nodeIds, ['b1'])
+
+  /* A line archived by its walked path and owning nothing has nothing to fold: no card for it. */
+  const walked = readingOf({
+    nodes: { only: node({ completed_at: '2026-03-10T09:00:00.000Z' }) },
+    cycles: [{ id: 'old', path: [{ node: 'only', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-10T09:00:00.000Z', result: 'completed' }] }],
+  })
+  assert.deepEqual(readMilestones(walked), [], 'an archived line that colored nothing in has no cells to stand for')
+})
+
+test('milestones: the completion moment is the last of its cells, and a phase whose cells carry none says so', () => {
+  const milestones = readMilestones(phaseReading())
+
+  assert.equal(milestones[0].completedAt?.toISOString(), '2026-03-10T11:00:00.000Z',
+    'the latest delivery among its cells, not the first and not the line\'s own update')
+  assert.equal(milestones[1].completedAt?.toISOString(), '2026-03-10T11:30:00.000Z')
+
+  /* The record wrote no delivery moment for either cell: the card has none, and no moment is made up. */
+  const silent = readingOf({
+    nodes: { x: node({ status: 'completed' }), y: node({ status: 'completed' }) },
+    cycles: [{ id: 'p', title: 'silent', nodes: ['x', 'y'] }],
+  })
+  assert.deepEqual(readMilestones(silent).map((one) => one.completedAt), [null])
+})
+
+test('milestones: the edges crossing the line\'s boundary are gathered per outside cell, its own edges dropped', () => {
+  const [first, second] = readMilestones(phaseReading())
+
+  assert.deepEqual(first.up, ['outside'], 'two cells of the phase wait on the same neighbour: one relation, stated once')
+  assert.deepEqual(first.down, ['b1'], 'a cell of the next phase waits on this one')
+  assert.deepEqual(second.up, ['a2'], 'and the next phase waits on it')
+  assert.deepEqual(second.down, ['live'], 'while this phase is what the live work waits on')
+  assert.ok(!first.up.includes('a1'), 'an edge inside the phase is folded into the card, never drawn out of it')
+})
+
+test('the switch off: a delivered phase and the cells only it holds leave the drawing, wires and all', () => {
+  const reading = phaseReading()
+  const fold = foldMilestones({ nodes: reading.nodes, edges: reading.graph.edges, milestones: readMilestones(reading), show: false })
+
+  assert.deepEqual(fold.cards, [], 'off is no card at all, not an empty one')
+  assert.deepEqual(fold.nodes.map((one) => one.id).sort(), ['live', 'outside', 'shared'],
+    'the work still in play stays — including the delivered cell a live line colors in')
+  for (const edge of fold.edges) {
+    for (const end of [edge.from, edge.to]) {
+      assert.ok(fold.nodes.some((one) => one.id === end), `${end} is drawn, so no wire may hang on it`)
+    }
+  }
+  assert.deepEqual(fold.edges.map((edge) => `${edge.from}→${edge.to}`), [], 'the only edge left was b1 → live, whose other end left with its phase')
+})
+
+test('the switch on: each phase is one card, and a dozen edges between two phases read as one wire', () => {
+  const reading = phaseReading()
+  const milestones = readMilestones(reading)
+  const fold = foldMilestones({ nodes: reading.nodes, edges: reading.graph.edges, milestones, show: true })
+  const first = `${MILESTONE_PREFIX}first`
+  const second = `${MILESTONE_PREFIX}second`
+
+  assert.deepEqual(fold.cards.map((one) => one.id), [first, second])
+  assert.deepEqual(fold.cards[0].nodeIds, ['a1', 'a2', 'a3'], 'a card carries the cells a reader opens it to see')
+  assert.equal(fold.cards[0].count, 3)
+  assert.deepEqual(fold.nodes.map((one) => one.id).sort(), ['live', 'outside', 'shared'],
+    'the folded cells have no card of their own, and the shared one never folds')
+  assert.deepEqual(fold.edges.map((edge) => `${edge.from}→${edge.to}`), [
+    `outside→${first}`,
+    `${first}→${second}`,
+    `${second}→live`,
+  ], 'depends_on direction: a wire runs from the prerequisite to what waits on it; the phase-to-phase relation is one wire whatever its cell count')
+})
+
+test('placement: a milestone is a member of the drawing, one column right of what it waits on', () => {
+  const reading = phaseReading()
+  const fold = foldMilestones({ nodes: reading.nodes, edges: reading.graph.edges, milestones: readMilestones(reading), show: true })
+  const placement = place({ nodes: fold.nodes, edges: fold.edges, milestones: fold.cards })
+  const first = `${MILESTONE_PREFIX}first`
+
+  assert.equal(placement.cards.length, 2)
+  assert.deepEqual(placement.pos[first], { x: PAD + CARD_W + COL_GAP + CARD_W / 2, y: placement.pos[first].y },
+    'the phase stands in the second column: the outside cell it waits on takes the first')
+  assert.deepEqual(placement.up[first], ['outside'], 'the card keeps the wire it came with')
+  assert.deepEqual(placement.down[first], [`${MILESTONE_PREFIX}second`], 'and the one that leaves it')
+
+  /* A cap is a ceiling on the work a page draws, never on its landmarks. */
+  const capped = place({ nodes: fold.nodes, edges: fold.edges, cap: 1, milestones: fold.cards })
+  assert.equal(capped.cards.length, 2, 'both phases are still drawn under a cap of one cell')
+  assert.ok(capped.pos[first] !== undefined)
+})
+
+test('a phase picked as the scope lights its own card', () => {
+  const reading = phaseReading()
+  const fold = foldMilestones({ nodes: reading.nodes, edges: reading.graph.edges, milestones: readMilestones(reading), show: true })
+  const placement = place({ nodes: fold.nodes, edges: fold.edges, milestones: fold.cards })
+  const first = `${MILESTONE_PREFIX}first`
+
+  assert.ok(emphasisOf(placement, null, 'first').lit.has(first), 'the line the reader picked is the one in ink')
+  assert.ok(!emphasisOf(placement, null, 'second').lit.has(first), 'another line\'s phase is not')
+})
+
+test('an opened history: under its card while the room holds the rows, above it when it does not, inside the field either way', () => {
+  const page = { w: 1280, h: 720 }
+
+  /* These cases pin where the box lands, not how the drawing happens to fill it: `top` is the
+   * panel's own top edge on both sides, and that is what the sheet reads (it moves the panel on
+   * neither axis vertically). A box that came back with the other edge as its anchor — the mistake
+   * that put most of an eleven-row history above the field — fails these by a whole panel height. */
+
+  /* A card with the page under it: the rows hang off its foot edge, all of them at their own height. */
+  const below = historyBox(page, 100, 196, 200)
+  assert.equal(below.above, false, 'a card this high has room for its rows below it, so the panel does not move')
+  assert.equal(below.maxHeight, 200, 'the rows are given their own height, not the page\'s')
+  assert.equal(below.top, 196 + HISTORY_GAP, 'the panel hangs off the card\'s foot edge')
+  assert.ok(below.top >= 0 && below.top + below.maxHeight <= page.h, 'and the box stands inside the field')
+
+  /* A card on the lowest shelf — where every delivered phase stands, the placement sorting the open
+     islands first: the room under it is the page's margin, so the rows fold up over the card instead
+     of running off the bottom, which is what a fixed 320px box did. */
+  const phase = historyBox(page, 600, 696, 258)
+  assert.equal(phase.above, true, 'the room below the lowest card cannot hold the rows')
+  assert.equal(phase.maxHeight, 258, 'the rows above it are given their own height, not the page\'s')
+  assert.ok(phase.top >= 0, 'the box\'s top edge is inside the field')
+  assert.ok(phase.top + phase.maxHeight <= 600 - HISTORY_GAP, 'and its foot edge stops at the card\'s head edge')
+
+  /* The same side with a list longer than the room above it: the box holds at the room the field
+     has instead of reaching past its top edge. */
+  const tall = historyBox(page, 600, 696, 4000)
+  assert.equal(tall.above, true, 'still the side with the room')
+  assert.ok(tall.top >= 0, 'the box\'s top edge is inside the field')
+  assert.ok(tall.top + tall.maxHeight <= 600 - HISTORY_GAP, 'its foot edge is still the card\'s head edge')
+  assert.ok(tall.maxHeight <= 4000, 'and it never claims more rows than the content has')
+
+  /* A page too short for the rows on either side: the panel keeps a readable box, held inside the
+     field, and its own rows scroll. */
+  const tiny = historyBox({ w: 400, h: 120 }, 10, 110, 300)
+  assert.equal(tiny.maxHeight, HISTORY_MIN_H, 'the least a history is worth opening at')
+  assert.ok(tiny.top >= 0 && tiny.top + tiny.maxHeight <= 120, 'and that box is still held inside the field')
+})
+
+test('an opened history is held inside the field across it too', () => {
+  const page = { w: 1280, h: 720 }
+  /* The sheet's own width, stated here as the case's input: the clamp takes whatever the page
+   * measured, never a number of its own. */
+  const PANEL_W = 340
+
+  assert.equal(historyLeft(page, 640, PANEL_W), 640, 'a card with room on both sides keeps the panel centred on it')
+
+  /* A card near either edge: the panel is wider than the gap to that edge, so the centre is pulled
+   * in by what the field can give. What is pinned is the panel's own edges, not its centring. */
+  const atLeft = historyLeft(page, 40, PANEL_W)
+  const atRight = historyLeft(page, 1240, PANEL_W)
+  assert.equal(atLeft - PANEL_W / 2, HISTORY_EDGE, 'the panel near the left edge keeps the field\'s own margin')
+  assert.equal(atRight + PANEL_W / 2, page.w - HISTORY_EDGE, 'and the one near the right edge keeps it on that side')
+  assert.ok(atLeft > 40 && atRight < 1240, 'the panel gives up its centring rather than the rows')
+
+  /* A field too narrow to hold the panel at all takes it centred: the least lopsided stand there is. */
+  assert.equal(historyLeft({ w: 300, h: 400 }, 40, PANEL_W), 150, 'a field narrower than the panel centres it')
+
+  /* The width handed in is the one measured, so a wider panel is clamped by its own width. */
+  assert.equal(historyLeft(page, 40, 600) - 300, HISTORY_EDGE, 'a wider panel keeps the same margin')
+})
+
+test('an opened history\'s own top edge is the anchor the sheet reads too', () => {
+  /* The box says where the panel's top edge goes, and the sheet is the other half of that one anchor:
+   * a `translateY` on the panel — round 2's `translate(-50%, -100%)`, worn as a class by the side that
+   * folded up — puts the whole box a panel-height above where it was measured, and the rows land
+   * outside the field while every assertion above still holds. The two halves are checked together
+   * here because a sheet that reads `top` as another edge is exactly how they drifted. */
+  const sheet = readFileSync(new URL('../src/client/styles/map.css', import.meta.url), 'utf8')
+  /* Every rule that draws the panel itself — its own box and any rule a side-class adds, since that is
+   * where the round-2 transform lived. Its rows' rules are another object and are skipped. */
+  const rules = [...sheet.replace(/\/\*[\s\S]*?\*\//gu, '').matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
+    .map(([, selector, body]) => ({ selector: selector.trim(), body }))
+    .filter((rule) => /\.superworker-mhistory(?![\w-])/u.test(rule.selector))
+  assert.ok(rules.length > 0, 'the panel\'s own rule is missing from map.css')
+  for (const rule of rules) {
+    assert.equal(/translateY|-100%/u.test(rule.body), false,
+      `the sheet moves the panel vertically (${rule.selector}): \`top\` is the panel's top edge on both sides`)
+  }
 })

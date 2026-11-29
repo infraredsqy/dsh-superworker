@@ -2,10 +2,12 @@
  * The node page: one reading, two drawings, and the band that says which cells and which drawing.
  *
  * The scope is a filter over the record's cells — "the whole workspace" is that filter with nothing
- * taken out — and both drawings are handed the same answer, so the map and the list can never show
- * two different sets of cells. Which drawing stands in front is the reader's pick and is remembered
- * in the settings document (`nodeMode`), the way the tab is; which scope they are looking at is this
- * page's own state and goes away with it.
+ * taken out — and the drawing in front is handed that one answer, so what a reader sees is one line's
+ * cells rather than two readings that could disagree. The control's own rows are read per drawing,
+ * though: the map offers the lines it draws something for, the list every line it has a cell to list
+ * for, because the milestone switch speaks of the map alone. Which drawing stands in front is the
+ * reader's pick and is remembered in the settings document (`nodeMode`), the way the tab is; which
+ * scope they are looking at is this page's own state and goes away with it.
  *
  * Over the band stands the page's one gate: the cells no line colors in. It exists only while there
  * are such cells, and it carries the two targets the record's own words offer — a line already on the
@@ -17,10 +19,11 @@
  */
 import * as React from 'react'
 import type { ProjectReading } from '../model/index.ts'
-import { belongsTo, nodesOf } from '../model/index.ts'
+import { nodesOf, ownersOf, readMilestones } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 import { NODE_MODES, type NodeMode } from './prefs.ts'
+import { foldMilestones } from './map-layout.ts'
 import { PaneFrame } from './widgets.tsx'
 import { MapBody, type NodeGo } from './map.tsx'
 import { HELD_GROUPS, DetailBody } from './detail.tsx'
@@ -36,8 +39,9 @@ const MODE_WORDS: Readonly<Record<NodeMode, WordKey>> = {
  * The page's shell: the unassigned gate, the band over both drawings, and the two drawings themselves.
  * @param props - Visibility, whether the workspace has any cell at all, the reading, which drawing is
  *   in front (and where a pick is written back), where a cell's press goes, the stranded claims, the
- *   refresh, the open-session action with the cell whose write is in flight, and the adoption write
- *   (which resolves to whether it landed).
+ *   refresh, the open-session action with the cell whose write is in flight, the adoption write
+ *   (which resolves to whether it landed), and whether the map stands the delivered phases on its
+ *   page.
  */
 export function BoardPane(props: {
   readonly active: boolean
@@ -59,16 +63,52 @@ export function BoardPane(props: {
    * words. An empty `cycle` opens a new one, an empty `title` takes the named one.
    */
   readonly onAdopt: (nodes: readonly string[], cycle: string, title: string) => Promise<boolean>
+  /** Whether the map folds a delivered line into its milestone, or takes it off the page. */
+  readonly showMilestones: boolean
 }): React.ReactElement {
   const t = useT()
   const [scope, setScope] = React.useState<string | null>(null)
   const project = props.project
-  /* The scope is looked up once, so the two drawings and the band's count are handed one answer: the
-   * line itself. A scope the record no longer has (the line was deleted elsewhere) reads as the whole
-   * workspace rather than as nothing: the control no longer offers it either. */
-  const line = scope === null || project === null ? null : (project.cycles.find((cycle) => cycle.id === scope) ?? null)
+  /* The lines a press on the scope control can really show, read from the drawing in front — one
+   * reading per drawing, since the two can show different things:
+   *
+   * - The map offers a line while it draws something for it: a cell its own fold keeps, or the
+   *   milestone card standing in for its delivered cells. With the switch off a delivered line has no
+   *   card and every cell it holds is taken off the page, so its row would be exactly that empty
+   *   drawing.
+   * - The list offers every line the record still has a cell to list under it. The switch's words say
+   *   it folds milestones on the map; narrowing the list to a delivered line is a reading of that
+   *   line, so the switch must not take that row off the list.
+   *
+   * A row is therefore never a press that clears the drawing in front. */
+  const scopeLines = React.useMemo(() => {
+    if (project === null) return null
+    const lines = new Set<string>()
+    if (props.mode === 'detail') {
+      /* The list's own grouping, from the cells the record holds: a line no cell belongs to would
+       * list nothing under it. */
+      for (const node of project.nodes) for (const id of ownersOf(node)) lines.add(id)
+      return lines
+    }
+    const fold = foldMilestones({
+      nodes: project.nodes,
+      edges: project.graph.edges,
+      milestones: readMilestones(project),
+      show: props.showMilestones,
+    })
+    for (const node of fold.nodes) for (const id of ownersOf(node)) lines.add(id)
+    for (const card of fold.cards) lines.add(card.cycleId)
+    return lines
+  }, [project, props.showMilestones, props.mode])
+  /* The scope is looked up once, so the drawing in front and the band's count are handed one answer:
+   * the line itself. A scope the record no longer has (the line was deleted elsewhere), or one the
+   * drawing in front shows nothing under, reads as the whole workspace rather than as nothing: the
+   * control does not offer it either. Switching drawings therefore lands on that default scope when
+   * the pick the other drawing offered means nothing here — the whole workspace, not a blank pick. */
+  const line = scope === null || project === null
+    ? null
+    : (project.cycles.find((cycle) => cycle.id === scope && scopeLines?.has(cycle.id) === true) ?? null)
   const live = line?.id ?? null
-  const nodes = project?.nodes ?? []
   /* The cells no line colors in: the page's own gate, empty in the ordinary case and then not drawn
    * at all. One list from the model, so the figure and the batch the presses hand over are one set. */
   const unassigned = project?.unassigned ?? []
@@ -148,8 +188,10 @@ export function BoardPane(props: {
       )}
       <section className="superworker-band">
         {/* The scope control is the workspace selector's own object: a native list, wearing this
-            panel's picker dress. Its rows are the record's lines by their own names — a line is a
-            line, and the control says nothing about what it is doing. */}
+            panel's picker dress. Its rows are the lines by their own names — a line is a line, and the
+            control says nothing about what it is doing — but only the ones the drawing in front can
+            show, read once above. A line whose drawing would be empty is no row at all: a scope that
+            shows an empty drawing is a reading of nothing. */}
         <span className="superworker-pick">
           <select
             id="node-scope"
@@ -158,16 +200,8 @@ export function BoardPane(props: {
             onChange={(event) => setScope(event.target.value.length === 0 ? null : event.target.value)}
           >
             <option value="">{t('common.global')}</option>
-            {(project?.cycles ?? []).map((cycle) => (
-              <option
-                key={cycle.id}
-                value={cycle.id}
-                /* A line that owns nothing in this workspace holds no press and is drawn
-                   greyed: the row itself is the reading — this line has done nothing here. */
-                disabled={!nodes.some((node) => belongsTo(node, cycle.id))}
-              >
-                {cycle.id}
-              </option>
+            {(project?.cycles ?? []).filter((cycle) => scopeLines?.has(cycle.id) === true).map((cycle) => (
+              <option key={cycle.id} value={cycle.id}>{cycle.id}</option>
             ))}
           </select>
         </span>
@@ -214,6 +248,7 @@ export function BoardPane(props: {
         stranded={props.stranded}
         onRefresh={props.onRefresh}
         scope={live}
+        showMilestones={props.showMilestones}
       />
       <DetailBody
         project={project}

@@ -3,13 +3,20 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { nowMicro } from './clock';
 import { envSessionId } from './env';
+import { RecordError } from './errors';
 import { messageOf } from './fs-helpers';
 import {
   atomicWriteJson,
   jsonOptionsForRecord,
 } from './jsonio';
 import { assertLedgerInitialized } from './initledger';
-import { assignedNodeIds, readStateLedger } from './cycles';
+import {
+  assignedNodeIds,
+  readStateLedger,
+  splitColoringOf,
+  swapColoredNode,
+  writeStateLedger,
+} from './cycles';
 import type {
   AddedNode,
   DagAddInput,
@@ -22,6 +29,7 @@ import type {
   DagRemoveOptions,
   DagSearchHit,
   DagSearchOptions,
+  DagSplitReading,
   DagUpdateInput,
   DagValidationReport,
   NodeContext,
@@ -74,6 +82,11 @@ import {
  * - the node directory `<record>/nodes/<id>/` is set up by add and holds no artifact yet; add lays down no
  *   spec.md, so the file being absent is how "the requirements are not written yet" is expressed. rm takes
  *   the directory away as a whole.
+ * - split is the one verb that moves more than one node's edges: the batch lands with the old node's
+ *   status, entries inherit its upstreams, exits take over its downstreams, the whole seam is checked for
+ *   cycles before anything lands, and the graph and the line account's subgraph are written back under
+ *   the one record lock (the graph first). A node that has started — delivered, held, or walked — is
+ *   refused with `node_started`, not one byte written.
  */
 
 const VALID_STATUSES: readonly NodeStatus[] = ['todo', 'shelved', 'completed'];
@@ -110,6 +123,98 @@ function tryAddDependency(nodes: NodeMap, uid: string, dep: string): boolean {
     throw new Error(`cycle detected: ${[uid, ...path].join(' → ')}`);
   }
   return true;
+}
+
+/**
+ * Push one edge in memory if it is not there yet, and refuse a self-edge. This is the seam-wiring
+ * spelling of a batch: `split` decides the whole seam before anything lands, and the edge-level cycle
+ * check of `tryAddDependency` cannot judge a graph that is only half rewired — the whole-graph check
+ * (`detectCycle`) does that once, after the seam is complete.
+ */
+function linkOnce(nodes: NodeMap, uid: string, dep: string): void {
+  if (dep === uid) throw new Error('self-dependency is not allowed');
+  const node = nodes[uid]!;
+  const deps = node.dependencies ?? (node.dependencies = []);
+  if (!deps.includes(dep)) deps.push(dep);
+}
+
+/** One row of a batch, shaped into the record that will land and the raw dependency spellings its edges are wired from. */
+interface ShapedRow {
+  /** The row's 1-based number in the file, so every refusal can name it. */
+  at: number;
+  uid: string;
+  ref?: string;
+  node: NodeRecord;
+  dependsOn: string[];
+}
+
+/**
+ * Shape and validate a whole batch in memory — the one reading of a batch row: `addMany`
+ * (`dag add --from-file`) and `split` (`dag split --from-file`) both come through here, so the two
+ * words take the same cells, refuse the same rows with the same sentences and write the same node
+ * shape. The only difference is the `status` every row lands as (a split hands the old node's status
+ * down) and the one `now` covering the batch. Nothing is inserted into the table here: the caller
+ * decides when the batch becomes part of the graph, and every row is judged before any of it lands.
+ */
+function shapeBatchRows(
+  nodes: NodeMap,
+  rows: readonly DagAddManyRow[],
+  now: MicroTimestamp,
+  status: NodeStatus,
+): { prepared: ShapedRow[]; byRef: Map<string, string> } {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('a batch needs a non-empty array of rows (one object per node)');
+  }
+  const prepared: ShapedRow[] = [];
+  const byRef = new Map<string, string>();
+
+  for (const [index, raw] of rows.entries()) {
+    const at = index + 1;
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new Error(`row ${at}: expected an object with a title`);
+    }
+    const cells = raw as unknown as Record<string, unknown>;
+    for (const key of Object.keys(cells)) {
+      if (!BATCH_ROW_KEYS.includes(key)) {
+        throw new Error(`row ${at}: unknown field "${key}" (allowed: ${BATCH_ROW_KEYS.join(', ')})`);
+      }
+    }
+    if (typeof cells.title !== 'string' || cells.title === '') {
+      throw new Error(`row ${at}: title cannot be empty`);
+    }
+    if (cells.mode !== undefined && !VALID_MODES.includes(cells.mode as NodeMode)) {
+      throw new Error(`row ${at}: mode must be one of ${VALID_MODES.join(', ')}`);
+    }
+    if (cells.weight !== undefined && !VALID_WEIGHTS.includes(cells.weight as NodeWeight)) {
+      throw new Error(`row ${at}: weight must be one of ${VALID_WEIGHTS.join(', ')}`);
+    }
+    const dependsOn = cells.depends_on === undefined
+      ? []
+      : stringArrayCell(cells.depends_on, 'depends_on', at);
+    const ref = cells.ref;
+    if (ref !== undefined) {
+      if (typeof ref !== 'string' || ref === '') {
+        throw new Error(`row ${at}: ref must be a non-empty string`);
+      }
+      if (byRef.has(ref)) throw new Error(`row ${at}: ref "${ref}" is carried by an earlier row`);
+      if (ownsKey(nodes, ref)) throw new Error(`row ${at}: ref "${ref}" is already a node id on the graph`);
+    }
+
+    const uid = randomUUID();
+    const node: NodeRecord = {
+      title: cells.title,
+      status,
+      mode: (cells.mode as NodeMode | undefined) ?? DEFAULT_MODE,
+      dependencies: [],
+      created_at: now,
+      updated_at: now,
+    };
+    // The same shape a single add writes: weight lands as a key only for light.
+    if (cells.weight === 'light') node.weight = 'light';
+    if (ref !== undefined) byRef.set(ref, uid);
+    prepared.push({ at, uid, ...(ref === undefined ? {} : { ref }), node, dependsOn });
+  }
+  return { prepared, byRef };
 }
 
 /** The spec.md location: `<root>/.superworker/nodes/<id>/spec.md` — the one source of the spelling is paths (`nodeSpecPath`). */
@@ -233,60 +338,8 @@ export function createDagNamespace(root: string): DagNamespace {
     async addMany(rows: readonly DagAddManyRow[]): Promise<Array<AddedNode & { ref?: string }>> {
       return mutate(async (ledger) => {
         const { nodes } = ledger;
-        if (!Array.isArray(rows) || rows.length === 0) {
-          throw new Error('a batch needs a non-empty array of rows (one object per node)');
-        }
-        const now = nowMicro();
-        const prepared: Array<{ uid: string; ref?: string; node: NodeRecord; dependsOn: string[] }> = [];
-        const byRef = new Map<string, string>();
-
-        for (const [index, raw] of rows.entries()) {
-          const at = index + 1;
-          if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-            throw new Error(`row ${at}: expected an object with a title`);
-          }
-          const cells = raw as unknown as Record<string, unknown>;
-          for (const key of Object.keys(cells)) {
-            if (!BATCH_ROW_KEYS.includes(key)) {
-              throw new Error(`row ${at}: unknown field "${key}" (allowed: ${BATCH_ROW_KEYS.join(', ')})`);
-            }
-          }
-          if (typeof cells.title !== 'string' || cells.title === '') {
-            throw new Error(`row ${at}: title cannot be empty`);
-          }
-          if (cells.mode !== undefined && !VALID_MODES.includes(cells.mode as NodeMode)) {
-            throw new Error(`row ${at}: mode must be one of ${VALID_MODES.join(', ')}`);
-          }
-          if (cells.weight !== undefined && !VALID_WEIGHTS.includes(cells.weight as NodeWeight)) {
-            throw new Error(`row ${at}: weight must be one of ${VALID_WEIGHTS.join(', ')}`);
-          }
-          const dependsOn = cells.depends_on === undefined
-            ? []
-            : stringArrayCell(cells.depends_on, 'depends_on', at);
-          const ref = cells.ref;
-          if (ref !== undefined) {
-            if (typeof ref !== 'string' || ref === '') {
-              throw new Error(`row ${at}: ref must be a non-empty string`);
-            }
-            if (byRef.has(ref)) throw new Error(`row ${at}: ref "${ref}" is carried by an earlier row`);
-            if (ownsKey(nodes, ref)) throw new Error(`row ${at}: ref "${ref}" is already a node id on the graph`);
-          }
-
-          const uid = randomUUID();
-          const node: NodeRecord = {
-            title: cells.title,
-            status: 'todo',
-            mode: (cells.mode as NodeMode | undefined) ?? DEFAULT_MODE,
-            dependencies: [],
-            created_at: now,
-            updated_at: now,
-          };
-          // The same shape a single add writes: weight lands as a key only for light.
-          if (cells.weight === 'light') node.weight = 'light';
-          nodes[uid] = node;
-          if (ref !== undefined) byRef.set(ref, uid);
-          prepared.push({ uid, ...(ref === undefined ? {} : { ref }), node, dependsOn });
-        }
+        const { prepared, byRef } = shapeBatchRows(nodes, rows, nowMicro(), 'todo');
+        for (const row of prepared) nodes[row.uid] = row.node;
 
         // Edges come after every row is a node, so a row may name a ref any later row carries; the batch's
         // own ref table is consulted first, and the graph's prefix resolution after it.
@@ -317,6 +370,161 @@ export function createDagNamespace(root: string): DagNamespace {
           id: row.uid,
           ...(row.ref === undefined ? {} : { ref: row.ref }),
         }));
+      });
+    },
+
+    /**
+     * Replace one node that has not started yet with a whole subgraph. The rows are `addMany`'s — one
+     * reading of a batch row (`shapeBatchRows`), the same `ref` / `depends_on` grammar and the same
+     * bad-row refusals — and the seam is decided from the old node's own record: the rows that wait on
+     * no other row of the batch (the entries) inherit the old node's upstream dependencies, the rows
+     * nothing in the batch waits on (the exits) take over its downstream dependents, and the old node
+     * leaves the table in the same write. The batch lands with the old node's status (todo or shelved);
+     * a node that has already started — delivered, held by a line, or walked in a line's `path` — is
+     * refused with `node_started` before a byte moves. The whole seam is wired in memory and checked
+     * for cycles as a whole (`detectCycle`), because the edge-level check cannot judge a half-rewired
+     * graph; then both records land under this one lock: the graph first, then the line account's
+     * subgraph (the lines that colored the old node in color the batch in instead), and the old node's
+     * directory and session file go with it, as `dag rm` takes them.
+     */
+    async split(id: string, rows: readonly DagAddManyRow[]): Promise<DagSplitReading> {
+      return mutate(async (ledger) => {
+        const { nodes } = ledger;
+        const uid = resolveNodeId(id, nodes);
+        const old = nodes[uid]!;
+        const title = old.title ?? '';
+        // The line account is read under this same lock: whether the node has started is a fact of the
+        // lines (a claim, a walked step), and the subgraph it is colored into is rewritten below.
+        const state = await readStateLedger(paths);
+        const coloring = splitColoringOf(state, uid);
+        if ((old.status ?? 'todo') === 'completed') {
+          throw new RecordError(
+            'node_started',
+            paths.ideasJson,
+            `node ${uid}${title ? ` (${title})` : ''} is already delivered (status=completed); ` +
+              'dag split replaces a node that has not started yet. Nothing was changed.',
+          );
+        }
+        if (coloring.holding.length > 0) {
+          throw new RecordError(
+            'node_started',
+            paths.stateJson,
+            `node ${uid}${title ? ` (${title})` : ''} is held by cycle ${JSON.stringify(coloring.holding)} ` +
+              'right now: it is work in hand, and dag split replaces a node that has not started yet. ' +
+              'Nothing was changed.',
+          );
+        }
+        if (coloring.walked.length > 0) {
+          throw new RecordError(
+            'node_started',
+            paths.stateJson,
+            `node ${uid}${title ? ` (${title})` : ''} has already been walked in cycle ` +
+              `${JSON.stringify(coloring.walked)}'s path; dag split replaces a node that has not started ` +
+              'yet. Nothing was changed.',
+          );
+        }
+
+        // The batch is shaped and every row judged before anything is inserted: a bad row refuses the
+        // call with the graph and the line account untouched.
+        const status: NodeStatus = (old.status ?? 'todo') === 'shelved' ? 'shelved' : 'todo';
+        const { prepared, byRef } = shapeBatchRows(nodes, rows, nowMicro(), status);
+        // A row may name the graph's own ids as dependencies, but not the node that is leaving: that
+        // node's upstreams are the entries' inheritance, not a dependency anybody may write down.
+        for (const row of prepared) {
+          for (const dep of normalizeTags(row.dependsOn)) {
+            if (byRef.has(dep)) continue;
+            if (resolveNodeKey(dep, nodes) === uid) {
+              throw new Error(
+                `row ${row.at}: depends_on names the node being split (${uid}); ` +
+                  "its upstream dependencies pass to the subgraph's entry nodes",
+              );
+            }
+          }
+        }
+
+        // The seam, read off the old record before it leaves the table: what it waited on and who
+        // waits on it. A dangling upstream is not inherited (an edge to nothing was no edge).
+        const upstream = [...(old.dependencies ?? [])].filter((dep) => ownsKey(nodes, dep));
+        const downstream = Object.entries(nodes)
+          .filter(([, node]) => (node.dependencies ?? []).includes(uid))
+          .map(([dependent]) => dependent);
+
+        // The batch's two ends: a row no other row names is an exit (a row without a `ref` can be named
+        // by nobody, so it is an exit too), and a row waiting on no other row is an entry.
+        const namedByOther = new Set<string>();
+        for (const row of prepared) {
+          for (const dep of normalizeTags(row.dependsOn)) {
+            const named = byRef.get(dep);
+            if (named !== undefined) namedByOther.add(named);
+          }
+        }
+        const entries = prepared.filter((row) =>
+          normalizeTags(row.dependsOn).every((dep) => !byRef.has(dep)),
+        );
+        const exits = prepared.filter((row) => !namedByOther.has(row.uid));
+
+        // The replacement, wired entirely in memory: the old node leaves, the batch arrives, every
+        // dependent waits on every exit instead, every entry takes the upstreams over, and the batch's
+        // own edges are wired last (a ref of this batch first, then the graph's ids, as `addMany` reads).
+        delete nodes[uid];
+        for (const row of prepared) nodes[row.uid] = row.node;
+        for (const dependent of downstream) {
+          const deps = nodes[dependent]!.dependencies ?? (nodes[dependent]!.dependencies = []);
+          const at = deps.indexOf(uid);
+          if (at >= 0) deps.splice(at, 1);
+          for (const exit of exits) linkOnce(nodes, dependent, exit.uid);
+        }
+        for (const entry of entries) {
+          for (const dep of upstream) linkOnce(nodes, entry.uid, dep);
+        }
+        for (const row of prepared) {
+          for (const dep of normalizeTags(row.dependsOn)) {
+            linkOnce(nodes, row.uid, byRef.get(dep) ?? resolveNodeId(dep, nodes));
+          }
+        }
+        // One whole-graph check, now that the seam is complete: an edge-level one would judge a graph
+        // that is half rewired, and a cycle that only the whole seam makes visible is exactly the one
+        // this check is here for.
+        const [hasCycle, cyclePath] = detectCycle(adjacency(nodes));
+        if (hasCycle) throw new Error(`cycle detected: ${cyclePath.join(' → ')}`);
+
+        // Only now does anything land: the batch's directories, one write of the graph, then the old
+        // node's directory and session file taken with it — the same departure `dag rm` gives a node.
+        for (const row of prepared) mkdirSync(nodeDir(paths, row.uid), { recursive: true });
+        await writeIdeas(ledger);
+        rmSync(nodeDir(paths, uid), { recursive: true, force: true });
+        rmSync(sessionNotePath(paths, uid), { force: true });
+        // The second record's write, under this same lock: the lines that colored the old node in color
+        // the batch in instead (in place, keeping the order they had). The graph landed first, so nobody
+        // is ever pointed at a node that is not on the table.
+        const cycles = swapColoredNode(state, uid, prepared.map((row) => row.uid));
+        if (cycles.length > 0) await writeStateLedger(paths, state);
+        // The session this batch was born in is noted per node, best effort (as `addMany` does).
+        const session = envSessionId();
+        if (session !== undefined) {
+          for (const row of prepared) {
+            try {
+              await appendSessionNote(root, row.uid, 'discussion', session);
+            } catch {
+              // The note is local corroboration that can be rebuilt from the session at hand.
+            }
+          }
+        }
+
+        return {
+          replaced: uid,
+          replaced_title: title,
+          nodes: prepared.map((row) => ({
+            ...row.node,
+            id: row.uid,
+            ...(row.ref === undefined ? {} : { ref: row.ref }),
+          })),
+          entries: entries.map((row) => row.uid),
+          exits: exits.map((row) => row.uid),
+          upstream,
+          downstream,
+          cycles,
+        };
       });
     },
 

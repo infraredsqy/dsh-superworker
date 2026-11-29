@@ -54,7 +54,9 @@ import {
  * - a line's subgraph is colored in explicitly (its `nodes` set): `cycle start --node`, `cycle add` and
  *   `dag add --cycle` write it, and only nodes in the set are ever scheduled, by DAG dependency order.
  *   Ownership is exclusive: an unfinished node is colored into at most one line at a time. Claiming
- *   (`hold`) colors the node in too, in the same write.
+ *   (`hold`) colors the node in too, in the same write. The graph layer's `split` is the one write that
+ *   takes a node back out: it swaps the old id for the batch that replaced it, in place, under the
+ *   graph's own lock (`splitColoringOf` reads the standing, `swapColoredNode` swaps, this module writes).
  * - starting a line colors and pins its opening nodes (`--node`): ready = todo and every dependency
  *   delivered (absent counts as delivered); the ranking puts importance first and urgency after (the same
  *   ordering rule as `dag list`); the claim ceiling is the line's `parallel` read off the chain (a line
@@ -463,6 +465,65 @@ export function cycleHoldingIds(record: CycleRecord): string[] {
 }
 
 /**
+ * One node's standing in the line account, as a replacement reads it before it changes anything: the
+ * lines holding it right now (a claim is work already in hand), and the lines whose `path` already
+ * walked it. The two readings come off the same readers every other consumer uses, so a split refuses
+ * exactly what the rest of the engine reads as "started".
+ */
+export interface SplitColoring {
+  readonly holding: readonly string[];
+  readonly walked: readonly string[];
+}
+
+export function splitColoringOf(ledger: StateLedger, nodeId: string): SplitColoring {
+  const ids = (records: CycleRecord[]): string[] => records.map((record) => String(record.id ?? ''));
+  return {
+    holding: ids(ledger.cycles.filter((record) => holdingIds(record).includes(nodeId))),
+    walked: ids(
+      ledger.cycles.filter((record) =>
+        ((record.path ?? []) as readonly { node?: unknown }[]).some((step) => step.node === nodeId),
+      ),
+    ),
+  };
+}
+
+/**
+ * Swap one node id for the batch that replaced it, in the subgraph of every line that colored it in:
+ * the batch lands where the old id stood (the order the line already had is kept), and nothing else
+ * about the line moves. The graph write that puts the batch on the table is the caller's — the one
+ * caller is the graph layer's split, and it holds the record lock across both writes.
+ *
+ * Hands back the ids of the lines it changed. The document is not written here: the caller hands the
+ * ledger to `writeStateLedger` when the list is not empty, so the swap and the caller's own change are
+ * one landing rather than two.
+ */
+export function swapColoredNode(
+  ledger: StateLedger,
+  oldId: string,
+  newIds: readonly string[],
+): string[] {
+  const changed: string[] = [];
+  for (const record of ledger.cycles) {
+    const colored = cycleNodesOf(record);
+    if (!colored.includes(oldId)) continue;
+    setNodes(record, colored.flatMap((id) => (id === oldId ? [...newIds] : [id])));
+    record.updated_at = nowSeconds();
+    changed.push(String(record.id ?? ''));
+  }
+  return changed;
+}
+
+/**
+ * Write state.json back: the whole document as it was, only the lines table changed, in construction
+ * order (state is not sorted). The one spelling of that write — every line verb and the graph layer's
+ * split (which changes the account under its own lock) come through here.
+ */
+export async function writeStateLedger(paths: RecordPaths, ledger: StateLedger): Promise<void> {
+  await atomicWriteJson(paths.stateJson, ledger.data, jsonOptionsForRecord('state'));
+}
+
+
+/**
  * The refusal of "this node is not on this line's claim list": the criterion and the sentence in one
  * place. The code is the error table's `not_holding`; the settle's gate, the ticket's gate and the
  * closing verb all throw this one error, so the same absence presents the same (coded) face on every
@@ -547,7 +608,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
 
   /** Write state.json: the whole document is written back as it was (only the cycles table is changed), in construction order (state is not sorted). */
   async function writeState(ledger: StateLedger): Promise<void> {
-    await atomicWriteJson(paths.stateJson, ledger.data, jsonOptionsForRecord('state'));
+    await writeStateLedger(paths, ledger);
   }
 
   /**

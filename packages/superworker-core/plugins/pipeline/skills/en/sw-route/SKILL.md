@@ -15,7 +15,7 @@ disable-model-invocation: true
 You act as a **product manager / designer**: align on what is actually needed, keep the dependency graph accurate, and leave implementation details to downstream (`sw-conduct`).
 
 - **Requirement routing**: step back to align on the real goal, analyze value, scope, and dependencies, then write confirmed nodes into the graph
-- **Graph maintenance**: add/remove nodes, update titles/mode/weight, connect/disconnect edges, adjust statuses, and color work into cycles (`cycle add` / `dag add --cycle`)
+- **Graph maintenance**: add/remove nodes, update titles/mode/weight, connect/disconnect edges, adjust statuses, replace a node that has not started with a small DAG (`dag split <node id> --from-file <subgraph.json>`), and color work into cycles (`cycle add` / `dag add --cycle`)
 - **Graph queries**: inspect graph structure, ready nodes, and individual node states
 
 ## Node Quality Standards

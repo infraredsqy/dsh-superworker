@@ -51,6 +51,31 @@ export interface DagAddManyRow {
   depends_on?: string[];
 }
 
+/**
+ * What one split did, as the engine read it: the node that left the graph, the batch that took its
+ * place, and the wiring across the seam — which rows are the subgraph's entries (they inherit the old
+ * node's upstreams) and which are its exits (they take over its downstreams), plus the lines whose
+ * subgraph now colors the batch in.
+ */
+export interface DagSplitReading {
+  /** The node that left the graph (its full id). */
+  replaced: string;
+  /** What it was called: the receipt says which node went away. */
+  replaced_title: string;
+  /** The nodes that took its place, in row order: the added record, its id, and the row's `ref` when it carried one. */
+  nodes: Array<AddedNode & { ref?: string }>;
+  /** The rows that wait on no other row of the batch (their internal in-degree is 0): each inherited the old node's upstreams. */
+  entries: string[];
+  /** The rows nothing else in the batch waits on (their internal out-degree is 0): each took over the old node's downstreams. */
+  exits: string[];
+  /** The upstream ids the entries inherited, in the old record's order. */
+  upstream: string[];
+  /** The dependent ids the exits took over, in the node table's order. */
+  downstream: string[];
+  /** The lines whose subgraph now colors the batch in, instead of the old node (empty when no line colored it in). */
+  cycles: string[];
+}
+
 /** Change one node: whichever key is given is the key that changes. */
 export interface DagUpdateInput {
   title?: string;
@@ -201,7 +226,7 @@ export interface DagInfo {
   unassigned?: true;
 }
 
-/** The graph namespace: reading and writing nodes and edges, these sixteen verbs. */
+/** The graph namespace: reading and writing nodes and edges, these seventeen verbs. */
 export interface DagNamespace {
   add(input: DagAddInput): Promise<AddedNode>;
   /**
@@ -209,6 +234,16 @@ export interface DagNamespace {
    * row, an unknown dependency or a cycle refuses the whole batch, writing not one byte.
    */
   addMany(rows: readonly DagAddManyRow[]): Promise<Array<AddedNode & { ref?: string }>>;
+  /**
+   * Replace one node that has not started yet with a whole subgraph — the batch takes `addMany`'s rows
+   * (the same cells, the same bad-row refusals, the same `ref` / `depends_on` vocabulary). The rows no
+   * other row depends on inherit every upstream the old node had; the rows nothing depends on take over
+   * every downstream; the rows land with the old node's status (todo / shelved), the old node leaves the
+   * graph in the same write, and the lines that colored it in color the batch in instead. A node that
+   * has started (delivered, held, or already walked) is refused with `node_started` and not one byte is
+   * written.
+   */
+  split(id: string, rows: readonly DagAddManyRow[]): Promise<DagSplitReading>;
   remove(id: string, options?: DagRemoveOptions): Promise<void>;
   update(id: string, patch: DagUpdateInput): Promise<NodeRecord>;
   /**

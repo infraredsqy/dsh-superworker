@@ -5,9 +5,11 @@
  * no `superworker` command and no fixture of its own: the panel reads through a port. The panel's copy and
  * layout are deliberately not measured here — they move far more often than the four things below,
  * and a test pinning them costs an edit per change; the readings that do need a record are walked by
- * hand. The one reading from a record that is measured here is which lines the panel names: the
+ * hand. The readings from a record that are measured here are which lines the panel names — the
  * record tells of one cell two lines color into their subgraph and one cell only a line holds, and
- * the board's two drawings have to say both. The map's touch road has its own file
+ * the board's two drawings have to say both — and which lines each drawing's scope control offers:
+ * a delivered phase is no row on the map with the milestones off, and still a row on the list. The
+ * map's touch road has its own file
  * (`client-map-gesture`): it is the map's wiring, not this artifact smoke test's business.
  *
  * Needs `lib/client.js`; `npm test` builds it first. Run `node --test tests/` without that build and
@@ -19,6 +21,45 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
+
+/** What the board's scope control offers right now, as the reader reads it: the row values, in order. */
+const scopeValues = (container) => [...container.querySelector('#node-scope').options].map((option) => option.value)
+
+/** The cells the map draws as their own cards, by id. */
+const drawnCells = (container) => [...container.querySelectorAll('#pane-nodes .superworker-mnode[data-id]')].map((card) => card.getAttribute('data-id'))
+
+/** The delivered phases the map folds into one card each, by the line's own id. */
+const drawnMilestones = (container) => [...container.querySelectorAll('#pane-nodes .superworker-mnode.is-milestone')].map((card) => card.getAttribute('data-cycle'))
+
+/** The cells the list stands up, by id. */
+const listedCells = (container) => [...container.querySelectorAll('#pane-nodes .superworker-row')].map((row) => row.getAttribute('data-id'))
+
+/** Press a tab by the pane it controls, and let what it starts land. */
+const openPane = async (mounted, pane) => {
+  const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === pane)
+  assert.notEqual(tab, undefined, `the ${pane} tab is not in the tab strip`)
+  await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+  await mounted.settle()
+}
+
+/** Press one of the node page's two drawings, and let what it starts land. */
+const openDrawing = async (mounted, mode) => {
+  const control = mounted.container.querySelector(`#node-mode-${mode}`)
+  assert.notEqual(control, null, `the ${mode} drawing is not offered`)
+  await mounted.act(async () => { control.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+  await mounted.settle()
+}
+
+/** Pick a scope row the way a reader does: the control's own change. */
+const pickScope = async (mounted, value) => {
+  const scope = mounted.container.querySelector('#node-scope')
+  assert.notEqual(scope, null, 'the scope control is missing')
+  await mounted.act(async () => {
+    scope.value = value
+    scope.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
+  })
+  await mounted.settle()
+}
 
 const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
@@ -112,6 +153,65 @@ const record = () => ({
       s2: { id: 's2', title: 'an idea turned into a node', note: '', status: 'promoted', promoted_to: 'n2', created_at: '2026-01-11T00:00:00Z' },
       s3: { id: 's3', title: 'an idea set aside', note: '', status: 'dropped', promoted_to: null, created_at: '2026-01-12T00:00:00Z' },
     },
+  }),
+})
+
+/** A record with one delivered phase and one line still in play: the map can fold the first into a
+ *  card and draw the second, so the two drawings' scope rows really can differ. */
+const deliveredRecord = () => ({
+  '.superworker/ideas.json': json({
+    nodes: {
+      p1: {
+        title: 'an early step',
+        mode: 'auto',
+        status: 'completed',
+        created_at: '2026-02-01T00:00:00.000Z',
+        completed_at: '2026-02-02T00:00:00.000Z',
+        dependencies: [],
+      },
+      p2: {
+        title: 'its follower',
+        mode: 'auto',
+        status: 'completed',
+        created_at: '2026-02-02T00:00:00.000Z',
+        completed_at: '2026-02-03T00:00:00.000Z',
+        dependencies: ['p1'],
+      },
+      r1: {
+        title: 'work in hand',
+        mode: 'auto',
+        status: 'todo',
+        created_at: '2026-02-04T00:00:00.000Z',
+        dependencies: ['p2'],
+      },
+    },
+  }),
+  '.superworker/state.json': json({
+    cycles: [
+      {
+        id: 'phase-one',
+        title: 'a delivered phase',
+        created_at: '2026-02-01T00:00:00.000Z',
+        updated_at: '2026-02-03T00:00:00.000Z',
+        policies: { issue_pool_weight_limit: 8 },
+        nodes: ['p1', 'p2'],
+        holding: [],
+        path: [
+          { node: 'p1', started_at: '2026-02-01T00:00:00.000Z', ended_at: '2026-02-02T00:00:00.000Z', result: 'completed' },
+          { node: 'p2', started_at: '2026-02-02T00:00:00.000Z', ended_at: '2026-02-03T00:00:00.000Z', result: 'completed' },
+        ],
+      },
+      {
+        id: 'live',
+        title: 'the open line',
+        created_at: '2026-02-04T00:00:00.000Z',
+        updated_at: '2026-02-04T00:00:00.000Z',
+        policies: { issue_pool_weight_limit: 8 },
+        nodes: ['r1'],
+        holding: [],
+        path: [],
+      },
+    ],
   }),
 })
 
@@ -384,5 +484,58 @@ test('SettingsSection forwards port to AnswerRow and reads/writes global answer 
 
   await act(async () => { root.unmount() })
   holder.remove()
+  await mounted.unmount()
+})
+
+test('the map offers the lines it draws: with the milestones off the delivered phase is no row and no card, on it is both', { skip: bundleSkip }, async () => {
+  /* With the switch off a delivered phase has no card and every cell it holds is off the page, so its
+   * row on the map would be a press that clears the map: the control must not offer it. */
+  const off = await mountBuiltPanel({ record: deliveredRecord() })
+  await openPane(off, 'pane-nodes')
+  assert.equal(off.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'the node page opens on the map')
+  assert.deepEqual(scopeValues(off.container), ['', 'live'], 'with the milestones off the map offers the line it draws, and not the delivered one')
+  assert.deepEqual(drawnCells(off.container), ['r1'], 'the work in hand is drawn')
+  assert.deepEqual(drawnMilestones(off.container), [], 'with the switch off no delivered phase stands on the map as a card')
+  assert.deepEqual(off.consoleErrors, [], 'there is an error in the console')
+  await off.unmount()
+
+  /* The switch on: the same phase has a card now, so the map offers its row. The rows follow what the
+   * map can draw rather than a list fixed elsewhere — that is the whole rule being locked. */
+  const on = await mountBuiltPanel({ record: deliveredRecord(), settingsForm: fakeSettingsForm({ showMilestones: true }) })
+  await openPane(on, 'pane-nodes')
+  assert.deepEqual(scopeValues(on.container), ['', 'phase-one', 'live'], 'with the milestones on the map offers the phase it folds into a card')
+  assert.deepEqual(drawnMilestones(on.container), ['phase-one'], 'the delivered phase is one card')
+  assert.deepEqual(drawnCells(on.container), ['r1'], 'the work in hand is still drawn')
+  assert.deepEqual(on.consoleErrors, [], 'there is an error in the console')
+  await on.unmount()
+})
+
+test('the list offers the lines it can list even with the milestones off: the delivered phase stays a row, selectable, its cells listed', { skip: bundleSkip }, async () => {
+  const mounted = await mountBuiltPanel({ record: deliveredRecord() })
+  await openPane(mounted, 'pane-nodes')
+  await openDrawing(mounted, 'detail')
+  assert.equal(mounted.container.querySelector('#node-mode-detail').getAttribute('aria-pressed'), 'true', 'the list is the drawing in front')
+  assert.deepEqual(scopeValues(mounted.container), ['', 'phase-one', 'live'], 'the milestone switch is the map\'s reading, so it takes no row off the list')
+  await pickScope(mounted, 'phase-one')
+  assert.equal(mounted.container.querySelector('#node-scope').value, 'phase-one', 'the delivered phase is selectable on the list')
+  assert.deepEqual(listedCells(mounted.container).sort(), ['p1', 'p2'], 'the delivered phase\'s cells are listed under it')
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  await mounted.unmount()
+})
+
+test('a pick the drawing in front cannot show reads as the whole workspace: switching the drawing falls back to the default scope, not a blank one', { skip: bundleSkip }, async () => {
+  const mounted = await mountBuiltPanel({ record: deliveredRecord() })
+  await openPane(mounted, 'pane-nodes')
+  await openDrawing(mounted, 'detail')
+  await pickScope(mounted, 'phase-one')
+  assert.equal(mounted.container.querySelector('#node-scope').value, 'phase-one', 'the delivered phase is picked on the list')
+  await openDrawing(mounted, 'map')
+  const scope = mounted.container.querySelector('#node-scope')
+  assert.equal(scope.value, '', 'the map cannot show that line, so the pick reads as the whole workspace')
+  assert.deepEqual([...scope.selectedOptions].map((option) => option.value), [''], 'a default scope stands selected, not nothing')
+  assert.deepEqual(scopeValues(mounted.container), ['', 'live'], 'the row the map cannot draw is not offered while the map stands in front')
+  assert.deepEqual(drawnCells(mounted.container), ['r1'], 'the whole workspace on the map is the work it draws')
+  assert.deepEqual(drawnMilestones(mounted.container), [], 'with the switch off no card stands in for the delivered phase')
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   await mounted.unmount()
 })

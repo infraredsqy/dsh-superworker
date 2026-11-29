@@ -101,6 +101,9 @@ export const zh = {
   'settings.other-states.desc': '开启后，除未解决问题外，一并显示已承认、已驳回与已解决的问题。',
   'settings.closed-sparks.label': '脑洞面板显示已转化/已放弃的脑洞',
   'settings.closed-sparks.desc': '开启后，除未转化的脑洞外，一并显示已转化与已放弃的脑洞。',
+  /* A finished line is a landmark on the map, and the map opens on the work still in play. */
+  'settings.milestones.label': '在概览地图上显示已归档里程碑',
+  'settings.milestones.desc': '开启后，已归档的管线在地图上收成一张里程碑卡片，可展开查看其中的节点；关闭时这些管线连同仅属于它们的节点一并收起。',
   'settings.auto-relay.label': '节点完成后自动启动下一节点',
   'settings.auto-relay.desc': '开启后，当前节点完成并满足派发条件时自动开启下一节点会话；关闭则暂停等待手动启动。',
   'settings.inject.label': '向会话上下文注入生效指令',
@@ -149,6 +152,12 @@ export const zh = {
   'map.refresh.aria': '重新读一遍',
   'map.card.aria': '{node} 的会话',
   'map.card.go': '再按一下去这条会话',
+  /* 一条已交付的管线在地图上就是一张卡片：这个词说它是什么，数字说它代表几个节点，时刻是其中
+   * 最后一次交付。 */
+  'map.milestone.word': '里程碑',
+  'map.milestone.cells.one': ' 个节点',
+  'map.milestone.cells.other': ' 个节点',
+  'map.milestone.history.aria': '里程碑内的节点',
 
   /* ── The list ─────────────────────────────────────────────────────────────────────────────── */
   'detail.folded.cells.one': ' 格',

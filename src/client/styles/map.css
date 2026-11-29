@@ -278,6 +278,99 @@
   display: none;
 }
 
+/* ---- The folded phase ----------------------------------------------------
+ *
+ * A delivered line stands where its cells used to: one card of the same box, wearing the delivered
+ * frame those cells wore. What tells it apart is what it says, not another colour — the word
+ * 「里程碑」 in the tag slot, and a count with its unit beside it.
+ *
+ * Its container reading is a second line inside the frame, not a raised ground: the ground is the
+ * channel that says whether this card is in the reader's ink, and a milestone outside the focus owes
+ * the same dimmed ground every other unlit card has. Told on the ground, the raised fill would keep
+ * saying "in ink" on a card the scope has already taken out. The inner line takes `--edge-mix` like
+ * the frame does, so it dims with it. */
+.superworker-page .superworker-mnode.is-milestone {
+  --edge: var(--superworker-state-done);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--edge) var(--edge-mix), transparent);
+}
+
+/* The middle tier keeps a card's title alone — except a milestone, whose whole point is that it
+ * stands for a batch: its count stays, sized to survive the tier, while the word and the moment
+ * leave with the rest of the caption. Without this the tier the overview is read in shows a
+ * milestone and a single cell as the same card. Below the title tier every card is ground and frame
+ * (the drawing says so above), so there a milestone is followed in by its inner line, not by words
+ * that no longer read. */
+.superworker-page .superworker-field.is-lod-mid .superworker-mnode.is-milestone .superworker-mmeta {
+  display: flex;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 20px;
+}
+
+.superworker-page .superworker-field.is-lod-mid .superworker-mnode.is-milestone .superworker-mtag,
+.superworker-page .superworker-field.is-lod-mid .superworker-mnode.is-milestone .superworker-mtime {
+  display: none;
+}
+
+/* ---- The history a milestone stands for ----------------------------------
+ *
+ * Opened in place, over the drawing, hanging off the opened card's own foot edge: the panel takes
+ * the camera but not its scale, so the rows read at any zoom, and it covers the ground instead of
+ * re-flowing it. Opening a fold must never cost the reader their place on the page.
+ *
+ * Its height is not a constant here: it is the room the field really has on the side the panel took,
+ * measured when it opens and written on the element. A fixed box reaches past the edge of a fitted
+ * page — the lowest shelf is exactly where this card stands — and the rows past it are unreadable.
+ * Where the rows cannot fit below the card the panel folds up over it, which moves the panel and
+ * never the drawing.
+ *
+ * It is anchored by its own edges, and the sheet moves it on neither axis vertically: `top` is the
+ * panel's top edge whether it hangs below its card or folds up over it, and `left` is its centre
+ * (hence the half-width shift) wherever the drawing could hold it across the field.
+ *
+ * Its own rows are the panel's ordinary reading row — a name and the moment it was delivered —
+ * because a milestone's history is a list of cells, and cells already have a way of being read. */
+.superworker-page .superworker-mhistory {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, 0);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 340px;
+  overflow: auto;
+  /* The field keeps the page's own touch gestures out of the drawing, and this panel is a list
+     standing in it: it says which gesture it keeps, so a finger on the rows scrolls them. */
+  touch-action: pan-y;
+  padding: 10px 14px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+}
+
+.superworker-page .superworker-mhistory-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-mhistory-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-mhistory-time {
+  flex: none;
+  font-size: 10px;
+  color: var(--dsw-alias-label-caption);
+}
+
 /* ---- The two buttons at the top right ------------------------------------ */
 
 .superworker-page .superworker-tools {

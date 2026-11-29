@@ -10,11 +10,13 @@
  * already in focus goes to that card's session.
  *
  * Nothing here computes a reading: a rank, a lit set and a gate word are all read from the model and
- * from `map-layout.ts`.
+ * from `map-layout.ts`. Which lines are over is the model's too (`readMilestones`), and folding them
+ * into one card each is `map-layout.ts`'s (`foldMilestones`); this file holds the one thing left —
+ * which card the reader opened.
  */
 import * as React from 'react'
 import type { NodeReading, ProjectReading } from '../model/index.ts'
-import { belongsTo, bucketOf, ownersOf } from '../model/index.ts'
+import { belongsTo, bucketOf, ownersOf, readMilestones } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { Translate } from './locale.ts'
 import {
@@ -23,7 +25,11 @@ import {
   CARD_H,
   emphasisOf,
   fitView,
+  foldMilestones,
   focusView,
+  HISTORY_GAP,
+  historyBox,
+  historyLeft,
   lodOf,
   panView,
   place,
@@ -31,12 +37,13 @@ import {
   rubberView,
   wirePath,
   zoomAt,
+  type MilestoneCard,
   type Size,
   type View,
 } from './map-layout.ts'
 import { runningTitle, StrandedMark } from './marks.tsx'
 import { nodeHover, nodeName } from './nodes.ts'
-import { gateWord, timeOf } from './words.ts'
+import { gateWord, timeOf, unit } from './words.ts'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
 const FALLBACK: Size = { w: 1280, h: 720 }
@@ -46,6 +53,18 @@ const SETTLE_MS = 240
 
 /** How far a press may wander before it reads as a drag: under this it is still a press. */
 const PAN_SLOP = 4
+
+/**
+ * The layers the drawing hosts for the reader's own use: the tool rail, and an open history whose
+ * rows are a list to scroll. A wheel, a press or a finger landing on one of them belongs to that
+ * layer, not to the page under it — the panel scrolls its rows and the camera stays where it was.
+ */
+const OWN_LAYER = '.superworker-tools, .superworker-mhistory'
+
+function onOwnLayer(target: EventTarget | null): boolean {
+  const element = target as Element | null
+  return element !== null && typeof element.closest === 'function' && element.closest(OWN_LAYER) !== null
+}
 
 /**
  * The curve the page comes back on: an ease-out that runs a few percent past its rest and settles.
@@ -65,13 +84,23 @@ export interface NodeGo {
 
 type Mode = 'fit' | 'focus' | 'free'
 
+/** The box the open history stands in, and which milestone's history it was measured for. */
+interface HistoryAt {
+  /** The milestone whose rows this box was measured against; another card's open starts unmeasured. */
+  readonly card: string | null
+  readonly top: number
+  readonly maxHeight: number
+  /** The panel's measured width, which is what the horizontal clamp is asked with. */
+  readonly width: number
+}
+
 /**
  * The drawing itself, without the frame it stands in: the pane shell, the band and the switch
  * between the two drawings are the pane's (`board.tsx`).
  * @param props - Whether this drawing is the one on screen (a hidden pane measures nothing, and a
  *   drawing measured at zero puts its whole canvas at the origin), whether it is mounted but behind
- *   the other drawing, the reading, where a card's press goes, the stranded claims, the refresh, and
- *   the scope the drawing is filtered to.
+ *   the other drawing, the reading, where a card's press goes, the stranded claims, the refresh, the
+ *   scope the drawing is filtered to, and whether the delivered phases are on the page.
  */
 export function MapBody(props: {
   readonly active: boolean
@@ -85,6 +114,11 @@ export function MapBody(props: {
   readonly onRefresh: () => void
   /** The cells in scope: a line's id, or `null` for the whole workspace. */
   readonly scope: string | null
+  /**
+   * Whether a delivered line stands on the page as its milestone. Off, the finished phases and the
+   * cells only they hold leave the drawing, and the page is the work still in play.
+   */
+  readonly showMilestones: boolean
 }): React.ReactElement {
   const t = useT()
   const field = React.useRef<HTMLDivElement | null>(null)
@@ -119,6 +153,14 @@ export function MapBody(props: {
    * under the pointer rather than the drawing having jumped. */
   const [grabbing, setGrabbing] = React.useState(false)
   const [focusId, setFocusId] = React.useState<string | null>(null)
+  /* The milestone whose history stands open. One at a time: the drawing answers one question about
+   * the past, and two open histories would be two answers side by side. */
+  const [openCard, setOpenCard] = React.useState<string | null>(null)
+  /* The open history's panel, and the box it was measured into: the panel is an overlay, and where
+   * it stands is read off the field's own room once it is in the page, never assumed from a fixed
+   * height. `card` is which milestone's box this is, so a fresh open is measured before it is drawn. */
+  const historyPanel = React.useRef<HTMLDivElement | null>(null)
+  const [historyAt, setHistoryAt] = React.useState<HistoryAt>({ card: null, top: 0, maxHeight: 0, width: 0 })
 
   const scope = props.scope
   /* The drawn cells: the scope is a filter, so a scoped drawing is this one with the other lines'
@@ -128,7 +170,18 @@ export function MapBody(props: {
     return scope === null ? all : all.filter((node) => belongsTo(node, scope))
   }, [props.project, scope])
   const edges = props.project?.graph.edges ?? []
-  const head = React.useMemo(() => rankedOf(nodes)[0]?.id ?? null, [nodes])
+  /* Which lines are over is the model's reading of the record; folding them is the drawing's. One
+   * step, before anything is ranked or placed, so nothing downstream ever sees a cell that the fold
+   * took off the page. */
+  const milestones = React.useMemo(
+    () => (props.project === null ? [] : readMilestones(props.project)),
+    [props.project],
+  )
+  const fold = React.useMemo(
+    () => foldMilestones({ nodes, edges, milestones, show: props.showMilestones }),
+    [nodes, edges, milestones, props.showMilestones],
+  )
+  const head = React.useMemo(() => rankedOf(fold.nodes)[0]?.id ?? null, [fold.nodes])
 
   /* The focus follows the drawing and the record: a card that is no longer drawn hands the focus to
    * the first card of what is left, and a scope the reader picked in the band moves it there and
@@ -141,15 +194,16 @@ export function MapBody(props: {
     if (moved) {
       setFocusId(head)
       setMode('focus')
+      setOpenCard(null)
       return
     }
-    if (focusId !== null && nodes.some((node) => node.id === focusId)) return
+    if (focusId !== null && fold.nodes.some((node) => node.id === focusId)) return
     setFocusId(head)
-  }, [scope, nodes, focusId, head])
+  }, [scope, fold.nodes, focusId, head])
 
   const placement = React.useMemo(
-    () => place({ nodes, edges, cap: CAP, focus: focusId }),
-    [nodes, edges, focusId],
+    () => place({ nodes: fold.nodes, edges: fold.edges, cap: CAP, focus: focusId, milestones: fold.cards }),
+    [fold, focusId],
   )
   const emphasis = React.useMemo(() => emphasisOf(placement, focusId, scope), [placement, focusId, scope])
 
@@ -236,6 +290,9 @@ export function MapBody(props: {
     if (held === null) return undefined
     const onWheel = (event: WheelEvent): void => {
       if (event.ctrlKey) return
+      /* A history under the pointer scrolls its own rows: the wheel is the gesture that list has,
+       * and taking it for a zoom leaves a panel that says `overflow: auto` and cannot be read. */
+      if (onOwnLayer(event.target)) return
       event.preventDefault()
       stopSettle()
       const rect = held.getBoundingClientRect()
@@ -348,7 +405,7 @@ export function MapBody(props: {
         if (a !== null && joined !== null) pinchFrom(a, joined)
         return
       }
-      if ((event.target as Element).closest('.superworker-tools') !== null) return
+      if (onOwnLayer(event.target)) return
       const first = event.changedTouches[0]
       if (first === undefined) return
       touchId.current = first.identifier
@@ -428,7 +485,7 @@ export function MapBody(props: {
     /* A touch presses by the touch listeners' road as well: its pointer twin must not re-anchor the
      * pan (a second finger landing would move the anchor out from under the first). */
     if (event.pointerType === 'touch') return
-    if ((event.target as Element).closest('.superworker-tools') !== null) return
+    if (onOwnLayer(event.target)) return
     beginPan(event.clientX, event.clientY)
   }
 
@@ -486,6 +543,54 @@ export function MapBody(props: {
     if (target !== null) props.go?.open(target)
   }
 
+  /** One press on a milestone: open what it stands for, or put it away. It never moves the drawing. */
+  const pressMilestone = (id: string): void => {
+    if (dragged.current) {
+      dragged.current = false
+      return
+    }
+    setOpenCard((held) => (held === id ? null : id))
+  }
+
+  /* The open history, and where its card stands on screen: the panel hangs off the card's own foot
+   * edge rather than off a corner of the page, so the reader sees which fold it belongs to. It takes
+   * the camera but not the canvas's scale — a history read at a zoomed-out scale would be unreadable,
+   * and one scaled up would put three rows off the viewport.
+   *
+   * It is an overlay, so it is measured against the field's own room the moment it is in the page:
+   * the rows hang below the card where they fit, fold above it where they do not, and never reach
+   * past the field. One commit of no height, then the box the room really grants — a panel drawn
+   * from a geometry that was never measured is what put four fifths of it past the edge. */
+  const openHistory = openCard === null
+    ? null
+    : (placement.cards.find((card) => card.id === openCard) ?? null)
+  const openAt = openHistory === null ? undefined : placement.pos[openHistory.id]
+  const cardFoot = openAt === undefined ? 0 : (openAt.y + CARD_H / 2) * camera.s + camera.ty
+  React.useLayoutEffect(() => {
+    const panel = historyPanel.current
+    if (openCard === null || openAt === undefined || panel === null) return
+    /* `scrollHeight` is the rows' own height, which the committed box (no height at all, on a first
+       open) does not clip: the panel is measured, not estimated. */
+    const box = historyBox(size, cardFoot - CARD_H * camera.s, cardFoot, panel.scrollHeight)
+    /* The width the sheet gives the panel, measured rather than assumed: the horizontal clamp is
+     * asked with it, and the number belongs to the page, not to this file. */
+    const width = panel.offsetWidth
+    setHistoryAt((held) => (
+      held.card === openCard && held.top === box.top && held.maxHeight === box.maxHeight && held.width === width
+        ? held
+        : { card: openCard, top: box.top, maxHeight: box.maxHeight, width }
+    ))
+  }, [openCard, openAt, cardFoot, camera.s, size])
+  const standing = openAt !== undefined && historyAt.card === openCard
+  /* The panel's own left is the sheet's `translateX(-50%)` centre, so what this writes is the centre
+   * the field allows: a card near an edge hands the panel a few pixels of margin rather than half
+   * its rows outside. Opening a history still moves the drawing not at all. */
+  const historyStyle: React.CSSProperties | null = openAt === undefined ? null : {
+    left: `${String(historyLeft(size, openAt.x * camera.s + camera.tx, standing ? historyAt.width : 0))}px`,
+    top: `${String(standing ? historyAt.top : cardFoot + HISTORY_GAP)}px`,
+    maxHeight: `${String(standing ? historyAt.maxHeight : 0)}px`,
+  }
+
   const lod = lodOf(camera.s)
   const canvasStyle: React.CSSProperties = {
     width: `${String(placement.width)}px`,
@@ -514,7 +619,7 @@ export function MapBody(props: {
         <div className="superworker-canvas" style={canvasStyle}>
           <svg className="superworker-wires" width={placement.width} height={placement.height} aria-hidden="true">
             <g>
-              {edges
+              {fold.edges
                 .filter((edge) => placement.pos[edge.from] !== undefined && placement.pos[edge.to] !== undefined)
                 .map((edge) => (
                   <path
@@ -555,8 +660,38 @@ export function MapBody(props: {
                 />
               )
             })}
+            {/* The folded phases: one card where a whole delivered line used to stand. They share the
+                cells' box and the cells' marks, because they are cards of the same drawing — what
+                makes them a milestone is the count they carry and the word beside it. */}
+            {placement.cards.map((card) => {
+              const at = placement.pos[card.id]
+              const project = props.project
+              if (at === undefined || project === null) return null
+              return (
+                <Milestone
+                  key={card.id}
+                  card={card}
+                  point={at}
+                  lit={emphasis.lit.has(card.id)}
+                  open={card.id === openCard}
+                  at={project.at}
+                  t={t}
+                  onPress={() => pressMilestone(card.id)}
+                />
+              )
+            })}
           </div>
         </div>
+
+        {openHistory === null || historyStyle === null || props.project === null ? null : (
+          <MilestoneHistory
+            card={openHistory}
+            project={props.project}
+            style={historyStyle}
+            panel={historyPanel}
+            t={t}
+          />
+        )}
 
         <div className="superworker-tools">
           <button
@@ -658,6 +793,92 @@ function Card(props: {
         <span className="superworker-mtime superworker-num">{moment === null ? '' : timeOf(t, moment, props.at)}</span>
       </span>
     </button>
+  )
+}
+
+/**
+ * One milestone: a whole delivered line standing where its cells used to, wearing the delivered
+ * frame they wore. Its title is the line's own, and its foot row says the two things a summary owes
+ * — how many cells it stands for, and when the last of them was delivered.
+ *
+ * A line whose record wrote no title is headed by its id, which is the record's own word for it; a
+ * line whose cells carry no delivery moment prints no moment rather than a placeholder. Pressing it
+ * opens that history in place, which is why the card is the button and the drawing never moves.
+ */
+function Milestone(props: {
+  readonly card: MilestoneCard
+  readonly point: { readonly x: number; readonly y: number }
+  readonly lit: boolean
+  readonly open: boolean
+  /** The moment the reading was taken: every stamp on this page is read against it. */
+  readonly at: Date
+  readonly t: Translate
+  readonly onPress: () => void
+}): React.ReactElement {
+  const { card, t } = props
+  return (
+    <button
+      type="button"
+      className={`superworker-mnode is-milestone${props.lit ? ' is-lit' : ''}`}
+      data-cycle={card.cycleId}
+      style={{ left: `${String(props.point.x)}px`, top: `${String(props.point.y)}px` }}
+      aria-expanded={props.open}
+      onClick={props.onPress}
+    >
+      <span className="superworker-mtitle">{card.title ?? card.cycleId}</span>
+      <span className="superworker-mmeta">
+        <span className="superworker-mtag">{t('map.milestone.word')}</span>
+        <b className="superworker-num">{String(card.count)}</b>
+        {unit(t, 'map.milestone.cells.one', 'map.milestone.cells.other', card.count)}
+        {card.completedAt === null
+          ? null
+          : <span className="superworker-mtime superworker-num">{timeOf(t, card.completedAt, props.at)}</span>}
+      </span>
+    </button>
+  )
+}
+
+/**
+ * The cells one milestone stands for: the history a reader opened it to see, hanging off the card's
+ * own foot edge on the screen rather than on the canvas. It takes the camera but not its scale, so a
+ * reader zoomed out to the whole drawing can still read the rows; the drawing's own geometry is
+ * untouched, which is what keeps opening a fold from costing the reader their place.
+ *
+ * Where it stands and how tall it may be are measured by the drawing (`historyBox`), because the room
+ * a panel has is the field's, not this component's: the box hangs off the card's head edge instead of
+ * its foot when the rows could not fit below, and `top` is the panel's own top edge either way.
+ */
+function MilestoneHistory(props: {
+  readonly card: MilestoneCard
+  readonly project: ProjectReading
+  readonly style: React.CSSProperties
+  /** The measured box itself, read back once it is in the page. */
+  readonly panel: React.MutableRefObject<HTMLDivElement | null>
+  readonly t: Translate
+}): React.ReactElement {
+  return (
+    <div
+      className="superworker-mhistory"
+      role="region"
+      aria-label={props.t('map.milestone.history.aria')}
+      ref={props.panel}
+      style={props.style}
+    >
+      {props.card.nodeIds.map((id) => {
+        const node = props.project.nodeById[id]
+        if (node === undefined) return null
+        return (
+          <div key={id} className="superworker-mhistory-row">
+            <span className="superworker-mhistory-name">{nodeName(node)}</span>
+            {/* The moment a delivered cell speaks of is its delivery; one the record never wrote
+                stays blank rather than wearing a placeholder. */}
+            {node.completedAt === null
+              ? null
+              : <span className="superworker-mhistory-time superworker-num">{timeOf(props.t, node.completedAt, props.project.at)}</span>}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 

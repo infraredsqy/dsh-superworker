@@ -996,6 +996,37 @@ const GROUPS = {
         "summary": "Add a new idea node"
       },
       {
+        "word": "split",
+        "prog": "dag split",
+        "description": null,
+        "positionals": [
+          {
+            "name": "uuid",
+            "metavar": "uuid",
+            "required": true,
+            "help": "Node UUID (the node being replaced)"
+          }
+        ],
+        "options": [
+          {
+            "flags": [
+              "-h",
+              "--help"
+            ],
+            "help": "show this help message and exit",
+          },
+          {
+            "flags": [
+              "--from-file"
+            ],
+            "metavar": "FILE",
+            "help": "The replacement subgraph as a JSON file: one row per node in the same shape `dag add --from-file` takes (a row may carry a `ref` this file's own `depends_on` can name, and ids already on the graph for anything else). Only a node that has not started yet can be replaced (todo or shelved, held by no line, walked in no line's path): the rows that wait on no other row of the file inherit the old node's upstreams, the rows nothing in the file waits on take over its downstreams, the rows land with the old node's status, and a line that colored the old node in colors the batch in instead. The node being replaced leaves the graph the way `dag rm` takes a node: its node directory and its `spec.md` (when one was written) are removed with it, and no spec.md is written for the new nodes. One graph write and one line-account write under the one lock; any bad row, unknown dependency or cycle refuses the whole call with not one byte written. Store temporary subgraph files under `.superworker/meta/batch/` and delete them after running"
+          }
+        ],
+        "group": "dag",
+        "summary": "Replace one not-yet-started node with a subgraph"
+      },
+      {
         "word": "rm",
         "prog": "dag rm",
         "description": null,

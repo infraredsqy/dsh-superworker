@@ -208,6 +208,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * through, so the next field that becomes writable here does not have to be re-plumbed onto a
    * second pipe (a direct store read that quietly disagrees with the local copy). */
   const [archived] = usePreference<boolean>(stored.archived)
+  /* Whether the map stands a delivered line on its page as that line's milestone. Like the archived
+   * flag above, only the settings page flips it; this screen reads it on the same road as the rest. */
+  const [milestones] = usePreference<boolean>(stored.milestones)
   const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
   const [notes, setNotes] = React.useState<Readonly<Record<string, string>>>(NO_NOTES)
   /* Where each node was born: the conversation that created it. A different question from `notes`,
@@ -728,6 +731,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             onAdopt={(nodes, cycle, title) => (
               onWrite(() => port.adoptNodes(sessionId ?? '', workspaceRoot, nodes, cycle, title))
             )}
+            showMilestones={milestones}
           />
 
           <NotesPane

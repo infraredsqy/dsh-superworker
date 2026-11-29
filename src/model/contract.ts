@@ -209,6 +209,33 @@ export interface CycleReading {
 }
 
 /**
+ * One delivered line, folded: the milestone a drawing may stand in place of its cells.
+ *
+ * A line is archived when its subgraph is fully delivered and nothing is held — a derived reading of
+ * the records, never a stored flag (see {@link CycleReading.state}). These are the four facts a
+ * milestone card is made of and nothing more: which cells it stands for, how many of them, when the
+ * last of them was delivered, and the outside cells the line as a whole waits on and is waited on by
+ * — aggregated per outside cell, so a dozen edges into one neighbour read as the one relation they
+ * are.
+ */
+export interface MilestoneReading {
+  /** The line's own id: what the record calls this milestone. */
+  readonly cycleId: string
+  /** The line's own title, when the record wrote one. */
+  readonly title?: string
+  /** The cells this milestone stands for, in reading order. A cell already claimed by an earlier line's milestone of this list belongs to that one. */
+  readonly nodeIds: readonly string[]
+  /** How many cells it stands for: the length of {@link nodeIds}, stated once so a reader need not count. */
+  readonly count: number
+  /** The latest delivery moment among its cells; `null` when not one of them carries one — no moment is invented. */
+  readonly completedAt: Date | null
+  /** The outside cells its cells wait on, one entry per cell, in reading order. */
+  readonly up: readonly string[]
+  /** The outside cells that wait on its cells, one entry per cell, in reading order. */
+  readonly down: readonly string[]
+}
+
+/**
  * One group on the instruction ledger: the section piled by scope. A key as
  * the group head, a stack of entries beneath.
  *

@@ -66,10 +66,11 @@ test('a fully written settings document reads as those panel values', () => {
     showArchived: true,
     showOtherStates: true,
     showClosedSparks: true,
+    showMilestones: true,
     autoRelay: false,
     injectInstructions: false,
   })
-  assert.deepEqual(prefs, { tab: 'nodes', nodeMode: 'detail', overviewMode: 'brief', archived: true, otherStates: true, closedSparks: true, autoRelay: false, injectInstructions: false })
+  assert.deepEqual(prefs, { tab: 'nodes', nodeMode: 'detail', overviewMode: 'brief', archived: true, otherStates: true, closedSparks: true, milestones: true, autoRelay: false, injectInstructions: false })
 })
 
 test('sections that cannot be read fall back to the factory ones, the rest read through', () => {
@@ -97,7 +98,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', nodeMode: DEFAULT_PREFS.nodeMode, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true },
+    { tab: 'issue', nodeMode: DEFAULT_PREFS.nodeMode, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, milestones: false, autoRelay: true, injectInstructions: true },
   )
   /* The spark filter is off unless the document says exactly `true`: an older document never named
    * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
@@ -105,6 +106,12 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.equal(prefsFromSection({ showClosedSparks: true }).closedSparks, true)
   assert.equal(prefsFromSection({ showClosedSparks: 'yes' }).closedSparks, false)
   assert.equal(prefsFromSection({ showClosedSparks: 1 }).closedSparks, false)
+  /* The milestone switch reads the same way and starts off: a document that never named it opens
+   * the map on the work still in play, and a value nobody can read does not put the past back. */
+  assert.equal(prefsFromSection({}).milestones, false)
+  assert.equal(prefsFromSection({ showMilestones: true }).milestones, true)
+  assert.equal(prefsFromSection({ showMilestones: 'yes' }).milestones, false)
+  assert.equal(prefsFromSection({ showMilestones: 1 }).milestones, false)
   /* The relay switch reads `false` when the document says false; a value that is not a boolean
      (an older document, a hand edit) falls back to the factory default, which is on. */
   assert.deepEqual(prefsFromSection({ autoRelay: true }).autoRelay, true)
@@ -153,6 +160,12 @@ test('the write is one top-level set, its path the field table\'s own word', () 
     path: ['nodeMode'],
     value: 'detail',
   })
+  /* The milestone switch writes the one top-level field it is, spelled by the field table. */
+  assert.deepEqual(prefsWriteOp(PANEL_PREF_FIELDS.showMilestones, true), {
+    op: 'set',
+    path: ['showMilestones'],
+    value: true,
+  })
   /* A fresh object per call: callers mutating it must not leak elsewhere. */
   assert.notEqual(prefsWriteOp(PANEL_PREF_FIELDS.showArchived, true), prefsWriteOp(PANEL_PREF_FIELDS.showArchived, true))
 })
@@ -174,7 +187,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', nodeMode: 'detail', overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', nodeMode: 'detail', overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, milestones: false, autoRelay: true, injectInstructions: true })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)
@@ -357,6 +370,15 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     extra: {},
   })
   assert.equal(PANEL_PREF_DEFAULTS.showClosedSparks, false)
+  /* The milestone switch: the same boolean shape, and the default that keeps the map on the work
+   * still in play until a reader asks for the history. */
+  assert.deepEqual(read(PANEL_PREF_FIELDS.showMilestones), {
+    kind: 'boolean',
+    defaults: [PANEL_PREF_DEFAULTS.showMilestones],
+    extra: {},
+  })
+  assert.equal(PANEL_PREF_DEFAULTS.showMilestones, false)
+  assert.equal(DEFAULT_PREFS.milestones, false, 'the panel\'s own defaults carry the same answer, so an unwritten document cannot open the map on the past')
   /* The relay switch defaults to on: an untouched row must not silently turn the relay off. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.autoRelay), {
     kind: 'boolean',

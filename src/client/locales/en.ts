@@ -79,6 +79,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.other-states.desc': 'Include acknowledged, rejected, and resolved issues in the Issues panel.',
   'settings.closed-sparks.label': 'Show promoted and dropped sparks',
   'settings.closed-sparks.desc': 'Include promoted and dropped sparks in the Sparks panel.',
+  'settings.milestones.label': 'Show archived milestones on the map',
+  'settings.milestones.desc': 'Fold each archived line into one milestone card on the map, which opens to show the nodes it holds; when off, those lines and the nodes only they hold are folded away.',
   'settings.auto-relay.label': 'Auto-dispatch next node',
   'settings.auto-relay.desc': 'Automatically open the next node’s session when the current one settles and is ready; when off, wait for manual dispatch.',
   'settings.inject.label': 'Inject active instructions into session context',
@@ -122,6 +124,12 @@ export const en: Readonly<Record<WordKey, string>> = {
   'map.refresh.aria': 'Read the record again',
   'map.card.aria': 'Session for {node}',
   'map.card.go': 'press again to go to this session',
+  /* A delivered line stands on the page as one card. Its word names what the card is, the count
+   * names how many cells it stands for, and the moment is the last of those deliveries. */
+  'map.milestone.word': 'milestone',
+  'map.milestone.cells.one': ' node',
+  'map.milestone.cells.other': ' nodes',
+  'map.milestone.history.aria': 'The nodes in this milestone',
 
   /* ── The list ─────────────────────────────────────────────────────────────────────────────── */
   'detail.folded.cells.one': ' cell',

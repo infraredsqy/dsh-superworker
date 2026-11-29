@@ -113,6 +113,7 @@ const ERROR_EXIT_CODES: Readonly<Partial<Record<RecordErrorCode, number>>> = {
   layer_not_allowed: EXIT.refused,
   cycle_not_found: EXIT.refused,
   node_not_found: EXIT.refused,
+  node_started: EXIT.refused,
   ambiguous_holder: EXIT.refused,
   not_a_project: EXIT.refused,
   worktree_mode_unsupported: EXIT.refused,

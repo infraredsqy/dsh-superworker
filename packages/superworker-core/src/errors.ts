@@ -31,6 +31,12 @@
  *                        (only `off` / `fork` are: `reuse` is refused as soon as it is read), the
  *                        mode is handed back to the caller and nothing was touched.
  *
+ * The graph layer (`src/dag.ts`) adds one code of its own:
+ *
+ * - `node_started`       `dag split` named a node that has already started — delivered, held by a line,
+ *                        or walked in a line's `path` — so there is no unstarted node to replace;
+ *                        nothing was written.
+ *
  * The pipeline (`src/conductor.ts`) adds two codes of its own besides `dispatch_blocked`:
  *
  * - `dispatch_blocked`   dispatch was stopped by a gate: a plugin's (the reasons are listed one per
@@ -60,6 +66,7 @@ export type RecordErrorCode =
   | 'ambiguous_holder'
   | 'not_a_project'
   | 'invalid_config_file'
+  | 'node_started'
   | 'dispatch_blocked'
   | 'nothing_to_settle'
   | 'not_holding'

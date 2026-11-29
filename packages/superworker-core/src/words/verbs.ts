@@ -544,6 +544,35 @@ export const cycleRetryVerb = run("cycle retry", async (call) => {
 // ═══ dag: the graph ══════════════════════════════════════════════════════════
 
 /**
+ * The one reading of a row file: the file resolved by the caller (against the project root), its bytes
+ * parsed as the JSON array of rows a batch takes. The two batch words (`dag add --from-file` and
+ * `dag split --from-file`) both come through here, so the three refusals — unreadable, invalid JSON,
+ * not an array — are one set of sentences, and a row's own shape is judged once, by the engine.
+ */
+async function batchRowsFrom(
+  file: string,
+): Promise<{ rows: DagAddManyRow[] } | { refusal: ReturnType<typeof refuse> }> {
+  let text: string;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (error) {
+    return { refusal: refuse(`--from-file ${file} could not be read (${messageOf(error)})`) };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    return { refusal: refuse(`--from-file ${file} is not valid JSON (${messageOf(error)})`) };
+  }
+  if (!Array.isArray(parsed)) {
+    return {
+      refusal: refuse(`--from-file ${file} must hold a JSON array of rows (one object per node)`),
+    };
+  }
+  return { rows: parsed as DagAddManyRow[] };
+}
+
+/**
  * `dag add`: one node from a title, or a whole batch from a file. The file form is the same graph
  * write for every row: each row prints its id (and its `ref`, when it carried one) and where its
  * spec.md would go.
@@ -570,22 +599,9 @@ export const dagAddVerb = run("dag add", async (call) => {
       );
     }
     const file = resolve(root, String(values.from_file));
-    let text: string;
-    try {
-      text = await readFile(file, 'utf8');
-    } catch (error) {
-      return refuse(`--from-file ${file} could not be read (${messageOf(error)})`);
-    }
-    let rows: unknown;
-    try {
-      rows = JSON.parse(text);
-    } catch (error) {
-      return refuse(`--from-file ${file} is not valid JSON (${messageOf(error)})`);
-    }
-    if (!Array.isArray(rows)) {
-      return refuse(`--from-file ${file} must hold a JSON array of rows (one object per node)`);
-    }
-    const added = await superworker.ledger.dag.addMany(rows as DagAddManyRow[]);
+    const read = await batchRowsFrom(file);
+    if ('refusal' in read) return read.refusal;
+    const added = await superworker.ledger.dag.addMany(read.rows);
     const lines: string[] = [];
     for (const node of added) {
       lines.push(
@@ -618,6 +634,52 @@ export const dagAddVerb = run("dag add", async (call) => {
       `Node created: ${node.id}${colored !== undefined ? `  (cycle ${colored})` : ''}\n` +
       `Spec path (nonexistent): ${posix(spec)}`,
   };
+});
+
+/**
+ * `dag split`: replace one node that has not started with a subgraph read from a row file — the same
+ * rows `dag add --from-file` takes (a `ref` this file's own `depends_on` may name, and ids already on
+ * the graph for anything else). The receipt names the batch the way add does (id, its `ref`, where its
+ * spec.md would go) and says what crossed the seam: the upstreams the entry rows inherited, the
+ * downstreams the exit rows took over, and the line that colors the batch in instead. A refused target
+ * (delivered, held, or already walked) is the engine's own sentence, and not one byte moves.
+ */
+export const dagSplitVerb = run("dag split", async (call) => {
+  const { values, superworker, root } = call;
+  const id = call.at(0)!;
+  if (values.from_file === undefined) {
+    return refuse(
+      'dag split takes the replacement subgraph from a file: ' +
+        '`dag split <node-id> --from-file <subgraph.json>` (a JSON array of rows, one object per node)',
+      EXIT.refused,
+    );
+  }
+  const read = await batchRowsFrom(resolve(root, String(values.from_file)));
+  if ('refusal' in read) return read.refusal;
+  const split = await superworker.ledger.dag.split(id, read.rows);
+  const lines: string[] = [
+    `Replaced: ${split.replaced}  (${split.replaced_title})  →  ${split.nodes.length} node(s)`,
+  ];
+  for (const node of split.nodes) {
+    lines.push(
+      node.ref === undefined
+        ? `Node created: ${node.id}`
+        : `Node created: ${node.id}  (ref ${node.ref})`,
+    );
+    lines.push(`Spec path (nonexistent): ${posix(await superworker.ledger.dag.specPath(node.id))}`);
+  }
+  lines.push(
+    split.upstream.length === 0
+      ? 'Inherited upstream: none'
+      : `Inherited upstream: ${split.upstream.length} node(s) → ${split.entries.length} entry node(s)`,
+  );
+  lines.push(
+    split.downstream.length === 0
+      ? 'Took over downstream: none'
+      : `Took over downstream: ${split.downstream.length} node(s) → ${split.exits.length} exit node(s)`,
+  );
+  for (const cycle of split.cycles) lines.push(`Cycle ${cycle} colors the batch in instead`);
+  return { stdout: lines.join('\n') };
 });
 
 /** `dag rm`. */

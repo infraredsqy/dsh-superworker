@@ -205,6 +205,7 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 | --- | --- | --- |
 | `ledger.dag.add` | `add(input)` | 登记一个节点：标题必填，依赖、模式、重量可选（`inserted_by` 是插件落插入件时带的身份格，人写的 add 不写它） |
 | `ledger.dag.addMany` | `addMany(rows)` | 一批登记为一次图的写：行可带 `ref`，坏行 / 悬空依赖 / 成环拒整批，一个字节不落 |
+| `ledger.dag.split` | `split(id, rows)` | 把一个还没开始的节点换成整张子图：行的形状与 `addMany` 同形，入口行继承原节点的上游、出口行接管它的下游，落盘时继承原节点状态；已经开始（已交付 / 被线握着 / 已出过 path 步）的节点拒整批（`node_started`），一个字节不落；旧节点的目录与其 `spec.md` 一并移除（`dag rm` 口径） |
 | `ledger.dag.remove` | `remove(id, options?)` | 把节点取下图，它的会话档一并删掉；还有依赖者时拒绝，除非 `force` |
 | `ledger.dag.update` | `update(id, patch)` | 改节点的标题 / 模式 / 重量 |
 | `ledger.dag.link` | `link(id, dependsOn \| dependsOn[])` | 加依赖边；自查环，成环即拒绝；交数组时是一批、一次写入，全部落或一条都不落 |
@@ -231,6 +232,29 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 **`dag add --cycle` 是两段串行写。** 词面先落图、再把新节点 `attach` 进命中的线：染色被拒（线的 id
 不在册，或排他闸命中——节点已属另一条线）时，图上那一写不回滚，节点留在图上、读作 `unassigned`，
 等 `cycle add` 收编。
+
+**`split(id, rows)` 是一次替换、一把锁、两处书面。** 行是 `addMany` 的行（同一把坏行尺子，`ref` 在这一份
+文件里点自己人、点不到才按图上的 id 解析），交回 `DagSplitReading`：
+
+- **只换还没开始的节点。** 目标是 `todo` 或 `shelved`，且没有任何线握着它、它的 id 没出过任何一条线的
+  `path`；已交付（`completed`）、被握着、或已经走过一步的，一律拒绝码 `node_started`，图与线册一个字节都不
+  动。目标把状态传下去（`todo` → `todo`，`shelved` → `shelved`），不传别的：模式与重量由行自己说，
+  `inserted_by` 谁也说不出来——行键是封闭集合（`ref` / `title` / `mode` / `weight` / `depends_on`），替换落下
+  的就是手工节点，与 `dag rm` 之后重建同口径。插件若要靠 `ctx.nodesInsertedBy(identity)` 认回自己的插入件，
+  就得在替换之后自己补记，引擎不替它补。
+- **接线。** 子图内部入度为 0 的行（这一行不点本文件里任何 `ref`）是入口，各继承原节点的**全部**上游依赖；
+  内部出度为 0 的行（本文件里没有别的行点它）是出口，接管原节点的**全部**下游依赖者（原先点名原节点的节点改成
+  点名每一个出口）。行自己写的 `depends_on` 照常先点本文件的 `ref`、再点图上的 id，但**不许点正在被换掉的
+  节点**（那条上游关系是入口行的继承，落不到一条可写下来的边上）。整条缝在内存里接完才查环——边级查环判不了
+  一张接了一半的图，所以这里对整个表跑一次环检测，成环即拒。
+- **落盘。** 先校验全量、再落：一次节点目录、一次 `ideas.json` 整份写；原节点的目录与会话档随它走（和
+  `dag rm` 一样）。图上那一写落了之后，才写 `state.json`：把原节点染进 `nodes` 子图的线（按排他闸最多一条）
+  在**原地**换成这批新节点（保持原来的次序），线的 `updated_at` 跟着动。两处书面在同一把记录锁内完成，不引入
+  跨文件事务。
+- **N=1 与单条一致**：一行时它既是入口又是出口，上游下游都过它，落下的形状与「原地换了一个同签名的节点」
+  逐字节同形（生成的 id 当然是新的）。
+- 会话档照 `addMany` 的样子给每个新节点尽力记一笔；`dag split` 的 `--from-file` 与本方法读的 `ref` /
+  `depends_on` 语法、坏行口径完全同源。
 
 **`info(id, options?)` 是节点详情。** `get` 原样交回记录；`info` 多给只有图能回答的那几格。它的选项是 `DagInfoOptions { verbose?: boolean }`，交回 `DagInfo`，键序固定：
 
@@ -622,7 +646,7 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 | `SUPERWORKER_PLUGINS_DIR` | 插件目录 | 一个插件一个子目录的那个目录；去掉首尾空白，空值读出厂缺省 `<root>/plugins`；以 `~` 开头的路径按本机 home 展开（光杆 `~` 就是 home 本身） |
 | `DSH_CONDUCT_SPAWN_DRY_RUN` | `conductor.dispatch` | 演练档：值不是 `''` / `0` / `false` / `False` 就是开，请求多带 `dryRun: true` |
 | `DSH_CONDUCT_MODEL` | `conductor.dispatch` | 下一场会话用哪条模型路由（`provider/model`，整格交给执行者）。本次调用点名与线的 `model` 策略都压过它；都没说时这一格缺席，执行者的缺省说了算 |
-| `DSH_SESSION_ID` | `ledger.dag.add` | 本进程自己的会话 id：登记节点时作为这个节点的 discussion 会话记进它的会话档。尽力而为，写不进去也不回滚已登记的节点。本引擎只在这一处读它 |
+| `DSH_SESSION_ID` | 登记节点的三个动作（`ledger.dag.add` / `addMany` / `split`） | 本进程自己的会话 id：登记节点时作为这个节点的 discussion 会话记进它的会话档。尽力而为，写不进去也不回滚已登记的节点。本引擎只在登记节点时读它 |
 
 除演练档外，其余开关都把值去掉首尾空白之后再用，空值当没说；路径形的值里只有 `SUPERWORKER_PLUGINS_DIR` 认
 `~`（展开到本机 home），其余开关按写下的字面读。演练档是例外：它原样读、不去空白，值只在 `''` / `0` /
@@ -647,6 +671,7 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 | 设置 | `not_a_project` | 交给设置动词的那个目录自己没有 `.superworker`（不往上猜） |
 | 设置 | `invalid_config_file` | 那一层文件的 JSON 顶层得是一个对象（键 -> 值），别的形状报这个码 |
 | 设置 | `worktree_mode_unsupported` | 按模式读 `worktree_mode` 读到的不是 `off` / `fork`（`reuse` 一读到就拒绝）；模式原样交回，什么都没改 |
+| 记录动作 | `node_started` | `dag split` 点名的节点已经开始（已交付、被某条线握着、或它的 id 已出过某条线的 `path` 步）：这个动词只换还没开始的节点，图与线册一个字节都没动 |
 | 流水线 | `dispatch_blocked` | 派发被门拦下：插件的拦下缝（理由逐条在文案里），或线自己的调度闸（暂停位 / 已归档，文案即闸句、带放行命令）；什么都没改 |
 | 流水线 | `nothing_to_settle` | 收线结算被拒：这个节点的交接单缺席或还是 `pending`，没有判决可结算 |
 | 流水线 | `not_holding` | 点名的节点不在这条线的认领名单上：票没处写、这条线没东西可结算 |

@@ -204,6 +204,13 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         write={write}
       />
       <SwitchRow
+        label={t('settings.milestones.label')}
+        desc={t('settings.milestones.desc')}
+        field={PANEL_PREF_FIELDS.showMilestones}
+        value={prefs.milestones}
+        write={write}
+      />
+      <SwitchRow
         label={t('settings.auto-relay.label')}
         desc={t('settings.auto-relay.desc')}
         field={PANEL_PREF_FIELDS.autoRelay}

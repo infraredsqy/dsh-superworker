@@ -20,7 +20,7 @@
 - 跨模块只守一条。**写者唯一**：同一个记录文件同一时刻只有一个写者，跨进程也一样——每种记录带自己的锁，池子的锁是 `.superworker/meta/issues.lock`、指令清单的是 `.superworker/meta/instructions.lock`、脑洞池的是 `.superworker/meta/sparks.lock`，与项目锁不同名、也不共用一把。
 - **节点表只有一个读者**：引擎里 `ideas.json` 的 `nodes` 表只由 `src/graph.ts` 的 `readNodeTable` 一处读出并归一（缺席读空表、非节点记录的那格丢掉、顶层不是对象当场拒绝）——动词、推线、设置链、会话档与插件的图半端都问这一处，不各自再读一遍。
 - 任何一次操作不得同时持有两把锁（不嵌套）。
-- 节点目录 `.superworker/nodes/<id>/` 由 add 立起、remove 带走：add 只立目录、不立 spec.md（它的缺席就是「要求还没写」），run.md 由派发准备立起。
+- 节点目录 `.superworker/nodes/<id>/` 由 add 立起、remove 带走，`dag split` 两件都做（换上的节点照 add 立目录，旧节点连目录一起走）：add 只立目录、不立 spec.md（它的缺席就是「要求还没写」），run.md 由派发准备立起。
 - 并行档（`worktree_mode` 为 `fork`）：工作树 `.superworker/worktrees/<短 id>`、出口分支 `sw/<短 id>`；那几步 git 由 agent 自己敲，引擎不留那几步的记录、不做合回、也不替它写判决。
 
 ## 命令面
