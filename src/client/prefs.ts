@@ -24,11 +24,12 @@ export { NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, VIE
 /** Which settings-document field the panel writes back to; the names are the document's keys. */
 export type PrefField = (typeof PANEL_PREF_FIELDS)[keyof typeof PANEL_PREF_FIELDS]
 
-/** What each of the six views is called, as a key rather than as a word: the tab row renders it
+/** What each of the seven views is called, as a key rather than as a word: the tab row renders it
  * through the translator when it draws, so the word can change language without the row knowing. */
 export const VIEW_WORDS: Readonly<Record<ViewId, WordKey>> = {
   overview: 'view.overview',
   nodes: 'view.nodes',
+  milestones: 'view.milestones',
   notes: 'view.notes',
   issue: 'view.issue',
   spark: 'view.spark',

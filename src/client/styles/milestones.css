@@ -1,0 +1,20 @@
+/* dsh-superworker · the milestones pane — the delivered lines, folded: one card per archived line,
+ * the latest delivery first, each opening to the cells it stands for.
+ *
+ * The page draws with the shared primitives and nothing of its own: a card is the section with its
+ * foldable head, its rows are the list's rows (`.superworker-row`), and the fold itself is the shared
+ * section rule that hides a folded section's rows wherever the page holds them. So this sheet carries
+ * only the pane's rhythm — the same breathing room the board's list keeps, by the same tokens. */
+
+.superworker-page .superworker-milestones .superworker-scroll {
+  padding: var(--superworker-detail-top) 0 var(--superworker-detail-foot);
+}
+
+.superworker-page .superworker-milestones .superworker-sec + .superworker-sec {
+  margin-top: 22px;
+}
+
+.superworker-page .superworker-milestones .superworker-rowhead {
+  height: 30px;
+  margin-bottom: 8px;
+}

@@ -687,6 +687,7 @@ export function MapBody(props: {
           <MilestoneHistory
             card={openHistory}
             project={props.project}
+            go={props.go}
             style={historyStyle}
             panel={historyPanel}
             t={t}
@@ -851,10 +852,17 @@ function Milestone(props: {
  * Where it stands and how tall it may be are measured by the drawing (`historyBox`), because the room
  * a panel has is the field's, not this component's: the box hangs off the card's head edge instead of
  * its foot when the rows could not fit below, and `top` is the panel's own top edge either way.
+ *
+ * A row is also the way into its cell's own conversation — the same hand the cards and the list's
+ * rows answer to, so a phase's past opens the same way wherever it is met. The same two questions
+ * admit it as everywhere else: the navigation gateway has to be here, and the conversation has to be
+ * one this machine holds. Either fails and the row stays a reading, with no pointer and no press.
  */
 function MilestoneHistory(props: {
   readonly card: MilestoneCard
   readonly project: ProjectReading
+  /** Where a row's press goes: the same session hand the drawing's cards are given. */
+  readonly go: NodeGo | null
   readonly style: React.CSSProperties
   /** The measured box itself, read back once it is in the page. */
   readonly panel: React.MutableRefObject<HTMLDivElement | null>
@@ -871,8 +879,27 @@ function MilestoneHistory(props: {
       {props.card.nodeIds.map((id) => {
         const node = props.project.nodeById[id]
         if (node === undefined) return null
+        const target = props.go === null ? null : props.go.targetOf(node)
+        const goTo = (): void => {
+          if (target !== null) props.go?.open(target)
+        }
         return (
-          <div key={id} className="superworker-mhistory-row">
+          <div
+            key={id}
+            className="superworker-mhistory-row"
+            data-id={id}
+            role={target === null ? undefined : 'button'}
+            tabIndex={target === null ? undefined : 0}
+            title={target === null ? undefined : props.t('board.row.go')}
+            onClick={target === null ? undefined : goTo}
+            onKeyDown={target === null ? undefined : (event) => {
+              /* Only the row's own keys: a press on an action inside it is the action's. */
+              if (event.target !== event.currentTarget) return
+              if (event.key !== 'Enter' && event.key !== ' ') return
+              event.preventDefault()
+              goTo()
+            }}
+          >
             <span className="superworker-mhistory-name">{nodeName(node)}</span>
             {/* The moment a delivered cell speaks of is its delivery; one the record never wrote
                 stays blank rather than wearing a placeholder. */}

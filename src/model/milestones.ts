@@ -90,3 +90,19 @@ function lastDeliveryOf(nodeIds: readonly string[], project: ProjectReading): Da
   }
   return last
 }
+
+/**
+ * The milestones in the order the past is read: latest delivery first, and a line whose cells carry
+ * no delivery moment stands last — the list never invents a moment to place one. Equals keep the
+ * record's own order: the sort is stable, so two lines delivered at the same moment read in record
+ * order, exactly as {@link readMilestones} handed them over.
+ * @param milestones - The reading at one moment, in record order.
+ */
+export function byDelivery(milestones: readonly MilestoneReading[]): readonly MilestoneReading[] {
+  return [...milestones].sort((left, right) => {
+    if (left.completedAt === null || right.completedAt === null) {
+      return left.completedAt === right.completedAt ? 0 : left.completedAt === null ? 1 : -1
+    }
+    return right.completedAt.getTime() - left.completedAt.getTime()
+  })
+}

@@ -8,8 +8,8 @@
  * here.
  */
 
-/** Ids of the six views; a tab element is `tab-<id>` and its pane `pane-<id>`. */
-export type ViewId = 'overview' | 'nodes' | 'notes' | 'issue' | 'spark' | 'config'
+/** Ids of the seven views; a tab element is `tab-<id>` and its pane `pane-<id>`. */
+export type ViewId = 'overview' | 'nodes' | 'milestones' | 'notes' | 'issue' | 'spark' | 'config'
 
 /**
  * The two ways the node page can be drawn: the map, and the list.
@@ -53,8 +53,8 @@ export const PANEL_PREF_FIELDS = {
   injectInstructions: 'injectInstructions',
 } as const
 
-/** The six views, ordered as the row of tabs. */
-export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'notes', 'issue', 'spark', 'config']
+/** The seven views, ordered as the row of tabs. */
+export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'milestones', 'notes', 'issue', 'spark', 'config']
 
 /**
  * The shape before anything has been recorded.

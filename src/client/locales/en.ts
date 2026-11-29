@@ -82,6 +82,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
   'view.overview': 'Now',
   'view.nodes': 'Board',
+  'view.milestones': 'Milestones',
   'view.notes': 'Instructions',
   'view.issue': 'Issues',
   'view.spark': 'Sparks',
@@ -145,6 +146,16 @@ export const en: Readonly<Record<WordKey, string>> = {
   'map.milestone.cells.one': ' node',
   'map.milestone.cells.other': ' nodes',
   'map.milestone.history.aria': 'The nodes in this milestone',
+
+  /* ── The milestones pane ──────────────────────────────────────────────────────────────────── */
+  /* The page that answers what the past delivered: one card per archived line, the latest delivery
+   * first. A card's count carries its unit, the moment is the last of its deliveries, and a line the
+   * record gave no delivery moment draws none. The map's card and the settings switch own their own
+   * words (`map.milestone.*`, `settings.milestones.*`); this page's words are a family of their own. */
+  'milestones.empty': 'This record holds no archived milestone yet.',
+  'milestones.list.aria': 'Archived milestones',
+  'milestones.nodes.one': ' node',
+  'milestones.nodes.other': ' nodes',
 
   /* ── The list ─────────────────────────────────────────────────────────────────────────────── */
   'detail.folded.cells.one': ' cell',

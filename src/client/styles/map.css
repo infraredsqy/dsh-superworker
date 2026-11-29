@@ -371,6 +371,18 @@
   color: var(--dsw-alias-label-caption);
 }
 
+/* A row whose cell has a conversation this machine holds is a press, and says so on hover; a row
+ * that has nowhere to go stays quiet and takes no pointer — the list's own rule for its rows, met
+ * again on the panel that hangs over the drawing. */
+.superworker-page .superworker-mhistory-row[role='button'] {
+  cursor: pointer;
+}
+
+.superworker-page .superworker-mhistory-row[role='button']:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-radius: var(--dsw-radius-xs);
+}
+
 /* ---- The two buttons at the top right ------------------------------------ */
 
 .superworker-page .superworker-tools {

@@ -63,7 +63,8 @@ ignored. The version policy and the third route (installing from git) live in
 ## What you get
 
 - a **Superworker** entry in the Web UI sidebar: views over the record — the overview (an empty
-  pane), the map, details, instructions, the issue pool, the spark pool, and the panel's own
+  pane), the map, details, the milestones (one card per archived line, opening to its delivered
+  nodes and their sessions), instructions, the issue pool, the spark pool, and the panel's own
   settings — whose settings pane carries the project's knobs and a **Pipelines** section: pick one
   line and read, write, and clear that line's own policies, its kind, and its line-layer overrides
 - a **Superworker settings** section in the DSH settings: whether archived instructions show,

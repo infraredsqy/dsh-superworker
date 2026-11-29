@@ -82,6 +82,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.equal(prefsFromSection({}).tab, 'overview')
   /* A page recorded earlier reads back as itself, the overview among them. */
   assert.equal(prefsFromSection({ lastTab: 'nodes' }).tab, 'nodes')
+  assert.equal(prefsFromSection({ lastTab: 'milestones' }).tab, 'milestones')
   assert.equal(prefsFromSection({ lastTab: 'overview' }).tab, 'overview')
   /* The downgrade road, guarded: a word no view answers to is unreadable and
    * the panel lands on the overview. The sample may be renamed; this

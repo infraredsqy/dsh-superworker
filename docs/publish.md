@@ -194,14 +194,20 @@ frequently; the real-record visual checks below are verified by hand in a profil
 workspace with a live `.superworker/` record (this repository has one):
 
 - **Live record across all views**: every view renders cleanly — Overview windows and rows, Map/Graph
-  cards and edges, Issue Pool readings, Spark Pool rows (promoted and dropped sparks appear only with
+  cards and edges, Milestones cards (one per archived line, the latest delivery first), Issue Pool
+  readings, Spark Pool rows (promoted and dropped sparks appear only with
   the platform switch on), and Instructions scopes (global and per-line only; no
   per-node option in the scope selector).
 - **Milestones on the map**: with the milestone switch on, an archived line stands as one card — its
   title, how many cells it holds, and the last delivery among them — which opens in place to list
-  those cells, with one wire per outside cell standing for however many edges that relation covers.
-  With the switch off those lines and the cells only they hold leave the drawing, while a cell a
+  those cells, with one wire per outside cell standing for however many edges that relation covers;
+  a listed cell with a session opens it on click, and one without stays silent. With the switch off
+  those lines and the cells only they hold leave the drawing, while a cell a
   line still in play colors in stays.
+- **Milestones view**: the tab between the map and the instructions answers what the past
+  delivered — one card per archived line, the latest delivery first — folding open in place to its
+  delivered cells, whose rows open their sessions; with nothing archived yet the pane is one
+  sentence.
 - **Overview summary bar**: footer counts (`waiting` / `running` / `ready`) match the detail
   segments, update when switching scopes, and omit empty segments rather than printing zeros.
 - **Overview windows**: primary nameplate extends cleanly to the left without clipping; child window

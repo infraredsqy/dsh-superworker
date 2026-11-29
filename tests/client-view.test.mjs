@@ -111,3 +111,26 @@ test('the memory still works: the view a reader left is the view a fresh mount l
   await second.unmount()
   assert.deepEqual(second.consoleErrors, [], 'there is an error in the console')
 })
+
+test('the milestones tab is one of the row: it stands in the document\'s own order, and the memory holds it too', { skip: bundleSkip }, async () => {
+  const form = fakeSettingsForm({}, { deferred: true })
+  const first = await mountBuiltPanel({ record: record(), settingsForm: form })
+  const { act, container } = first
+
+  /* The row reads in the settings document's own tab order: the delivered past sits between the
+   * board and the instructions, where VIEW_IDS puts it. */
+  const tabs = first.tabs()
+  assert.equal(tabs[2]?.getAttribute('aria-controls'), 'pane-milestones', 'the milestones tab stands third in the row')
+  assert.equal(tabOf(container, 'pane-milestones').textContent.length > 0, true, 'the tab carries its word')
+
+  await act(async () => { tabOf(container, 'pane-milestones').dispatchEvent(new first.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(shown(container), 'pane-milestones', 'pressing the milestones tab shows the milestones')
+  await land(act, form)
+  assert.equal(form.document().lastTab, 'milestones', 'the pick was written to the settings document')
+  await first.unmount()
+
+  const second = await mountBuiltPanel({ record: record(), settingsForm: form })
+  assert.equal(shown(second.container), 'pane-milestones', 'a fresh mount lands on the milestones')
+  await second.unmount()
+  assert.deepEqual(second.consoleErrors, [], 'there is an error in the console')
+})

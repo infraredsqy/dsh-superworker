@@ -1,5 +1,5 @@
 /**
- * The main panel's shell: the six-pane tab row, switching between views, the fetch lines for
+ * The main panel's shell: the seven-pane tab row, switching between views, the fetch lines for
  * readings and preferences, and the assembly of each pane.
  *
  * Each pane's own layout is its own document: the node page `board.tsx` (the band, and the two
@@ -7,9 +7,10 @@
  * the list `detail.tsx`), the overview `overview.tsx` (with its layout in `overview-geom.ts`, the
  * session-event windows in `session-events.ts`, its empty stage in `overview-empty.tsx`, and its
  * standing launch corner in `overview-launch.tsx`), instruction book `notes.tsx`, project settings
- * `config.tsx`, the issue pane `pool.tsx`, and the spark pool `spark.tsx`; the modal is
- * `delete-confirm.tsx`; the legacy-directory notice that replaces the whole stage is `legacy.tsx`;
- * the reading widgets shared by the node page and the instruction book are in `marks.tsx`.
+ * `config.tsx`, the issue pane `pool.tsx`, the spark pool `spark.tsx`, and the delivered past
+ * `milestones.tsx`; the modal is `delete-confirm.tsx`; the legacy-directory notice that replaces
+ * the whole stage is `legacy.tsx`; the reading widgets shared by the node page and the instruction
+ * book are in `marks.tsx`.
  *
  * Not a single reading is computed here: the five records arrive through the port, and the pure
  * functions in `src/model` read them into the reading for this moment; this layer only draws it. The
@@ -42,9 +43,10 @@ import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
 import { IssuePool } from './pool.tsx'
 import { SparkPool } from './spark.tsx'
+import { MilestonesBody } from './milestones.tsx'
 import { PaneFrame } from './widgets.tsx'
 
-/* The six views, in tab order: the ids are the settings document's own list (VIEW_IDS). Every pane
+/* The seven views, in tab order: the ids are the settings document's own list (VIEW_IDS). Every pane
  * fills the stage's footprint; the word on each tab is looked up when the tab row is drawn. */
 const VIEWS = VIEW_IDS
 
@@ -628,7 +630,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * means that pane has no record under it; none of the five sources listed means this workspace
    * has no such record; listed but none parseable means unreadable. Each is one sentence in place
    * of the body — the plaque and the workspace selector stay with it. The record's own absence
-   * (`noRecord`) is the one nothing that keeps the tabs: the six views stand wherever the panel
+   * (`noRecord`) is the one nothing that keeps the tabs: the seven views stand wherever the panel
    * stands, and that sentence is each of their whole content, so the row stays and every view says
    * it. The rest are states of this screen itself, not of the record, and they still take the tabs
    * away with the body. */
@@ -733,6 +735,15 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             )}
             showMilestones={milestones}
           />
+
+          {/* The delivered past: one card per archived line, latest delivery first, each opening to the
+              cells it stands for — the page that answers what has already been handed in. The rows
+              press through to the sessions the same hand the map's cards answer to (`cellGo`); a
+              record with no archived line under it is one sentence, and there is no second thing to
+              draw. */}
+          <PaneFrame id="milestones" active={tab === 'milestones'} noNodes={noNodes} className="superworker-milestones">
+            {project === null ? null : <MilestonesBody project={project} go={cellGo} />}
+          </PaneFrame>
 
           <NotesPane
             active={tab === 'notes'}

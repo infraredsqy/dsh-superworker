@@ -19,6 +19,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { VIEW_IDS } from '../src/host/settings-fields.ts'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 
@@ -376,9 +377,10 @@ test('a workspace with no record keeps the tab strip: every tab still opens, and
   const { window, act, container, consoleErrors, settle } = mounted
 
   /* All five sources missing is the one nothing-to-draw state that keeps its tabs: the sentence
-   * replaces each pane's body, and the strip stays so the reader can move between the views. */
+   * replaces each pane's body, and the strip stays so the reader can move between the views. The
+   * strip holds one tab per view in the settings document's own list, no more and no fewer. */
   const tabs = mounted.tabs()
-  assert.equal(tabs.length, 6, 'the tab strip is not drawn over an empty workspace')
+  assert.equal(tabs.length, VIEW_IDS.length, 'the tab strip is not drawn over an empty workspace')
   for (const tab of tabs) {
     await act(async () => { tab.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     await settle()

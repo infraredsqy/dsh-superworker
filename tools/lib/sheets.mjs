@@ -20,6 +20,7 @@ export const SHEETS = [
   { sheet: 'detail.css', root: '.superworker-page' },
   { sheet: 'notes.css', root: '.superworker-page' },
   { sheet: 'spark.css', root: '.superworker-page' },
+  { sheet: 'milestones.css', root: '.superworker-page' },
   { sheet: 'register.css', root: '.superworker-issue' },
   { sheet: 'settings.css', root: '.superworker-page' },
 ]

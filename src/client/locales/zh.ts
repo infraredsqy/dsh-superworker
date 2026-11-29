@@ -99,6 +99,7 @@ export const zh = {
    * one reading. Two pages, two words, and neither language may give them the one word. */
   'view.overview': '当前',
   'view.nodes': '概览',
+  'view.milestones': '里程碑',
   'view.notes': '指令',
   'view.issue': '问题',
   'view.spark': '脑洞',
@@ -172,6 +173,16 @@ export const zh = {
   'map.milestone.cells.one': ' 个节点',
   'map.milestone.cells.other': ' 个节点',
   'map.milestone.history.aria': '里程碑内的节点',
+
+  /* ── The milestones pane ──────────────────────────────────────────────────────────────────── */
+  /* 里程碑页是「过去交付了什么」的那一页：一张卡片收一条已归档管线，最新交付的排最前。卡片头上
+   * 的数字带单位说它收了几个节点，时刻是其中最后一次交付，记录没写时刻就不画；展开后的行就是清单
+   * 里那些行，可点的仍然去会话。地图卡片与设置开关各占着 map.milestone.* 与 settings.milestones.*，
+   * 这一页的词另立一族，不与它们共用一个键。 */
+  'milestones.empty': '这份记录里还没有已归档的里程碑。',
+  'milestones.list.aria': '已归档里程碑',
+  'milestones.nodes.one': ' 个节点',
+  'milestones.nodes.other': ' 个节点',
 
   /* ── The list ─────────────────────────────────────────────────────────────────────────────── */
   'detail.folded.cells.one': ' 格',
