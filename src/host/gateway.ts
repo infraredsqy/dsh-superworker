@@ -35,6 +35,7 @@ import { dispatchCell } from './relay.ts'
 import { readReading } from './records.ts'
 import { aliveAgentIds, weightsFolderOf, workspaceRootOf } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
+import { sparkAddLine, sparkDropLine } from './spark-lines.ts'
 import { lineIdOf, runWords } from './write.ts'
 
 /**
@@ -51,6 +52,8 @@ const REMOTE_METHODS: readonly string[] = [
   'archiveInstruction',
   'reviveInstruction',
   'removeInstruction',
+  'addSpark',
+  'dropSpark',
   'readConfig',
   'setConfig',
   'readLineConfig',
@@ -440,6 +443,57 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    */
   async removeInstruction(sessionId: SessionId, workspaceRoot: string, id: string): Promise<RecordOutcome> {
     return this.#superworker(sessionId, workspaceRoot, instructionRemoveLine(id), recordRootOf)
+  }
+
+  /**
+   * Park one idea in the spark pool: the user's words verbatim, with the
+   * optional note.
+   *
+   * The pool is the spark plugin's own record, and the write path is the
+   * plugin's own: this side composes the word line (`sparkAddLine`) and the
+   * words layer answers it in this process — the plugin's command surface
+   * takes its own pool lock around the read → change → write, refuses an
+   * empty title itself, and prints its own line back. Nothing here assembles
+   * JSON or touches `.superworker/sparks.json` directly; a pool write that
+   * bypassed that lock could overwrite a write another process just landed.
+   *
+   * The title is settled on the spot: a blank one has nothing to park, and the
+   * refusal never reaches the pool. The note rides only when one was written —
+   * the plugin stores an empty note for a line that carries no flag, so
+   * omitting the flag is the same landing with one less cell.
+   *
+   * The root is narrowed once at the boundary ({@link rootArgumentOf}), and the
+   * write lands on the record-bearing tree ({@link recordRootOf}) via the
+   * shared write path below — the same record the panel's reading takes.
+   *
+   * The parameter list stays on one line with no trailing comma, same reason as `read`.
+   * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
+   * @param note - The idea's note, verbatim; an empty string means none.
+   */
+  async addSpark(sessionId: SessionId, workspaceRoot: string, title: string, note: string): Promise<RecordOutcome> {
+    const said = typeof title === 'string' ? title : ''
+    if (said.trim().length === 0) return { ok: false, code: 'arg-not-allowed', detail: 'title' }
+    return this.#superworker(sessionId, workspaceRoot, sparkAddLine({ title: said, note: typeof note === 'string' ? note : '' }), recordRootOf)
+  }
+
+  /**
+   * Set one parked idea aside: the open spark the id names becomes `dropped`.
+   *
+   * The same road as {@link addSpark}: the plugin's own verb, under the pool's
+   * own lock, and its own refusals — an unknown id and a spark that was
+   * already promoted or dropped are the pool's sentences, carried back
+   * verbatim as `tool-refused` details. A second drop is a refusal, never a
+   * second write: the pool does not reopen.
+   *
+   * The root is narrowed once at the boundary ({@link rootArgumentOf}), and the
+   * write lands on the record-bearing tree ({@link recordRootOf}).
+   *
+   * The parameter list stays on one line with no trailing comma, same reason as `read`.
+   * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
+   */
+  async dropSpark(sessionId: SessionId, workspaceRoot: string, id: string): Promise<RecordOutcome> {
+    if (typeof id !== 'string' || id.length === 0) return { ok: false, code: 'arg-not-allowed', detail: 'id' }
+    return this.#superworker(sessionId, workspaceRoot, sparkDropLine(id), recordRootOf)
   }
 
   /**

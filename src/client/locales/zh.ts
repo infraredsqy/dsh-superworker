@@ -93,6 +93,19 @@ export const zh = {
   'spark.state.dropped': '已放弃',
   'spark.empty': '这份记录里还没有脑洞。',
   'spark.list.aria': '脑洞池',
+  /* The park-one row and the row's two hands: the idea's own words, the note beside it, and the one
+   * action an open idea takes. The promoted association's tip names where a press goes — the same
+   * word the tab itself wears. */
+  'spark.title.placeholder': '记一条脑洞',
+  'spark.title.aria': '记一条脑洞',
+  'spark.note.placeholder': '备注，可不填',
+  'spark.note.aria': '备注',
+  'spark.add': '添加',
+  'spark.detail-level.aria': '脑洞池的详略',
+  'spark.lean.tip': '{state} {count} 条',
+  'spark.drop': '放弃',
+  'spark.drop.tip': '放弃：这条脑洞不再等着转化，标记为已放弃',
+  'spark.to.tip': '转到概览，聚焦{target}',
 
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
   /* 当前 is the session windows; 概览 is the record's own board — the map and the list drawn from

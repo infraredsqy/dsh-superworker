@@ -195,8 +195,8 @@ workspace with a live `.superworker/` record (this repository has one):
 
 - **Live record across all views**: every view renders cleanly — Overview windows and rows, Map/Graph
   cards and edges, Milestones cards (one per archived line, the latest delivery first), Issue Pool
-  readings, Spark Pool rows (promoted and dropped sparks appear only with
-  the platform switch on), and Instructions scopes (global and per-line only; no
+  readings, Spark Pool rows (promoted and dropped sparks join the parked rows only with the spark
+  pane's own lean/full switch on), and Instructions scopes (global and per-line only; no
   per-node option in the scope selector).
 - **Milestones on the map**: with the milestone switch on, an archived line stands as one card — its
   title, how many cells it holds, and the last delivery among them — which opens in place to list
@@ -227,6 +227,11 @@ workspace with a live `.superworker/` record (this repository has one):
   the record cannot be read.
 - **Partial workspace**: with only an issue pool or only a pipeline present, the absent view
   collapses to a single-line notice.
+- **Spark pane actions**: parking a spark lands in the record and clears the row only once it
+  landed; an open spark carries the set-aside action and a closed row carries none; a promoted
+  spark's association is a press that opens the overview scoped to its line, or focused on its
+  cell, while a word this record cannot seat stays plain text; the pane's lean/full switch and
+  the settings page's row stay in step.
 - **Interactive actions**: switch map layouts, change scope, pan and zoom the graph, cycle through
   all tabs, switch locale, add/archive/delete an instruction, modify a setting to confirm disk
   persistence, and adopt the unassigned cells into a line—both a line the record already holds and

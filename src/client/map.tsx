@@ -43,6 +43,7 @@ import {
 } from './map-layout.ts'
 import { runningTitle, StrandedMark } from './marks.tsx'
 import { nodeHover, nodeName } from './nodes.ts'
+import type { SparkTarget } from './spark-jump.ts'
 import { gateWord, sourceWord, timeOf, unit } from './words.ts'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
@@ -123,6 +124,12 @@ export function MapBody(props: {
    * cells only they hold leave the drawing, and the page is the work still in play.
    */
   readonly showMilestones: boolean
+  /**
+   * A jump from another pane (a promoted spark's association): the cell to point the focus at. One
+   * object per press, applied by identity, and only cell asks — a line ask lands through the scope
+   * alone.
+   */
+  readonly focusJump: SparkTarget | null
 }): React.ReactElement {
   const t = useT()
   const field = React.useRef<HTMLDivElement | null>(null)
@@ -204,6 +211,20 @@ export function MapBody(props: {
     if (focusId !== null && fold.nodes.some((node) => node.id === focusId)) return
     setFocusId(head)
   }, [scope, fold.nodes, focusId, head])
+
+  /* The jump's cell ask: the same hand a press on a card is — the camera stands on that cell and
+   * its ring is owed. Declared after the scope hand above, so when one press moves both (a cell
+   * with its line's scope), the cell's ask is the one that stands. Keyed on the press alone: the
+   * reader's own moves afterwards — a new scope, a drag — are never read back over. A cell the
+   * drawing does not hold is left to the scope hand's own keep: it resets to the head, the same
+   * road any focus that left the page takes. */
+  React.useLayoutEffect(() => {
+    const asked = props.focusJump
+    if (asked === null || asked.kind !== 'node') return
+    setFocusId(asked.id)
+    setMode('focus')
+    setOpenCard(null)
+  }, [props.focusJump])
 
   const placement = React.useMemo(
     () => place({ nodes: fold.nodes, edges: fold.edges, cap: CAP, focus: focusId, milestones: fold.cards }),

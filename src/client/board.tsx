@@ -25,6 +25,7 @@ import type { WordKey } from './locales/index.ts'
 import { lineKindWord } from './words.ts'
 import { NODE_MODES, type NodeMode } from './prefs.ts'
 import { foldMilestones } from './map-layout.ts'
+import type { SparkTarget } from './spark-jump.ts'
 import { PaneFrame } from './widgets.tsx'
 import { MapBody, type NodeGo } from './map.tsx'
 import { HELD_GROUPS, DetailBody } from './detail.tsx'
@@ -66,6 +67,12 @@ export function BoardPane(props: {
   readonly onAdopt: (nodes: readonly string[], cycle: string, title: string) => Promise<boolean>
   /** Whether the map folds a delivered line into its milestone, or takes it off the page. */
   readonly showMilestones: boolean
+  /**
+   * A jump from another pane (a promoted spark's association): read the line, or the cell, on this
+   * page. It is a request, not a state of this page — applied once, by identity, and never read
+   * back over the reader's own picks.
+   */
+  readonly jump: SparkTarget | null
 }): React.ReactElement {
   const t = useT()
   const [scope, setScope] = React.useState<string | null>(null)
@@ -76,6 +83,22 @@ export function BoardPane(props: {
    * its own reading), so no stale id can squat here either. */
   const [spotlight, setSpotlight] = React.useState<string | null>(null)
   const project = props.project
+  /* The jump applied last, by identity: a new jump object (one per press on the association) is
+   * folded into the scope during this render, so the drawing in front receives the asked scope and
+   * the asked cell in one commit — the map's own scope-change path and the cell's focus then land
+   * together instead of the second overwriting the first. */
+  const [appliedJump, setAppliedJump] = React.useState<SparkTarget | null>(null)
+  if (props.jump !== null && props.jump !== appliedJump) {
+    setAppliedJump(props.jump)
+    if (props.jump.kind === 'cycle') {
+      setScope(props.jump.id)
+    } else {
+      /* A cell leads with the line that owns it, so the ask lands as that line's scope; a cell no
+       * line owns (or one the record no longer holds) reads the whole workspace, where it is drawn. */
+      const asked = project?.nodeById[props.jump.id]
+      setScope(asked === undefined ? null : (ownersOf(asked)[0] ?? null))
+    }
+  }
   /* The lines a press on the scope control can really show, read from the drawing in front — one
    * reading per drawing, since the two can show different things:
    *
@@ -298,6 +321,7 @@ export function BoardPane(props: {
         spotlight={spotlight}
         onSpotlight={setSpotlight}
         showMilestones={props.showMilestones}
+        focusJump={props.jump}
       />
       <DetailBody
         project={project}

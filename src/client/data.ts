@@ -65,6 +65,10 @@ export interface PanelPort {
   say(sessionId: string, workspaceRoot: string, text: string, scope: InstructionScope, cycle: string): Promise<Outcome>
   /** Archive / revive / delete an instruction. */
   write(verb: WriteVerb, sessionId: string, workspaceRoot: string, id: string): Promise<Outcome>
+  /** Park one spark: the idea's own words, plus the note when one was written (empty means none). */
+  addSpark(sessionId: string, workspaceRoot: string, title: string, note: string): Promise<Outcome>
+  /** Set one parked spark aside, by the id the pool gave it. */
+  dropSpark(sessionId: string, workspaceRoot: string, id: string): Promise<Outcome>
   /** The named workspace's project settings: effective values and which layer each lives on, from the tool's command. */
   readConfig(sessionId: string, workspaceRoot: string): Promise<SuperworkerConfigReading>
   /** Write one project setting; it always lands on this project's layer. */
@@ -261,6 +265,8 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   archiveInstruction: ['sessionId', 'workspaceRoot', 'id'],
   reviveInstruction: ['sessionId', 'workspaceRoot', 'id'],
   removeInstruction: ['sessionId', 'workspaceRoot', 'id'],
+  addSpark: ['sessionId', 'workspaceRoot', 'title', 'note'],
+  dropSpark: ['sessionId', 'workspaceRoot', 'id'],
   readConfig: ['sessionId', 'workspaceRoot'],
   setConfig: ['sessionId', 'workspaceRoot', 'key', 'value'],
   readLineConfig: ['sessionId', 'workspaceRoot', 'cycle'],
@@ -393,6 +399,16 @@ const PANEL_FACE = {
     endpoint: WRITE_ENDPOINTS,
     unfold: 'refuse',
     args: (_verb: WriteVerb, sessionId: string, workspaceRoot: string, id: string) => ({ sessionId, workspaceRoot, id }),
+  },
+  addSpark: {
+    endpoint: 'addSpark',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, title: string, note: string) => ({ sessionId, workspaceRoot, title, note }),
+  },
+  dropSpark: {
+    endpoint: 'dropSpark',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, id: string) => ({ sessionId, workspaceRoot, id }),
   },
   readConfig: {
     endpoint: 'readConfig',

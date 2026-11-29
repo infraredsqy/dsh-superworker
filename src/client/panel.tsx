@@ -42,6 +42,7 @@ import { DeleteConfirm } from './delete-confirm.tsx'
 import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
 import { IssuePool } from './pool.tsx'
+import type { SparkTarget } from './spark-jump.ts'
 import { SparkPool } from './spark.tsx'
 import { MilestonesBody } from './milestones.tsx'
 import { PaneFrame } from './widgets.tsx'
@@ -202,9 +203,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * pane's own corner control writes it back at once. */
   const [overviewMode, setOverviewMode] = usePreference<OverviewMode>(stored.overviewMode)
   const [otherStates, setOtherStates] = usePreference<boolean>(stored.otherStates)
-  /* The spark pool's own filter: the settings page is where it is flipped, and this screen reads it
-   * on the same road as the archived flag below — the document leads. */
-  const [closedSparks] = usePreference<boolean>(stored.closedSparks)
+  /* The spark pool's own filter: the pane's corner control flips it, and the settings page's row
+   * moves with it — the same two hands as the issues filter below it. */
+  const [closedSparks, setClosedSparks] = usePreference<boolean>(stored.closedSparks)
   /* This screen only reads the archived flag — the settings page is where it is flipped — but it
    * takes the same road as the three above: one hook is what every preference this pane reads goes
    * through, so the next field that becomes writable here does not have to be re-plumbed onto a
@@ -611,6 +612,13 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     keep(PANEL_PREF_FIELDS.showOtherStates, on)
   }, [keep])
 
+  /* The spark pool's filter, on the same two hands as the issues one above: the pane's own control
+   * leads, the settings page's row follows. */
+  const pickClosedSparks = React.useCallback((on: boolean) => {
+    setClosedSparks(on)
+    keep(PANEL_PREF_FIELDS.showClosedSparks, on)
+  }, [keep])
+
   /* The node page's drawing: the same two hands as the tab's pick — the screen leads, the document
    * remembers — because it is the same kind of fact (where the reader was), not a switch the
    * settings page flips. */
@@ -625,6 +633,17 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     setOverviewMode(mode)
     keep(PANEL_PREF_FIELDS.overviewMode, mode)
   }, [keep, setOverviewMode])
+
+  /* The jump a promoted spark's association asks for: one object per press, handed to the board,
+   * which reads the line — or the cell — on its own page. A cell ask stands the map drawing in
+   * front, because the focus the ask lands on is the map's own hand; the drawing follows the ask
+   * the same way a reader's own press on the drawing control would. */
+  const [sparkJump, setSparkJump] = React.useState<SparkTarget | null>(null)
+  const openSparkTarget = React.useCallback((target: SparkTarget): void => {
+    setSparkJump(target)
+    if (target.kind === 'node') pickNodeMode('map')
+    pickView('nodes')
+  }, [pickNodeMode, pickView])
 
   /* Whether this screen has anything to say. Picking "ungrouped" while this session has a home
    * means that pane has no record under it; none of the five sources listed means this workspace
@@ -734,6 +753,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               onWrite(() => port.adoptNodes(sessionId ?? '', workspaceRoot, nodes, cycle, title))
             )}
             showMilestones={milestones}
+            jump={sparkJump}
           />
 
           {/* The delivered past: one card per archived line, latest delivery first, each opening to the
@@ -767,11 +787,22 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             )}
           </PaneFrame>
 
-          {/* The spark pool: ideas parked outside the graph. Its own page root is the pane, and the
-              platform switch decides whether the closed history joins the parked rows. */}
+          {/* The spark pool: ideas parked outside the graph. Its own page root is the pane; the
+              pane's own switch decides whether the closed history joins the parked rows, and the
+              write hands — park one, set one aside, and the way over to what a promotion became —
+              go through the shell like every other write here. */}
           <PaneFrame id="spark" active={tab === 'spark'} noNodes={false} className="is-frame superworker-spark" fill>
             {project === null ? null : (
-              <SparkPool project={project} showClosed={closedSparks} />
+              <SparkPool
+                project={project}
+                showClosed={closedSparks}
+                onShowClosed={pickClosedSparks}
+                onAdd={(title, note) => (
+                  onWrite(() => port.addSpark(sessionId ?? '', workspaceRoot, title, note))
+                )}
+                onDrop={(id) => { void onWrite(() => port.dropSpark(sessionId ?? '', workspaceRoot, id)) }}
+                onOpen={openSparkTarget}
+              />
             )}
           </PaneFrame>
 

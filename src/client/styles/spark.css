@@ -15,6 +15,17 @@
   --superworker-spark-to: 26%;
 }
 
+/* The park-one row over the band is the notes pane's own object (`.superworker-add`, living in
+ * notes.css); this pane gives its two fields the room the words they hold need: the idea's sentence
+ * takes the row, the optional note stands beside it at a width a sentence of context reads in. */
+.superworker-page .superworker-spark .superworker-spark-notein {
+  flex: 0 1 220px;
+}
+
+.superworker-page .superworker-spark .superworker-btn {
+  flex: none;
+}
+
 /* The pane is this page's root: the host already carries the panel's side gutters and lays 8px under
  * the tab row, so the inner page keeps no padding of its own and only the band's own top spacing
  * stands — the same arrangement the issue pane keeps. */
@@ -36,6 +47,62 @@
 .superworker-page .superworker-spark .superworker-band .superworker-count {
   margin-left: auto;
   padding-top: 0;
+}
+
+/* What a promotion turned the spark into, and what a parked spark can still do, share the row's
+ * third track: the association at the right end, the set-aside action in its place when there is
+ * no association to read. */
+
+/* One that became graph work, as the way over to it: the span keeps the arrow and the code face,
+ * and the press inside inherits both — its own drawing is only the affordance a press needs
+ * (the pointer's hand and the underline a hover reads), taken one step brighter, never a second
+ * ink. */
+.superworker-page .superworker-spark-go {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-spark-go:hover {
+  color: var(--dsw-alias-label-secondary);
+  text-decoration: underline;
+}
+
+/* The parked row's one action, in the association's slot: the notes row's own courtesy — out of
+ * the ink until the pointer or the keyboard reaches the row, and always standing on a page the
+ * reader cannot hover (`hover: none`). */
+.superworker-page .superworker-spark-acts {
+  justify-self: end;
+  display: flex;
+  align-items: baseline;
+}
+
+.superworker-page .superworker-spark-row .superworker-spark-acts .superworker-mini {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.superworker-page .superworker-spark-row:hover .superworker-spark-acts .superworker-mini,
+.superworker-page .superworker-spark-row:focus-within .superworker-spark-acts .superworker-mini {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .superworker-page .superworker-spark-row .superworker-spark-acts .superworker-mini {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 /* The list is the page: it takes the height the pane gives it and scrolls what does not fit,
@@ -139,13 +206,15 @@
 }
 
 /* Stacked before the three tracks would each be too narrow to read a sentence in: the association
- * drops under the idea, right-aligned, instead of squeezing the sentence. */
+ * drops under the idea, right-aligned, instead of squeezing the sentence — and the set-aside action
+ * follows it down, the same road. */
 @media (max-width: 700px) {
   .superworker-page .superworker-spark-row {
     grid-template-columns: var(--superworker-spark-state) minmax(0, 1fr);
   }
 
-  .superworker-page .superworker-spark-to {
+  .superworker-page .superworker-spark-to,
+  .superworker-page .superworker-spark-acts {
     grid-column: 2;
     justify-self: start;
     margin-top: 2px;

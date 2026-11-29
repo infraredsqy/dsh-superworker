@@ -78,6 +78,18 @@ export const en: Readonly<Record<WordKey, string>> = {
   'spark.state.dropped': 'Dropped',
   'spark.empty': 'This record holds no sparks yet.',
   'spark.list.aria': 'Spark pool',
+  /* The park-one row and the row's two hands. The promoted association's tip names where a press
+   * goes — the board, the same word the tab itself wears. */
+  'spark.title.placeholder': 'Park an idea',
+  'spark.title.aria': 'Park an idea',
+  'spark.note.placeholder': 'Note (optional)',
+  'spark.note.aria': 'Note',
+  'spark.add': 'Add',
+  'spark.detail-level.aria': 'Spark pool detail',
+  'spark.lean.tip': '{state} × {count}',
+  'spark.drop': 'Drop',
+  'spark.drop.tip': 'Drop: this spark stops waiting to become work; it is marked dropped',
+  'spark.to.tip': 'Open the board focused on {target}',
 
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
   'view.overview': 'Now',
