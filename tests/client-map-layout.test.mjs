@@ -211,6 +211,57 @@ test('islands: an island that still owes work sorts above one that is all delive
   assert.ok(placement.pos['open'].y < placement.pos['settled'].y, 'the upper band is the one still owing work')
 })
 
+test('soft clusters: cells of one cycle take one run of rows on a layer, cycles in id order, unclaimed cells tail, and every wire still points right', () => {
+  const reading = readingOf({
+    nodes: {
+      root: node(),
+      /* The record interleaves the two lines and the unclaimed cell on purpose, and names the
+         cycles so the record's order (`b` first) disagrees with the ids' order: the seed has to
+         regroup by the cluster and let the id order win. */
+      b1: node({ dependencies: ['root'] }),
+      a1: node({ dependencies: ['root'] }),
+      b2: node({ dependencies: ['root'] }),
+      a2: node({ dependencies: ['root'] }),
+      free: node({ dependencies: ['root'] }),
+    },
+    cycles: [
+      { id: 'b', nodes: ['b1', 'b2'] },
+      { id: 'a', nodes: ['a1', 'a2'] },
+    ],
+  })
+  const placement = place({ nodes: reading.nodes, edges: reading.graph.edges })
+
+  assert.deepEqual(placement.columns[0], ['root'])
+  assert.deepEqual(placement.columns[1], ['a1', 'a2', 'b1', 'b2', 'free'],
+    'one run per cycle on the layer, runs in the cycle ids\' own order, a card no line claimed last')
+  for (const id of ['a1', 'a2', 'b1', 'b2', 'free']) {
+    assert.equal(placement.pos[id].x - placement.pos['root'].x, CARD_W + COL_GAP,
+      `${id} still stands exactly one column right of its prerequisite: clustering moves nothing across a layer`)
+  }
+})
+
+test('the placement is pure: the same reading placed twice agrees item for item', () => {
+  const reading = readingOf({
+    nodes: {
+      root: node(),
+      r1: node({ dependencies: ['root'] }),
+      r2: node({ dependencies: ['root'] }),
+      r3: node({ dependencies: ['r1', 'r2'] }),
+      farRoot: node(),
+      far: node({ dependencies: ['farRoot'] }),
+      settled: node({ completed_at: '2026-03-10T09:00:00.000Z' }),
+    },
+    cycles: [
+      { id: 'w', nodes: ['r1', 'r3'] },
+      { id: 'v', nodes: ['r2'] },
+    ],
+  })
+  const first = place({ nodes: reading.nodes, edges: reading.graph.edges })
+  const second = place({ nodes: reading.nodes, edges: reading.graph.edges })
+
+  assert.deepEqual(second, first, 'two calls, one drawing: no pass of the solver may decide on its own')
+})
+
 test('row solving: cells of one chain land on the same row, no edge runs diagonally', () => {
   const ids = ['n0', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6']
   const reading = readingOf({
@@ -680,5 +731,60 @@ test('an opened history\'s own top edge is the anchor the sheet reads too', () =
   for (const rule of rules) {
     assert.equal(/translateY|-100%/u.test(rule.body), false,
       `the sheet moves the panel vertically (${rule.selector}): \`top\` is the panel's top edge on both sides`)
+  }
+})
+
+/* ---- The spotlight: a line pointed at, not picked ------------------------ */
+
+test('spotlight: the pointed line\'s cells light — owned or merely held — nothing is ahead, and a wire only when both its ends belong', () => {
+  const reading = readingOf({
+    nodes: {
+      owned: node(),
+      wired: node({ dependencies: ['owned'] }),
+      held: node(),
+      other: node(),
+      gate: node({ mode: 'manual', status: 'todo', dependencies: ['held'] }),
+    },
+    cycles: [
+      { id: 'w', nodes: ['owned', 'wired'], holding: ['held'] },
+      { id: 'v', nodes: ['other'] },
+    ],
+  })
+  const placement = place({ nodes: reading.nodes, edges: reading.graph.edges })
+  const spot = emphasisOf(placement, null, null, 'w')
+
+  assert.deepEqual([...spot.lit].sort(), ['held', 'owned', 'wired'],
+    'owned and held alike: the same ownersOf answer the card\'s own tag prints')
+  assert.equal(spot.ahead.size, 0, 'a pointing hand asks where the line stands, not what the next work is')
+  const bothLit = reading.graph.edges.filter((edge) => spot.lit.has(edge.from) && spot.lit.has(edge.to))
+  assert.deepEqual(bothLit.map((edge) => `${edge.from}→${edge.to}`), ['owned→wired'],
+    'a wire takes ink only when both of its ends belong to the line')
+  assert.ok(!spot.lit.has('gate') && !spot.lit.has('other'),
+    'a gate on another road and another line\'s cell keep out of the ink')
+
+  assert.deepEqual(emphasisOf(placement, null, null, 'ghost'), emphasisOf(placement, null, null),
+    'a line the page holds nothing of says nothing: the page keeps its own reading')
+})
+
+test('spotlight: a delivered line pointed at lights its milestone card and the cells it still shares', () => {
+  const reading = phaseReading()
+  const fold = foldMilestones({ nodes: reading.nodes, edges: reading.graph.edges, milestones: readMilestones(reading), show: true })
+  const placement = place({ nodes: fold.nodes, edges: fold.edges, milestones: fold.cards })
+  const spot = emphasisOf(placement, null, null, 'first')
+
+  assert.ok(spot.lit.has(`${MILESTONE_PREFIX}first`), 'the line\'s own card takes ink')
+  assert.ok(spot.lit.has('shared'), 'a cell two lines colored in lights for the line being pointed at')
+  assert.ok(!spot.lit.has(`${MILESTONE_PREFIX}second`), 'another line\'s card stays dark')
+})
+
+test('the adrift frame: the dash is the whole change — no colour, no width, nothing but the line\'s shape', () => {
+  const sheet = readFileSync(new URL('../src/client/styles/map.css', import.meta.url), 'utf8')
+  const rules = [...sheet.replace(/\/\*[\s\S]*?\*\//gu, '').matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
+    .map(([, selector, body]) => ({ selector: selector.trim(), body }))
+    .filter((rule) => /\.superworker-mnode\.is-unassigned/u.test(rule.selector))
+  assert.equal(rules.length, 1, 'one rule says what adrift means on a frame')
+  for (const rule of rules) {
+    assert.match(rule.body, /border-style:\s*dashed/u, 'the line goes dashed')
+    assert.doesNotMatch(rule.body, /color|width/u, 'the colour and the width stay the state\'s own')
   }
 })

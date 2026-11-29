@@ -208,6 +208,13 @@ workspace with a live `.superworker/` record (this repository has one):
   delivered — one card per archived line, the latest delivery first — folding open in place to its
   delivered cells, whose rows open their sessions; with nothing archived yet the pane is one
   sentence.
+- **Map spotlight and adrift frames**: pointing at a card's line tag, focusing the card itself, or
+  resting on one of the quick items beside the scope control — one per running line, and only while
+  lines run — holds the map's spotlight on that line: its cards and wires take ink, the rest steps
+  back, nothing moves, and a press on a quick item changes the scope to that line. A card no line
+  claims and none holds, not yet delivered, wears a dashed frame; the four state colours stay the
+  states' alone. On every layer a line's cards stand as one run of rows — runs in the lines' own id
+  order, unclaimed cards tailing — and the same record draws the same map on every open.
 - **Overview summary bar**: footer counts (`waiting` / `running` / `ready`) match the detail
   segments, update when switching scopes, and omit empty segments rather than printing zeros.
 - **Overview windows**: primary nameplate extends cleanly to the left without clipping; child window

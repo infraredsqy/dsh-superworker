@@ -69,6 +69,12 @@ export function BoardPane(props: {
 }): React.ReactElement {
   const t = useT()
   const [scope, setScope] = React.useState<string | null>(null)
+  /* The pointing hand over the page: which line a transient spotlight is on. It lives here because
+   * two roads lead to it — a card's line tag on the drawing and the band's quick items below — and
+   * both must answer with one reading. It is never stored: gone the moment the pointer or the focus
+   * leaves, and a spotlight the record no longer answers lights nothing (the drawing falls back to
+   * its own reading), so no stale id can squat here either. */
+  const [spotlight, setSpotlight] = React.useState<string | null>(null)
   const project = props.project
   /* The lines a press on the scope control can really show, read from the drawing in front — one
    * reading per drawing, since the two can show different things:
@@ -120,6 +126,10 @@ export function BoardPane(props: {
   const [title, setTitle] = React.useState('')
   const [adopting, setAdopting] = React.useState(false)
   const cycles = project?.cycles ?? []
+  /* The lines actually holding work right now: the band's quick items. The same `running` word the
+   * line category reads is the whole judgment — a line between rounds is no shortcut, and a row
+   * that exists only while there is something in hand needs no empty state of its own. */
+  const running = cycles.filter((one) => one.state === 'running')
   const target = into !== null && cycles.some((one) => one.id === into) ? into : (live ?? cycles[0]?.id ?? '')
   const adopt = React.useCallback((cycleId: string, words: string): void => {
     if (adopting || unassigned.length === 0) return
@@ -219,6 +229,29 @@ export function BoardPane(props: {
             ))}
           </select>
         </span>
+        {/* The lines in hand, as the scope's own quick items: one per running line, named by the
+            record's own id. A press is the scope control's own answer — the page reads that line —
+            and pointing at one, or reaching it by keyboard, holds the drawing's spotlight on that
+            line while the pointer or the focus stays. */}
+        {running.length === 0 ? null : (
+          <span className="superworker-running" role="group" aria-label={t('board.running.aria')}>
+            {running.map((cycle) => (
+              <button
+                key={cycle.id}
+                type="button"
+                className="superworker-mini"
+                data-cycle={cycle.id}
+                onMouseEnter={() => setSpotlight(cycle.id)}
+                onMouseLeave={() => setSpotlight(null)}
+                onFocus={() => setSpotlight(cycle.id)}
+                onBlur={() => setSpotlight(null)}
+                onClick={() => setScope(cycle.id)}
+              >
+                {cycle.id}
+              </button>
+            ))}
+          </span>
+        )}
         {/* The two drawings, as the issue page's segmented control says its own two levels: one of
             them in play, both named. */}
         <div className="superworker-seg" role="group" aria-label={t('board.mode.aria')}>
@@ -262,6 +295,8 @@ export function BoardPane(props: {
         stranded={props.stranded}
         onRefresh={props.onRefresh}
         scope={live}
+        spotlight={spotlight}
+        onSpotlight={setSpotlight}
         showMilestones={props.showMilestones}
       />
       <DetailBody

@@ -133,6 +133,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'board.unassigned.title.aria': 'The new line name',
   'board.unassigned.title.placeholder': 'New line name',
   'board.unassigned.create': 'Create',
+  /* The lines in hand, as quick items beside the scope: one row each, named by the record's own id. */
+  'board.running.aria': 'The running lines',
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': 'The whole drawing',

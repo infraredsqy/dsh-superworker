@@ -339,15 +339,26 @@ interface Island {
 }
 
 /**
+ * The cluster seed's order over one layer: a claimed id before another by code-unit order — the
+ * same order every open — and a card no line claimed after every claimed one.
+ */
+function clusterBefore(left: string | undefined, right: string | undefined): number {
+  if (left === right) return 0
+  if (left === undefined) return 1
+  if (right === undefined) return -1
+  return left < right ? -1 : 1
+}
+
+/**
  * Lay one island out in its own columns and rows, from its own top-left corner.
  *
  * Columns are depth, as everywhere on this page: a card stands one column right of its deepest
- * prerequisite. Rows are the thing this island is free to decide: the order is seeded from the
- * triage and then straightened by alternating passes over the neighbours, and every card then takes
- * the median row of its neighbours, held inside the room its own column leaves it. That second pass
- * is a coordinate descent on the total vertical wire length, so it can only shorten the island, and
- * a solved row is why two cards that owe one another end up on one line instead of on whatever rows
- * the triage happened to hand them.
+ * prerequisite. Rows are the thing this island is free to decide: the order is seeded by the cycle
+ * each card belongs to and then by the triage, and straightened by alternating passes over the
+ * neighbours, and every card then takes the median row of its neighbours, held inside the room its
+ * own column leaves it. That second pass is a coordinate descent on the total vertical wire length,
+ * so it can only shorten the island, and a solved row is why two cards that owe one another end up
+ * on one line instead of on whatever rows the triage happened to hand them.
  */
 function layoutIsland(
   members: readonly string[],
@@ -356,6 +367,7 @@ function layoutIsland(
   down: ReadonlyMap<string, readonly string[]>,
   rank: ReadonlyMap<string, number>,
   open: ReadonlySet<string>,
+  cluster: ReadonlyMap<string, string>,
 ): Island {
   const inside = new Set(members)
   const wires = edges.filter((edge) => inside.has(edge.from) && inside.has(edge.to))
@@ -428,7 +440,15 @@ function layoutIsland(
     }
   }
 
-  for (const layer of layers) layer.sort((left, right) => (rank.get(left) ?? 0) - (rank.get(right) ?? 0))
+  /* The seed order: one line's cells take one run of rows on a layer, so the record's own subgraphs
+   * read as runs instead of interleaving with one another; the runs go by the cycle's id (the same
+   * order on every open, whatever the cells' states are doing), and a card no line claimed tails
+   * the layer — it belongs to no run. The triage rank orders within a run. Every pass after this is
+   * the soft half: a card with wires follows its neighbours, so this is a seed and not a cage. */
+  for (const layer of layers) {
+    layer.sort((left, right) => clusterBefore(cluster.get(left), cluster.get(right))
+      || (rank.get(left) ?? 0) - (rank.get(right) ?? 0))
+  }
   layers.forEach(sync)
   for (let index = 1; index < layers.length; index += 1) {
     orderBy(layers[index] as string[], 'up')
@@ -595,10 +615,18 @@ export function place(input: PlaceInput): Placement {
   /* A card's neighbours are the cells it aggregated, so it seeds its place like a delivered cell
    * does — after every open one. */
   for (const card of cards) rank.set(card.id, ranked.length)
+  /* The cluster seed's key: the first line that colored the card in — the one a reader would name
+   * for it. A milestone is its line; a card no line claimed carries no key and tails the layer. */
+  const cluster = new Map<string, string>()
+  for (const node of drawn) {
+    const mine = node.ownedBy[0]
+    if (mine !== undefined) cluster.set(node.id, mine)
+  }
+  for (const card of cards) cluster.set(card.id, card.cycleId)
   const open = new Set(drawn.filter((node) => node.state !== 'completed').map((node) => node.id))
 
   const islands = islandsOf(ids, wires)
-    .map((members) => layoutIsland(members, wires, up, down, rank, open))
+    .map((members) => layoutIsland(members, wires, up, down, rank, open, cluster))
     .sort((left, right) => (right.open > 0 ? 1 : 0) - (left.open > 0 ? 1 : 0)
       || right.open - left.open
       || right.width * right.height - left.width * left.height)
@@ -691,8 +719,26 @@ export interface Emphasis {
  * not: the reader asked for this line. The one exception is the card the reader pressed — it stays in
  * ink wherever it belongs, because a press that changes nothing on the card the reader is looking at
  * would be a control that does not answer.
+ *
+ * A spotlight is the reader pointing at a line rather than picking one: every cell the line owns or
+ * holds takes ink and the rest step back, with no "ahead" of its own — a pointing hand asks where a
+ * line's cells stand, not what the next work is. Membership is the same `ownersOf` answer the card's
+ * own tag prints, so what lights is exactly what the tag names. A spotlight that lights nothing —
+ * the line is not on this page (under one scope its cells were filtered away), or the reading moved
+ * on while the pointer rested — says nothing about the page, and the page keeps its own reading
+ * rather than dimming into an empty answer.
  */
-export function emphasisOf(placement: Placement, focus: string | null, scope: string | null): Emphasis {
+export function emphasisOf(placement: Placement, focus: string | null, scope: string | null, spotlight: string | null = null): Emphasis {
+  if (spotlight !== null) {
+    const lit = new Set<string>()
+    for (const node of placement.drawn) {
+      if (ownersOf(node).includes(spotlight)) lit.add(node.id)
+    }
+    for (const card of placement.cards) {
+      if (card.cycleId === spotlight && placement.pos[card.id] !== undefined) lit.add(card.id)
+    }
+    if (lit.size > 0) return { lit, ahead: new Set<string>() }
+  }
   if (scope === null) {
     const lit = new Set<string>()
     if (focus !== null && placement.pos[focus] !== undefined) {

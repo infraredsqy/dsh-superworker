@@ -35,6 +35,15 @@
   outline-offset: -2px;
 }
 
+/* The lines in hand, as quick items beside the scope: each names itself by the record's own id — a
+ * press reads that line on the drawings, and pointing at one asks the map to say which cells are
+ * its. The panel's quiet button carries the look (`tokens.css` states it once); this row only keeps
+ * the buttons together, a notch tighter than the band's own rhythm. */
+.superworker-page .superworker-board .superworker-running {
+  display: inline-flex;
+  gap: 4px;
+}
+
 /* The band's right end: how much the scope holds. The count line is the panel's one arithmetic and
  * is stated in `tokens.css` (the pill, the mark's cell, the monospace figure); standing in a band
  * over the drawings instead of over a list, it takes no padding of its own, and it holds the band's

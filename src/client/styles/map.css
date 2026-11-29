@@ -159,6 +159,13 @@
   --edge: var(--superworker-state-fail);
 }
 
+/* Adrift: a cell no line colors in and none holds, not yet delivered. The frame keeps its state's
+ * colour and its width — the four colours stay the states' alone — and says "placed nowhere yet"
+ * the one way left to it, in the line's own shape. */
+.superworker-page .superworker-mnode.is-unassigned {
+  border-style: dashed;
+}
+
 /* Everything outside the focus: the frame keeps a third of its colour and the ground falls back to
  * the canvas's own layer. The title drops one tier too, but only as far as it still reads — secondary
  * is said with light and position; said with "invisible", it is simply not said.

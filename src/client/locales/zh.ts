@@ -160,6 +160,8 @@ export const zh = {
   'board.unassigned.title.aria': '新管线的名字',
   'board.unassigned.title.placeholder': '新管线名字',
   'board.unassigned.create': '新建',
+  /* 手里有活的管线，作为作用域旁的快捷项：一行一项，名字是记录自己的 id。 */
+  'board.running.aria': '进行中的管线',
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': '整张图',

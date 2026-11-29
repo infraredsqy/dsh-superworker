@@ -114,6 +114,10 @@ export function MapBody(props: {
   readonly onRefresh: () => void
   /** The cells in scope: a line's id, or `null` for the whole workspace. */
   readonly scope: string | null
+  /** The line a transient spotlight is on: a card's line tag or a band quick item is pointing at it. */
+  readonly spotlight: string | null
+  /** Point the spotlight at a line, or take it off with `null`. */
+  readonly onSpotlight: (cycleId: string | null) => void
   /**
    * Whether a delivered line stands on the page as its milestone. Off, the finished phases and the
    * cells only they hold leave the drawing, and the page is the work still in play.
@@ -205,7 +209,10 @@ export function MapBody(props: {
     () => place({ nodes: fold.nodes, edges: fold.edges, cap: CAP, focus: focusId, milestones: fold.cards }),
     [fold, focusId],
   )
-  const emphasis = React.useMemo(() => emphasisOf(placement, focusId, scope), [placement, focusId, scope])
+  const emphasis = React.useMemo(
+    () => emphasisOf(placement, focusId, scope, props.spotlight),
+    [placement, focusId, scope, props.spotlight],
+  )
 
   const commit = React.useCallback((next: View): void => {
     view.current = next
@@ -655,6 +662,7 @@ export function MapBody(props: {
                    * under one scope it is the same word on every card — which the scope control has
                    * already said. */
                   tag={scope !== null}
+                  onSpotCycle={props.onSpotlight}
                   dead={props.stranded[node.id] ?? null}
                   onPress={() => press(node)}
                 />
@@ -751,6 +759,8 @@ function Card(props: {
   readonly t: Translate
   /** Whether this drawing holds every line: only then does a card say which lines it belongs to. */
   readonly tag: boolean
+  /** Point the spotlight at a line — the line tag's hand; `null` takes it off. */
+  readonly onSpotCycle: (cycleId: string | null) => void
   /** The line this card's stranded claim belongs to, when the round is out with nothing moving it. */
   readonly dead: string | null
   readonly onPress: () => void
@@ -762,17 +772,22 @@ function Card(props: {
   const moment = node.stampAt
   const dead = props.dead !== null && props.dead.length > 0
   /* The lines this cell belongs to, in the model's own order: every line whose subgraph colors it in
-   * first, then any line holding it now. */
+   * first, then any line holding it now. A cell no line colors in and none holds, not yet delivered,
+   * is adrift — the same reading the board's own gate counts, said here by the frame's line. */
   const owners = ownersOf(node)
+  const unassigned = node.state !== 'completed' && owners.length === 0
+  const hand = !props.tag && owners.length > 0
   return (
     <button
       type="button"
-      className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}`}
+      className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${unassigned ? ' is-unassigned' : ''}`}
       data-id={node.id}
       style={{ left: `${String(props.point.x)}px`, top: `${String(props.point.y)}px` }}
       title={props.focused && canGo ? `${hover} · ${t('map.card.go')}` : hover}
       aria-label={t('map.card.aria', { node: hover })}
       onClick={props.onPress}
+      onFocus={hand ? () => props.onSpotCycle(owners[0] ?? null) : undefined}
+      onBlur={hand ? () => props.onSpotCycle(null) : undefined}
     >
       <span className="superworker-mtitle">{nodeName(node)}</span>
       <span className="superworker-mmeta">
@@ -781,15 +796,28 @@ function Card(props: {
             is happening to this cell right now). The lines' ids follow, in the order the model gives
             them (`ownersOf`: every line that colors this cell in, then any line holding it), and a
             card no line owns renders no id at all rather than an empty one — nothing is drawn for
-            what the record does not have. Under one scope the control beside the drawing has
-            already said which line every card on it belongs to, so the tag would be the same word
-            on every card and is left off. */}
+            what the record does not have. The tag is also the pointer's hand: resting on it holds
+            the spotlight on the line it names first, and leaving it takes the spotlight off. The
+            keyboard's hand is the card itself — a button may hold no focusable descendant, and the
+            tag has no act of its own to answer for — and the card's focus already reads like hover,
+            so taking and leaving it holds and drops the same spotlight. The source word beside it
+            answers to no such hand — it is a reading, not a control. Under one scope the control
+            beside the drawing has already said which line every card on it belongs to, so the tag
+            would be the same word on every card and is left off. */}
         {node.running
           ? (dead
             ? <StrandedMark cycleId={props.dead} nodeId={node.id} />
             : <span className="superworker-state is-run" title={runningTitle(t, node)} />)
           : null}
-        {props.tag || owners.length === 0 ? null : <span className="superworker-mtag">{owners.join('·')}</span>}
+        {hand ? (
+          <span
+            className="superworker-mtag"
+            onMouseEnter={() => props.onSpotCycle(owners[0] ?? null)}
+            onMouseLeave={() => props.onSpotCycle(null)}
+          >
+            {owners.join('·')}
+          </span>
+        ) : null}
         {/* The cell's source, when a plugin laid it down: the same quiet word the list's row wears,
             in the same slot's family. The meta row is the full tier's reading — the dot and mid
             tiers hide the whole row, so the tag rides their existing rules and no card grows. */}
