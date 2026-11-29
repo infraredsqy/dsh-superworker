@@ -91,20 +91,20 @@ export const zh = {
   'spark.state.open': '未转化',
   'spark.state.promoted': '已转化',
   'spark.state.dropped': '已放弃',
-  'spark.empty': '这份记录里还没有脑洞。',
-  'spark.list.aria': '脑洞池',
+  'spark.empty': '这份记录里还没有灵感。',
+  'spark.list.aria': '灵感池',
   /* The park-one row and the row's two hands: the idea's own words, the note beside it, and the one
    * action an open idea takes. The promoted association's tip names where a press goes — the same
    * word the tab itself wears. */
-  'spark.title.placeholder': '记一条脑洞',
-  'spark.title.aria': '记一条脑洞',
+  'spark.title.placeholder': '记一条灵感',
+  'spark.title.aria': '记一条灵感',
   'spark.note.placeholder': '备注，可不填',
   'spark.note.aria': '备注',
   'spark.add': '添加',
-  'spark.detail-level.aria': '脑洞池的详略',
+  'spark.detail-level.aria': '灵感池的详略',
   'spark.lean.tip': '{state} {count} 条',
   'spark.drop': '放弃',
-  'spark.drop.tip': '放弃：这条脑洞不再等着转化，标记为已放弃',
+  'spark.drop.tip': '放弃：这条灵感不再等着转化，标记为已放弃',
   'spark.to.tip': '转到概览，聚焦{target}',
 
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
@@ -115,7 +115,7 @@ export const zh = {
   'view.milestones': '里程碑',
   'view.notes': '指令',
   'view.issue': '问题',
-  'view.spark': '脑洞',
+  'view.spark': '灵感',
   'view.config': '设置',
 
   /* ── The settings section ─────────────────────────────────────────────────────────────────── */
@@ -127,8 +127,8 @@ export const zh = {
   'settings.archived.desc': '开启后，指令列表中同时显示已归档的历史指令。',
   'settings.other-states.label': '问题面板显示全部状态的问题',
   'settings.other-states.desc': '开启后，除未解决问题外，一并显示已承认、已驳回与已解决的问题。',
-  'settings.closed-sparks.label': '脑洞面板显示已转化/已放弃的脑洞',
-  'settings.closed-sparks.desc': '开启后，除未转化的脑洞外，一并显示已转化与已放弃的脑洞。',
+  'settings.closed-sparks.label': '灵感面板显示已转化/已放弃的灵感',
+  'settings.closed-sparks.desc': '开启后，除未转化的灵感外，一并显示已转化与已放弃的灵感。',
   /* A finished line is a landmark on the map, and the map opens on the work still in play. */
   'settings.milestones.label': '在概览地图上显示已归档里程碑',
   'settings.milestones.desc': '开启后，已归档的管线在地图上收成一张里程碑卡片，可展开查看其中的节点；关闭时这些管线连同仅属于它们的节点一并收起。',
