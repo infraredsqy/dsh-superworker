@@ -108,8 +108,9 @@ export async function loadSpecOnly() {
  * it and redraw. `openView` opens one view by whichever road it stands on — a tab in the row or an
  * item under the menu — so a case that wants a pane need not also assert where the reader left it.
  */
-export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder }) {
+export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true }) {
   const window = bootPage()
+  if (guideSeen) window.localStorage.setItem('dsh-superworker.guide.seen', '1')
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
   /* Every `console.error` is a failure: this is the one reading a smoke case can take without

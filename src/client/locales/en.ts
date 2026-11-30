@@ -20,6 +20,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   /* ── When the panel has nothing to draw ───────────────────────────────────────────────────── */
   'panel.not-enabled': 'Superworker is not enabled in this workspace.',
   'panel.no-record': 'This workspace has no Superworker record.',
+  'panel.no-record.start': 'Quick start with /sw-route',
   'panel.ungrouped-empty': 'The ungrouped bucket holds no record; this session belongs to a workspace in the list.',
   'panel.unreadable': 'This workspace’s record cannot be read.',
   'panel.no-session': 'No session is selected, so the workspace cannot be determined.',
@@ -457,4 +458,17 @@ export const en: Readonly<Record<WordKey, string>> = {
   'failure.settings-refused': 'Not saved: the settings service did not accept this change.',
   'failure.settings-unwritable': 'Display preferences were not saved: no settings service is connected, so this change lives only on this screen.',
   'failure.unstated': 'The operation did not succeed and said nothing about why.',
+
+  /* ── First-run Quick Start guide ──────────────────────────────────────────────────────────── */
+  'guide.door': 'Quick start',
+  'guide.title': 'Superworker · Quick Start',
+  'guide.intro': 'Superworker breaks a big goal into clear steps and lets agents move it forward — this panel shows live progress and flags anything that needs your call.',
+  'guide.step1.title': 'Share your goal, make a plan',
+  'guide.step1.body': 'Tell the agent what you want to do. It prepares the workspace for you and turns your idea into clear steps.',
+  'guide.step2.title': 'Move the plan forward',
+  'guide.step2.body': 'Agents work through each step in order and review the results, pausing whenever a decision needs your input.',
+  'guide.step3.title': 'Stay on top of everything here',
+  'guide.step3.body': 'Check progress, jot down new ideas, or click + in the bottom-right corner anytime to start a new session.',
+  'guide.start': 'Start with /sw-route',
+  'guide.skip': 'Skip',
 }

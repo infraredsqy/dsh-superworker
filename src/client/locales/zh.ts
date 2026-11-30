@@ -28,6 +28,7 @@ export const zh = {
   /* ── When the panel has nothing to draw ───────────────────────────────────────────────────── */
   'panel.not-enabled': '当前工作区的记录里还没有节点。',
   'panel.no-record': '当前工作区没有记录。',
+  'panel.no-record.start': '用 /sw-route 快速开始',
   'panel.ungrouped-empty': '未分组名下没有记录；这条会话属于清单里的某个工作区。',
   'panel.unreadable': '无法读取当前工作区的记录。',
   'panel.no-session': '尚未选中会话，无法确定工作区。',
@@ -496,6 +497,19 @@ export const zh = {
   'failure.settings-refused': '保存失败：设置服务没有接受这次改动。',
   'failure.settings-unwritable': '显示偏好未能保存：设置服务未连接，本次改动只在当前页面生效。',
   'failure.unstated': '这次操作没有成功，也没有说出原因。',
+
+  /* ── First-run Quick Start guide ──────────────────────────────────────────────────────────── */
+  'guide.door': '快速开始',
+  'guide.title': '超级工坊 · 快速开始',
+  'guide.intro': '超级工坊帮你把复杂目标拆成清晰步骤，让助手一步步推进；需要你拿主意时，这里会第一时间提醒你。',
+  'guide.step1.title': '说出想法，一起定计划',
+  'guide.step1.body': '告诉助手你想做什么，它会自动准备好工作区，并把目标拆成可执行的步骤。',
+  'guide.step2.title': '按计划自动推进',
+  'guide.step2.body': '助手会按顺序完成每一步并自己检查结果；遇到需要你拍板的地方，会停下来等你确认。',
+  'guide.step3.title': '在这里随时掌握进度',
+  'guide.step3.body': '看清做到哪一步、随手记下新想法，或随时点右下角 + 开启新对话。',
+  'guide.start': '用 /sw-route 开始',
+  'guide.skip': '跳过',
 } as const
 
 /**

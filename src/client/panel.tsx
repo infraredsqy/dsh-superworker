@@ -41,6 +41,7 @@ import { BoardPane } from './board.tsx'
 import type { NodeGo } from './map.tsx'
 import { ConfigPane } from './config.tsx'
 import { DeleteConfirm } from './delete-confirm.tsx'
+import { GuideDoor, GuideModal, readGuideSeen, writeGuideSeen } from './guide.tsx'
 import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
 import { IssuePool } from './pool.tsx'
@@ -277,6 +278,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const [tick, setTick] = React.useState(0)
   const [note, setNote] = React.useState<Note | null>(null)
   const [deleting, setDeleting] = React.useState<InstructionReading | null>(null)
+  const [guideOpen, setGuideOpen] = React.useState<boolean>(() => !readGuideSeen())
   /* The cell whose open-session write is in flight: that cell's own action stands disabled until
    * the write settles, success or refusal alike — settling a round takes the model minutes, and a
    * second click inside that window would open a second session on the same cell. The
@@ -624,6 +626,16 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     consult(() => port.consultConduct(sessionId ?? '', workspaceRoot))
   }, [consult, port, sessionId, workspaceRoot])
 
+  const closeGuide = React.useCallback(() => {
+    writeGuideSeen()
+    setGuideOpen(false)
+  }, [])
+
+  const startFromGuide = React.useCallback(() => {
+    closeGuide()
+    consultRoute()
+  }, [closeGuide, consultRoute])
+
   /* Whether the record still holds a node that could ever be worked: any cell not yet delivered and
    * not shelved out of the game. It is the line door's light, and nothing more — which line to
    * drive, or whether a second may run while one runs, is the session's own question to ask. */
@@ -786,11 +798,12 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             )}
           </div>
         </div>
-        {(nothing === null || noRecord) && legacy === null ? (
-          <div className="superworker-head-right">
+        <div className="superworker-head-right">
+          <GuideDoor active={guideOpen} onPress={() => setGuideOpen((open) => !open)} />
+          {(nothing === null || noRecord) && legacy === null ? (
             <SettingsDoor active={tab === 'config'} onPress={pressSettings} />
-          </div>
-        ) : null}
+          ) : null}
+        </div>
         {(nothing === null || noRecord) && legacy === null ? (
           <TabRow
             order={pinned}
@@ -910,12 +923,29 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       ) : (
         <div className="superworker-none">
           <p>{nothing}</p>
+          {noRecord ? (
+            <React.Fragment>
+              <button type="button" className="superworker-btn" disabled={consulting} onClick={consultRoute}>
+                {t('panel.no-record.start')}
+              </button>
+              <OverviewLaunch runnable={false} busy={consulting} onRoute={consultRoute} onConduct={consultConduct} />
+            </React.Fragment>
+          ) : null}
         </div>
       )}
 
       {note === null ? null : (
         <p className="superworker-innone">{note.kind === 'said' ? note.text : failureWord(t, note.failure)}</p>
       )}
+
+      {guideOpen ? (
+        <GuideModal
+          canStart={workspaceRoot !== null && !pickedNone}
+          busy={consulting}
+          onStart={startFromGuide}
+          onSkip={closeGuide}
+        />
+      ) : null}
 
       {deleting === null ? null : (
         <DeleteConfirm

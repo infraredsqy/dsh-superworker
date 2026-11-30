@@ -428,10 +428,13 @@
  * The nameplate stays in the header either way: the reader must be able to confirm what they are
  * looking at. */
 .superworker-page .superworker-none {
+  position: relative;
   flex: 1 1 auto;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 14px;
   padding: 24px;
   text-align: center;
 }
@@ -566,6 +569,105 @@
 .superworker-page .superworker-btn:disabled {
   cursor: default;
   color: var(--dsw-alias-label-dimmed);
+}
+
+.superworker-page .superworker-btn.is-primary {
+  color: var(--dsw-alias-toast-label);
+  background: var(--dsw-alias-state-business-primary);
+  border: 1px solid var(--dsw-alias-state-business-primary);
+}
+
+.superworker-page .superworker-btn.is-primary:hover:not(:disabled) {
+  color: var(--dsw-alias-toast-label);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 88%, var(--dsw-alias-label-primary));
+}
+
+.superworker-page .superworker-btn.is-primary:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  background: var(--dsw-alias-interactive-bg-active);
+  border-color: var(--dsw-alias-border-l2);
+}
+
+/* ---- First-run Quick Start modal ------------------------------------------- */
+.superworker-page .superworker-guide-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 14px 6px;
+}
+
+.superworker-page .superworker-guide-intro {
+  margin: 0;
+  font: var(--dsw-font-xs-13);
+  line-height: 1.55;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-guide-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.superworker-page .superworker-guide-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.superworker-page .superworker-guide-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  font: var(--dsw-font-xxxs-11);
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.superworker-page .superworker-guide-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.superworker-page .superworker-guide-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font: var(--dsw-font-xs-strong-13);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-guide-cmd {
+  padding: 1px 6px;
+  font: var(--dsw-font-xxs-12);
+  font-family: var(--ds-font-family-code);
+  color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
+  border-radius: var(--dsw-radius-xs);
+}
+
+.superworker-page .superworker-guide-desc {
+  margin: 0;
+  font: var(--dsw-font-xs-13);
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
 }
 
 /* ---- Selection and hover ---------------------------------------------------

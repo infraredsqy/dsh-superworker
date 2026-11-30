@@ -42,10 +42,10 @@ live pipeline is what steers the next one.
 
 ## Install
 
-Prerequisites: a DSH install with a profile to install into, and a workspace that holds a `.superworker/`
-pipeline record. The panel's writes are answered in place by its host half (the engine's own words
-layer), so there is no command to install and no `PATH` entry to arrange. The panel
-reads the workspace of the session you have selected; with no session selected it says so.
+Prerequisites: a DSH install with a profile to install into. The panel's writes are answered in place by
+its host half (the engine's own words layer), so there is no command to install and no `PATH` entry to
+arrange. The panel reads the workspace of the session you have selected; with no session selected it
+says so.
 
 Download the `.tgz` from this repo's [Releases](https://github.com/infraredsqy/dsh-superworker/releases)
 and point DSH at the file:
@@ -59,6 +59,16 @@ The package ships prebuilt — installing runs no build steps. pnpm may print a 
 warnings: those packages are provided by DSH itself and resolve at runtime, so the warnings can be
 ignored. The version policy and the third route (installing from git) live in
 [docs/publish.md](docs/publish.md).
+
+## Quick Start
+
+1. Open your workspace in DSH and select the **Superworker** panel in the sidebar (use the `?` button in
+   the header anytime to reopen the Quick Start guide).
+2. Start with `/sw-route <your goal>` — or click **Quick start with /sw-route** / the bottom-right `+`
+   button in the panel. On a brand-new workspace, `/sw-route` initializes `.superworker/` automatically
+   and turns your goal into planned steps.
+3. Run `/sw-conduct` (or launch it from the bottom-right `+` menu) to drive steps forward and review
+   results; track live progress and any decisions waiting on you in the panel.
 
 ## What you get
 

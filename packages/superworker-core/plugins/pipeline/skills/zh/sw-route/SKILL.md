@@ -36,9 +36,10 @@ disable-model-invocation: true
 
 1. 读 `shared/superworker/philosophy.md`；与用户沟通遵守 `shared/superworker/talking.md`（每次一个问题、四要素齐全、术语层级按 `config get answer`）。
 2. 读项目 `docs/` 与相关规格文档。
-3. **建图或改图时**（纯查图跳过），用 `config get test_tier` 查看测试档（`full` / `minimal`，默认 `full`）。若该项目尚未配置且本次需要 `minimal`，只问一次并给出建议（demo/快速原型 → `minimal`，长期维护产品 → `full`），由用户拍板后执行 `config set test_tier minimal` 写入 `.superworker/config.json`。两档定义见 [`../sw-conduct/SKILL.md`](../sw-conduct/SKILL.md) 的「测试档与验证」。**禁止把配置写入项目根的 `AGENTS.md` / `CLAUDE.md`**；`worktree_mode` 同理，走 `config set worktree_mode`。
-4. 读图与 cycle 状态：先调用 `dag --help` 确认命令集，再用 `dag list` 看图骨架（默认只列未完成节点，`completed` 历史不在其中——确实要看历史时加 `--all` 或 `--status completed`；或针对具体功能用 `dag search` 合并正则如 `a|b|c` 检索），命中节点后用 `dag info` 查看详情与直接依赖，需要时按路径读 `spec.md`。同时执行 `cycle list` 和 `cycle current`，确认在跑的线（各自的状态与 `kind`）；还没有任何线认领的工作会在 `dag list` 行里带 `"unassigned": true` 点名。
-5. 开规划前先浏览脑洞池：`spark list` 看还有哪些 `open` 想法停泊在图外（`spark list --status promoted` 可回看已转化的），本轮目标相关的先挑出来，别重复造节点。
+3. **首次冷启动初始化**：若当前工作区还没有 `.superworker/` 台账，先执行 `superworker init` 初始化（若用户意图落在子目录且工作区位置有歧义，先向用户确认目录），再继续读图或建图。
+4. **建图或改图时**（纯查图跳过），用 `config get test_tier` 查看测试档（`full` / `minimal`，默认 `full`）。若该项目尚未配置且本次需要 `minimal`，只问一次并给出建议（demo/快速原型 → `minimal`，长期维护产品 → `full`），由用户拍板后执行 `config set test_tier minimal` 写入 `.superworker/config.json`。两档定义见 [`../sw-conduct/SKILL.md`](../sw-conduct/SKILL.md) 的「测试档与验证」。**禁止把配置写入项目根的 `AGENTS.md` / `CLAUDE.md`**；`worktree_mode` 同理，走 `config set worktree_mode`。
+5. 读图与 cycle 状态：先调用 `dag --help` 确认命令集，再用 `dag list` 看图骨架（默认只列未完成节点，`completed` 历史不在其中——确实要看历史时加 `--all` 或 `--status completed`；或针对具体功能用 `dag search` 合并正则如 `a|b|c` 检索），命中节点后用 `dag info` 查看详情与直接依赖，需要时按路径读 `spec.md`。同时执行 `cycle list` 和 `cycle current`，确认在跑的线（各自的状态与 `kind`）；还没有任何线认领的工作会在 `dag list` 行里带 `"unassigned": true` 点名。
+6. 开规划前先浏览脑洞池：`spark list` 看还有哪些 `open` 想法停泊在图外（`spark list --status promoted` 可回看已转化的），本轮目标相关的先挑出来，别重复造节点。
 
 用户已定过的全局/cycle 约束会随上下文注入，直接遵守，不要猜测。
 

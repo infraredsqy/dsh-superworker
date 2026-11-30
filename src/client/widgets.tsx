@@ -228,6 +228,8 @@ export function ModalShell(props: {
   readonly name: string
   /** The sentence shown on name hover; no hover attached when absent. */
   readonly nameTitle?: string
+  /** Omit the top-right close button when a footer action (e.g. Skip) already serves as the dismiss control. */
+  readonly hideClose?: boolean
   readonly onClose: () => void
   readonly children: React.ReactNode
 }): React.ReactElement {
@@ -245,7 +247,9 @@ export function ModalShell(props: {
       <div className="superworker-modal-panel" role="dialog" aria-modal="true" aria-labelledby={props.labelId} ref={panel} tabIndex={-1}>
         <div className="superworker-modal-head">
           <span className="superworker-modal-name" id={props.labelId} title={props.nameTitle}>{props.name}</span>
-          <button type="button" className="superworker-mini" onClick={onClose}>{t('common.close')}</button>
+          {props.hideClose === true ? null : (
+            <button type="button" className="superworker-mini" onClick={onClose}>{t('common.close')}</button>
+          )}
         </div>
         {props.children}
       </div>

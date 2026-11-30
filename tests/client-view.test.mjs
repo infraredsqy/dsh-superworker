@@ -193,7 +193,7 @@ test('the settings door stands at the header\'s right end, lights while its page
   const form = fakeSettingsForm({}, { deferred: true })
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
   const { window, act, container } = mounted
-  const gear = () => container.querySelector('.superworker-gear')
+  const gear = () => container.querySelector('#superworker-settings-door')
   assert.notEqual(gear(), null, 'the settings door is drawn')
   assert.equal(gear().getAttribute('aria-controls'), 'pane-config')
   /* It takes no place in the row: the door is not a stop a reader drags or pins. */
@@ -589,6 +589,65 @@ test('pressing an item folds the menu with focus handed back to the trigger, not
     assert.equal(container.querySelector('.superworker-more-menu'), null, 'the press folds the menu')
     assert.equal(pick.isConnected, false, 'the control the press was made on is off the page')
     assert.equal(window.document.activeElement, trigger(), 'so focus stands on the trigger, which is still there')
+  } finally {
+    await mounted.unmount()
+  }
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+})
+
+test('first-run Quick Start guide opens once, skips without a close button, and reopens from the ? door', { skip: bundleSkip }, async () => {
+  const consulted = []
+  const mounted = await mountBuiltPanel({
+    record: record(),
+    guideSeen: false,
+    onConsult: (call) => { consulted.push(call); return { ok: true, session: 's-guide' } },
+  })
+  const { window, act, container } = mounted
+  const door = () => container.querySelector('#superworker-guide-door')
+  const modal = () => container.querySelector('.superworker-modal')
+
+  try {
+    assert.notEqual(door(), null, 'the ? door is rendered in the header')
+    assert.notEqual(modal(), null, 'first-run opens the Quick Start modal automatically')
+    assert.equal(modal().querySelector('.superworker-modal-head .superworker-mini'), null, 'no redundant top-right close button')
+
+    const [skipBtn] = [...modal().querySelectorAll('.superworker-modal-acts .superworker-btn')]
+    await act(async () => { skipBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    assert.equal(modal(), null, 'Skip closes the modal')
+    assert.equal(window.localStorage.getItem('dsh-superworker.guide.seen'), '1', 'Skip persists seen flag')
+
+    await act(async () => { door().dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    assert.notEqual(modal(), null, 'pressing ? reopens the Quick Start modal')
+
+    const startBtn = modal().querySelector('.superworker-modal-acts .superworker-btn.is-primary')
+    await act(async () => { startBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    await mounted.settle()
+    assert.equal(modal(), null, 'Start closes the modal')
+    assert.equal(consulted.length, 1, 'Start triggers /sw-route consult')
+    assert.equal(consulted[0].door, 'route')
+  } finally {
+    await mounted.unmount()
+  }
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+})
+
+test('noRecord empty state offers a Quick Start /sw-route button and the standing + launcher', { skip: bundleSkip }, async () => {
+  const consulted = []
+  const mounted = await mountBuiltPanel({
+    record: {},
+    onConsult: (call) => { consulted.push(call); return { ok: true, session: 's-empty' } },
+  })
+  const { window, act, container } = mounted
+
+  try {
+    const startBtn = container.querySelector('.superworker-none > .superworker-btn')
+    assert.notEqual(startBtn, null, 'noRecord shows the Quick Start button')
+    assert.notEqual(container.querySelector('.superworker-none .superworker-ofab'), null, 'noRecord keeps the + launcher')
+
+    await act(async () => { startBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    await mounted.settle()
+    assert.equal(consulted.length, 1)
+    assert.equal(consulted[0].door, 'route')
   } finally {
     await mounted.unmount()
   }
