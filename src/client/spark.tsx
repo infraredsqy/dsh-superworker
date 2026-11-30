@@ -33,7 +33,7 @@ import { LaunchCorner } from './launch-corner.tsx'
 import { useT } from './locale.ts'
 import { closedSparksWord, dayLabel, sparkWord } from './words.ts'
 import { hasClosedSparks, hiddenSparkCount, visibleSparkRows } from './spark-rows.ts'
-import { sparkTargetOf, type SparkTarget } from './spark-jump.ts'
+import { sparkTargetOf, type JumpTarget } from './spark-jump.ts'
 import { Pill } from './widgets.tsx'
 
 /**
@@ -119,7 +119,7 @@ function SparkCard(props: {
   readonly project: ProjectReading
   readonly at: Date
   readonly onDrop: (id: string) => void
-  readonly onOpen: (target: SparkTarget) => void
+  readonly onOpen: (target: JumpTarget) => void
 }): React.ReactElement {
   const t = useT()
   const { row } = props
@@ -181,7 +181,7 @@ export function SparkPool(props: {
   /** Set one parked idea aside. */
   readonly onDrop: (id: string) => void
   /** Open what a promotion turned an idea into: the board, scoped or focused. */
-  readonly onOpen: (target: SparkTarget) => void
+  readonly onOpen: (target: JumpTarget) => void
 }): React.ReactElement {
   const t = useT()
   const pool = props.project.sparks

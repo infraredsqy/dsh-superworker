@@ -3,16 +3,16 @@
  *
  * The reading comes in from the shell; this file holds only what a reader does with it — which card
  * is in focus, and where the camera stands. Which cells are in scope is the pane's question and
- * arrives as a prop: the scope is a filter, and the same answer is handed to the list, so the two
- * drawings are two projections of one set of cells and never two readings. The placement and the
+ * arrives as a prop: the scope is a filter, and the same answer is handed to the list, so the
+ * drawings are projections of one set of cells and never two readings. The placement and the
  * camera arithmetic live in `map-layout.ts`, so what stands here is the interaction: a wheel — or two
  * fingers pinched — zooms, a drag pans, a press on a card moves the focus, and a press on the card
  * already in focus goes to that card's session.
  *
  * Nothing here computes a reading: a rank, a lit set and a gate word are all read from the model and
- * from `map-layout.ts`. Which lines are over is the model's too (`readMilestones`), and folding them
- * into one card each is `map-layout.ts`'s (`foldMilestones`); this file holds the one thing left —
- * which card the reader opened.
+ * from `map-layout.ts`. Which lines are over is the model's too (`readMilestones`), and taking the
+ * folded cells off this page is `map-layout.ts`'s (`foldMilestones`); this file holds the one thing
+ * left — which card the reader opened.
  */
 import * as React from 'react'
 import type { NodeReading, ProjectReading } from '../model/index.ts'
@@ -43,7 +43,7 @@ import {
 } from './map-layout.ts'
 import { runningTitle, StrandedMark } from './marks.tsx'
 import { nodeHover, nodeName } from './nodes.ts'
-import type { SparkTarget } from './spark-jump.ts'
+import type { JumpTarget } from './spark-jump.ts'
 import { gateWord, sourceWord, timeOf, unit } from './words.ts'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
@@ -97,11 +97,11 @@ interface HistoryAt {
 
 /**
  * The drawing itself, without the frame it stands in: the pane shell, the band and the switch
- * between the two drawings are the pane's (`board.tsx`).
+ * between the drawings are the pane's (`board.tsx`).
  * @param props - Whether this drawing is the one on screen (a hidden pane measures nothing, and a
  *   drawing measured at zero puts its whole canvas at the origin), whether it is mounted but behind
- *   the other drawing, the reading, where a card's press goes, the stranded claims, the refresh, the
- *   scope the drawing is filtered to, and whether the delivered phases are on the page.
+ *   another drawing, the reading, where a card's press goes, the stranded claims, the refresh, the
+ *   scope the drawing is filtered to, and the jump another pane asked for.
  */
 export function MapBody(props: {
   readonly active: boolean
@@ -115,21 +115,16 @@ export function MapBody(props: {
   readonly onRefresh: () => void
   /** The cells in scope: a line's id, or `null` for the whole workspace. */
   readonly scope: string | null
-  /** The line a transient spotlight is on: a card's line tag or a band quick item is pointing at it. */
+  /** The line a transient spotlight is on: a card's line tag is pointing at it. */
   readonly spotlight: string | null
   /** Point the spotlight at a line, or take it off with `null`. */
   readonly onSpotlight: (cycleId: string | null) => void
   /**
-   * Whether a delivered line stands on the page as its milestone. Off, the finished phases and the
-   * cells only they hold leave the drawing, and the page is the work still in play.
+   * A jump from another pane (a promoted spark's association, an achievement's topology): the cell
+   * to point the focus at. One object per press, applied by identity, and only cell asks — a line
+   * ask lands through the scope alone.
    */
-  readonly showMilestones: boolean
-  /**
-   * A jump from another pane (a promoted spark's association): the cell to point the focus at. One
-   * object per press, applied by identity, and only cell asks — a line ask lands through the scope
-   * alone.
-   */
-  readonly focusJump: SparkTarget | null
+  readonly focusJump: JumpTarget | null
 }): React.ReactElement {
   const t = useT()
   const field = React.useRef<HTMLDivElement | null>(null)
@@ -185,16 +180,20 @@ export function MapBody(props: {
     return scope === null ? all : all.filter((node) => belongsTo(node, scope))
   }, [props.project, scope])
   const edges = props.project?.graph.edges ?? []
-  /* Which lines are over is the model's reading of the record; folding them is the drawing's. One
-   * step, before anything is ranked or placed, so nothing downstream ever sees a cell that the fold
-   * took off the page. */
-  const milestones = React.useMemo(
-    () => (props.project === null ? [] : readMilestones(props.project)),
-    [props.project],
+  /* Which lines are over is the model's reading of the record. The fold answers one question — which
+   * delivered cells leave this page — and the scope answers it first: a scope is the reader asking
+   * to read that line, so the line the drawing is filtered to keeps its own cells on the page (a
+   * read that answered with an empty drawing would be no read). The rest of the past leaves the
+   * page; the achievements drawing beside this one is where it is read. */
+  const past = React.useMemo(
+    () => (props.project === null
+      ? []
+      : readMilestones(props.project).filter((one) => one.cycleId !== scope)),
+    [props.project, scope],
   )
   const fold = React.useMemo(
-    () => foldMilestones({ nodes, edges, milestones, show: props.showMilestones }),
-    [nodes, edges, milestones, props.showMilestones],
+    () => foldMilestones({ nodes, edges, milestones: past, show: false }),
+    [nodes, edges, past],
   )
   const head = React.useMemo(() => rankedOf(fold.nodes)[0]?.id ?? null, [fold.nodes])
 

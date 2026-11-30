@@ -7,6 +7,7 @@
  */
 import type { Schema, Schemastery } from '@deepseek-ai/schemastery'
 import {
+  LEGACY_LAST_TABS,
   NODE_MODES,
   OVERVIEW_MODES,
   PANEL_PREF_DEFAULTS,
@@ -40,8 +41,13 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     return typeof mark === 'function' ? (mark.call(field) as T) : field
   }
   return z.object({
+    /* The landing is a memory, not a choice, so the live words are VIEW_IDS — and the retired tab
+     * words (`LEGACY_LAST_TABS`) ride in the same union: an old document left on one of them has to
+     * load and hand the word to the client reader that maps it (`LEGACY_TABS` in
+     * `src/client/prefs.ts`), and a union that refused it would take the whole line down before
+     * that reader ever ran — the same rule `pinnedTabs` below is read under. */
     [PANEL_PREF_FIELDS.lastTab]: live(
-      z.union(VIEW_IDS).default(PANEL_PREF_DEFAULTS.lastTab),
+      z.union([...VIEW_IDS, ...LEGACY_LAST_TABS]).default(PANEL_PREF_DEFAULTS.lastTab),
     ),
     /* The row's own order, remembered: a list, and nothing more. Which words the row can stand is
      * decided once, by the reader that reads this field back (`pinnedOrder` in
@@ -68,9 +74,6 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     ),
     [PANEL_PREF_FIELDS.showClosedSparks]: live(
       z.boolean().default(PANEL_PREF_DEFAULTS.showClosedSparks),
-    ),
-    [PANEL_PREF_FIELDS.showMilestones]: live(
-      z.boolean().default(PANEL_PREF_DEFAULTS.showMilestones),
     ),
     [PANEL_PREF_FIELDS.autoRelay]: live(
       z.boolean().default(PANEL_PREF_DEFAULTS.autoRelay),

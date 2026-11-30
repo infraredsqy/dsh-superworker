@@ -1,5 +1,5 @@
 /**
- * The achievements pane: what the past delivered, read as a chronicle — the project's own totals
+ * The achievements drawing: what the past delivered, read as a chronicle — the project's own totals
  * over one centred reading column, then one entry per delivered line down a single axis, the latest
  * delivery first (`readAchievements`, the model's own order for the past).
  *
@@ -11,6 +11,11 @@
  * row press does is the map's and the list's answer too: the cell's conversation on this machine, or
  * silence — a delivered line whose sessions this machine no longer holds is still worth reading and
  * never pretends otherwise.
+ *
+ * Each entry's head carries one second press, and it is about the entry rather than about its cells:
+ * the line's own topology on the overview's map. It stands beside the fold control rather than
+ * inside it, so the two presses are two targets and an ask to see the topology can never fold the
+ * entry as a side effect.
  *
  * Nothing here computes a reading: which lines are over, what each measured and what the project
  * totals are `readAchievements`; the words are the lookup tables'. A record with no delivered line
@@ -35,27 +40,45 @@ import type { NodeGo } from './map.tsx'
 const MAJOR_BATCH = 10
 
 /**
- * The achievements page's own body, without the frame it stands in: the pane shell is the panel's
- * (`panel.tsx`), the same as every other view's.
- * @param props - The reading, and where a row's press goes. A record with no delivered line under it
- *   is one sentence; there is no second thing to draw and no empty shelf to stand it on.
+ * The achievements drawing's own body, without the frame it stands in: the pane shell, the band and
+ * the switch between the overview's three drawings are the pane's (`board.tsx`), the same as every
+ * other drawing's.
+ * @param props - The reading, where a row's press goes, whether this drawing is the one on screen,
+ *   and where an entry's topology ask goes. A record with no delivered line under it is one
+ *   sentence; there is no second thing to draw and no empty shelf to stand it on.
  */
 export function MilestonesBody(props: {
   readonly project: ProjectReading
   readonly go: NodeGo | null
+  /** Whether this drawing is the one on screen; the others are still mounted, and hidden. */
+  readonly hidden: boolean
+  /** Read one delivered line's own topology on the map: the line's own id. */
+  readonly onTopology: (cycleId: string) => void
 }): React.ReactElement {
   const t = useT()
   /* Which lines are over, what each measured and what the project totals are: one reading of the
    * record, taken once before anything is drawn, so no entry ever renders out of order. */
   const reading = React.useMemo(() => readAchievements(props.project), [props.project])
-  if (reading.milestones.length === 0) return <p className="superworker-innone">{t('milestones.empty')}</p>
+  if (reading.milestones.length === 0) {
+    return (
+      <div className="superworker-scroll" role="region" aria-label={t('milestones.list.aria')} tabIndex={0} hidden={props.hidden}>
+        <p className="superworker-innone">{t('milestones.empty')}</p>
+      </div>
+    )
+  }
   return (
-    <div className="superworker-scroll" role="region" aria-label={t('milestones.list.aria')} tabIndex={0}>
+    <div className="superworker-scroll" role="region" aria-label={t('milestones.list.aria')} tabIndex={0} hidden={props.hidden}>
       <div className="superworker-ach">
         <AchievementPlate reading={reading} />
         <div className="superworker-chron">
           {reading.milestones.map((milestone) => (
-            <MilestoneEntry key={milestone.cycleId} milestone={milestone} project={props.project} go={props.go} />
+            <MilestoneEntry
+              key={milestone.cycleId}
+              milestone={milestone}
+              project={props.project}
+              go={props.go}
+              onTopology={props.onTopology}
+            />
           ))}
         </div>
       </div>
@@ -120,53 +143,79 @@ function AchievementPlate(props: { readonly reading: AchievementsReading }): Rea
 /**
  * One delivery on the chronicle: a dot on the axis and the entry beside it.
  *
- * The head is the entry's one control: it says what the past handed in — the day it landed, the
- * line's own title, its kind when it is not the default, how many cells it stands for and what their
- * work measured — and it opens the cells in place on a press. A line the record gave no delivery
- * moment draws no moment, and a `code` line — the default — draws no kind word: the absence is the
- * reading, not a word held back. A batch big enough to stand apart from the day-to-day closings
- * beside it says so on its dot and on its count (see {@link MAJOR_BATCH}).
+ * The head says what the past handed in — the day it landed, the line's own title, its kind when it
+ * is not the default, how many cells it stands for and what their work measured — and holds the
+ * entry's two presses: the fold (the head's own control, which opens the cells in place) and the
+ * topology ask at its right end (which reads that line on the map). They are two controls, not one
+ * with a second meaning: a press on either does exactly its own thing, and an ask to see the
+ * topology never folds the entry on its way out.
+ *
+ * A line the record gave no delivery moment draws no moment, and a `code` line — the default —
+ * draws no kind word: the absence is the reading, not a word held back. A batch big enough to stand
+ * apart from the day-to-day closings beside it says so on its dot and on its count (see
+ * {@link MAJOR_BATCH}).
  */
 function MilestoneEntry(props: {
   readonly milestone: MilestoneReading
   readonly project: ProjectReading
   readonly go: NodeGo | null
+  readonly onTopology: (cycleId: string) => void
 }): React.ReactElement {
   const t = useT()
   const { milestone, project } = props
   const [folded, setFolded] = React.useState(true)
   const major = milestone.count >= MAJOR_BATCH
+  const topology = t('milestones.topology')
   return (
     <section
       className={`superworker-chron-entry${major ? ' is-major' : ''}${folded ? ' is-folded' : ''}`}
       data-cycle={milestone.cycleId}
     >
       <i className="superworker-chron-dot" aria-hidden="true" />
-      <button
-        type="button"
-        className="superworker-chron-head"
-        aria-expanded={!folded}
-        onClick={() => setFolded((value) => !value)}
-      >
-        <span className="superworker-chron-left">
-          <span className="superworker-chron-date">
-            {milestone.completedAt === null
+      <div className="superworker-chron-head">
+        <button
+          type="button"
+          className="superworker-chron-toggle"
+          aria-expanded={!folded}
+          onClick={() => setFolded((value) => !value)}
+        >
+          <span className="superworker-chron-left">
+            <span className="superworker-chron-date">
+              {milestone.completedAt === null
+                ? null
+                : <span className="superworker-num">{timeOf(t, milestone.completedAt, project.at)}</span>}
+              {milestone.kind === 'code' ? null : <span className="superworker-tag">{lineKindWord(t, milestone.kind)}</span>}
+            </span>
+            <span className="superworker-chron-title">{milestone.title ?? milestone.cycleId}</span>
+          </span>
+          <span className="superworker-chron-right">
+            <span className="superworker-chron-nodes">
+              <b className="superworker-num">{String(milestone.count)}</b>
+              <span className="superworker-chron-unit">{unit(t, 'milestones.nodes.one', 'milestones.nodes.other', milestone.count)}</span>
+            </span>
+            {milestone.seconds === null
               ? null
-              : <span className="superworker-num">{timeOf(t, milestone.completedAt, project.at)}</span>}
-            {milestone.kind === 'code' ? null : <span className="superworker-tag">{lineKindWord(t, milestone.kind)}</span>}
+              : <span className="superworker-chron-dur superworker-num">{elapsedOf(t, milestone.seconds)}</span>}
           </span>
-          <span className="superworker-chron-title">{milestone.title ?? milestone.cycleId}</span>
-        </span>
-        <span className="superworker-chron-right">
-          <span className="superworker-chron-nodes">
-            <b className="superworker-num">{String(milestone.count)}</b>
-            <span className="superworker-chron-unit">{unit(t, 'milestones.nodes.one', 'milestones.nodes.other', milestone.count)}</span>
-          </span>
-          {milestone.seconds === null
-            ? null
-            : <span className="superworker-chron-dur superworker-num">{elapsedOf(t, milestone.seconds)}</span>}
-        </span>
-      </button>
+        </button>
+        {/* The topology ask: the entry's own line on the map. A glyph and its word, in the panel's
+            quiet button — one more press on the head, never a second meaning for the head's own. */}
+        <button
+          type="button"
+          className="superworker-mini superworker-chron-topo"
+          aria-label={`${topology} ${milestone.title ?? milestone.cycleId}`}
+          title={topology}
+          onClick={() => props.onTopology(milestone.cycleId)}
+        >
+          <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.3">
+            <rect x="1.8" y="3.2" width="4" height="4" rx="1" />
+            <rect x="10.2" y="1.8" width="4" height="4" rx="1" />
+            <rect x="10.2" y="10.2" width="4" height="4" rx="1" />
+            <path d="M5.8 5.2h4.4M5.8 5.2c2.4 0 2.4 7 4.4 7" />
+          </svg>
+          {topology}
+        </button>
+      </div>
       <div className="superworker-chron-body">
         <div className="superworker-chron-cells">
           <div className="superworker-chron-rows">

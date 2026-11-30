@@ -1,12 +1,11 @@
 /* The achievements pane and the map's opened milestone history: the delivered past, and the one
  * press its rows answer.
  *
- * What is locked (behaviour, never copy): the page's entries stand in delivery order — latest
+ * What is locked (behaviour, never copy): the drawing's entries stand in delivery order — latest
  * delivery first — a record with no delivered line draws the one empty sentence and no furniture, an
  * entry opens and folds on its own head while the cells under it stay the entry's own, a row whose
  * cell has a conversation this machine holds presses through to that conversation while a row whose
- * cell has none takes no role at all, and the map's opened history answers the same press with the
- * same session through the same hand. The words are read off the locale table rather than spelled
+ * cell has none takes no role at all. The words are read off the locale table rather than spelled
  * here, so the copy can move without this file moving.
  *
  * Needs `lib/client.js`; `npm test` builds it first. Run `node --test tests/client-milestones.test.mjs`.
@@ -304,18 +303,24 @@ const longTitleRecord = () => ({
   '.superworker/issues/issues.json': json({ issues: {} }),
 })
 
-/** Open the milestones pane and return the mounted panel with the pane's own container. */
+/** Stand the board on its achievements drawing and return the mounted panel. */
 async function milestonesPane(record, extra = {}) {
   const mounted = await mountBuiltPanel({ record, ...extra })
-  const opened = await mounted.openView('pane-milestones')
-  assert.notEqual(opened, undefined, 'the milestones view is reachable from the row or its menu')
+  const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
+  assert.notEqual(tab, undefined, 'the board tab is not in the tab strip')
+  await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+  await mounted.settle()
+  const control = mounted.container.querySelector('#node-mode-milestones')
+  assert.notEqual(control, null, 'the achievements drawing is one of the board\'s three stops')
+  await mounted.act(async () => { control.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+  await mounted.settle()
   return mounted
 }
 
 test('no delivered line: the achievements pane is the one empty sentence, and no furniture stands with it', { skip: bundleSkip }, async () => {
   const mounted = await milestonesPane(runningRecord())
   try {
-    const pane = mounted.container.querySelector('#pane-milestones')
+    const pane = mounted.container.querySelector('#pane-nodes')
     assert.ok((pane.textContent ?? '').includes(word('milestones.empty')), 'the pane says its one sentence')
     assert.equal(pane.querySelectorAll('.superworker-chron-entry').length, 0, 'no entry is drawn')
     assert.equal(pane.querySelectorAll('.superworker-plate').length, 0, 'and the nameplate does not stand with nothing to total')
@@ -327,7 +332,7 @@ test('no delivered line: the achievements pane is the one empty sentence, and no
 test('the delivered past: latest delivery first, the head carries its figures, and a code line draws no kind word', { skip: bundleSkip }, async () => {
   const mounted = await milestonesPane(pastRecord())
   try {
-    const pane = mounted.container.querySelector('#pane-milestones')
+    const pane = mounted.container.querySelector('#pane-nodes')
     const entries = [...pane.querySelectorAll('.superworker-chron-entry')]
     assert.equal(entries.length, 2, 'one entry per delivered line, and nothing for the line still in play')
     assert.deepEqual(entries.map((one) => one.querySelector('.superworker-chron-title')?.textContent),
@@ -349,9 +354,9 @@ test('the delivered past: latest delivery first, the head carries its figures, a
     /* The head's two ends are separate readings, not one glued run: the moment and the kind above
      * the title at the left, the count and the duration at the right. */
     for (const entry of entries) {
-      assert.notEqual(entry.querySelector(':scope > .superworker-chron-head > .superworker-chron-left > .superworker-chron-title'), null,
+      assert.notEqual(entry.querySelector(':scope > .superworker-chron-head > .superworker-chron-toggle > .superworker-chron-left > .superworker-chron-title'), null,
         'the title is the head\'s left end, under its moment')
-      assert.notEqual(entry.querySelector(':scope > .superworker-chron-head > .superworker-chron-right > .superworker-chron-nodes'), null,
+      assert.notEqual(entry.querySelector(':scope > .superworker-chron-head > .superworker-chron-toggle > .superworker-chron-right > .superworker-chron-nodes'), null,
         'the count is the head\'s right end')
     }
   } finally {
@@ -362,7 +367,7 @@ test('the delivered past: latest delivery first, the head carries its figures, a
 test('the nameplate: the project\'s own totals stand over the chronicle, and no reading the record cannot measure is drawn', { skip: bundleSkip }, async () => {
   const mounted = await milestonesPane(pastRecord())
   try {
-    const pane = mounted.container.querySelector('#pane-milestones')
+    const pane = mounted.container.querySelector('#pane-nodes')
     const plate = pane.querySelector('.superworker-plate')
     assert.notEqual(plate, null, 'a record with something delivered carries the plate')
     const cells = [...plate.querySelectorAll('.superworker-plate-cell')]
@@ -387,7 +392,7 @@ test('the nameplate: the project\'s own totals stand over the chronicle, and no 
 test('the nameplate: a record that measured nothing states no time at all, rather than a zero', { skip: bundleSkip }, async () => {
   const mounted = await milestonesPane(unmeasuredRecord())
   try {
-    const pane = mounted.container.querySelector('#pane-milestones')
+    const pane = mounted.container.querySelector('#pane-nodes')
     const cells = [...pane.querySelectorAll('.superworker-plate-cell')]
     assert.equal(cells.length, 2, 'the time total leaves with the separator before it: no 0 is printed as a measurement')
     assert.equal(pane.querySelectorAll('.superworker-plate-sep').length, 1, 'and its separator leaves with it')
@@ -402,11 +407,11 @@ test('an entry opens and folds on its own head; the rows under it are the cells 
   const mounted = await milestonesPane(pastRecord())
   try {
     const { act, container, window } = mounted
-    const pane = container.querySelector('#pane-milestones')
+    const pane = container.querySelector('#pane-nodes')
     const entry = [...pane.querySelectorAll('.superworker-chron-entry')]
       .find((one) => one.querySelector('.superworker-chron-title')?.textContent === 'the earlier phase')
     assert.notEqual(entry, undefined, 'the earlier phase\'s entry is on the page')
-    const head = entry.querySelector('.superworker-chron-head')
+    const head = entry.querySelector('.superworker-chron-toggle')
     const rows = [...entry.querySelectorAll('.superworker-row')].map((one) => one.getAttribute('data-id'))
     assert.deepEqual(rows, ['n1', 'n2'], 'the entry holds the cells the model folds into it')
 
@@ -433,11 +438,11 @@ test('a folded entry hides its cells from the reader: no cell row is rendered wh
   })
   try {
     const { act, container, window } = mounted
-    const pane = container.querySelector('#pane-milestones')
+    const pane = container.querySelector('#pane-nodes')
     const entry = [...pane.querySelectorAll('.superworker-chron-entry')]
       .find((one) => one.querySelector('.superworker-chron-title')?.textContent === 'the earlier phase')
     assert.notEqual(entry, undefined, 'the phase under test is on the page')
-    const head = entry.querySelector('.superworker-chron-head')
+    const head = entry.querySelector('.superworker-chron-toggle')
     const goRow = entry.querySelector('.superworker-row[data-id="n2"]')
     assert.equal(goRow.getAttribute('role'), 'button',
       'the cell has a conversation this machine holds, so its row is a press once the entry is open')
@@ -472,7 +477,7 @@ test('a folded entry hides its cells from the reader: no cell row is rendered wh
 test('a batch big enough to stand apart says so on its dot and its count; a routine closing does not', { skip: bundleSkip }, async () => {
   const mounted = await milestonesPane(majorBatchRecord())
   try {
-    const pane = mounted.container.querySelector('#pane-milestones')
+    const pane = mounted.container.querySelector('#pane-nodes')
     const major = pane.querySelector('.superworker-chron-entry[data-cycle="big"]')
     const minor = pane.querySelector('.superworker-chron-entry[data-cycle="small"]')
     assert.equal(major.classList.contains('is-major'), true, 'ten cells is a batch worth standing apart')
@@ -549,10 +554,10 @@ test('a row whose cell has a conversation this machine holds presses through to 
   })
   try {
     const { act, container, window } = mounted
-    const pane = container.querySelector('#pane-milestones')
+    const pane = container.querySelector('#pane-nodes')
     const entry = [...pane.querySelectorAll('.superworker-chron-entry')]
       .find((one) => one.querySelector('.superworker-chron-title')?.textContent === 'the earlier phase')
-    const head = entry.querySelector('.superworker-chron-head')
+    const head = entry.querySelector('.superworker-chron-toggle')
     await act(async () => { head.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
 
     const goRow = entry.querySelector('.superworker-row[data-id="n2"]')
@@ -571,42 +576,6 @@ test('a row whose cell has a conversation this machine holds presses through to 
   }
 })
 
-test('the map\'s opened history: a row answers the same press with the same session', { skip: bundleSkip }, async () => {
-  const opened = []
-  const mounted = await mountBuiltPanel({
-    record: pastRecord(),
-    settingsForm: fakeSettingsForm({ showMilestones: true }),
-    useSessions: (select) => select(snapshot()),
-    openSession: (target) => { opened.push(target) },
-  })
-  try {
-    const { act, container, window } = mounted
-    const boardTab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
-    await act(async () => { boardTab.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
-    await mounted.settle()
-
-    const card = container.querySelector('.superworker-mnode.is-milestone[data-cycle="early"]')
-    assert.notEqual(card, null, 'the delivered phase stands on the map as its milestone')
-    await act(async () => { card.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
-    await mounted.settle()
-    assert.deepEqual(opened, [], 'opening a milestone opens its history, not a session')
-
-    const history = container.querySelector('.superworker-mhistory')
-    assert.notEqual(history, null, 'the history the card stands for is on the page')
-    const goRow = history.querySelector('.superworker-mhistory-row[data-id="n2"]')
-    assert.equal(goRow.getAttribute('role'), 'button', 'a history row with a session this machine holds is a press')
-    await act(async () => { goRow.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
-    assert.deepEqual(opened, ['m1'], 'the history row went to the same conversation the pane\'s row does')
-
-    const quietRow = history.querySelector('.superworker-mhistory-row[data-id="n1"]')
-    assert.equal(quietRow.getAttribute('role'), null, 'a history row with nowhere to go stays a reading')
-    await act(async () => { quietRow.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
-    assert.deepEqual(opened, ['m1'], 'the quiet row stayed quiet')
-  } finally {
-    await mounted.unmount()
-  }
-})
-
 /* ---- The past a record states without a coloring ---------------------------- */
 
 test('a line delivered the older way — a path and no `nodes` set — stands on the chronicle and in the plate', { skip: bundleSkip }, async () => {
@@ -615,7 +584,7 @@ test('a line delivered the older way — a path and no `nodes` set — stands on
    * milestone yet" — the whole of the past dropped because it predates one key. */
   const mounted = await milestonesPane(legacyPathOnlyRecord())
   try {
-    const pane = mounted.container.querySelector('#pane-milestones')
+    const pane = mounted.container.querySelector('#pane-nodes')
     const entries = [...pane.querySelectorAll('.superworker-chron-entry')]
     assert.equal(entries.length, 1, 'the delivered line is on the chronicle, not left off the page')
     assert.equal(entries[0].querySelector('.superworker-chron-title')?.textContent,
@@ -655,7 +624,7 @@ test('a long title is readable in full: the entry draws the whole name, and the 
   const title = 'Panel UI v2: Milestones, Origin Tags, Map Cycle Focus, Spark Actions'
   const mounted = await milestonesPane(longTitleRecord())
   try {
-    const pane = mounted.container.querySelector('#pane-milestones')
+    const pane = mounted.container.querySelector('#pane-nodes')
     const drawn = pane.querySelector('.superworker-chron-title')
     assert.equal(drawn?.textContent, title, 'the whole title is in the DOM, character for character')
     assert.ok(!(drawn.textContent ?? '').includes('…'), 'the page draws no ellipsis in its place')
@@ -671,7 +640,7 @@ test('a non-default line\'s kind is the panel\'s shared capsule, the same object
    * page's layer chip wears, so the kind reads as the one small solid object it is everywhere. */
   const mounted = await milestonesPane(legacyPathOnlyRecord())
   try {
-    const pane = mounted.container.querySelector('#pane-milestones')
+    const pane = mounted.container.querySelector('#pane-nodes')
     const tag = pane.querySelector('.superworker-chron-date .superworker-tag')
     assert.notEqual(tag, null, 'the kind wears the shared capsule class')
     assert.ok((tag.textContent ?? '').includes(word('line.kind.doc')), 'and says the line\'s own kind')
@@ -693,7 +662,7 @@ test('the plate\'s time says what it covers when only some was measured, and lea
    *   - nothing measured: the time cell is not drawn at all. */
   const partly = await milestonesPane(partMeasuredRecord())
   try {
-    const pane = partly.container.querySelector('#pane-milestones')
+    const pane = partly.container.querySelector('#pane-nodes')
     const cells = [...pane.querySelectorAll('.superworker-plate-cell')]
     assert.equal(cells.length, 3, 'both lines were delivered, so all three totals stand')
     assert.equal(cells[0].querySelector('b')?.textContent, '2', 'two delivered lines')
@@ -720,7 +689,7 @@ test('the plate\'s time says what it covers when only some was measured, and lea
    * where the time is summed. */
   const halfCell = await milestonesPane(halfCellMeasuredRecord())
   try {
-    const pane = halfCell.container.querySelector('#pane-milestones')
+    const pane = halfCell.container.querySelector('#pane-nodes')
     const cells = [...pane.querySelectorAll('.superworker-plate-cell')]
     assert.equal(cells.length, 3, 'the one line is delivered and measured over one of its two cells')
     const said = cells[2].querySelector('.superworker-plate-unit')?.textContent ?? ''
@@ -735,7 +704,7 @@ test('the plate\'s time says what it covers when only some was measured, and lea
    * so in the whole-record voice. */
   const whole = await milestonesPane(legacyPathOnlyRecord())
   try {
-    const pane = whole.container.querySelector('#pane-milestones')
+    const pane = whole.container.querySelector('#pane-nodes')
     const cells = [...pane.querySelectorAll('.superworker-plate-cell')]
     assert.equal(cells.length, 3, 'both cells were measured, so the time total stands')
     assert.equal(cells[2].querySelector('.superworker-plate-unit')?.textContent, word('milestones.plate.seconds'),
@@ -746,7 +715,7 @@ test('the plate\'s time says what it covers when only some was measured, and lea
 
   const none = await milestonesPane(noneMeasuredRecord())
   try {
-    const pane = none.container.querySelector('#pane-milestones')
+    const pane = none.container.querySelector('#pane-nodes')
     assert.equal(pane.querySelectorAll('.superworker-plate-cell').length, 2,
       'no cell measured anything, so the time total leaves rather than printing a 0')
     assert.equal(pane.querySelectorAll('.superworker-plate-sep').length, 1, 'and its separator leaves with it')

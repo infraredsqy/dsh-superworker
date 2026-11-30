@@ -1,21 +1,19 @@
-/* dsh-superworker · the achievements pane — the delivered past, read as a chronicle: the project's
- * own totals over one centred reading column, then one entry per delivered line down a single axis,
- * the latest delivery first, each opening in place to the cells it stands for.
+/* dsh-superworker · the achievements drawing — the delivered past, read as a chronicle: the
+ * project's own totals over one centred reading column, then one entry per delivered line down a
+ * single axis, the latest delivery first, each opening in place to the cells it stands for.
  *
  * This sheet draws the page's signature: the plate over the chronicle, the chronicle's axis and its
  * dots, and the shape of one entry. Everything an entry says *inside* itself is the shared reading
  * row (`.superworker-row`, stated in `detail.css`), and every number in it wears the panel's one
  * numeric face (`.superworker-num`, `tokens.css`) — so the cells under an entry are read with the
- * same eyes as the cells on the board, and a second set of figures does not appear here.
+ * same eyes as the cells on the board, and a second set of figures does not appear here. The
+ * drawing's own inset is the board's list rhythm (`detail.css`), stated once for every scroller the
+ * page stands up.
  *
  * Nothing is painted in a literal: the plate's ground and its hairline, the axis and the dots all
  * come from the theme's structure aliases, and the one emphasis on this page — a batch big enough to
  * stand apart from the day-to-day closings beside it — takes the panel's delivered-state ink
  * (`tokens.css` states the five state hues once). */
-
-.superworker-page .superworker-milestones .superworker-scroll {
-  padding: var(--superworker-detail-top) 0 var(--superworker-detail-foot);
-}
 
 /* ---- The reading column ----------------------------------------------------
  * One centred column, narrower than the pane: a chronicle is read top to bottom, and a line that ran
@@ -155,30 +153,63 @@
 }
 
 /* ---- One entry's head -----------------------------------------------------
- * The head is the entry's one control and says what was handed in: the moment it landed and the
- * line's own work kind above the line's title, the cell count and the measured duration at the right
- * end — the side every reading on this panel stands on. A press opens the cells in place; the head
- * itself never moves, because the entry grows downward in the chronicle's own flow. */
+ * The head is the entry's face and says what was handed in: the moment it landed and the line's own
+ * work kind above the line's title, the cell count and the measured duration at the right end — the
+ * side every reading on this panel stands on.
+ *
+ * It holds two controls and neither shares the other's meaning: the fold fills the head from the
+ * moment to the figures and opens the cells in place, and the topology ask stands at the far right,
+ * one press of its own. The head itself never moves when either is pressed, because the entry grows
+ * downward in the chronicle's own flow. */
 .superworker-page .superworker-chron-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: inherit;
+}
+
+/* The fold: the whole of the head's reading, one control. It carries no box of its own, so the two
+ * ends stay the readings they were while the whole width answers the press. */
+.superworker-page .superworker-chron-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  width: 100%;
-  padding: 12px 16px;
+  padding: 0;
   background: none;
   border: 0;
-  border-radius: inherit;
+  font: inherit;
+  color: inherit;
   text-align: left;
   cursor: pointer;
+  border-radius: inherit;
 }
 
-.superworker-page .superworker-chron-head:hover {
+/* The lit face is the pressable face: each control carries its own hover, so pointing between them
+ * — or at the head's own breathing room — lights nothing a press would not answer. The topology ask
+ * is `tokens.css`'s `.superworker-mini`, which arrives with its hover face; the fold lights here. */
+.superworker-page .superworker-chron-toggle:hover {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-.superworker-page .superworker-chron-head:focus-visible {
+.superworker-page .superworker-chron-toggle:focus-visible {
   outline-offset: -2px;
+}
+
+/* The topology ask: one line's own drawing on the map. It is the panel's quiet button
+ * (`tokens.css`), one press wide, at the head's far right — a control, not a third reading, so it
+ * wears the quiet ink until the pointer lands on it. */
+.superworker-page .superworker-chron-topo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.superworker-page .superworker-chron-topo svg {
+  flex: none;
 }
 
 .superworker-page .superworker-chron-left {

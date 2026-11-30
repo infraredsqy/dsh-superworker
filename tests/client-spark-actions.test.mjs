@@ -106,8 +106,9 @@ test('an association the record cannot seat reads as nothing: no press that land
 
 /* ---- whether the board can seat the ask: the map's own fold decides --------------------------
  * One line in play coloring a live cell in, one delivered line whose cell is fully handed in. The
- * same fold the scope control asks decides where a jump can land, so the two readings never
- * disagree. */
+ * same fold the map draws with decides where a jump can land, so a landing and what the map really
+ * draws can never disagree: the map stands on the work still in play, and the delivered past is the
+ * achievements drawing's to read. */
 
 const seatingWide = readProject(record({
   nodes: {
@@ -120,19 +121,14 @@ const seatingWide = readProject(record({
   ],
 }))
 
-test('an association the map holds seats on the board, whichever way it names', () => {
-  assert.equal(sparkLandingOf(seatingWide, { kind: 'node', id: 'live-1' }, false), 'board')
-  assert.equal(sparkLandingOf(seatingWide, { kind: 'cycle', id: 'live' }, false), 'board')
+test('an association the map holds seats on the map, whichever way it names', () => {
+  assert.equal(sparkLandingOf(seatingWide, { kind: 'node', id: 'live-1' }), 'map')
+  assert.equal(sparkLandingOf(seatingWide, { kind: 'cycle', id: 'live' }), 'map')
 })
 
-test('a delivered line the milestone switch took off the page lands on the milestones page', () => {
-  assert.equal(sparkLandingOf(seatingWide, { kind: 'cycle', id: 'past' }, false), 'milestones')
-  assert.equal(sparkLandingOf(seatingWide, { kind: 'node', id: 'past-1' }, false), 'milestones')
-})
-
-test('with the switch on the line seats as its milestone card, while the card\'s own cell does not', () => {
-  assert.equal(sparkLandingOf(seatingWide, { kind: 'cycle', id: 'past' }, true), 'board')
-  assert.equal(sparkLandingOf(seatingWide, { kind: 'node', id: 'past-1' }, true), 'milestones')
+test('a delivered line and its cell land on the achievements drawing: the map answers with the work still in play', () => {
+  assert.equal(sparkLandingOf(seatingWide, { kind: 'cycle', id: 'past' }), 'milestones')
+  assert.equal(sparkLandingOf(seatingWide, { kind: 'node', id: 'past-1' }), 'milestones')
 })
 
 /* ---- the pane itself, on the built panel ------------------------------------------------------ */
@@ -312,7 +308,10 @@ test('an association the record can seat is the way over: the board opens on tha
     const nodesTab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
     assert.equal(nodesTab.getAttribute('aria-selected'), 'true', 'the press opens the board')
     assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'a cell ask stands the map in front')
-    assert.equal(mounted.container.querySelector('#node-scope').value, 'c1', 'the line that owns the cell takes the scope')
+    /* The line that owns the cell takes the scope: the map draws that line's cells and nothing else. */
+    const drawn = [...mounted.container.querySelectorAll('#pane-nodes .superworker-mnode[data-id]')]
+      .map((card) => card.getAttribute('data-id')).sort()
+    assert.deepEqual(drawn, ['n1', 'n2'], 'the line that owns the cell takes the scope')
 
     /* The cell is in focus: a press on it now goes to its session straight away — the same hand a
      * card already in focus answers to, which is the map's own focus reading. */
@@ -415,7 +414,7 @@ test('a lone parked idea stands as one centred card, with no band over it', { sk
   }
 })
 
-test('an association the map cannot seat opens the milestones page, not a board that points at nothing', { skip: bundleSkip }, async () => {
+test('an association the map cannot seat opens the achievements drawing, not a map that points at nothing', { skip: bundleSkip }, async () => {
   const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
   try {
     const rows = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
@@ -424,26 +423,27 @@ test('an association the map cannot seat opens the milestones page, not a board 
     assert.notEqual(go, undefined, 'the record still seats the word, so the way over stands')
     await press(mounted, go)
 
-    assert.equal(shownPane(mounted), 'pane-milestones',
-      'a delivered line the switch took off the map opens the milestones page')
-    assert.equal(mounted.container.querySelector('#pane-nodes').hidden, true, 'and not the board')
+    assert.equal(shownPane(mounted), 'pane-nodes',
+      'a delivered line lands on the board')
+    assert.equal(mounted.container.querySelector('#node-mode-milestones').getAttribute('aria-pressed'), 'true',
+      'and the board stands the achievements drawing in front')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
   }
 })
 
-test('a cell folded into its phase\'s card lands on the milestones page too', { skip: bundleSkip }, async () => {
-  const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true, showMilestones: true }) })
+test('a cell folded into its delivered phase lands on the achievements drawing too', { skip: bundleSkip }, async () => {
+  const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
   try {
     const rows = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
     const pastCell = rows.find((row) => row.textContent.includes('an idea turned into a delivered cell'))
     const go = pastCell?.querySelector('.superworker-spark-to button')
-    assert.notEqual(go, undefined, 'the fold keeps the word seatable, as a card of the past')
+    assert.notEqual(go, undefined, 'the record keeps the word seatable, as part of the past')
     await press(mounted, go)
 
-    assert.equal(shownPane(mounted), 'pane-milestones',
-      'the cell the milestone card folds answers on the milestones page')
+    assert.equal(mounted.container.querySelector('#node-mode-milestones').getAttribute('aria-pressed'), 'true',
+      'the cell the past folds answers on the achievements drawing')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()

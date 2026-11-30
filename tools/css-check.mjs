@@ -743,15 +743,17 @@ const UNCUT = [
   {
     what: 'chronicle title · a line\'s own name',
     where: '.superworker-chron-title',
-    /* The chain up from the title, as the page draws it: a row's moments beside it, the entry's head,
-     * the entry, the chronicle column, the pane, the page. */
+    /* The chain up from the title, as the page draws it: a row's moments beside it, the fold control
+     * that holds them, the entry's head, the entry, the chronicle column, and the board the drawing
+     * stands on. */
     ancestors: [
       '.superworker-chron-left',
+      '.superworker-chron-toggle',
       '.superworker-chron-head',
       '.superworker-chron-entry',
       '.superworker-chron',
       '.superworker-ach',
-      '.superworker-milestones',
+      '.superworker-board',
     ],
   },
 ]

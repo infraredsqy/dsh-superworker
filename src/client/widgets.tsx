@@ -6,7 +6,7 @@
  * Each exists only once: the drag measurement differs in three places, but draggable + keyboard +
  * double-click-to-default is written down in one way; the modal's overlay, Escape, and focus all
  * come from one place, with each pane contributing only its body; and the pane shell's tab wiring
- * and "no record yet" sentence are stated once for the seven views.
+ * and "no record yet" sentence are stated once for the six views.
  */
 import * as React from 'react'
 import { NOT_ENABLED_WORD } from './constants.ts'
@@ -31,7 +31,7 @@ function paneWord(t: Translate, id: string): string {
  * the page is worse than no reference at all. The word is the same one that element prints, so the
  * two still say one thing.
  *
- * @param props - The view id (`overview`, `nodes`, `milestones`, `notes`, `issue`, `spark`, `config` — the tab row's own ids),
+ * @param props - The view id (`overview`, `nodes`, `notes`, `issue`, `spark`, `config` — the tab row's own ids),
  *   whether the pane is the visible one, whether the workspace has no node record at all, what this
  *   pane's own sheet hangs on it beyond `superworker-pane`, whether it fills the frame's footprint, an
  *   extra region name for panes whose head is not the only thing naming them, and the body.

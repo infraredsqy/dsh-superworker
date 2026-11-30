@@ -8,20 +8,20 @@
  * here.
  */
 
-/** Ids of the seven views; a tab element is `tab-<id>` and its pane `pane-<id>`. */
-export type ViewId = 'overview' | 'nodes' | 'milestones' | 'notes' | 'issue' | 'spark' | 'config'
+/** Ids of the six views; a tab element is `tab-<id>` and its pane `pane-<id>`. */
+export type ViewId = 'overview' | 'nodes' | 'notes' | 'issue' | 'spark' | 'config'
 
 /**
- * The two ways the node page can be drawn: the map, and the list.
+ * The three drawings of the overview: the map, the delivered past, and the list.
  *
- * One page, two projections of one reading — which cells are in scope — and the reader picks the
+ * One page, three projections of one reading — which cells are in scope — and the reader picks the
  * one they want to read. It is remembered for the same reason the tab is: it is where the reader
  * was, not a choice to offer.
  */
-export type NodeMode = 'map' | 'detail'
+export type NodeMode = 'map' | 'milestones' | 'detail'
 
-/** The two readings of the node page, ordered as the segmented control. */
-export const NODE_MODES: readonly NodeMode[] = ['map', 'detail']
+/** The three drawings of the overview, ordered as the segmented control. */
+export const NODE_MODES: readonly NodeMode[] = ['map', 'milestones', 'detail']
 
 /**
  * The two ways the overview's stage can be drawn: the feed whole, or one line per step.
@@ -49,13 +49,22 @@ export const PANEL_PREF_FIELDS = {
   showArchived: 'showArchived',
   showOtherStates: 'showOtherStates',
   showClosedSparks: 'showClosedSparks',
-  showMilestones: 'showMilestones',
   autoRelay: 'autoRelay',
   injectInstructions: 'injectInstructions',
 } as const
 
-/** The seven views, ordered as the row of tabs. */
-export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'milestones', 'notes', 'issue', 'spark', 'config']
+/** The six views, ordered as the row of tabs. */
+export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'issue', 'notes', 'spark', 'config']
+
+/**
+ * The tab words an older settings document may still name in `lastTab`, which the host schema must
+ * therefore tolerate: the browser reader (`LEGACY_TABS` in `src/client/prefs.ts`) maps each one to
+ * where its reader left off, and a word the reader can repair must never stop the document from
+ * loading — a schema that judges the stored words takes the panel off the workspace entirely, and
+ * the reader never gets to run. The same rule `pinnedTabs` is read under; the keep-list of words
+ * lives here so the schema and the reader cannot disagree about which words are old.
+ */
+export const LEGACY_LAST_TABS = ['map', 'detail', 'milestones'] as const
 
 /**
  * The views the tab row stands on before the reader pins anything: the working set.
@@ -123,9 +132,6 @@ export const PANEL_PREF_DEFAULTS = {
   /* A spark that was turned into graph work or set aside is no longer a candidate for the next plan:
    * the pool opens on what still waits on a decision, and the history is the reader's ask. */
   showClosedSparks: false,
-  /* The map opens on the work still in play: a finished phase is a landmark, not a cell to act on,
-   * and a page that opens on its own history answers yesterday's question first. */
-  showMilestones: false,
   autoRelay: true,
   injectInstructions: true,
 } as const

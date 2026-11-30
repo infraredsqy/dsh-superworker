@@ -20,11 +20,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ANCHOR_VIEW_IDS, VIEW_IDS } from '../src/host/settings-fields.ts'
+import { zh } from '../src/client/locales/zh.ts'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 
-/** What the board's scope control offers right now, as the reader reads it: the row values, in order. */
-const scopeValues = (container) => [...container.querySelector('#node-scope').options].map((option) => option.value)
+/** The word the locale table gives a key, so the copy is never pinned twice. */
+const word = (key) => zh[key]
+
+/** What the board's scope is at this moment is not drawn as a control any more — a line is read by
+ * asking for it (an achievement's topology, a promoted spark's association) — so the drawings are
+ * read directly: the cells the map draws and the rows the list stands up. */
 
 /** The cells the map draws as their own cards, by id. */
 const drawnCells = (container) => [...container.querySelectorAll('#pane-nodes .superworker-mnode[data-id]')].map((card) => card.getAttribute('data-id'))
@@ -32,8 +37,9 @@ const drawnCells = (container) => [...container.querySelectorAll('#pane-nodes .s
 /** The delivered phases the map folds into one card each, by the line's own id. */
 const drawnMilestones = (container) => [...container.querySelectorAll('#pane-nodes .superworker-mnode.is-milestone')].map((card) => card.getAttribute('data-cycle'))
 
-/** The cells the list stands up, by id. */
-const listedCells = (container) => [...container.querySelectorAll('#pane-nodes .superworker-row')].map((row) => row.getAttribute('data-id'))
+/** The cells the list stands up, by id — the list's sections, not the chronicle's folded rows that
+ * wear the same row. */
+const listedCells = (container) => [...container.querySelectorAll('#pane-nodes .superworker-sec .superworker-row')].map((row) => row.getAttribute('data-id'))
 
 /** Press a tab by the pane it controls, and let what it starts land. */
 const openPane = async (mounted, pane) => {
@@ -43,22 +49,11 @@ const openPane = async (mounted, pane) => {
   await mounted.settle()
 }
 
-/** Press one of the node page's two drawings, and let what it starts land. */
+/** Press one of the node page's three drawings, and let what it starts land. */
 const openDrawing = async (mounted, mode) => {
   const control = mounted.container.querySelector(`#node-mode-${mode}`)
   assert.notEqual(control, null, `the ${mode} drawing is not offered`)
   await mounted.act(async () => { control.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
-}
-
-/** Pick a scope row the way a reader does: the control's own change. */
-const pickScope = async (mounted, value) => {
-  const scope = mounted.container.querySelector('#node-scope')
-  assert.notEqual(scope, null, 'the scope control is missing')
-  await mounted.act(async () => {
-    scope.value = value
-    scope.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
-  })
   await mounted.settle()
 }
 
@@ -284,30 +279,24 @@ test('this build: the shell loads, the panel draws, every tab opens, cycle names
   assert.equal(container.querySelectorAll('#pane-nodes .superworker-count .superworker-state.is-gate').length, 1, 'the waiting count wears the pause mark its rows wear')
   assert.equal(container.querySelectorAll('#pane-nodes .superworker-count .superworker-state.is-run').length, 1, 'the count of what a line holds wears the ring its rows wear')
   assert.equal(container.querySelectorAll('#pane-nodes .superworker-count button').length, 0, 'the count answers no press')
-  /* A cell walked by two lines says so on its row, and only over the whole workspace: a scoped list
-   * would wear the scope control\'s own word on every row. */
+  /* A cell walked by two lines says so on its row, and only over the whole workspace: a page reading
+   * one line would wear that line's word on every row. */
   const rowTagsOf = (id) => [...container.querySelector(`#pane-nodes .superworker-row[data-id="${id}"]`).querySelectorAll('.superworker-mtag')].map((tag) => tag.textContent)
   assert.deepEqual(rowTagsOf('n1'), ['c1·c2'], 'the row names both lines the cell belongs to')
 
-  /* The scope is a filter over both drawings, and it is the board\'s, not the drawing\'s: it
-   * survives the switch from one drawing to the other. */
-  const scope = container.querySelector('#node-scope')
-  assert.notEqual(scope, null, 'the scope control is missing')
-  await act(async () => {
-    scope.value = 'c2'
-    scope.dispatchEvent(new window.Event('change', { bubbles: true }))
-  })
+  /* The third drawing: the delivered past. This record has none, so the drawing is its one empty
+   * sentence — and the band still holds the switch's own place, so moving between the three moves
+   * nothing else. */
+  await act(async () => { modeBtn('milestones').dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   await settle()
-  assert.deepEqual(rows(), ['n1'], 'the list holds only the scoped line\'s cells')
-  assert.deepEqual(rowTagsOf('n1'), [], 'under one scope the row wears no line tag')
-  /* The scope filters the count as it filters the drawings: this line holds nothing and waits on
-   * nothing, so the band counts nothing. */
-  assert.deepEqual(counted(), [], 'under a line with nothing in hand the band counts nothing')
+  assert.equal(modeBtn('milestones').getAttribute('aria-pressed'), 'true', 'the press stands the achievements drawing in front')
+  const pane = container.querySelector('#pane-nodes')
+  assert.equal(pane.querySelectorAll('.superworker-chron-entry').length, 0, 'no delivered line, no entry')
+  assert.ok((pane.textContent ?? '').includes(word('milestones.empty')), 'the drawing says its one sentence')
   await act(async () => { modeBtn('map').dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   await settle()
-  assert.equal(scope.value, 'c2', 'switching the drawing keeps the scope')
   const cards = [...container.querySelectorAll('.superworker-mnode')].map((card) => card.getAttribute('data-id'))
-  assert.deepEqual(cards, ['n1'], 'the scoped map draws the cells the scoped list lists')
+  assert.deepEqual(cards.sort(), ['n1', 'n2', 'n3'], 'the map is back, drawing every cell it drew before')
   await mounted.unmount()
 
   assert.deepEqual(consoleErrors, [], 'there is an error in the console')
@@ -487,55 +476,50 @@ test('SettingsSection forwards port to AnswerRow and reads/writes global answer 
   await mounted.unmount()
 })
 
-test('the map offers the lines it draws: with the milestones off the delivered phase is no row and no card, on it is both', { skip: bundleSkip }, async () => {
-  /* With the switch off a delivered phase has no card and every cell it holds is off the page, so its
-   * row on the map would be a press that clears the map: the control must not offer it. */
-  const off = await mountBuiltPanel({ record: deliveredRecord() })
-  await openPane(off, 'pane-nodes')
-  assert.equal(off.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'the node page opens on the map')
-  assert.deepEqual(scopeValues(off.container), ['', 'live'], 'with the milestones off the map offers the line it draws, and not the delivered one')
-  assert.deepEqual(drawnCells(off.container), ['r1'], 'the work in hand is drawn')
-  assert.deepEqual(drawnMilestones(off.container), [], 'with the switch off no delivered phase stands on the map as a card')
-  assert.deepEqual(off.consoleErrors, [], 'there is an error in the console')
-  await off.unmount()
-
-  /* The switch on: the same phase has a card now, so the map offers its row. The rows follow what the
-   * map can draw rather than a list fixed elsewhere — that is the whole rule being locked. */
-  const on = await mountBuiltPanel({ record: deliveredRecord(), settingsForm: fakeSettingsForm({ showMilestones: true }) })
-  await openPane(on, 'pane-nodes')
-  assert.deepEqual(scopeValues(on.container), ['', 'phase-one', 'live'], 'with the milestones on the map offers the phase it folds into a card')
-  assert.deepEqual(drawnMilestones(on.container), ['phase-one'], 'the delivered phase is one card')
-  assert.deepEqual(drawnCells(on.container), ['r1'], 'the work in hand is still drawn')
-  assert.deepEqual(on.consoleErrors, [], 'there is an error in the console')
-  await on.unmount()
-})
-
-test('the list offers the lines it can list even with the milestones off: the delivered phase stays a row, selectable, its cells listed', { skip: bundleSkip }, async () => {
+test('the board opens on the map and the work still in play: the delivered phase is off this page, and the achievements drawing is where it stands', { skip: bundleSkip }, async () => {
+  /* The map stands on the work in play: a delivered phase is no card on it and its cells are off
+   * the page. The past is not lost — it is the second drawing's whole content, one entry per
+   * delivered line — and moving between the drawings moves nothing else. */
   const mounted = await mountBuiltPanel({ record: deliveredRecord() })
   await openPane(mounted, 'pane-nodes')
-  await openDrawing(mounted, 'detail')
-  assert.equal(mounted.container.querySelector('#node-mode-detail').getAttribute('aria-pressed'), 'true', 'the list is the drawing in front')
-  assert.deepEqual(scopeValues(mounted.container), ['', 'phase-one', 'live'], 'the milestone switch is the map\'s reading, so it takes no row off the list')
-  await pickScope(mounted, 'phase-one')
-  assert.equal(mounted.container.querySelector('#node-scope').value, 'phase-one', 'the delivered phase is selectable on the list')
-  assert.deepEqual(listedCells(mounted.container).sort(), ['p1', 'p2'], 'the delivered phase\'s cells are listed under it')
+  assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'the board opens on the map')
+  assert.deepEqual(drawnCells(mounted.container), ['r1'], 'the work in hand is drawn')
+  assert.deepEqual(drawnMilestones(mounted.container), [], 'no delivered phase stands on the map as a card')
+
+  await openDrawing(mounted, 'milestones')
+  const entries = [...mounted.container.querySelectorAll('#pane-nodes .superworker-chron-entry')]
+  assert.deepEqual(entries.map((one) => one.getAttribute('data-cycle')), ['phase-one'],
+    'the delivered phase is one entry on the achievements drawing')
+
+  await openDrawing(mounted, 'map')
+  assert.deepEqual(drawnCells(mounted.container), ['r1'], 'switching back, the map is still the work in play')
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   await mounted.unmount()
 })
 
-test('a pick the drawing in front cannot show reads as the whole workspace: switching the drawing falls back to the default scope, not a blank one', { skip: bundleSkip }, async () => {
+test('an achievement\'s topology press lands its line on the map: the line reads as the scope, its own cells are drawn, and the press does not fold the entry', { skip: bundleSkip }, async () => {
+  /* The press is the entry's second control, beside the fold: asking for the line's topology moves
+   * the page to the map with that line as the scope, so the map draws the asked line's own cells
+   * rather than answering with an empty drawing. The fold is the head's own answer and stays shut. */
   const mounted = await mountBuiltPanel({ record: deliveredRecord() })
   await openPane(mounted, 'pane-nodes')
+  await openDrawing(mounted, 'milestones')
+  const entry = mounted.container.querySelector('.superworker-chron-entry[data-cycle="phase-one"]')
+  assert.notEqual(entry, null, 'the delivered phase\'s entry is on the page')
+  const topo = entry.querySelector('.superworker-chron-topo')
+  assert.notEqual(topo, null, 'the entry carries its topology press')
+
+  await mounted.act(async () => { topo.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+  await mounted.settle()
+  assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'the press stands the map in front')
+  assert.deepEqual(drawnCells(mounted.container).sort(), ['p1', 'p2'], 'the map draws the asked line\'s own cells')
+  assert.deepEqual(drawnMilestones(mounted.container), [], 'and no card stands in for the line being read')
+  assert.equal(mounted.container.querySelector('.superworker-chron-entry[data-cycle="phase-one"]').classList.contains('is-folded'), true,
+    'asking for the topology never folded the entry')
+
+  /* The scope is the page's own one answer, so the list reads the same line: only its cells. */
   await openDrawing(mounted, 'detail')
-  await pickScope(mounted, 'phase-one')
-  assert.equal(mounted.container.querySelector('#node-scope').value, 'phase-one', 'the delivered phase is picked on the list')
-  await openDrawing(mounted, 'map')
-  const scope = mounted.container.querySelector('#node-scope')
-  assert.equal(scope.value, '', 'the map cannot show that line, so the pick reads as the whole workspace')
-  assert.deepEqual([...scope.selectedOptions].map((option) => option.value), [''], 'a default scope stands selected, not nothing')
-  assert.deepEqual(scopeValues(mounted.container), ['', 'live'], 'the row the map cannot draw is not offered while the map stands in front')
-  assert.deepEqual(drawnCells(mounted.container), ['r1'], 'the whole workspace on the map is the work it draws')
-  assert.deepEqual(drawnMilestones(mounted.container), [], 'with the switch off no card stands in for the delivered phase')
+  assert.deepEqual(listedCells(mounted.container).sort(), ['p1', 'p2'], 'the list reads the same line the map was asked for')
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   await mounted.unmount()
 })

@@ -1,10 +1,15 @@
-/* dsh-superworker · the node board — one reading, two drawings, and the band over both.
+/* dsh-superworker · the node board — one reading, three drawings, and the band over them.
  *
- * The band is this page's own row: which cells are in scope, and which drawing stands in front. It
- * takes the hairline the issue page's band also wears (that page's rule is its own, in
- * `register.css`), so a page's body starts under one line. The two controls in it are the panel's
- * own objects — the picker `tokens.css` states once, and the segmented control the issue page uses —
- * so what stands here is only where they sit and how far apart. */
+ * The band is this page's own row: which drawing stands in front, and how much is in hand. It takes
+ * the hairline the issue page's band also wears (that page's rule is its own, in `register.css`), so
+ * a page's body starts under one line. The two things in it are the panel's own objects — the
+ * segmented control the issue page uses, and the count line `tokens.css` states once — so what stands
+ * here is only where they sit and how far apart.
+ *
+ * Nothing else stands in the band: a line is read by asking for it (an achievement's topology, a
+ * promoted spark's association), so there is no scope picker beside the switch. That is also what
+ * keeps the band still while the drawings change — the switch never moves, and the count holds the
+ * right edge whether or not anything is in hand. */
 
 .superworker-page .superworker-board {
   overflow: hidden;
@@ -17,40 +22,6 @@
   gap: 14px;
   padding: 12px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
-}
-
-/* The scope control is the workspace selector's own object; it takes a floor on its width so that a
- * short line id does not leave the field narrower than the caret it wears. */
-.superworker-page .superworker-board .superworker-pick select {
-  min-width: 128px;
-}
-
-/* This control stands on the page's own left edge, and the stage around it clips what overflows
- * (a box that scrolls one way has visible overflow on the other axis computed to auto). A ring
- * drawn outside the control loses its left stroke against that edge and the field reads as cut —
- * so the ring is drawn inside, which is how the segmented control beside it already draws its own.
- * `:focus` rather than `:focus-visible`: which of the two carries the host's ring, the host decides,
- * and an offset with no outline draws nothing. */
-.superworker-page .superworker-board .superworker-pick select:focus {
-  outline-offset: -2px;
-}
-
-/* The lines in hand, as quick items beside the scope: each names itself by the record's own id — a
- * press reads that line on the drawings, and pointing at one asks the map to say which cells are
- * its. The panel's quiet button carries the look (`tokens.css` states it once); this row only keeps
- * the buttons together, a notch tighter than the band's own rhythm. */
-.superworker-page .superworker-board .superworker-running {
-  display: inline-flex;
-  gap: 4px;
-}
-
-/* The band's right end: how much the scope holds. The count line is the panel's one arithmetic and
- * is stated in `tokens.css` (the pill, the mark's cell, the monospace figure); standing in a band
- * over the drawings instead of over a list, it takes no padding of its own, and it holds the band's
- * right edge — the controls keep the left one. */
-.superworker-page .superworker-board .superworker-band .superworker-count {
-  margin-left: auto;
-  padding-top: 0;
 }
 
 /* ---- The unassigned gate ---------------------------------------------------
@@ -80,6 +51,20 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* The line picker takes a floor on its width so that a short line id does not leave the field
+ * narrower than the caret it wears. It stands on the page's own left edge, and the stage around it
+ * clips what overflows (a box that scrolls one way has visible overflow on the other axis computed to
+ * auto), so its ring is drawn inside — which is how the segmented control beside it draws its own.
+ * `:focus` rather than `:focus-visible`: which of the two carries the host's ring, the host decides,
+ * and an offset with no outline draws nothing. */
+.superworker-page .superworker-board .superworker-unassigned .superworker-pick select {
+  min-width: 128px;
+}
+
+.superworker-page .superworker-board .superworker-unassigned .superworker-pick select:focus {
+  outline-offset: -2px;
+}
+
 /* The new line's words: the panel's text field (the object `tokens.css` states), at this row's type
  * tier and with a floor on its width. The field takes the room the picker and the two presses leave,
  * so a long name is readable while it is being typed instead of being squeezed off the edge. */
@@ -105,4 +90,13 @@
 .superworker-page .superworker-board .superworker-unassigned .superworker-mini:disabled:hover {
   background: none;
   color: var(--dsw-alias-label-dimmed);
+}
+
+/* The band's right end: how much is in hand. The count line is the panel's one arithmetic and is
+ * stated in `tokens.css` (the pill, the mark's cell, the monospace figure); standing in a band over
+ * the drawings instead of over a list, it takes no padding of its own, and it holds the band's right
+ * edge — the switch keeps the left one, so the two never trade places as the readings change. */
+.superworker-page .superworker-board .superworker-band .superworker-count {
+  margin-left: auto;
+  padding-top: 0;
 }

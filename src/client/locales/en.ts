@@ -96,7 +96,6 @@ export const en: Readonly<Record<WordKey, string>> = {
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
   'view.overview': 'Now',
   'view.nodes': 'Board',
-  'view.milestones': 'Achievements',
   'view.notes': 'Instructions',
   'view.issue': 'Issues',
   'view.spark': 'Sparks',
@@ -121,8 +120,6 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.other-states.desc': 'Include acknowledged, rejected, and resolved issues in the Issues panel.',
   'settings.closed-sparks.label': 'Show promoted and dropped sparks',
   'settings.closed-sparks.desc': 'Include promoted and dropped sparks in the Sparks panel.',
-  'settings.milestones.label': 'Show archived milestones on the map',
-  'settings.milestones.desc': 'Fold each archived line into one milestone card on the map, which opens to show the nodes it holds; when off, those lines and the nodes only they hold are folded away.',
   'settings.auto-relay.label': 'Auto-dispatch next node',
   'settings.auto-relay.desc': 'Automatically open the next node’s session when the current one settles and is ready; when off, wait for manual dispatch.',
   'settings.inject.label': 'Inject active instructions into session context',
@@ -144,10 +141,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'common.global': 'Global',
   'common.expand-more': 'Show {count} more',
 
-  /* ── The node board: one reading, two drawings ────────────────────────────────────────────── */
-  'board.scope.aria': 'Scope',
+  /* ── The node board: one reading, three drawings ──────────────────────────────────────────── */
   'board.mode.aria': 'How this page draws',
   'board.mode.map': 'Map',
+  'board.mode.milestones': 'Achievements',
   'board.mode.detail': 'List',
   'board.row.go': 'Go to this session',
   /* The cells no line colors in: a gate over the band, its figure the record's own word for them and
@@ -159,8 +156,6 @@ export const en: Readonly<Record<WordKey, string>> = {
   'board.unassigned.title.aria': 'The new line name',
   'board.unassigned.title.placeholder': 'New line name',
   'board.unassigned.create': 'Create',
-  /* The lines in hand, as quick items beside the scope: one row each, named by the record's own id. */
-  'board.running.aria': 'The running lines',
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': 'The whole drawing',
@@ -175,17 +170,21 @@ export const en: Readonly<Record<WordKey, string>> = {
   'map.milestone.cells.other': ' nodes',
   'map.milestone.history.aria': 'The nodes in this milestone',
 
-  /* ── The milestones pane ──────────────────────────────────────────────────────────────────── */
-  /* The page that answers what the past delivered: one entry per archived line down a chronicle
+  /* ── The achievements drawing ─────────────────────────────────────────────────────────────── */
+  /* The drawing that answers what the past delivered: one entry per archived line down a chronicle
    * axis, the latest delivery first. An entry's count carries its unit, its moment is the last of
    * its deliveries, and its duration is the seconds its own steps recorded over those cells — a
-   * record that wrote none of them draws none, never a 0. The map's card and the settings switch own
-   * their own words (`map.milestone.*`, `settings.milestones.*`); this page's words are a family of
-   * their own. */
+   * record that wrote none of them draws none, never a 0. The map's card owns its own words
+   * (`map.milestone.*`); this drawing's words are a family of their own.
+   *
+   * The entry's head carries a second door, "View topology": that line's own drawing on the map. It
+   * stands beside the fold as its own control, so asking for the topology never folds the entry on
+   * its way out. */
   'milestones.empty': 'This record holds no archived milestone yet.',
   'milestones.list.aria': 'Archived milestones',
   'milestones.nodes.one': ' node',
   'milestones.nodes.other': ' nodes',
+  'milestones.topology': 'View topology',
   /* The plate over the chronicle: the project's three totals, each number followed by its unit. The
    * second one counts the cells the deliveries stand for and the third says how many of those cells the
    * time was measured over — one thing, so one word: the third wears the second's noun, and no plate

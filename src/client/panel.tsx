@@ -1,16 +1,16 @@
 /**
- * The main panel's shell: the seven-pane tab row, switching between views, the fetch lines for
+ * The main panel's shell: the six-pane tab row, switching between views, the fetch lines for
  * readings and preferences, and the assembly of each pane.
  *
- * Each pane's own layout is its own document: the node page `board.tsx` (the band, and the two
- * drawings it switches between — the map `map.tsx` with its layout engine in `map-layout.ts`, and
- * the list `detail.tsx`), the overview `overview.tsx` (with its layout in `overview-geom.ts`, the
- * session-event windows in `session-events.ts`, its empty stage in `overview-empty.tsx`, and its
- * standing launch corner in `overview-launch.tsx`), instruction book `notes.tsx`, project settings
- * `config.tsx`, the issue pane `pool.tsx`, the spark pool `spark.tsx`, and the delivered past
- * `milestones.tsx`; the modal is `delete-confirm.tsx`; the legacy-directory notice that replaces
- * the whole stage is `legacy.tsx`; the reading widgets shared by the node page and the instruction
- * book are in `marks.tsx`.
+ * Each pane's own layout is its own document: the node page `board.tsx` (the band, and the three
+ * drawings it switches between — the map `map.tsx` with its layout engine in `map-layout.ts`, the
+ * delivered past `milestones.tsx`, and the list `detail.tsx`), the overview `overview.tsx` (with its
+ * layout in `overview-geom.ts`, the session-event windows in `session-events.ts`, its empty stage in
+ * `overview-empty.tsx`, and its standing launch corner in `overview-launch.tsx`), instruction book
+ * `notes.tsx`, project settings `config.tsx`, the issue pane `pool.tsx`, and the spark pool
+ * `spark.tsx`; the modal is `delete-confirm.tsx`; the legacy-directory notice that replaces the whole
+ * stage is `legacy.tsx`; the reading widgets shared by the node page and the instruction book are in
+ * `marks.tsx`.
  *
  * Not a single reading is computed here: the five records arrive through the port, and the pure
  * functions in `src/model` read them into the reading for this moment; this layer only draws it. The
@@ -45,12 +45,11 @@ import { GuideDoor, GuideModal, readGuideSeen, writeGuideSeen } from './guide.ts
 import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
 import { IssuePool } from './pool.tsx'
-import { sparkLandingOf, type SparkTarget } from './spark-jump.ts'
+import { sparkLandingOf, type JumpTarget } from './spark-jump.ts'
 import { SparkPool } from './spark.tsx'
-import { MilestonesBody } from './milestones.tsx'
 import { PaneFrame } from './widgets.tsx'
 
-/* The seven views' ids are the settings document's own list. What the tab row actually holds is the
+/* The six views' ids are the settings document's own list. What the tab row actually holds is the
  * reader's remembered subset (`./tabs.ts`); every pane still stands under its own id, whether or not
  * the row is showing it, so a view waiting under 更多 draws exactly like one standing in the row. */
 
@@ -227,7 +226,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * document is where it is remembered, and this screen is where it is decided: a write echo that
    * lands after a pin or a drag has to be silence, not an arrangement the reader just replaced. */
   const [pinned, setRow] = useRowOrder(stored.pinned)
-  /* The node page's two drawings: the settings document leads, like the two switches below, because
+  /* The node page's three drawings: the settings document leads, like the two switches below, because
    * nothing but the pane's own control writes it and that control writes it back at once. */
   const [nodeMode, setNodeMode] = usePreference<NodeMode>(stored.nodeMode)
   /* The overview's two drawings, on the same road as the node page's: the document leads, and the
@@ -242,9 +241,6 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * through, so the next field that becomes writable here does not have to be re-plumbed onto a
    * second pipe (a direct store read that quietly disagrees with the local copy). */
   const [archived] = usePreference<boolean>(stored.archived)
-  /* Whether the map stands a delivered line on its page as that line's milestone. Like the archived
-   * flag above, only the settings page flips it; this screen reads it on the same road as the rest. */
-  const [milestones] = usePreference<boolean>(stored.milestones)
   const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
   const [notes, setNotes] = React.useState<Readonly<Record<string, string>>>(NO_NOTES)
   /* Where each node was born: the conversation that created it. A different question from `notes`,
@@ -725,36 +721,47 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     keep(PANEL_PREF_FIELDS.nodeMode, mode)
   }, [keep, setNodeMode])
 
-  /* The overview's drawing: the same two hands as the node page's pick, for the same reason — the
-   * screen leads and the document remembers, because it is where the reader was. */
+  /* The overview's stage drawing: the same two hands as the node page's pick, for the same reason —
+   * the screen leads and the document remembers, because it is where the reader was. */
   const pickOverviewMode = React.useCallback((mode: OverviewMode) => {
     setOverviewMode(mode)
     keep(PANEL_PREF_FIELDS.overviewMode, mode)
   }, [keep, setOverviewMode])
 
-  /* The jump a promoted spark's association asks for: one object per press, handed to the board,
-   * which reads the line — or the cell — on its own page. A cell ask stands the map drawing in
-   * front, because the focus the ask lands on is the map's own hand; the drawing follows the ask
-   * the same way a reader's own press on the drawing control would. An ask the map cannot seat —
-   * a delivered line the milestone switch took off the page, or a cell folded into its phase's
-   * card — goes to the milestones page instead, where what the promotion became still stands,
-   * rather than to a map that would answer it with the whole workspace and point at nothing. */
-  const [sparkJump, setSparkJump] = React.useState<SparkTarget | null>(null)
-  const openSparkTarget = React.useCallback((target: SparkTarget): void => {
-    if (project !== null && sparkLandingOf(project, target, milestones) === 'milestones') {
-      pickView('milestones')
+  /* The one focus request the overview's own panes raise, and the two doors that raise it.
+   *
+   * A promoted spark's association asks for what the promotion became, and which of the overview's
+   * drawings can seat it is a reading of this moment (`sparkLandingOf`): the map while the cell or
+   * the line is still on it, the chronicle once they are part of the past, rather than a map that
+   * would answer with the whole workspace and point at nothing.
+   *
+   * An achievement's topology asks for its own line on the map — that is the whole point of the
+   * press, and the line it names is by definition one the chronicle is reading, so the ask leads
+   * straight to the map with that line's id. Neither door writes this page's scope itself: the
+   * drawing in front reads the request. */
+  const [jump, setJump] = React.useState<JumpTarget | null>(null)
+  const openSparkTarget = React.useCallback((target: JumpTarget): void => {
+    if (project !== null && sparkLandingOf(project, target) === 'milestones') {
+      pickNodeMode('milestones')
+      pickView('nodes')
       return
     }
-    setSparkJump(target)
-    if (target.kind === 'node') pickNodeMode('map')
+    setJump(target)
+    pickNodeMode('map')
     pickView('nodes')
-  }, [project, milestones, pickNodeMode, pickView])
+  }, [project, pickNodeMode, pickView])
+
+  const openTopology = React.useCallback((cycleId: string): void => {
+    pickNodeMode('map')
+    setJump({ kind: 'cycle', id: cycleId })
+    pickView('nodes')
+  }, [pickNodeMode, pickView])
 
   /* Whether this screen has anything to say. Picking "ungrouped" while this session has a home
    * means that pane has no record under it; none of the five sources listed means this workspace
    * has no such record; listed but none parseable means unreadable. Each is one sentence in place
    * of the body — the plaque and the workspace selector stay with it. The record's own absence
-   * (`noRecord`) is the one nothing that keeps the tabs: the seven views stand wherever the panel
+   * (`noRecord`) is the one nothing that keeps the tabs: the six views stand wherever the panel
    * stands, and that sentence is each of their whole content, so the row stays and every view says
    * it. The rest are states of this screen itself, not of the record, and they still take the tabs
    * away with the body. */
@@ -855,18 +862,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             onAdopt={(nodes, cycle, title) => (
               onWrite(() => port.adoptNodes(sessionId ?? '', workspaceRoot, nodes, cycle, title))
             )}
-            showMilestones={milestones}
-            jump={sparkJump}
+            onTopology={openTopology}
+            jump={jump}
           />
-
-          {/* The delivered past: one card per archived line, latest delivery first, each opening to the
-              cells it stands for — the page that answers what has already been handed in. The rows
-              press through to the sessions the same hand the map's cards answer to (`cellGo`); a
-              record with no archived line under it is one sentence, and there is no second thing to
-              draw. */}
-          <PaneFrame id="milestones" active={tab === 'milestones'} noNodes={noNodes} className="superworker-milestones">
-            {project === null ? null : <MilestonesBody project={project} go={cellGo} />}
-          </PaneFrame>
 
           <NotesPane
             active={tab === 'notes'}

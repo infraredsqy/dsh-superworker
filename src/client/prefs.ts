@@ -25,12 +25,11 @@ export { AUX_VIEW_IDS, TAB_VIEW_IDS } from '../host/settings-fields.ts'
 /** Which settings-document field the panel writes back to; the names are the document's keys. */
 export type PrefField = (typeof PANEL_PREF_FIELDS)[keyof typeof PANEL_PREF_FIELDS]
 
-/** What each of the seven views is called, as a key rather than as a word: the tab row renders it
+/** What each of the six views is called, as a key rather than as a word: the tab row renders it
  * through the translator when it draws, so the word can change language without the row knowing. */
 export const VIEW_WORDS: Readonly<Record<ViewId, WordKey>> = {
   overview: 'view.overview',
   nodes: 'view.nodes',
-  milestones: 'view.milestones',
   notes: 'view.notes',
   issue: 'view.issue',
   spark: 'view.spark',
@@ -44,10 +43,25 @@ export const VIEW_WORDS: Readonly<Record<ViewId, WordKey>> = {
  * them as the tab it was left on, and reading that word as "no view at all" would land a reader on
  * the overview for a pick they did make — so the word is mapped to the page, and its mode rides
  * along: they land where they left off, drawn the way they were reading.
+ *
+ * The achievements page is the other kind of old word: a page of its own, with no drawing to pick,
+ * that is now the overview's second drawing. A document left on it states no drawing of its own, so
+ * the word it does carry is the only fact about where the reader was — `page` says so, and the
+ * landing it names leads the stored `nodeMode` rather than being overruled by a drawing the reader
+ * never picked for that word. A word that named a drawing says the same thing twice instead, and
+ * there the field is the newer fact.
  */
-const LEGACY_TABS: Readonly<Record<string, { readonly tab: ViewId; readonly mode: NodeMode }>> = {
-  map: { tab: 'nodes', mode: 'map' },
-  detail: { tab: 'nodes', mode: 'detail' },
+interface LegacyTab {
+  readonly tab: ViewId
+  readonly mode: NodeMode
+  /** Whether the word named a whole page rather than one of the overview's drawings. */
+  readonly page: boolean
+}
+
+const LEGACY_TABS: Readonly<Record<string, LegacyTab>> = {
+  map: { tab: 'nodes', mode: 'map', page: false },
+  detail: { tab: 'nodes', mode: 'detail', page: false },
+  milestones: { tab: 'nodes', mode: 'milestones', page: true },
 }
 
 export interface PanelPrefs {
@@ -55,7 +69,7 @@ export interface PanelPrefs {
   readonly tab: ViewId
   /** The views standing in the tab row, in the reader's own order; the three anchors are always among them. */
   readonly pinned: readonly ViewId[]
-  /** How the node page is drawn: the map, or the list. */
+  /** Which of the overview's three drawings stands in front: the map, the past, or the list. */
   readonly nodeMode: NodeMode
   /** How the overview's stage is drawn: the feed whole, or one line per step. */
   readonly overviewMode: OverviewMode
@@ -65,8 +79,6 @@ export interface PanelPrefs {
   readonly otherStates: boolean
   /** Whether the spark view also puts the sparks that were turned into work or set aside back on the page. */
   readonly closedSparks: boolean
-  /** Whether the map stands a delivered line on its page as that line's milestone. */
-  readonly milestones: boolean
   /** Whether the host carries the constraints in force into every session step as runtime context. */
   readonly injectInstructions: boolean
   /** Whether the host opens the next round itself after a session settles and the plan says dispatch. */
@@ -81,7 +93,6 @@ export const DEFAULT_PREFS: PanelPrefs = {
   archived: PANEL_PREF_DEFAULTS.showArchived,
   otherStates: PANEL_PREF_DEFAULTS.showOtherStates,
   closedSparks: PANEL_PREF_DEFAULTS.showClosedSparks,
-  milestones: PANEL_PREF_DEFAULTS.showMilestones,
   autoRelay: PANEL_PREF_DEFAULTS.autoRelay,
   injectInstructions: PANEL_PREF_DEFAULTS.injectInstructions,
 }
@@ -102,15 +113,17 @@ export function prefsFromSection(section: unknown): PanelPrefs {
   const draw = held[PANEL_PREF_FIELDS.overviewMode]
   const relay = held[PANEL_PREF_FIELDS.autoRelay]
   const inject = held[PANEL_PREF_FIELDS.injectInstructions]
+  const drawn = NODE_MODES.includes(mode as NodeMode) ? (mode as NodeMode) : null
   return {
     tab: VIEW_IDS.includes(rawTab as ViewId) ? (rawTab as ViewId) : (legacy?.tab ?? DEFAULT_PREFS.tab),
     pinned: pinnedOrder(held[PANEL_PREF_FIELDS.pinnedTabs]),
-    nodeMode: NODE_MODES.includes(mode as NodeMode) ? (mode as NodeMode) : (legacy?.mode ?? DEFAULT_PREFS.nodeMode),
+    nodeMode: legacy?.page === true
+      ? legacy.mode
+      : (drawn ?? legacy?.mode ?? DEFAULT_PREFS.nodeMode),
     overviewMode: OVERVIEW_MODES.includes(draw as OverviewMode) ? (draw as OverviewMode) : DEFAULT_PREFS.overviewMode,
     archived: held[PANEL_PREF_FIELDS.showArchived] === true,
     otherStates: held[PANEL_PREF_FIELDS.showOtherStates] === true,
     closedSparks: held[PANEL_PREF_FIELDS.showClosedSparks] === true,
-    milestones: held[PANEL_PREF_FIELDS.showMilestones] === true,
     autoRelay: typeof relay === 'boolean' ? relay : DEFAULT_PREFS.autoRelay,
     /* The one field whose default is "on": a workspace that holds standing constraints carries them
      * without anyone visiting this page first, so an unreadable value reads as on. */

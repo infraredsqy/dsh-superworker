@@ -228,12 +228,12 @@ test('every auxiliary view pinned: the trigger folds away, and the row holds the
   /* A document that already pinned everything: nothing waits under the menu, so the trigger that
    * only exists to open it is not drawn. The law is "draw nothing that is not there" — a trigger
    * standing over an empty menu would be furniture. */
-  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'issue', 'milestones', 'notes', 'spark'] })
+  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'issue', 'notes', 'spark'] })
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
   try {
     assert.deepEqual(
       mounted.tabs().map((tab) => tab.getAttribute('aria-controls')),
-      ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-milestones', 'pane-notes', 'pane-spark'],
+      ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-notes', 'pane-spark'],
       'the row holds every view the document pinned, in its order',
     )
     assert.equal(mounted.container.querySelector('.superworker-more-trigger'), null,
@@ -248,16 +248,16 @@ test('a pinned view folds back out of the row, and the fold is remembered', { sk
   /* The fold control beside a row view is the second half of spec requirement 3: pinning is measured
    * above, and this is the way back. What is judged is the move, not the glyph: the view leaves the
    * row, joins the menu, and a fresh mount reads the same arrangement off the document. */
-  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'issue', 'milestones'] }, { deferred: true })
+  const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'issue', 'notes'] }, { deferred: true })
   const first = await mountBuiltPanel({ record: record(), settingsForm: form })
   const { act, container } = first
 
   assert.deepEqual(
     first.tabs().map((tab) => tab.getAttribute('aria-controls')),
-    ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-milestones'],
+    ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-notes'],
     'the document\'s fourth view stands in the row',
   )
-  const stop = container.querySelector('.superworker-tabwrap[data-view="milestones"]')
+  const stop = container.querySelector('.superworker-tabwrap[data-view="notes"]')
   const fold = stop.querySelector('.superworker-tab-unpin')
   assert.notEqual(fold, null, 'a view the reader may fold away carries the mark that folds it')
   /* The anchors carry no fold mark: they are the three the row cannot lose, and a cross beside them
@@ -273,7 +273,7 @@ test('a pinned view folds back out of the row, and the fold is remembered', { sk
     ['pane-overview', 'pane-nodes', 'pane-issue'],
     'the folded view leaves the row',
   )
-  const menuItem = container.querySelector('.superworker-more-item[data-view="milestones"]')
+  const menuItem = container.querySelector('.superworker-more-item[data-view="notes"]')
   assert.equal(menuItem, null, 'the menu has not been opened, so nothing under it is drawn')
   assert.deepEqual(form.document().pinnedTabs, ['overview', 'nodes', 'issue'],
     'the fold was written to the settings document')
@@ -291,7 +291,7 @@ test('a pinned view folds back out of the row, and the fold is remembered', { sk
     await second.act(async () => {
       second.container.querySelector('.superworker-more-trigger').dispatchEvent(new second.window.MouseEvent('click', { bubbles: true }))
     })
-    assert.notEqual(second.container.querySelector('.superworker-more-item[data-view="milestones"]'), null,
+    assert.notEqual(second.container.querySelector('.superworker-more-item[data-view="notes"]'), null,
       'the folded view waits under the menu, one press away')
   } finally {
     await second.unmount()
@@ -317,7 +317,7 @@ test('folding the last waiting view away and one back does not leave a menu open
   await press(trigger())
   assert.notEqual(menu(), null, 'the press opens the menu')
 
-  for (const id of ['milestones', 'notes', 'spark']) {
+  for (const id of ['notes', 'spark']) {
     const item = container.querySelector(`.superworker-more-item[data-view="${id}"]`)
     await press(item.querySelector('.superworker-more-pin'))
     await mounted.settle()
@@ -453,8 +453,8 @@ test('the row opens on its three anchors and the menu holds the rest; a pinned v
   /* Pinning is the reader's own move: open the menu, press the mark beside one view. The row takes
    * the view at its end, and the pin is written back to the settings document. */
   await act(async () => { trigger.dispatchEvent(new first.window.MouseEvent('click', { bubbles: true })) })
-  const item = container.querySelector('.superworker-more-item[data-view="milestones"]')
-  assert.notEqual(item, null, 'the milestones view waits in the menu')
+  const item = container.querySelector('.superworker-more-item[data-view="notes"]')
+  assert.notEqual(item, null, 'the notes view waits in the menu')
   await act(async () => {
     item.querySelector('.superworker-more-pin').dispatchEvent(new first.window.MouseEvent('click', { bubbles: true }))
   })
@@ -462,25 +462,25 @@ test('the row opens on its three anchors and the menu holds the rest; a pinned v
 
   assert.deepEqual(
     first.tabs().map((tab) => tab.getAttribute('aria-controls')),
-    ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-milestones'],
+    ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-notes'],
     'the pinned view joins the row at its end',
   )
-  assert.deepEqual(form.document().pinnedTabs, ['overview', 'nodes', 'issue', 'milestones'],
+  assert.deepEqual(form.document().pinnedTabs, ['overview', 'nodes', 'issue', 'notes'],
     'the arrangement was written to the settings document')
 
   /* And it is a stop like any other: pressing it shows its pane. */
-  await act(async () => { tabOf(container, 'pane-milestones').dispatchEvent(new first.window.MouseEvent('click', { bubbles: true })) })
-  assert.equal(shown(container), 'pane-milestones', 'pressing the pinned tab shows its pane')
+  await act(async () => { tabOf(container, 'pane-notes').dispatchEvent(new first.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(shown(container), 'pane-notes', 'pressing the pinned tab shows its pane')
   await land(act, form)
-  assert.equal(form.document().lastTab, 'milestones', 'the pick was written to the settings document')
+  assert.equal(form.document().lastTab, 'notes', 'the pick was written to the settings document')
   await first.unmount()
 
   /* A fresh mount lands where the reader left, and the pinned view is still in the row. */
   const second = await mountBuiltPanel({ record: record(), settingsForm: form })
-  assert.equal(shown(second.container), 'pane-milestones', 'a fresh mount lands on the view the reader left')
+  assert.equal(shown(second.container), 'pane-notes', 'a fresh mount lands on the view the reader left')
   assert.deepEqual(
     second.tabs().map((tab) => tab.getAttribute('aria-controls')),
-    ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-milestones'],
+    ['pane-overview', 'pane-nodes', 'pane-issue', 'pane-notes'],
     'the arrangement a reader made survives the read-back',
   )
   await second.unmount()
@@ -511,19 +511,17 @@ test('a burst of pins is not snapped back by the echoes of its own writes', { sk
   assert.deepEqual(row(), ['overview', 'nodes', 'issue'], 'the row opens on its three anchors')
   await press(container.querySelector('.superworker-more-trigger'))
 
-  /* Three pins, in a burst: nothing is answered until the first `land` below. */
-  for (const id of ['milestones', 'notes', 'spark']) await press(pinOf(id))
-  const wanted = ['overview', 'nodes', 'issue', 'milestones', 'notes', 'spark']
+  /* Two pins, in a burst: nothing is answered until the first `land` below. */
+  for (const id of ['notes', 'spark']) await press(pinOf(id))
+  const wanted = ['overview', 'nodes', 'issue', 'notes', 'spark']
   assert.deepEqual(row(), wanted, 'the row takes each pinned view as it is pressed')
-  assert.equal(form.queued(), 3, 'three writes are in flight and none has landed')
+  assert.equal(form.queued(), 2, 'two writes are in flight and none has landed')
 
   /* Answer them in issue order. Each echo pushes a document still carrying the arrangement from
    * before that write — exactly what the panel's own earlier echo looks like when it lands. */
   await land(act, form, 1)
-  assert.deepEqual(row(), wanted, 'the first echo, still carrying three views, does not shorten the row')
-  await land(act, form, 1)
-  assert.deepEqual(row(), wanted, 'the second echo, still carrying four views, does not shorten the row')
-  /* The third write was fenced on the revision the first two moved: it is refused, and the retry
+  assert.deepEqual(row(), wanted, 'the first echo, still carrying one pin, does not shorten the row')
+  /* The second write was fenced on the revision the first moved: it is refused, and the retry
    * lands after it. Drain the rest the same way, judging the row after each arrival. */
   let rounds = 0
   while (form.queued() > 0 && rounds < 8) {

@@ -56,53 +56,31 @@ async function boardPane(record) {
   return mounted
 }
 
-/** Pick a scope row the way a reader does: the control's own change. */
-const pickScope = async (mounted, value) => {
-  const scope = mounted.container.querySelector('#node-scope')
-  await mounted.act(async () => {
-    scope.value = value
-    scope.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
-  })
-  await mounted.settle()
-}
-
 test('a plugin-laid cell wears one quiet source tag; the planned cell beside it wears none', { skip: bundleSkip }, async () => {
   const mounted = await boardPane(boardRecord())
   try {
-    /* Under one scope the ownership tag is left off every row and card, so a tag that stands is
-     * the source tag and nothing else. */
-    await pickScope(mounted, 'c-code')
+    /* Over the whole workspace a row may also wear the lines it belongs to, so what is judged is
+     * the source word: a laid cell wears it once, a cell the plan itself named never does — on the
+     * list and on the map's cards alike. */
     const pane = mounted.container.querySelector('#pane-nodes')
 
     const row = (id) => pane.querySelector(`.superworker-row[data-id="${id}"]`)
     const laidRow = row('plugin')
     const plannedRow = row('human')
-    const laidTags = laidRow.querySelectorAll('.superworker-mtag')
-    assert.equal(laidTags.length, 1, 'the laid row wears exactly one tag')
-    assert.equal(laidTags[0].textContent, word('source.review'), 'the tag says the locale\'s word for the source, not the record\'s identity word')
-    assert.equal(plannedRow.querySelectorAll('.superworker-mtag').length, 0, 'a cell the plan itself named draws no source tag')
+    const laidTags = [...laidRow.querySelectorAll('.superworker-mtag')].map((tag) => tag.textContent)
+    assert.deepEqual(laidTags.filter((one) => one === word('source.review')), [word('source.review')],
+      'the laid row wears the source word exactly once')
+    assert.equal(plannedRow.textContent.includes(word('source.review')), false,
+      'a cell the plan itself named draws no source tag')
 
     const card = (id) => pane.querySelector(`.superworker-mnode[data-id="${id}"]`)
     const laidCard = card('plugin')
     const plannedCard = card('human')
-    const laidCardTags = laidCard.querySelectorAll('.superworker-mtag')
-    assert.equal(laidCardTags.length, 1, 'the map\'s card wears exactly one tag')
-    assert.equal(laidCardTags[0].textContent, word('source.review'), 'the card\'s tag is the same word the row wears — one reading, two drawings')
-    assert.equal(plannedCard.querySelectorAll('.superworker-mtag').length, 0, 'the planned cell\'s card draws no source tag either')
-  } finally {
-    await mounted.unmount()
-  }
-})
-
-test('the scope control: a non-default line carries the kind word as a suffix, a code line its bare id', { skip: bundleSkip }, async () => {
-  const mounted = await boardPane(boardRecord())
-  try {
-    const scope = mounted.container.querySelector('#node-scope')
-    const rows = Object.fromEntries([...scope.options].map((option) => [option.value, option.textContent]))
-
-    assert.equal(rows['c-code'], 'c-code', 'a default code line draws its bare id — the absence of the suffix is the reading')
-    assert.ok(rows['c-art'].startsWith('c-art'), 'a non-default line keeps its own name')
-    assert.ok(rows['c-art'].includes(word('line.kind.art')), 'and the kind word rides as the suffix')
+    const laidCardTags = [...laidCard.querySelectorAll('.superworker-mtag')].map((tag) => tag.textContent)
+    assert.deepEqual(laidCardTags.filter((one) => one === word('source.review')), [word('source.review')],
+      'the map\'s card wears the same word the row wears — one reading, two drawings')
+    assert.equal(plannedCard.textContent.includes(word('source.review')), false,
+      'the planned cell\'s card draws no source tag either')
   } finally {
     await mounted.unmount()
   }

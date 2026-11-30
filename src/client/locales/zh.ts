@@ -110,11 +110,11 @@ export const zh = {
   'spark.to.tip': '转到概览，聚焦{target}',
 
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
-  /* 当前 is the session windows; 概览 is the record's own board — the map and the list drawn from
-   * one reading. Two pages, two words, and neither language may give them the one word. */
+  /* 当前 is the session windows; 概览 is the record's own board — the map, the delivered past and
+   * the list, all drawn from one reading. Two pages, two words, and neither language may give them
+   * the one word. */
   'view.overview': '当前',
   'view.nodes': '概览',
-  'view.milestones': '成就',
   'view.notes': '指令',
   'view.issue': '问题',
   'view.spark': '灵感',
@@ -133,19 +133,17 @@ export const zh = {
   'tabs.unpin.aria': '把{view}收进更多',
 
   /* ── The settings section ─────────────────────────────────────────────────────────────────── */
-  /* Two switches over what the panel draws, each with the one line DSH's own settings rows carry
+  /* Every switch over what the panel draws, each with the one line DSH's own settings rows carry
    * under their name. Which view the panel opens on is deliberately not here: the panel remembers
    * the tab it was left on and writes it back, so a row for it would be a knob the reader keeps
-   * overwriting. */
+   * overwriting. Neither is how much of the past the board's map draws: the achievements drawing
+   * beside it is where the past is read, so there is no second switch to say it. */
   'settings.archived.label': '指令面板显示已归档指令',
   'settings.archived.desc': '开启后，指令列表中同时显示已归档的历史指令。',
   'settings.other-states.label': '问题面板显示全部状态的问题',
   'settings.other-states.desc': '开启后，除未解决问题外，一并显示已承认、已驳回与已解决的问题。',
   'settings.closed-sparks.label': '灵感面板显示已转化/已放弃的灵感',
   'settings.closed-sparks.desc': '开启后，除未转化的灵感外，一并显示已转化与已放弃的灵感。',
-  /* A finished line is a landmark on the map, and the map opens on the work still in play. */
-  'settings.milestones.label': '在概览地图上显示已归档里程碑',
-  'settings.milestones.desc': '开启后，已归档的管线在地图上收成一张里程碑卡片，可展开查看其中的节点；关闭时这些管线连同仅属于它们的节点一并收起。',
   'settings.auto-relay.label': '节点完成后自动启动下一节点',
   'settings.auto-relay.desc': '开启后，当前节点完成并满足派发条件时自动开启下一节点会话；关闭则暂停等待手动启动。',
   'settings.inject.label': '向会话上下文注入生效指令',
@@ -167,13 +165,13 @@ export const zh = {
   'common.global': '全局',
   'common.expand-more': '展开其余 {count} 条',
 
-  /* ── The node board: one reading, two drawings ────────────────────────────────────────────── */
-  /* The band over both drawings says which cells are in scope and which way they are drawn. The
-   * scope control carries a scope's own word and nothing else: a line is a line, and the control
-   * does not dress it up as a state. */
-  'board.scope.aria': '作用域',
+  /* ── The node board: one reading, three drawings ──────────────────────────────────────────── */
+  /* The band over the drawings says which one is in front, and its right end counts what is in
+   * hand. The switch names the three drawings themselves — a line is read by asking for it, not by
+   * dressing it up as a state in a picker that no longer stands here. */
   'board.mode.aria': '这一页怎么画',
   'board.mode.map': '地图',
+  'board.mode.milestones': '成就',
   'board.mode.detail': '明细',
   /* The one thing a press on a row does, for a row that has no gate sentence to wear in its hover. */
   'board.row.go': '去这条会话',
@@ -187,8 +185,6 @@ export const zh = {
   'board.unassigned.title.aria': '新管线的名字',
   'board.unassigned.title.placeholder': '新管线名字',
   'board.unassigned.create': '新建',
-  /* 手里有活的管线，作为作用域旁的快捷项：一行一项，名字是记录自己的 id。 */
-  'board.running.aria': '进行中的管线',
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': '整张图',
@@ -203,15 +199,19 @@ export const zh = {
   'map.milestone.cells.other': ' 个节点',
   'map.milestone.history.aria': '里程碑内的节点',
 
-  /* ── The milestones pane ──────────────────────────────────────────────────────────────────── */
-  /* 里程碑页是「过去交付了什么」的那一页：一条已归档管线在编年史轴上占一条，最新交付的排最前。条目头上
+  /* ── The achievements drawing ─────────────────────────────────────────────────────────────── */
+  /* 里程碑这一画是「过去交付了什么」的那一画：一条已归档管线在编年史轴上占一条，最新交付的排最前。条目头上
    * 的数字带单位说它收了几个节点，时刻是其中最后一次交付，时长是这条管线走过这些节点时记录到的秒数之和；
-   * 记录没写就不画，绝不填 0。展开后的行就是清单里那些行，可点的仍然去会话。地图卡片与设置开关各占着
-   * map.milestone.* 与 settings.milestones.*，这一页的词另立一族，不与它们共用一个键。 */
+   * 记录没写就不画，绝不填 0。展开后的行就是清单里那些行，可点的仍然去会话。地图卡片各占着 map.milestone.*
+   * 一族，这一画的词另立一族，不与它共用一个键。
+   *
+   * 条目头上还有第二个入口「查看拓扑」：那一条管线自己在地图上的样子。它与折叠是同一行上的两个控件，
+   * 所以按下它不会顺手把条目展开或收起。 */
   'milestones.empty': '这份记录里还没有已归档的里程碑。',
   'milestones.list.aria': '已归档里程碑',
   'milestones.nodes.one': ' 个节点',
   'milestones.nodes.other': ' 个节点',
+  'milestones.topology': '查看拓扑',
   /* 编年史上方的铭牌：项目自己的三项总数，每个数字后面跟它的单位。第二项说这批交付收了几个节点，
    * 第三项说这段时间是在多少个节点上量到的 —— 两者是同一批东西，所以第二项用什么词，第三项就用什么
    * 词，一块铭牌上不出现两个叫法。

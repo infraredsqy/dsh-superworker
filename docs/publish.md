@@ -215,33 +215,29 @@ workspace with a live `.superworker/` record (this repository has one):
   draws the insertion line on the half of its target the pointer is over, and the drop lands on that
   side. The arrangement is remembered across reloads, and a hand-edited or stale `pinnedTabs` still
   opens a usable row rather than leaving the panel without one.
-- **Milestones on the map**: with the milestone switch on, an archived line stands as one card — its
-  title, how many cells it holds, and the last delivery among them — which opens in place to list
-  those cells, with one wire per outside cell standing for however many edges that relation covers;
-  a listed cell with a session opens it on click, and one without stays silent. With the switch off
-  those lines and the cells only they hold leave the drawing, while a cell a
-  line still in play colors in stays.
-- **Achievements view**: the view answers what the past delivered, read as a chronicle: the
-  project's own totals over one centred reading column — achievements, cells, and the measured
-  time, each with its unit — then one entry per delivered line down a single axis, latest delivery
-  first. An entry carries the day it landed, the line's title, how many cells it stands for and what
-  their work measured, and opens in place to those cells, whose rows open their sessions; a delivery
-  big enough to stand apart marks its dot and its count. A time covering only part of the counted
-  cells says so in its own unit, and a record that measured nothing draws no time at all rather than
-  a zero. With nothing delivered the pane is one sentence. It is one of the views that waits under
-  More until the reader pins it.
-- **Map spotlight and adrift frames**: pointing at a card's line tag, focusing the card by keyboard
-  travel, or resting on one of the quick items beside the scope control — one per running line, and
-  only while the whole workspace's map is the drawing in front and lines run — holds the map's
-  spotlight on that line: its cards and wires take ink, the rest steps back, nothing moves, and a
-  press on a quick item changes the scope to that line. A pointer's press on a card takes the
-  spotlight off rather than locking the map into that line's ink; only the keyboard's travel holds
-  it by focus. A card no line
+- **Achievements drawing**: the board's middle drawing answers what the past delivered, read as a
+  chronicle: the project's own totals over one centred reading column — achievements, cells, and the
+  measured time, each with its unit — then one entry per delivered line down a single axis, latest
+  delivery first. An entry carries the day it landed, the line's title, how many cells it stands for
+  and what their work measured, and opens in place to those cells, whose rows open their sessions; a
+  delivery big enough to stand apart marks its dot and its count. A time covering only part of the
+  counted cells says so in its own unit, and a record that measured nothing draws no time at all
+  rather than a zero. Each entry's head carries a second press — view topology — which lands the
+  board on its map with that line in scope; the press is its own target and never folds the entry.
+  The lines these entries stand for have left the map's drawing — the cells only they hold went with
+  them, and a cell a line still in play colors in stays. With nothing delivered the pane is one
+  sentence.
+- **Map spotlight and adrift frames**: pointing at a card's line tag, or focusing the card by
+  keyboard travel, holds the map's spotlight on that line: its cards and wires take ink, the rest
+  steps back, nothing moves. A pointer's press on a card takes the spotlight off rather than
+  locking the map into that line's ink; only the keyboard's travel holds it by focus. A card no line
   claims and none holds, not yet delivered, wears a dashed frame; the four state colours stay the
   states' alone. On every layer a line's cards stand as one run of rows — runs in the lines' own id
   order, unclaimed cards tailing — and the same record draws the same map on every open.
-- **Overview summary bar**: footer counts (`waiting` / `running` / `ready`) match the detail
-  segments, update when switching scopes, and omit empty segments rather than printing zeros.
+- **Board band**: the three-way drawing switch holds the band's left end and the count of what is in
+  hand its right, and neither moves as the drawings change; the count pills (`waiting` / `running` /
+  `ready`) match the detail segments, follow the line a jump scopes the page to, and omit empty
+  segments rather than printing zeros.
 - **Overview windows**: primary nameplate extends cleanly to the left without clipping; child window
   titles stay on one line inside the frame; overflowing rows fade at the top with no scrollbar; all
   four animations fire at the right moments (window enter, window exit, new row arrival, waiting
@@ -256,15 +252,15 @@ workspace with a live `.superworker/` record (this repository has one):
   and clears the form, folding the corner back, only once it landed — a refused write keeps the
   reader's words, and a write still in flight holds the form; a parked card carries the set-aside
   action, a promoted card carries what the record says the idea became, and a dropped card carries
-  none; a promoted spark's association is a press that opens the overview scoped to its line, or
-  focused on its cell, while a word this record cannot seat stays plain text; an ask the map cannot
-  land — a delivered line the milestone switch took off the page, or a cell folded into its phase's
-  card — opens the Achievements page instead, where what the promotion became still stands; the
-  pane's lean/full switch and the settings page's row stay in step.
-- **Interactive actions**: switch map layouts, change scope, pan and zoom the graph, press through
-  every view in the row and every view waiting under More, switch locale, add/archive/delete an
-  instruction, modify a setting to confirm disk persistence, and adopt the unassigned cells into a
-  line—both a line the record already holds and one named on the spot.
+  none; a promoted spark's association is a press that lands the board on its map — scoped to its
+  line, or focused on its cell — while a word this record cannot seat stays plain text; an ask the
+  map cannot seat — a delivered line that has left the map's drawing, or a cell a delivered phase
+  swallowed — lands on the achievements drawing instead, where what the promotion became still
+  stands; the pane's lean/full switch and the settings page's row stay in step.
+- **Interactive actions**: switch map layouts, pan and zoom the graph, switch the board's three
+  drawings, press through every view in the row and every view waiting under More, switch locale,
+  add/archive/delete an instruction, modify a setting to confirm disk persistence, and adopt the
+  unassigned cells into a line—both a line the record already holds and one named on the spot.
 - **Overview Full / Compact toggle**: switching to Compact collapses each window to one row per step
   with active-step phrasing and a title no smaller than its step rows; the selection survives
   toggling back and reloading the page (persisted as `overviewMode`, not duplicated on the Settings

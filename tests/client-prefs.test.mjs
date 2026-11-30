@@ -21,6 +21,7 @@ import assert from 'node:assert/strict'
 import { buildConfig } from '../src/host/config.ts'
 import {
   ANCHOR_VIEW_IDS,
+  LEGACY_LAST_TABS,
   NODE_MODES,
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
@@ -71,7 +72,6 @@ test('a fully written settings document reads as those panel values', () => {
     showArchived: true,
     showOtherStates: true,
     showClosedSparks: true,
-    showMilestones: true,
     autoRelay: false,
     injectInstructions: false,
   })
@@ -83,7 +83,6 @@ test('a fully written settings document reads as those panel values', () => {
     archived: true,
     otherStates: true,
     closedSparks: true,
-    milestones: true,
     autoRelay: false,
     injectInstructions: false,
   })
@@ -98,7 +97,6 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.equal(prefsFromSection({}).tab, 'overview')
   /* A page recorded earlier reads back as itself, the overview among them. */
   assert.equal(prefsFromSection({ lastTab: 'nodes' }).tab, 'nodes')
-  assert.equal(prefsFromSection({ lastTab: 'milestones' }).tab, 'milestones')
   assert.equal(prefsFromSection({ lastTab: 'overview' }).tab, 'overview')
   /* The downgrade road, guarded: a word no view answers to is unreadable and
    * the panel lands on the overview. The sample may be renamed; this
@@ -115,7 +113,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, milestones: false, autoRelay: true, injectInstructions: true },
+    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true },
   )
   /* The spark filter is off unless the document says exactly `true`: an older document never named
    * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
@@ -123,12 +121,6 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.equal(prefsFromSection({ showClosedSparks: true }).closedSparks, true)
   assert.equal(prefsFromSection({ showClosedSparks: 'yes' }).closedSparks, false)
   assert.equal(prefsFromSection({ showClosedSparks: 1 }).closedSparks, false)
-  /* The milestone switch reads the same way and starts off: a document that never named it opens
-   * the map on the work still in play, and a value nobody can read does not put the past back. */
-  assert.equal(prefsFromSection({}).milestones, false)
-  assert.equal(prefsFromSection({ showMilestones: true }).milestones, true)
-  assert.equal(prefsFromSection({ showMilestones: 'yes' }).milestones, false)
-  assert.equal(prefsFromSection({ showMilestones: 1 }).milestones, false)
   /* The relay switch reads `false` when the document says false; a value that is not a boolean
      (an older document, a hand edit) falls back to the factory default, which is on. */
   assert.deepEqual(prefsFromSection({ autoRelay: true }).autoRelay, true)
@@ -137,12 +129,14 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
      named it keeps carrying the instructions, and a value nobody can read reads as on. */
   assert.deepEqual(prefsFromSection({ injectInstructions: false }).injectInstructions, false)
   assert.deepEqual(prefsFromSection({ injectInstructions: 'off' }).injectInstructions, true)
-  /* A field this version no longer has (`infoLevel`, the old cards-per-column tier) is dead weight
-   * in an old document: it reads as nothing rather than as a bad value. */
+  /* A field this version no longer has (`infoLevel`, the old cards-per-column tier, and
+   * `showMilestones`, the map's folded-past switch) is dead weight in an old document: it reads as
+   * nothing rather than as a bad value. */
   assert.deepEqual(prefsFromSection({ infoLevel: 'lean' }), DEFAULT_PREFS)
+  assert.deepEqual(prefsFromSection({ showMilestones: true }), DEFAULT_PREFS)
 })
 
-test('the two views that became one page: an old document still lands where the reader left off', () => {
+test('the two views that became one page, and the page that became its second drawing: an old document still lands where the reader left off', () => {
   /* The map and the list were tabs of their own before they were one page's two drawings. A
    * document that remembers one of them as the tab it was left on reads as that page — and the
    * drawing they were reading rides along, so nothing about the pick is lost. */
@@ -153,9 +147,23 @@ test('the two views that became one page: an old document still lands where the 
   /* The drawing the document states itself leads the old word: a document that names both was
    * written by this version, and its own field is the newer fact. */
   assert.equal(prefsFromSection({ lastTab: 'detail', nodeMode: 'map' }).nodeMode, 'map')
+  /* The achievements page is the other kind of old word: a page of its own, which is now the
+   * board's second drawing. A document left on it opens the board on the achievements — and that
+   * word leads a stored drawing, because a document that says it says nothing about a drawing the
+   * reader picked on this page (there was none to pick on that one). */
+  assert.equal(prefsFromSection({ lastTab: 'milestones' }).tab, 'nodes')
+  assert.equal(prefsFromSection({ lastTab: 'milestones' }).nodeMode, 'milestones')
+  assert.equal(prefsFromSection({ lastTab: 'milestones', nodeMode: 'map' }).nodeMode, 'milestones')
+  /* The view itself is gone from the row and from the menu, and a word no view answers to is
+   * unreadable: an old pin list carrying it is read as the reader's own list minus that word, never
+   * as an error. */
+  assert.deepEqual(prefsFromSection({ lastTab: 'milestones', pinnedTabs: ['milestones', 'overview'] }).pinned, [...ANCHOR_VIEW_IDS])
+  assert.equal(prefsFromSection({ lastTab: 'milestones' }).tab, 'nodes')
   /* No such word anywhere: the page's own default, and the overview's. */
   assert.equal(prefsFromSection({}).nodeMode, 'map')
   assert.equal(prefsFromSection({ nodeMode: 'grid' }).nodeMode, 'map')
+  /* The achievements drawing is a mode like the other two, and the document's own word is enough. */
+  assert.equal(prefsFromSection({ nodeMode: 'milestones' }).nodeMode, 'milestones')
 })
 
 test('the overview\'s own drawing reads through, and a word no drawing answers to falls back to the full one', () => {
@@ -214,8 +222,11 @@ test('pinning appends, folding removes only what the row may lose, and a drag la
 })
 
 test('what waits under the menu is every row-view the row is not holding, in the row\'s own order', () => {
-  assert.deepEqual(unpinnedViews([...ANCHOR_VIEW_IDS]), ['milestones', 'notes', 'spark'])
-  assert.deepEqual(unpinnedViews(['overview', 'nodes', 'issue', 'spark']), ['milestones', 'notes'])
+  /* The menu is the two places a reader visits between tasks, in the row's own order: instructions,
+   * then sparks. The achievements are no row view at all any more — they are the board's second
+   * drawing — so they wait nowhere. */
+  assert.deepEqual(unpinnedViews([...ANCHOR_VIEW_IDS]), ['notes', 'spark'])
+  assert.deepEqual(unpinnedViews(['overview', 'nodes', 'issue', 'spark']), ['notes'])
   /* Every row-view pinned: nothing waits, which is what folds the trigger away. */
   assert.deepEqual(unpinnedViews([...TAB_VIEW_IDS]), [])
 })
@@ -230,12 +241,6 @@ test('the write is one top-level set, its path the field table\'s own word', () 
     op: 'set',
     path: ['nodeMode'],
     value: 'detail',
-  })
-  /* The milestone switch writes the one top-level field it is, spelled by the field table. */
-  assert.deepEqual(prefsWriteOp(PANEL_PREF_FIELDS.showMilestones, true), {
-    op: 'set',
-    path: ['showMilestones'],
-    value: true,
   })
   /* A fresh object per call: callers mutating it must not leak elsewhere. */
   assert.notEqual(prefsWriteOp(PANEL_PREF_FIELDS.showArchived, true), prefsWriteOp(PANEL_PREF_FIELDS.showArchived, true))
@@ -258,7 +263,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, milestones: false, autoRelay: true, injectInstructions: true })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)
@@ -420,10 +425,13 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     return { kind: node.kind, defaults: node.defaults, extra: node.extra }
   }
 
+  /* The landing is a memory: the live words are the views, and the retired tab words ride in the
+   * same union so an old document left on one of them still loads — the reader that maps them
+   * (`LEGACY_TABS` in `src/client/prefs.ts`) only runs if the schema let the line start. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.lastTab), {
     kind: 'union',
     defaults: [PANEL_PREF_DEFAULTS.lastTab],
-    extra: { values: [...VIEW_IDS] },
+    extra: { values: [...VIEW_IDS, ...LEGACY_LAST_TABS] },
   })
   /* The row's arrangement: a list, with no candidate words of its own. Which words the row can stand
    * is decided by the reader that reads the field back (`pinnedOrder`), so the schema must not refuse
@@ -461,15 +469,10 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     extra: {},
   })
   assert.equal(PANEL_PREF_DEFAULTS.showClosedSparks, false)
-  /* The milestone switch: the same boolean shape, and the default that keeps the map on the work
-   * still in play until a reader asks for the history. */
-  assert.deepEqual(read(PANEL_PREF_FIELDS.showMilestones), {
-    kind: 'boolean',
-    defaults: [PANEL_PREF_DEFAULTS.showMilestones],
-    extra: {},
-  })
-  assert.equal(PANEL_PREF_DEFAULTS.showMilestones, false)
-  assert.equal(DEFAULT_PREFS.milestones, false, 'the panel\'s own defaults carry the same answer, so an unwritten document cannot open the map on the past')
+  /* The map's folded-past switch was retired with the view it belonged to: the schema carries no such
+   * field, so no row can reappear for it and a document that still names it is read as a word this
+   * version does not know. */
+  assert.equal(dict.showMilestones, undefined, 'the retired switch is no field of this schema')
   /* The relay switch defaults to on: an untouched row must not silently turn the relay off. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.autoRelay), {
     kind: 'boolean',
@@ -487,16 +490,17 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
   assert.equal(PANEL_PREF_DEFAULTS.injectInstructions, true)
 })
 
-test('the delivered past is called what it is: 成就 / Achievements, in both tables and through the row\'s word', () => {
-  /* The rename is a term of the panel's own vocabulary, so it is asserted where that vocabulary
-   * lives — the two tables and the key the row renders — and not through a drawn tab. */
-  assert.equal(zh['view.milestones'], '成就')
-  assert.equal(en['view.milestones'], 'Achievements')
-  /* Both languages still name the view the same key, and the key is what the row and the menu render:
-   * nothing else spells this word a second time. */
-  assert.equal(VIEW_WORDS.milestones, 'view.milestones')
+test('the delivered past is called what it is: 成就 / Achievements, in both tables and through the drawing\'s word', () => {
+  /* The word is a term of the panel's own vocabulary, so it is asserted where that vocabulary
+   * lives — the two tables and the word the drawing control renders — and not through a drawn tab.
+   * The view that once carried it is gone; the drawing owns the word now. */
+  assert.equal(zh['board.mode.milestones'], '成就')
+  assert.equal(en['board.mode.milestones'], 'Achievements')
+  assert.equal(zh['view.milestones'], undefined, 'the old view\'s word is retired from the tables with the view')
+  /* Both languages still name the drawing by the same key, and the key is what the mode control
+   * renders: nothing else spells this word a second time. */
   const t = createLocalePort().getSnapshot().t
-  assert.equal(t(VIEW_WORDS.milestones), '成就', 'the bundled fallback speaks the new word')
+  assert.equal(t('board.mode.milestones'), '成就', 'the bundled fallback speaks the word')
 })
 
 test('the row\'s own words exist in both languages, and both tables carry the same keys', () => {
@@ -549,6 +553,13 @@ const DOCUMENTS = [
   ['a list that names the settings page', { pinnedTabs: ['overview', 'config', 'issue'] }],
   ['a list with repeats and then nothing', { pinnedTabs: ['overview', 'overview', 'issue'] }],
   ['an empty list', { pinnedTabs: [] }],
+  /* The retired tab words. Each names a landing the client reader maps (`LEGACY_TABS` in
+   * `src/client/prefs.ts`), and a schema that refused one would take the whole line down before
+   * that reader ran — the exact shape an upgrade from a build that still had the view leaves in
+   * the document: left on the retired page, with its old pin still in the row. */
+  ['a document left on a drawing that became the overview', { lastTab: 'map', nodeMode: 'map' }],
+  ['a document left on the other drawing', { lastTab: 'detail', nodeMode: 'detail' }],
+  ['a document left on the retired achievements page', { lastTab: 'milestones', nodeMode: 'map', pinnedTabs: ['milestones', 'notes'] }],
 ]
 
 test('the remembered row never refuses the line: every document a reader can store still loads', { skip: peerSkip }, async () => {
@@ -574,11 +585,29 @@ test('a stored row the schema let through reads back as a row that is anchored, 
   /* A volatile field arrives wrapped (a `Volatile` with `.get()`), which is exactly the shape the
    * settings service hands the panel; the value is read through it. */
   const unwrap = (value) => (value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value)
+  /* Where the panel's reader lands a retired word once the schema has let it through: the overview
+   * it became, on the drawing the word stood for. */
+  const landings = new Map([
+    ['map', ['nodes', 'map']],
+    ['detail', ['nodes', 'detail']],
+    ['milestones', ['nodes', 'milestones']],
+  ])
   for (const [label, document] of DOCUMENTS) {
-    const handed = unwrap(Config(document).pinnedTabs)
-    const row = prefsFromSection({ pinnedTabs: handed }).pinned
+    const handed = Config(document)
+    const section = {
+      lastTab: unwrap(handed.lastTab),
+      nodeMode: unwrap(handed.nodeMode),
+      pinnedTabs: unwrap(handed.pinnedTabs),
+    }
+    const prefs = prefsFromSection(section)
+    const row = prefs.pinned
     assert.deepEqual([...ANCHOR_VIEW_IDS].filter((id) => !row.includes(id)), [], `${label}: an anchor is missing`)
     assert.deepEqual(row.filter((id) => !TAB_VIEW_IDS.includes(id)), [], `${label}: a view the row cannot hold stands in it`)
     assert.equal(new Set(row).size, row.length, `${label}: the row holds a view twice`)
+    const landing = landings.get(section.lastTab)
+    if (landing !== undefined) {
+      assert.equal(prefs.tab, landing[0], `${label}: the retired word lands on the overview`)
+      assert.equal(prefs.nodeMode, landing[1], `${label}: the retired word lands on its own drawing`)
+    }
   }
 })
