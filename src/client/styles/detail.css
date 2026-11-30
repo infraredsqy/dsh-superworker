@@ -108,7 +108,14 @@
 }
 
 /* The head rows that carry the line's map ask keep this list's own rhythm: the bar takes the gap
- * the lone head sets, and the head inside it stands at the same height. */
+ * the lone head sets, and the head inside it stands at the same height. The bar-owned head hands
+ * the gap back, though: this sheet's own `8px` above is the lone head's rhythm, and left inside
+ * the bar it stacks onto the bar's own gap — sixteen pixels under one head, and the aside pushed
+ * a step off the row's centre. One extra class names the bar-owned head past the rule above. */
 .superworker-page .superworker-board .superworker-rowhead-bar {
   margin-bottom: 8px;
+}
+
+.superworker-page .superworker-board .superworker-rowhead-bar .superworker-rowhead {
+  margin-bottom: 0;
 }

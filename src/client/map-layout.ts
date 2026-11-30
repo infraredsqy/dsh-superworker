@@ -126,10 +126,18 @@ export const RECENT_BUDGET = 30
  *
  * A picked line is answered first, and whole: the reader asked for that line's drawing, so every
  * cell it colors in or holds is here, whatever its state — a lens that dropped half of the line it
- * was asked for would be no read. With no line picked, 「全部」 is the record as it stands. 「近期」
- * reads the page the way the reader reads the day: while anything is still moving — a line not
- * archived, or a cell no line colors in and none holds that has not come out — the page is exactly
- * that work, the lines' cells whole and the adrift ones that still owe something.
+ * was asked for would be no read. A line the record wrote no coloring for — an older delivered
+ * line, whose cells are stated by the `path[]` it walked instead of a `nodes` set — is read off the
+ * milestones' own attribution, the one reading the achievements card is built on: the topology ask
+ * and the card name one and the same set of cells, and a line that predates the subgraph schema
+ * still draws whole.
+ *
+ * With no line picked, 「全部」 is the record as it stands. 「近期」 reads the page the way the
+ * reader reads the day: while anything is still moving — a line not archived, or a cell no line
+ * colors in and none holds that has not come out — the page is exactly that work, the lines' cells
+ * whole and the adrift ones that still owe something. A line in play that colors nothing in and
+ * holds nothing (one declared just now, its subgraph empty) is no day's work: an answer of no
+ * cells falls to the delivered walk below rather than standing an empty page under the word 「近期」.
  *
  * Once everything has come out, the page walks back through the delivered lines, newest delivery
  * first, taking each line whole until the budget is met. The newest line is always taken, and a line
@@ -138,17 +146,25 @@ export const RECENT_BUDGET = 30
  * where an unowned cell is looked for.
  */
 export function lensNodesOf(project: ProjectReading, base: LensBase, scope: string | null): readonly NodeReading[] {
-  if (scope !== null) return project.nodes.filter((node) => belongsTo(node, scope))
+  if (scope !== null) {
+    const owned = project.nodes.filter((node) => belongsTo(node, scope))
+    if (owned.length > 0) return owned
+    const milestone = readMilestones(project).find((one) => one.cycleId === scope)
+    if (milestone === undefined) return []
+    const stood = new Set(milestone.nodeIds)
+    return project.nodes.filter((node) => stood.has(node.id))
+  }
   if (base === 'all') return project.nodes
 
   const open = project.cycles.filter((cycle) => cycle.state !== 'archived')
   const adrift = project.nodes.filter((node) => ownersOf(node).length === 0 && node.state !== 'completed')
   if (open.length > 0 || adrift.length > 0) {
     const lines = new Set(open.map((cycle) => cycle.id))
-    return project.nodes.filter((node) =>
+    const moving = project.nodes.filter((node) =>
       node.ownedBy.some((id) => lines.has(id))
       || node.heldBy.some((id) => lines.has(id))
       || (ownersOf(node).length === 0 && node.state !== 'completed'))
+    if (moving.length > 0) return moving
   }
   const kept = new Set<string>()
   let count = 0
@@ -178,10 +194,13 @@ export function lensRowsOf(project: ProjectReading): readonly {
   const row = (cycle: CycleReading): { readonly cycle: CycleReading; readonly count: number } =>
     ({ cycle, count: count.get(cycle.id) ?? 0 })
   const open = project.cycles.filter((cycle) => cycle.state !== 'archived').map(row)
-  const delivered = byDelivery(readMilestones(project))
-    .map((milestone) => project.cycles.find((cycle) => cycle.id === milestone.cycleId))
-    .filter((cycle) => cycle !== undefined)
-    .map(row)
+  const delivered = byDelivery(readMilestones(project)).flatMap((milestone) => {
+    const cycle = project.cycles.find((one) => one.id === milestone.cycleId)
+    if (cycle === undefined) return []
+    /* A line the record wrote no coloring for owns no cell by `ownersOf`'s read: its count is the
+     * milestone's own attribution — the same answer the lens draws for the line's scope. */
+    return [{ cycle, count: count.get(cycle.id) ?? milestone.count }]
+  })
   return [...open, ...delivered].filter((one) => one.count > 0)
 }
 

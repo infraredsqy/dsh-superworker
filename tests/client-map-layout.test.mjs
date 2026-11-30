@@ -611,14 +611,35 @@ test('the lens list: the work\'s lines first, the delivered after, and a line wi
   assert.deepEqual(rows.map((one) => one.count), [1, 4], 'a row counts the cells focusing that line draws')
 })
 
-test('the recent lens, a day with an in-play line and nothing to draw in it: the page does not invent cells', () => {
+test('the recent lens, a day with an in-play line and nothing to draw in it: the delivered work answers', () => {
   const old = deliveredLine('o', 3, '2026-03-01')
   const reading = readProject(record({
     nodes: old.nodes,
     cycles: [{ id: 'fresh', holding: [], path: [] }, old.cycle],
   }))
-  assert.deepEqual(lensNodesOf(reading, 'recent', null).map((one) => one.id), [],
-    'the budget walk is the all-delivered reading: a line declared but holding nothing keeps its cells out of it')
+  assert.deepEqual(lensNodesOf(reading, 'recent', null).map((one) => one.id), ['o1', 'o2', 'o3'],
+    'a line declared but holding nothing is no day\'s work: the page falls back to the last delivered line instead of standing an empty ground')
+  assert.deepEqual(lensNodesOf(reading, 'recent', 'fresh').map((one) => one.id), [],
+    'the empty line picked whole still draws nothing: there are no cells to invent')
+})
+
+test('a picked line the record wrote no coloring for: the cells its path walked read whole', () => {
+  /* An older delivered line that predates the subgraph schema: its cells are stated by the path[]
+   * it walked, and no cell carries its id in ownedBy — the coloring read alone would draw nothing. */
+  const reading = readingOf({
+    nodes: {
+      walked: node({ id: 'walked', status: 'completed', completed_at: '2026-03-02T00:00:00.000Z' }),
+      untouched: node({ id: 'untouched' }),
+    },
+    cycles: [
+      { id: 'old', holding: [], path: [{ node: 'walked', started_at: '2026-03-01T00:00:00.000Z', ended_at: '2026-03-02T00:00:00.000Z', result: 'completed' }] },
+    ],
+  })
+
+  assert.deepEqual(lensNodesOf(reading, 'recent', 'old').map((one) => one.id), ['walked'],
+    'the topology ask draws the walked cell whole, and no cell of another line')
+  assert.deepEqual(lensRowsOf(reading).map((one) => [one.cycle.id, one.count]), [['old', 1]],
+    'the lens list names the line with the same count the lens draws for it, instead of dropping the row as ownerless')
 })
 
 /* ---- The spotlight: a line pointed at, not picked ------------------------ */

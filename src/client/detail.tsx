@@ -2,10 +2,11 @@
  * The list: the record's ledger, one section per line.
  *
  * The sections are the work's own split — the lines still in play on top and open, the delivered
- * lines after and folded, the cells no line owns in one trailing section — and the scope arrives as
- * a prop — the same answer the map is given, so the two drawings are two projections of one set of
- * cells rather than two readings that could disagree. Which sections there are, what each holds and
- * how each stands by default is the reading's (`detail-groups.ts`); this file only draws it. A row
+ * lines after and folded, the cells no line owns in one trailing section — and the ledger is read
+ * whole: which line the map's lens seats is the map's own business, and the walk back here from a
+ * scoped map must still find every line and leave no scope to clear. Which sections there are, what
+ * each holds and how each stands by default is the reading's (`detail-groups.ts`); this file only
+ * draws it. A row
  * carries the cell's readings (its mark, its title, the moment it speaks of, the lines it belongs
  * to, its gate, what it still owes) and the two presses it can answer: the session the cell was
  * born in, and a fresh session for a cell that may start.
@@ -19,7 +20,7 @@
  * pane hands the row the line, and the row hands it back with the cell.
  */
 import * as React from 'react'
-import type { CycleReading, DetailGroupKey, NodeBucket, NodeReading, ProjectReading } from '../model/index.ts'
+import type { DetailGroupKey, NodeBucket, NodeReading, ProjectReading } from '../model/index.ts'
 import { bucketOf, dispatchCycleOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
@@ -54,16 +55,14 @@ export const HELD_GROUPS: readonly HeldSection[] = [
 /**
  * The list itself, without the frame it stands in: the pane shell, the band and the switch between
  * the two drawings are the pane's (`board.tsx`).
- * @param props - The reading, whether this drawing is the one on screen, the scope the rows are
- *   filtered to, where a row's press goes, the stranded claims, the annotation of a row whose
- *   open-session write is in flight, where that write goes, and where a section head's map ask goes.
+ * @param props - The reading, whether this drawing is the one on screen, where a row's press goes,
+ *   the stranded claims, the annotation of a row whose open-session write is in flight, where that
+ *   write goes, and where a section head's map ask goes.
  */
 export function DetailBody(props: {
   readonly project: ProjectReading | null
   /** Whether this drawing is the one on screen; the other one is still mounted, and hidden. */
   readonly hidden: boolean
-  /** The cells in scope: the line they belong to, or `null` for the whole workspace. */
-  readonly cycle: CycleReading | null
   readonly go: NodeGo | null
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
@@ -74,10 +73,11 @@ export function DetailBody(props: {
   readonly onTopology: (cycleId: string) => void
 }): React.ReactElement {
   const t = useT()
-  const { project, cycle } = props
+  const { project } = props
+  /* The ledger is read whole: the sections are the record's, not the map's lens'. */
   const groups = React.useMemo(
-    () => (project === null ? [] : detailGroupsOf(project, cycle === null ? null : cycle.id)),
-    [project, cycle],
+    () => (project === null ? [] : detailGroupsOf(project, null)),
+    [project],
   )
   return (
     <div className="superworker-scroll" role="region" aria-label={t('view.nodes')} tabIndex={0} hidden={props.hidden}>
@@ -86,7 +86,6 @@ export function DetailBody(props: {
           key={group.cycle === null ? 'unassigned' : group.cycle.id}
           group={group}
           at={project?.at ?? new Date()}
-          cycle={cycle}
           go={props.go}
           stranded={props.stranded}
           openingNode={props.openingNode}
@@ -108,7 +107,6 @@ export function DetailBody(props: {
 function DetailSection(props: {
   readonly group: DetailGroup
   readonly at: Date
-  readonly cycle: CycleReading | null
   readonly go: NodeGo | null
   readonly stranded: Readonly<Record<string, string>>
   readonly openingNode: string | null
@@ -162,7 +160,6 @@ function DetailSection(props: {
           key={node.id}
           node={node}
           at={props.at}
-          cycle={props.cycle}
           go={props.go}
           stranded={props.stranded}
           openingNode={props.openingNode}
@@ -184,7 +181,6 @@ function DetailSection(props: {
 function Row(props: {
   readonly node: NodeReading
   readonly at: Date
-  readonly cycle: CycleReading | null
   readonly go: NodeGo | null
   readonly stranded: Readonly<Record<string, string>>
   readonly openingNode: string | null
@@ -193,10 +189,9 @@ function Row(props: {
   const t = useT()
   const { node, at } = props
   const target = props.go === null ? null : props.go.targetOf(node)
-  /* The line a fresh round opens under. Under one scope it is that line — every row on the page
-   * belongs to it, the scope being a filter; over the whole workspace it is the last line that owns
-   * the cell, and a cell no line owns has none, so its row offers no action. */
-  const cycle = props.cycle?.id ?? dispatchCycleOf(node)
+  /* The line a fresh round opens under: the last line that owns the cell, and a cell no line owns
+   * has none, so its row offers no action. */
+  const cycle = dispatchCycleOf(node)
   const owners = ownersOf(node)
   const moment = node.stampAt
   /* The cell's source, when a plugin laid it down: one quiet word at the row's right end. A node the
@@ -242,9 +237,9 @@ function Row(props: {
             (`stampOf` in `words.ts`), from the model's own pair — never a second judgment here. */}
         {moment === null ? null : <span className="superworker-rowtime superworker-num">{stampOf(t, node, at)}</span>}
         {inserted === null ? null : <span className="superworker-mtag">{inserted}</span>}
-        {/* Which lines the cell belongs to is printed only over the whole workspace: under one scope
-            every row on the page would wear the same word. */}
-        {props.cycle !== null || owners.length === 0 ? null : <span className="superworker-mtag">{owners.join('·')}</span>}
+        {/* The lines the cell belongs to: every row of the ledger wears its own, no scope narrowing
+            this list. */}
+        {owners.length === 0 ? null : <span className="superworker-mtag">{owners.join('·')}</span>}
         {gate === null ? null : <span className={`superworker-gate${gate.quiet ? ' is-quiet' : ''}`}>{gate.word}</span>}
         {/* The dependency answer is the reading's own (`readDeps`): ready rows say 可开工, rows
             that still owe a prerequisite say how many, and finished, held and parked rows owe no

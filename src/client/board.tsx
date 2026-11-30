@@ -116,13 +116,13 @@ export function BoardPane(props: {
       setScope(asked === undefined ? null : (ownersOf(asked)[0] ?? null))
     }
   }
-  /* The scope is looked up once, so every drawing and the band's count are handed one answer: the
-   * line itself. A scope the record no longer has (the line was deleted elsewhere) reads as the whole
-   * workspace rather than as nothing. */
-  const line = scope === null || project === null
+  /* The scope is looked up once and answered as the map's own seat: a line the record no longer
+   * holds (it was deleted elsewhere) reads as the whole workspace rather than as nothing. The list
+   * and the band's count take no seat — the ledger is read whole wherever the map stands, so the
+   * walk back from a scoped map still finds every line and every count. */
+  const live = scope === null || project === null
     ? null
-    : (project.cycles.find((cycle) => cycle.id === scope) ?? null)
-  const live = line?.id ?? null
+    : (project.cycles.some((cycle) => cycle.id === scope) ? scope : null)
   /* The cells no line colors in: the page's own gate, empty in the ordinary case and then not drawn
    * at all. One list from the model, so the figure and the batch the presses hand over are one set. */
   const unassigned = project?.unassigned ?? []
@@ -146,12 +146,13 @@ export function BoardPane(props: {
       })
       .finally(() => setAdopting(false))
   }, [adopting, unassigned, props.onAdopt])
-  /* What the scope holds, in the one arithmetic the band says: the sections whose cells are in hand,
-   * counted by the same `nodesOf` the list groups by — so the number and the rows under it can never
-   * disagree. A section with nothing in it draws nothing: a zero is not a reading the band owes, and
-   * the list already says an empty section by not standing it up. */
+  /* What the workspace holds, in the one arithmetic the band says: the sections whose cells are in
+   * hand, counted by the same `nodesOf` the list groups by, over the whole record — the count is a
+   * reading of the workspace, not of the drawing in front, so a line the map is scoped to cannot
+   * hide the rest of it. A section with nothing in it draws nothing: a zero is not a reading the
+   * band owes. */
   const held = project === null ? [] : HELD_GROUPS
-    .map((group) => ({ group, n: nodesOf(group.key, line, project).length }))
+    .map((group) => ({ group, n: nodesOf(group.key, null, project).length }))
     .filter((one) => one.n > 0)
   return (
     <PaneFrame id="nodes" active={props.active} noNodes={props.noNodes} className="superworker-board">
@@ -244,8 +245,9 @@ export function BoardPane(props: {
 
       {/* The map measures its own viewport, and a hidden pane measures zero: it is measured while it
           is the drawing in front, and again each time a resize lands. The map takes the lens's own
-          answer — it filters by it and reads no line; the list takes the line, which is what it groups
-          by. The chronicle takes neither: the past is read whole, which is the question it answers. */}
+          answer — it filters by it and reads no line. The list takes neither the lens nor the line:
+          the ledger is the whole record, wherever the map stands. The chronicle takes neither either:
+          the past is read whole, which is the question it answers. */}
       <MapBody
         active={props.active && props.mode === 'map'}
         hidden={props.mode !== 'map'}
@@ -272,7 +274,6 @@ export function BoardPane(props: {
       <DetailBody
         project={project}
         hidden={props.mode !== 'detail'}
-        cycle={line}
         go={props.go}
         stranded={props.stranded}
         openingNode={props.openingNode}

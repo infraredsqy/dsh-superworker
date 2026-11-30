@@ -197,6 +197,22 @@ export function MapBody(props: {
     return () => window.removeEventListener('keydown', onKey)
   }, [lensOpen])
 
+  /* And it closes on a press anywhere outside itself — the canvas, the tool rail, the top bar,
+   * another pane — the same outside press the top bar's own popup answers to. A press inside the
+   * lens is the list's own (a row's pick, the pill's toggle) and stands: closing the list under a
+   * row's pointerdown would unmount the row before its click could land, so a real mouse could
+   * pick no line at all. */
+  React.useEffect(() => {
+    if (!lensOpen) return undefined
+    const away = (event: Event): void => {
+      const element = event.target as Element | null
+      if (element !== null && typeof element.closest === 'function' && element.closest('.superworker-lens') !== null) return
+      setLensOpen(false)
+    }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [lensOpen])
+
   /* The focus follows the drawing and the record: a card that is no longer drawn hands the focus to
    * the first card of what is left, and a line the reader picked — in the lens, on a card's tag, or
    * by a jump — moves it there and stands the camera on it. A refresh that still holds the focused
@@ -218,13 +234,20 @@ export function MapBody(props: {
    * its ring is owed. Declared after the scope hand above, so when one press moves both (a cell
    * with its line's scope), the cell's ask is the one that stands. Keyed on the press alone: the
    * reader's own moves afterwards — a new scope, a drag — are never read back over. A cell the
-   * drawing does not hold is left to the scope hand's own keep: it resets to the head, the same
-   * road any focus that left the page takes. */
+   * drawing does not hold is read where it stands: 「近期」 spends the page on the work that
+   * delivered, so a delivered cell no line owns stands only on 「全部」, and the ask takes the
+   * page there rather than pointing at a card that is not drawn (the pane's own jump fold already
+   * seats such a cell on the whole workspace). */
   React.useLayoutEffect(() => {
     const asked = props.focusJump
     if (asked === null || asked.kind !== 'node') return
     setFocusId(asked.id)
     setMode('focus')
+    if (drawn.some((node) => node.id === asked.id)) return
+    /* A cell gone from the record draws nowhere at any lens: the flip is for a real cell the lens
+     * filtered away, not for a stale id. */
+    if (props.project === null || props.project.nodeById[asked.id] === undefined) return
+    props.onLens('all')
   }, [props.focusJump])
 
   const placement = React.useMemo(
@@ -593,12 +616,6 @@ export function MapBody(props: {
         aria-label={t('map.region.aria')}
         onPointerDown={(event) => {
           pointerDown.current = true
-          /* A press on the drawing itself is the reader answering the open lens list from outside it:
-           * the list closes, and the same press pans as it always did. A press that lands inside the
-           * lens or the tool rail belongs to that layer — its own handlers answer it, and closing the
-           * list under a row's pointerdown would unmount the row before its click could land, so a
-           * real mouse could pick no line at all. */
-          if (lensOpen && !onOwnLayer(event.target)) setLensOpen(false)
           onPointerDown(event)
         }}
         onKeyDown={(event) => { if (event.key === 'Tab') pointerDown.current = false }}

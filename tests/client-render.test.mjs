@@ -671,9 +671,11 @@ test('an achievement\'s topology press lands its line on the map: the line reads
   assert.ok(mounted.container.querySelector('#pane-nodes #map-lens').textContent.includes('a delivered phase'),
     'the pill names the line the ask landed on')
 
-  /* The scope is the page's own one answer, so the list reads the same line: only its cells. */
+  /* The list is the ledger read whole: the map's scope is the map's own seat, so walking back here
+   * still finds every line — the work in hand with the delivered phase — and nothing left to clear. */
   await openDrawing(mounted, 'detail')
-  assert.deepEqual(listedCells(mounted.container).sort(), ['p1', 'p2'], 'the list reads the same line the map was asked for')
+  assert.deepEqual(listedCells(mounted.container).sort(), ['p1', 'p2', 'r1'],
+    'the list reads the whole ledger wherever the map stands, the map\'s scope hiding nothing')
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   await mounted.unmount()
 })
@@ -795,12 +797,14 @@ test('the list reads one section per line: the work in play open and triaged, th
   assert.ok(mounted.container.querySelector('#pane-nodes #map-lens').textContent.includes('a newer phase'),
     'the pill names the line the ask landed on')
 
-  /* The scope is the page's one answer, so the list reads the same line — the section the reader
-   * folded stays folded, the ask never having moved it. */
+  /* The list reads whole — the ask moved the map, not the ledger: every section is here again, and
+   * the section the reader folded stays folded, the ask never having moved it. */
   await openDrawing(mounted, 'detail')
-  const scoped = listSections(mounted.container)
-  assert.deepEqual(scoped.map(sectionHeadWord), ['a newer phase'], 'the list reads the line the map was asked for')
-  assert.deepEqual(scoped.map(sectionExpanded), ['false'], 'the ask did not fold or unfold the section')
+  const whole = listSections(mounted.container)
+  assert.deepEqual(whole.map(sectionHeadWord),
+    ['the open line', 'a newer phase', 'an older phase', word('board.unassigned.aria')],
+    'the list reads the whole ledger wherever the map stands')
+  assert.equal(sectionExpanded(whole[1]), 'false', 'the ask did not fold or unfold the section')
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   await mounted.unmount()
 })
