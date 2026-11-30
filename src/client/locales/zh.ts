@@ -500,14 +500,14 @@ export const zh = {
 
   /* ── First-run Quick Start guide ──────────────────────────────────────────────────────────── */
   'guide.door': '快速开始',
-  'guide.title': '超级工坊 · 快速开始',
-  'guide.intro': '超级工坊帮你把复杂目标拆成清晰步骤，让助手一步步推进；需要你拿主意时，这里会第一时间提醒你。',
-  'guide.step1.title': '说出想法，一起定计划',
-  'guide.step1.body': '告诉助手你想做什么，它会自动准备好工作区，并把目标拆成可执行的步骤。',
+  'guide.title': '欢迎来到超级工坊！🎉',
+  'guide.intro': '把想做的事交给助手一步步推进，你只需要在关键节点拍板。',
+  'guide.step1.title': '说出想法，定好计划',
+  'guide.step1.body': '告诉助手想做什么，它会自动准备好工作区，并把目标拆成清晰步骤。',
   'guide.step2.title': '按计划自动推进',
-  'guide.step2.body': '助手会按顺序完成每一步并自己检查结果；遇到需要你拍板的地方，会停下来等你确认。',
-  'guide.step3.title': '在这里随时掌握进度',
-  'guide.step3.body': '看清做到哪一步、随手记下新想法，或随时点右下角 + 开启新对话。',
+  'guide.step2.body': '助手按顺序执行并自检；遇到需要你拿主意的地方，会停下来等你确认。',
+  'guide.step3.title': '在这里掌握进度',
+  'guide.step3.body': '看清做到哪一步、随手记下新点子，或点右下角 + 随时开启新对话。',
   'guide.start': '用 /sw-route 开始',
   'guide.skip': '跳过',
 } as const

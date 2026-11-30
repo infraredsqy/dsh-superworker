@@ -230,6 +230,10 @@ export function ModalShell(props: {
   readonly nameTitle?: string
   /** Omit the top-right close button when a footer action (e.g. Skip) already serves as the dismiss control. */
   readonly hideClose?: boolean
+  /** Further classes applied to `.superworker-modal-panel`. */
+  readonly panelClassName?: string | undefined
+  /** Omit the standard header row when the modal body supplies its own heading with `labelId`. */
+  readonly hideHead?: boolean | undefined
   readonly onClose: () => void
   readonly children: React.ReactNode
 }): React.ReactElement {
@@ -244,13 +248,22 @@ export function ModalShell(props: {
   }, [onClose])
   return (
     <div className="superworker-modal" onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
-      <div className="superworker-modal-panel" role="dialog" aria-modal="true" aria-labelledby={props.labelId} ref={panel} tabIndex={-1}>
-        <div className="superworker-modal-head">
-          <span className="superworker-modal-name" id={props.labelId} title={props.nameTitle}>{props.name}</span>
-          {props.hideClose === true ? null : (
-            <button type="button" className="superworker-mini" onClick={onClose}>{t('common.close')}</button>
-          )}
-        </div>
+      <div
+        className={`superworker-modal-panel${props.panelClassName === undefined ? '' : ` ${props.panelClassName}`}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={props.labelId}
+        ref={panel}
+        tabIndex={-1}
+      >
+        {props.hideHead === true ? null : (
+          <div className="superworker-modal-head">
+            <span className="superworker-modal-name" id={props.labelId} title={props.nameTitle}>{props.name}</span>
+            {props.hideClose === true ? null : (
+              <button type="button" className="superworker-mini" onClick={onClose}>{t('common.close')}</button>
+            )}
+          </div>
+        )}
         {props.children}
       </div>
     </div>

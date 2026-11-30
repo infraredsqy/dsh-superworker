@@ -67,56 +67,66 @@ export function GuideModal(props: {
 }): React.ReactElement {
   const t = useT()
   return (
-    <ModalShell labelId="superworker-guide-name" name={t('guide.title')} hideClose onClose={props.onSkip}>
-      <div className="superworker-guide-body">
+    <ModalShell
+      labelId="superworker-guide-name"
+      name={t('guide.title')}
+      panelClassName="is-guide"
+      hideHead
+      onClose={props.onSkip}
+    >
+      <div className="superworker-guide-hero">
+        <div className="superworker-guide-eyebrow">
+          <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+            <path d="M6 1L7.2 4.8L11 6L7.2 7.2L6 11L4.8 7.2L1 6L4.8 4.8Z" fill="currentColor" />
+          </svg>
+          <span>{t('brand.mark')}</span>
+        </div>
+        <h2 className="superworker-guide-title" id="superworker-guide-name">{t('guide.title')}</h2>
         <p className="superworker-guide-intro">{t('guide.intro')}</p>
-        <ol className="superworker-guide-steps">
-          <li className="superworker-guide-step">
-            <span className="superworker-guide-num" aria-hidden="true">1</span>
-            <div className="superworker-guide-text">
-              <div className="superworker-guide-head">
-                <code className="superworker-guide-cmd">{'/sw-route'}</code>
-                <span>{t('guide.step1.title')}</span>
-              </div>
-              <p className="superworker-guide-desc">{t('guide.step1.body')}</p>
-            </div>
-          </li>
-          <li className="superworker-guide-step">
-            <span className="superworker-guide-num" aria-hidden="true">2</span>
-            <div className="superworker-guide-text">
-              <div className="superworker-guide-head">
-                <code className="superworker-guide-cmd">{'/sw-conduct'}</code>
-                <span>{t('guide.step2.title')}</span>
-              </div>
-              <p className="superworker-guide-desc">{t('guide.step2.body')}</p>
-            </div>
-          </li>
-          <li className="superworker-guide-step">
-            <span className="superworker-guide-num" aria-hidden="true">3</span>
-            <div className="superworker-guide-text">
-              <div className="superworker-guide-head">
-                <span>{t('guide.step3.title')}</span>
-              </div>
-              <p className="superworker-guide-desc">{t('guide.step3.body')}</p>
-            </div>
-          </li>
-        </ol>
       </div>
-      <div className="superworker-modal-acts">
+      <ol className="superworker-guide-steps">
+        <li className="superworker-guide-step is-route">
+          <div className="superworker-guide-step-top">
+            <span className="superworker-guide-num" aria-hidden="true">1</span>
+            <code className="superworker-guide-cmd">{'/sw-route'}</code>
+          </div>
+          <div className="superworker-guide-head">{t('guide.step1.title')}</div>
+          <p className="superworker-guide-desc">{t('guide.step1.body')}</p>
+        </li>
+        <li className="superworker-guide-step is-conduct">
+          <div className="superworker-guide-step-top">
+            <span className="superworker-guide-num" aria-hidden="true">2</span>
+            <code className="superworker-guide-cmd">{'/sw-conduct'}</code>
+          </div>
+          <div className="superworker-guide-head">{t('guide.step2.title')}</div>
+          <p className="superworker-guide-desc">{t('guide.step2.body')}</p>
+        </li>
+        <li className="superworker-guide-step is-track">
+          <div className="superworker-guide-step-top">
+            <span className="superworker-guide-num" aria-hidden="true">3</span>
+          </div>
+          <div className="superworker-guide-head">{t('guide.step3.title')}</div>
+          <p className="superworker-guide-desc">{t('guide.step3.body')}</p>
+        </li>
+      </ol>
+      <div className="superworker-modal-acts superworker-guide-acts">
         <button
           type="button"
-          className="superworker-btn"
+          className="superworker-btn is-guide-skip"
           onClick={props.onSkip}
         >
           {t('guide.skip')}
         </button>
         <button
           type="button"
-          className="superworker-btn is-primary"
+          className="superworker-btn is-primary is-guide-start"
           disabled={!props.canStart || props.busy}
           onClick={props.onStart}
         >
-          {t('guide.start')}
+          <span>{t('guide.start')}</span>
+          <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" fill="none" strokeWidth="1.5">
+            <path d="M3 7h8M7.5 3.5 11 7l-3.5 3.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
       </div>
     </ModalShell>

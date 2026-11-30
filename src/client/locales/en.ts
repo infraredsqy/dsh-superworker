@@ -461,14 +461,14 @@ export const en: Readonly<Record<WordKey, string>> = {
 
   /* ── First-run Quick Start guide ──────────────────────────────────────────────────────────── */
   'guide.door': 'Quick start',
-  'guide.title': 'Superworker · Quick Start',
-  'guide.intro': 'Superworker breaks a big goal into clear steps and lets agents move it forward — this panel shows live progress and flags anything that needs your call.',
-  'guide.step1.title': 'Share your goal, make a plan',
-  'guide.step1.body': 'Tell the agent what you want to do. It prepares the workspace for you and turns your idea into clear steps.',
-  'guide.step2.title': 'Move the plan forward',
-  'guide.step2.body': 'Agents work through each step in order and review the results, pausing whenever a decision needs your input.',
-  'guide.step3.title': 'Stay on top of everything here',
-  'guide.step3.body': 'Check progress, jot down new ideas, or click + in the bottom-right corner anytime to start a new session.',
+  'guide.title': 'Welcome to Superworker! 🎉',
+  'guide.intro': 'Hand a goal to your agents and let them move it forward — you just step in when a decision matters.',
+  'guide.step1.title': 'Share your goal',
+  'guide.step1.body': 'Tell the agent what to build. It prepares the workspace and maps out the steps.',
+  'guide.step2.title': 'Let agents run',
+  'guide.step2.body': 'Agents work through each step and check results, pausing whenever you need to decide.',
+  'guide.step3.title': 'Track at a glance',
+  'guide.step3.body': 'Check progress, jot down new ideas, or click + in the corner anytime to start a session.',
   'guide.start': 'Start with /sw-route',
   'guide.skip': 'Skip',
 }
