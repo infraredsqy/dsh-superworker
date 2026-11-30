@@ -15,8 +15,9 @@
 import type { Translate } from './locale.ts'
 import type { Failure, FailureCode } from './failure.ts'
 import type { WordKey } from './locales/index.ts'
-import { clock, dayParts, elapsedParts, everySourceIs } from '../model/index.ts'
+import { ageParts, clock, dayParts, elapsedParts, everySourceIs } from '../model/index.ts'
 import type {
+  AgeParts,
   CycleKind,
   DayParts,
   DepsReading,
@@ -28,6 +29,7 @@ import type {
   PoolReading,
   SparkCensus,
   SparkState,
+  StampKind,
   SuperworkerReading,
 } from '../model/index.ts'
 
@@ -235,6 +237,40 @@ export function elapsedOf(t: Translate, seconds: number | null): string {
   return parts.rest === 0
     ? t('span.hours', { hours: parts.value })
     : t('span.hours-minutes', { hours: parts.value, minutes: parts.rest })
+}
+
+/** What each transition reads as: the verb the age phrase hangs on. */
+const STAMP_WORDS: Readonly<Record<StampKind, WordKey>> = {
+  added: 'stamp.added',
+  started: 'stamp.started',
+  delivered: 'stamp.delivered',
+  shelved: 'stamp.shelved',
+}
+
+/** The age tiers that carry a number, each with its one and its other spelling; the under-a-minute tier has a word of its own and no number. */
+const AGE_WORDS: Readonly<Record<Exclude<AgeParts['unit'], 'now'>, { readonly one: WordKey; readonly other: WordKey }>> = {
+  minutes: { one: 'age.minutes.one', other: 'age.minutes.other' },
+  hours: { one: 'age.hours.one', other: 'age.hours.other' },
+  days: { one: 'age.days.one', other: 'age.days.other' },
+  months: { one: 'age.months.one', other: 'age.months.other' },
+  years: { one: 'age.years.one', other: 'age.years.other' },
+}
+
+/**
+ * How long ago the moment this card speaks of happened, and which transition that moment was —
+ * the board's two drawings' one shared time reading.
+ *
+ * Both the age and its transition are the model's (`ageParts`, `stampKind`, judged by the same
+ * chain that picked the moment); this side only says them, and says them in one piece per
+ * language, so a card's foot and the row beside it can never disagree about the same cell.
+ */
+export function stampOf(t: Translate, node: NodeReading, at: Date): string {
+  const age = ageParts(node.stampAt, at)
+  if (age === null) return ''
+  if (age.unit === 'now') return t(STAMP_WORDS[node.stampKind], { when: t('age.now') })
+  const tier = AGE_WORDS[age.unit]
+  const when = t(age.value === 1 ? tier.one : tier.other, { count: age.value })
+  return t(STAMP_WORDS[node.stampKind], { when })
 }
 
 /** The legacy-directory notice in the three pieces the panel renders it with. */

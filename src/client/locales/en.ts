@@ -351,6 +351,26 @@ export const en: Readonly<Record<WordKey, string>> = {
   'span.minutes': '{minutes}m',
   'span.seconds': '{seconds}s',
 
+  /* ── How long ago reads ──────────────────────────────────────────────────── */
+  /* The age is said the way English points backwards — the number and its unit, then "ago" — and
+   * under a minute there is no number, only "just now". The transition verb leads and the age
+   * phrase trails it: added, started, delivered, shelved. */
+  'age.now': 'just now',
+  'age.minutes.one': '{count} minute ago',
+  'age.minutes.other': '{count} minutes ago',
+  'age.hours.one': '{count} hour ago',
+  'age.hours.other': '{count} hours ago',
+  'age.days.one': '{count} day ago',
+  'age.days.other': '{count} days ago',
+  'age.months.one': '{count} month ago',
+  'age.months.other': '{count} months ago',
+  'age.years.one': '{count} year ago',
+  'age.years.other': '{count} years ago',
+  'stamp.added': 'added {when}',
+  'stamp.started': 'started {when}',
+  'stamp.delivered': 'delivered {when}',
+  'stamp.shelved': 'shelved {when}',
+
   /* ── The overview ─────────────────────────────────────────────────────────────────────────── */
   /* The stage's empty state: what the record says when no window can be drawn. Three situations,
    * three sentences — a record with no node, one that names no session yet, and one whose sessions

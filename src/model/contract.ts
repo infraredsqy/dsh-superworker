@@ -93,6 +93,13 @@ export interface StepReading {
   readonly seconds: number | null
 }
 
+/**
+ * Which of a card's moments the stamp is the moment of — the four turns a card's life takes that a
+ * time reading can name. The value is the model's; what a reader calls each turn is the client's
+ * word (see `src/client/words.ts`).
+ */
+export type StampKind = 'added' | 'started' | 'delivered' | 'shelved'
+
 /** One node's reading at that moment. */
 export interface NodeReading {
   readonly id: string
@@ -163,6 +170,18 @@ export interface NodeReading {
    * drawn on a board prints this field and does not pick among the moments again.
    */
   readonly stampAt: Date | null
+  /**
+   * Which transition {@link stampAt} is the moment of: the plan took the card in, a line took it
+   * over, it was delivered, or it was parked. Judged by the same chain that picked the moment and
+   * produced beside it, so a drawing reads the pair and never judges again.
+   */
+  readonly stampKind: StampKind
+  /**
+   * Whether the card carries a checkpoint the line has not reached yet: the mode says one is
+   * coming, no gate stands on it now, and it is not delivered. Delivered and waiting on a person,
+   * or delivered and released, each already says so through the gate — neither is ahead.
+   */
+  readonly checkpointAhead: boolean
 }
 
 /**

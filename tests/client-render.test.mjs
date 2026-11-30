@@ -805,6 +805,74 @@ test('the list reads one section per line: the work in play open and triaged, th
   await mounted.unmount()
 })
 
+/* The board's shared time reading: one live line whose cells sit in the four turns — delivered,
+ * held, a checkpoint the line has not reached, and a checkpoint delivered to a person — so the
+ * two drawings have to print one answer per cell. */
+const stampRecord = () => ({
+  '.superworker/ideas.json': json({
+    nodes: {
+      d1: { title: 'a settled step', mode: 'auto', status: 'completed', created_at: '2026-01-02T00:00:00.000Z', completed_at: '2026-01-05T00:00:00.000Z', dependencies: [] },
+      h1: { title: 'a held step', mode: 'auto', status: 'todo', created_at: '2026-01-03T00:00:00.000Z', dependencies: ['d1'] },
+      c1: { title: 'a coming checkpoint', mode: 'checkpoint', status: 'todo', created_at: '2026-01-03T00:00:00.000Z', dependencies: ['d1'] },
+      c2: { title: 'a waiting checkpoint', mode: 'checkpoint', status: 'completed', created_at: '2026-01-04T00:00:00.000Z', completed_at: '2026-01-06T00:00:00.000Z', dependencies: [] },
+    },
+  }),
+  '.superworker/state.json': json({
+    cycles: [
+      {
+        id: 'live',
+        title: 'the open line',
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-07T00:00:00.000Z',
+        policies: { issue_pool_weight_limit: 8 },
+        nodes: ['d1', 'h1', 'c1', 'c2'],
+        holding: [{ id: 'h1', since: '2026-01-07T00:00:00.000Z' }],
+        path: [
+          { node: 'd1', started_at: '2026-01-04T00:00:00.000Z', ended_at: '2026-01-05T00:00:00.000Z', result: 'completed' },
+          { node: 'c2', started_at: '2026-01-05T00:00:00.000Z', ended_at: '2026-01-06T00:00:00.000Z', result: 'completed' },
+        ],
+      },
+    ],
+  }),
+  '.superworker/instructions.json': json({ instructions: [] }),
+  '.superworker/issues/issues.json': json({ issues: {} }),
+})
+
+test('the two time readings print one answer: the card\'s foot and the row\'s right end say the same verb and the same age, and the coming checkpoint wears the quiet word on both', { skip: bundleSkip }, async () => {
+  const mounted = await mountBuiltPanel({ record: stampRecord() })
+  await openPane(mounted, 'pane-nodes')
+  assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'the board opens on the map')
+
+  /* The map's card feet, read before the drawing moves: one fetched reading stands behind both
+   * drawings, so the words compared across the switch are one reading's words. */
+  const cardTime = (id) => mounted.container.querySelector(`#pane-nodes .superworker-mnode[data-id="${id}"] .superworker-mtime`).textContent
+  const cardGate = (id) => mounted.container.querySelector(`#pane-nodes .superworker-mnode[data-id="${id}"] .superworker-gate`)
+  const times = Object.fromEntries(['d1', 'h1', 'c1', 'c2'].map((id) => [id, cardTime(id)]))
+  const coming = cardGate('c1')
+  assert.notEqual(coming, null, 'the coming checkpoint says its word in the gate slot on the card')
+  assert.ok(coming.classList.contains('is-quiet'), 'quiet on the card: a promise, not a wait')
+  assert.equal(coming.textContent, word('gate.checkpoint'))
+  const arrived = cardGate('c2')
+  assert.notEqual(arrived, null, 'the arrived checkpoint still wears its gate word on the card')
+  assert.equal(arrived.classList.contains('is-quiet'), false, 'loud where the reader can act')
+
+  await openDrawing(mounted, 'detail')
+  const rowTime = (id) => mounted.container.querySelector(`#pane-nodes .superworker-row[data-id="${id}"] .superworker-rowtime`).textContent
+  for (const id of ['d1', 'h1', 'c1', 'c2']) {
+    assert.equal(rowTime(id), times[id], `${id}: the row's right end says exactly what the card's foot says`)
+  }
+  const rowComing = mounted.container.querySelector('#pane-nodes .superworker-row[data-id="c1"] .superworker-gate')
+  assert.notEqual(rowComing, null, 'the coming checkpoint says its word in the gate slot on the row')
+  assert.ok(rowComing.classList.contains('is-quiet'), 'quiet on the row too')
+  assert.equal(rowComing.textContent, word('gate.checkpoint'))
+  const rowArrived = mounted.container.querySelector('#pane-nodes .superworker-row[data-id="c2"] .superworker-gate')
+  assert.notEqual(rowArrived, null, 'the arrived checkpoint still wears its gate word on the row')
+  assert.equal(rowArrived.classList.contains('is-quiet'), false, 'loud on the row too')
+
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  await mounted.unmount()
+})
+
 test('the unowned section folds once nothing in it is still owed', { skip: bundleSkip }, async () => {
   /* Everything delivered, and one settled cell no line ever owned: the strays are the record's past
    * too, so the section stands folded with the delivered lines. */

@@ -6,7 +6,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { clock, dayParts, elapsedParts, two } from '../src/model/format.ts'
+import { ageParts, clock, dayParts, elapsedParts, two } from '../src/model/format.ts'
 
 test('with no such moment, give the "none" shape, never 0', () => {
   const at = new Date('2026-03-10T12:00:00.000Z')
@@ -45,6 +45,33 @@ test('the day is counted from the moment read', () => {
   assert.deepEqual(dayParts(new Date(2026, 2, 9, 23, 0), at), { unit: 'yesterday' }, 'counted by calendar day, not by 24 hours')
   assert.deepEqual(dayParts(new Date(2026, 2, 8, 23, 0), at), { unit: 'before-yesterday' })
   assert.deepEqual(dayParts(new Date(2026, 2, 1, 0, 0), at), { unit: 'date', month: 3, day: 1 }, 'further back gives month and day, no year')
+})
+
+test('an age is said in the biggest unit that says it whole, and carries no remainder', () => {
+  const at = new Date(Date.UTC(2026, 2, 10, 12, 0, 0))
+  const ago = (seconds) => new Date(at.getTime() - seconds * 1000)
+
+  assert.equal(ageParts(null, at), null, 'no moment, no age — never a 0')
+  assert.equal(ageParts(new Date(at.getTime() + 1000), at), null, 'a moment still ahead is no age either')
+  assert.deepEqual(ageParts(ago(0), at), { unit: 'now', value: 0 })
+  assert.deepEqual(ageParts(ago(59), at), { unit: 'now', value: 0 }, 'under a minute there is no number yet')
+  assert.deepEqual(ageParts(ago(60), at), { unit: 'minutes', value: 1 })
+  assert.deepEqual(ageParts(ago(3540), at), { unit: 'minutes', value: 59 })
+  assert.deepEqual(ageParts(ago(3600), at), { unit: 'hours', value: 1 })
+  assert.deepEqual(ageParts(ago(86400), at), { unit: 'days', value: 1 })
+  assert.deepEqual(ageParts(ago(2592000), at), { unit: 'months', value: 1 }, 'a month is thirty days, the display convention')
+  assert.deepEqual(ageParts(ago(31536000), at), { unit: 'years', value: 1 }, 'a year is three hundred sixty-five days')
+})
+
+test('an age is floored, never rounded up: it may not claim time that has not passed', () => {
+  const at = new Date(Date.UTC(2026, 2, 10, 12, 0, 0))
+  const ago = (seconds) => new Date(at.getTime() - seconds * 1000)
+
+  assert.deepEqual(ageParts(ago(3599), at), { unit: 'minutes', value: 59 })
+  assert.deepEqual(ageParts(ago(86399), at), { unit: 'hours', value: 23 })
+  assert.deepEqual(ageParts(ago(2591999), at), { unit: 'days', value: 29 }, 'one second short of the month stays in days')
+  assert.deepEqual(ageParts(ago(31535999), at), { unit: 'months', value: 12 }, 'one second short of the year stays in months')
+  assert.deepEqual(ageParts(ago(31536001), at), { unit: 'years', value: 1 })
 })
 
 test('a narrowed exit: the removed spellings are gone from both entry and module, and module-only helpers stay off the entry', async () => {

@@ -43,7 +43,7 @@ import {
 import { BucketMark, runningTitle, StrandedMark } from './marks.tsx'
 import { nodeHover, nodeName } from './nodes.ts'
 import type { JumpTarget } from './spark-jump.ts'
-import { gateWord, sourceWord, timeOf } from './words.ts'
+import { gateWord, sourceWord, stampOf } from './words.ts'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
 const FALLBACK: Size = { w: 1280, h: 720 }
@@ -842,8 +842,15 @@ function Card(props: {
             in the same slot's family. The meta row is the full tier's reading — the dot and mid
             tiers hide the whole row, so the tag rides their existing rules and no card grows. */}
         {node.insertedBy === undefined ? null : <span className="superworker-mtag">{sourceWord(t, node.insertedBy)}</span>}
-        {node.gate === null ? null : <span className="superworker-gate">{gateWord(t, node.gate)}</span>}
-        <span className="superworker-mtime superworker-num">{moment === null ? '' : timeOf(t, moment, props.at)}</span>
+        {/* The gate's word sits loud where the gate stands. A checkpoint the line has not reached
+            yet (`checkpointAhead`: the model's judgment, not re-made here) says its one word in the
+            same slot, quiet — a promise, not a wait. The time reading is how long ago the moment
+            this card speaks of happened, and which transition it was: the model's own pair, said by
+            `stampOf` — the same answer the list's rows print, verbatim. */}
+        {node.gate !== null
+          ? <span className="superworker-gate">{gateWord(t, node.gate)}</span>
+          : node.checkpointAhead ? <span className="superworker-gate is-quiet">{t('gate.checkpoint')}</span> : null}
+        <span className="superworker-mtime superworker-num">{moment === null ? '' : stampOf(t, node, props.at)}</span>
       </span>
     </button>
   )

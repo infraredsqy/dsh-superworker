@@ -384,6 +384,26 @@ export const zh = {
   'span.minutes': '{minutes}分',
   'span.seconds': '{seconds}秒',
 
+  /* ── How long ago reads ──────────────────────────────────────────────────── */
+  /* 在办两处的时间读数说「多久以前」：模型量出最大一档的年龄（月按 30 天、年按 365 天，不带零头），
+   * 这里只说它。不足一分钟没有数字，读「刚刚」。中文的语序是相对短语在前，转变动词挂在后面——
+   * 四个动词说清这个时刻是哪件事：写进计划、被接手、交付、挂起。 */
+  'age.now': '刚刚',
+  'age.minutes.one': '{count}分钟前',
+  'age.minutes.other': '{count}分钟前',
+  'age.hours.one': '{count}小时前',
+  'age.hours.other': '{count}小时前',
+  'age.days.one': '{count}天前',
+  'age.days.other': '{count}天前',
+  'age.months.one': '{count}个月前',
+  'age.months.other': '{count}个月前',
+  'age.years.one': '{count}年前',
+  'age.years.other': '{count}年前',
+  'stamp.added': '{when}加入',
+  'stamp.started': '{when}开始',
+  'stamp.delivered': '{when}交付',
+  'stamp.shelved': '{when}挂起',
+
   /* ── The overview ─────────────────────────────────────────────────────────────────────────── */
   /* The stage's empty state: what the record says when no window can be drawn. Three situations,
    * three sentences — a record with no node, one that names no session yet, and one whose sessions

@@ -23,7 +23,7 @@ import type { CycleReading, DetailGroupKey, NodeBucket, NodeReading, ProjectRead
 import { bucketOf, dispatchCycleOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
-import { gateTitle, gateWord, NODE_WORDS, sourceWord, timeOf, unit } from './words.ts'
+import { gateTitle, gateWord, NODE_WORDS, sourceWord, stampOf, timeOf, unit } from './words.ts'
 import { nodeName, nodeHover } from './nodes.ts'
 import { detailGroupsOf, type DetailGroup } from './detail-groups.ts'
 import { FoldSection } from './widgets.tsx'
@@ -205,8 +205,14 @@ function Row(props: {
   const inserted = node.insertedBy === undefined ? null : sourceWord(t, node.insertedBy)
   /* A gate the row's own mark already says (the pause is the wait's own word) adds no second one;
    * the row reads its gate's kind off the mark's own bucket, and a manual or checkpoint gate — a
-   * word the mark does not carry — stands here. */
-  const gate = node.gate !== null && node.gate.kind !== 'shelved' ? gateWord(t, node.gate) : null
+   * word the mark does not carry — stands here. A checkpoint the line has not reached yet stands
+   * in the same slot, quiet: the model says one is coming (`checkpointAhead`), and a promise is
+   * not a wait. */
+  const gate = node.gate !== null && node.gate.kind !== 'shelved'
+    ? { word: gateWord(t, node.gate), quiet: node.state === 'todo' }
+    : node.gate === null && node.checkpointAhead
+      ? { word: t('gate.checkpoint'), quiet: true }
+      : null
   const hover = [gateTitle(t, node, at), target === null ? '' : t('board.row.go')].filter((one) => one.length > 0).join(' · ')
   const goTo = (): void => {
     if (target !== null) props.go?.open(target)
@@ -232,12 +238,14 @@ function Row(props: {
       <StateMark node={node} at={at} dead={props.stranded[node.id] ?? null} />
       <span className="superworker-rowtitle" title={nodeHover(node)}>{nodeName(node)}</span>
       <span className="superworker-rowfigs">
-        {moment === null ? null : <span className="superworker-rowtime superworker-num">{timeOf(t, moment, at)}</span>}
+        {/* The time reading is the one the card's foot prints: how long ago, and which transition
+            (`stampOf` in `words.ts`), from the model's own pair — never a second judgment here. */}
+        {moment === null ? null : <span className="superworker-rowtime superworker-num">{stampOf(t, node, at)}</span>}
         {inserted === null ? null : <span className="superworker-mtag">{inserted}</span>}
         {/* Which lines the cell belongs to is printed only over the whole workspace: under one scope
             every row on the page would wear the same word. */}
         {props.cycle !== null || owners.length === 0 ? null : <span className="superworker-mtag">{owners.join('·')}</span>}
-        {gate === null ? null : <span className={`superworker-gate${node.state === 'todo' ? ' is-quiet' : ''}`}>{gate}</span>}
+        {gate === null ? null : <span className={`superworker-gate${gate.quiet ? ' is-quiet' : ''}`}>{gate.word}</span>}
         {/* The dependency answer is the reading's own (`readDeps`): ready rows say 可开工, rows
             that still owe a prerequisite say how many, and finished, held and parked rows owe no
             answer at all and draw nothing. One section now holds rows in several states, so the

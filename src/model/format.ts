@@ -8,8 +8,9 @@
  *
  * When the moment is absent, an "absent" shape is given (`null`, or `--`) rather than a `0` that
  * reads as "exactly zero". Everything is based on the moment the caller provides; this module never
- * takes the current time itself. A span is measured between the two moments handed in — "how long ago
- * was it" is not a shape given here, because nothing on the panel asks it.
+ * takes the current time itself. A span is measured between the two moments handed in — and an age
+ * is measured from the moment the card speaks of back to the caller's own, in the biggest unit
+ * that says it whole.
  */
 export function two(n: number): string {
   return (n < 10 ? '0' : '') + String(n)
@@ -66,4 +67,31 @@ export function dayParts(moment: Date | null, at: Date): DayParts | null {
   if (diff === 1) return { unit: 'yesterday' }
   if (diff === 2) return { unit: 'before-yesterday' }
   return { unit: 'date', month: moment.getMonth() + 1, day: moment.getDate() }
+}
+
+/**
+ * How long ago a moment happened, said in the biggest unit that says it whole — the age carries no
+ * remainder, because a reading of "three days ago" does not also need the hours. The month is
+ * thirty days and the year is three hundred sixty-five, the display convention the panel reads
+ * ages by; under a minute there is no number yet, and a unit of its own to say so. What each unit
+ * reads as is the client's word. An age that cannot stand — no moment, or one still ahead — is
+ * `null`, never a negative count.
+ */
+export interface AgeParts {
+  readonly unit: 'now' | 'minutes' | 'hours' | 'days' | 'months' | 'years'
+  /** Whole units the age is said in; `0` in the under-a-minute tier, which carries no number. */
+  readonly value: number
+}
+
+export function ageParts(moment: Date | null, at: Date): AgeParts | null {
+  if (moment === null) return null
+  const seconds = Math.floor((at.getTime() - moment.getTime()) / 1000)
+  if (seconds < 0) return null
+  if (seconds < 60) return { unit: 'now', value: 0 }
+  if (seconds < 3600) return { unit: 'minutes', value: Math.floor(seconds / 60) }
+  if (seconds < 86400) return { unit: 'hours', value: Math.floor(seconds / 3600) }
+  const days = Math.floor(seconds / 86400)
+  if (days < 30) return { unit: 'days', value: days }
+  if (days < 365) return { unit: 'months', value: Math.floor(days / 30) }
+  return { unit: 'years', value: Math.floor(days / 365) }
 }

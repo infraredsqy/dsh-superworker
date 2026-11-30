@@ -318,6 +318,94 @@ test('a dependent picked up before the delivery proves nothing: the checkpoint g
   assert.equal(reading.nodeById.cp.gate.kind, 'checkpoint', 'a pickup that cannot be after the delivery says nothing: the gate stands')
 })
 
+/* ---- What the card's one moment is of --------------------------------------
+ * The stamp's moment is picked by the reading's own priority chain, and which transition it names
+ * is judged by that same chain, in the same pass — the drawing reads the pair and never picks
+ * among the moments a second time. */
+
+test('the stamp names which of the card\'s moments it is, by the same chain that picked it', () => {
+  const reading = readProject(record({
+    nodes: {
+      fresh: node({ created_at: '2026-03-01T00:00:00.000Z' }),
+      taken: node({ created_at: '2026-03-01T00:00:00.000Z' }),
+      walked: node({ created_at: '2026-03-01T00:00:00.000Z', status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+      parked: node({ created_at: '2026-03-01T00:00:00.000Z', status: 'shelved', updated_at: '2026-03-10T11:00:00.000Z' }),
+    },
+    cycles: [cycle({
+      holding: [{ id: 'taken', since: '2026-03-10T11:00:00.000Z' }],
+      path: [
+        step('walked', '2026-03-10T08:00:00.000Z', '2026-03-10T09:30:00.000Z', 'completed'),
+        step('parked', '2026-03-10T09:00:00.000Z', '2026-03-10T09:30:00.000Z', 'failed'),
+      ],
+    })],
+  }))
+  const byId = reading.nodeById
+
+  assert.equal(byId.fresh.stampKind, 'added', 'never walked, never held: the plan taking it in is the news')
+  assert.equal(byId.fresh.stampAt.getTime(), Date.parse('2026-03-01T00:00:00.000Z'))
+  assert.equal(byId.taken.stampKind, 'started', 'a line holds it: the pick-up is the news')
+  assert.equal(byId.taken.stampAt.getTime(), Date.parse('2026-03-10T11:00:00.000Z'))
+  assert.equal(byId.walked.stampKind, 'delivered', 'the round came to rest: the delivery is the news')
+  assert.equal(byId.walked.stampAt.getTime(), Date.parse('2026-03-10T09:30:00.000Z'), 'the step\'s own close is the delivery\'s moment, the chain\'s own pick')
+  assert.equal(byId.parked.stampKind, 'shelved', 'the verdict came back not delivered: the parking is the news')
+  assert.equal(byId.parked.stampAt.getTime(), Date.parse('2026-03-10T09:30:00.000Z'), 'that moment is the verdict\'s own end')
+
+  /* Delivered with no step on disk at all: the delivery moment itself is the chain's pick. */
+  const silent = readProject(record({
+    nodes: { n: node({ status: 'completed', completed_at: '2026-03-09T00:00:00.000Z' }) },
+  }))
+  assert.equal(silent.nodeById.n.stampKind, 'delivered')
+  assert.equal(silent.nodeById.n.stampAt.getTime(), Date.parse('2026-03-09T00:00:00.000Z'))
+})
+
+test('a waiting checkpoint\'s stamp is its delivery; a manual cell\'s stamp is the round it started', () => {
+  const waiting = readProject(record({
+    nodes: { cp: node({ mode: 'checkpoint', status: 'completed', completed_at: '2026-03-10T09:20:00.000Z' }) },
+    cycles: [cycle({ path: [step('cp', '2026-03-10T08:00:00.000Z', '2026-03-10T09:00:00.000Z', 'completed')] })],
+  }))
+  assert.equal(waiting.nodeById.cp.stampKind, 'delivered', 'the gate stands on the delivery, so the stamp is the delivery')
+  assert.equal(waiting.nodeById.cp.stampAt.getTime(), Date.parse('2026-03-10T09:20:00.000Z'))
+
+  const manual = readProject(record({
+    nodes: { m: node({ mode: 'manual', created_at: '2026-03-01T00:00:00.000Z' }) },
+    cycles: [cycle({ holding: [{ id: 'm', since: '2026-03-10T11:00:00.000Z' }], path: [step('m', '2026-03-10T11:30:00.000Z', null, null)] })],
+  }))
+  assert.equal(manual.nodeById.m.stampKind, 'started', 'a manual cell in someone\'s hands: the round it started is the news')
+  assert.equal(manual.nodeById.m.stampAt.getTime(), Date.parse('2026-03-10T11:30:00.000Z'))
+})
+
+test('a checkpoint the line has not reached is ahead; delivered to a person, or released, is not', () => {
+  const ahead = readProject(record({
+    nodes: { cp: node({ mode: 'checkpoint', created_at: '2026-03-01T00:00:00.000Z' }) },
+  }))
+  assert.equal(ahead.nodeById.cp.checkpointAhead, true, 'checkpoint mode, no gate, not delivered: the promise stands')
+
+  const inHand = readProject(record({
+    nodes: { cp: node({ mode: 'checkpoint', created_at: '2026-03-01T00:00:00.000Z' }) },
+    cycles: [cycle({ holding: [{ id: 'cp', since: '2026-03-10T11:00:00.000Z' }] })],
+  }))
+  assert.equal(inHand.nodeById.cp.checkpointAhead, true, 'being walked toward the checkpoint is still not having reached it')
+
+  const parked = readProject(record({
+    nodes: { cp: node({ mode: 'checkpoint', status: 'shelved', updated_at: '2026-03-10T11:00:00.000Z' }) },
+    cycles: [cycle({ path: [step('cp', '2026-03-10T09:00:00.000Z', '2026-03-10T09:30:00.000Z', 'failed')] })],
+  }))
+  assert.equal(parked.nodeById.cp.checkpointAhead, false, 'a parked cell wears its shelved gate, not the promise')
+
+  const waiting = readProject(record({
+    nodes: { cp: node({ mode: 'checkpoint', status: 'completed', completed_at: '2026-03-10T09:20:00.000Z' }) },
+  }))
+  assert.equal(waiting.nodeById.cp.checkpointAhead, false, 'delivered and waiting on a person: the gate says it, not the promise')
+
+  const released = readProject(record({
+    nodes: { cp: node({ mode: 'checkpoint', status: 'completed', completed_at: '2026-03-10T09:00:00.000Z', approved_at: '2026-03-10T10:00:00.000Z' }) },
+  }))
+  assert.equal(released.nodeById.cp.checkpointAhead, false, 'delivered and released: neither gate nor promise')
+
+  const auto = readProject(record({ nodes: { n: node() } }))
+  assert.equal(auto.nodeById.n.checkpointAhead, false, 'only a checkpoint mode promises a stop')
+})
+
 test('the cycle: what it holds, what steps it walked, who under it waits on a person', () => {
   const reading = readProject(record({
     nodes: {

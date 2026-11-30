@@ -25,6 +25,7 @@ import type {
   NodeState,
   ProjectReading,
   RecordsAtMoment,
+  StampKind,
   StepReading,
 } from './contract.ts'
 import { CYCLE_KINDS } from './contract.ts'
@@ -361,10 +362,36 @@ function readNode(facts: NodeFacts, at: Date): NodeReading {
     dependentPickedUpAt,
   })
   /* The one moment this card speaks of: the gate's, else the pick-up, else the step's end, else the
-   * delivery, else the creation. Judged here so a board prints it instead of picking again. */
+   * delivery, else the creation. Which arm of the chain won is carried beside the moment, so a
+   * drawing can say what the time is *of* without picking among the moments again. */
   const heldSince = holdMoments.length > 0 ? new Date(Math.min(...holdMoments.map((d) => d.getTime()))) : null
   const createdAt = cutAt(toMoment(node.created_at), at)
-  const stampAt = gate?.since ?? heldSince ?? endedAt ?? completedAt ?? createdAt
+  let stampAt: Date | null
+  let stampKind: StampKind
+  if (gate !== null && gate.since !== null) {
+    /* The gate's moment: parked waiting on a person, the delivery a checkpoint waits on, or the
+     * round a manual cell is in someone's hands for. */
+    stampAt = gate.since
+    stampKind = gate.kind === 'shelved' ? 'shelved' : gate.kind === 'checkpoint' ? 'delivered' : 'started'
+  } else if (heldSince !== null) {
+    stampAt = heldSince
+    stampKind = 'started'
+  } else if (endedAt !== null) {
+    /* The round came to rest: that close is the delivery's moment — the delivery a step's own
+     * verdict already spoke of, even where the record wrote no delivery moment beside it. */
+    stampAt = endedAt
+    stampKind = 'delivered'
+  } else if (completedAt !== null) {
+    stampAt = completedAt
+    stampKind = 'delivered'
+  } else {
+    stampAt = createdAt
+    stampKind = 'added'
+  }
+  /* A checkpoint the line has not reached yet: the mode promises one, no gate stands here now, and
+   * the cell is not delivered. Delivered-to-a-person and delivered-and-released both wear their own
+   * answer, so neither counts as ahead. */
+  const checkpointAhead = mode === 'checkpoint' && gate === null && state !== 'completed'
   return {
     id,
     state,
@@ -388,6 +415,8 @@ function readNode(facts: NodeFacts, at: Date): NodeReading {
     cycleIds: [...facts.walkedBy],
     gate,
     stampAt,
+    stampKind,
+    checkpointAhead,
     ...field('title', title),
     ...field('recordStatus', recordStatus),
     ...field('mode', mode),
