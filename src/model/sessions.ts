@@ -128,17 +128,31 @@ export function readBirthplaces(notes: Readonly<Record<string, string>>): Readon
  * here; the line id comes back so the reader's sentence can name the two
  * record words the remedy names.
  *
- * Three guards, in order: the cell must still be held by a line (a settled
+ * Four guards, in order: the cell must still be held by a line (a settled
  * cell keeps its claim and its note forever, and is not stranded); the host
  * must be able to say which sessions are alive (an unknown is never read as
- * gone); and the note must name the session at all (no note, no identity to
- * miss). What the reader is told to do about it is the client's sentence.
+ * gone); the note must name the session at all (no note, no identity to
+ * miss); and that session must be one **this machine holds a row for** (the
+ * `known` half below). What the reader is told to do about it is the client's
+ * sentence.
+ *
+ * @param known - The conversations this machine's own session list holds, ever
+ *   — the roster alone cannot answer this: it lists live agents, so every
+ *   conversation that ever ran here leaves it when it ends. A claim whose
+ *   conversation is in neither is not the host's to judge: the record is one
+ *   file tree that several machines can read (a shared workspace), the claim is
+ *   a stamp on that shared tree, and the roster is this process's. Reading
+ *   "absent from my roster" as "gone" therefore calls another machine's live
+ *   worker a broken one, and the sentence that follows tells the reader to drop
+ *   its claim and dispatch the cell again. A warning this machine cannot prove
+ *   is the cheaper mistake.
  */
 export function strandedCycleOf(
   node: { readonly id: string; readonly running: boolean },
   claims: Readonly<Record<string, string>>,
   sessions: Readonly<Record<string, string>>,
   alive: ReadonlySet<string> | null,
+  known: ReadonlySet<string>,
 ): string | null {
   if (!node.running) return null
   if (alive === null) return null
@@ -146,5 +160,6 @@ export function strandedCycleOf(
   if (claim === undefined || claim.length === 0) return null
   const session = sessions[node.id]
   if (session === undefined || session.length === 0) return null
+  if (!known.has(session)) return null
   return alive.has(session) ? null : claim
 }

@@ -288,8 +288,14 @@ const EMPTY_WORDS: Readonly<Record<OverviewEmpty, WordKey>> = {
  * The overview's empty stage's one sentence: which situation the record says it is, in the reader's
  * language. Nothing here is measured — the panel hands over the stage it has judged from the record,
  * and the words are the lookup tables'.
+ *
+ * @param running - How many cells the record calls in hand while none of the sessions it names is
+ *   this machine's. The stage is empty because the conversations are not here, which says nothing
+ *   about the work: with the record holding steps the line is alive, and the one sentence has to
+ *   say so rather than leave the reader reading "nothing is running".
  */
-export function overviewEmptySaid(t: Translate, kind: OverviewEmpty): string {
+export function overviewEmptySaid(t: Translate, kind: OverviewEmpty, running = 0): string {
+  if (kind === 'no-window' && running > 0) return t('overview.empty.no-window-running', { count: running })
   return t(EMPTY_WORDS[kind])
 }
 

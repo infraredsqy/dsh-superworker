@@ -1168,7 +1168,34 @@ test('two record-named legs still running are two legs on the rail, and one stag
   /* The bar's length is the window's own row count: the ruler is measured off the same events the
      window would be drawn from, so a leg that has said nothing yet is a short bar and nothing more. */
   assert.deepEqual(reading.legs.map((leg) => leg.rows), [0, 1, 1], 'a bar is not measured off its own rows')
+  assert.deepEqual(reading.legs.map((leg) => leg.readable), [true, true, true], 'a leg the list holds was drawn as a mark')
   assert.equal(reading.hiddenChildren, 0, 'a leg was counted as a child the cap folded away')
+})
+
+test('a leg whose conversation this machine holds no row for still stands on the rail, as a mark', () => {
+  /* The shared workspace: the record names a session another machine opened, so the step is on the
+   * table — a bar is how the record says that — while no window can be drawn for it here. The bar
+   * is not a switch: a press would ask the stage for a conversation this machine cannot read. */
+  const mine = 'session-here'
+  const theirs = 'session-elsewhere'
+  const reading = readOverview({
+    sessions: snapshot([mine], {
+      [mine]: pipelineRow(mine, { running: true, updatedAt: '2026-11-17T06:20:15.000Z' }),
+    }),
+    pipelineSessions: [mine, theirs],
+    ownSession: mine,
+    nodes: {
+      'n-here': { title: '这一步在这台机器上', mode: 'auto' },
+      'n-theirs': { title: '那一步在另一台机器上', mode: 'auto' },
+    },
+    judgement: packetOf({ nodeOf: { [mine]: 'n-here', [theirs]: 'n-theirs' } }),
+  })
+  assert.equal(reading.main?.id, mine, 'the stage left the conversation this machine holds')
+  assert.deepEqual(reading.legs.map((leg) => leg.id), [mine, theirs], `the rail offers ${reading.legs.map((leg) => leg.id)}`)
+  assert.deepEqual(reading.legs.map((leg) => leg.readable), [true, false], 'a bar was made a switch over a window this machine cannot read')
+  /* Its own title still comes off the record's node, so the mark is not wordless on hover. */
+  assert.equal(reading.legs[1].title, '那一步在另一台机器上', 'the mark lost the nameplate the record carries')
+  assert.equal(reading.legs[1].rows, 0, 'a bar was measured as if this machine held the conversation')
 })
 
 test('a record-named leg the list stopped is a leg while the record still owes its work, and no child', () => {

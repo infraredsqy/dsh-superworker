@@ -251,6 +251,14 @@ export interface OverviewLeg {
   readonly title: string | null
   /** How many rows its window would draw at this moment — the bar's own length, and no other reading. */
   readonly rows: number
+  /**
+   * Whether this machine's own session list holds this leg's conversation. It is the one
+   * fact that makes the bar a **switch**: the stage draws a conversation, and a press on a
+   * bar can only move it to a window this machine can read. A leg the list does not hold
+   * still keeps its bar — the record says the step is on the table, and the rail is where
+   * that is said — but it is a mark, and no press lands on it.
+   */
+  readonly readable: boolean
   /** Whether it stands at a person's gate: the bar's amber ink, the record's own reading carried as it is — worn only at rest, because a step still running is being worked and not waiting on anybody. */
   readonly waiting?: boolean
   /** Whether it owes work nobody is doing: the bar's break ink, carried the same way. */
@@ -1355,7 +1363,15 @@ function legsOf(
 ): OverviewLeg[] {
   return legIds.map((id): OverviewLeg => {
     const window = windowFor(id, stock)
-    const leg: OverviewLeg = { id, title: window.title, rows: window.rows.length }
+    /* The reading's own row for this session decides whether it can be seated at all: a leg the
+       list does not hold has no window to draw, and its bar is a mark rather than a switch
+       (`OverviewLeg.readable`). */
+    const leg: OverviewLeg = {
+      id,
+      title: window.title,
+      rows: window.rows.length,
+      readable: stock.rows[id] !== undefined,
+    }
     const gated = atGateOf(id, waiting, stock.rows)
     /* A bar says the two verdicts a step can stand in and nothing else: a person's gate in the warn
         ink, a debt nobody is working in the break's. Both are read the way the window's own frame reads

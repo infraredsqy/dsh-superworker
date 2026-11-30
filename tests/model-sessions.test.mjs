@@ -98,37 +98,49 @@ test('a layer with no note at all: an empty one comes back', () => {
 
 const heldNode = { id: 'n-1', running: true }
 
+/** The conversations this machine's own list holds: the sessions its own dispatches opened. */
+const ours = new Set(['session-7'])
+
 test('claim on disk, session gone: this cell is stranded, and the cycle the claim names comes back', () => {
   const claims = { 'n-1': 'c-1' }
   const sessions = { 'n-1': 'session-7' }
   const alive = new Set(['session-other'])
 
-  assert.equal(strandedCycleOf(heldNode, claims, sessions, alive), 'c-1')
+  assert.equal(strandedCycleOf(heldNode, claims, sessions, alive, ours), 'c-1')
 })
 
 test('the session is alive: not stranded', () => {
   const alive = new Set(['session-7'])
 
-  assert.equal(strandedCycleOf(heldNode, { 'n-1': 'c-1' }, { 'n-1': 'session-7' }, alive), null)
+  assert.equal(strandedCycleOf(heldNode, { 'n-1': 'c-1' }, { 'n-1': 'session-7' }, alive, ours), null)
 })
 
 test('no claim: not stranded — claims are the gate of this reading', () => {
   const alive = new Set([])
 
-  assert.equal(strandedCycleOf(heldNode, {}, { 'n-1': 'session-7' }, alive), null)
-  assert.equal(strandedCycleOf(heldNode, { 'n-1': '' }, { 'n-1': 'session-7' }, alive), null)
+  assert.equal(strandedCycleOf(heldNode, {}, { 'n-1': 'session-7' }, alive, ours), null)
+  assert.equal(strandedCycleOf(heldNode, { 'n-1': '' }, { 'n-1': 'session-7' }, alive, ours), null)
 })
 
 test('the note gives no session identity: "gone" cannot be judged, so not stranded', () => {
   const alive = new Set([])
 
-  assert.equal(strandedCycleOf(heldNode, { 'n-1': 'c-1' }, {}, alive), null)
-  assert.equal(strandedCycleOf(heldNode, { 'n-1': 'c-1' }, { 'n-1': 'session-7' }, null), null)
+  assert.equal(strandedCycleOf(heldNode, { 'n-1': 'c-1' }, {}, alive, ours), null)
+  assert.equal(strandedCycleOf(heldNode, { 'n-1': 'c-1' }, { 'n-1': 'session-7' }, null, ours), null)
+})
+
+test('a session this machine holds no row for: not this host\'s claim to judge, so not stranded', () => {
+  /* The shared workspace: the claim is on the file tree both machines read, the session belongs to
+   * the other one, and this host's roster lists only its own agents. */
+  const alive = new Set(['session-other'])
+
+  assert.equal(strandedCycleOf(heldNode, { 'n-1': 'c-1' }, { 'n-1': 'session-7' }, alive, new Set([])), null)
+  assert.equal(strandedCycleOf(heldNode, { 'n-1': 'c-1' }, { 'n-1': 'session-7' }, alive, new Set(['session-9'])), null)
 })
 
 test('the cell is in no cycle\'s hands: even with claim and note present it is not stranded — a settled cell always carries both', () => {
   const done = { id: 'n-1', running: false }
   const alive = new Set([])
 
-  assert.equal(strandedCycleOf(done, { 'n-1': 'c-1' }, { 'n-1': 'session-7' }, alive), null)
+  assert.equal(strandedCycleOf(done, { 'n-1': 'c-1' }, { 'n-1': 'session-7' }, alive, ours), null)
 })

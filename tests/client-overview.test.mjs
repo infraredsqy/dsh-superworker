@@ -239,6 +239,82 @@ test('the rail is a switch: a press on a bar draws that step, and never two of t
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
+test('a step the list does not hold stands on the rail as a mark: no press lands on it', { skip: bundleSkip }, async () => {
+  /* The record is shared: the second step of the line was opened on another machine, so its session
+   * is named by the run notes and is not in this browser's session list. The step is still on the
+   * table — the bar is how the record says so — while no window can be drawn for it here. */
+  const service = fakeSessionsService()
+  service.set('m1', [said('this conversation dispatched the next step.', 100)])
+  const mounted = await mountBuiltPanel({
+    record: recordWithARunningLeg(),
+    sessionsService: service,
+    sessionId: 'm1',
+    useSessions: (select) => select({
+      ids: ['m1'],
+      byId: { m1: { id: 'm1', running: true, retainedBy: { mainView: 1 }, displayTitle: 'the main conversation' } },
+    }),
+  })
+  await stageAt(mounted, 1024, 720)
+  const { container } = mounted
+  const bars = [...container.querySelectorAll('.superworker-orail button')]
+  assert.equal(bars.length, 2, `the rail offers ${bars.length} bars`)
+  assert.equal(bars[0].disabled, false, 'the step this machine holds is not pressable')
+  assert.equal(bars[1].disabled, true, 'a bar with no window behind it was left pressable')
+  assert.ok(bars[1].className.includes('is-elsewhere'), 'the mark lost its own drawing')
+  assert.equal(container.querySelectorAll('[data-window]').length, 1, 'the stage drew a window it cannot read')
+
+  await mounted.act(async () => {
+    bars[1].click()
+  })
+  const after = [...container.querySelectorAll('.superworker-orail button')]
+  assert.equal(after[0].getAttribute('aria-current'), 'true', 'the stage moved off the step it was reading')
+  assert.equal(after[1].getAttribute('aria-current'), null, 'a mark became the lit bar')
+  assert.equal(container.querySelectorAll('[data-window]').length, 1, 'a press seated a window this machine cannot read')
+
+  await mounted.unmount()
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+})
+
+test('a claim is stranded only when this machine holds the conversation it was opened for', { skip: bundleSkip }, async () => {
+  /* The record says the cell is held and names a session for it; the claim is on the disk both
+   * machines read. Which of them may judge it is decided here: the one whose own session list holds
+   * that conversation. The other one sees a step it did not open, and says nothing. */
+  const scene = async (sessions) => {
+    const mounted = await mountBuiltPanel({
+      record: recordWithARunningLeg(),
+      sessionsService: fakeSessionsService(),
+      sessionId: 'm1',
+      useSessions: (select) => select(sessions),
+      /* The roster lists the agents this host runs: none of them is c1 in either scene. */
+      agents: { list: () => [] },
+    })
+    await stageAt(mounted, 1024, 720)
+    return mounted
+  }
+  const held = await scene({
+    ids: ['m1', 'c1'],
+    byId: {
+      m1: { id: 'm1', running: true, retainedBy: { mainView: 1 }, displayTitle: 'the local conversation' },
+      /* The conversation this machine opened, and which has since stopped. */
+      c1: { id: 'c1', running: false, parentId: 'm1', displayTitle: 'the stopped step' },
+    },
+  })
+  const ours = held.container.querySelector('.superworker-mnode.is-dead')
+  assert.equal(ours !== null, true, 'this machine held the conversation and never called the claim stranded')
+  await held.unmount()
+  assert.deepEqual(held.consoleErrors, [], 'there is an error in the console')
+
+  const other = await scene({
+    ids: ['m1'],
+    byId: { m1: { id: 'm1', running: true, retainedBy: { mainView: 1 }, displayTitle: 'the local conversation' } },
+  })
+  /* The same record, the same claim, and no row for c1: another machine's work is not this one's
+   * verdict to pass — the remedy sentence that follows a strand rewrites the record. */
+  assert.equal(other.container.querySelector('.superworker-mnode.is-dead') === null, true, 'a claim this machine cannot judge was called stranded')
+  await other.unmount()
+  assert.deepEqual(other.consoleErrors, [], 'there is an error in the console')
+})
+
 function container(mounted) {
   return mounted.container
 }

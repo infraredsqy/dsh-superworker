@@ -282,6 +282,18 @@
   border-radius: 1px;
   background: color-mix(in srgb, var(--superworker-ink-1) 26%, transparent);
 }
+/* A step this machine's list does not hold: the bar stands — the record says the step is on the
+ * table — and it is a mark, not a switch. A dashed rule in the unlit bar's own ink, so the colour
+ * says "not the step being read" and the broken line says "no press lands here": one more fact, no
+ * new hue. Declared before the three verdict inks on purpose — a gate and a debt are the record's
+ * word and the reader has to act on them wherever they run, so they outrank this one. */
+.superworker-page .superworker-orail button.is-elsewhere b {
+  background: repeating-linear-gradient(
+    to right,
+    color-mix(in srgb, var(--superworker-ink-1) 26%, transparent) 0 2px,
+    transparent 2px 5px
+  );
+}
 .superworker-page .superworker-orail button.is-on b {
   background: var(--superworker-ink-1);
 }

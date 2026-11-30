@@ -1444,14 +1444,23 @@ export function OverviewPane(props: {
           {reading.legs.map((one) => {
             const on = one.id === litId
             const pick = props.pick ?? null
+            /* A bar the stage can be moved to is the line's switch; a bar whose conversation this
+             * machine's list does not hold is a mark — the step is on the table, and the rail is
+             * where that is said, so it stands. What it must not be is a switch nothing answers: a
+             * press would ask the model for a window this machine cannot read, and the reading,
+             * refusing it, would leave the bar exactly as it was. */
+            const press = pick === null || !one.readable ? undefined : () => pick(one.id)
             return (
               <button
                 key={one.id}
                 type="button"
                 /* One ink, one fact: the lit bar is the step being read, the warn ink is a person's
-                 * gate, the break's ink is work owed with nobody on it. */
+                 * gate, the break's ink is work owed with nobody on it. A step this machine cannot
+                 * read keeps whichever of those it earns — the verdict is the record's — and wears
+                 * the dashed rule only when it earns none of them. */
                 className={[
                   on ? 'is-on' : '',
+                  one.readable ? '' : 'is-elsewhere',
                   one.waiting === true ? 'is-need' : '',
                   one.alert === true ? 'is-broken' : '',
                 ].filter((word) => word.length > 0).join(' ')}
@@ -1459,8 +1468,8 @@ export function OverviewPane(props: {
                 title={one.title ?? undefined}
                 aria-label={one.title ?? undefined}
                 aria-current={on ? 'true' : undefined}
-                disabled={pick === null}
-                onClick={pick === null ? undefined : () => pick(one.id)}
+                disabled={press === undefined}
+                onClick={press}
               >
                 <b aria-hidden="true" />
               </button>

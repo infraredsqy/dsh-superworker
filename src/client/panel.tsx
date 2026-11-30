@@ -395,17 +395,28 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     [reading, at],
   )
 
+  /* The conversations this machine's own session list holds: the only ones any judgement about a
+     dead claim may speak for. The record is one file tree several machines can read at once (a shared
+     workspace), so a claim on it can belong to a worker this process never opened — and the roster
+     behind `alive` lists live agents here, which would call every one of those a dead claim. Absent a
+     snapshot the set is empty and nothing is judged: a warning this machine cannot prove is the
+     cheaper mistake, next to a sentence telling the reader to drop a live worker's claim. */
+  const knownHere = React.useMemo((): ReadonlySet<string> => {
+    const held = (props.sessions ?? {}) as OverviewSnapshot
+    return new Set(Object.keys(held.byId ?? {}))
+  }, [props.sessions])
+
   /* The stranded dispatches, judged once per reading: claim on disk, the cell still held, and the
-     session its note names absent from this host's live agents. The judgment is the model's; the
-     three facts only meet here. */
+     session its note names absent from this host's live agents — among the sessions this machine
+     itself holds. The judgment is the model's; the facts only meet here. */
   const stranded = React.useMemo(() => {
     const out: Record<string, string> = {}
     for (const node of project?.nodes ?? []) {
-      const cycleId = strandedCycleOf(node, claims, notes, alive)
+      const cycleId = strandedCycleOf(node, claims, notes, alive, knownHere)
       if (cycleId !== null) out[node.id] = cycleId
     }
     return out
-  }, [project, claims, notes, alive])
+  }, [project, claims, notes, alive, knownHere])
 
   /* Whether this workspace has any nodes: not a single cell in the reading means none. When there
    * are none, the node-following panes each collapse to one sentence, and the header's count
@@ -493,7 +504,14 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       : Object.keys(notes).length === 0
         ? 'no-session'
         : 'no-window'
-  const emptySaid = emptyKind === null ? null : overviewEmptySaid(t, emptyKind)
+  /* How many cells the record itself calls in hand while the stage has no window to draw: the one
+   * fact the empty sentence may add. The stage is empty because the conversations are not here, which
+   * says nothing about the work — a shared workspace is worked from another machine, and the record
+   * still holds the steps. Nothing is estimated: `running` is the record's own bit. */
+  const idleInHand = emptyKind !== 'no-window' || project === null
+    ? 0
+    : project.nodes.filter((one) => one.running).length
+  const emptySaid = emptyKind === null ? null : overviewEmptySaid(t, emptyKind, idleInHand)
 
   /* The event windows the overview holds open: every window the reading names, every leg its rail
    * offers — a bar is measured by the rows the leg's window would hold, so that log has to be open

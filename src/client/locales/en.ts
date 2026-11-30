@@ -332,6 +332,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'overview.empty.no-nodes': 'This workspace has no nodes yet.',
   'overview.empty.no-session': 'No node has run in this workspace yet.',
   'overview.empty.no-window': 'No running session can be recognised right now.',
+  'overview.empty.no-window-running': '{count} nodes are still running, but this DSH cannot find their conversations.',
   /* The standing corner: two doors and their fold. The words name the two skills' own work — the
    * graph's and the line's — and are heard only, never drawn: the doors answer with glyphs. */
   'overview.launch.pin': 'Launch',
