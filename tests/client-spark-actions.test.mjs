@@ -10,10 +10,9 @@
  * The pane itself (on the built panel): the park-one form holds still while its write is in flight
  * and clears — and folds its corner back — only when it landed; a parked card wears the set-aside
  * hand and a closed card wears none; an association the record can seat is a press that opens the
- * board scoped to the line — or, for a cell, focused on that cell — an association the map cannot
- * seat (a delivered line the milestone switch took off the page, or a cell folded into its phase's
- * card) opens the milestones page instead, while one it cannot seat stays the static text it is;
- * the pane's own switch leads the filter and the settings row follows.
+ * board scoped to the line — or, for a cell, focused on that cell, delivered or not (the lens reads
+ * a picked line whole) — while one it cannot seat stays the static text it is; the pane's own
+ * switch leads the filter and the settings row follows.
  *
  * Needs `lib/client.js` for the pane cases; `npm test` builds it first.
  *
@@ -23,7 +22,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createPanelPort } from '../src/client/data.ts'
 import { readProject } from '../src/model/index.ts'
-import { sparkLandingOf, sparkTargetOf } from '../src/client/spark-jump.ts'
+import { sparkTargetOf } from '../src/client/spark-jump.ts'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { cycle, node, record, spark } from './helpers/record-fixtures.mjs'
@@ -104,33 +103,6 @@ test('an association the record cannot seat reads as nothing: no press that land
   assert.equal(sparkTargetOf(seating, 'gone-elsewhere'), null)
 })
 
-/* ---- whether the board can seat the ask: the map's own fold decides --------------------------
- * One line in play coloring a live cell in, one delivered line whose cell is fully handed in. The
- * same fold the map draws with decides where a jump can land, so a landing and what the map really
- * draws can never disagree: the map stands on the work still in play, and the delivered past is the
- * achievements drawing's to read. */
-
-const seatingWide = readProject(record({
-  nodes: {
-    'live-1': node({ id: 'live-1', title: 'a live cell' }),
-    'past-1': node({ id: 'past-1', title: 'a delivered cell', status: 'completed', completed_at: '2026-03-02T00:00:00.000Z' }),
-  },
-  cycles: [
-    cycle({ id: 'live', nodes: ['live-1'] }),
-    cycle({ id: 'past', nodes: ['past-1'] }),
-  ],
-}))
-
-test('an association the map holds seats on the map, whichever way it names', () => {
-  assert.equal(sparkLandingOf(seatingWide, { kind: 'node', id: 'live-1' }), 'map')
-  assert.equal(sparkLandingOf(seatingWide, { kind: 'cycle', id: 'live' }), 'map')
-})
-
-test('a delivered line and its cell land on the achievements drawing: the map answers with the work still in play', () => {
-  assert.equal(sparkLandingOf(seatingWide, { kind: 'cycle', id: 'past' }), 'milestones')
-  assert.equal(sparkLandingOf(seatingWide, { kind: 'node', id: 'past-1' }), 'milestones')
-})
-
 /* ---- the pane itself, on the built panel ------------------------------------------------------ */
 
 const json = (value) => JSON.stringify(value, null, 2) + '\n'
@@ -182,14 +154,6 @@ async function sparkPane(options = {}) {
 }
 
 const pane = (mounted) => mounted.container.querySelector('#pane-spark')
-
-/**
- * Which pane is the shown one, by the panel's own contract: a pane carries `hidden` while another
- * one is the body. Read off the panes rather than off the row, because the row's own element for a
- * view depends on where the reader put it — a tab in the row, or an item under the menu.
- */
-const shownPane = (mounted) => [...mounted.container.querySelectorAll('.superworker-pane')]
-  .find((one) => one.hidden !== true)?.getAttribute('id')
 
 /** Type into a field the way a real keypress lands: the native setter, then the input event. */
 const type = async (mounted, field, words) => {
@@ -414,36 +378,42 @@ test('a lone parked idea stands as one centred card, with no band over it', { sk
   }
 })
 
-test('an association the map cannot seat opens the achievements drawing, not a map that points at nothing', { skip: bundleSkip }, async () => {
+test('a promotion naming a delivered line lands on the map with that line as the scope: the lens reads a picked line whole', { skip: bundleSkip }, async () => {
   const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
   try {
     const rows = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
     const pastLine = rows.find((row) => row.textContent.includes('an idea turned into a delivered line'))
     const go = pastLine?.querySelector('.superworker-spark-to button')
-    assert.notEqual(go, undefined, 'the record still seats the word, so the way over stands')
+    assert.notEqual(go, undefined, 'the record seats the word, so the way over stands')
     await press(mounted, go)
 
-    assert.equal(shownPane(mounted), 'pane-nodes',
-      'a delivered line lands on the board')
-    assert.equal(mounted.container.querySelector('#node-mode-milestones').getAttribute('aria-pressed'), 'true',
-      'and the board stands the achievements drawing in front')
+    assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true',
+      'the ask lands on the map')
+    const drawn = [...mounted.container.querySelectorAll('#pane-nodes .superworker-mnode[data-id]')]
+      .map((card) => card.getAttribute('data-id'))
+    assert.deepEqual(drawn, ['n3'], 'the delivered line is the scope: its own cell is the drawing')
+    assert.ok(mounted.container.querySelector('#pane-nodes #map-lens').textContent.includes('the delivered line'),
+      'the pill names the line the ask landed on')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
   }
 })
 
-test('a cell folded into its delivered phase lands on the achievements drawing too', { skip: bundleSkip }, async () => {
+test('a promotion naming a delivered cell lands on the map the same road, its line the scope and the cell in focus', { skip: bundleSkip }, async () => {
   const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
   try {
     const rows = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
     const pastCell = rows.find((row) => row.textContent.includes('an idea turned into a delivered cell'))
     const go = pastCell?.querySelector('.superworker-spark-to button')
-    assert.notEqual(go, undefined, 'the record keeps the word seatable, as part of the past')
+    assert.notEqual(go, undefined, 'the record keeps the word seatable')
     await press(mounted, go)
 
-    assert.equal(mounted.container.querySelector('#node-mode-milestones').getAttribute('aria-pressed'), 'true',
-      'the cell the past folds answers on the achievements drawing')
+    assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true',
+      'the cell the promotion became answers on the map')
+    const drawn = [...mounted.container.querySelectorAll('#pane-nodes .superworker-mnode[data-id]')]
+      .map((card) => card.getAttribute('data-id'))
+    assert.deepEqual(drawn, ['n3'], 'its line\'s scope, drawn whole')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()

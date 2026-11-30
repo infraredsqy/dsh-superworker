@@ -223,10 +223,8 @@ workspace with a live `.superworker/` record (this repository has one):
   delivery big enough to stand apart marks its dot and its count. A time covering only part of the
   counted cells says so in its own unit, and a record that measured nothing draws no time at all
   rather than a zero. Each entry's head carries a second press — view topology — which lands the
-  board on its map with that line in scope; the press is its own target and never folds the entry.
-  The lines these entries stand for have left the map's drawing — the cells only they hold went with
-  them, and a cell a line still in play colors in stays. With nothing delivered the pane is one
-  sentence.
+  board on its map with that line in scope, drawn whole whatever its state; the press is its own
+  target and never folds the entry. With nothing delivered the pane is one sentence.
 - **Map spotlight and adrift frames**: pointing at a card's line tag, or focusing the card by
   keyboard travel, holds the map's spotlight on that line: its cards and wires take ink, the rest
   steps back, nothing moves. A pointer's press on a card takes the spotlight off rather than
@@ -234,6 +232,17 @@ workspace with a live `.superworker/` record (this repository has one):
   claims and none holds, not yet delivered, wears a dashed frame; the four state colours stay the
   states' alone. On every layer a line's cards stand as one run of rows — runs in the lines' own id
   order, unclaimed cards tailing — and the same record draws the same map on every open.
+- **Map lens**: the field's top-left pill names the lens the drawing stands on — recent, all, or the
+  picked line's own name — and opens into the base-lens switch over the list of lines, the live ones
+  first, the delivered newest-first, each row with its cell count. `Recent` (the default) draws the
+  work still in play — every line not archived, plus the adrift cells that still owe something — and
+  once everything has delivered it walks back through the delivered lines, newest first, taking each
+  line whole until about thirty cards stand on the page. `All` draws the record whole. Picking a
+  line — a row in the list, or the tag on one of its cards — stands the drawing on that line alone,
+  whatever its state, and the × beside the pill's picked name hands the page back to the base lens.
+  The base lens survives a reload (persisted as `mapLens`, not offered on the Settings view); the
+  pick does not. The open list keeps its wheel and presses to itself — the camera under it never
+  moves — and `Esc`, a press on the drawing, or an answer closes it.
 - **Board band**: the three-way drawing switch holds the band's left end and the count of what is in
   hand its right, and neither moves as the drawings change; the count pills (`waiting` / `running` /
   `ready`) match the detail segments, follow the line a jump scopes the page to, and omit empty
@@ -253,14 +262,13 @@ workspace with a live `.superworker/` record (this repository has one):
   reader's words, and a write still in flight holds the form; a parked card carries the set-aside
   action, a promoted card carries what the record says the idea became, and a dropped card carries
   none; a promoted spark's association is a press that lands the board on its map — scoped to its
-  line, or focused on its cell — while a word this record cannot seat stays plain text; an ask the
-  map cannot seat — a delivered line that has left the map's drawing, or a cell a delivered phase
-  swallowed — lands on the achievements drawing instead, where what the promotion became still
-  stands; the pane's lean/full switch and the settings page's row stay in step.
-- **Interactive actions**: switch map layouts, pan and zoom the graph, switch the board's three
-  drawings, press through every view in the row and every view waiting under More, switch locale,
-  add/archive/delete an instruction, modify a setting to confirm disk persistence, and adopt the
-  unassigned cells into a line—both a line the record already holds and one named on the spot.
+  line, or focused on its cell, whatever the line's state; a word this record cannot seat stays
+  plain text; the pane's lean/full switch and the settings page's row stay in step.
+- **Interactive actions**: pan and zoom the graph, switch the board's three drawings, switch the
+  map's lens and pick a line in it, press through every view in the row and every view waiting
+  under More, switch locale, add/archive/delete an instruction, modify a setting to confirm disk
+  persistence, and adopt the unassigned cells into a line—both a line the record already holds and
+  one named on the spot.
 - **Overview Full / Compact toggle**: switching to Compact collapses each window to one row per step
   with active-step phrasing and a title no smaller than its step rows; the selection survives
   toggling back and reloading the page (persisted as `overviewMode`, not duplicated on the Settings

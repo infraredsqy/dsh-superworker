@@ -11,14 +11,17 @@ import type { WordKey } from './locales/index.ts'
 import { createStore, upstreamBinding } from './store.ts'
 import { pinnedOrder } from './tabs.ts'
 import {
+  MAP_LENS_BASES,
   NODE_MODES,
   OVERVIEW_MODES,
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
   VIEW_IDS,
 } from '../host/settings-fields.ts'
-import type { NodeMode, OverviewMode, ViewId } from '../host/settings-fields.ts'
+import type { MapLens, NodeMode, OverviewMode, ViewId } from '../host/settings-fields.ts'
 
+/** The map's base lens, under the name the drawing half reads it by. */
+export type LensBase = MapLens
 export type { NodeMode, OverviewMode, ViewId }
 export { NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, VIEW_IDS }
 export { AUX_VIEW_IDS, TAB_VIEW_IDS } from '../host/settings-fields.ts'
@@ -71,6 +74,8 @@ export interface PanelPrefs {
   readonly pinned: readonly ViewId[]
   /** Which of the overview's three drawings stands in front: the map, the past, or the list. */
   readonly nodeMode: NodeMode
+  /** The map's base lens with no line picked: the recent work, or the record whole. */
+  readonly mapLens: LensBase
   /** How the overview's stage is drawn: the feed whole, or one line per step. */
   readonly overviewMode: OverviewMode
   /** Whether the instructions view folds archived entries back into their sections. */
@@ -89,6 +94,7 @@ export const DEFAULT_PREFS: PanelPrefs = {
   tab: PANEL_PREF_DEFAULTS.lastTab,
   pinned: PANEL_PREF_DEFAULTS.pinnedTabs,
   nodeMode: PANEL_PREF_DEFAULTS.nodeMode,
+  mapLens: PANEL_PREF_DEFAULTS.mapLens,
   overviewMode: PANEL_PREF_DEFAULTS.overviewMode,
   archived: PANEL_PREF_DEFAULTS.showArchived,
   otherStates: PANEL_PREF_DEFAULTS.showOtherStates,
@@ -111,6 +117,7 @@ export function prefsFromSection(section: unknown): PanelPrefs {
   const legacy = typeof rawTab === 'string' ? LEGACY_TABS[rawTab] : undefined
   const mode = held[PANEL_PREF_FIELDS.nodeMode]
   const draw = held[PANEL_PREF_FIELDS.overviewMode]
+  const lens = held[PANEL_PREF_FIELDS.mapLens]
   const relay = held[PANEL_PREF_FIELDS.autoRelay]
   const inject = held[PANEL_PREF_FIELDS.injectInstructions]
   const drawn = NODE_MODES.includes(mode as NodeMode) ? (mode as NodeMode) : null
@@ -120,6 +127,7 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     nodeMode: legacy?.page === true
       ? legacy.mode
       : (drawn ?? legacy?.mode ?? DEFAULT_PREFS.nodeMode),
+    mapLens: MAP_LENS_BASES.includes(lens as LensBase) ? (lens as LensBase) : DEFAULT_PREFS.mapLens,
     overviewMode: OVERVIEW_MODES.includes(draw as OverviewMode) ? (draw as OverviewMode) : DEFAULT_PREFS.overviewMode,
     archived: held[PANEL_PREF_FIELDS.showArchived] === true,
     otherStates: held[PANEL_PREF_FIELDS.showOtherStates] === true,

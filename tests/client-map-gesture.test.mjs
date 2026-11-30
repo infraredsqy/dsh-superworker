@@ -178,3 +178,39 @@ test('a two-finger spread: the camera scales around the midpoint and the move is
     await mounted.unmount()
   }
 })
+
+test('a wheel over the lens control belongs to the lens: the wheel stays the list\'s road and the camera stands', { skip: bundleSkip }, async () => {
+  /* The lens is the field's own layer: a wheel over it is the list's scroll, so the field's zoom
+   * gate must let it pass unprevented — preventDefault is what would keep a list under the pointer
+   * from scrolling its own rows — and leave the camera exactly where it stood. The field's own
+   * wheel first shows the zoom road alive, so the gate below is judged against a demonstrably
+   * moving camera rather than a dead one. */
+  const mounted = await mountBuiltPanel({ record: record() })
+  try {
+    const { field, canvas } = await fieldAndCanvas(mounted)
+    const lens = mounted.container.querySelector('#pane-nodes .superworker-lens')
+    assert.notEqual(lens, null, 'the lens control is missing')
+
+    /* The wheel on the drawing itself zooms: one turn of the road the lens wheel must not take. */
+    const before = cameraOf(canvas)
+    await mounted.act(async () => {
+      field.dispatchEvent(new mounted.window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 }))
+    })
+    await mounted.settle()
+    const zoomed = cameraOf(canvas)
+    assert.ok(zoomed.s > before.s, 'the field\'s own wheel did not zoom: the lens gate below would be judging a dead road')
+
+    /* The same wheel aimed at the lens: not prevented, and the camera stands where the field's
+     * wheel left it. */
+    const cameraBefore = canvas.style.transform
+    let passed
+    await mounted.act(async () => {
+      passed = lens.dispatchEvent(new mounted.window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120 }))
+    })
+    await mounted.settle()
+    assert.equal(passed, true, 'the lens wheel was prevented (preventDefault called): the list would lose its own scroll')
+    assert.equal(canvas.style.transform, cameraBefore, 'a wheel over the lens moved the camera anyway')
+  } finally {
+    await mounted.unmount()
+  }
+})

@@ -8,6 +8,7 @@
 import type { Schema, Schemastery } from '@deepseek-ai/schemastery'
 import {
   LEGACY_LAST_TABS,
+  MAP_LENS_BASES,
   NODE_MODES,
   OVERVIEW_MODES,
   PANEL_PREF_DEFAULTS,
@@ -62,6 +63,9 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     ),
     [PANEL_PREF_FIELDS.nodeMode]: live(
       z.union(NODE_MODES).default(PANEL_PREF_DEFAULTS.nodeMode),
+    ),
+    [PANEL_PREF_FIELDS.mapLens]: live(
+      z.union(MAP_LENS_BASES).default(PANEL_PREF_DEFAULTS.mapLens),
     ),
     [PANEL_PREF_FIELDS.overviewMode]: live(
       z.union(OVERVIEW_MODES).default(PANEL_PREF_DEFAULTS.overviewMode),

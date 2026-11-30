@@ -22,6 +22,7 @@ import { buildConfig } from '../src/host/config.ts'
 import {
   ANCHOR_VIEW_IDS,
   LEGACY_LAST_TABS,
+  MAP_LENS_BASES,
   NODE_MODES,
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
@@ -68,6 +69,7 @@ test('a fully written settings document reads as those panel values', () => {
     lastTab: 'nodes',
     pinnedTabs: ['nodes', 'overview', 'issue', 'spark'],
     nodeMode: 'detail',
+    mapLens: 'all',
     overviewMode: 'brief',
     showArchived: true,
     showOtherStates: true,
@@ -79,6 +81,7 @@ test('a fully written settings document reads as those panel values', () => {
     tab: 'nodes',
     pinned: ['nodes', 'overview', 'issue', 'spark'],
     nodeMode: 'detail',
+    mapLens: 'all',
     overviewMode: 'brief',
     archived: true,
     otherStates: true,
@@ -113,7 +116,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true },
+    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true },
   )
   /* The spark filter is off unless the document says exactly `true`: an older document never named
    * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
@@ -172,6 +175,15 @@ test('the overview\'s own drawing reads through, and a word no drawing answers t
   /* A document written by a version that spelled it otherwise — or by hand — is no drawing at all. */
   assert.equal(prefsFromSection({ overviewMode: 'compact' }).overviewMode, 'full')
   assert.equal(prefsFromSection({}).overviewMode, 'full')
+})
+
+test('the map\'s base lens reads through, and a word no lens answers to falls back to the recent one', () => {
+  assert.equal(prefsFromSection({ mapLens: 'all' }).mapLens, 'all')
+  assert.equal(prefsFromSection({ mapLens: 'recent' }).mapLens, 'recent')
+  /* The lens control is the field's only writer and there is no settings row for it, but a document
+   * that names it (or an older one that never did) reads the same way as every other field here. */
+  assert.equal(prefsFromSection({ mapLens: 'global' }).mapLens, 'recent')
+  assert.equal(prefsFromSection({}).mapLens, 'recent')
 })
 
 /* ---- the row's arrangement ------------------------------------------------
@@ -263,7 +275,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)
@@ -450,6 +462,13 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     kind: 'union',
     defaults: [PANEL_PREF_DEFAULTS.nodeMode],
     extra: { values: [...NODE_MODES] },
+  })
+  /* The map's base lens: the same union shape over its own two words, the recent one the factory
+   * default — the page opens on what is still moving, never on the record whole. */
+  assert.deepEqual(read(PANEL_PREF_FIELDS.mapLens), {
+    kind: 'union',
+    defaults: [PANEL_PREF_DEFAULTS.mapLens],
+    extra: { values: [...MAP_LENS_BASES] },
   })
   assert.deepEqual(read(PANEL_PREF_FIELDS.showArchived), {
     kind: 'boolean',

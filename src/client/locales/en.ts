@@ -163,19 +163,22 @@ export const en: Readonly<Record<WordKey, string>> = {
   'map.refresh.aria': 'Read the record again',
   'map.card.aria': 'Session for {node}',
   'map.card.go': 'press again to go to this session',
-  /* A delivered line stands on the page as one card. Its word names what the card is, the count
-   * names how many cells it stands for, and the moment is the last of those deliveries. */
-  'map.milestone.word': 'milestone',
-  'map.milestone.cells.one': ' node',
-  'map.milestone.cells.other': ' nodes',
-  'map.milestone.history.aria': 'The nodes in this milestone',
+  /* The lens control at the field's top-left corner: the pill names the lens the page stands on
+   * (recent / all / a line's own name), and opens into the two base lenses over the list of lines —
+   * the live ones first, the delivered ones after, each with its cell count on the right. With a
+   * line picked the pill grows an ×, and pressing it stands the page back on the base lens. */
+  'map.lens.pill.aria': 'Map lens',
+  'map.lens.pop.aria': 'Lens and lines',
+  'map.lens.modes.aria': 'Base lens',
+  'map.lens.recent': 'Recent',
+  'map.lens.all': 'All',
+  'map.lens.clear.title': 'Back to the base lens',
 
   /* ── The achievements drawing ─────────────────────────────────────────────────────────────── */
   /* The drawing that answers what the past delivered: one entry per archived line down a chronicle
    * axis, the latest delivery first. An entry's count carries its unit, its moment is the last of
    * its deliveries, and its duration is the seconds its own steps recorded over those cells — a
-   * record that wrote none of them draws none, never a 0. The map's card owns its own words
-   * (`map.milestone.*`); this drawing's words are a family of their own.
+   * record that wrote none of them draws none, never a 0.
    *
    * The entry's head carries a second door, "View topology": that line's own drawing on the map. It
    * stands beside the fold as its own control, so asking for the topology never folds the entry on

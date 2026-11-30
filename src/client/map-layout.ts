@@ -13,12 +13,12 @@
  * drawing. A simulation would drift with every frame, and a reader comparing two sessions would be
  * comparing two layouts.
  *
- * A delivered line may be folded into one card standing for all of its cells ({@link foldMilestones}).
- * That happens before the placement and changes only which ids the drawing holds, so the folding and
- * the geometry stay apart: the fold answers "what stands on the page", the placement answers "where".
+ * A delivered line is no card of its own on this page any more: which cells stand here at all is
+ * the lens's question ({@link lensNodesOf}) and it is answered before the placement, so the lens and
+ * the geometry stay apart — the lens answers "what stands on the page", the placement answers "where".
  */
-import type { GraphEdge, MilestoneReading, NodeReading } from '../model/index.ts'
-import { belongsTo, depthsOf, ownersOf, rankOf } from '../model/index.ts'
+import type { CycleReading, NodeReading, ProjectReading } from '../model/index.ts'
+import { belongsTo, byDelivery, depthsOf, ownersOf, rankOf, readMilestones } from '../model/index.ts'
 
 /** One card's box, in canvas pixels. The sheet draws it from these two numbers, so they are stated once. */
 export const CARD_W = 380
@@ -94,8 +94,9 @@ export interface View {
 }
 
 /**
- * One wire of the drawing: who owes whom. Stated as two ends rather than as a graph edge, because a
- * folded drawing's wires leave a milestone card as readily as they leave a cell.
+ * One wire of the drawing: who owes whom. Stated as two ends rather than as a graph edge, because
+ * the lens filters the cells before the placement and a wire is only drawn when both of its ends
+ * are still on the page.
  */
 export interface Wire {
   readonly from: string
@@ -103,123 +104,91 @@ export interface Wire {
 }
 
 /**
- * The drawing id a milestone wears: its line's id under a prefix of its own. A line's id and a
- * cell's id are both record words, and the fold puts the two in one id space — the prefix is what
- * keeps a card from ever standing where a cell does.
+ * The two base lenses the drawing stands on, as the reader names them: 「近期」 keeps the page on the
+ * work that is still moving (or, once nothing is, on what was delivered last), 「全部」 takes the
+ * record whole. The pick is remembered in the settings document like the tab is; which single line
+ * is picked is the pane's own state and never is.
  */
-export const MILESTONE_PREFIX = 'milestone:'
+export type LensBase = 'recent' | 'all'
 
-/** One milestone, as the drawing holds it: a whole delivered line's cells under one card. */
-export interface MilestoneCard {
-  /** The drawing's own id for this card ({@link MILESTONE_PREFIX} + the line's id). */
-  readonly id: string
-  /** The line this card is: the record's own id for it. */
-  readonly cycleId: string
-  readonly title?: string
-  /** How many cells this drawing folded into it, and which: the history a reader opens the card for. */
-  readonly nodeIds: readonly string[]
-  readonly count: number
-  /** The latest delivery among those cells; `null` when the record wrote none — no moment is invented. */
-  readonly completedAt: Date | null
-}
+/** The two lenses, in the order the lens control stands them. */
+export const LENS_BASES: readonly LensBase[] = ['recent', 'all']
 
-export interface FoldInput {
-  /** The cells this drawing holds, already filtered to the reader's scope. */
-  readonly nodes: readonly NodeReading[]
-  /** The dependency edges, over cell ids. */
-  readonly edges: readonly GraphEdge[]
-  /** The record's milestones ({@link MilestoneReading}), as the model read them. */
-  readonly milestones: readonly MilestoneReading[]
-  /**
-   * Whether the delivered phases are on the page at all: on, each one folds into a card; off, a
-   * phase and the cells only it holds leave the drawing, and the page is the work still in play.
-   */
-  readonly show: boolean
-}
+/**
+ * How many cards the recent lens draws once everything is delivered: the delivered lines are walked
+ * back, newest first, until about this many cards stand on the page. A budget on what one page
+ * draws, not on what it can read — 「全部」 is one press away in the lens.
+ */
+export const RECENT_BUDGET = 30
 
-/** What one drawing holds after the fold: the cells it still draws, the wires among them, and the cards standing for the rest. */
-export interface Fold {
-  readonly nodes: readonly NodeReading[]
-  readonly edges: readonly Wire[]
-  readonly cards: readonly MilestoneCard[]
+/**
+ * Which cells stand on the page at one lens.
+ *
+ * A picked line is answered first, and whole: the reader asked for that line's drawing, so every
+ * cell it colors in or holds is here, whatever its state — a lens that dropped half of the line it
+ * was asked for would be no read. With no line picked, 「全部」 is the record as it stands. 「近期」
+ * reads the page the way the reader reads the day: while anything is still moving — a line not
+ * archived, or a cell no line colors in and none holds that has not come out — the page is exactly
+ * that work, the lines' cells whole and the adrift ones that still owe something.
+ *
+ * Once everything has come out, the page walks back through the delivered lines, newest delivery
+ * first, taking each line whole until the budget is met. The newest line is always taken, and a line
+ * is never cut in half: half a pipeline's drawing would say nothing about its shape. Cells no line
+ * owns stay off the page there — the budget is spent on the lines that delivered, and 「全部」 is
+ * where an unowned cell is looked for.
+ */
+export function lensNodesOf(project: ProjectReading, base: LensBase, scope: string | null): readonly NodeReading[] {
+  if (scope !== null) return project.nodes.filter((node) => belongsTo(node, scope))
+  if (base === 'all') return project.nodes
+
+  const open = project.cycles.filter((cycle) => cycle.state !== 'archived')
+  const adrift = project.nodes.filter((node) => ownersOf(node).length === 0 && node.state !== 'completed')
+  if (open.length > 0 || adrift.length > 0) {
+    const lines = new Set(open.map((cycle) => cycle.id))
+    return project.nodes.filter((node) =>
+      node.ownedBy.some((id) => lines.has(id))
+      || node.heldBy.some((id) => lines.has(id))
+      || (ownersOf(node).length === 0 && node.state !== 'completed'))
+  }
+  const kept = new Set<string>()
+  let count = 0
+  for (const milestone of byDelivery(readMilestones(project))) {
+    if (kept.size > 0 && count + milestone.count > RECENT_BUDGET) break
+    for (const id of milestone.nodeIds) kept.add(id)
+    count += milestone.count
+  }
+  return project.nodes.filter((node) => kept.has(node.id))
 }
 
 /**
- * Fold the delivered lines into milestones — or, with the switch off, take them off the page.
- *
- * Membership is the model's alone: a cell is in a milestone when every line that colored it in is
- * over (`readMilestones`), so a cell the current work still needs is never swallowed here. What is
- * left for this pass is where the folded cells leave the drawing — off the page with their line, or
- * under its card — and the wires. Those are the edges among what is still drawn, plus one wire per
- * outside cell each milestone owns or is owed by; the model already gathered those per outside cell,
- * and this pass resolves them to a card id when that cell was folded too. What comes out is one wire
- * per pair however many edges it stands for — the aggregate is the point of a card.
+ * Whether a line of the drawing is one of the work's lines: the lens list reads the cycles in this
+ * order — the ones still in play first, in the record's own order, then the delivered ones, newest
+ * delivery first — so the row a reader is looking for stands where the page's own reading puts it.
+ * @param project - The reading at one moment; its cycles and cells are the whole input.
  */
-export function foldMilestones(input: FoldInput): Fold {
-  /* Which milestone each cell folds into, built from the milestones' own membership alone. */
-  const cardOf = new Map<string, string>()
-  for (const milestone of input.milestones) {
-    for (const id of milestone.nodeIds) cardOf.set(id, milestone.cycleId)
+export function lensRowsOf(project: ProjectReading): readonly {
+  readonly cycle: CycleReading
+  /** How many cells focusing this line draws: the same answer `lensNodesOf` gives for it. */
+  readonly count: number
+}[] {
+  const count = new Map<string, number>()
+  for (const node of project.nodes) {
+    for (const owner of ownersOf(node)) count.set(owner, (count.get(owner) ?? 0) + 1)
   }
-  const drawingIdOf = (id: string): string => {
-    const cycleId = cardOf.get(id)
-    return cycleId === undefined ? id : `${MILESTONE_PREFIX}${cycleId}`
-  }
-
-  const kept: NodeReading[] = []
-  const folded = new Set<string>()
-  for (const node of input.nodes) {
-    if (!cardOf.has(node.id)) {
-      kept.push(node)
-      continue
-    }
-    /* Either way it draws no card of its own: on the page it stands inside its line's card, off the
-     * page it left with the line. */
-    if (input.show) folded.add(node.id)
-  }
-  const live = new Set(kept.map((node) => node.id))
-
-  const edges: Wire[] = []
-  const seen = new Set<string>()
-  const wire = (from: string, to: string): void => {
-    if (from === to) return
-    const key = `${from}\u0000${to}`
-    if (seen.has(key)) return
-    seen.add(key)
-    edges.push({ from, to })
-  }
-  for (const edge of input.edges) {
-    if (!live.has(edge.from) || !live.has(edge.to)) continue
-    wire(edge.from, edge.to)
-  }
-
-  const cards: MilestoneCard[] = []
-  if (input.show) {
-    for (const milestone of input.milestones) {
-      const nodeIds = milestone.nodeIds.filter((id) => folded.has(id))
-      if (nodeIds.length === 0) continue
-      const id = `${MILESTONE_PREFIX}${milestone.cycleId}`
-      cards.push({
-        id,
-        cycleId: milestone.cycleId,
-        nodeIds,
-        count: nodeIds.length,
-        completedAt: milestone.completedAt,
-        ...(milestone.title === undefined ? {} : { title: milestone.title }),
-      })
-      for (const other of milestone.up) wire(drawingIdOf(other), id)
-      for (const other of milestone.down) wire(id, drawingIdOf(other))
-    }
-  }
-  return { nodes: kept, edges, cards }
+  const row = (cycle: CycleReading): { readonly cycle: CycleReading; readonly count: number } =>
+    ({ cycle, count: count.get(cycle.id) ?? 0 })
+  const open = project.cycles.filter((cycle) => cycle.state !== 'archived').map(row)
+  const delivered = byDelivery(readMilestones(project))
+    .map((milestone) => project.cycles.find((cycle) => cycle.id === milestone.cycleId))
+    .filter((cycle) => cycle !== undefined)
+    .map(row)
+  return [...open, ...delivered].filter((one) => one.count > 0)
 }
 
 /** What one page holds once placed: the cards, where they sit, and who owes whom among them. */
 export interface Placement {
   /** The cells drawn as their own cards, in the order the page ranks them. */
   readonly drawn: readonly NodeReading[]
-  /** The milestones drawn in place of their cells (one card each), in record order. */
-  readonly cards: readonly MilestoneCard[]
   /** The drawing's columns, left to right, by the order they sit on the page. Ids, top to bottom. */
   readonly columns: readonly (readonly string[])[]
   /** Where each drawn card's centre sits. */
@@ -240,8 +209,6 @@ export interface PlaceInput {
   readonly cap?: number | undefined
   /** The card in focus: it and its direct neighbours are always drawn, capped or not. */
   readonly focus?: string | null | undefined
-  /** The folded milestones: one card each, placed inside the same drawing. */
-  readonly milestones?: readonly MilestoneCard[] | undefined
 }
 
 /**
@@ -572,15 +539,10 @@ function layoutIsland(
  *
  * Islands that still hold open work stand above the finished ones. The page is read from the top
  * left, and the top of the page is where someone is wanted.
- *
- * A milestone is one member of the drawing like any other: it stands where its own aggregated edges
- * put it, in its own column and its own row. It is never "open" — a phase is delivered by definition
- * — so its island lands among the finished ones, which is where a reader looks for the past.
  */
 export function place(input: PlaceInput): Placement {
   const cap = input.cap ?? CAP
   const focus = input.focus ?? null
-  const cards = input.milestones ?? []
   const { up, down } = neighboursOf(input.edges)
   const ranked = rankedOf(input.nodes)
 
@@ -604,25 +566,18 @@ export function place(input: PlaceInput): Placement {
       have.add(held.id)
     }
   }
-  /* The milestones are never capped away: a cap is a ceiling on how much of the *work* one page
-   * draws, and a phase is the page's own landmark — a drawing that lost half of its history to a
-   * count would read as a record that never had it. */
-  const ids = [...drawn.map((node) => node.id), ...cards.map((card) => card.id)]
+  const ids = drawn.map((node) => node.id)
 
   const inside = new Set(ids)
   const wires = input.edges.filter((edge) => inside.has(edge.from) && inside.has(edge.to))
   const rank = new Map(ranked.map((node, index) => [node.id, index]))
-  /* A card's neighbours are the cells it aggregated, so it seeds its place like a delivered cell
-   * does — after every open one. */
-  for (const card of cards) rank.set(card.id, ranked.length)
   /* The cluster seed's key: the first line that colored the card in — the one a reader would name
-   * for it. A milestone is its line; a card no line claimed carries no key and tails the layer. */
+   * for it. A card no line claimed carries no key and tails the layer. */
   const cluster = new Map<string, string>()
   for (const node of drawn) {
     const mine = node.ownedBy[0]
     if (mine !== undefined) cluster.set(node.id, mine)
   }
-  for (const card of cards) cluster.set(card.id, card.cycleId)
   const open = new Set(drawn.filter((node) => node.state !== 'completed').map((node) => node.id))
 
   const islands = islandsOf(ids, wires)
@@ -676,7 +631,6 @@ export function place(input: PlaceInput): Placement {
 
   return {
     drawn,
-    cards,
     columns,
     pos,
     width,
@@ -734,9 +688,6 @@ export function emphasisOf(placement: Placement, focus: string | null, scope: st
     for (const node of placement.drawn) {
       if (ownersOf(node).includes(spotlight)) lit.add(node.id)
     }
-    for (const card of placement.cards) {
-      if (card.cycleId === spotlight && placement.pos[card.id] !== undefined) lit.add(card.id)
-    }
     if (lit.size > 0) return { lit, ahead: new Set<string>() }
   }
   if (scope === null) {
@@ -763,11 +714,6 @@ export function emphasisOf(placement: Placement, focus: string | null, scope: st
     else if (ownersOf(node).length === 0 && node.id !== focus) ahead.add(node.id)
   }
   if (focus !== null && placement.pos[focus] !== undefined) lit.add(focus)
-  /* A line picked that is delivered is on this page as its milestone: the reader asked for that
-   * line, so its card takes ink like the line's own cells would. */
-  for (const card of placement.cards) {
-    if (card.cycleId === scope && placement.pos[card.id] !== undefined) lit.add(card.id)
-  }
   return { lit, ahead }
 }
 
@@ -784,76 +730,6 @@ export function clampView(view: View, size: Size, placement: Placement): View {
   const tx = width <= size.w ? (size.w - width) / 2 : Math.min(0, Math.max(size.w - width, view.tx))
   const ty = height <= size.h ? (size.h - height) / 2 : Math.min(0, Math.max(size.h - height, view.ty))
   return tx === view.tx && ty === view.ty ? view : { s: view.s, tx, ty }
-}
-
-/** The ground an open history keeps from the card it hangs off, and the least height it is worth opening at. */
-export const HISTORY_GAP = 8
-export const HISTORY_MIN_H = 96
-
-/** The margin the history panel keeps from the field's own edge, so it never touches the frame. */
-export const HISTORY_EDGE = 8
-
-/** Where an opened history stands, in the field's own pixels: the side of the card it hangs on, its
- * top edge, and the height its rows are given. Both sides read `top` the same way — it is the
- * panel's own top edge, and the sheet moves it on neither axis vertically. */
-export interface HistoryBox {
-  readonly above: boolean
-  readonly top: number
-  readonly maxHeight: number
-}
-
-/**
- * An opened history held inside the field, the way a camera is held inside it.
- *
- * The panel hangs off the card's own foot edge when the room below that card can hold the rows, and
- * folds up over the card when it cannot: a milestone stands on the lowest shelf a placement makes —
- * delivered lines are exactly what {@link place} puts at the bottom — so the room under its card is
- * usually down to the page's own margin, and a panel opened downwards from there renders mostly past
- * the edge. The height is the room the side it took really has, never a fixed box that reaches past
- * the field; where neither side can hold even the least height, the box is clipped to the field and
- * the panel scrolls.
- *
- * The box's own edge is the anchor: `top` is the panel's top edge on both sides, and the panel never
- * stands outside the field. A side with room for the rows keeps them whole; one that cannot holds
- * back to the room it has; the side that is left standing when neither can is the larger of the two,
- * and the field's own height is the last ceiling.
- *
- * Moving the panel never moves the drawing: the columns, the rows, the islands and the camera are
- * the placement's and are not touched by which side a summary opens on.
- */
-export function historyBox(size: Size, cardTop: number, cardBottom: number, content: number): HistoryBox {
-  const below = size.h - cardBottom - HISTORY_GAP - HISTORY_EDGE
-  const above = cardTop - HISTORY_GAP - HISTORY_EDGE
-  const up = content > below && above > below
-  const height = Math.min(
-    size.h - 2 * HISTORY_EDGE,
-    Math.max(HISTORY_MIN_H, Math.min(content, up ? above : below)),
-  )
-  const top = up
-    ? Math.max(HISTORY_EDGE, cardTop - HISTORY_GAP - height)
-    : Math.min(cardBottom + HISTORY_GAP, size.h - HISTORY_EDGE - height)
-  return { above: up, top, maxHeight: height }
-}
-
-/**
- * Where an opened history stands across the field: the centre the sheet's own `translateX(-50%)`
- * reads, held inside the field's margin.
- *
- * A panel is wider than the room between a card standing near either edge and that edge, so a card
- * at the drawing's edge would hang half its rows past the frame — the vertical crop moved to the
- * other axis. The panel need not stay centred on its card: the margin is the field's, and the card
- * the panel belongs to is in view either way. A field too narrow to hold the panel at all takes it
- * centred, the least lopsided stand it can offer.
- * @param size - the field's own box.
- * @param centre - where the card's own centre stands on screen, the panel's centre with it.
- * @param width - the panel's measured width; nothing here assumes the sheet's 340px.
- */
-export function historyLeft(size: Size, centre: number, width: number): number {
-  const half = width / 2
-  const least = HISTORY_EDGE + half
-  const most = size.w - HISTORY_EDGE - half
-  if (most < least) return size.w / 2
-  return Math.min(most, Math.max(least, centre))
 }
 
 /** The range one axis of the camera may travel, in screen pixels. */

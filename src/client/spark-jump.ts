@@ -15,47 +15,16 @@
  * The same two answers are what the achievements page hands the overview when a
  * delivered entry asks to see its own topology: one line to focus, read on the
  * overview's map. So the type is named for the ask rather than for the one pane
- * that happens to make it.
+ * that happens to make it. Whichever of the two the record can seat, the map can
+ * read: a line ask lands as that line's scope, a cell ask as its line's scope
+ * with the cell in focus — the lens draws a picked line whole whatever its state.
  */
 import type { ProjectReading } from '../model/index.ts'
-import { ownersOf, readMilestones } from '../model/index.ts'
-import { foldMilestones } from './map-layout.ts'
 
 /** What a press asks the overview to read: one cell, or one line. */
 export type JumpTarget =
   | { readonly kind: 'node'; readonly id: string }
   | { readonly kind: 'cycle'; readonly id: string }
-
-/**
- * Which of the overview's drawings can seat the ask right now: the map, or the delivered past.
- *
- * The map's own fold is the judge — the same one the board draws with — so a landing here and what
- * the map really draws can never disagree. The map stands on the work still in play, so a cell a
- * delivered phase swallowed, and a line with nothing left on the drawing, seat nowhere there: they
- * land on the achievements drawing instead, where what the promotion became still stands.
- */
-export type JumpLanding = 'map' | 'milestones'
-
-/**
- * Whether the overview's map can seat this ask as something it draws, read at this moment.
- *
- * A cell must still be drawn as its own card, and a line must still hold one of the map's cells.
- * The map stands on the work still in play, so a cell a delivered phase swallowed, and a line with
- * nothing left on that page, land on the achievements drawing instead — where what the promotion
- * became still stands.
- * @param project - The reading at one moment.
- * @param target - The association's own word, already resolved to the record.
- */
-export function sparkLandingOf(project: ProjectReading, target: JumpTarget): JumpLanding {
-  const fold = foldMilestones({
-    nodes: project.nodes,
-    edges: project.graph.edges,
-    milestones: readMilestones(project),
-    show: false,
-  })
-  if (target.kind === 'node') return fold.nodes.some((node) => node.id === target.id) ? 'map' : 'milestones'
-  return fold.nodes.some((node) => ownersOf(node).includes(target.id)) ? 'map' : 'milestones'
-}
 
 /** Which of the two the association names in this record; `null` when it names neither. */
 export function sparkTargetOf(project: ProjectReading, promotedTo: string): JumpTarget | null {

@@ -1,35 +1,34 @@
 /**
  * The map: one drawing that answers "who owes whom" and "which card to look at now", on one drawing.
  *
- * The reading comes in from the shell; this file holds only what a reader does with it — which card
- * is in focus, and where the camera stands. Which cells are in scope is the pane's question and
- * arrives as a prop: the scope is a filter, and the same answer is handed to the list, so the
- * drawings are projections of one set of cells and never two readings. The placement and the
- * camera arithmetic live in `map-layout.ts`, so what stands here is the interaction: a wheel — or two
- * fingers pinched — zooms, a drag pans, a press on a card moves the focus, and a press on the card
- * already in focus goes to that card's session.
+ * The reading comes in from the shell; this file holds only what a reader does with it — which lens
+ * the page stands on, which card is in focus, and where the camera stands. Which cells are in scope
+ * is decided once, by the lens (`lensNodesOf` in `map-layout.ts`): a picked line's own cells, the
+ * record whole, or the recent work — the same answer the lens control prints. The placement and the
+ * camera arithmetic live in `map-layout.ts` too, so what stands here is the interaction: a wheel —
+ * or two fingers pinched — zooms, a drag pans, a press on a card moves the focus, and a press on the
+ * card already in focus goes to that card's session. The lens control at the field's top-left corner
+ * switches the base lens and picks one line to read whole, and a card's line tag picks its line.
  *
  * Nothing here computes a reading: a rank, a lit set and a gate word are all read from the model and
- * from `map-layout.ts`. Which lines are over is the model's too (`readMilestones`), and taking the
- * folded cells off this page is `map-layout.ts`'s (`foldMilestones`); this file holds the one thing
- * left — which card the reader opened.
+ * from `map-layout.ts`. This file holds the one thing left — which card the reader opened, and what
+ * the lens control has open.
  */
 import * as React from 'react'
 import type { NodeReading, ProjectReading } from '../model/index.ts'
-import { belongsTo, bucketOf, ownersOf, readMilestones } from '../model/index.ts'
+import { bucketOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { Translate } from './locale.ts'
 import {
   CAP,
   CARD_W,
   CARD_H,
+  LENS_BASES,
   emphasisOf,
   fitView,
-  foldMilestones,
   focusView,
-  HISTORY_GAP,
-  historyBox,
-  historyLeft,
+  lensNodesOf,
+  lensRowsOf,
   lodOf,
   panView,
   place,
@@ -37,14 +36,14 @@ import {
   rubberView,
   wirePath,
   zoomAt,
-  type MilestoneCard,
+  type LensBase,
   type Size,
   type View,
 } from './map-layout.ts'
-import { runningTitle, StrandedMark } from './marks.tsx'
+import { BucketMark, runningTitle, StrandedMark } from './marks.tsx'
 import { nodeHover, nodeName } from './nodes.ts'
 import type { JumpTarget } from './spark-jump.ts'
-import { gateWord, sourceWord, timeOf, unit } from './words.ts'
+import { gateWord, sourceWord, timeOf } from './words.ts'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
 const FALLBACK: Size = { w: 1280, h: 720 }
@@ -56,11 +55,12 @@ const SETTLE_MS = 240
 const PAN_SLOP = 4
 
 /**
- * The layers the drawing hosts for the reader's own use: the tool rail, and an open history whose
- * rows are a list to scroll. A wheel, a press or a finger landing on one of them belongs to that
- * layer, not to the page under it — the panel scrolls its rows and the camera stays where it was.
+ * The layers the drawing hosts for the reader's own use: the tool rail, the lens control, and an
+ * open lens list whose rows are a list to scroll. A wheel, a press or a finger landing on one of
+ * them belongs to that layer, not to the page under it — the list scrolls its rows and the camera
+ * stays where it was.
  */
-const OWN_LAYER = '.superworker-tools, .superworker-mhistory'
+const OWN_LAYER = '.superworker-tools, .superworker-lens'
 
 function onOwnLayer(target: EventTarget | null): boolean {
   const element = target as Element | null
@@ -85,23 +85,16 @@ export interface NodeGo {
 
 type Mode = 'fit' | 'focus' | 'free'
 
-/** The box the open history stands in, and which milestone's history it was measured for. */
-interface HistoryAt {
-  /** The milestone whose rows this box was measured against; another card's open starts unmeasured. */
-  readonly card: string | null
-  readonly top: number
-  readonly maxHeight: number
-  /** The panel's measured width, which is what the horizontal clamp is asked with. */
-  readonly width: number
-}
-
 /**
  * The drawing itself, without the frame it stands in: the pane shell, the band and the switch
  * between the drawings are the pane's (`board.tsx`).
  * @param props - Whether this drawing is the one on screen (a hidden pane measures nothing, and a
  *   drawing measured at zero puts its whole canvas at the origin), whether it is mounted but behind
  *   another drawing, the reading, where a card's press goes, the stranded claims, the refresh, the
- *   scope the drawing is filtered to, and the jump another pane asked for.
+ *   base lens the page stands on with no line picked, the picked line the drawing is filtered to,
+ *   the two hands the lens control answers through — setting the base lens, picking or dropping a
+ *   line — the line a transient spotlight is on, the spotlight's own hand, and the jump another pane
+ *   asked for.
  */
 export function MapBody(props: {
   readonly active: boolean
@@ -113,8 +106,14 @@ export function MapBody(props: {
   readonly stranded: Readonly<Record<string, string>>
   /** Read the record again: the page's own reading is fixed until this lands. */
   readonly onRefresh: () => void
-  /** The cells in scope: a line's id, or `null` for the whole workspace. */
+  /** The base lens: how much of the record the page stands on with no line picked. */
+  readonly lens: LensBase
+  /** The cells in scope: a line's id, or `null` for the base lens' own answer. */
   readonly scope: string | null
+  /** Set the base lens; the pane persists it and takes any picked line off. */
+  readonly onLens: (lens: LensBase) => void
+  /** Pick a line to read whole, or take the pick off with `null`. */
+  readonly onFocusCycle: (cycleId: string | null) => void
   /** The line a transient spotlight is on: a card's line tag is pointing at it. */
   readonly spotlight: string | null
   /** Point the spotlight at a line, or take it off with `null`. */
@@ -163,44 +162,45 @@ export function MapBody(props: {
    * under the pointer rather than the drawing having jumped. */
   const [grabbing, setGrabbing] = React.useState(false)
   const [focusId, setFocusId] = React.useState<string | null>(null)
-  /* The milestone whose history stands open. One at a time: the drawing answers one question about
-   * the past, and two open histories would be two answers side by side. */
-  const [openCard, setOpenCard] = React.useState<string | null>(null)
-  /* The open history's panel, and the box it was measured into: the panel is an overlay, and where
-   * it stands is read off the field's own room once it is in the page, never assumed from a fixed
-   * height. `card` is which milestone's box this is, so a fresh open is measured before it is drawn. */
-  const historyPanel = React.useRef<HTMLDivElement | null>(null)
-  const [historyAt, setHistoryAt] = React.useState<HistoryAt>({ card: null, top: 0, maxHeight: 0, width: 0 })
+  /* Whether the lens control's list stands open. One at a time and never remembered: it is a pick,
+   * not a place — the reader opens it, answers, and it is gone. */
+  const [lensOpen, setLensOpen] = React.useState(false)
 
   const scope = props.scope
-  /* The drawn cells: the scope is a filter, so a scoped drawing is this one with the other lines'
-   * cards taken out — the same set the list is given, off the same reading. */
-  const nodes = React.useMemo(() => {
-    const all = props.project?.nodes ?? []
-    return scope === null ? all : all.filter((node) => belongsTo(node, scope))
-  }, [props.project, scope])
+  /* The drawn cells: the lens answers once, in `map-layout.ts` — a picked line's own cells, the
+   * record whole, or the recent work — so the drawing and the lens control's rows are projections of
+   * one answer and never two readings. */
+  const drawn = React.useMemo(
+    () => (props.project === null ? [] : lensNodesOf(props.project, props.lens, scope)),
+    [props.project, props.lens, scope],
+  )
   const edges = props.project?.graph.edges ?? []
-  /* Which lines are over is the model's reading of the record. The fold answers one question — which
-   * delivered cells leave this page — and the scope answers it first: a scope is the reader asking
-   * to read that line, so the line the drawing is filtered to keeps its own cells on the page (a
-   * read that answered with an empty drawing would be no read). The rest of the past leaves the
-   * page; the achievements drawing beside this one is where it is read. */
-  const past = React.useMemo(
-    () => (props.project === null
-      ? []
-      : readMilestones(props.project).filter((one) => one.cycleId !== scope)),
-    [props.project, scope],
-  )
-  const fold = React.useMemo(
-    () => foldMilestones({ nodes, edges, milestones: past, show: false }),
-    [nodes, edges, past],
-  )
-  const head = React.useMemo(() => rankedOf(fold.nodes)[0]?.id ?? null, [fold.nodes])
+  const head = React.useMemo(() => rankedOf(drawn)[0]?.id ?? null, [drawn])
+  /* The lens list's rows: the work's lines first, in the record's own order, then the delivered ones,
+   * newest delivery first — the same order the page's own reading puts them in. */
+  const lensRows = React.useMemo(() => (props.project === null ? [] : lensRowsOf(props.project)), [props.project])
+  /* What the pill says: the picked line's own name, or the base lens' word. */
+  const focusLine = scope === null || props.project === null
+    ? null
+    : (props.project.cycles.find((cycle) => cycle.id === scope) ?? null)
+  const lensWord = props.lens === 'recent' ? t('map.lens.recent') : t('map.lens.all')
+  const lensLabel = focusLine === null ? lensWord : (focusLine.title ?? focusLine.id)
+
+  /* The lens list closes when the reader answers it from the keyboard anywhere else: the open state
+   * is a pointing hand's, and a travel key is not that hand. */
+  React.useEffect(() => {
+    if (!lensOpen) return undefined
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setLensOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [lensOpen])
 
   /* The focus follows the drawing and the record: a card that is no longer drawn hands the focus to
-   * the first card of what is left, and a scope the reader picked in the band moves it there and
-   * stands the camera on it — the same answer a press on the old rail's row gave. A refresh that
-   * still holds the focused card leaves the camera exactly where the reader put it. */
+   * the first card of what is left, and a line the reader picked — in the lens, on a card's tag, or
+   * by a jump — moves it there and stands the camera on it. A refresh that still holds the focused
+   * card leaves the camera exactly where the reader put it. */
   const drawnScope = React.useRef<string | null>(scope)
   React.useLayoutEffect(() => {
     const moved = drawnScope.current !== scope
@@ -208,12 +208,11 @@ export function MapBody(props: {
     if (moved) {
       setFocusId(head)
       setMode('focus')
-      setOpenCard(null)
       return
     }
-    if (focusId !== null && fold.nodes.some((node) => node.id === focusId)) return
+    if (focusId !== null && drawn.some((node) => node.id === focusId)) return
     setFocusId(head)
-  }, [scope, fold.nodes, focusId, head])
+  }, [scope, drawn, focusId, head])
 
   /* The jump's cell ask: the same hand a press on a card is — the camera stands on that cell and
    * its ring is owed. Declared after the scope hand above, so when one press moves both (a cell
@@ -226,12 +225,11 @@ export function MapBody(props: {
     if (asked === null || asked.kind !== 'node') return
     setFocusId(asked.id)
     setMode('focus')
-    setOpenCard(null)
   }, [props.focusJump])
 
   const placement = React.useMemo(
-    () => place({ nodes: fold.nodes, edges: fold.edges, cap: CAP, focus: focusId, milestones: fold.cards }),
-    [fold, focusId],
+    () => place({ nodes: drawn, edges, cap: CAP, focus: focusId }),
+    [drawn, edges, focusId],
   )
   const emphasis = React.useMemo(
     () => emphasisOf(placement, focusId, scope, props.spotlight),
@@ -574,54 +572,6 @@ export function MapBody(props: {
     if (target !== null) props.go?.open(target)
   }
 
-  /** One press on a milestone: open what it stands for, or put it away. It never moves the drawing. */
-  const pressMilestone = (id: string): void => {
-    if (dragged.current) {
-      dragged.current = false
-      return
-    }
-    setOpenCard((held) => (held === id ? null : id))
-  }
-
-  /* The open history, and where its card stands on screen: the panel hangs off the card's own foot
-   * edge rather than off a corner of the page, so the reader sees which fold it belongs to. It takes
-   * the camera but not the canvas's scale — a history read at a zoomed-out scale would be unreadable,
-   * and one scaled up would put three rows off the viewport.
-   *
-   * It is an overlay, so it is measured against the field's own room the moment it is in the page:
-   * the rows hang below the card where they fit, fold above it where they do not, and never reach
-   * past the field. One commit of no height, then the box the room really grants — a panel drawn
-   * from a geometry that was never measured is what put four fifths of it past the edge. */
-  const openHistory = openCard === null
-    ? null
-    : (placement.cards.find((card) => card.id === openCard) ?? null)
-  const openAt = openHistory === null ? undefined : placement.pos[openHistory.id]
-  const cardFoot = openAt === undefined ? 0 : (openAt.y + CARD_H / 2) * camera.s + camera.ty
-  React.useLayoutEffect(() => {
-    const panel = historyPanel.current
-    if (openCard === null || openAt === undefined || panel === null) return
-    /* `scrollHeight` is the rows' own height, which the committed box (no height at all, on a first
-       open) does not clip: the panel is measured, not estimated. */
-    const box = historyBox(size, cardFoot - CARD_H * camera.s, cardFoot, panel.scrollHeight)
-    /* The width the sheet gives the panel, measured rather than assumed: the horizontal clamp is
-     * asked with it, and the number belongs to the page, not to this file. */
-    const width = panel.offsetWidth
-    setHistoryAt((held) => (
-      held.card === openCard && held.top === box.top && held.maxHeight === box.maxHeight && held.width === width
-        ? held
-        : { card: openCard, top: box.top, maxHeight: box.maxHeight, width }
-    ))
-  }, [openCard, openAt, cardFoot, camera.s, size])
-  const standing = openAt !== undefined && historyAt.card === openCard
-  /* The panel's own left is the sheet's `translateX(-50%)` centre, so what this writes is the centre
-   * the field allows: a card near an edge hands the panel a few pixels of margin rather than half
-   * its rows outside. Opening a history still moves the drawing not at all. */
-  const historyStyle: React.CSSProperties | null = openAt === undefined ? null : {
-    left: `${String(historyLeft(size, openAt.x * camera.s + camera.tx, standing ? historyAt.width : 0))}px`,
-    top: `${String(standing ? historyAt.top : cardFoot + HISTORY_GAP)}px`,
-    maxHeight: `${String(standing ? historyAt.maxHeight : 0)}px`,
-  }
-
   const lod = lodOf(camera.s)
   const canvasStyle: React.CSSProperties = {
     width: `${String(placement.width)}px`,
@@ -643,6 +593,12 @@ export function MapBody(props: {
         aria-label={t('map.region.aria')}
         onPointerDown={(event) => {
           pointerDown.current = true
+          /* A press on the drawing itself is the reader answering the open lens list from outside it:
+           * the list closes, and the same press pans as it always did. A press that lands inside the
+           * lens or the tool rail belongs to that layer — its own handlers answer it, and closing the
+           * list under a row's pointerdown would unmount the row before its click could land, so a
+           * real mouse could pick no line at all. */
+          if (lensOpen && !onOwnLayer(event.target)) setLensOpen(false)
           onPointerDown(event)
         }}
         onKeyDown={(event) => { if (event.key === 'Tab') pointerDown.current = false }}
@@ -654,7 +610,7 @@ export function MapBody(props: {
         <div className="superworker-canvas" style={canvasStyle}>
           <svg className="superworker-wires" width={placement.width} height={placement.height} aria-hidden="true">
             <g>
-              {fold.edges
+              {edges
                 .filter((edge) => placement.pos[edge.from] !== undefined && placement.pos[edge.to] !== undefined)
                 .map((edge) => (
                   <path
@@ -691,45 +647,35 @@ export function MapBody(props: {
                    * already said. */
                   tag={scope !== null}
                   onSpotCycle={props.onSpotlight}
+                  onPickCycle={props.onFocusCycle}
                   pointerDown={pointerDown}
                   dead={props.stranded[node.id] ?? null}
                   onPress={() => press(node)}
                 />
               )
             })}
-            {/* The folded phases: one card where a whole delivered line used to stand. They share the
-                cells' box and the cells' marks, because they are cards of the same drawing — what
-                makes them a milestone is the count they carry and the word beside it. */}
-            {placement.cards.map((card) => {
-              const at = placement.pos[card.id]
-              const project = props.project
-              if (at === undefined || project === null) return null
-              return (
-                <Milestone
-                  key={card.id}
-                  card={card}
-                  point={at}
-                  lit={emphasis.lit.has(card.id)}
-                  open={card.id === openCard}
-                  at={project.at}
-                  t={t}
-                  onPress={() => pressMilestone(card.id)}
-                />
-              )
-            })}
           </div>
         </div>
 
-        {openHistory === null || historyStyle === null || props.project === null ? null : (
-          <MilestoneHistory
-            card={openHistory}
-            project={props.project}
-            go={props.go}
-            style={historyStyle}
-            panel={historyPanel}
-            t={t}
-          />
-        )}
+        <LensControl
+          label={lensLabel}
+          open={lensOpen}
+          onToggle={() => setLensOpen((open) => !open)}
+          lens={props.lens}
+          scope={scope}
+          rows={lensRows}
+          onLens={(base) => {
+            props.onLens(base)
+            setLensOpen(false)
+          }}
+          onPickCycle={(cycleId) => {
+            props.onFocusCycle(cycleId)
+            setLensOpen(false)
+          }}
+          onClear={() => {
+            props.onFocusCycle(null)
+          }}
+        />
 
         <div className="superworker-tools">
           <button
@@ -803,6 +749,8 @@ function Card(props: {
   readonly tag: boolean
   /** Point the spotlight at a line — the line tag's hand; `null` takes it off. */
   readonly onSpotCycle: (cycleId: string | null) => void
+  /** Pick a line to read whole — the line tag's second hand, the lens list's own answer. */
+  readonly onPickCycle: (cycleId: string | null) => void
   /** Whether the field's last gesture was a pointer press: the fallback mark where the engine
    * cannot say `:focus-visible`, and the press's own claim when it takes the pointing back. */
   readonly pointerDown: React.MutableRefObject<boolean>
@@ -856,19 +804,20 @@ function Card(props: {
             them (`ownersOf`: every line that colors this cell in, then any line holding it), and a
             card no line owns renders no id at all rather than an empty one — nothing is drawn for
             what the record does not have. The tag is also the pointer's hand: resting on it holds
-            the spotlight on the line it names first, and leaving it takes the spotlight off. The
-            keyboard's hand is the card itself — a button may hold no focusable descendant, and the
-            tag has no act of its own to answer for — but only its travel holds the spotlight: a
-            pointer's press lands a focus on the card just the same, and reading that as the
-            keyboard's would lock the drawing into a line's spotlight on every click. The travel is
-            told by the engine where the engine can say it (`:focus-visible`); where it cannot, by
-            the field's own mark — a press anywhere claims the next focus for the pointer, and a
-            travel key passing the map gives the claim back. A press still hands the pointing back,
-            so the pressed card answers with its own reading rather than a line's. The source word
-            beside it
-            answers to no such hand — it is a reading, not a control. Under one scope the control
-            beside the drawing has already said which line every card on it belongs to, so the tag
-            would be the same word on every card and is left off. */}
+            the spotlight on the line it names first, and leaving it takes the spotlight off, and a
+            press on it picks that line — the same answer the lens list's row gives, so both roads
+            land the page in one place. The keyboard's hand is the card itself — a button may hold no
+            focusable descendant, and the tag has no act of its own to answer for — but only its
+            travel holds the spotlight: a pointer's press lands a focus on the card just the same,
+            and reading that as the keyboard's would lock the drawing into a line's spotlight on
+            every click. The travel is told by the engine where the engine can say it
+            (`:focus-visible`); where it cannot, by the field's own mark — a press anywhere claims
+            the next focus for the pointer, and a travel key passing the map gives the claim back.
+            A press still hands the pointing back, so the pressed card answers with its own reading
+            rather than a line's. The source word beside it answers to no such hand — it is a
+            reading, not a control. Under one scope the control beside the drawing has already said
+            which line every card on it belongs to, so the tag would be the same word on every card
+            and is left off. */}
         {node.running
           ? (dead
             ? <StrandedMark cycleId={props.dead} nodeId={node.id} />
@@ -879,6 +828,12 @@ function Card(props: {
             className="superworker-mtag"
             onMouseEnter={() => props.onSpotCycle(owners[0] ?? null)}
             onMouseLeave={() => props.onSpotCycle(null)}
+            onClick={(event) => {
+              /* The press is taken whole — the tag picks the line, and the card's own press (come
+               * look at this cell, then go to its session) does not fire under it. */
+              event.stopPropagation()
+              props.onPickCycle(owners[0] ?? null)
+            }}
           >
             {owners.join('·')}
           </span>
@@ -895,113 +850,109 @@ function Card(props: {
 }
 
 /**
- * One milestone: a whole delivered line standing where its cells used to, wearing the delivered
- * frame they wore. Its title is the line's own, and its foot row says the two things a summary owes
- * — how many cells it stands for, and when the last of them was delivered.
- *
- * A line whose record wrote no title is headed by its id, which is the record's own word for it; a
- * line whose cells carry no delivery moment prints no moment rather than a placeholder. Pressing it
- * opens that history in place, which is why the card is the button and the drawing never moves.
+ * The lens control, at the field's own top-left corner: the pill that names where the page stands,
+ * and the list it opens — the two base lenses, then the lines. The pill's word answers to a press;
+ * the × beside a picked line's name hands the page back to the base lens. It is a control of the
+ * field's, so a wheel, a press or a finger on it never pans or zooms the page under it.
  */
-function Milestone(props: {
-  readonly card: MilestoneCard
-  readonly point: { readonly x: number; readonly y: number }
-  readonly lit: boolean
+function LensControl(props: {
+  /** What the pill says: the base lens' word, or the picked line's own name. */
+  readonly label: string
   readonly open: boolean
-  /** The moment the reading was taken: every stamp on this page is read against it. */
-  readonly at: Date
-  readonly t: Translate
-  readonly onPress: () => void
+  readonly onToggle: () => void
+  readonly lens: LensBase
+  /** The line the drawing is filtered to, or `null` under the base lens. */
+  readonly scope: string | null
+  /** The lines to pick from: the work's first, the delivered newest-first, each with its cell count. */
+  readonly rows: readonly {
+    readonly cycle: { readonly id: string; readonly title?: string; readonly state: string }
+    readonly count: number
+  }[]
+  /** Set the base lens; the pane persists it and takes any picked line off. */
+  readonly onLens: (lens: LensBase) => void
+  /** Pick a line to read whole; the list closes with the pick. */
+  readonly onPickCycle: (cycleId: string) => void
+  /** Drop the picked line and stand the page back on the base lens. */
+  readonly onClear: () => void
 }): React.ReactElement {
-  const { card, t } = props
+  const t = useT()
   return (
-    <button
-      type="button"
-      className={`superworker-mnode is-milestone${props.lit ? ' is-lit' : ''}`}
-      data-cycle={card.cycleId}
-      style={{ left: `${String(props.point.x)}px`, top: `${String(props.point.y)}px` }}
-      aria-expanded={props.open}
-      onClick={props.onPress}
-    >
-      <span className="superworker-mtitle">{card.title ?? card.cycleId}</span>
-      <span className="superworker-mmeta">
-        <span className="superworker-mtag">{t('map.milestone.word')}</span>
-        <b className="superworker-num">{String(card.count)}</b>
-        {unit(t, 'map.milestone.cells.one', 'map.milestone.cells.other', card.count)}
-        {card.completedAt === null
-          ? null
-          : <span className="superworker-mtime superworker-num">{timeOf(t, card.completedAt, props.at)}</span>}
-      </span>
-    </button>
-  )
-}
-
-/**
- * The cells one milestone stands for: the history a reader opened it to see, hanging off the card's
- * own foot edge on the screen rather than on the canvas. It takes the camera but not its scale, so a
- * reader zoomed out to the whole drawing can still read the rows; the drawing's own geometry is
- * untouched, which is what keeps opening a fold from costing the reader their place.
- *
- * Where it stands and how tall it may be are measured by the drawing (`historyBox`), because the room
- * a panel has is the field's, not this component's: the box hangs off the card's head edge instead of
- * its foot when the rows could not fit below, and `top` is the panel's own top edge either way.
- *
- * A row is also the way into its cell's own conversation — the same hand the cards and the list's
- * rows answer to, so a phase's past opens the same way wherever it is met. The same two questions
- * admit it as everywhere else: the navigation gateway has to be here, and the conversation has to be
- * one this machine holds. Either fails and the row stays a reading, with no pointer and no press.
- */
-function MilestoneHistory(props: {
-  readonly card: MilestoneCard
-  readonly project: ProjectReading
-  /** Where a row's press goes: the same session hand the drawing's cards are given. */
-  readonly go: NodeGo | null
-  readonly style: React.CSSProperties
-  /** The measured box itself, read back once it is in the page. */
-  readonly panel: React.MutableRefObject<HTMLDivElement | null>
-  readonly t: Translate
-}): React.ReactElement {
-  return (
-    <div
-      className="superworker-mhistory"
-      role="region"
-      aria-label={props.t('map.milestone.history.aria')}
-      ref={props.panel}
-      style={props.style}
-    >
-      {props.card.nodeIds.map((id) => {
-        const node = props.project.nodeById[id]
-        if (node === undefined) return null
-        const target = props.go === null ? null : props.go.targetOf(node)
-        const goTo = (): void => {
-          if (target !== null) props.go?.open(target)
-        }
-        return (
-          <div
-            key={id}
-            className="superworker-mhistory-row"
-            data-id={id}
-            role={target === null ? undefined : 'button'}
-            tabIndex={target === null ? undefined : 0}
-            title={target === null ? undefined : props.t('board.row.go')}
-            onClick={target === null ? undefined : goTo}
-            onKeyDown={target === null ? undefined : (event) => {
-              /* Only the row's own keys: a press on an action inside it is the action's. */
-              if (event.target !== event.currentTarget) return
-              if (event.key !== 'Enter' && event.key !== ' ') return
-              event.preventDefault()
-              goTo()
+    <div className="superworker-lens">
+      <button
+        type="button"
+        className="superworker-lens-pill"
+        id="map-lens"
+        aria-expanded={props.open}
+        aria-label={t('map.lens.pill.aria')}
+        onClick={props.onToggle}
+      >
+        {/* The caret is the menu trigger's own mark everywhere on this panel: the pill opens a list
+            under itself, so it wears the same one rather than a second drawing for the same act. */}
+        <svg className="superworker-lens-caret" viewBox="0 0 10 10" aria-hidden="true">
+          <path d="M2.2 3.6 5 6.4l2.8-2.8" />
+        </svg>
+        <span className="superworker-lens-label">{props.label}</span>
+        {/* The clear is a pointer's control on the pill's own face — a span, not a button: a button
+            may hold no focusable descendant, and the keyboard's way back is the list's lens words.
+            The press is taken whole: a clear must not also open the list. */}
+        {props.scope === null ? null : (
+          <span
+            className="superworker-lens-clear"
+            title={t('map.lens.clear.title')}
+            onClick={(event) => {
+              event.stopPropagation()
+              props.onClear()
             }}
           >
-            <span className="superworker-mhistory-name">{nodeName(node)}</span>
-            {/* The moment a delivered cell speaks of is its delivery; one the record never wrote
-                stays blank rather than wearing a placeholder. */}
-            {node.completedAt === null
-              ? null
-              : <span className="superworker-mhistory-time superworker-num">{timeOf(props.t, node.completedAt, props.project.at)}</span>}
+            <svg viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M2.6 2.6l4.8 4.8M7.4 2.6 2.6 7.4" />
+            </svg>
+          </span>
+        )}
+      </button>
+      {props.open ? (
+        <div className="superworker-lens-pop" role="region" aria-label={t('map.lens.pop.aria')}>
+          <div className="superworker-seg" role="group" aria-label={t('map.lens.modes.aria')}>
+            {LENS_BASES.map((base) => (
+              <button
+                key={base}
+                type="button"
+                className="superworker-segbtn"
+                aria-pressed={props.scope === null && props.lens === base}
+                onClick={() => props.onLens(base)}
+              >
+                {base === 'recent' ? t('map.lens.recent') : t('map.lens.all')}
+              </button>
+            ))}
           </div>
-        )
-      })}
+          {props.rows.length === 0 ? null : (
+            <React.Fragment>
+              <div className="superworker-lens-sep" />
+              <div className="superworker-lens-list">
+                {props.rows.map((row) => {
+                  const live = row.cycle.state !== 'archived'
+                  return (
+                    <button
+                      key={row.cycle.id}
+                      type="button"
+                      className="superworker-lens-item"
+                      data-cycle={row.cycle.id}
+                      aria-pressed={props.scope === row.cycle.id}
+                      onClick={() => props.onPickCycle(row.cycle.id)}
+                    >
+                      <span className="superworker-lens-name">
+                        {live ? <BucketMark bucket="run" title={t('state.running')} /> : null}
+                        <span className="superworker-lens-title">{row.cycle.title ?? row.cycle.id}</span>
+                      </span>
+                      <b className="superworker-num">{String(row.count)}</b>
+                    </button>
+                  )
+                })}
+              </div>
+            </React.Fragment>
+          )}
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -1,16 +1,14 @@
 /* The map's placement and its camera (src/client/map-layout.ts): behaviour only — which card comes
  * first, which island a card lands in and on which row, where the camera stands, which cards stay in
- * ink, which delivered lines fold into a milestone, and where an opened history's box stands. The one
- * sheet rule the box's anchor lives in is read here too, because `top` means the same edge on both
- * sides of it and a sheet that moves the panel vertically is the other half of that promise.
- * No snapshots, no pixel values beyond the geometry the engine states itself.
+ * ink, and which cells the lens puts on the page. No snapshots, no pixel values beyond the geometry
+ * the engine states itself.
  *
  *   node --test tests/
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { readMilestones, readProject } from '../src/model/index.ts'
+import { readProject } from '../src/model/index.ts'
 import { node, record } from './helpers/record-fixtures.mjs'
 import {
   CARD_H,
@@ -18,20 +16,16 @@ import {
   COL_GAP,
   FOCUS_SCALE,
   ISLAND_GAP,
-  MILESTONE_PREFIX,
   PAD,
+  RECENT_BUDGET,
   ROW_GAP,
   TITLE_AT,
   clampView,
   emphasisOf,
   fitView,
   focusView,
-  foldMilestones,
-  HISTORY_EDGE,
-  HISTORY_GAP,
-  HISTORY_MIN_H,
-  historyBox,
-  historyLeft,
+  lensNodesOf,
+  lensRowsOf,
   lodOf,
   panBounds,
   panView,
@@ -515,231 +509,116 @@ test('level of detail: each scale reads at its own step, and the two thresholds 
   assert.equal(lodOf(0.92), 'full')
 })
 
-/* ---- Milestones: the delivered lines, folded ----------------------------- */
+/* ---- The lens: what stands on the page -----------------------------------
+ *
+ * The lens answers "which cells stand here at all" before the placement, so the cases pin the
+ * answer itself — which ids come back — and never where they land. One reading feeds every case;
+ * only the lens and the picked line move.
+ */
 
 /*
- * A record with two delivered lines and live work between them:
- *
- *   outside ─┬→ a1 ─→ a3        A = the first phase, its three cells delivered
- *            └→ a2 ─→ b1        B = the second phase, one cell delivered
- *                 ↑     ↑
- *                 └─────┘        (b1 waits on a2, so the two phases are related)
- *   live waits on b1, and shared is colored in by A and by a line still in play
+ * One line still in play coloring `live` in and holding `held`, one delivered line whose cell is
+ * fully handed in, one adrift cell still to do, and one adrift cell delivered.
  */
-function phaseReading() {
-  return readingOf({
+function lensReading() {
+  return readProject(record({
     nodes: {
-      outside: node(),
-      a1: node({ completed_at: '2026-03-10T09:00:00.000Z', dependencies: ['outside'] }),
-      a2: node({ completed_at: '2026-03-10T11:00:00.000Z', dependencies: ['outside'] }),
-      a3: node({ completed_at: '2026-03-10T10:00:00.000Z', dependencies: ['a1'] }),
-      b1: node({ completed_at: '2026-03-10T11:30:00.000Z', dependencies: ['a2'] }),
-      live: node({ dependencies: ['b1'] }),
-      shared: node({ completed_at: '2026-03-10T08:00:00.000Z' }),
+      'past-1': node({ id: 'past-1', title: 'a delivered cell', status: 'completed', completed_at: '2026-03-02T00:00:00.000Z' }),
+      live: node({ id: 'live', title: 'a live cell', status: 'todo' }),
+      held: node({ id: 'held', title: 'a held cell', status: 'todo' }),
+      freeTodo: node({ id: 'freeTodo', title: 'adrift, still to do' }),
+      doneFree: node({ id: 'doneFree', title: 'adrift, delivered', status: 'completed', completed_at: '2026-03-01T00:00:00.000Z' }),
     },
     cycles: [
-      { id: 'first', title: 'phase one', nodes: ['a1', 'a2', 'a3', 'shared'] },
-      { id: 'second', title: 'phase two', nodes: ['b1'] },
-      /* Still in play: it holds one cell, and it shares a delivered one with the first phase. */
-      { id: 'now', nodes: ['shared', 'live'] },
+      { id: 'w', nodes: ['live'], holding: [{ id: 'held', since: '2026-03-03T00:00:00.000Z' }], path: [] },
+      { id: 'past', nodes: ['past-1'], holding: [], path: [] },
     ],
-  })
+  }))
 }
 
-test('milestones: a line is one only once it is archived, and only while it still stands for a cell', () => {
-  const reading = phaseReading()
-  const milestones = readMilestones(reading)
+test('the recent lens: the work still in play — the live lines\' cells whole, the adrift ones that owe something — and nothing else', () => {
+  const ids = lensNodesOf(lensReading(), 'recent', null).map((one) => one.id).sort()
 
-  assert.deepEqual(milestones.map((one) => one.cycleId), ['first', 'second'],
-    'the two delivered lines are the milestones; the live one is not, and a line that only walked nodes owns no cell to fold')
-  assert.equal(milestones[0].title, 'phase one', 'a milestone carries the line\'s own title')
-  assert.deepEqual([...milestones[0].nodeIds].sort(), ['a1', 'a2', 'a3'],
-    'the cell the live line also colors in stays out of the phase\'s card: the current work still needs it')
-  assert.equal(milestones[0].count, 3)
-  assert.deepEqual(milestones[1].nodeIds, ['b1'])
-
-  /* A line the record wrote no coloring for stands for the cells its own path walked — the older
-   * shape of a line, and a delivered one is not left off the past because of it. One that walked
-   * nothing (and colored nothing) still owns nothing: there is no card to draw. */
-  const walked = readingOf({
-    nodes: { only: node({ completed_at: '2026-03-10T09:00:00.000Z' }) },
-    cycles: [{ id: 'old', path: [{ node: 'only', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-10T09:00:00.000Z', result: 'completed' }] }],
-  })
-  assert.deepEqual(readMilestones(walked).map((one) => one.nodeIds), [['only']],
-    'a line that colored nothing in but walked a delivered cell stands for that cell')
-  const empty = readingOf({
-    nodes: { other: node({ completed_at: '2026-03-10T09:00:00.000Z' }) },
-    cycles: [{ id: 'old' }],
-  })
-  assert.deepEqual(readMilestones(empty), [], 'a line that colored and walked nothing has no cells to stand for')
+  assert.deepEqual(ids, ['freeTodo', 'held', 'live'],
+    'the line in play owns live and holds held; the adrift cell that still owes work is the day\'s too')
+  assert.ok(!ids.includes('past-1'), 'the delivered line\'s own cell waits for 「全部」 or its own scope')
+  assert.ok(!ids.includes('doneFree'), 'a delivered cell no line owns is history, not the day\'s work')
 })
 
-test('milestones: the completion moment is the last of its cells, and a phase whose cells carry none says so', () => {
-  const milestones = readMilestones(phaseReading())
-
-  assert.equal(milestones[0].completedAt?.toISOString(), '2026-03-10T11:00:00.000Z',
-    'the latest delivery among its cells, not the first and not the line\'s own update')
-  assert.equal(milestones[1].completedAt?.toISOString(), '2026-03-10T11:30:00.000Z')
-
-  /* The record wrote no delivery moment for either cell: the card has none, and no moment is made up. */
-  const silent = readingOf({
-    nodes: { x: node({ status: 'completed' }), y: node({ status: 'completed' }) },
-    cycles: [{ id: 'p', title: 'silent', nodes: ['x', 'y'] }],
-  })
-  assert.deepEqual(readMilestones(silent).map((one) => one.completedAt), [null])
-})
-
-test('milestones: the edges crossing the line\'s boundary are gathered per outside cell, its own edges dropped', () => {
-  const [first, second] = readMilestones(phaseReading())
-
-  assert.deepEqual(first.up, ['outside'], 'two cells of the phase wait on the same neighbour: one relation, stated once')
-  assert.deepEqual(first.down, ['b1'], 'a cell of the next phase waits on this one')
-  assert.deepEqual(second.up, ['a2'], 'and the next phase waits on it')
-  assert.deepEqual(second.down, ['live'], 'while this phase is what the live work waits on')
-  assert.ok(!first.up.includes('a1'), 'an edge inside the phase is folded into the card, never drawn out of it')
-})
-
-test('the switch off: a delivered phase and the cells only it holds leave the drawing, wires and all', () => {
-  const reading = phaseReading()
-  const fold = foldMilestones({ nodes: reading.nodes, edges: reading.graph.edges, milestones: readMilestones(reading), show: false })
-
-  assert.deepEqual(fold.cards, [], 'off is no card at all, not an empty one')
-  assert.deepEqual(fold.nodes.map((one) => one.id).sort(), ['live', 'outside', 'shared'],
-    'the work still in play stays — including the delivered cell a live line colors in')
-  for (const edge of fold.edges) {
-    for (const end of [edge.from, edge.to]) {
-      assert.ok(fold.nodes.some((one) => one.id === end), `${end} is drawn, so no wire may hang on it`)
-    }
+/** A delivered line of `n` whole cells, delivered over minute `i` of its day. */
+function deliveredLine(prefix, n, day) {
+  const ids = Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`)
+  return {
+    ids,
+    nodes: Object.fromEntries(ids.map((id, i) => [
+      id,
+      node({ id, status: 'completed', completed_at: `${day}T00:${String(i + 1).padStart(2, '0')}:00.000Z` }),
+    ])),
+    cycle: { id: prefix, nodes: ids, holding: [], path: [] },
   }
-  assert.deepEqual(fold.edges.map((edge) => `${edge.from}→${edge.to}`), [], 'the only edge left was b1 → live, whose other end left with its phase')
+}
+
+test('the recent lens, nothing left in play: the delivered lines walk back newest first, whole lines only, to about the budget', () => {
+  const oldest = deliveredLine('a', 12, '2026-03-01')
+  const middle = deliveredLine('b', 14, '2026-03-02')
+  const newest = deliveredLine('c', 10, '2026-03-03')
+  const reading = readProject(record({
+    nodes: { ...oldest.nodes, ...middle.nodes, ...newest.nodes, orphan: node({ id: 'orphan', status: 'completed', completed_at: '2026-03-02T12:00:00.000Z' }) },
+    cycles: [oldest.cycle, middle.cycle, newest.cycle],
+  }))
+
+  const ids = lensNodesOf(reading, 'recent', null).map((one) => one.id)
+  assert.deepEqual(ids.map((id) => id[0]).sort(), [...Array(14).fill('b'), ...Array(10).fill('c')],
+    'the two newest lines make 24 whole cells; the oldest line would pass the budget, so no cell of it is drawn')
+  assert.equal(ids.length, 24)
+  assert.ok(!ids.includes('orphan'), 'a delivered cell no line owns is not history the budget spends itself on')
+  assert.ok(!ids.some((id) => id.startsWith('a')), 'the line that would pass the budget is left whole for 「全部」, never cut')
+
+  /* A line alone longer than the budget is still taken whole: the newest delivery is the page's
+   * answer, and half a pipeline's drawing would say nothing about its shape. */
+  const giant = deliveredLine('g', RECENT_BUDGET + 12, '2026-03-04')
+  const whole = lensNodesOf(readProject(record({ nodes: giant.nodes, cycles: [giant.cycle] })), 'recent', null)
+  assert.equal(whole.length, RECENT_BUDGET + 12, 'the newest delivered line is never cut to fit the budget')
 })
 
-test('the switch on: each phase is one card, and a dozen edges between two phases read as one wire', () => {
-  const reading = phaseReading()
-  const milestones = readMilestones(reading)
-  const fold = foldMilestones({ nodes: reading.nodes, edges: reading.graph.edges, milestones, show: true })
-  const first = `${MILESTONE_PREFIX}first`
-  const second = `${MILESTONE_PREFIX}second`
-
-  assert.deepEqual(fold.cards.map((one) => one.id), [first, second])
-  assert.deepEqual(fold.cards[0].nodeIds, ['a1', 'a2', 'a3'], 'a card carries the cells a reader opens it to see')
-  assert.equal(fold.cards[0].count, 3)
-  assert.deepEqual(fold.nodes.map((one) => one.id).sort(), ['live', 'outside', 'shared'],
-    'the folded cells have no card of their own, and the shared one never folds')
-  assert.deepEqual(fold.edges.map((edge) => `${edge.from}→${edge.to}`), [
-    `outside→${first}`,
-    `${first}→${second}`,
-    `${second}→live`,
-  ], 'depends_on direction: a wire runs from the prerequisite to what waits on it; the phase-to-phase relation is one wire whatever its cell count')
+test('the all lens: the record as it stands, nothing taken out', () => {
+  assert.deepEqual(
+    lensNodesOf(lensReading(), 'all', null).map((one) => one.id).sort(),
+    ['doneFree', 'freeTodo', 'held', 'live', 'past-1'],
+    'every cell the record holds, delivered or not, owned or not',
+  )
 })
 
-test('placement: a milestone is a member of the drawing, one column right of what it waits on', () => {
-  const reading = phaseReading()
-  const fold = foldMilestones({ nodes: reading.nodes, edges: reading.graph.edges, milestones: readMilestones(reading), show: true })
-  const placement = place({ nodes: fold.nodes, edges: fold.edges, milestones: fold.cards })
-  const first = `${MILESTONE_PREFIX}first`
+test('a picked line: its own cells whole, and nothing of any other line', () => {
+  const reading = lensReading()
 
-  assert.equal(placement.cards.length, 2)
-  assert.deepEqual(placement.pos[first], { x: PAD + CARD_W + COL_GAP + CARD_W / 2, y: placement.pos[first].y },
-    'the phase stands in the second column: the outside cell it waits on takes the first')
-  assert.deepEqual(placement.up[first], ['outside'], 'the card keeps the wire it came with')
-  assert.deepEqual(placement.down[first], [`${MILESTONE_PREFIX}second`], 'and the one that leaves it')
-
-  /* A cap is a ceiling on the work a page draws, never on its landmarks. */
-  const capped = place({ nodes: fold.nodes, edges: fold.edges, cap: 1, milestones: fold.cards })
-  assert.equal(capped.cards.length, 2, 'both phases are still drawn under a cap of one cell')
-  assert.ok(capped.pos[first] !== undefined)
+  assert.deepEqual(lensNodesOf(reading, 'recent', 'w').map((one) => one.id).sort(), ['held', 'live'],
+    'the line\'s owned cell and its held cell, whatever their state')
+  assert.deepEqual(lensNodesOf(reading, 'all', 'past').map((one) => one.id), ['past-1'],
+    'a delivered line picked reads whole too — the picked line, not the lens, decides')
 })
 
-test('a phase picked as the scope lights its own card', () => {
-  const reading = phaseReading()
-  const fold = foldMilestones({ nodes: reading.nodes, edges: reading.graph.edges, milestones: readMilestones(reading), show: true })
-  const placement = place({ nodes: fold.nodes, edges: fold.edges, milestones: fold.cards })
-  const first = `${MILESTONE_PREFIX}first`
+test('the lens list: the work\'s lines first, the delivered after, and a line with no cells is no row', () => {
+  const old = deliveredLine('o', 4, '2026-03-01')
+  const reading = readProject(record({
+    nodes: { ...old.nodes, live: node({ id: 'live', status: 'todo' }) },
+    cycles: [{ id: 'empty', holding: [], path: [] }, { id: 'later', nodes: ['live'], holding: [], path: [] }, old.cycle],
+  }))
 
-  assert.ok(emphasisOf(placement, null, 'first').lit.has(first), 'the line the reader picked is the one in ink')
-  assert.ok(!emphasisOf(placement, null, 'second').lit.has(first), 'another line\'s phase is not')
+  const rows = lensRowsOf(reading)
+  assert.deepEqual(rows.map((one) => one.cycle.id), ['later', 'o'],
+    'the line in play leads, the delivered line follows; the line with no cells draws no row')
+  assert.deepEqual(rows.map((one) => one.count), [1, 4], 'a row counts the cells focusing that line draws')
 })
 
-test('an opened history: under its card while the room holds the rows, above it when it does not, inside the field either way', () => {
-  const page = { w: 1280, h: 720 }
-
-  /* These cases pin where the box lands, not how the drawing happens to fill it: `top` is the
-   * panel's own top edge on both sides, and that is what the sheet reads (it moves the panel on
-   * neither axis vertically). A box that came back with the other edge as its anchor — the mistake
-   * that put most of an eleven-row history above the field — fails these by a whole panel height. */
-
-  /* A card with the page under it: the rows hang off its foot edge, all of them at their own height. */
-  const below = historyBox(page, 100, 196, 200)
-  assert.equal(below.above, false, 'a card this high has room for its rows below it, so the panel does not move')
-  assert.equal(below.maxHeight, 200, 'the rows are given their own height, not the page\'s')
-  assert.equal(below.top, 196 + HISTORY_GAP, 'the panel hangs off the card\'s foot edge')
-  assert.ok(below.top >= 0 && below.top + below.maxHeight <= page.h, 'and the box stands inside the field')
-
-  /* A card on the lowest shelf — where every delivered phase stands, the placement sorting the open
-     islands first: the room under it is the page's margin, so the rows fold up over the card instead
-     of running off the bottom, which is what a fixed 320px box did. */
-  const phase = historyBox(page, 600, 696, 258)
-  assert.equal(phase.above, true, 'the room below the lowest card cannot hold the rows')
-  assert.equal(phase.maxHeight, 258, 'the rows above it are given their own height, not the page\'s')
-  assert.ok(phase.top >= 0, 'the box\'s top edge is inside the field')
-  assert.ok(phase.top + phase.maxHeight <= 600 - HISTORY_GAP, 'and its foot edge stops at the card\'s head edge')
-
-  /* The same side with a list longer than the room above it: the box holds at the room the field
-     has instead of reaching past its top edge. */
-  const tall = historyBox(page, 600, 696, 4000)
-  assert.equal(tall.above, true, 'still the side with the room')
-  assert.ok(tall.top >= 0, 'the box\'s top edge is inside the field')
-  assert.ok(tall.top + tall.maxHeight <= 600 - HISTORY_GAP, 'its foot edge is still the card\'s head edge')
-  assert.ok(tall.maxHeight <= 4000, 'and it never claims more rows than the content has')
-
-  /* A page too short for the rows on either side: the panel keeps a readable box, held inside the
-     field, and its own rows scroll. */
-  const tiny = historyBox({ w: 400, h: 120 }, 10, 110, 300)
-  assert.equal(tiny.maxHeight, HISTORY_MIN_H, 'the least a history is worth opening at')
-  assert.ok(tiny.top >= 0 && tiny.top + tiny.maxHeight <= 120, 'and that box is still held inside the field')
-})
-
-test('an opened history is held inside the field across it too', () => {
-  const page = { w: 1280, h: 720 }
-  /* The sheet's own width, stated here as the case's input: the clamp takes whatever the page
-   * measured, never a number of its own. */
-  const PANEL_W = 340
-
-  assert.equal(historyLeft(page, 640, PANEL_W), 640, 'a card with room on both sides keeps the panel centred on it')
-
-  /* A card near either edge: the panel is wider than the gap to that edge, so the centre is pulled
-   * in by what the field can give. What is pinned is the panel's own edges, not its centring. */
-  const atLeft = historyLeft(page, 40, PANEL_W)
-  const atRight = historyLeft(page, 1240, PANEL_W)
-  assert.equal(atLeft - PANEL_W / 2, HISTORY_EDGE, 'the panel near the left edge keeps the field\'s own margin')
-  assert.equal(atRight + PANEL_W / 2, page.w - HISTORY_EDGE, 'and the one near the right edge keeps it on that side')
-  assert.ok(atLeft > 40 && atRight < 1240, 'the panel gives up its centring rather than the rows')
-
-  /* A field too narrow to hold the panel at all takes it centred: the least lopsided stand there is. */
-  assert.equal(historyLeft({ w: 300, h: 400 }, 40, PANEL_W), 150, 'a field narrower than the panel centres it')
-
-  /* The width handed in is the one measured, so a wider panel is clamped by its own width. */
-  assert.equal(historyLeft(page, 40, 600) - 300, HISTORY_EDGE, 'a wider panel keeps the same margin')
-})
-
-test('an opened history\'s own top edge is the anchor the sheet reads too', () => {
-  /* The box says where the panel's top edge goes, and the sheet is the other half of that one anchor:
-   * a `translateY` on the panel — round 2's `translate(-50%, -100%)`, worn as a class by the side that
-   * folded up — puts the whole box a panel-height above where it was measured, and the rows land
-   * outside the field while every assertion above still holds. The two halves are checked together
-   * here because a sheet that reads `top` as another edge is exactly how they drifted. */
-  const sheet = readFileSync(new URL('../src/client/styles/map.css', import.meta.url), 'utf8')
-  /* Every rule that draws the panel itself — its own box and any rule a side-class adds, since that is
-   * where the round-2 transform lived. Its rows' rules are another object and are skipped. */
-  const rules = [...sheet.replace(/\/\*[\s\S]*?\*\//gu, '').matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
-    .map(([, selector, body]) => ({ selector: selector.trim(), body }))
-    .filter((rule) => /\.superworker-mhistory(?![\w-])/u.test(rule.selector))
-  assert.ok(rules.length > 0, 'the panel\'s own rule is missing from map.css')
-  for (const rule of rules) {
-    assert.equal(/translateY|-100%/u.test(rule.body), false,
-      `the sheet moves the panel vertically (${rule.selector}): \`top\` is the panel's top edge on both sides`)
-  }
+test('the recent lens, a day with an in-play line and nothing to draw in it: the page does not invent cells', () => {
+  const old = deliveredLine('o', 3, '2026-03-01')
+  const reading = readProject(record({
+    nodes: old.nodes,
+    cycles: [{ id: 'fresh', holding: [], path: [] }, old.cycle],
+  }))
+  assert.deepEqual(lensNodesOf(reading, 'recent', null).map((one) => one.id), [],
+    'the budget walk is the all-delivered reading: a line declared but holding nothing keeps its cells out of it')
 })
 
 /* ---- The spotlight: a line pointed at, not picked ------------------------ */
@@ -772,17 +651,6 @@ test('spotlight: the pointed line\'s cells light — owned or merely held — no
 
   assert.deepEqual(emphasisOf(placement, null, null, 'ghost'), emphasisOf(placement, null, null),
     'a line the page holds nothing of says nothing: the page keeps its own reading')
-})
-
-test('spotlight: a delivered line pointed at lights its milestone card and the cells it still shares', () => {
-  const reading = phaseReading()
-  const fold = foldMilestones({ nodes: reading.nodes, edges: reading.graph.edges, milestones: readMilestones(reading), show: true })
-  const placement = place({ nodes: fold.nodes, edges: fold.edges, milestones: fold.cards })
-  const spot = emphasisOf(placement, null, null, 'first')
-
-  assert.ok(spot.lit.has(`${MILESTONE_PREFIX}first`), 'the line\'s own card takes ink')
-  assert.ok(spot.lit.has('shared'), 'a cell two lines colored in lights for the line being pointed at')
-  assert.ok(!spot.lit.has(`${MILESTONE_PREFIX}second`), 'another line\'s card stays dark')
 })
 
 test('the adrift frame: the dash is the whole change — no colour, no width, nothing but the line\'s shape', () => {

@@ -21,7 +21,7 @@ import * as React from 'react'
 import type { SuperworkerReading } from '../host/contract.ts'
 import type { InstructionReading, OverviewReading, OverviewSnapshot } from '../model/index.ts'
 import { everySourceIs, owedSessions, readBirthplaces, readJudgement, readOverview, readProject, readSessions, strandedCycleOf } from '../model/index.ts'
-import type { NodeMode, OverviewMode, PrefField, PrefsSource, ViewId } from './prefs.ts'
+import type { LensBase, NodeMode, OverviewMode, PrefField, PrefsSource, ViewId } from './prefs.ts'
 import { DEFAULT_PREFS, DEFAULT_SOURCE, PANEL_PREF_FIELDS } from './prefs.ts'
 import { moveView, pinView, unpinView } from './tabs.ts'
 import { SettingsDoor, TabRow, type DropSide } from './tab-row.tsx'
@@ -45,7 +45,7 @@ import { GuideDoor, GuideModal, readGuideSeen, writeGuideSeen } from './guide.ts
 import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
 import { IssuePool } from './pool.tsx'
-import { sparkLandingOf, type JumpTarget } from './spark-jump.ts'
+import type { JumpTarget } from './spark-jump.ts'
 import { SparkPool } from './spark.tsx'
 import { PaneFrame } from './widgets.tsx'
 
@@ -232,6 +232,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   /* The overview's two drawings, on the same road as the node page's: the document leads, and the
    * pane's own corner control writes it back at once. */
   const [overviewMode, setOverviewMode] = usePreference<OverviewMode>(stored.overviewMode)
+  /* The map's base lens: the document leads, the map's own corner control writes it back at once. */
+  const [mapLens, setMapLens] = usePreference<LensBase>(stored.mapLens)
   const [otherStates, setOtherStates] = usePreference<boolean>(stored.otherStates)
   /* The spark pool's own filter: the pane's corner control flips it, and the settings page's row
    * moves with it — the same two hands as the issues filter below it. */
@@ -721,6 +723,13 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     keep(PANEL_PREF_FIELDS.nodeMode, mode)
   }, [keep, setNodeMode])
 
+  /* The map's base lens: the same two hands again — the lens control at the field's corner leads it,
+   * the document remembers it, and no settings row exists for it. */
+  const pickMapLens = React.useCallback((lens: LensBase) => {
+    setMapLens(lens)
+    keep(PANEL_PREF_FIELDS.mapLens, lens)
+  }, [keep, setMapLens])
+
   /* The overview's stage drawing: the same two hands as the node page's pick, for the same reason —
    * the screen leads and the document remembers, because it is where the reader was. */
   const pickOverviewMode = React.useCallback((mode: OverviewMode) => {
@@ -730,10 +739,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
 
   /* The one focus request the overview's own panes raise, and the two doors that raise it.
    *
-   * A promoted spark's association asks for what the promotion became, and which of the overview's
-   * drawings can seat it is a reading of this moment (`sparkLandingOf`): the map while the cell or
-   * the line is still on it, the chronicle once they are part of the past, rather than a map that
-   * would answer with the whole workspace and point at nothing.
+   * A promoted spark's association asks for what the promotion became, and the map can seat whichever
+   * of the two it names: the cell's line takes the scope and the camera stands on the cell — the lens
+   * draws a picked line whole whatever its state, so a delivered line reads on the map as readily as
+   * a live one.
    *
    * An achievement's topology asks for its own line on the map — that is the whole point of the
    * press, and the line it names is by definition one the chronicle is reading, so the ask leads
@@ -741,15 +750,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * drawing in front reads the request. */
   const [jump, setJump] = React.useState<JumpTarget | null>(null)
   const openSparkTarget = React.useCallback((target: JumpTarget): void => {
-    if (project !== null && sparkLandingOf(project, target) === 'milestones') {
-      pickNodeMode('milestones')
-      pickView('nodes')
-      return
-    }
     setJump(target)
     pickNodeMode('map')
     pickView('nodes')
-  }, [project, pickNodeMode, pickView])
+  }, [pickNodeMode, pickView])
 
   const openTopology = React.useCallback((cycleId: string): void => {
     pickNodeMode('map')
@@ -850,6 +854,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             project={project}
             mode={nodeMode}
             onMode={pickNodeMode}
+            lens={mapLens}
+            onLens={pickMapLens}
             go={cellGo}
             stranded={stranded}
             onRefresh={() => setTick((value) => value + 1)}

@@ -34,9 +34,6 @@ const word = (key) => zh[key]
 /** The cells the map draws as their own cards, by id. */
 const drawnCells = (container) => [...container.querySelectorAll('#pane-nodes .superworker-mnode[data-id]')].map((card) => card.getAttribute('data-id'))
 
-/** The delivered phases the map folds into one card each, by the line's own id. */
-const drawnMilestones = (container) => [...container.querySelectorAll('#pane-nodes .superworker-mnode.is-milestone')].map((card) => card.getAttribute('data-cycle'))
-
 /** The cells the list stands up, by id — the list's sections, not the chronicle's folded rows that
  * wear the same row. */
 const listedCells = (container) => [...container.querySelectorAll('#pane-nodes .superworker-sec .superworker-row')].map((row) => row.getAttribute('data-id'))
@@ -477,14 +474,13 @@ test('SettingsSection forwards port to AnswerRow and reads/writes global answer 
 })
 
 test('the board opens on the map and the work still in play: the delivered phase is off this page, and the achievements drawing is where it stands', { skip: bundleSkip }, async () => {
-  /* The map stands on the work in play: a delivered phase is no card on it and its cells are off
-   * the page. The past is not lost — it is the second drawing's whole content, one entry per
-   * delivered line — and moving between the drawings moves nothing else. */
+  /* The recent lens stands on the day's work: a delivered phase's cells are off the page while a
+   * line is still in play. The past is not lost — it is the second drawing's whole content, one
+   * entry per delivered line — and moving between the drawings moves nothing else. */
   const mounted = await mountBuiltPanel({ record: deliveredRecord() })
   await openPane(mounted, 'pane-nodes')
   assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'the board opens on the map')
   assert.deepEqual(drawnCells(mounted.container), ['r1'], 'the work in hand is drawn')
-  assert.deepEqual(drawnMilestones(mounted.container), [], 'no delivered phase stands on the map as a card')
 
   await openDrawing(mounted, 'milestones')
   const entries = [...mounted.container.querySelectorAll('#pane-nodes .superworker-chron-entry')]
@@ -497,10 +493,169 @@ test('the board opens on the map and the work still in play: the delivered phase
   await mounted.unmount()
 })
 
+test('everything delivered: the recent lens walks the newest delivered line back onto the page, and the pill names it 「近期」', { skip: bundleSkip }, async () => {
+  /* The bug this answers: a record whose every cell has come out drew an empty canvas. The recent
+   * lens walks the delivered lines back, newest first — so the page is the newest line's own
+   * drawing, and 「全部」 in the lens is the record whole. */
+  const record = () => ({
+    '.superworker/ideas.json': json({
+      nodes: {
+        p1: { title: 'an early step', mode: 'auto', status: 'completed', created_at: '2026-02-01T00:00:00.000Z', completed_at: '2026-02-02T00:00:00.000Z', dependencies: [] },
+        p2: { title: 'its follower', mode: 'auto', status: 'completed', created_at: '2026-02-02T00:00:00.000Z', completed_at: '2026-02-03T00:00:00.000Z', dependencies: ['p1'] },
+        o1: { title: 'an older line\'s cell', mode: 'auto', status: 'completed', created_at: '2026-01-01T00:00:00.000Z', completed_at: '2026-01-02T00:00:00.000Z', dependencies: [] },
+        stray: { title: 'a delivered cell no line owns', mode: 'auto', status: 'completed', created_at: '2026-01-03T00:00:00.000Z', completed_at: '2026-01-04T00:00:00.000Z', dependencies: [] },
+      },
+    }),
+    '.superworker/state.json': json({
+      cycles: [
+        { id: 'older', title: 'an older line', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-02T00:00:00.000Z', policies: { issue_pool_weight_limit: 8 }, nodes: ['o1'], holding: [], path: [] },
+        { id: 'phase-one', title: 'a delivered phase', created_at: '2026-02-01T00:00:00.000Z', updated_at: '2026-02-03T00:00:00.000Z', policies: { issue_pool_weight_limit: 8 }, nodes: ['p1', 'p2'], holding: [], path: [] },
+      ],
+    }),
+    '.superworker/instructions.json': json({ instructions: [] }),
+    '.superworker/issues/issues.json': json({ issues: {} }),
+  })
+  const mounted = await mountBuiltPanel({ record: record() })
+  await openPane(mounted, 'pane-nodes')
+  assert.deepEqual(drawnCells(mounted.container).sort(), ['o1', 'p1', 'p2'],
+    'the delivered lines walk back onto the page newest first, not an empty canvas')
+  assert.equal(mounted.container.querySelector('#pane-nodes .superworker-mnode[data-id="stray"]'), null,
+    'a delivered cell no line owns stays off the recent page')
+  await mounted.unmount()
+  const wide = await mountBuiltPanel({ record: record(), settingsForm: fakeSettingsForm({ mapLens: 'all' }) })
+  await openPane(wide, 'pane-nodes')
+  assert.deepEqual(drawnCells(wide.container).sort(), ['o1', 'p1', 'p2', 'stray'],
+    '「全部」 takes the record whole, the unowned delivered cell with it')
+  assert.deepEqual(wide.consoleErrors, [], 'there is an error in the console')
+  await wide.unmount()
+})
+
+test('the lens control: the pill opens the list, a row picks its line, the lens words read off the tables', { skip: bundleSkip }, async () => {
+  const mounted = await mountBuiltPanel({ record: deliveredRecord() })
+  await openPane(mounted, 'pane-nodes')
+
+  const word = (key) => zh[key]
+  const pill = mounted.container.querySelector('#pane-nodes #map-lens')
+  assert.notEqual(pill, null, 'the lens pill stands at the field\'s corner')
+  assert.equal(pill.getAttribute('aria-expanded'), 'false', 'the pill opens shut')
+  assert.ok(pill.textContent.includes(word('map.lens.recent')), 'the pill names the lens the page stands on')
+
+  const lensRegion = mounted.container.querySelector('#pane-nodes .superworker-lens')
+  await mounted.act(async () => { pill.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+  await mounted.settle()
+  assert.equal(pill.getAttribute('aria-expanded'), 'true', 'the press opens the list')
+  const pop = lensRegion.querySelector('.superworker-lens-pop')
+  assert.notEqual(pop, null, 'the list is in the page')
+  const modes = [...pop.querySelectorAll('.superworker-segbtn')]
+  assert.deepEqual(modes.map((one) => one.textContent), [word('map.lens.recent'), word('map.lens.all')], 'the two base lenses, both named')
+  assert.equal(modes[0].getAttribute('aria-pressed'), 'true', 'the lens in play is pressed')
+  const rows = [...pop.querySelectorAll('.superworker-lens-item')]
+  assert.deepEqual(rows.map((one) => one.getAttribute('data-cycle')), ['live', 'phase-one'],
+    'the line in play leads, the delivered line follows')
+  assert.ok(rows[1].querySelector('.superworker-num').textContent.length > 0, 'a row carries its cell count')
+
+  /* A row's press picks its line: the drawing is that line's cells, and the pill names the line. */
+  await mounted.act(async () => { rows[1].dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+  await mounted.settle()
+  assert.deepEqual(drawnCells(mounted.container).sort(), ['p1', 'p2'], 'the picked line\'s own cells are the drawing')
+  assert.ok(pill.textContent.includes('a delivered phase'), 'the pill names the picked line')
+  assert.equal(pill.querySelector('.superworker-lens-clear') !== null, true, 'the pill carries its way back')
+  const scopeCells = [...mounted.container.querySelectorAll('#pane-nodes .superworker-mnode')]
+  const lit = scopeCells.filter((one) => one.classList.contains('is-lit'))
+  assert.equal(lit.length, scopeCells.length, 'under one scope the line\'s cells all wear the ink')
+
+  /* The × hands the page back to the base lens, and the list says so. */
+  await mounted.act(async () => { pill.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+  await mounted.settle()
+  await mounted.act(async () => {
+    lensRegion.querySelector('.superworker-lens-clear').dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+  })
+  await mounted.settle()
+  assert.deepEqual(drawnCells(mounted.container), ['r1'], 'back on the base lens: the work in play again')
+  assert.equal(mounted.container.querySelector('#pane-nodes .superworker-lens-clear'), null, 'the × leaves with the pick')
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  await mounted.unmount()
+})
+
+test('a card\'s line tag picks its line the same road the lens row does: the drawing is the line whole, the pill names it, the × stands', { skip: bundleSkip }, async () => {
+  /* The tag on a card's foot is the second road to a line's scope — the lens list's row is the
+   * first — and both must land the page in one place. The tag's press picks its line without the
+   * list ever having been opened, so the page reads exactly as a row's press leaves it: the
+   * drawing becomes the line's own cells (the adrift one leaves with the base lens it stood on),
+   * the pill names the line, and the pill carries its way back. */
+  const mounted = await mountBuiltPanel({ record: record() })
+  await openPane(mounted, 'pane-nodes')
+  const pill = mounted.container.querySelector('#pane-nodes #map-lens')
+  assert.notEqual(pill, null, 'the lens pill stands at the field\'s corner')
+  assert.equal(pill.querySelector('.superworker-lens-clear'), null, 'no line picked yet: no × on the pill')
+  assert.deepEqual(drawnCells(mounted.container).sort(), ['n1', 'n2', 'n3'], 'the base lens holds every cell, the adrift one with it')
+  const tag = mounted.container.querySelector('.superworker-mnode[data-id="n2"] .superworker-mtag')
+  assert.notEqual(tag, null, 'the card in a line\'s hand wears its line\'s tag')
+  assert.equal(tag.textContent, 'c1', 'the tag names the line the press will pick')
+  await mounted.act(async () => { tag.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+  await mounted.settle()
+  assert.deepEqual(drawnCells(mounted.container).sort(), ['n1', 'n2'], 'the tag\'s line is the drawing, its whole node set, the adrift cell gone')
+  assert.ok(pill.textContent.includes('a cycle'), 'the pill names the picked line, as a row\'s press would')
+  assert.notEqual(pill.querySelector('.superworker-lens-clear'), null, 'the pill carries its way back, as after a row\'s press')
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  await mounted.unmount()
+})
+
+test('a real mouse press lands whole on the open list: pointerdown does not close it before the click', { skip: bundleSkip }, async () => {
+  /* A browser press is four events in order — pointerdown, mousedown, mouseup, click — and the
+   * browser hands them over in separate tasks. The field's outside-close used to answer every
+   * pointerdown, so a press on a row unmounted the list and the click fell on nothing: under a real
+   * mouse no line could be picked and no lens switched, while every synthetic click passed. The
+   * press here walks the whole sequence, with the task boundary a real mouse has. */
+  const mounted = await mountBuiltPanel({ record: deliveredRecord() })
+  await openPane(mounted, 'pane-nodes')
+  const pill = mounted.container.querySelector('#pane-nodes #map-lens')
+  const lensRegion = mounted.container.querySelector('#pane-nodes .superworker-lens')
+  assert.notEqual(pill, null, 'the lens pill stands at the field\'s corner')
+  const realPress = async (element) => {
+    /* jsdom has no PointerEvent: the type is what React's own handlers read. A macrotask stands
+     * between the pointerdown and the mouse pair, the way the browser hands the press over. */
+    const send = (type) => element.dispatchEvent(new mounted.window.MouseEvent(type, { bubbles: true, cancelable: true }))
+    await mounted.act(async () => { send('pointerdown') })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await mounted.act(async () => {
+      send('mousedown')
+      send('mouseup')
+      send('click')
+    })
+    await mounted.settle()
+  }
+
+  /* The pill opens the list, pressed by a real mouse. */
+  await realPress(pill)
+  assert.notEqual(lensRegion.querySelector('.superworker-lens-pop'), null, 'the press opens the list')
+
+  /* A row pressed by a real mouse picks its line: the drawing is that line's cells and the list closes. */
+  await realPress(lensRegion.querySelector('.superworker-lens-item[data-cycle="phase-one"]'))
+  assert.deepEqual(drawnCells(mounted.container).sort(), ['p1', 'p2'], 'the row\'s click landed: the picked line is the drawing')
+  assert.ok(pill.textContent.includes('a delivered phase'), 'the pill names the picked line')
+  assert.equal(lensRegion.querySelector('.superworker-lens-pop'), null, 'the list closed with the pick')
+
+  /* Reopened, the 「全部」 segment pressed by a real mouse switches the base lens. */
+  await realPress(pill)
+  await realPress(lensRegion.querySelectorAll('.superworker-segbtn')[1])
+  assert.deepEqual(drawnCells(mounted.container).sort(), ['p1', 'p2', 'r1'], '「全部」 takes the record whole')
+  assert.equal(lensRegion.querySelector('.superworker-lens-pop'), null, 'the lens switch closed the list')
+
+  /* A press on the drawing itself still answers the open list from outside it. */
+  await realPress(pill)
+  assert.notEqual(lensRegion.querySelector('.superworker-lens-pop'), null, 'the list is open again')
+  await realPress(mounted.container.querySelector('#pane-nodes .superworker-field'))
+  assert.equal(lensRegion.querySelector('.superworker-lens-pop'), null, 'a press on the drawing itself still closes the list')
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  await mounted.unmount()
+})
+
 test('an achievement\'s topology press lands its line on the map: the line reads as the scope, its own cells are drawn, and the press does not fold the entry', { skip: bundleSkip }, async () => {
   /* The press is the entry's second control, beside the fold: asking for the line's topology moves
    * the page to the map with that line as the scope, so the map draws the asked line's own cells
-   * rather than answering with an empty drawing. The fold is the head's own answer and stays shut. */
+   * rather than answering with an empty drawing. The pill names the line the same way the lens
+   * list would. The fold is the head's own answer and stays shut. */
   const mounted = await mountBuiltPanel({ record: deliveredRecord() })
   await openPane(mounted, 'pane-nodes')
   await openDrawing(mounted, 'milestones')
@@ -513,9 +668,8 @@ test('an achievement\'s topology press lands its line on the map: the line reads
   await mounted.settle()
   assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'the press stands the map in front')
   assert.deepEqual(drawnCells(mounted.container).sort(), ['p1', 'p2'], 'the map draws the asked line\'s own cells')
-  assert.deepEqual(drawnMilestones(mounted.container), [], 'and no card stands in for the line being read')
-  assert.equal(mounted.container.querySelector('.superworker-chron-entry[data-cycle="phase-one"]').classList.contains('is-folded'), true,
-    'asking for the topology never folded the entry')
+  assert.ok(mounted.container.querySelector('#pane-nodes #map-lens').textContent.includes('a delivered phase'),
+    'the pill names the line the ask landed on')
 
   /* The scope is the page's own one answer, so the list reads the same line: only its cells. */
   await openDrawing(mounted, 'detail')

@@ -37,6 +37,20 @@ export type OverviewMode = 'full' | 'brief'
 export const OVERVIEW_MODES: readonly OverviewMode[] = ['full', 'brief']
 
 /**
+ * The two base lenses the map's drawing stands on with no line picked: `recent` keeps the page on
+ * the work still in play (or, once nothing is, on the newest delivered lines), `all` takes the
+ * record whole.
+ *
+ * The map's own lens control is the only writer — there is no settings row for it, for the same
+ * reason `nodeMode` has none: it is where the reader was, not a choice to offer. It lives in this
+ * document all the same, so both sides read one field table.
+ */
+export type MapLens = 'recent' | 'all'
+
+/** The two base lenses, ordered as the lens control stands them. */
+export const MAP_LENS_BASES: readonly MapLens[] = ['recent', 'all']
+
+/**
  * The names of the fields in this section: the host schema's keys, the paths
  * of the write-back `set` calls, and the keys the browser half reads back are
  * all the same string, so it is written only here.
@@ -45,6 +59,7 @@ export const PANEL_PREF_FIELDS = {
   lastTab: 'lastTab',
   pinnedTabs: 'pinnedTabs',
   nodeMode: 'nodeMode',
+  mapLens: 'mapLens',
   overviewMode: 'overviewMode',
   showArchived: 'showArchived',
   showOtherStates: 'showOtherStates',
@@ -124,6 +139,10 @@ export const PANEL_PREF_DEFAULTS = {
   /* The map: it is the page's signature drawing, and the one that answers "where does this line
    * stand" without being read row by row. */
   nodeMode: 'map',
+  /* The recent lens: the page opens on what is still moving, and the record whole is the one a
+   * reader asks for after finding the recent one too narrow — never the drawing they are given
+   * first. */
+  mapLens: 'recent',
   /* The feed whole: the stage opens on what actually happened, and the concise drawing is the one a
    * reader asks for after finding the full one too much — never the drawing they are given first. */
   overviewMode: 'full',

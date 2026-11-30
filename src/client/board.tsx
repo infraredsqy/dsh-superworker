@@ -9,10 +9,10 @@
  *
  * The band carries exactly two things, and neither of them changes from one drawing to the next: the
  * three-way switch at its left end and the count of what is in hand at its right. It never offers a
- * scope control: a line is read by asking for it — an achievement's topology, a promoted spark's
- * association — and the ask arrives as the `jump` request rather than as a pick from a list that
- * would have to say which drawings can seat which line. That is also why the switch keeps its
- * geometry: nothing beside it grows or shrinks when the drawing changes.
+ * scope control: a line is read by asking for it — the map's own lens, an achievement's topology, a
+ * promoted spark's association — and the ask arrives as the `jump` request rather than as a pick from
+ * a list that would have to say which drawings can seat which line. That is also why the switch keeps
+ * its geometry: nothing beside it grows or shrinks when the drawing changes.
  *
  * Over the band stands the page's one gate: the cells no line colors in. It exists only while there
  * are such cells, and it carries the two targets the record's own words offer — a line already on the
@@ -27,7 +27,7 @@ import type { ProjectReading } from '../model/index.ts'
 import { nodesOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
-import { NODE_MODES, type NodeMode } from './prefs.ts'
+import { NODE_MODES, type LensBase, type NodeMode } from './prefs.ts'
 import type { JumpTarget } from './spark-jump.ts'
 import { PaneFrame } from './widgets.tsx'
 import { MapBody, type NodeGo } from './map.tsx'
@@ -58,6 +58,10 @@ export function BoardPane(props: {
   /** Which drawing stands in front. */
   readonly mode: NodeMode
   readonly onMode: (mode: NodeMode) => void
+  /** The map's base lens with no line picked; the document remembers it, the lens control moves it. */
+  readonly lens: LensBase
+  /** Set the base lens: the shell persists it, this page takes any picked line off with it. */
+  readonly onLens: (lens: LensBase) => void
   readonly go: NodeGo | null
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
@@ -87,6 +91,14 @@ export function BoardPane(props: {
    * lights nothing (the drawing falls back to its own reading), so no stale id can squat here
    * either. */
   const [spotlight, setSpotlight] = React.useState<string | null>(null)
+  /* The lens's two hands, answered by the map's own control. Setting the base lens takes any picked
+   * line off with it — the control said "read the record at this lens", which is a whole-workspace
+   * ask — and picking a line leaves the base lens alone: it is where the page falls back to. */
+  const pickLens = React.useCallback((lens: LensBase) => {
+    setScope(null)
+    props.onLens(lens)
+  }, [props.onLens])
+  const pickCycle = React.useCallback((cycleId: string | null) => setScope(cycleId), [])
   const project = props.project
   /* The jump applied last, by identity: a new jump object (one per press) is folded into the scope
    * during this render, so the drawing in front receives the asked scope and the asked cell in one
@@ -231,8 +243,8 @@ export function BoardPane(props: {
       </section>
 
       {/* The map measures its own viewport, and a hidden pane measures zero: it is measured while it
-          is the drawing in front, and again each time a resize lands. The map takes the scope's own
-          id — it filters by it and reads no line; the list takes the line, which is what it groups
+          is the drawing in front, and again each time a resize lands. The map takes the lens's own
+          answer — it filters by it and reads no line; the list takes the line, which is what it groups
           by. The chronicle takes neither: the past is read whole, which is the question it answers. */}
       <MapBody
         active={props.active && props.mode === 'map'}
@@ -241,7 +253,10 @@ export function BoardPane(props: {
         go={props.go}
         stranded={props.stranded}
         onRefresh={props.onRefresh}
+        lens={props.lens}
         scope={live}
+        onLens={pickLens}
+        onFocusCycle={pickCycle}
         spotlight={spotlight}
         onSpotlight={setSpotlight}
         focusJump={props.jump}
