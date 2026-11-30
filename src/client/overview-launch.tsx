@@ -1,6 +1,7 @@
 /**
- * The overview's standing corner: two doors and their fold, on the pane's bottom-right edge, in
- * every state the stage can be in.
+ * The overview's standing corner: two doors, unfolded out of the shared launch corner
+ * (`launch-corner.tsx`) the `指令` and `灵感` pages hang their own forms on, on the pane's
+ * bottom-right edge, in every state the stage can be in.
  *
  * The corner is deliberately the panel's dumbest control. Each door opens one session whose first
  * word is the bare skill invocation — the graph's (`/sw-route`) or the line's (`/sw-conduct`) — and
@@ -19,6 +20,7 @@
  * road there.
  */
 import * as React from 'react'
+import { LaunchCorner } from './launch-corner.tsx'
 import { useT } from './locale.ts'
 
 export function OverviewLaunch(props: {
@@ -30,66 +32,45 @@ export function OverviewLaunch(props: {
   readonly onConduct: () => void
 }): React.ReactElement {
   const t = useT()
-  const [open, setOpen] = React.useState(false)
-  const root = React.useRef<HTMLDivElement | null>(null)
-  /* A press anywhere outside the corner folds it back. The listener lives only while the doors
-   * stand, so a closed corner costs nothing and a press inside it never folds it. */
-  React.useEffect(() => {
-    if (!open) return
-    const close = (event: PointerEvent): void => {
-      if (event.target instanceof Node && root.current?.contains(event.target)) return
-      setOpen(false)
-    }
-    document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
-  }, [open])
   return (
-    <div ref={root} className={`superworker-ofab${open ? ' is-open' : ''}`}>
-      <button
-        type="button"
-        className="superworker-ofab-door is-route"
-        aria-label={t('overview.launch.route')}
-        disabled={props.busy}
-        onClick={() => { setOpen(false); props.onRoute() }}
-      >
-        {/* The graph's glyph: one node handed down to two — the drawing the map's own rail says. */}
-        <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true">
-          <path d="M6 3.6 3.4 8.7M6 3.6l2.6 5.1" fill="none" stroke="currentColor" strokeWidth="1.1" />
-          <circle cx="6" cy="2.7" r="1.3" fill="currentColor" />
-          <circle cx="2.9" cy="9.2" r="1.3" fill="currentColor" />
-          <circle cx="9.1" cy="9.2" r="1.3" fill="currentColor" />
-        </svg>
-        {/* The door wears the invocation it will open the session with, slash and all, in the code
-         * face every command on this panel wears — the same word, the same spelling, the reader
-         * would type. It is the host half's own first sentence for this door, shown before the
-         * press instead of after it. */}
-        <span className="superworker-ofab-word">{'/sw-route'}</span>
-      </button>
-      <button
-        type="button"
-        className="superworker-ofab-door is-conduct"
-        aria-label={t('overview.launch.conduct')}
-        disabled={props.busy || !props.runnable}
-        onClick={() => { setOpen(false); props.onConduct() }}
-      >
-        {/* The line's glyph: the same play a reader reads as "this runs". */}
-        <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true">
-          <path d="M4.2 2.9v6.2l5-3.1z" fill="currentColor" />
-        </svg>
-        <span className="superworker-ofab-word">{'/sw-conduct'}</span>
-      </button>
-      <button
-        type="button"
-        className="superworker-ofab-pin"
-        aria-label={t('overview.launch.pin')}
-        aria-expanded={open}
-        disabled={props.busy}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true">
-          <path d="M6 3.1v5.8M3.1 6h5.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-        </svg>
-      </button>
-    </div>
+    <LaunchCorner pinLabel={t('overview.launch.pin')} pinDisabled={props.busy}>
+      {(close) => (
+        <React.Fragment>
+          <button
+            type="button"
+            className="superworker-ofab-door is-route"
+            aria-label={t('overview.launch.route')}
+            disabled={props.busy}
+            onClick={() => { close(); props.onRoute() }}
+          >
+            {/* The graph's glyph: one node handed down to two — the drawing the map's own rail says. */}
+            <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true">
+              <path d="M6 3.6 3.4 8.7M6 3.6l2.6 5.1" fill="none" stroke="currentColor" strokeWidth="1.1" />
+              <circle cx="6" cy="2.7" r="1.3" fill="currentColor" />
+              <circle cx="2.9" cy="9.2" r="1.3" fill="currentColor" />
+              <circle cx="9.1" cy="9.2" r="1.3" fill="currentColor" />
+            </svg>
+            {/* The door wears the invocation it will open the session with, slash and all, in the code
+             * face every command on this panel wears — the same word, the same spelling, the reader
+             * would type. It is the host half's own first sentence for this door, shown before the
+             * press instead of after it. */}
+            <span className="superworker-ofab-word">{'/sw-route'}</span>
+          </button>
+          <button
+            type="button"
+            className="superworker-ofab-door is-conduct"
+            aria-label={t('overview.launch.conduct')}
+            disabled={props.busy || !props.runnable}
+            onClick={() => { close(); props.onConduct() }}
+          >
+            {/* The line's glyph: the same play a reader reads as "this runs". */}
+            <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true">
+              <path d="M4.2 2.9v6.2l5-3.1z" fill="currentColor" />
+            </svg>
+            <span className="superworker-ofab-word">{'/sw-conduct'}</span>
+          </button>
+        </React.Fragment>
+      )}
+    </LaunchCorner>
   )
 }

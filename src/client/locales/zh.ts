@@ -93,9 +93,10 @@ export const zh = {
   'spark.state.dropped': '已放弃',
   'spark.empty': '这份记录里还没有灵感。',
   'spark.list.aria': '灵感池',
-  /* The park-one row and the row's two hands: the idea's own words, the note beside it, and the one
-   * action an open idea takes. The promoted association's tip names where a press goes — the same
-   * word the tab itself wears. */
+  /* The park-one form lives in the pane's own corner disc; the row's two hands are the idea's own
+   * words and the note beside it. The promoted association's tip names where a press goes — the
+   * same word the tab itself wears. */
+  'spark.launch.pin': '记一条灵感',
   'spark.title.placeholder': '记一条灵感',
   'spark.title.aria': '记一条灵感',
   'spark.note.placeholder': '备注，可不填',
@@ -234,6 +235,9 @@ export const zh = {
   'cell.stranded': '这一格的认领还在盘上，会话已经不在了：请 `cycle retry {cycle} {node} --drop` 清掉认领，再 `dispatch {cycle}` 重开这一棒。',
 
   /* ── The instruction ledger ───────────────────────────────────────────────────────────────── */
+  /* One card per sentence: the record-one form lives in the pane's own corner disc, and the card's
+   * foot carries the state word (counting / out of scope / archived) beside the scope and the day. */
+  'notes.launch.pin': '记一条指令',
   'notes.scroll.aria': '用户指令',
   'notes.scope.aria': '这句话管到哪儿',
   'notes.text.placeholder': '原话照抄',
@@ -241,9 +245,7 @@ export const zh = {
   'notes.add': '添加',
   'notes.empty': '这份记录里还没有指令。',
   'notes.empty-live': '现在没有生效的指令。',
-  'notes.in-force': ' 生效',
-  'notes.entries.one': ' 条',
-  'notes.entries.other': ' 条',
+  'notes.state.live': '生效',
   'notes.out-of-scope': '范围外',
   'notes.archived-mark': '已归档',
   'notes.said-at': '说于',

@@ -22,7 +22,6 @@ import type {
   DepsReading,
   ElapsedParts,
   GateReading,
-  InstructionGroupReading,
   IssueState,
   NodeReading,
   NodeState,
@@ -166,15 +165,13 @@ export function strandedTitle(t: Translate, cycleId: string, nodeId: string): st
  * headed by that cycle's id, which is a record's own word and reads the same in every language,
  * while the globals and the unnamed bucket have words of their own.
  */
-export function groupWord(t: Translate, group: InstructionGroupReading): string {
-  if (group.key === 'global') return t('common.global')
-  if (group.key.startsWith('cycle:')) {
-    const id = group.key.slice('cycle:'.length)
+export function instructionScopeWord(t: Translate, entry: { readonly scope?: string; readonly cycleId: string | null }): string {
+  if (entry.scope === 'cycle') {
     /* A cycle-bound entry whose cycle the records do not name: the same bucket as a session that
-     * belongs to no workspace, and it says so rather than heading a section with nothing. */
-    return id.length > 0 ? id : t('workspace.ungrouped')
+     * belongs to no workspace, and it says so rather than printing a word for nothing. */
+    return entry.cycleId !== null && entry.cycleId.length > 0 ? entry.cycleId : t('workspace.ungrouped')
   }
-  return group.key
+  return t('common.global')
 }
 
 /** The dependency sentence in pieces: the number stays separate so the panel can style it. */

@@ -60,59 +60,39 @@
 }
 
 /* ---- The standing corner --------------------------------------------------- */
-/* Two doors and their fold, on the pane's own bottom-right edge, in every state the stage can be
- * in. Each door opens one session whose first word is the bare skill invocation — the graph's, the
- * line's — so the corner reads no state to decide whether opening is allowed; the one fact it
- * reads greys the line's door when the record holds nothing that could ever be worked again.
- * Collapsed it is one quiet disc, so an empty stage keeps its emptiness; the doors stand up over
- * it while it is open, and the whole corner stands down while a door's call is out. It hangs on
- * the pane, so the pane is its positioned ancestor — one rule, and the stage's own field is
- * untouched. */
+/* Two doors, unfolded out of the shared launch corner: the disc and the fold are the panel's one
+ * object (`tokens.css` states it once, and the `指令` / `灵感` pages hang their own forms on the
+ * same disc) — what lives here is only the doors themselves. Each door opens one session whose
+ * first word is the bare skill invocation — the graph's, the line's — so the corner reads no state
+ * to decide whether opening is allowed; the one fact it reads greys the line's door when the
+ * record holds nothing that could ever be worked again. Collapsed the corner is one quiet disc,
+ * so an empty stage keeps its emptiness; the doors stand up over it while it is open, and the
+ * whole corner stands down while a door's call is out. It hangs on the pane, so the pane is its
+ * positioned ancestor — one rule, and the stage's own field is untouched. */
 .superworker-page .superworker-ohost {
   position: relative;
 }
-.superworker-page .superworker-ofab {
-  position: absolute;
-  right: 14px;
-  bottom: 14px;
-  display: flex;
-  flex-direction: column;
-  /* The stack hangs from the pane's right edge, so a door grows leftward and every piece's right
-   * edge lands on one line — the fold disc's own. */
-  align-items: flex-end;
-  gap: 8px;
-}
-.superworker-page .superworker-ofab-door,
-.superworker-page .superworker-ofab-pin {
+/* A door is the command it opens the session with: glyph first, then the invocation in the code
+ * face every command on this panel wears — what the press will send, shown before the press. The
+ * pill's right edge sits on the fold disc's, so the stack reads as one object standing up. */
+.superworker-page .superworker-ofab-door {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
   height: 34px;
-  padding: 0;
+  gap: 7px;
+  padding: 0 12px 0 10px;
   background: var(--dsw-alias-bg-layer-2);
   border: 0;
+  border-radius: 999px;
+  corner-shape: round;
   color: var(--superworker-ink-2);
   cursor: pointer;
   /* The corner floats over the stage's windows, so it is the soft elevation material and nothing
    * else: the material carries its own hairline, and a border beside it would say it twice. */
   box-shadow: var(--dsw-elevation-soft);
   touch-action: manipulation;
-}
-/* The fold: a disc, the quiet shape a corner keeps. */
-.superworker-page .superworker-ofab-pin {
-  width: 34px;
-  border-radius: 50%;
-  corner-shape: round;
-}
-/* A door is the command it opens the session with: glyph first, then the invocation in the code
- * face every command on this panel wears — what the press will send, shown before the press. The
- * pill's right edge sits on the fold's, so the stack reads as one object standing up. */
-.superworker-page .superworker-ofab-door {
-  gap: 7px;
-  padding: 0 12px 0 10px;
-  border-radius: 999px;
-  corner-shape: round;
 }
 .superworker-page .superworker-ofab-door svg {
   flex: none;
@@ -122,8 +102,7 @@
   font-family: var(--ds-font-family-code);
   white-space: nowrap;
 }
-.superworker-page .superworker-ofab-door:hover:not(:disabled),
-.superworker-page .superworker-ofab-pin:hover:not(:disabled) {
+.superworker-page .superworker-ofab-door:hover:not(:disabled) {
   background: var(--dsw-alias-bg-layer-3);
   color: var(--superworker-ink-1);
 }
@@ -149,9 +128,6 @@
 .superworker-page .superworker-ofab-door:disabled {
   color: var(--superworker-ink-3);
   cursor: default;
-}
-.superworker-page .superworker-ofab svg {
-  display: block;
 }
 
 /* ---- The drawing's own switch --------------------------------------------- */

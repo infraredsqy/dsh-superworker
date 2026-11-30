@@ -196,9 +196,11 @@ workspace with a live `.superworker/` record (this repository has one):
 
 - **Live record across all views**: every view renders cleanly — Overview windows and rows,
   Map/Graph cards and edges, Achievements entries (one per delivered line, the latest delivery
-  first), Issue Pool readings, Spark Pool rows (promoted and dropped sparks join the parked rows
-  only with the spark pane's own lean/full switch on), and Instructions scopes (global and per-line
-  only; no per-node option in the scope selector).
+  first), Issue Pool readings, Spark Pool cards (a lone idea stands as one centred card; promoted
+  and dropped sparks return to the grid only with the spark pane's own lean/full switch, which
+  stands only while the pool holds closed history), and Instruction cards (one sentence per card in
+  a centred column; recording happens from the pane's corner disc, whose scope picker offers global
+  and per-line only — no per-node option).
 - **Header and the settings door**: the header stands in two rows — the brand mark and the workspace
   selector above, the row of views below — with the gear at the header's right end, outside that
   row. The gear opens the Settings view, and a second press returns to the view it was pressed from
@@ -250,13 +252,15 @@ workspace with a live `.superworker/` record (this repository has one):
   the record cannot be read.
 - **Partial workspace**: with only an issue pool or only a pipeline present, the absent view
   collapses to a single-line notice.
-- **Spark pane actions**: parking a spark lands in the record and clears the row only once it
-  landed; an open spark carries the set-aside action and a closed row carries none; a promoted
-  spark's association is a press that opens the overview scoped to its line, or focused on its
-  cell, while a word this record cannot seat stays plain text; an ask the map cannot land — a
-  delivered line the milestone switch took off the page, or a cell folded into its phase's card —
-  opens the Achievements page instead, where what the promotion became still stands; the pane's
-  lean/full switch and the settings page's row stay in step.
+- **Spark pane actions**: parking a spark happens in the pane's corner disc, and the write lands
+  and clears the form, folding the corner back, only once it landed — a refused write keeps the
+  reader's words, and a write still in flight holds the form; a parked card carries the set-aside
+  action, a promoted card carries what the record says the idea became, and a dropped card carries
+  none; a promoted spark's association is a press that opens the overview scoped to its line, or
+  focused on its cell, while a word this record cannot seat stays plain text; an ask the map cannot
+  land — a delivered line the milestone switch took off the page, or a cell folded into its phase's
+  card — opens the Achievements page instead, where what the promotion became still stands; the
+  pane's lean/full switch and the settings page's row stay in step.
 - **Interactive actions**: switch map layouts, change scope, pan and zoom the graph, press through
   every view in the row and every view waiting under More, switch locale, add/archive/delete an
   instruction, modify a setting to confirm disk persistence, and adopt the unassigned cells into a

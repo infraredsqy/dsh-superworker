@@ -1,6 +1,8 @@
 /**
- * The third pane of the main panel: the instruction book. A "record one" row (scope picker plus
- * verbatim text) plus a ledger grouped by scope.
+ * The third pane of the main panel: the instruction book. One card per sentence, in a centred
+ * reading column — the card opens with its own words, and its scope, its state and its day fold
+ * into the foot beside the actions. The record-one form has moved into the pane's own corner: the
+ * round `+` on the bottom-right edge, the same object the `当前` page hangs its standing doors on.
  *
  * The write side lives in the shell: adding, archiving, and reviving all go up through the
  * callbacks here, and whether the write landed is said by the callback's return value; delete only
@@ -11,16 +13,43 @@ import * as React from 'react'
 import type { InstructionScope } from '../host/gateway.ts'
 import type { CycleReading, InstructionReading, ProjectReading } from '../model/index.ts'
 import { dayParts, groupInstructions } from '../model/index.ts'
+import { LaunchCorner } from './launch-corner.tsx'
 import type { Translate } from './locale.ts'
 import { useT } from './locale.ts'
-import { dayLabel, groupWord, timeOf, unit } from './words.ts'
-import { FoldSection, PaneFrame } from './widgets.tsx'
+import { dayLabel, instructionScopeWord, timeOf } from './words.ts'
+import { PaneFrame } from './widgets.tsx'
 
-/** With archived entries collapsed, how many non-standing rows a group may show at most. */
-const NOTES_ROWS = 5
+/** The global entry's own scope value: first on the scope table, and where the picker starts. */
+const GLOBAL_VALUE = 'global'
+
+/** The three things the scope picker needs per entry: the scope word, which line, which cell. */
+interface ScopeChoice {
+  readonly value: string
+  readonly label: string
+  readonly scope: InstructionScope
+  readonly cycle: string
+}
 
 /**
- * The full layout of the notes pane: the "record one" row plus the ledger.
+ * Which entries the scope picker lists, and in which order: global, then the record's lines.
+ *
+ * The sentence has two levels to pick between — the whole project, or one line — and nothing
+ * narrower: what one cell needs is said in that cell's own spec, so the picker offers no entry for
+ * it.
+ *
+ * The global entry stands first, which is also what the picker falls back to when the previously
+ * picked line is gone. A line's own id is a record's word and is carried through as it stands.
+ */
+function scopeChoices(t: Translate, cycles: readonly CycleReading[]): readonly ScopeChoice[] {
+  const out: ScopeChoice[] = [{ value: GLOBAL_VALUE, label: t('common.global'), scope: 'global', cycle: '' }]
+  for (const cycle of cycles) {
+    out.push({ value: `cycle:${cycle.id}`, label: cycle.id, scope: 'cycle', cycle: cycle.id })
+  }
+  return out
+}
+
+/**
+ * The full layout of the notes pane: the reading column plus the record-one corner.
  * @param props - Visibility, whether to collapse to one sentence, the reading at this moment with
  *   the record's lines, the settings value for "show archived too", and where the add, archive,
  *   revive, and delete actions go.
@@ -37,15 +66,12 @@ export function NotesPane(props: {
 }): React.ReactElement {
   const t = useT()
   /* The record's lines come from the reading itself, not from a second prop carrying the same
-   * state: the scope picker cannot list a line the ledger below was not read with. */
+   * state: the scope picker cannot list a line the ledger beside it was not read with. */
   const cycles = props.project?.cycles ?? []
   return (
-    <PaneFrame id="notes" active={props.active} noNodes={props.noNodes} fill>
+    <PaneFrame id="notes" active={props.active} noNodes={props.noNodes} fill className="superworker-notes">
       {props.project === null ? null : (
-        <InstructionAdd cycles={cycles} onAdd={props.onAdd} />
-      )}
-      <div className="superworker-scroll" id="notes-scroll" role="region" aria-label={t('notes.scroll.aria')} tabIndex={0}>
-        {props.project === null ? null : (
+        <div className="superworker-scroll" id="notes-scroll" role="region" aria-label={t('notes.scroll.aria')} tabIndex={0}>
           <InstructionBook
             project={props.project}
             showArchived={props.showArchived}
@@ -53,74 +79,60 @@ export function NotesPane(props: {
             onRevive={props.onRevive}
             onDelete={props.onDelete}
           />
-        )}
-      </div>
+        </div>
+      )}
+      {props.project === null ? null : (
+        <LaunchCorner pinLabel={t('notes.launch.pin')}>
+          {(close, open) => <InstructionForm cycles={cycles} onAdd={props.onAdd} close={close} open={open} />}
+        </LaunchCorner>
+      )}
     </PaneFrame>
   )
 }
 
-/** The global entry's own scope value: first on the scope table, and where the picker starts. */
-const GLOBAL_VALUE = 'global'
-
-/** The three things the scope picker needs per entry: the scope word, which line, which cell. */
-interface ScopeChoice {
-  readonly value: string
-  readonly label: string
-  readonly scope: InstructionScope
-  readonly cycle: string
-}
-
 /**
- * Which entries the scope column lists, and in which order: global, then the
- * record's lines.
+ * The record-one form, unfolded out of the corner's own disc: scope, the sentence, and the two
+ * presses.
  *
- * The sentence has two levels to pick between — the whole project, or one
- * line — and nothing narrower: what one cell needs is said in that cell's own
- * spec, so the picker offers no entry for it.
- *
- * The global entry stands first, which is also what the picker falls back to when the previously
- * picked line is gone. A line's own id is a record's word and is carried through as it stands.
+ * Enter sends the sentence, Shift+Enter breaks a line; the words are cleared and the corner folds
+ * back only once the write lands — if the tool refuses, the user's own words stay in place, ready
+ * to be revised.
  */
-function scopeChoices(t: Translate, cycles: readonly CycleReading[]): readonly ScopeChoice[] {
-  const out: ScopeChoice[] = [{ value: GLOBAL_VALUE, label: t('common.global'), scope: 'global', cycle: '' }]
-  for (const cycle of cycles) {
-    out.push({ value: `cycle:${cycle.id}`, label: cycle.id, scope: 'cycle', cycle: cycle.id })
-  }
-  return out
-}
-
-/**
- * The "record one" row: scope picker + verbatim text, standing at the top of the pane.
- *
- * The sentence is cleared from the box only once the write lands: if the tool refuses, the user's
- * own words stay in place, ready to be revised.
- */
-function InstructionAdd(props: {
+function InstructionForm(props: {
   readonly cycles: readonly CycleReading[]
   readonly onAdd: (text: string, scope: InstructionScope, cycle: string) => Promise<boolean>
+  /** The corner's own fold: a landed write closes its corner with it. */
+  readonly close: () => void
+  /** Whether the fold stands: the first field is waiting for the reader the moment it does. */
+  readonly open: boolean
 }): React.ReactElement {
   const t = useT()
   const [text, setText] = React.useState('')
   const [picked, setPicked] = React.useState(GLOBAL_VALUE)
-  const box = React.useRef<HTMLInputElement | null>(null)
+  const box = React.useRef<HTMLTextAreaElement | null>(null)
   const choices = scopeChoices(t, props.cycles)
   /* The previously picked entry may be gone from the record; the global entry always stands first. */
   const chosen = choices.find((one) => one.value === picked) ?? choices[0] as ScopeChoice
+  React.useEffect(() => {
+    if (props.open) box.current?.focus()
+  }, [props.open])
 
-  const submit = (event: React.FormEvent<HTMLFormElement>): void => {
-    event.preventDefault()
+  const submit = (): void => {
     const said = text.trim()
     if (said.length === 0) {
       box.current?.focus()
       return
     }
     void props.onAdd(said, chosen.scope, chosen.cycle).then((accepted) => {
-      if (accepted) setText('')
+      if (accepted) {
+        setText('')
+        props.close()
+      }
     })
   }
 
   return (
-    <form className="superworker-add" id="add" onSubmit={submit}>
+    <form className="superworker-ofab-form" onSubmit={(event) => { event.preventDefault(); submit() }}>
       <span className="superworker-pick">
         <select
           aria-label={t('notes.scope.aria')}
@@ -130,22 +142,30 @@ function InstructionAdd(props: {
           {choices.map((one) => <option key={one.value} value={one.value}>{one.label}</option>)}
         </select>
       </span>
-      <input
+      <textarea
         ref={box}
-        type="text"
-        className="superworker-textin"
+        className="superworker-textin superworker-ofab-words"
         placeholder={t('notes.text.placeholder')}
         aria-label={t('notes.text.aria')}
         autoComplete="off"
         value={text}
         onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault()
+            submit()
+          }
+        }}
       />
-      <button type="submit" className="superworker-btn">{t('notes.add')}</button>
+      <div className="superworker-ofab-foot">
+        <button type="button" className="superworker-mini" onClick={props.close}>{t('common.cancel')}</button>
+        <button type="submit" className="superworker-btn">{t('notes.add')}</button>
+      </div>
     </form>
   )
 }
 
-/** The instructions cell: the ledger grouped by scope. */
+/** The instructions cell: one card per sentence, in the ledger's own order. */
 function InstructionBook(props: {
   readonly project: ProjectReading
   readonly showArchived: boolean
@@ -155,77 +175,44 @@ function InstructionBook(props: {
 }): React.ReactElement {
   const t = useT()
   const { project } = props
-  const [folded, setFolded] = React.useState<Readonly<Record<string, boolean>>>({})
-  const [open, setOpen] = React.useState<Readonly<Record<string, boolean>>>({})
 
-  /* Archived entries are collapsed by default: what still counts now is what a screen shows first.
-   * Once the settings row is turned on, they return to their sections, the actions at the row's
-   * right still usable. */
+  /* Archived entries are held back by default: what still counts now is what a screen shows first.
+   * Once the settings row is turned on, they return to the column, their actions still usable. */
   const visible = props.showArchived
     ? project.instructions
     : project.instructions.filter((entry) => entry.standing)
-  const groups = groupInstructions(project.cycles, visible)
   if (project.instructions.length === 0) {
     return <p className="superworker-innone">{t('notes.empty')}</p>
   }
+  if (visible.length === 0) {
+    return <p className="superworker-innone">{t('notes.empty-live')}</p>
+  }
+  /* The ledger's own order, kept whole: the model sorts every scope bucket (counting sentences
+   * first, newly spoken ones first) and the buckets stand in the record's own order, globals
+   * first — flattening the buckets is a reading, not a re-sort. */
+  const ordered = groupInstructions(project.cycles, visible).flatMap((group) => group.entries)
   return (
-    <React.Fragment>
-      {groups.length === 0
-        ? <p className="superworker-innone">{t('notes.empty-live')}</p>
-        : groups.map((group) => {
-          const live = group.entries.filter((entry) => entry.inForce).length
-          const isFolded = folded[group.key] === true
-          const isOpen = open[group.key] === true
-          const hidden = Math.max(0, group.entries.length - live - NOTES_ROWS)
-          const shown = isOpen ? group.entries : group.entries.slice(0, live + NOTES_ROWS)
-          return (
-            <FoldSection
-              key={group.key}
-              folded={isFolded}
-              onToggle={() => setFolded((table) => ({ ...table, [group.key]: !isFolded }))}
-              title={groupWord(t, group)}
-              figs={(
-                <React.Fragment>
-                  <b className="superworker-num">{live}</b>
-                  {t('notes.in-force')}
-                  {' · '}
-                  <b className="superworker-num">{group.entries.length}</b>
-                  {unit(t, 'notes.entries.one', 'notes.entries.other', group.entries.length)}
-                </React.Fragment>
-              )}
-            >
-              {shown.map((entry) => (
-                <InstructionRow
-                  key={entry.id}
-                  entry={entry}
-                  at={project.at}
-                  onArchive={props.onArchive}
-                  onRevive={props.onRevive}
-                  onDelete={props.onDelete}
-                />
-              ))}
-              {hidden > 0 && !isOpen
-                ? (
-                  <button type="button" className="superworker-trim" onClick={() => setOpen((table) => ({ ...table, [group.key]: true }))}>
-                    {t('common.expand-more', { count: hidden })}
-                  </button>
-                )
-                : null}
-              {hidden > 0 && isOpen
-                ? (
-                  <button type="button" className="superworker-trim" onClick={() => setOpen((table) => ({ ...table, [group.key]: false }))}>
-                    {t('common.collapse')}
-                  </button>
-                )
-                : null}
-            </FoldSection>
-          )
-        })}
-    </React.Fragment>
+    <div className="superworker-ins-stack">
+      {ordered.map((entry) => (
+        <InstructionCard
+          key={entry.id}
+          entry={entry}
+          at={project.at}
+          onArchive={props.onArchive}
+          onRevive={props.onRevive}
+          onDelete={props.onDelete}
+        />
+      ))}
+    </div>
   )
 }
 
-function InstructionRow(props: {
+/**
+ * One instruction card: the sentence itself, then the record's own annotation when it wrote one,
+ * and the foot — scope, state, and day at the left, the archive and delete hands at the right,
+ * out of the ink until the pointer or the keyboard reaches the card.
+ */
+function InstructionCard(props: {
   readonly entry: InstructionReading
   readonly at: Date
   readonly onArchive: (id: string) => void
@@ -235,30 +222,33 @@ function InstructionRow(props: {
   const t = useT()
   const { entry, at } = props
   const moment = entry.inForce ? entry.saidAt : (entry.closedAt ?? entry.saidAt)
-  const mark = entry.inForce ? '' : entry.standing ? t('notes.out-of-scope') : t('notes.archived-mark')
+  const mark = entry.inForce ? t('notes.state.live') : entry.standing ? t('notes.out-of-scope') : t('notes.archived-mark')
+  const said = entry.inForce ? t('notes.said-at') : t('notes.said-mark', { mark })
+  const day = dayLabel(t, dayParts(moment, at))
   return (
     <article className={`superworker-ins${entry.inForce ? '' : ' is-out'}`}>
       <div className="superworker-ins-text">{entry.text ?? ''}</div>
-      <div className="superworker-ins-read" title={`${entry.inForce ? t('notes.said-at') : t('notes.said-mark', { mark })} ${timeOf(t, moment, at)}`}>
-        {mark.length === 0 ? null : <span className="superworker-ins-mark">{mark}</span>}
-        <span className="superworker-num">{dayLabel(t, dayParts(moment, at))}</span>
+      {entry.note === undefined ? null : <div className="superworker-ins-note">{entry.note}</div>}
+      <div className="superworker-ins-foot">
+        <span className="superworker-ins-meta" title={`${said} ${timeOf(t, moment, at)}`}>
+          <span className="superworker-tag">{instructionScopeWord(t, entry)}</span>
+          <span className="superworker-ins-mark">{mark}</span>
+          {day.length === 0 ? null : <span className="superworker-num">{day}</span>}
+        </span>
+        <span className="superworker-ins-acts">
+          {entry.standing
+            ? <button type="button" className="superworker-mini" title={t('notes.archive.tip')} onClick={() => props.onArchive(entry.id)}>{t('common.archive')}</button>
+            : <button type="button" className="superworker-mini" title={t('notes.revive.tip')} onClick={() => props.onRevive(entry.id)}>{t('common.revive')}</button>}
+          <button
+            type="button"
+            className="superworker-mini"
+            title={t('notes.delete.tip')}
+            onClick={() => props.onDelete(entry)}
+          >
+            {t('common.delete')}
+          </button>
+        </span>
       </div>
-      <span className="superworker-ins-acts">
-        {entry.standing
-          ? <button type="button" className="superworker-mini" title={t('notes.archive.tip')} onClick={() => props.onArchive(entry.id)}>{t('common.archive')}</button>
-          : <button type="button" className="superworker-mini" title={t('notes.revive.tip')} onClick={() => props.onRevive(entry.id)}>{t('common.revive')}</button>}
-        <button
-          type="button"
-          className="superworker-mini"
-          title={t('notes.delete.tip')}
-          onClick={() => props.onDelete(entry)}
-        >
-          {t('common.delete')}
-        </button>
-      </span>
-      {entry.note === undefined ? null : (
-        <div className="superworker-ins-foot"><span className="superworker-ins-note">{entry.note}</span></div>
-      )}
     </article>
   )
 }

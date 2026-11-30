@@ -419,10 +419,10 @@ test('the spark pane opens on the parked ideas only; the platform switch puts th
     ['an idea parked for later', 'an idea turned into a node', 'an idea set aside'],
     'with the switch on the closed history joins the parked ideas, in reading order',
   )
-  const promoted = [...wide.container.querySelectorAll('#pane-spark .superworker-spark-row')]
+  const promoted = [...wide.container.querySelectorAll('#pane-spark .superworker-spark-card')]
     .find((row) => row.classList.contains('is-promoted'))
   assert.equal(promoted.querySelector('.superworker-spark-to').textContent, 'n2', 'the promoted row names what it became')
-  const dropped = [...wide.container.querySelectorAll('#pane-spark .superworker-spark-row')]
+  const dropped = [...wide.container.querySelectorAll('#pane-spark .superworker-spark-card')]
     .find((row) => row.classList.contains('is-dropped'))
   assert.equal(dropped.querySelector('.superworker-spark-to'), null, 'a dropped row draws no association')
   assert.deepEqual(wide.consoleErrors, [], 'there is an error in the console')

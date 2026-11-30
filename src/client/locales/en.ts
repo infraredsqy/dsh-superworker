@@ -78,8 +78,9 @@ export const en: Readonly<Record<WordKey, string>> = {
   'spark.state.dropped': 'Dropped',
   'spark.empty': 'This record holds no sparks yet.',
   'spark.list.aria': 'Spark pool',
-  /* The park-one row and the row's two hands. The promoted association's tip names where a press
-   * goes — the board, the same word the tab itself wears. */
+  /* The park-one form lives in the pane's own corner disc. The promoted association's tip names
+   * where a press goes — the board, the same word the tab itself wears. */
+  'spark.launch.pin': 'Park an idea',
   'spark.title.placeholder': 'Park an idea',
   'spark.title.aria': 'Park an idea',
   'spark.note.placeholder': 'Note (optional)',
@@ -206,6 +207,9 @@ export const en: Readonly<Record<WordKey, string>> = {
   'cell.stranded': 'This cell still has its dispatch claim on disk, but its session is gone: ask for `cycle retry {cycle} {node} --drop` to clear the claim, then `dispatch {cycle}` to open this round again.',
 
   /* ── The instruction ledger ───────────────────────────────────────────────────────────────── */
+  /* One card per sentence: the record-one form lives in the pane's own corner disc, and the card's
+   * foot carries the state word (counting / out of scope / archived) beside the scope and the day. */
+  'notes.launch.pin': 'Record an instruction',
   'notes.scroll.aria': 'User instructions',
   'notes.scope.aria': 'What this sentence governs',
   'notes.text.placeholder': 'Verbatim',
@@ -213,9 +217,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'notes.add': 'Add',
   'notes.empty': 'This record holds no instructions yet.',
   'notes.empty-live': 'No instruction is in force right now.',
-  'notes.in-force': ' in force',
-  'notes.entries.one': ' entry',
-  'notes.entries.other': ' entries',
+  'notes.state.live': 'In force',
   'notes.out-of-scope': 'Out of scope',
   'notes.archived-mark': 'Archived',
   'notes.said-at': 'said',

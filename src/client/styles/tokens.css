@@ -727,3 +727,125 @@
 .superworker-page .superworker-grip:focus-visible::after {
   opacity: 1;
 }
+
+/* ---- the launch corner -----------------------------------------------------
+ * The round `+` disc on a pane's bottom-right edge, and the compact record-one form a pane
+ * unfolds out of it — the `当前` page hangs its two session doors on the same disc (their own
+ * drawing is `overview.css`'s). Three views, one object, so the corner is stated here, once: the
+ * pane that carries it is its positioned ancestor, and it stands in every state that pane can be
+ * in, never scrolling away with the pane's own list. The stack hangs from the pane's right edge,
+ * so whatever unfolds grows upward and leftward out of the disc — the motion leaves from the
+ * element that was pressed, and nothing here animates a box that was never measured. */
+.superworker-page .superworker-ofab {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.superworker-page .superworker-ofab-pin {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0;
+  color: var(--superworker-ink-2);
+  cursor: pointer;
+  /* It floats over the pane's own readings, so it is the soft elevation material and nothing
+   * else: the material carries its own hairline, and a border beside it would say it twice. */
+  box-shadow: var(--dsw-elevation-soft);
+  border-radius: 50%;
+  corner-shape: round;
+  touch-action: manipulation;
+}
+
+.superworker-page .superworker-ofab-pin:hover:not(:disabled) {
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--superworker-ink-1);
+}
+
+/* While a call is out (or a pane has nothing to add to) the disc keeps its seat and loses its
+ * light — the dimmest ink that still clears the mark floor. */
+.superworker-page .superworker-ofab-pin:disabled {
+  color: var(--superworker-ink-3);
+  cursor: default;
+}
+
+.superworker-page .superworker-ofab svg {
+  display: block;
+}
+
+/* The compact form one view unfolds out of the disc: the fields are the panel's own objects — the
+ * picker and the text field this sheet states once — and this box only stands them in a column
+ * and gives them the room a sentence needs while it is typed. */
+.superworker-page .superworker-ofab-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 340px;
+  max-width: 100%;
+  padding: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  box-shadow: var(--dsw-elevation-soft);
+}
+
+.superworker-page .superworker-ofab-form .superworker-pick,
+.superworker-page .superworker-ofab-form .superworker-textin {
+  flex: none;
+}
+
+/* The picker spans the form the way the text field does, so the fields read as one column. */
+.superworker-page .superworker-ofab-form .superworker-pick {
+  align-self: stretch;
+}
+
+.superworker-page .superworker-ofab-form .superworker-pick select {
+  width: 100%;
+  min-width: 0;
+}
+
+.superworker-page .superworker-ofab-form .superworker-textin {
+  width: 100%;
+  padding: 5px 10px;
+  font: var(--dsw-font-xs-13);
+}
+
+/* The multi-line box: a sentence may need a second line, and the reader grows it themselves. */
+.superworker-page .superworker-ofab-form textarea.superworker-textin {
+  min-height: 68px;
+  resize: vertical;
+}
+
+.superworker-page .superworker-ofab-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* The unfold: opacity and a short rise out of the disc — the same motion the overview's doors
+ * make, so every version of the corner unfolds the same way. The reduced-motion rule at the top
+ * of this sheet spends the travel away and keeps the fold instant. */
+.superworker-page .superworker-ofab-form {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s linear 0.18s;
+  pointer-events: none;
+}
+
+.superworker-page .superworker-ofab.is-open .superworker-ofab-form {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: auto;
+}

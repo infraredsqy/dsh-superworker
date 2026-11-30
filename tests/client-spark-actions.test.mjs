@@ -1,17 +1,19 @@
-/* The spark pane's light interaction loop: the park-one row, the parked row's set-aside hand, the
- * way over to what a promotion became, and the pane's own detail switch.
+/* The spark pane's light interaction loop: the park-one form in the pane's own corner, the parked
+ * card's set-aside hand, the way over to what a promotion became, and the pane's own detail switch
+ * — with the two facts the page's shape hangs on: no closed history, no band, and one parked idea
+ * as one centred card.
  *
  * The data seam (no DOM): the two writes land on the endpoints the host answers, arguments passed
  * positionally, and the association's reading — cell, line, or a word this record cannot seat — is
  * a pure function held to without a page.
  *
- * The pane itself (on the built panel): the park-one row holds still while its write is in flight
- * and clears only when it landed; an open row wears the set-aside hand and a closed row wears none;
- * an association the record can seat is a press that opens the board scoped to the line — or, for a
- * cell, focused on that cell — an association the map cannot seat (a delivered line the milestone
- * switch took off the page, or a cell folded into its phase's card) opens the milestones page
- * instead, while one it cannot seat stays the static text it is; the pane's own switch leads the
- * filter and the settings row follows.
+ * The pane itself (on the built panel): the park-one form holds still while its write is in flight
+ * and clears — and folds its corner back — only when it landed; a parked card wears the set-aside
+ * hand and a closed card wears none; an association the record can seat is a press that opens the
+ * board scoped to the line — or, for a cell, focused on that cell — an association the map cannot
+ * seat (a delivered line the milestone switch took off the page, or a cell folded into its phase's
+ * card) opens the milestones page instead, while one it cannot seat stays the static text it is;
+ * the pane's own switch leads the filter and the settings row follows.
  *
  * Needs `lib/client.js` for the pane cases; `npm test` builds it first.
  *
@@ -195,7 +197,10 @@ const shownPane = (mounted) => [...mounted.container.querySelectorAll('.superwor
 
 /** Type into a field the way a real keypress lands: the native setter, then the input event. */
 const type = async (mounted, field, words) => {
-  const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLInputElement.prototype, 'value').set
+  const proto = field.tagName === 'TEXTAREA'
+    ? mounted.window.HTMLTextAreaElement.prototype
+    : mounted.window.HTMLInputElement.prototype
+  const setValue = Object.getOwnPropertyDescriptor(proto, 'value').set
   await mounted.act(async () => {
     setValue.call(field, words)
     field.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
@@ -207,12 +212,28 @@ const press = async (mounted, control) => {
   await mounted.settle()
 }
 
-test('the park-one row holds still while its write is in flight, clears when it lands, keeps the words when the pool refuses', { skip: bundleSkip }, async () => {
+/**
+ * The park-one form, unfolded out of the pane's own corner: the disc pressed, the form it holds
+ * read off the pane.
+ */
+async function openedSparkForm(mounted) {
+  const paneEl = pane(mounted)
+  await press(mounted, paneEl.querySelector('.superworker-ofab-pin'))
+  return {
+    corner: paneEl.querySelector('.superworker-ofab'),
+    title: paneEl.querySelector('.superworker-ofab-form input.superworker-textin'),
+    note: paneEl.querySelector('.superworker-ofab-form textarea'),
+    add: paneEl.querySelector('.superworker-ofab-form .superworker-btn'),
+    cancel: paneEl.querySelector('.superworker-ofab-form .superworker-mini'),
+  }
+}
+
+test('the park-one form holds still while its write is in flight, clears and closes when it lands, keeps the words when the pool refuses', { skip: bundleSkip }, async () => {
   const mounted = await sparkPane()
   try {
-    const title = pane(mounted).querySelector('.superworker-spark-titlein')
-    const note = pane(mounted).querySelector('.superworker-spark-notein')
-    const add = pane(mounted).querySelector('.superworker-add .superworker-btn')
+    const { corner, title, note, add, cancel } = await openedSparkForm(mounted)
+    assert.notEqual(corner, null, 'the spark pane carries the shared corner')
+    assert.notEqual(cancel, null, 'the form carries its way back out')
     await type(mounted, title, '  an idea worth parking  ')
     await type(mounted, note, '  keep this  ')
 
@@ -225,7 +246,7 @@ test('the park-one row holds still while its write is in flight, clears when it 
     await press(mounted, add)
     /* No workspace was picked in this boot, so the write carries the empty root: the session's own. */
     assert.deepEqual(said, [['render-check-session', '', 'an idea worth parking', 'keep this']],
-      'the row hands the words on trimmed, the note optional')
+      'the form hands the words on trimmed, the note optional')
     assert.equal(title.disabled, true, 'the title box does not take edits while the call is in flight')
     assert.equal(note.disabled, true, 'the note box does not either')
     assert.equal(add.disabled, true, 'the press does not fire twice')
@@ -234,36 +255,39 @@ test('the park-one row holds still while its write is in flight, clears when it 
     await mounted.settle()
     assert.equal(title.value, '', 'a landed write clears the idea')
     assert.equal(note.value, '', 'and the note beside it')
-    assert.equal(title.disabled, false, 'the row takes edits again once the write has landed')
+    assert.equal(title.disabled, false, 'the form takes edits again once the write has landed')
+    assert.equal(corner.classList.contains('is-open'), false, 'a landed write folds its own corner back')
 
+    await press(mounted, corner.querySelector('.superworker-ofab-pin'))
     await type(mounted, title, 'an idea the pool will refuse')
     mounted.port.addSpark = async () => ({ ok: false, code: 'tool-refused', detail: 'the pool said no' })
     await press(mounted, add)
     assert.equal(title.value, 'an idea the pool will refuse', 'a refused write keeps the reader\'s words for revision')
+    assert.equal(corner.classList.contains('is-open'), true, 'and the corner stands so the words can be revised')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
   }
 })
 
-test('a parked row wears the set-aside hand; a promoted or dropped row wears none', { skip: bundleSkip }, async () => {
+test('a parked card wears the set-aside hand; a promoted or dropped card wears none', { skip: bundleSkip }, async () => {
   const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
   try {
-    const rows = [...pane(mounted).querySelectorAll('.superworker-spark-row')]
-    const openRow = [...pane(mounted).querySelectorAll('.superworker-spark-row.is-open')][0]
-    assert.notEqual(openRow, null, 'the parked idea is on the page')
-    assert.notEqual(openRow.querySelector('.superworker-spark-acts .superworker-mini'), null, 'an open row carries the set-aside hand')
+    const cards = [...pane(mounted).querySelectorAll('.superworker-spark-card')]
+    const openCard = cards.find((card) => card.classList.contains('is-open'))
+    assert.notEqual(openCard, null, 'the parked idea is on the page')
+    assert.notEqual(openCard.querySelector('.superworker-spark-acts .superworker-mini'), null, 'a parked card carries the set-aside hand')
 
-    const promotedRow = rows.find((row) => row.classList.contains('is-promoted') && row.textContent.includes('an idea turned into a cell'))
-    assert.notEqual(promotedRow.querySelector('.superworker-spark-to'), null, 'a promoted row names what it became')
-    assert.equal(promotedRow.querySelector('.superworker-spark-acts'), null, 'and carries no set-aside hand')
-    const droppedRow = rows.find((row) => row.classList.contains('is-dropped'))
-    assert.equal(droppedRow.querySelector('.superworker-spark-to'), null, 'a set-aside row claims no association')
-    assert.equal(droppedRow.querySelector('.superworker-spark-acts'), null, 'and carries no hand either: it is already aside')
+    const promotedCard = cards.find((card) => card.classList.contains('is-promoted') && card.textContent.includes('an idea turned into a cell'))
+    assert.notEqual(promotedCard.querySelector('.superworker-spark-to'), null, 'a promoted card names what it became')
+    assert.equal(promotedCard.querySelector('.superworker-spark-acts'), null, 'and carries no set-aside hand')
+    const droppedCard = cards.find((card) => card.classList.contains('is-dropped'))
+    assert.equal(droppedCard.querySelector('.superworker-spark-to'), null, 'a set-aside card claims no association')
+    assert.equal(droppedCard.querySelector('.superworker-spark-acts'), null, 'and carries no hand either: it is already aside')
 
     const calls = []
     mounted.port.dropSpark = (...values) => { calls.push(values); return Promise.resolve({ ok: true, text: '' }) }
-    await press(mounted, openRow.querySelector('.superworker-spark-acts .superworker-mini'))
+    await press(mounted, openCard.querySelector('.superworker-spark-acts .superworker-mini'))
     assert.deepEqual(calls, [['render-check-session', '', 's-open']], 'the press hands the parked idea\'s id to the host')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
@@ -280,7 +304,7 @@ test('an association the record can seat is the way over: the board opens on tha
     useSessions: (select) => select({ ids: ['session-run'], byId: {} }),
   })
   try {
-    const go = [...pane(mounted).querySelectorAll('.superworker-spark-row.is-promoted .superworker-spark-to button')]
+    const go = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted .superworker-spark-to button')]
       .find((one) => one.textContent === 'n2')
     assert.notEqual(go, undefined, 'the seatable association is a press')
     await press(mounted, go)
@@ -305,7 +329,7 @@ test('an association the record can seat is the way over: the board opens on tha
 test('an association the record cannot seat stays text: no press, no false way over', { skip: bundleSkip }, async () => {
   const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
   try {
-    const ghostRow = [...pane(mounted).querySelectorAll('.superworker-spark-row.is-promoted')]
+    const ghostRow = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
       .find((row) => row.textContent.includes('an idea whose target is gone'))
     assert.notEqual(ghostRow, undefined, 'the promoted row is on the page')
     const tail = ghostRow.querySelector('.superworker-spark-to')
@@ -325,18 +349,66 @@ test('the pane\'s own switch leads the filter, and the settings row follows it',
     const segments = [...pane(mounted).querySelectorAll('.superworker-seg .superworker-segbtn')]
     assert.equal(segments.length, 2, 'two levels, both named')
     assert.equal(segments[0].getAttribute('aria-pressed'), 'true', 'the page opens on the parked ideas')
-    assert.equal(pane(mounted).querySelector('.superworker-spark-row.is-promoted'), null, 'the closed history is held back')
+    assert.equal(pane(mounted).querySelector('.superworker-spark-card.is-promoted'), null, 'the closed history is held back')
 
     await press(mounted, segments[1])
     assert.equal(segments[1].getAttribute('aria-pressed'), 'true', 'the press puts the switch in the other level')
-    assert.notEqual(pane(mounted).querySelector('.superworker-spark-row.is-promoted'), null, 'the closed history joins the page')
+    assert.notEqual(pane(mounted).querySelector('.superworker-spark-card.is-promoted'), null, 'the closed history joins the page')
     assert.ok(form.writes.some((write) => write.ops.some((op) => op.path[0] === 'showClosedSparks' && op.value === true)),
       'the same change is written back to the settings document')
 
     await press(mounted, segments[0])
-    assert.equal(pane(mounted).querySelector('.superworker-spark-row.is-promoted'), null, 'the history is held back again')
+    assert.equal(pane(mounted).querySelector('.superworker-spark-card.is-promoted'), null, 'the history is held back again')
     assert.ok(form.writes.some((write) => write.ops.some((op) => op.path[0] === 'showClosedSparks' && op.value === false)),
       'and the switch back is written back too')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+/**
+ * The same board with only parked ideas in the pool: no promoted spark, nothing set aside — no
+ * closed history anywhere for the band to stand over.
+ */
+const parkedOnlyRecord = () => {
+  const full = paneRecord()
+  full['.superworker/sparks.json'] = json({
+    version: 1,
+    sparks: {
+      's-one': spark({ id: 's-one', title: 'the first parked idea', created_at: '2026-01-10T00:00:00.000Z' }),
+      's-two': spark({ id: 's-two', title: 'the second parked idea', created_at: '2026-01-11T00:00:00.000Z' }),
+    },
+  })
+  return full
+}
+
+test('no closed history, no band, and no entry row at the top: the pool of parked ideas opens as the grid', { skip: bundleSkip }, async () => {
+  const mounted = await sparkPane({ record: parkedOnlyRecord() })
+  try {
+    const sparkPaneEl = pane(mounted)
+    assert.equal(sparkPaneEl.querySelector('.superworker-add'), null, 'the top entry row is gone: the pool is read, not edited from above')
+    assert.equal(sparkPaneEl.querySelector('.superworker-band'), null, 'no closed history, no lean/full pair and no census')
+    assert.notEqual(sparkPaneEl.querySelector('.superworker-ofab-pin'), null, 'the park-one form lives in the pane\'s own corner instead')
+    const cards = [...sparkPaneEl.querySelectorAll('.superworker-spark-card')]
+    assert.equal(cards.length, 2, 'both parked ideas are on the page')
+    assert.equal(sparkPaneEl.querySelector('.superworker-spark-grid.is-single'), null, 'two ideas flow as the grid')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('a lone parked idea stands as one centred card, with no band over it', { skip: bundleSkip }, async () => {
+  const lone = parkedOnlyRecord()
+  lone['.superworker/sparks.json'] = json({
+    version: 1,
+    sparks: { 's-one': spark({ id: 's-one', title: 'the only parked idea', created_at: '2026-01-10T00:00:00.000Z' }) },
+  })
+  const mounted = await sparkPane({ record: lone })
+  try {
+    assert.notEqual(pane(mounted).querySelector('.superworker-spark-grid.is-single'), null, 'one idea is one card, not a stretched grid')
+    assert.equal(pane(mounted).querySelector('.superworker-band'), null, 'and no band stands over a pool with no history')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -346,7 +418,7 @@ test('the pane\'s own switch leads the filter, and the settings row follows it',
 test('an association the map cannot seat opens the milestones page, not a board that points at nothing', { skip: bundleSkip }, async () => {
   const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
   try {
-    const rows = [...pane(mounted).querySelectorAll('.superworker-spark-row.is-promoted')]
+    const rows = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
     const pastLine = rows.find((row) => row.textContent.includes('an idea turned into a delivered line'))
     const go = pastLine?.querySelector('.superworker-spark-to button')
     assert.notEqual(go, undefined, 'the record still seats the word, so the way over stands')
@@ -364,7 +436,7 @@ test('an association the map cannot seat opens the milestones page, not a board 
 test('a cell folded into its phase\'s card lands on the milestones page too', { skip: bundleSkip }, async () => {
   const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true, showMilestones: true }) })
   try {
-    const rows = [...pane(mounted).querySelectorAll('.superworker-spark-row.is-promoted')]
+    const rows = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
     const pastCell = rows.find((row) => row.textContent.includes('an idea turned into a delivered cell'))
     const go = pastCell?.querySelector('.superworker-spark-to button')
     assert.notEqual(go, undefined, 'the fold keeps the word seatable, as a card of the past')

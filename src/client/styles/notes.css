@@ -1,75 +1,101 @@
-/* dsh-superworker · instructions —— the user's own sentences, ordered by placement: one sentence per
- * row, the sentence at left, its current reading at right (a counted one reports when it was said;
- * a not-counted one first reports what became of it, then the day). Grouping, sorting and whether
- * something counts all live in the model layer (`src/model`, the record's own business); this side
- * only draws. */
+/* dsh-superworker · instructions —— the user's own sentences, one card each in a centred reading
+ * column: the card opens with its sentence (the record's own annotation under it when it wrote
+ * one), and the foot folds the scope, the state and the day in beside the archive / revive and
+ * delete hands. Grouping, sorting and whether something counts all live in the model layer
+ * (`src/model`, the record's own business); this side only draws. The record-one form lives in the
+ * pane's own corner disc (the shared object `tokens.css` states), so this sheet holds no entry row
+ * of its own. */
+.superworker-page .superworker-pane.superworker-notes {
+  /* The corner disc hangs on the pane, so the pane is its positioned ancestor. */
+  position: relative;
+}
+
+/* The reading column: the cards stand centred at the reading width, and the foot's last row keeps
+ * the column off the pane's edge — above the corner disc, on the narrow panes where the two would
+ * otherwise meet. */
+.superworker-page .superworker-ins-stack {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 4px 0 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .superworker-page .superworker-ins {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 12px;
-  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 18px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
 }
 
-/* A hairline between rows: written the same way as the settings pane — the line is drawn between
-   two rows and none is left hanging at the end (in a short list that one is conspicuous and reads
-   as one more row coming). */
-.superworker-page .superworker-ins + .superworker-ins {
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
-}
-
+/* The sentence is the card's own opening: the reader's words, whole, wrapped — never clamped to a
+ * line, the way a reading column reads. */
 .superworker-page .superworker-ins-text {
-  grid-column: 1;
-  grid-row: 1;
   min-width: 0;
   font-size: 14px;
   line-height: 22px;
   color: var(--dsw-alias-label-primary);
   user-select: text;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
 .superworker-page .superworker-ins.is-out .superworker-ins-text {
   color: var(--dsw-alias-label-caption);
 }
 
-.superworker-page .superworker-ins-read {
-  grid-column: 2;
-  grid-row: 1;
-  /* The reading stands against the right edge, not against its own column's head: the actions
-     share the same cell, and the two layouts share one right edge, so neither pushes the other
-     forward. */
-  justify-self: end;
-  align-self: center;
+/* The closing remark the record itself wrote: indented one cell and edged with a thin line — the
+ * original is the user's words, this one the record's annotation; in the same color they would
+ * wrongly read as one paragraph. */
+.superworker-page .superworker-ins-note {
+  min-width: 0;
+  padding-left: 9px;
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+  font: var(--dsw-font-xxs-12);
+  line-height: 18px;
+  color: var(--dsw-alias-label-caption);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* The foot: scope, state and day at the left, the hands at the right. A long line id wraps the
+ * hands under the readings rather than squeezing either — the card grows, the words stay whole. */
+.superworker-page .superworker-ins-foot {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
-  white-space: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.superworker-page .superworker-ins-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
   font: var(--dsw-font-xxs-12);
   color: var(--dsw-alias-label-caption);
 }
 
+/* The state word: quiet ink in the meta line — the archive is said here, not by a pill on top of
+ * the card; the card's dimmed sentence carries the same fact. */
 .superworker-page .superworker-ins-mark {
+  flex: none;
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* A row-inline action: archive / restore / delete. They live in the same cell as the reading —
-   after DSH's sidebar row: with no pointer on it the cell holds only the reading (against the
-   right edge, pushing nothing), and once the pointer enters, the reading gives way and the actions
-   step up. Two layouts share one cell, and the sentence column's width never moves, so no text
-   re-flows when the layout swaps.
-   Unpointed, it is uninked but still occupies its cell and still reachable: keyboard Tab reveals
-   it on the spot — an invisible button that cannot be touched cannot be clicked either.
-   When a row carries more than one action (delete standing beside archive), they line up in this
-   cell — the same feel, and still no change to the row's width. */
+/* A card-inline action: archive / restore / delete — after DSH's sidebar row: with no pointer on
+ * it the foot holds only its readings, and once the pointer enters, the hands step up.
+ * Unpointed, they are uninked but still occupy their cell and still reachable: keyboard Tab
+ * reveals them on the spot — an invisible button that cannot be touched cannot be clicked either. */
 .superworker-page .superworker-ins-acts {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: end;
-  align-self: start;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
 }
@@ -85,80 +111,12 @@
   pointer-events: auto;
 }
 
-.superworker-page .superworker-ins:hover .superworker-ins-read,
-.superworker-page .superworker-ins:focus-within .superworker-ins-read {
-  visibility: hidden;
-}
-
-/* On devices with no hover, both layouts stand at once: the actions stay out and the reading yields to a third column. */
+/* On devices with no hover, the hands stand at once. */
 @media (hover: none) {
-  .superworker-page .superworker-ins {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-
-  .superworker-page .superworker-ins-read {
-    grid-column: 2;
-  }
-
-  .superworker-page .superworker-ins-acts {
-    grid-column: 3;
-  }
-
   .superworker-page .superworker-ins .superworker-mini {
     opacity: 1;
     pointer-events: auto;
   }
-}
-
-.superworker-page .superworker-ins-foot {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-top: 3px;
-}
-
-/* The closing remark takes its own line, indented one cell and edged with a thin line: the
-   original is the user's words, this one the record's own annotation; in the same color they
-   would wrongly read as one paragraph. */
-.superworker-page .superworker-ins-note {
-  min-width: 0;
-  padding-left: 9px;
-  border-left: 0.5px solid var(--dsw-alias-border-l2);
-  font: var(--dsw-font-xxs-12);
-  color: var(--dsw-alias-label-caption);
-  user-select: text;
-}
-
-.superworker-page .superworker-sec.is-folded .superworker-ins {
-  display: none;
-}
-
-/* ---- Add a note: the sentence verbatim, the scope named --------------------
- * It stands at the very top of this pane: first write what is to be said, then read down the
- * entries currently governing me. */
-.superworker-page .superworker-add {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 10px;
-}
-
-/* This scope field is the same object as the workspace one (`.superworker-pick`, living in tokens.css): the
-   same arrow, the same outline, the same type tier. It runs a little wider — words like "this
-   cell" or "this line" are shorter than workspace names, but the option list below must be wider
-   than the field, and 96px is the floor at which that column reads comfortably. */
-.superworker-page .superworker-add .superworker-pick select {
-  min-width: 96px;
-}
-
-/* The sentence field is the panel's text field (the object `tokens.css` states); this row gives it
- * the reading tier's type and the room its scope and press leave. */
-.superworker-page .superworker-add .superworker-textin {
-  padding: 5px 10px;
-  font: var(--dsw-font-xs-13);
 }
 
 /* The nothing-here reading: say which it is — "none in force right now", or "the record never had any". */

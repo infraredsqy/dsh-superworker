@@ -17,3 +17,12 @@ export function visibleSparkRows(pool: SparkPoolReading, showClosed: boolean): r
 export function hiddenSparkCount(pool: SparkPoolReading, showClosed: boolean): number {
   return pool.rows.length - visibleSparkRows(pool, showClosed).length
 }
+
+/**
+ * Whether the pool holds any closed spark at all — promoted or set aside, whatever the filter
+ * says. This is the band's own fact: the lean/full switch and its census are a choice about
+ * history, and a pool with no history offers no choice to draw.
+ */
+export function hasClosedSparks(pool: SparkPoolReading): boolean {
+  return pool.census.promoted > 0 || pool.census.dropped > 0
+}

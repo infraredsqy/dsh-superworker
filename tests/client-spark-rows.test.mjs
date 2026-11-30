@@ -1,17 +1,20 @@
-/* The spark pane's one filter: which rows the page draws.
+/* The spark pane's own judgements, held without a DOM: which rows the page draws, and whether the
+ * pool holds closed history for the band to stand over.
  *
  * The platform switch ("show promoted and dropped sparks") is the only thing that decides whether
  * the closed history joins the parked ideas, and it is held to here without a DOM: the function is
  * the pane's whole judgement, the model layer already ordered the rows, and filtering shows fewer
  * rows without re-sorting them. The default is the one that matters: with the switch off, a promoted
- * or dropped spark is not on the page at all.
+ * or dropped spark is not on the page at all. The band's fact is the other one: the lean/full pair
+ * and its census stand only while a promoted or a set-aside spark exists — a pool with no history
+ * offers no choice to draw.
  *
  *   node --test tests/client-spark-rows.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readSparks } from '../src/model/index.ts'
-import { hiddenSparkCount, visibleSparkRows } from '../src/client/spark-rows.ts'
+import { hasClosedSparks, hiddenSparkCount, visibleSparkRows } from '../src/client/spark-rows.ts'
 import { AT, spark } from './helpers/record-fixtures.mjs'
 
 const POOL = readSparks(Object.fromEntries([
@@ -48,4 +51,14 @@ test('a pool with nothing closed has nothing held back, and an empty pool is emp
   assert.deepEqual(visibleSparkRows(empty, false), [])
   assert.deepEqual(visibleSparkRows(empty, true), [])
   assert.equal(hiddenSparkCount(empty, false), 0)
+})
+
+test('the band fact: a pool with closed history has some, and a pool of parked ideas alone has none', () => {
+  assert.equal(hasClosedSparks(POOL), true, 'the mixed pool holds a promoted and a dropped spark')
+  assert.equal(hasClosedSparks(readSparks({ s1: spark({ id: 's1' }) }, AT)), false, 'parked ideas alone are no history')
+  assert.equal(hasClosedSparks(readSparks({}, AT)), false, 'an empty pool has no history either way')
+  assert.equal(hasClosedSparks(readSparks({
+    gone: spark({ id: 'gone', status: 'dropped', created_at: '2026-03-02T00:00:00.000Z' }),
+    more: spark({ id: 'more', created_at: '2026-03-03T00:00:00.000Z' }),
+  }, AT)), true, 'one set-aside spark is history, whatever else is parked')
 })
