@@ -41,6 +41,7 @@ import {
   cyclePolicy,
   cycleRecordOrRefuse,
   cycleScheduleBlock,
+  cycleSinkIds,
   notHoldingError,
   readStateLedger,
   resolveDefaultCycle,
@@ -840,6 +841,10 @@ export function createConductorNamespace(
           // ── step 3: the drain seam — only a finished subgraph with an empty hand reaches it ──
           const nodesNow = (await readGraphSnapshot(paths)).nodes;
           if (cycleDrainReady(current, nodesNow)) {
+            // The drain has no "next node" to splice in front of: its insertions hang behind every sink
+            // of the subgraph instead, so a landed round is the delivered bundle's downstream — the line
+            // judged as one — and the map draws it off the line's ends rather than adrift.
+            const sinks = cycleSinkIds(current, nodesNow);
             const drain = await pluginContext({ cycle: current, nodeId: null });
             const drainOffers = await collectOffers('cycle_drain', drain.ctx, drain.folders, drain.warnings, false, drain.assembly);
             warnings = [...warnings, ...drain.warnings];
@@ -849,7 +854,7 @@ export function createConductorNamespace(
                 // Counted at the same moment as the close seam's insertions: a drain offer that
                 // lands its node and fails right after is still an insertion, and step 4's
                 // milestone reading must not fire over work the line does not own yet.
-                const applied = await applyInsertion(root, dag, offer, null, null, {
+                const applied = await applyInsertion(root, dag, offer, sinks, null, {
                   onAdded: (id) => {
                     inserted += 1;
                     landed.push(id);

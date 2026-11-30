@@ -60,15 +60,16 @@ export interface ApplyInsertionOptions {
 
 /**
  * The whole landing of one offer: `add` (the text is evaluated first, so a builder that explodes leaves
- * nothing behind) → writing spec.md → the edges. `closed` is the node this close closes (the insertion hangs
- * behind it); `targetId` is the node originally picked (only with it is the other end wired; the drain seam has
- * no edge to tear, so it passes null twice).
+ * nothing behind) → writing spec.md → the edges. `closed` names what the insertion hangs behind: the close
+ * seam names the one node being closed (with `targetId`, the node this close would have opened next, the
+ * insertion splices itself in front of it); the drain seam names every sink of the subgraph it re-opens, so
+ * the landed node reads as the line's downstream rather than a stray nothing owes.
  */
 export async function applyInsertion(
   root: string,
   dag: DagNamespace,
   offer: NormalizedOffer,
-  closed: string | null,
+  closed: string | readonly string[] | null,
   targetId: string | null,
   options: ApplyInsertionOptions = {},
 ): Promise<AppliedInsertion> {
@@ -87,14 +88,15 @@ export async function applyInsertion(
   options.onAdded?.(added.id);
 
   // The edges land separately in a fixed order: depend after add (depend pushes the new node's updated_at one more
-  // notch, and that is the shape of the bytes on disk). The other end is wired only when there is a before (without
-  // removing the old before→after edge the graph would cycle); the closing seam has no picking step, so targetId is
-  // always null.
-  if (closed !== null) {
-    await dag.link(added.id, closed);
+  // notch, and that is the shape of the bytes on disk). One `link` call covers the whole behind-list: every edge
+  // lands or none does. The other end is wired only when exactly one node is named (without removing the old
+  // before→after edge the graph would cycle); the closing seam has no picking step, so targetId is always null.
+  const behind = closed === null ? [] : Array.isArray(closed) ? [...closed] : [closed];
+  if (behind.length > 0) {
+    await dag.link(added.id, behind);
   }
-  if (closed !== null && targetId !== null) {
-    await dag.unlink(targetId, closed);
+  if (behind.length === 1 && targetId !== null) {
+    await dag.unlink(targetId, behind[0]!);
     await dag.link(targetId, added.id);
   }
 

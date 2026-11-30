@@ -150,6 +150,8 @@ describe('the drain inserts an acceptance round', () => {
       expect(warningsOf(line)).toEqual([]);
       const record = await lab.superworker.ledger.dag.get(rows[0]!.id);
       expect(record!.status).toBe('todo');
+      // The round hangs behind the delivered bundle: the subgraph's only sink is its only upstream.
+      expect(record!.dependencies).toEqual([work]);
       // The review round runs on its own: auto, never downgraded to a checkpoint.
       expect(record!.mode).toBe('auto');
       expect(record!.inserted_by).toBe(IDENTITY);
@@ -159,6 +161,33 @@ describe('the drain inserts an acceptance round', () => {
       expect(shown.nodes).toContain(rows[0]!.id);
       const plan = await lab.superworker.conductor.next({ cycle: 'c1' });
       expect(plan.action).toBe('dispatch');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a drained line hangs the round behind every sink of its subgraph, not behind one step', async () => {
+    const lab = makeLab('sw-review-sinks-');
+    try {
+      await lab.superworker.ledger.init();
+      const head = (await lab.superworker.ledger.dag.add({ title: 'the head' })).id;
+      const tail = (await lab.superworker.ledger.dag.add({ title: 'the tail' })).id;
+      const side = (await lab.superworker.ledger.dag.add({ title: 'the side branch' })).id;
+      await lab.superworker.ledger.dag.link(tail, head);
+      await lab.superworker.ledger.dag.setStatus(head, 'completed');
+      await lab.superworker.ledger.dag.setStatus(tail, 'completed');
+      await lab.superworker.ledger.dag.setStatus(side, 'completed');
+      putSignal(lab.root, 'c1', tail);
+      drainedCycle(lab.root, 'c1', [head, tail, side], tail);
+      putForkGrounds(lab, 'c1');
+      installShipped(lab);
+      await closer(lab).close({ cycle: 'c1', node: tail });
+      const rows = await insertedRows(lab);
+      expect(rows).toHaveLength(1);
+      const record = await lab.superworker.ledger.dag.get(rows[0]!.id);
+      // The ends only: the head is spoken for by the tail; the tail and the side branch are the
+      // delivered frontier, named in the line's own order.
+      expect(record!.dependencies).toEqual([tail, side]);
     } finally {
       lab.cleanup();
     }

@@ -304,6 +304,16 @@ export function cycleDrainReady(record: CycleRecord, nodes: NodeMap): boolean {
   return cycleHoldingIds(record).length === 0 && cycleUnfinished(record, nodes).length === 0;
 }
 
+/** The ends of one line's subgraph: the colored nodes no other colored node depends on — what the drain's insertions hang behind, so a landed round is downstream of the whole delivered bundle rather than of one step. */
+export function cycleSinkIds(record: CycleRecord, nodes: NodeMap): string[] {
+  const colored = cycleNodesOf(record);
+  const depended = new Set<string>();
+  for (const id of colored) {
+    for (const dep of nodes[id]?.dependencies ?? []) depended.add(dep);
+  }
+  return colored.filter((id) => !depended.has(id));
+}
+
 /** The explicit pause bit: a line the word `cycle pause` put on pause. Absent reads as not paused. */
 export function cyclePaused(record: CycleRecord): boolean {
   return record.paused === true;
