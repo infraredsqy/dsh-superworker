@@ -245,8 +245,20 @@ workspace with a live `.superworker/` record (this repository has one):
   moves — and `Esc`, a press on the drawing, or an answer closes it.
 - **Board band**: the three-way drawing switch holds the band's left end and the count of what is in
   hand its right, and neither moves as the drawings change; the count pills (`waiting` / `running` /
-  `ready`) match the detail segments, follow the line a jump scopes the page to, and omit empty
-  segments rather than printing zeros.
+  `ready`) read the in-hand buckets rather than the list's sections, follow the line a jump scopes
+  the page to, and omit empty segments rather than printing zeros.
+- **Detail drawing**: the board's second drawing is the record's complete list, one section per line
+  — the lines still in play first, in the record's own order and open; the delivered lines after,
+  latest delivery first, folded until asked; and one trailing section for the cells no line owns,
+  open while something in it is still owed, folded once nothing is. A folded head counts the cells
+  it still holds, and an archived line's head names its last delivery. A line with no cell draws no
+  section, a cell two lines claim stands in each of them, and within a section the cells stand in
+  the triage order — a person's wait first, then what a line is on, what may start, what still owes
+  a prerequisite, and the settled last. Each line's head carries a second press — view map — which
+  lands the board on its map with that line in scope, drawn whole whatever its state; the press is
+  its own target and never folds the section. The rows keep their readings and their two presses —
+  the session a cell was born in, and a fresh session for a cell that may start — and under a scope
+  the page holds the one section the reader asked for.
 - **Overview windows**: primary nameplate extends cleanly to the left without clipping; child window
   titles stay on one line inside the frame; overflowing rows fade at the top with no scrollbar; all
   four animations fire at the right moments (window enter, window exit, new row arrival, waiting

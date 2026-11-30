@@ -228,8 +228,14 @@ export const zh = {
   'milestones.plate.seconds.measured': ' 已测 {nodes} 个节点合计',
 
   /* ── The list ─────────────────────────────────────────────────────────────────────────────── */
+  /* 明细按管线（Cycle）组织，完整呈现全部节点：在办管线置顶展开，已归档管线按最近交付倒序
+   * 折在下方，无归属的孤立格收在末尾一组。折起时组头右侧的数字带单位说这一组还收着几格；
+   * 已归档管线的组头同时说出它最后一次交付的时刻。组头还有第二个入口「查看地图」：那条管线
+   * 自己在地图上的样子——它与折叠是同一行上的两个控件，所以按下它不会顺手把这一组展开或收起。
+   * 末尾一组的名字就是页首那道未归属门的词：同一件事，说同一个词。 */
   'detail.folded.cells.one': ' 格',
   'detail.folded.cells.other': ' 格',
+  'detail.map': '查看地图',
   /* The one action a ready cell carries: the host opens the session itself, the plan's first
    * instruction goes in verbatim. */
   'node.open': '开会话',

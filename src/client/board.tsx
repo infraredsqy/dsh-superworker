@@ -277,6 +277,7 @@ export function BoardPane(props: {
         stranded={props.stranded}
         openingNode={props.openingNode}
         onOpenNode={props.onOpenNode}
+        onTopology={props.onTopology}
       />
     </PaneFrame>
   )

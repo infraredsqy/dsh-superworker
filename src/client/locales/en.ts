@@ -202,8 +202,16 @@ export const en: Readonly<Record<WordKey, string>> = {
   'milestones.plate.seconds.measured': ' measured over {nodes} nodes',
 
   /* ── The list ─────────────────────────────────────────────────────────────────────────────── */
+  /* The list reads one section per line: the lines still in play on top and open, the delivered
+   * lines after in the order the past is read and folded, and the cells no line owns in one
+   * trailing section. A folded section's head counts what it still holds, an archived line's head
+   * names its last delivery beside it, and the head carries a second press, "View map": that
+   * line's own drawing. It stands beside the fold as its own control, so asking for the map never
+   * folds the section on its way out. The trailing section says the gate's own word — one fact,
+   * one word, wherever it is met. */
   'detail.folded.cells.one': ' cell',
   'detail.folded.cells.other': ' cells',
+  'detail.map': 'View map',
   'node.open': 'Open session',
   /* The stranded dispatch: the claim is on disk, the session is gone. The sentence names the two
    * record words the remedy names, and the exact word line, so it can be followed as it is read. */

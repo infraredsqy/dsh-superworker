@@ -677,3 +677,175 @@ test('an achievement\'s topology press lands its line on the map: the line reads
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   await mounted.unmount()
 })
+
+/* A record with a live line whose cells sit in every state at once (in a record order nothing to do
+ * with the triage order), two delivered lines delivered in the opposite of their record order, and
+ * two cells no line owns, one still owed: the shape the list's sections have to read honestly. */
+const mixedRecord = () => ({
+  '.superworker/ideas.json': json({
+    nodes: {
+      s1: { title: 'a settled step', mode: 'auto', status: 'completed', created_at: '2026-02-01T00:00:00.000Z', completed_at: '2026-02-02T00:00:00.000Z', dependencies: [] },
+      b1: { title: 'a blocked step', mode: 'auto', status: 'todo', created_at: '2026-02-01T00:00:00.000Z', dependencies: ['r1'] },
+      y1: { title: 'a ready step', mode: 'auto', status: 'todo', created_at: '2026-02-01T00:00:00.000Z', dependencies: ['s1'] },
+      r1: { title: 'a held step', mode: 'auto', status: 'todo', created_at: '2026-02-01T00:00:00.000Z', dependencies: ['s1'] },
+      v1: { title: 'a parked step', mode: 'auto', status: 'shelved', created_at: '2026-02-01T00:00:00.000Z', dependencies: [] },
+      p1: { title: 'an early phase step', mode: 'auto', status: 'completed', created_at: '2026-02-01T00:00:00.000Z', completed_at: '2026-02-02T09:00:00.000Z', dependencies: [] },
+      p2: { title: 'its follower', mode: 'auto', status: 'completed', created_at: '2026-02-02T00:00:00.000Z', completed_at: '2026-02-03T09:00:00.000Z', dependencies: ['p1'] },
+      q1: { title: 'a newer phase step', mode: 'auto', status: 'completed', created_at: '2026-02-03T00:00:00.000Z', completed_at: '2026-02-05T09:00:00.000Z', dependencies: [] },
+      strayDone: { title: 'a stray settled cell', mode: 'auto', status: 'completed', created_at: '2026-01-15T00:00:00.000Z', completed_at: '2026-01-16T00:00:00.000Z', dependencies: [] },
+      strayOwed: { title: 'a stray owed cell', mode: 'auto', status: 'todo', created_at: '2026-02-06T00:00:00.000Z', dependencies: [] },
+    },
+  }),
+  '.superworker/state.json': json({
+    cycles: [
+      {
+        id: 'live',
+        title: 'the open line',
+        created_at: '2026-02-01T00:00:00.000Z',
+        updated_at: '2026-02-06T00:00:00.000Z',
+        policies: { issue_pool_weight_limit: 8 },
+        nodes: ['s1', 'b1', 'y1', 'r1', 'v1'],
+        holding: [{ id: 'r1', since: '2026-02-06T00:00:00.000Z' }],
+        path: [
+          { node: 's1', started_at: '2026-02-01T00:00:00.000Z', ended_at: '2026-02-02T00:00:00.000Z', result: 'completed' },
+        ],
+      },
+      {
+        /* The older delivery, first in the record: the section order must be the past's, not the record's. */
+        id: 'phase-old',
+        title: 'an older phase',
+        created_at: '2026-02-01T00:00:00.000Z',
+        updated_at: '2026-02-03T09:00:00.000Z',
+        policies: { issue_pool_weight_limit: 8 },
+        nodes: ['p1', 'p2'],
+        holding: [],
+        path: [
+          { node: 'p1', started_at: '2026-02-01T08:00:00.000Z', ended_at: '2026-02-02T09:00:00.000Z', result: 'completed' },
+          { node: 'p2', started_at: '2026-02-02T09:00:00.000Z', ended_at: '2026-02-03T09:00:00.000Z', result: 'completed' },
+        ],
+      },
+      {
+        id: 'phase-new',
+        title: 'a newer phase',
+        created_at: '2026-02-03T00:00:00.000Z',
+        updated_at: '2026-02-05T09:00:00.000Z',
+        policies: { issue_pool_weight_limit: 8 },
+        nodes: ['q1'],
+        holding: [],
+        path: [
+          { node: 'q1', started_at: '2026-02-04T09:00:00.000Z', ended_at: '2026-02-05T09:00:00.000Z', result: 'completed' },
+        ],
+      },
+    ],
+  }),
+})
+
+/** The list's sections, in page order, with each one's head word and fold state as the reader sees them. */
+const listSections = (container) => [...container.querySelectorAll('#pane-nodes .superworker-sec')]
+const sectionHeadWord = (section) => section.querySelector('.superworker-rowhead-key').textContent
+const sectionExpanded = (section) => section.querySelector('.superworker-rowhead').getAttribute('aria-expanded')
+const sectionRows = (section) => [...section.querySelectorAll('.superworker-row')].map((row) => row.getAttribute('data-id'))
+
+test('the list reads one section per line: the work in play open and triaged, the delivered lines folded until asked, the unowned closing the page', { skip: bundleSkip }, async () => {
+  const mounted = await mountBuiltPanel({ record: mixedRecord() })
+  await openPane(mounted, 'pane-nodes')
+  await openDrawing(mounted, 'detail')
+
+  /* The order and the words: the live line, the delivered lines newest delivery first, then the
+   * cells no line owns — under the gate's own word for them. */
+  assert.deepEqual(
+    listSections(mounted.container).map(sectionHeadWord),
+    ['the open line', 'a newer phase', 'an older phase', word('board.unassigned.aria')],
+    'the sections read the work first, the past after, the unowned last',
+  )
+  /* The defaults are the sections' own reading: the past folds, the work in hand and a stray section
+   * still owed stand open. */
+  assert.deepEqual(
+    listSections(mounted.container).map(sectionExpanded),
+    ['true', 'false', 'false', 'true'],
+    'the live line stands open, the delivered lines folded, the owed strays open',
+  )
+  /* The live line's rows stand in the triage order: a person's wait, the line's hand, what may
+   * start, what still owes, the settled. */
+  assert.deepEqual(sectionRows(listSections(mounted.container)[0]), ['v1', 'r1', 'y1', 'b1', 's1'],
+    'the section\'s cells read in the priority order, not the record\'s')
+
+  /* Unfolding an archived section reveals its whole line. The folded count is the head's own
+   * reading while it is folded, and the line's delivery moment stands beside it. */
+  const expand = async (at) => {
+    const section = listSections(mounted.container)[at]
+    await mounted.act(async () => { section.querySelector('.superworker-rowhead').dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+    await mounted.settle()
+    return listSections(mounted.container)[at]
+  }
+  let older = await expand(2)
+  assert.equal(sectionExpanded(older), 'true', 'the press opens the folded phase')
+  assert.deepEqual(sectionRows(older), ['p1', 'p2'], 'the unfolded phase shows its line whole')
+  older = await expand(2)
+  assert.equal(sectionExpanded(older), 'false', 'and a second press folds it back')
+
+  /* The head's map ask is the section's second control: it stands the map in front with the line as
+   * the scope, and the fold stays exactly where the reader left it. */
+  const newer = listSections(mounted.container)[1]
+  assert.equal(sectionExpanded(newer), 'false', 'the asked phase is still folded before the press')
+  await mounted.act(async () => { newer.querySelector('.superworker-detail-map').dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+  await mounted.settle()
+  assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'the ask stands the map in front')
+  assert.deepEqual(drawnCells(mounted.container).sort(), ['q1'], 'the map draws the asked line\'s own cells')
+  assert.ok(mounted.container.querySelector('#pane-nodes #map-lens').textContent.includes('a newer phase'),
+    'the pill names the line the ask landed on')
+
+  /* The scope is the page's one answer, so the list reads the same line — the section the reader
+   * folded stays folded, the ask never having moved it. */
+  await openDrawing(mounted, 'detail')
+  const scoped = listSections(mounted.container)
+  assert.deepEqual(scoped.map(sectionHeadWord), ['a newer phase'], 'the list reads the line the map was asked for')
+  assert.deepEqual(scoped.map(sectionExpanded), ['false'], 'the ask did not fold or unfold the section')
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  await mounted.unmount()
+})
+
+test('the unowned section folds once nothing in it is still owed', { skip: bundleSkip }, async () => {
+  /* Everything delivered, and one settled cell no line ever owned: the strays are the record's past
+   * too, so the section stands folded with the delivered lines. */
+  const record = () => ({
+    '.superworker/ideas.json': json({
+      nodes: {
+        x1: { title: 'a delivered step', mode: 'auto', status: 'completed', created_at: '2026-02-01T00:00:00.000Z', completed_at: '2026-02-02T00:00:00.000Z', dependencies: [] },
+        stray: { title: 'a stray settled cell', mode: 'auto', status: 'completed', created_at: '2026-01-15T00:00:00.000Z', completed_at: '2026-01-16T00:00:00.000Z', dependencies: [] },
+      },
+    }),
+    '.superworker/state.json': json({
+      cycles: [
+        {
+          id: 'phase-one',
+          title: 'a delivered phase',
+          created_at: '2026-02-01T00:00:00.000Z',
+          updated_at: '2026-02-02T00:00:00.000Z',
+          policies: { issue_pool_weight_limit: 8 },
+          nodes: ['x1'],
+          holding: [],
+          path: [
+            { node: 'x1', started_at: '2026-02-01T00:00:00.000Z', ended_at: '2026-02-02T00:00:00.000Z', result: 'completed' },
+          ],
+        },
+      ],
+    }),
+  })
+  const mounted = await mountBuiltPanel({ record: record() })
+  await openPane(mounted, 'pane-nodes')
+  await openDrawing(mounted, 'detail')
+
+  const sections = listSections(mounted.container)
+  assert.deepEqual(sections.map(sectionHeadWord), ['a delivered phase', word('board.unassigned.aria')],
+    'the delivered line and the settled strays, the strays closing the page')
+  assert.deepEqual(sections.map(sectionExpanded), ['false', 'false'], 'both are the record\'s past, and both stand folded')
+
+  /* The strays are still on the page behind their fold: the list is where a cell is looked for, and
+   * the fold hides it without taking it off the record's reading. */
+  await mounted.act(async () => { sections[1].querySelector('.superworker-rowhead').dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+  await mounted.settle()
+  assert.deepEqual(sectionRows(listSections(mounted.container)[1]), ['stray'], 'the folded strays unfold to their cells')
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  await mounted.unmount()
+})

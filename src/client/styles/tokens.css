@@ -576,6 +576,27 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* The head row that carries a second control beside the fold: the fold's button takes the room
+ * left of it and the aside stands at the row's end, so the two presses are two targets and a press
+ * on one can never land in the other. The row owns the gap under the head — the button inside it
+ * gives its own margin up — so the rhythm a lone head sets is the rhythm this row keeps. */
+.superworker-page .superworker-rowhead-bar {
+  flex: none;
+  width: 100%;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.superworker-page .superworker-rowhead-bar .superworker-rowhead {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
 /* The tail's own expand control: it reports how many rows are still folded
  * under it. Hover moves the fill under a row that is a control, never the
  * surface of a card. */

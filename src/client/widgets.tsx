@@ -77,28 +77,41 @@ export function PaneFrame(props: {
  * folded state is controlled — the caller owns it, one boolean or one key in its own table, so a
  * pane that folds by a table of its own keeps that table.
  *
- * The figures row (`figs`) stands at the head's right end; `null` stands none. `figsClass` carries
- * an extra class on that row — the detail's folded count wears the rule that prints it only while
- * folded.
+ * The figures row (`figs`) stands at the head's right end; `null` stands none — a reading the
+ * caller withdraws while the section is open carries its own class and hides itself (the list's
+ * folded count does).
+ *
+ * `aside` is a control that stands on the head row but is not the fold: the head's own button stays
+ * the fold and the aside renders beside it, so a press on it can never fold the section — the same
+ * two-controls-one-row shape the chronicle's entries draw. Absent, the head button stands alone
+ * exactly as it always has.
  */
 export function FoldSection(props: {
   readonly title: React.ReactNode
   /** The head's right end: the counts, already spelled by the caller; `null` stands none. */
   readonly figs?: React.ReactNode
-  /** An extra class for the figures row, on top of the row's own. */
-  readonly figsClass?: string | undefined
+  /** A control beside the fold, about the section rather than its rows; `null` stands none. */
+  readonly aside?: React.ReactNode
   readonly folded: boolean
   readonly onToggle: () => void
   readonly children?: React.ReactNode
 }): React.ReactElement {
+  const head = (
+    <button type="button" className="superworker-rowhead" aria-expanded={!props.folded} onClick={props.onToggle}>
+      <span className="superworker-rowhead-key">{props.title}</span>
+      {props.figs === undefined || props.figs === null ? null : (
+        <span className="superworker-rowhead-figs">{props.figs}</span>
+      )}
+    </button>
+  )
   return (
     <section className={`superworker-sec${props.folded ? ' is-folded' : ''}`}>
-      <button type="button" className="superworker-rowhead" aria-expanded={!props.folded} onClick={props.onToggle}>
-        <span className="superworker-rowhead-key">{props.title}</span>
-        {props.figs === undefined || props.figs === null ? null : (
-          <span className={`superworker-rowhead-figs${props.figsClass === undefined ? '' : ` ${props.figsClass}`}`}>{props.figs}</span>
-        )}
-      </button>
+      {props.aside === undefined || props.aside === null ? head : (
+        <div className="superworker-rowhead-bar">
+          {head}
+          {props.aside}
+        </div>
+      )}
       {props.children}
     </section>
   )
