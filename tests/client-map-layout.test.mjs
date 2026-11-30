@@ -558,12 +558,20 @@ test('milestones: a line is one only once it is archived, and only while it stil
   assert.equal(milestones[0].count, 3)
   assert.deepEqual(milestones[1].nodeIds, ['b1'])
 
-  /* A line archived by its walked path and owning nothing has nothing to fold: no card for it. */
+  /* A line the record wrote no coloring for stands for the cells its own path walked — the older
+   * shape of a line, and a delivered one is not left off the past because of it. One that walked
+   * nothing (and colored nothing) still owns nothing: there is no card to draw. */
   const walked = readingOf({
     nodes: { only: node({ completed_at: '2026-03-10T09:00:00.000Z' }) },
     cycles: [{ id: 'old', path: [{ node: 'only', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-10T09:00:00.000Z', result: 'completed' }] }],
   })
-  assert.deepEqual(readMilestones(walked), [], 'an archived line that colored nothing in has no cells to stand for')
+  assert.deepEqual(readMilestones(walked).map((one) => one.nodeIds), [['only']],
+    'a line that colored nothing in but walked a delivered cell stands for that cell')
+  const empty = readingOf({
+    nodes: { other: node({ completed_at: '2026-03-10T09:00:00.000Z' }) },
+    cycles: [{ id: 'old' }],
+  })
+  assert.deepEqual(readMilestones(empty), [], 'a line that colored and walked nothing has no cells to stand for')
 })
 
 test('milestones: the completion moment is the last of its cells, and a phase whose cells carry none says so', () => {

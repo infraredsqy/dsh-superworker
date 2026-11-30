@@ -15,8 +15,11 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { cssBlocks, stripComments } from './lib/cssrules.mjs'
-import { LAYER_CLASSES, SHEETS } from './lib/sheets.mjs'
+import { SHEETS } from './lib/sheets.mjs'
+/* The cascade and the colour arithmetic both live in the shared library: the unit suite reads the
+ * chronicle's two dots through the same functions, so "which of two inks is heavier" has one
+ * implementation rather than two that can disagree. */
+import { palettesOf, inkOnGround, parseRules, resolveVars, varNames, winningDeclaration, inheritedDeclaration, colorOf } from './lib/palette.mjs'
 
 const argv = process.argv.slice(2)
 const argOf = (flag) => {
@@ -35,147 +38,13 @@ const STYLES = join(ROOT, 'src', 'client', 'styles')
  * An input of this check, not a preview asset: it lives here, with the checker. */
 const THEME_SHEET = join(ROOT, 'tools', 'theme.css')
 
-/* ------------------------------------------------------------------ parsing */
+/* ------------------------------------------------- parsing and colour */
 
-/* The layer classes the shipped sheets lead their selectors with — one per cell, read off the
- * shipping manifest (tools/lib/sheets.mjs) rather than kept as a second copy here: a sheet added to
- * the table is a layer class here too, and a class no sheet leads with is not one. The names go into
- * a regular expression below, so the leading dot comes off. */
-const LAYER_NAMES = LAYER_CLASSES.map((one) => one.replace(/^\./u, ''))
-
-/**
- * Fold a shipped selector back into the page shape this checker asks its questions in.
- *
- * The sheets are stored in the shape they ship in, so a selector leads with its cell's layer class
- * (`.superworker-page .superworker-cell`, `.is-embed.superworker-issue .superworker-band`, and plain `.superworker-page` for the page
- * root). Every expectation downstream — the mark table's `.superworker-cell` / `.is-P0`, the per-name
- * rules, the palette map's `:root` / `body` — is written in the sheets' page shape, and those
- * expectations are the check's whole point, so the shape is restored once here rather than rewritten
- * in a dozen places. Only the first class comes off: `.is-embed.superworker-issue .superworker-page` is a rule whose
- * layer prefix is real and whose subject is a `.superworker-page` inside it.
- *
- * A selector that was nothing but the layer class becomes `body` — the page root the panel's own
- * declarations were written on. (`:root` and `body` collapse into one layer class on the way in, so
- * the checker reads them all as `body`, which is where the theme's aliases are declared too.)
- */
-function bareSelector(selector) {
-  const one = new RegExp(`\\.(?:${LAYER_NAMES.join('|')})(?![\\w-])`, 'u')
-  if (!one.test(selector)) return selector
-  const tidy = selector.replace(one, '').trim().replace(/^[>+~]\s*/u, '').replace(/\s+/gu, ' ')
-  if (tidy.length === 0) return 'body'
-  return tidy.startsWith('::') ? `*${tidy}` : tidy
-}
-
-/**
- * Every rule in a sheet, in source order, flattened across at-rules. The walk itself —
- * comment stripping, brace balancing, the descent into every at-rule's body — is the
- * shared one (tools/lib/cssrules.mjs); this checker's strategy is `'all'`, so a rule
- * inside any at-rule, `@keyframes` steps included, is asked the same questions.
- * @param {string} css - stylesheet text.
- * @returns {{selectors: string[], declarations: [string, string][], at: string}[]}
- */
-const parseRules = (css) => cssBlocks(stripComments(css), { descend: 'all' })
-  .filter((block) => block.kind === 'rule')
-  .map((block) => ({
-    selectors: block.prelude.split(',').map(s => bareSelector(s.trim())).filter(Boolean),
-    declarations: block.body.split(';').map(p => p.trim()).filter(p => p.includes(':')).map((p) => {
-      const colon = p.indexOf(':')
-      return [p.slice(0, colon).trim(), p.slice(colon + 1).trim()]
-    }),
-    at: block.at,
-  }))
-
-const varNames = (value) => [...value.matchAll(/var\(\s*(--[\w-]+)/g)].map(([, name]) => name)
-
-/**
- * Substitute var() references until none are left, looking each name up in the
- * given map (fallback text wins only when the name is absent and the reference
- * carries one). Cycle-safe.
- */
-function resolveVars(value, map, seen = new Set()) {
-  let out = value
-  for (let pass = 0; pass < 12; pass += 1) {
-    if (!out.includes('var(')) break
-    let changed = false
-    out = out.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)/g, (whole, name, fallback) => {
-      if (seen.has(name)) return whole
-      const found = map.get(name)
-      if (found === undefined) return fallback !== undefined ? fallback.trim() : whole
-      changed = true
-      seen.add(name)
-      return found
-    })
-    if (!changed) break
-  }
-  return out
-}
-
-/* ------------------------------------------------------------------- colour */
-
-function parseColor(text) {
-  const value = text.trim()
-  const hex = value.match(/^#([0-9a-f]{3,8})$/i)
-  if (hex) {
-    const d = hex[1]
-    const wide = d.length > 4
-    const step = wide ? 2 : 1
-    const part = (n) => parseInt(d.slice(n * step, n * step + step).padEnd(step, d[0]), 16)
-    const alpha = wide && d.length === 8 ? part(3) / 255 : 1
-    return { r: part(0), g: part(1), b: part(2), a: alpha }
-  }
-  const rgb = value.match(/^rgba?\(([^)]+)\)$/i)
-  if (rgb) {
-    const parts = rgb[1].split(/[\s,/]+/).filter(Boolean).map(Number)
-    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 }
-  }
-  return undefined
-}
-
-function colorOf(value) {
-  const direct = parseColor(value)
-  if (direct) return direct
-  const mix = value.match(/color-mix\(\s*in\s+srgb\s*,\s*(.+?)\s+([\d.]+)%\s*,\s*(transparent|#[0-9a-f]{3,8}|rgba?\([^)]*\))\s*\)/i)
-  if (!mix) return undefined
-  const base = colorOf(mix[1])
-  const weight = Number(mix[2]) / 100
-  if (!base) return undefined
-  if (mix[3].toLowerCase() === 'transparent') return { ...base, a: base.a * weight }
-  const other = colorOf(mix[3])
-  if (!other) return undefined
-  const share = 1 - weight
-  return {
-    r: base.r * weight + other.r * share,
-    g: base.g * weight + other.g * share,
-    b: base.b * weight + other.b * share,
-    a: base.a * weight + other.a * share,
-  }
-}
-
-function over(ink, ground) {
-  if (ink.a >= 1) return ink
-  return {
-    r: ink.r * ink.a + ground.r * (1 - ink.a),
-    g: ink.g * ink.a + ground.g * (1 - ink.a),
-    b: ink.b * ink.a + ground.b * (1 - ink.a),
-    a: 1,
-  }
-}
-
-const channel = (c) => {
-  const s = c / 255
-  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
-}
-const luminance = ({ r, g, b }) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
-
-/** WCAG contrast ratio. */
-function contrast(ink, ground) {
-  const a = luminance(over(ink, ground))
-  const b = luminance(ground)
-  const [hi, lo] = a > b ? [a, b] : [b, a]
-  return (hi + 0.05) / (lo + 0.05)
-}
-
-const hex = (c) => '#' + [c.r, c.g, c.b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase()
+/* The selector folding, the sheet walk, the two palettes and the WCAG arithmetic all come from
+ * `tools/lib/palette.mjs`: the unit suite reads the chronicle's two dots through the same
+ * functions, so the answer to "which of these two inks is heavier" is computed once. What stays
+ * this file's is which marks the panel paints, what floors they answer to, and every other
+ * question below. */
 
 /* -------------------------------------------------------------------- input */
 
@@ -208,30 +77,9 @@ const rel = (p) => relative(ROOT, p).split(sep).join('/')
 const themeRules = parseRules(read(THEME_SHEET))
 const panelFiles = panelSheets.map(path => ({ path, rules: parseRules(read(path)) }))
 
-/* Token map per palette: theme `:root` then the palette block, then every panel
- * sheet's own `:root`-ish declarations (last wins, which is how the ramp's
- * per-day ink is read). */
-function paletteMap(palette) {
-  const map = new Map()
-  const collect = (rules, test) => {
-    for (const rule of rules) {
-      if (!rule.selectors.some(test)) continue
-      for (const [name, value] of rule.declarations) if (name.startsWith('--')) map.set(name, value)
-    }
-  }
-  collect(themeRules, s => s === ':root')
-  collect(themeRules, s => s === 'body')
-  if (palette === 'dark') collect(themeRules, s => s.includes('data-ds-dark-theme'))
-  // Panel sheets: `body` first (the panel's own ladder lives there, beside the
-  // theme's aliases), then `:root` numbers, then the per-state declarations. The
-  // sheets are stored layer-prefixed; `bareSelector` folds them back to this shape.
-  for (const file of panelFiles) collect(file.rules, s => s === 'body')
-  for (const file of panelFiles) collect(file.rules, s => s === ':root')
-  for (const file of panelFiles) collect(file.rules, s => /^\.superworker-/.test(s) && s.includes('['))
-  return map
-}
-
-const PALETTES = { light: paletteMap('light'), dark: paletteMap('dark') }
+/* Both palettes, built by the shared walker in the cascade's own order: the theme's `:root` and
+ * `body`, the dark block, then every shipped sheet's own declarations, last wins. */
+const PALETTES = palettesOf(themeRules, panelFiles)
 
 /* Section banners carry names, not numbers: the source's blocks are laid out by subject, not
  * in report order, and a number here would drift against the report's own index. The report
@@ -549,6 +397,17 @@ const FLOOR = { A: floorOf('--superworker-mark-floor', 3), B: floorOf('--superwo
  * (`.superworker-card`, `--dsw-alias-bg-layer-1`) and a detail row (`.superworker-row`,
  * `--dsw-alias-bg-base`) — so one row per place.
  */
+/* The chronicle's two dots are the one pair of marks on this page that are told apart by an ancestor
+ * class (`is-major` on the entry), so each row describes the instance it is about in full: a routine
+ * dot is a dot inside an entry that is NOT major, and the emphasis is one inside an entry that is.
+ * One class, two inks — and `element` is what keeps the cascade from reading the wrong one. */
+const ROUTINE_DOT = '.superworker-chron-entry:not(.is-major) .superworker-chron-dot'
+
+/* The ground the opened entry's cells land on is the rule that paints it, read through the same
+ * cascade as the ink: a table that keeps its own copy of the patch would pass while the sheet painted
+ * something else, which is exactly the drift this whole reading exists to catch. */
+const PATCH_ROW = '.superworker-chron-rows'
+
 const MARKS = [
   { what: 'register mark · resolved', where: '.superworker-cell', property: 'background', ink: 'var(--superworker-ink-2)', ground: '--dsw-alias-bg-base', tier: 'A' },
   { what: 'card state mark · entering next', where: '.superworker-card .superworker-state.is-next', decl: '.superworker-state.is-next', property: 'border', ink: 'var(--superworker-ink-3)', ground: '--dsw-alias-bg-layer-1', tier: 'A' },
@@ -599,55 +458,187 @@ const MARKS = [
   { what: 'overview broken window · the frame', where: '.superworker-opane.is-broken', property: 'border-color', ink: 'var(--superworker-state-fail)', ground: '--dsw-alias-bg-base', tier: null },
   { what: 'overview broken window · the fault line', where: '.superworker-ofault-n', property: 'color', ink: 'var(--superworker-state-fail)', ground: '--dsw-alias-bg-layer-1', tier: null },
   { what: 'overview running window · the ring head', where: '.superworker-oring', property: 'border-top-color', ink: 'var(--superworker-state-run)', ground: '--dsw-alias-bg-layer-1', tier: null },
-  { what: 'the theme\'s own idle point (the basis of the 1.5 floor)', where: null, property: null, ink: 'var(--dsw-alias-state-idle-primary)', ground: '--dsw-alias-bg-base', tier: null },
+  /* The chronicle's one emphasis: a batch big enough to stand apart takes the delivered hue on its
+   * dot and on its count. The hue is read toward the reading ink (`--superworker-state-done-ink`,
+   * `tokens.css`) because the theme's success green does not clear the light palette — so the two
+   * marks answer the A floor on both palettes, and the next palette or surface to move this
+   * emphasis meets a failure here rather than a page nobody can read.
+   *
+   * `above` is the other half of that judgment, and the half a per-mark floor cannot make: the
+   * emphasis is the page's one mark that must stand ahead of the routine deliveries beside it, so
+   * its ink is compared with the routine dot's on the same ground. Two marks each clearing 3:1 can
+   * still be ordered backwards — which is exactly what happened once, and the floors said nothing. */
+  { what: 'chronicle dot · a batch that stands apart', where: '.superworker-chron-entry.is-major .superworker-chron-dot', element: '.superworker-chron-entry.is-major .superworker-chron-dot', property: 'background', ink: 'var(--superworker-state-done-ink)', ground: '--dsw-alias-bg-base', tier: 'A', above: 'chronicle dot · a routine delivery' },
+  { what: 'chronicle count · a batch that stands apart', where: '.superworker-chron-entry.is-major .superworker-chron-nodes', property: 'color', ink: 'var(--superworker-state-done-ink)', ground: '--dsw-alias-bg-layer-1', tier: 'A' },
+  /* The routine delivery's dot is the ladder's quiet step: an ordinary closing is the page's common
+   * case, and the emphasis above is the one thing on this page that has to be found first. So this
+   * dot takes the dimmest alias step that still clears the mark floor (`--superworker-ink-3`) — a
+   * mark the reader resolves one at a time, standing on the page's own ground (the dot hangs outside
+   * its entry's box) — and the heaviest ink on the page stays the batch that stands apart. It is
+   * listed above the emphasis in the comparison, so the pair is read as the order it draws.
+   *
+   * Its `where` is the selector the sheet states and its `element` the instance the reading is about
+   * — a dot in an entry that is not a batch. The two differ because the emphasis is drawn by a
+   * higher-specificity rule of the same element: read without the instance, the cascade would hand
+   * every dot the batch's ink and the order below would never see the two ranks it is comparing. */
+  { what: 'chronicle dot · a routine delivery', where: ROUTINE_DOT, property: 'background', ink: 'var(--superworker-ink-3)', ground: '--dsw-alias-bg-base', tier: 'A' },
+  /* The kind pill on a delivered line: the shared `.superworker-tag` capsule (`tokens.css`), the same
+   * object the settings page's layer chip wears — so a line's work kind is a small solid thing beside
+   * the moment, and its ink has to clear the mark floor on both palettes like every other mark here. */
+  { what: 'chronicle kind pill · the line\'s work kind', where: '.superworker-tag', property: 'color', ink: 'var(--dsw-alias-label-tertiary)', ground: '--dsw-alias-bg-layer-1', tier: 'A' },
+  /* The opened entry lays a second ground under the rows it was folded over, and the caption every
+   * reading row carries (`.superworker-rowtime`) stands on it. That ground is one step darker than
+   * the page's, so this ink lost contrast simply by being moved here — and nothing in the table said
+   * so, because the table had no row for the patch. Two rows state the relation, not a number: the
+   * reference is the caption as it stands on the page's own base, and the patch row has to keep at
+   * least that much contrast (`notBelow`). The sheet answers it by giving the caption on the patch the
+   * row's own secondary ink — one step heavier, the ink the rest of the row's figures already wear —
+   * so a surface that keeps darkening meets this row instead of a caption nobody can read. */
+  { what: 'chronicle row caption · on the page\'s own base', where: '.superworker-rowtime', property: 'color', ink: 'var(--dsw-alias-label-caption)', ground: '--dsw-alias-bg-base', tier: null },
+  { what: 'chronicle opened row · the moment caption', where: '.superworker-chron-rows .superworker-rowtime', property: 'color', ink: 'var(--dsw-alias-label-secondary)', ground: { patchOf: PATCH_ROW }, groundLabel: 'the opened entry\'s patch', under: 'var(--dsw-alias-bg-layer-1)', tier: null, notBelow: 'chronicle row caption · on the page\'s own base' },
+  /* The theme's own idle point (the basis of the 1.5 floor) */
 ]
 
-const findDeclaration = (selector, property) => {
-  for (const file of panelFiles) {
-    for (const rule of file.rules) {
-      if (!rule.selectors.includes(selector)) continue
-      const hit = rule.declarations.find(([p]) => p === property)
-      if (hit) return { file, value: hit[1] }
-    }
-  }
-  return undefined
-}
+/* One accurate reading is enough for a mark: a declaration whose whole value is a colour (a
+ * `background`, a `color`) is measured as it stands, so a mark whose winning statement changed its
+ * token is read as the colour the page paints; a composite one (`box-shadow`, `border`) measures the
+ * ink the table names inside it, which is what the ratio has always been taken of. */
+const isColour = (value) => colorOf(resolveVars(value, PALETTES.light)) !== undefined
 
+/* The mark's ink is read off the cascade, not off a selector's text: what the table states is the
+ * value the page's winning declaration must carry, and the winning declaration is the one the
+ * browser would paint (`cascadeFor` ranks `!important`, then specificity, then the manifest's sheet
+ * order). A rule that restates the same selector later, or a more specific rule above it, is exactly
+ * how an ink moves without the table's own line changing — that is the shape this reading exists to
+ * catch, and reading the first matching declaration instead would miss it. The single reading is the
+ * one `tests/client-milestones.test.mjs` takes through the same library, so the guard and the suite
+ * cannot disagree about which statement is in force. */
 const readings = []
 let markFailures = 0
 for (const mark of MARKS) {
-  const decl = mark.decl ?? mark.where
-  if (decl !== null) {
-    const found = findDeclaration(decl, mark.property)
-    if (!found) {
+  const element = mark.element ?? mark.decl ?? mark.where
+  let ink = mark.ink
+  if (element !== null) {
+    const won = winningDeclaration(element, mark.property, panelFiles)
+    if (won === undefined) {
       markFailures += 1
-      fail('mark rule missing', `${decl} { ${mark.property} } (${mark.what})`)
+      fail('mark rule missing', `${element} { ${mark.property} } (${mark.what})`)
       continue
     }
-    if (!found.value.includes(mark.ink)) {
+    if (!won.value.includes(mark.ink)) {
       markFailures += 1
-      fail('mark ink moved', `${decl} { ${mark.property}: ${found.value} } — the table reads ${mark.ink} (${mark.what})`)
+      fail('mark ink moved', `${element} { ${mark.property}: ${won.value} } from ${rel(won.file)} — the table reads ${mark.ink} (${mark.what})`)
       continue
     }
+    /* What is measured is the colour, and some of these marks are declared inside a composite value
+     * (`box-shadow: inset 0 0 0 1px var(--ink-2)`): the winning declaration carrying the table's ink
+     * is the reading, and the ink the table names inside it is what the ratio is taken of. */
+    ink = isColour(won.value) ? won.value : mark.ink
   }
-  const row = { what: mark.what, where: mark.where ?? '(theme)', ink: mark.ink, ground: mark.ground, tier: mark.tier, floor: mark.tier === null ? null : FLOOR[mark.tier], reading: {} }
+  /* A row's ground is either a theme alias the table names (read as `var(…)`) or the rule that
+   * paints it — for a ground the sheet composes itself, its value has to come from the sheet, or the
+   * table would keep a separate copy of the patch and pass while the page painted a deeper one. */
+  const ground = typeof mark.ground === 'object' && mark.ground.patchOf !== undefined
+    ? (() => {
+        const won = winningDeclaration(mark.ground.patchOf, 'background', panelFiles)
+        return won === undefined ? undefined : won.value
+      })()
+    : (mark.ground.startsWith('--') ? `var(${mark.ground})` : mark.ground)
+  if (ground === undefined) {
+    markFailures += 1
+    fail('mark ground missing', `${mark.ground.patchOf ?? mark.ground} paints no ground (${mark.what})`)
+    continue
+  }
+  const under = mark.under ?? 'var(--dsw-alias-bg-base)'
+  const row = { what: mark.what, where: element ?? '(theme)', ink, expected: mark.ink, ground, groundLabel: mark.groundLabel ?? (typeof mark.ground === 'string' ? mark.ground : mark.ground.patchOf), notBelow: mark.notBelow, tier: mark.tier, floor: mark.tier === null ? null : FLOOR[mark.tier], reading: {}, base: {} }
   for (const palette of ['light', 'dark']) {
-    const map = PALETTES[palette]
-    const ink = colorOf(resolveVars(mark.ink, map))
-    const ground = colorOf(resolveVars(`var(${mark.ground})`, map))
-    if (!ink || !ground) {
+    const measured = inkOnGround(ink, ground, PALETTES[palette], under)
+    if (measured === undefined) {
       markFailures += 1
-      fail('mark ink unresolvable', `${mark.what} (${palette}): ${mark.ink} / ${mark.ground}`)
+      fail('mark ink unresolvable', `${mark.what} (${palette}): ${ink} / ${ground}`)
       continue
     }
-    const ratio = contrast(ink, ground)
-    row.reading[palette] = { ratio, ink: hex(over(ink, ground)), ground: hex(ground) }
-    if (row.floor !== null && ratio < row.floor) {
+    row.reading[palette] = measured
+    if (row.floor !== null && measured.ratio < row.floor) {
       markFailures += 1
-      fail('mark under its floor', `${mark.what} (${palette}): ${ratio.toFixed(2)}:1 < ${row.floor}:1`)
+      fail('mark under its floor', `${mark.what} (${palette}): ${measured.ratio.toFixed(2)}:1 < ${row.floor}:1`)
     }
+    /* A mark that has to hold on a new ground gets the relation to the mark it stands beside — read
+     * in the second pass below, where every row's reading exists. */
   }
   readings.push(row)
+}
+
+/* The other half of the mark judgment: a mark that has to stand ahead of another mark on the page.
+ * A floor only says "this can be resolved"; it cannot say which of two resolvable inks is the
+ * heavier one, and two marks can each clear 3:1 while the pair is drawn in the wrong order — a
+ * routine delivery ending up the darkest thing on a page whose one emphasis is a batch. So a mark
+ * naming an `above` is compared with that mark's ink, on that mark's own ground, in both
+ * palettes: the emphasis has to be the weaker-or-equal never, always strictly the stronger.
+ *
+ * The comparison is on the ratio against the ground both are drawn on, which is what "heavier"
+ * means to a reader: how far the ink stands off the page. Stated as a relation, not a number, so
+ * the palette may move without this check pinning a value.
+ */
+let rankFailures = 0
+const rankOf = new Map(readings.map((row) => [row.what, row]))
+for (const mark of MARKS) {
+  if (mark.above === undefined) continue
+  const emphatic = rankOf.get(mark.what)
+  const routine = rankOf.get(mark.above)
+  if (emphatic === undefined || routine === undefined) {
+    rankFailures += 1
+    fail('mark rank unreadable', `${mark.what} above ${mark.above}: one of the two has no reading`)
+    continue
+  }
+  if (emphatic.ground !== routine.ground) {
+    rankFailures += 1
+    fail('mark rank across two grounds', `${mark.what} (${emphatic.ground}) above ${mark.above} (${routine.ground}): the two are drawn on one surface or not comparable`)
+    continue
+  }
+  for (const palette of ['light', 'dark']) {
+    const hi = emphatic.reading[palette]
+    const lo = routine.reading[palette]
+    if (hi === undefined || lo === undefined) {
+      rankFailures += 1
+      fail('mark rank unreadable', `${mark.what} above ${mark.above} (${palette}): a mark did not resolve`)
+      continue
+    }
+    if (!(hi.ratio > lo.ratio)) {
+      rankFailures += 1
+      fail('mark drawn under the mark it must lead', `${mark.what} (${palette}): ${hi.ratio.toFixed(2)}:1 must stand strictly above ${mark.above} at ${lo.ratio.toFixed(2)}:1`)
+    }
+  }
+}
+
+/* The third relation a mark can owe: "this ground is new, so do not read worse than where this ink
+ * stood before". A patch laid under a row costs its caption contrast, and "still clears its floor" is
+ * not the promise — the promise is that the new surface does not quietly undo the reading the old one
+ * already earned. So a row naming a `notBelow` is compared with that row's reading in both palettes:
+ * the new ground has to hold the ink at least as far off as the reference does. */
+let groundFailures = 0
+for (const mark of MARKS) {
+  if (mark.notBelow === undefined) continue
+  const row = rankOf.get(mark.what)
+  const reference = rankOf.get(mark.notBelow)
+  if (row === undefined || reference === undefined) {
+    groundFailures += 1
+    fail('mark ground unreadable', `${mark.what} not below ${mark.notBelow}: one of the two has no reading`)
+    continue
+  }
+  for (const palette of ['light', 'dark']) {
+    const here = row.reading[palette]
+    const there = reference.reading[palette]
+    if (here === undefined || there === undefined) {
+      groundFailures += 1
+      fail('mark ground unreadable', `${mark.what} not below ${mark.notBelow} (${palette}): a reading did not resolve`)
+      continue
+    }
+    if (!(here.ratio >= there.ratio)) {
+      groundFailures += 1
+      fail('mark drawn worse on its new ground', `${mark.what} (${palette}): ${here.ratio.toFixed(2)}:1 on ${row.groundLabel ?? row.ground} is below the ${there.ratio.toFixed(2)}:1 ${mark.notBelow} keeps on its own ground`)
+    }
+  }
 }
 
 /* -------------------------------------------- names meaning two things */
@@ -719,6 +710,72 @@ for (const page of pages) {
   }
 }
 
+/* --------------------------------------- layout: a printed name is not cut */
+
+/* A name on this panel says its whole self. The temptation is `white-space: nowrap` with an
+ * ellipsis, which keeps the words in the DOM and shows the reader only their beginning — and a unit
+ * test cannot catch it, because jsdom applies no cascade to a sheet that was never linked. So the
+ * question is asked here, where the cascade is parsed (`tools/lib/palette.mjs`): for a guarded
+ * element, every rule that lands on it is ranked, and the winning declaration of each truncating
+ * property is read. The three shapes a name gets cut through, all of them read:
+ *
+ *   - a declaration on the element itself, by any selector spelling — same class, element-qualified,
+ *     `[class~="…"]`, a descendant qualified by an ancestor, `!important` on a quiet rule (the
+ *     cascade ranks all of them, and the winner is the one the page paints);
+ *   - `white-space` handed down from an ancestor, because it is the one truncating property that
+ *     inherits: a title with no `white-space` of its own takes its parent's `nowrap` and is cut by
+ *     it just the same;
+ *   - `overflow: clip` beside `hidden`, the newer spelling of the same closure.
+ *
+ * `subject` is the element's own selector as it would stand on the page, after the layer class comes
+ * off. `ancestors` are its chain in the page's own shape, nearest first. */
+const TRUNCATING = [
+  ['white-space', (value) => /(?:^|\s)(?:nowrap|pre)(?:\s|$)/.test(value)],
+  ['text-overflow', (value) => /ellipsis/.test(value)],
+  ['overflow', (value) => /(?:^|\s)(?:hidden|clip)(?:\s|$)/.test(value)],
+]
+
+/* `white-space` is inherited by CSS, and the other two are not: they act on the box they are stated
+ * on, so only the guarded element's own chain of ancestors can hand `white-space` down to it. */
+const INHERITED = new Set(['white-space'])
+
+const UNCUT = [
+  {
+    what: 'chronicle title · a line\'s own name',
+    where: '.superworker-chron-title',
+    /* The chain up from the title, as the page draws it: a row's moments beside it, the entry's head,
+     * the entry, the chronicle column, the pane, the page. */
+    ancestors: [
+      '.superworker-chron-left',
+      '.superworker-chron-head',
+      '.superworker-chron-entry',
+      '.superworker-chron',
+      '.superworker-ach',
+      '.superworker-milestones',
+    ],
+  },
+]
+let truncatedNames = 0
+const layoutReadings = []
+for (const guard of UNCUT) {
+  const row = { what: guard.what, where: guard.where, cuts: [] }
+  for (const [property, truncates] of TRUNCATING) {
+    const won = INHERITED.has(property)
+      ? inheritedDeclaration(guard.ancestors ?? [], property, panelFiles) ?? winningDeclaration(guard.where, property, panelFiles, 'subject')
+      : winningDeclaration(guard.where, property, panelFiles, 'subject')
+    if (won === undefined || !truncates(won.value)) continue
+    /* Own or handed down: an inherited `nowrap` on the title is still the title cut. */
+    const own = winningDeclaration(guard.where, property, panelFiles, 'subject')
+    const source = won.handedDownBy !== undefined && (own === undefined || won.rank > own.rank || own.value !== won.value)
+      ? `${won.handedDownBy} (inherited)`
+      : won.selector
+    truncatedNames += 1
+    row.cuts.push(`${property}: ${won.value} from ${source}`)
+    fail('name cut to fit its column', `${guard.where} { ${property}: ${won.value} } from ${rel(won.file)} via ${source} (${guard.what})`)
+  }
+  layoutReadings.push(row)
+}
+
 /* ------------------------------------------------------------------- report */
 
 const line = (text = '') => { if (!QUIET) console.log(text) }
@@ -735,11 +792,12 @@ line(`5  menus           menu-role containers ${menuRoleContainers}, native sele
 line(`6  links           anchors ${anchors}`)
 line(`7  theme aliases   read ${panelTokens.size}, undefined ${undefinedTokens}`)
 line(`7b panel tokens    read ${panelTokens.size}, undeclared ${undeclaredPanelTokens}`)
-line(`8  marks           rows ${readings.length}, under floor ${markFailures}`)
+line(`8  marks           rows ${readings.length}, under floor ${markFailures}, out of rank ${rankFailures}, worse on a new ground ${groundFailures}`)
 line(`9  class names     one selector two meanings ${collisions.size}`)
 line(`10 page links      hrefs checked ${linked.size}, broken ${brokenHref}`)
 line(`11 card hover      face-ink declarations ${hoverPaintsFace}`)
 line(`12 panel tokens on html that read an alias (would paint nothing): ${rootTokensWithAlias}`)
+line(`13 printed names   guarded ${layoutReadings.length}, cut to fit ${truncatedNames}`)
 line('')
 line('floors, read from --superworker-mark-floor / --superworker-mark-floor-dense in src/client/styles/tokens.css:')
 line(`  a mark the reader resolves on its own >= ${FLOOR.A}:1 · one read as density >= ${FLOOR.B}:1`)
@@ -756,6 +814,31 @@ line('')
 line('the theme\'s own state hues and structure, read for the record (the panel paints')
 line('what the theme defines and these are not this panel\'s numbers to move):')
 for (const row of readings.filter(r => r.floor === null)) line(rowLine(row))
+line('')
+line('marks that must stand ahead of another mark on the page — the relation is checked, not')
+line('just each mark\'s own floor:')
+for (const mark of MARKS.filter((one) => one.above !== undefined)) {
+  const hi = rankOf.get(mark.what)
+  const lo = rankOf.get(mark.above)
+  const say = (palette) => {
+    const a = hi?.reading[palette]
+    const b = lo?.reading[palette]
+    return a && b ? `${a.ratio.toFixed(2)}:1 > ${b.ratio.toFixed(2)}:1` : '—'
+  }
+  line(`  ${pad(mark.what, 40)}above ${pad(mark.above, 34)}light ${pad(say('light'), 20)}dark ${say('dark')}`)
+}
+line('')
+line('marks that stand on a second ground — the new surface may not read worse than the old one:')
+for (const mark of MARKS.filter((one) => one.notBelow !== undefined)) {
+  const row = rankOf.get(mark.what)
+  const reference = rankOf.get(mark.notBelow)
+  const say = (palette) => {
+    const a = row?.reading[palette]
+    const b = reference?.reading[palette]
+    return a && b ? `${a.ratio.toFixed(2)}:1 >= ${b.ratio.toFixed(2)}:1` : '—'
+  }
+  line(`  ${pad(mark.what, 40)}not below ${pad(mark.notBelow, 40)}light ${pad(say('light'), 20)}dark ${say('dark')}`)
+}
 line('')
 line('names two modules declare with different values — one class, two objects. No single')
 line('document loads both of these today, so each is latent until two views share one page;')

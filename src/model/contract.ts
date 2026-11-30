@@ -229,11 +229,11 @@ export interface CycleReading {
  * One delivered line, folded: the milestone a drawing may stand in place of its cells.
  *
  * A line is archived when its subgraph is fully delivered and nothing is held — a derived reading of
- * the records, never a stored flag (see {@link CycleReading.state}). These are the four facts a
- * milestone card is made of and nothing more: which cells it stands for, how many of them, when the
- * last of them was delivered, and the outside cells the line as a whole waits on and is waited on by
- * — aggregated per outside cell, so a dozen edges into one neighbour read as the one relation they
- * are.
+ * the records, never a stored flag (see {@link CycleReading.state}). These are the facts a milestone
+ * card is made of and nothing more: which cells it stands for, how many of them, when the last of
+ * them was delivered, how much work they measured, and the outside cells the line as a whole waits
+ * on and is waited on by — aggregated per outside cell, so a dozen edges into one neighbour read as
+ * the one relation they are.
  */
 export interface MilestoneReading {
   /** The line's own id: what the record calls this milestone. */
@@ -248,10 +248,49 @@ export interface MilestoneReading {
   readonly count: number
   /** The latest delivery moment among its cells; `null` when not one of them carries one — no moment is invented. */
   readonly completedAt: Date | null
+  /**
+   * How long the cells this line stands for really took, summed off their own duration readings —
+   * `{@link NodeReading.seconds}`, each cell's first walk over the record's whole life, whoever
+   * walked it — so a milestone and the cells it stands for never state two figures for the same
+   * work. A cell the record gave no duration for contributes nothing, and a line whose cells carry
+   * no duration at all says `null` — the panel never fills a gap with a `0` that reads as "exactly
+   * no time".
+   */
+  readonly seconds: number | null
   /** The outside cells its cells wait on, one entry per cell, in reading order. */
   readonly up: readonly string[]
   /** The outside cells that wait on its cells, one entry per cell, in reading order. */
   readonly down: readonly string[]
+}
+
+/**
+ * What a record's delivered lines come to, project-wide: one delivered line per entry and the three
+ * totals a nameplate stands on. The totals are sums of the readings above and nothing else — no
+ * count of a thing the record does not track.
+ */
+export interface AchievementsReading {
+  /** The delivered lines in the order the past is read: latest delivery first ({@link byDelivery}). */
+  readonly milestones: readonly MilestoneReading[]
+  /** How many lines the record has delivered. */
+  readonly achievements: number
+  /** How many cells those lines stand for, each counted once: a cell two delivered lines colored in lands on the earlier one. */
+  readonly nodes: number
+  /** The measured time of all of them; `null` when not one of them carried a duration. */
+  readonly seconds: number | null
+  /**
+   * How many of the delivered lines that {@link seconds} actually covers: at most
+   * {@link achievements}, and equal to it when every line was measured. `0` when {@link seconds} is
+   * `null`. A reader is told when the time is a part's total rather than the whole's.
+   */
+  readonly measuredLines: number
+  /**
+   * How many of the {@link nodes} the time actually covers: the cells whose own
+   * {@link NodeReading.seconds} carried a duration, `0` when {@link seconds} is `null`. This is the
+   * granularity the time is summed at — a line can measure some of its cells and not others — so a
+   * reader that has to say which reading it is printing reads this one, and the total is the whole
+   * record's only when it stands at {@link nodes}.
+   */
+  readonly measuredCells: number
 }
 
 /**

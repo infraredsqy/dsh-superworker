@@ -1,31 +1,43 @@
 /**
- * The milestones pane: the page that answers what the past delivered, one card per archived line,
- * the latest delivery first (`byDelivery`, the model's own order for the past).
+ * The achievements pane: what the past delivered, read as a chronicle — the project's own totals
+ * over one centred reading column, then one entry per delivered line down a single axis, the latest
+ * delivery first (`readAchievements`, the model's own order for the past).
  *
- * The page stands on the board's own reading rows: a card is the shared foldable section, its rows
- * are the shared row, so the delivered past is read with the same eyes as the work in play — the
- * same marks, the same names, the same right-end figures. What a row press does is the map's and
- * the list's answer too: the cell's conversation on this machine, or silence — a delivered line
- * whose sessions this machine no longer holds is still worth reading, and never pretends otherwise.
+ * An entry stands folded: the day it was delivered, the line's title, how many cells it stands for
+ * and how long their work measured. The cells themselves are one press away and open in place, so
+ * the page answers "what have we handed in" in one glance and "what was in that batch" only on the
+ * reader's ask. Rows are the board's own reading rows — the shared mark, the shared name, the shared
+ * right-end figures — because a delivered cell is read with the same eyes wherever it is met. What a
+ * row press does is the map's and the list's answer too: the cell's conversation on this machine, or
+ * silence — a delivered line whose sessions this machine no longer holds is still worth reading and
+ * never pretends otherwise.
  *
- * Nothing here computes a reading: which lines are over is `readMilestones`, the order of the past
- * is `byDelivery`, and the words are the lookup tables'. A record with no archived line says so in
- * one sentence and draws no furniture.
+ * Nothing here computes a reading: which lines are over, what each measured and what the project
+ * totals are `readAchievements`; the words are the lookup tables'. A record with no delivered line
+ * says so in one sentence and draws no furniture.
  */
 import * as React from 'react'
-import type { MilestoneReading, NodeReading, ProjectReading } from '../model/index.ts'
-import { byDelivery, readMilestones } from '../model/index.ts'
+import type { AchievementsReading, MilestoneReading, NodeReading, ProjectReading } from '../model/index.ts'
+import { readAchievements } from '../model/index.ts'
 import { useT } from './locale.ts'
-import { lineKindWord, sourceWord, timeOf, unit } from './words.ts'
+import { elapsedOf, lineKindWord, sourceWord, timeOf, unit } from './words.ts'
 import { nodeName, nodeHover } from './nodes.ts'
 import { StateMark } from './marks.tsx'
-import { FoldSection } from './widgets.tsx'
 import type { NodeGo } from './map.tsx'
 
 /**
- * The milestones page's own body, without the frame it stands in: the pane shell is the panel's
+ * How many cells a single delivery has to stand for before the chronicle marks it as a major batch.
+ *
+ * A reading of the drawing, not of the record: the model counts cells, and where "big enough to
+ * stand apart" sits is this page's own judgment. Ten is the point where a delivery reads as a
+ * rewrite next to the day-to-day closings beside it.
+ */
+const MAJOR_BATCH = 10
+
+/**
+ * The achievements page's own body, without the frame it stands in: the pane shell is the panel's
  * (`panel.tsx`), the same as every other view's.
- * @param props - The reading, and where a row's press goes. A record with no archived line under it
+ * @param props - The reading, and where a row's press goes. A record with no delivered line under it
  *   is one sentence; there is no second thing to draw and no empty shelf to stand it on.
  */
 export function MilestonesBody(props: {
@@ -33,27 +45,89 @@ export function MilestonesBody(props: {
   readonly go: NodeGo | null
 }): React.ReactElement {
   const t = useT()
-  /* Which lines are over is the model's reading of the record; the order the past is read in is the
-   * model's too. One step, before anything is drawn, so no card ever renders out of order. */
-  const milestones = React.useMemo(() => byDelivery(readMilestones(props.project)), [props.project])
-  if (milestones.length === 0) return <p className="superworker-innone">{t('milestones.empty')}</p>
+  /* Which lines are over, what each measured and what the project totals are: one reading of the
+   * record, taken once before anything is drawn, so no entry ever renders out of order. */
+  const reading = React.useMemo(() => readAchievements(props.project), [props.project])
+  if (reading.milestones.length === 0) return <p className="superworker-innone">{t('milestones.empty')}</p>
   return (
     <div className="superworker-scroll" role="region" aria-label={t('milestones.list.aria')} tabIndex={0}>
-      {milestones.map((milestone) => (
-        <MilestoneCard key={milestone.cycleId} milestone={milestone} project={props.project} go={props.go} />
-      ))}
+      <div className="superworker-ach">
+        <AchievementPlate reading={reading} />
+        <div className="superworker-chron">
+          {reading.milestones.map((milestone) => (
+            <MilestoneEntry key={milestone.cycleId} milestone={milestone} project={props.project} go={props.go} />
+          ))}
+        </div>
+      </div>
     </div>
   )
 }
 
 /**
- * One delivered line, folded: the card's head says what the line was and what handing it in came to
- * — how many cells it stands for (with its unit), and when the last of them was delivered. A line
- * the record gave no delivery moment draws no moment, and a `code` line — the default — draws no
- * kind word: the absence is the reading, not a word held back. The page opens the cards folded, so
- * it answers "what has been delivered" in one glance and opens a phase only on the reader's ask.
+ * The project's own three totals: how many lines it has delivered, how many cells those lines stand
+ * for, and how long their work measured.
+ *
+ * The plate stands only over a record that has something delivered — a record with none gets the
+ * page's one sentence instead, never this box standing empty. A total the record cannot measure is
+ * not drawn at all: when not one delivered line carries a duration, the time reading leaves with the
+ * separator before it rather than printing a `0` that would read as "this project took no time".
+ *
+ * When only some of the delivered lines carried a duration, the time is those lines' total and not
+ * the project's, so its unit says which: "measured over N lines" rather than the whole-record word a
+ * complete record wears. The plate must never print a part's sum in the whole's voice.
+ *
+ * The scope is read at the granularity the time is summed at — the cells — not at the lines': a line
+ * can be measured over some of its cells and not others, and such a line is a "measured line" while
+ * its total still covers only part of the work it stands for. So the whole-record voice is earned by
+ * covering every cell the plate counts, and anything short of that states its coverage.
  */
-function MilestoneCard(props: {
+function AchievementPlate(props: { readonly reading: AchievementsReading }): React.ReactElement {
+  const t = useT()
+  const { reading } = props
+  /* Every cell the plate counts measured means the reading is the project's own time; fewer means it
+   * is a subset's total and the unit has to say so. */
+  const wholeRecord = reading.measuredCells === reading.nodes
+  return (
+    <div className="superworker-plate">
+      <span className="superworker-plate-cell">
+        <b className="superworker-num">{String(reading.achievements)}</b>
+        <span className="superworker-plate-unit">
+          {unit(t, 'milestones.plate.achievements.one', 'milestones.plate.achievements.other', reading.achievements)}
+        </span>
+      </span>
+      <i className="superworker-plate-sep" aria-hidden="true" />
+      <span className="superworker-plate-cell">
+        <b className="superworker-num">{String(reading.nodes)}</b>
+        <span className="superworker-plate-unit">{unit(t, 'milestones.nodes.one', 'milestones.nodes.other', reading.nodes)}</span>
+      </span>
+      {reading.seconds === null ? null : (
+        <React.Fragment>
+          <i className="superworker-plate-sep" aria-hidden="true" />
+          <span className="superworker-plate-cell">
+            <b className="superworker-num">{elapsedOf(t, reading.seconds)}</b>
+            <span className="superworker-plate-unit">
+              {wholeRecord
+                ? t('milestones.plate.seconds')
+                : t('milestones.plate.seconds.measured', { nodes: String(reading.measuredCells) })}
+            </span>
+          </span>
+        </React.Fragment>
+      )}
+    </div>
+  )
+}
+
+/**
+ * One delivery on the chronicle: a dot on the axis and the entry beside it.
+ *
+ * The head is the entry's one control: it says what the past handed in — the day it landed, the
+ * line's own title, its kind when it is not the default, how many cells it stands for and what their
+ * work measured — and it opens the cells in place on a press. A line the record gave no delivery
+ * moment draws no moment, and a `code` line — the default — draws no kind word: the absence is the
+ * reading, not a word held back. A batch big enough to stand apart from the day-to-day closings
+ * beside it says so on its dot and on its count (see {@link MAJOR_BATCH}).
+ */
+function MilestoneEntry(props: {
   readonly milestone: MilestoneReading
   readonly project: ProjectReading
   readonly go: NodeGo | null
@@ -61,30 +135,50 @@ function MilestoneCard(props: {
   const t = useT()
   const { milestone, project } = props
   const [folded, setFolded] = React.useState(true)
+  const major = milestone.count >= MAJOR_BATCH
   return (
-    <FoldSection
-      folded={folded}
-      onToggle={() => setFolded((value) => !value)}
-      title={milestone.title ?? milestone.cycleId}
-      figs={(
-        <React.Fragment>
-          {milestone.kind === 'code' ? null : <span className="superworker-mtag">{lineKindWord(t, milestone.kind)}</span>}
-          <span>
-            <b className="superworker-num">{String(milestone.count)}</b>
-            {unit(t, 'milestones.nodes.one', 'milestones.nodes.other', milestone.count)}
-          </span>
-          {milestone.completedAt === null
-            ? null
-            : <span className="superworker-rowtime superworker-num">{timeOf(t, milestone.completedAt, project.at)}</span>}
-        </React.Fragment>
-      )}
+    <section
+      className={`superworker-chron-entry${major ? ' is-major' : ''}${folded ? ' is-folded' : ''}`}
+      data-cycle={milestone.cycleId}
     >
-      {milestone.nodeIds.map((id) => {
-        const node = project.nodeById[id]
-        if (node === undefined) return null
-        return <MilestoneRow key={id} node={node} at={project.at} go={props.go} />
-      })}
-    </FoldSection>
+      <i className="superworker-chron-dot" aria-hidden="true" />
+      <button
+        type="button"
+        className="superworker-chron-head"
+        aria-expanded={!folded}
+        onClick={() => setFolded((value) => !value)}
+      >
+        <span className="superworker-chron-left">
+          <span className="superworker-chron-date">
+            {milestone.completedAt === null
+              ? null
+              : <span className="superworker-num">{timeOf(t, milestone.completedAt, project.at)}</span>}
+            {milestone.kind === 'code' ? null : <span className="superworker-tag">{lineKindWord(t, milestone.kind)}</span>}
+          </span>
+          <span className="superworker-chron-title">{milestone.title ?? milestone.cycleId}</span>
+        </span>
+        <span className="superworker-chron-right">
+          <span className="superworker-chron-nodes">
+            <b className="superworker-num">{String(milestone.count)}</b>
+            <span className="superworker-chron-unit">{unit(t, 'milestones.nodes.one', 'milestones.nodes.other', milestone.count)}</span>
+          </span>
+          {milestone.seconds === null
+            ? null
+            : <span className="superworker-chron-dur superworker-num">{elapsedOf(t, milestone.seconds)}</span>}
+        </span>
+      </button>
+      <div className="superworker-chron-body">
+        <div className="superworker-chron-cells">
+          <div className="superworker-chron-rows">
+            {milestone.nodeIds.map((id) => {
+              const node = project.nodeById[id]
+              if (node === undefined) return null
+              return <MilestoneRow key={id} node={node} at={project.at} go={props.go} />
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
   )
 }
 

@@ -110,6 +110,18 @@
   --superworker-state-fail: var(--dsw-alias-state-error-primary);
 }
 
+/* The delivered hue where it has to stand as ink a reader resolves on its own — or as words: the
+ * theme's success green clears this panel's 3:1 mark floor on the dark palette and falls well under
+ * it on the light one, so the one mark that must lead in that hue is the hue read toward the reading
+ * ink. Still the delivered colour (the green stays the loudest voice in the mix), and the step is
+ * stated once here rather than picked per sheet.
+ *
+ * The mix is the theme's own two aliases, no literal: `node tools/css-check.mjs` reads the result
+ * against both palettes and both floors on this page. */
+.superworker-page {
+  --superworker-state-done-ink: color-mix(in srgb, var(--dsw-alias-state-success-primary) 65%, var(--dsw-alias-label-primary));
+}
+
 /* One cell = one issue. The register's rows and the issue band's pills read the
  * same values, so a reader who has learned one has learned the other:
  *

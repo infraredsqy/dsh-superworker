@@ -6,7 +6,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ownersOf, readMilestones, readProject } from '../src/model/index.ts'
+import { ownersOf, readAchievements, readMilestones, readProject } from '../src/model/index.ts'
 import { AT, cycle, node, record } from './helpers/record-fixtures.mjs'
 
 function step(id, started, ended, result) {
@@ -466,4 +466,289 @@ test('the unassigned reading follows an older line\'s walked steps and not its p
   }))
 
   assert.deepEqual(ids(reading.unassigned), ['old'], 'a line that walked the cell but never colored it in owns nothing')
+})
+
+/* ---- What a delivered line measured ---------------------------------------
+ * A line's time is the sum of the durations its own steps recorded over the cells it stands for. A
+ * step the record wrote no duration for contributes nothing, and a line no step of which carried one
+ * has no measurement at all — never a 0 that would read as "this took no time". */
+
+/** A line over the given cells, with one step per cell at the given second offsets. */
+function measuredLine(id, nodeIds, started, ended, result = 'completed') {
+  return cycle({
+    id,
+    nodes: nodeIds,
+    path: nodeIds.map((cell) => step(cell, started, ended, result)),
+  })
+}
+
+test('a milestone\'s measured time: its own steps\' durations summed, and nothing invented for a step that wrote none', () => {
+  const reading = readProject(record({
+    nodes: {
+      a1: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+      a2: node({ status: 'completed', completed_at: '2026-03-10T10:00:00.000Z' }),
+      b1: node({ status: 'completed', completed_at: '2026-03-10T11:00:00.000Z' }),
+    },
+    cycles: [
+      /* 08:00→08:10 and 09:00→09:30: ten minutes plus thirty, one reading of five hundred seconds. */
+      cycle({
+        id: 'phase',
+        nodes: ['a1', 'a2'],
+        path: [
+          step('a1', '2026-03-10T08:00:00.000Z', '2026-03-10T08:10:00.000Z', 'completed'),
+          step('a2', '2026-03-10T09:00:00.000Z', '2026-03-10T09:30:00.000Z', 'completed'),
+        ],
+      }),
+      /* A step with no end moment: the record measured nothing, so it adds nothing. */
+      cycle({ id: 'open', nodes: ['b1'], path: [step('b1', '2026-03-10T11:00:00.000Z', undefined, undefined)] }),
+    ],
+  }))
+
+  const [phase, open] = readMilestones(reading)
+  assert.equal(phase.seconds, 2400, 'the line\'s own two steps are summed; the card states one total, not a second arithmetic on the page')
+  assert.equal(open.seconds, null, 'a line whose only step carries no end moment has no measurement: null, never 0')
+})
+
+test('a milestone\'s measured time counts only its own steps, and a line with no steps measures nothing at all', () => {
+  const reading = readProject(record({
+    nodes: {
+      mine: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+      theirs: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+      quiet: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+    },
+    cycles: [
+      /* The line's own step on its own cell, plus a long step it walked on someone else's cell: only
+       * the first is this line's work over the cells it stands for. */
+      cycle({
+        id: 'mine',
+        nodes: ['mine'],
+        path: [
+          step('mine', '2026-03-10T08:00:00.000Z', '2026-03-10T08:05:00.000Z', 'completed'),
+          step('theirs', '2026-03-10T08:00:00.000Z', '2026-03-10T09:00:00.000Z', 'completed'),
+        ],
+      }),
+      /* A line archived by its coloring alone: it wrote no step, so it has no time. */
+      cycle({ id: 'quiet', nodes: ['quiet'] }),
+    ],
+  }))
+
+  const byId = Object.fromEntries(readMilestones(reading).map((one) => [one.cycleId, one]))
+  assert.equal(byId.mine.seconds, 300, 'a step on a cell this line does not stand for is not this line\'s time')
+  assert.equal(byId.quiet.seconds, null, 'no step at all is no measurement, not an empty sum of zero')
+})
+
+test('a milestone\'s measured time reads a re-run cell once, the same first step the board reads for that cell', () => {
+  /* A cell this line walked twice: the record keeps both walks, and only the first one is the cell's
+   * own time — the reading `NodeReading.seconds` takes on the board. A milestone that summed both
+   * would state a different figure for the same cell than the row it stands for. */
+  const reading = readProject(record({
+    nodes: { reran: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }) },
+    cycles: [
+      cycle({
+        id: 'twice',
+        nodes: ['reran'],
+        path: [
+          step('reran', '2026-03-10T08:00:00.000Z', '2026-03-10T08:01:00.000Z', 'completed'),
+          step('reran', '2026-03-10T09:00:00.000Z', '2026-03-10T09:02:00.000Z', 'completed'),
+        ],
+      }),
+    ],
+  }))
+
+  const milestone = readMilestones(reading)[0]
+  assert.equal(milestone.seconds, 60, 'the cell\'s first walk is its own time; the re-run does not add to it')
+  assert.equal(reading.nodeById.reran.seconds, milestone.seconds,
+    'the milestone and the cell it stands for state one figure for the same work')
+})
+
+test('the achievements reading: the delivered lines in the order the past is read, and the totals those readings come to', () => {
+  const reading = readProject(record({
+    nodes: {
+      early: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+      later: node({ status: 'completed', completed_at: '2026-03-10T11:00:00.000Z' }),
+      /* Delivered by the record's own word with no delivery moment written: the line has no moment to
+       * stand on, so it reads last. */
+      silent: node({ status: 'completed' }),
+      inPlay: node(),
+    },
+    cycles: [
+      measuredLine('first', ['early'], '2026-03-10T08:00:00.000Z', '2026-03-10T08:10:00.000Z'),
+      measuredLine('second', ['later'], '2026-03-10T10:00:00.000Z', '2026-03-10T10:20:00.000Z'),
+      cycle({ id: 'third', nodes: ['silent'] }),
+      cycle({ id: 'live', nodes: ['inPlay'] }),
+    ],
+  }))
+
+  const achievements = readAchievements(reading)
+  assert.deepEqual(achievements.milestones.map((one) => one.cycleId), ['second', 'first', 'third'],
+    'latest delivery first, and the line with no moment of its own stands last — the page never sorts again')
+  assert.equal(achievements.achievements, 3, 'one per delivered line, and nothing for the line still in play')
+  assert.equal(achievements.nodes, 3, 'the cells those lines stand for, each counted once')
+  assert.equal(achievements.seconds, 1800, 'the measured lines summed: 1200 + 600; the unmeasured one adds nothing')
+})
+
+test('the achievements reading: no delivered line is no totals, and no measured line means no time reading at all', () => {
+  const nothing = readAchievements(readProject(record({
+    nodes: { w: node() },
+    cycles: [cycle({ id: 'live', nodes: ['w'] })],
+  })))
+  assert.deepEqual(nothing.milestones, [], 'nothing delivered: an empty list, and the page draws its one sentence')
+  assert.equal(nothing.achievements, 0)
+  assert.equal(nothing.nodes, 0)
+  assert.equal(nothing.seconds, null, 'no delivered line is no time to state — never a 0 printed as one')
+
+  const unmeasured = readAchievements(readProject(record({
+    nodes: { a: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }) },
+    cycles: [cycle({ id: 'quiet', nodes: ['a'] })],
+  })))
+  assert.equal(unmeasured.achievements, 1, 'the line is delivered, so the plate still counts it')
+  assert.equal(unmeasured.seconds, null, 'but it measured nothing: the time reading leaves rather than printing a 0')
+  assert.equal(unmeasured.measuredLines, 0, 'no line carried a duration: the time reading covers none of them')
+})
+
+test('a delivered line the record wrote no coloring for is still delivered: its walked cells reach the chronicle and the plate', () => {
+  /* The older shape of the record: a line states the cells it stood for by the `path[]` it walked,
+   * with no `nodes` set beside it. Read off the coloring alone, every such line falls out of the
+   * past — the page would say a record that delivered six phases delivered nothing. */
+  const reading = readProject(record({
+    nodes: {
+      old1: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+      old2: node({ status: 'completed', completed_at: '2026-03-10T10:00:00.000Z' }),
+      fresh: node({ status: 'completed', completed_at: '2026-03-10T11:00:00.000Z' }),
+    },
+    cycles: [
+      /* No `nodes` key at all: the cells are the ones its path walked. */
+      cycle({
+        id: 'legacy',
+        title: 'a phase from before the coloring',
+        path: [
+          step('old1', '2026-03-10T08:00:00.000Z', '2026-03-10T08:10:00.000Z', 'completed'),
+          step('old2', '2026-03-10T09:30:00.000Z', '2026-03-10T09:40:00.000Z', 'completed'),
+        ],
+      }),
+      measuredLine('fresh-line', ['fresh'], '2026-03-10T10:30:00.000Z', '2026-03-10T10:35:00.000Z'),
+    ],
+  }))
+
+  const achievements = readAchievements(reading)
+  const legacy = achievements.milestones.find((one) => one.cycleId === 'legacy')
+  assert.notEqual(legacy, undefined, 'a delivered line with no `nodes` set is a milestone all the same')
+  assert.deepEqual([...legacy.nodeIds].sort(), ['old1', 'old2'], 'it stands for the cells its own path walked')
+  assert.equal(legacy.title, 'a phase from before the coloring', 'and it wears its own title')
+  assert.equal(legacy.seconds, 1200, 'the walked cells\' own durations, summed off the cells')
+  assert.equal(achievements.achievements, 2, 'the plate counts both delivered lines')
+  assert.equal(achievements.nodes, 3, 'and the cells the two of them stand for')
+  assert.equal(achievements.seconds, 1500, '1200 from the walked line plus 300 from the colored one')
+})
+
+test('a cell another line colored in stays with that line, and a cell some line still walks is not folded into the past', () => {
+  /* The fallback is not a second ownership rule: the record's coloring speaks first, and a cell a
+   * line in play still walks is current work, not history. */
+  const reading = readProject(record({
+    nodes: {
+      colored: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+      walkedOnly: node({ status: 'completed', completed_at: '2026-03-10T11:00:00.000Z' }),
+      shared: node({ status: 'completed', completed_at: '2026-03-10T11:40:00.000Z' }),
+      pending: node(),
+    },
+    cycles: [
+      /* Colored: this cell is this line's, even though the older line walked it too. */
+      cycle({ id: 'colored-line', nodes: ['colored'], path: [step('colored', '2026-03-10T08:00:00.000Z', '2026-03-10T09:00:00.000Z', 'completed')] }),
+      cycle({
+        id: 'walking-line',
+        path: [
+          step('colored', '2026-03-10T08:00:00.000Z', '2026-03-10T09:00:00.000Z', 'completed'),
+          step('walkedOnly', '2026-03-10T10:00:00.000Z', '2026-03-10T11:00:00.000Z', 'completed'),
+          /* A cell a live line walks too: history does not swallow current work. */
+          step('shared', '2026-03-10T11:30:00.000Z', '2026-03-10T11:40:00.000Z', 'completed'),
+        ],
+      }),
+      /* Still in play — it colors in a cell it has not delivered, and it walks `shared` as well. */
+      cycle({
+        id: 'live',
+        nodes: ['pending'],
+        path: [step('shared', '2026-03-10T11:45:00.000Z', '2026-03-10T11:50:00.000Z', 'completed')],
+      }),
+    ],
+  }))
+
+  const byId = Object.fromEntries(readMilestones(reading).map((one) => [one.cycleId, one]))
+  assert.deepEqual(byId['colored-line'].nodeIds, ['colored'], 'the coloring speaks first: the walked line does not take it')
+  assert.deepEqual(byId['walking-line'].nodeIds, ['walkedOnly'], 'a walked cell a live line also walks stays out of the past')
+  assert.equal(byId.live, undefined, 'a line still in play is not a milestone')
+})
+
+test('the milestones and the board state one figure per cell: a cell two lines walked reads its own first walk, cross-line', () => {
+  /* A re-run across lines: A walked the cell at 60s, then its owning line B walked it at 120s. The
+   * board says 60 (`NodeReading.seconds`), so the milestone standing for that cell says 60 too —
+   * one cell, one figure, whichever line the reader is looking at. */
+  const reading = readProject(record({
+    nodes: { reran: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }) },
+    cycles: [
+      cycle({ id: 'a', path: [step('reran', '2026-03-10T08:00:00.000Z', '2026-03-10T08:01:00.000Z', 'completed')] }),
+      cycle({
+        id: 'b',
+        nodes: ['reran'],
+        path: [step('reran', '2026-03-10T08:30:00.000Z', '2026-03-10T08:32:00.000Z', 'completed')],
+      }),
+    ],
+  }))
+
+  assert.equal(reading.nodeById.reran.seconds, 60, 'the board reads the cell\'s first walk, whoever walked it')
+  const milestone = readMilestones(reading).find((one) => one.cycleId === 'b')
+  assert.equal(milestone.seconds, 60, 'and the milestone over that cell states the same figure, not its own 120')
+  assert.equal(readAchievements(reading).seconds, 60, 'the plate sums the same readings, so no third number appears')
+})
+
+test('the plate\'s time total says how much it covers, so a part-measured record cannot read as the whole', () => {
+  /* Two delivered lines, one measured: the time is a subset\'s total, and the reading states how
+   * much it covers rather than leaving the plate to imply "all of it". */
+  const reading = readProject(record({
+    nodes: {
+      timed: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+      silent: node({ status: 'completed', completed_at: '2026-03-10T10:00:00.000Z' }),
+    },
+    cycles: [
+      measuredLine('timed-line', ['timed'], '2026-03-10T08:00:00.000Z', '2026-03-10T09:00:00.000Z'),
+      cycle({ id: 'silent-line', nodes: ['silent'] }),
+    ],
+  }))
+
+  const achievements = readAchievements(reading)
+  assert.equal(achievements.achievements, 2, 'both lines were delivered')
+  assert.equal(achievements.nodes, 2, 'over the two cells they stand for')
+  assert.equal(achievements.seconds, 3600, 'and only one of them measured anything')
+  assert.equal(achievements.measuredLines, 1, 'which is what the time total covers: one line of two')
+  assert.equal(achievements.measuredCells, 1, 'and one cell of the two the plate counts')
+})
+
+test('the plate\'s coverage is read per cell: a line measured over half its own cells covers half the record', () => {
+  /* The scope has to be counted where the time is summed — the cells. A line whose two cells were
+   * walked but only one of them timed is a "measured line" by the line count, while its total still
+   * stands for half the work it claims; a plate reading its scope off the lines would speak for the
+   * whole project over half a record. */
+  const reading = readProject(record({
+    nodes: {
+      timed: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+      untimed: node({ status: 'completed', completed_at: '2026-03-10T10:00:00.000Z' }),
+    },
+    cycles: [
+      cycle({
+        id: 'half',
+        nodes: ['timed', 'untimed'],
+        path: [
+          step('timed', '2026-03-10T08:00:00.000Z', '2026-03-10T08:10:00.000Z', 'completed'),
+          /* A step with no end moment: the cell carries no duration, so nothing new is invented. */
+          step('untimed', '2026-03-10T09:00:00.000Z', undefined, undefined),
+        ],
+      }),
+    ],
+  }))
+
+  const achievements = readAchievements(reading)
+  assert.equal(achievements.achievements, 1, 'one delivered line')
+  assert.equal(achievements.nodes, 2, 'standing for two cells')
+  assert.equal(achievements.seconds, 600, 'the timed cell\'s ten minutes, and nothing for the untimed one')
+  assert.equal(achievements.measuredLines, 1, 'the line count says every line was measured')
+  assert.equal(achievements.measuredCells, 1, 'but the time covers one of the two cells the plate counts')
 })

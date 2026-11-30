@@ -179,7 +179,8 @@ Run all three before cutting a release:
 
 - `npm test` — builds all artifacts and runs both the plugin and engine unit suites (including
   rendering the browser half against in-memory records with zero console errors).
-- `node tools/css-check.mjs` — validates stylesheet scoping, token usage, and theme contrast floors.
+- `node tools/css-check.mjs` — validates stylesheet scoping, token usage, theme contrast floors, the
+  order between marks that must lead one another, and that a guarded name is never truncated.
 - `tools/testbed/testbed.ps1` (`up` / `check` / `down`) — boots an isolated DSH instance and verifies
   installation, startup manifest registration, and host gateway responses.
 
@@ -193,11 +194,11 @@ Unit tests deliberately avoid pinning panel copy and fine-grained layout because
 frequently; the real-record visual checks below are verified by hand in a profile pointed at a
 workspace with a live `.superworker/` record (this repository has one):
 
-- **Live record across all views**: every view renders cleanly — Overview windows and rows, Map/Graph
-  cards and edges, Achievements cards (one per archived line, the latest delivery first), Issue Pool
-  readings, Spark Pool rows (promoted and dropped sparks join the parked rows only with the spark
-  pane's own lean/full switch on), and Instructions scopes (global and per-line only; no
-  per-node option in the scope selector).
+- **Live record across all views**: every view renders cleanly — Overview windows and rows,
+  Map/Graph cards and edges, Achievements entries (one per delivered line, the latest delivery
+  first), Issue Pool readings, Spark Pool rows (promoted and dropped sparks join the parked rows
+  only with the spark pane's own lean/full switch on), and Instructions scopes (global and per-line
+  only; no per-node option in the scope selector).
 - **Header and the settings door**: the header stands in two rows — the brand mark and the workspace
   selector above, the row of views below — with the gear at the header's right end, outside that
   row. The gear opens the Settings view, and a second press returns to the view it was pressed from
@@ -218,10 +219,15 @@ workspace with a live `.superworker/` record (this repository has one):
   a listed cell with a session opens it on click, and one without stays silent. With the switch off
   those lines and the cells only they hold leave the drawing, while a cell a
   line still in play colors in stays.
-- **Achievements view**: the view answers what the past delivered — one card per archived line, the
-  latest delivery first — folding open in place to its delivered cells, whose rows open their
-  sessions; with nothing archived yet the pane is one sentence. It is one of the views that waits
-  under More until the reader pins it.
+- **Achievements view**: the view answers what the past delivered, read as a chronicle: the
+  project's own totals over one centred reading column — achievements, cells, and the measured
+  time, each with its unit — then one entry per delivered line down a single axis, latest delivery
+  first. An entry carries the day it landed, the line's title, how many cells it stands for and what
+  their work measured, and opens in place to those cells, whose rows open their sessions; a delivery
+  big enough to stand apart marks its dot and its count. A time covering only part of the counted
+  cells says so in its own unit, and a record that measured nothing draws no time at all rather than
+  a zero. With nothing delivered the pane is one sentence. It is one of the views that waits under
+  More until the reader pins it.
 - **Map spotlight and adrift frames**: pointing at a card's line tag, focusing the card by keyboard
   travel, or resting on one of the quick items beside the scope control — one per running line, and
   only while the whole workspace's map is the drawing in front and lines run — holds the map's

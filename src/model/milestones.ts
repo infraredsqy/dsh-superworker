@@ -15,11 +15,123 @@
  * over, so a phase's card can never swallow a cell the current work still needs. A cell two
  * delivered lines both colored in lands on the earlier one, so it is counted once.
  *
+ * A line the record wrote no coloring for — an older line, whose cells are stated by the `path[]`
+ * it walked instead of by a `nodes` set — stands for the cells it walked, read under the same rule:
+ * no cell another line still colors in or still walks is folded into it. A record without the
+ * coloring is not a record without the work, and a delivered line left off this page because it
+ * predates the schema would be the page losing most of the past rather than folding it.
+ *
+ * What a line measured is measured, never estimated: its time is the cells' own duration reading
+ * (`NodeReading.seconds`, each cell's first walk over its whole life) summed over the cells it
+ * stands for, and a cell the record wrote no duration for contributes nothing. A line whose cells
+ * carry no duration at all says `null` rather than `0`.
+ *
  * Nothing here formats a word, judges a position, or fills a gap: a milestone whose cells carry no
  * delivery moment has `completedAt: null`, and one that owns no cell at all is not a milestone.
  */
-import type { MilestoneReading, ProjectReading } from './contract.ts'
+import type { AchievementsReading, CycleReading, MilestoneReading, ProjectReading } from './contract.ts'
 import { field } from './fields.ts'
+
+/** One delivered line's own work: the cells it stands for, and what their durations measured. */
+interface LineWork {
+  readonly cycleId: string
+  /** The cells this line stands for, in reading order; never empty (a line with none is not work). */
+  readonly nodeIds: readonly string[]
+  /**
+   * What those cells measured: their own duration readings summed (`NodeReading.seconds`, each
+   * one's first walk over its whole life). `null` when not one of them carries a duration.
+   */
+  readonly seconds: number | null
+}
+
+/** Which line each cell landed on, and the work every line that landed a cell stands for. */
+interface Ownership {
+  readonly work: readonly LineWork[]
+  readonly ofCell: ReadonlyMap<string, string>
+}
+
+/**
+ * Which cells each delivered line stands for, and how much their work measured.
+ *
+ * This is the one place the record's ownership is read: the cards below and the plate's totals are
+ * both built on this list, so "which cells are this line's" and "how long they took" cannot part
+ * ways between an entry and the total standing over it.
+ *
+ * A cell lands on one line: the first delivered line that colored it in — from the record's own
+ * `nodes` set — once every line that colored it in is over. A line the record wrote no coloring for
+ * (an older line, whose cells are stated by the `path[]` it walked) stands for the cells it walked,
+ * read under the same rule: a cell another line colored in is that line's, and a cell some line
+ * still walks is not folded into the past at all. Those cells' own duration readings are the ones
+ * summed, so a milestone and the cells it stands for state one figure for the same work.
+ * @param project - The reading at one moment; its cycles and cells are the whole input.
+ * @param archived - The delivered lines, in record order.
+ */
+function ownershipOf(project: ProjectReading, archived: readonly CycleReading[]): Ownership {
+  const over = new Set(archived.map((cycle) => cycle.id))
+
+  /* The record's explicit coloring: a cell every one of whose colorers is over, on the first
+   * delivered line that colored it in. */
+  const ofCell = new Map<string, string>()
+  for (const cycle of archived) {
+    for (const node of project.nodes) {
+      if (ofCell.has(node.id) || !node.ownedBy.includes(cycle.id)) continue
+      if (!node.ownedBy.every((id) => over.has(id))) continue
+      ofCell.set(node.id, cycle.id)
+    }
+  }
+
+  /* The written-down coloring a line has, if any: a line the record wrote none for is read off its
+   * walked path instead — the cells it walked that no line colored in and that no line still walks.
+   * Its cells are all delivered by construction, since that is what an archived line without a
+   * coloring is (`cycleArchived`), so nothing here re-asks whether they came out. */
+  const colorsIn = (cycleId: string): boolean => project.nodes.some((node) => node.ownedBy.includes(cycleId))
+  for (const cycle of archived) {
+    if (colorsIn(cycle.id)) continue
+    for (const step of cycle.path) {
+      const id = step.node
+      if (id === undefined || ofCell.has(id)) continue
+      const node = project.nodeById[id]
+      if (node === undefined || node.ownedBy.length > 0) continue
+      if (!node.cycleIds.every((walker) => over.has(walker))) continue
+      ofCell.set(id, cycle.id)
+    }
+  }
+
+  const work: LineWork[] = []
+  for (const cycle of archived) {
+    const nodeIds = project.nodes
+      .filter((node) => ofCell.get(node.id) === cycle.id)
+      .map((node) => node.id)
+    /* A line that owns nothing has nothing to fold: drawing its card would put an empty box on the
+     * page, and its name is not a reading of any cell. */
+    if (nodeIds.length === 0) continue
+    work.push({ cycleId: cycle.id, nodeIds, seconds: measuredOf(nodeIds, project) })
+  }
+  return { work, ofCell }
+}
+
+/**
+ * What these cells measured: their own duration readings summed.
+ *
+ * Each cell contributes the reading `NodeReading.seconds` states for it — its first walk over the
+ * record's whole life, whoever walked it — so a milestone never states a second figure for work the
+ * board already put a number on. A cell the record wrote no duration for is skipped rather than
+ * counted as no time, and a set of cells none of which carries a duration has no measurement at all
+ * (`null`, never `0`).
+ * @param nodeIds - The cells the sum is over, in reading order.
+ * @param project - The reading at one moment; its cells are the whole input.
+ */
+function measuredOf(nodeIds: readonly string[], project: ProjectReading): number | null {
+  let total = 0
+  let measured = false
+  for (const id of nodeIds) {
+    const seconds = project.nodeById[id]?.seconds ?? null
+    if (seconds === null) continue
+    total += seconds
+    measured = true
+  }
+  return measured ? total : null
+}
 
 /**
  * Every archived line that still owns a cell, in record order.
@@ -28,18 +140,8 @@ import { field } from './fields.ts'
 export function readMilestones(project: ProjectReading): readonly MilestoneReading[] {
   const archived = project.cycles.filter((cycle) => cycle.state === 'archived')
   if (archived.length === 0) return []
-  const over = new Set(archived.map((cycle) => cycle.id))
-
-  /* Which milestone each cell lands on: a cell every one of whose lines is over, on the first
-   * archived line that colored it in. */
-  const claimed = new Map<string, string>()
-  for (const cycle of archived) {
-    for (const node of project.nodes) {
-      if (claimed.has(node.id) || !node.ownedBy.includes(cycle.id)) continue
-      if (!node.ownedBy.every((id) => over.has(id))) continue
-      claimed.set(node.id, cycle.id)
-    }
-  }
+  const { work, ofCell } = ownershipOf(project, archived)
+  const byId = new Map(archived.map((cycle) => [cycle.id, cycle]))
 
   /* The line's relations to the cells outside it, one entry per outside cell. An edge inside one
    * line is that line's own business: it is folded into the card, not drawn out of it. */
@@ -51,28 +153,25 @@ export function readMilestones(project: ProjectReading): readonly MilestoneReadi
     else if (!held.includes(value)) held.push(value)
   }
   for (const edge of project.graph.edges) {
-    const waiting = claimed.get(edge.to)
-    const owed = claimed.get(edge.from)
+    const waiting = ofCell.get(edge.to)
+    const owed = ofCell.get(edge.from)
     if (waiting !== undefined && waiting !== owed) add(up, waiting, edge.from)
     if (owed !== undefined && owed !== waiting) add(down, owed, edge.to)
   }
 
   const out: MilestoneReading[] = []
-  for (const cycle of archived) {
-    const nodeIds = project.nodes
-      .filter((node) => claimed.get(node.id) === cycle.id)
-      .map((node) => node.id)
-    /* A line that owns nothing has nothing to fold: drawing its card would put an empty box on the
-     * page, and its name is not a reading of any cell. */
-    if (nodeIds.length === 0) continue
+  for (const line of work) {
+    const cycle = byId.get(line.cycleId)
+    if (cycle === undefined) continue
     out.push({
       cycleId: cycle.id,
       /* The line's own work kind, said once on the card: read off the cycle reading the card folds,
        * never judged again here. */
       kind: cycle.kind,
-      nodeIds,
-      count: nodeIds.length,
-      completedAt: lastDeliveryOf(nodeIds, project),
+      nodeIds: line.nodeIds,
+      count: line.nodeIds.length,
+      completedAt: lastDeliveryOf(line.nodeIds, project),
+      seconds: line.seconds,
       up: up.get(cycle.id) ?? [],
       down: down.get(cycle.id) ?? [],
       ...field('title', cycle.title),
@@ -105,4 +204,48 @@ export function byDelivery(milestones: readonly MilestoneReading[]): readonly Mi
     }
     return right.completedAt.getTime() - left.completedAt.getTime()
   })
+}
+
+/**
+ * What the record's delivered lines come to, project-wide: the lines in the order the past is read,
+ * and the totals a nameplate stands on.
+ *
+ * The totals are sums of the milestones' own readings and nothing else: the line count, the cells
+ * those lines stand for (each counted once — a cell two delivered lines colored in landed on the
+ * earlier one already), and the measured time. Time is summed only over the lines that really carry
+ * a measurement; when none does, the total is `null` rather than a `0` that would read as "this
+ * project has taken no time".
+ *
+ * How far that sum reaches is stated too, at the granularity the time is actually summed at — the
+ * cells ({@link AchievementsReading.measuredCells}) — because a line can be measured over some of its
+ * cells and not others: a record whose lines were partly unmeasured has a time that is the measured
+ * cells' total and not the project's, and the plate has to be able to say which it is printing. The
+ * line-level count ({@link AchievementsReading.measuredLines}) is stated beside it for the same
+ * reason. Both are counts of the list this reading already carries, not second statistics.
+ * @param project - The reading at one moment; its cycles, cells and their steps are the whole input.
+ */
+export function readAchievements(project: ProjectReading): AchievementsReading {
+  const milestones = byDelivery(readMilestones(project))
+  let nodes = 0
+  let measured = 0
+  let measuredLines = 0
+  let measuredCells = 0
+  for (const milestone of milestones) {
+    nodes += milestone.count
+    for (const id of milestone.nodeIds) {
+      if ((project.nodeById[id]?.seconds ?? null) === null) continue
+      measuredCells += 1
+    }
+    if (milestone.seconds === null) continue
+    measured += milestone.seconds
+    measuredLines += 1
+  }
+  return {
+    milestones,
+    achievements: milestones.length,
+    nodes,
+    seconds: measuredCells === 0 ? null : measured,
+    measuredLines,
+    measuredCells,
+  }
 }

@@ -174,14 +174,28 @@ export const en: Readonly<Record<WordKey, string>> = {
   'map.milestone.history.aria': 'The nodes in this milestone',
 
   /* ── The milestones pane ──────────────────────────────────────────────────────────────────── */
-  /* The page that answers what the past delivered: one card per archived line, the latest delivery
-   * first. A card's count carries its unit, the moment is the last of its deliveries, and a line the
-   * record gave no delivery moment draws none. The map's card and the settings switch own their own
-   * words (`map.milestone.*`, `settings.milestones.*`); this page's words are a family of their own. */
+  /* The page that answers what the past delivered: one entry per archived line down a chronicle
+   * axis, the latest delivery first. An entry's count carries its unit, its moment is the last of
+   * its deliveries, and its duration is the seconds its own steps recorded over those cells — a
+   * record that wrote none of them draws none, never a 0. The map's card and the settings switch own
+   * their own words (`map.milestone.*`, `settings.milestones.*`); this page's words are a family of
+   * their own. */
   'milestones.empty': 'This record holds no archived milestone yet.',
   'milestones.list.aria': 'Archived milestones',
   'milestones.nodes.one': ' node',
   'milestones.nodes.other': ' nodes',
+  /* The plate over the chronicle: the project's three totals, each number followed by its unit. The
+   * second one counts the cells the deliveries stand for and the third says how many of those cells the
+   * time was measured over — one thing, so one word: the third wears the second's noun, and no plate
+   * says "cells" in one place and "nodes" in another. The third is worded for what it actually covers:
+   * "run in total" only when every cell the plate counts carried a duration, and "measured over N
+   * nodes" when only some did — a subset's sum must never wear the whole record's voice, and the count
+   * is over the nodes because a line can measure some of its own and not the rest. When none carried
+   * one, the reading is not drawn at all. */
+  'milestones.plate.achievements.one': ' achievement',
+  'milestones.plate.achievements.other': ' achievements',
+  'milestones.plate.seconds': ' run in total',
+  'milestones.plate.seconds.measured': ' measured over {nodes} nodes',
 
   /* ── The list ─────────────────────────────────────────────────────────────────────────────── */
   'detail.folded.cells.one': ' cell',
