@@ -7,37 +7,24 @@
  * reads that plugin's own file instead of a sentence somebody happened to write in a node's text, and
  * the panel draws from what comes back. One table, one home; every other reader derives from it.
  *
- * **Which folder to read is a seam, not a guess.** The plugin folder this package ships answers on a
- * normal deployment ({@link shippedPluginsDir}); a caller may name another, and a caller that passes
- * `null` means "do not look at all". The read goes through a dynamic `import` of the file's own path,
- * so nothing here is statically bundled into the host artifact and the plugin folder stays the thing
- * that ships.
+ * **Which folder to read, when, and how often is `plugin-declarations.ts`'s business**, shared with the
+ * instruction account's scope vocabulary: the shipped folder is the default, a caller may name
+ * another, `null` means do not look, and a `null` answer is cached like any other. What stays here is
+ * this table's own shape judgement — what a usable weight table is.
  *
  * **A table that cannot be read is no table.** A missing folder, an unloadable file, an export of the
  * wrong shape: every one of them answers `null`, and the reading then carries no weights rather than
  * a set of zeros. That is what makes the panel's gauge stand down instead of drawing a number nobody
- * wrote. The bound is the module loader's load scope, not a watch: a constant cannot change under a
- * running process.
+ * wrote.
  */
-import { pathToFileURL } from 'node:url'
-import { join } from 'node:path'
 import type { PoolWeights } from '../model/records.ts'
-import { shippedPluginsDir } from './skill-paths.ts'
+import { declarationOf, type DeclarationsFolder } from './plugin-declarations.ts'
 
 /**
  * Where the table comes from: the folder this package ships (the default), another folder a caller
  * names, or nothing at all (`null` — the reading carries no weights, and no file is opened).
  */
-export type PoolWeightsFolder = string | null | undefined
-
-/** The directory name the issue plugin sits under, inside the plugins folder. */
-const ISSUE_PLUGIN_DIR = 'issue'
-
-/** The file inside that plugin which holds the tier-to-weight constant. */
-const STORAGE_FILE = join('tools', 'storage.mjs')
-
-/** The constant's own name, as that storage layer exports it. */
-const WEIGHTS_EXPORT = 'SEVERITY_WEIGHTS'
+export type PoolWeightsFolder = DeclarationsFolder
 
 /**
  * Whether a value is a usable weight table: a plain object whose every entry is a finite number, with
@@ -50,54 +37,25 @@ function isWeights(value: unknown): value is PoolWeights {
   return entries.length > 0 && entries.every((entry) => typeof entry === 'number' && Number.isFinite(entry))
 }
 
+/** The table's reader: the issue plugin's folder, and this file's own judgement of the constant it declares. */
+const declarations = declarationOf<PoolWeights>('issue', (declared) => {
+  const table = declared.SEVERITY_WEIGHTS
+  /* The copy is the reading's: a caller that sorted or spread it would otherwise edit the module's own
+   * exported constant for the rest of the process. */
+  return isWeights(table) ? { ...table } : null
+})
+
 /**
  * Read the weight table out of the issue plugin's own storage layer.
  *
- * The answer is cached per folder for the life of this process. That is sound because the cached
- * thing is a module's exported constant: a running process cannot see a changed constant without a
- * reload of the module itself, which is the loader's business and not this seam's. A cache is what
- * keeps the panel's channel cheap — every frame asks for the table, and only the first really opens
- * the file.
- *
  * @param folder - Where to look: absent means the shipped plugin folder, `null` means do not look.
- * @returns The table, or `null` when no table could be obtained. A `null` is cached too: a folder
- *   with no issue plugin in it will not grow one mid-process, and re-opening it every frame would be
- *   a file miss on every redraw.
+ * @returns The table, or `null` when no table could be obtained.
  */
 export async function readPoolWeights(folder?: PoolWeightsFolder): Promise<PoolWeights | null> {
-  const where = resolveFolder(folder)
-  if (where === null) return null
-  const known = cache.get(where)
-  if (known !== undefined) return known
-  const reading = readFolder(where)
-  cache.set(where, reading)
-  return reading
-}
-
-/** The per-folder answers already obtained, keyed by the resolved folder. The promise is cached, not the value, so two frames asking at once open the file once. */
-const cache = new Map<string, Promise<PoolWeights | null>>()
-
-/** Which folder a call really reads: the named one, the shipped one, or none at all. */
-function resolveFolder(folder: PoolWeightsFolder): string | null {
-  return folder === null ? null : (folder ?? shippedPluginsDir())
-}
-
-/** The read itself: one dynamic import of the plugin's storage file, and the constant's shape judged. */
-async function readFolder(where: string): Promise<PoolWeights | null> {
-  let loaded: unknown
-  try {
-    loaded = await import(pathToFileURL(join(where, ISSUE_PLUGIN_DIR, STORAGE_FILE)).href)
-  } catch {
-    /* No issue plugin in that folder, or a file that will not load: neither is a table. The engine's
-     * doctor names such a plugin; this half only has to answer "not obtained" and draw nothing. */
-    return null
-  }
-  const table = (loaded as Record<string, unknown> | null)?.[WEIGHTS_EXPORT]
-  return isWeights(table) ? { ...table } : null
+  return declarations.read(folder)
 }
 
 /** The file the table is read from, for a caller that has to name it (a diagnostic, a refusal). */
 export function poolWeightsPath(folder?: PoolWeightsFolder): string | null {
-  const where = resolveFolder(folder)
-  return where === null ? null : join(where, ISSUE_PLUGIN_DIR, STORAGE_FILE)
+  return declarations.pathOf(folder)
 }

@@ -141,10 +141,6 @@ function measuredOf(nodeIds: readonly string[], project: ProjectReading): { seco
 }
 
 /**
- * Every archived line that still owns a cell, in record order.
- * @param project - The reading at one moment; its cycles, cells and edges are the whole input.
- */
-/**
  * Every archived line that still owns a cell, in record order, together with the per-line work the
  * totals are summed from — one fold, so a card and the plate over it read the same measurement.
  * @param project - The reading at one moment; its cycles, cells and edges are the whole input.

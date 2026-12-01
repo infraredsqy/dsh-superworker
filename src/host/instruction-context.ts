@@ -59,13 +59,13 @@
  * this half runs as it did. A failing word (no plugin installed, an unreadable record, a bad argv)
  * answers nothing rather than throwing into the assembly of somebody else's request.
  */
-import { answer, open, projectRootOf } from 'superworker-core'
+import { answer, open } from 'superworker-core'
 import type { Context } from '@deepseek-ai/cordis'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { answerHandleOf } from './write.ts'
 import { recordPresentAt } from './records.ts'
 import { PANEL_PREF_FIELDS } from './settings-fields.ts'
-import { agentIdOf, busOf, panelSwitchOn, promptContextPortOf, workspaceRootOf } from './seams.ts'
+import { agentIdOf, busOf, panelSwitchOn, promptContextPortOf, recordRootOf, workspaceRootOf } from './seams.ts'
 
 /** The contribution's name: unique among the runtime contexts this host assembles. */
 export const INSTRUCTION_CONTEXT_NAME = 'superworker:instructions'
@@ -216,7 +216,7 @@ async function nodeOfSession(accountRoot: string, sessionId: string): Promise<st
  *   here; the gate keeps even the globals out of a session that has never walked in.
  */
 export async function instructionContextTextOf(root: string, sessionId?: string): Promise<string> {
-  const node = sessionId === undefined ? undefined : await nodeOfSession(projectRootOf(undefined, root), sessionId)
+  const node = sessionId === undefined ? undefined : await nodeOfSession(recordRootOf(root), sessionId)
   if (node === undefined && !verbRunBy(sessionId)) return ''
   const mark = await answer(instructionListMarkArgv(root, node), answerHandleOf(root))
   if (!instructionListingHeldBy(mark)) return ''
@@ -332,7 +332,7 @@ export function installInstructionContext(ctx: Context, config?: unknown): () =>
          * same answer at a lower price. Keyed by the session and its root, so two worktrees of one main
          * tree each carry their own reading, and two sessions in one root working two nodes each carry
          * their own node's listing. */
-        const accountRoot = projectRootOf(undefined, holder.root)
+        const accountRoot = recordRootOf(holder.root)
         if (!recordPresent(accountRoot)) {
           carried.delete(carriedKeyOf(holder.root, holder.id))
           return settled.then((result) => withInstructionText(result, ''))

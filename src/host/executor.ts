@@ -69,7 +69,7 @@ import { CONSULT_PROMPT, type Executor } from 'superworker-core'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { LAUNCH_PROMPT_FILE, RECORD_LAUNCH } from './contract.ts'
 import type { RecordFailure, RecordRefusalCode } from './failure.ts'
-import { isAbsent, readWholeFile, type SuperworkerScope } from './records.ts'
+import { NEVER_ABORT, isAbsent, readWholeFile, type SuperworkerScope } from './records.ts'
 import { REVIEW_INSERTED_BY, ensureHostCapability, openReviewSession } from './review.ts'
 import {
   agentsOf,
@@ -369,12 +369,12 @@ export async function openNodeSession(
   const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
 
   /* The prompt read takes a signal, and nothing here is cancellable: an open is a handful of local
-   * steps, and the answer is the session, so there is no stretch worth aborting. */
-  const signal = new AbortController().signal
+   * steps, and the answer is the session, so this is the half's one never-cancelled signal
+   * (`NEVER_ABORT` in `records.ts`). */
   const scope: SuperworkerScope = { sessionId, workspaceRoot: root }
   let prompt: string
   try {
-    prompt = await readWholeFile(ctx.workspaceFiles, scope, `${RECORD_LAUNCH}/${cycle}/${node}/${LAUNCH_PROMPT_FILE}`, signal)
+    prompt = await readWholeFile(ctx.workspaceFiles, scope, `${RECORD_LAUNCH}/${cycle}/${node}/${LAUNCH_PROMPT_FILE}`, NEVER_ABORT)
   } catch (error) {
     if (isAbsent(error)) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node}` }
     return openFailure(messageOf(error))
@@ -445,25 +445,20 @@ async function openConsult(
   /* The one canonical spelling this open runs under, asked of the one root seam: the queue this
    * open joins, the `create()` call and the workspace it is attached to all name the same directory
    * — whatever letters the caller used, or none. An empty name is not named at all, so the seam
-   * settles the calling session's own root — that is this door's own reading of `''`, spelled here
-   * rather than at the seam (the node open beside it takes the other one), and it is the convention
-   * the paragraph above states.
+   * settles the calling session's own root — that is this door's own reading of `''`, and it is the
+   * convention the paragraph above states.
    *
    * A value that is not there at all — `undefined` or `null` — is the other case, and it is this
    * door's own too: the open refuses (`absentNamed: 'refuse'`) rather than falling back to the
    * calling session's workspace, because that fallback is a session opened on a tree nobody named.
-   * That is the answer this door gave before the seam existed (it read `.length` off the value and
-   * the throw became this refusal).
    *
-   * Everything else keeps the reading this door always made of its argument, `namedOf: 'length'`:
-   * HEAD asked `workspaceRoot.length > 0`, a property read, so an array, a boxed string, a
-   * `{ length: 1 }` and a `Uint8Array` were names there and rode into the resolver, which refused
-   * them — not names of a directory, but names all the same, and the open failed on them rather than
-   * falling back to the session. An empty string is the one value with `length === 0`, so this is
-   * also what keeps the convention above: `''` is not named, and the session's own root answers. */
+   * Everything else is the seam's one criterion — a name is a non-empty string. A value that is not
+   * a string at all never reaches this door through the panel (`gateway.ts` refuses one before any
+   * open), and an in-process caller that hands one over is answered the way every door answers it:
+   * not a name, so the order moves on to the calling session's own workspace. */
   let root: string
   try {
-    root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, absentNamed: 'refuse', namedOf: 'length' })).canonicalRoot()
+    root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, absentNamed: 'refuse' })).canonicalRoot()
   } catch (error) {
     return openFailure(messageOf(error))
   }

@@ -23,7 +23,7 @@ export type RecordRefusalCode =
   | 'root-not-string'
   /** The words layer answered non-zero; `detail` is its own output. */
   | 'tool-refused'
-  /** An instruction scope outside the three the tool spells. */
+  /** The scope word is not one the instruction account's own vocabulary issues (`VALID_SCOPES` in the plugin). */
   | 'scope-unknown'
   /** An empty verbatim sentence: nothing to record. */
   | 'empty-text'

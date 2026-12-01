@@ -1029,7 +1029,14 @@ function yieldingOf(
     `mainId`, which the reader's own pick decides. Reading it on the rail put the display in a
     feedback loop with itself: the picked leg dropped out of the order, the leg after it lost its
     bar, and pressing the last two bars took the whole rail off the stage (a rail of one step is no
-    switch). Which steps are on the table is the record's answer, read at `legIds` below. */
+    switch). Which steps are on the table is the record's answer, read at `legIds` below.
+
+    Membership has one spelling here: a **child** of the main conversation (the bond, read off the
+    link index) or a session **the record names** — the list's own order standing in for the names
+    only when the caller named none. With no main window at all (`mainId === undefined`, which is
+    what a record naming nothing the list holds answers) only the named side stands: an unnamed
+    top-level conversation is somebody else's, and reading the list's order as a bond would let the
+    next session opened in the workspace supersede a step of this line and take its seat away. */
 function ofThisLineOf(
   id: string,
   mainId: string | undefined,
@@ -1037,8 +1044,8 @@ function ofThisLineOf(
   named: ReadonlySet<string> | undefined,
   links: ChildLinks,
 ): boolean {
-  return (mainId !== undefined && links.of.get(mainId)?.has(id) === true)
-    || (named === undefined ? order.includes(id) : named.has(id))
+  const ofMain = mainId !== undefined && links.of.get(mainId)?.has(id) === true
+  return ofMain || (named === undefined ? order.includes(id) : named.has(id))
 }
 
 function supersededByOf(
@@ -1192,7 +1199,11 @@ function standingOf(
  *   home after this conversation's last word is a yield, and the notice that wakes it is still
  *   crossing.
  * - A conversation the record names no cell for owes nobody a delivery — a subagent's work is its
- *   dispatcher's — so only a turn the log cut short is its break.
+ *   dispatcher's — so only a turn the log cut short is its break. A record-named **leg** the packet
+ *   carries no cell for reads the same way: which cell a session works is the packet's own word, and
+ *   "no ticket stands behind this work" is a verdict about a cell — one this input does not have. The
+ *   absence of a cell entry accuses nobody; the ending is the only witness left, and only a cut-short
+ *   one is a break.
  */
 type WindowVerdict = 'waiting' | 'delivered' | 'alert' | null
 
@@ -1218,6 +1229,8 @@ function verdictOf(input: {
   const ending = input.ending
   /* No readable ending: the record's own claim outliving its session is the only witness there is. */
   if (ending === undefined) return input.cell?.stranded === true ? 'alert' : null
+  /* No cell at all: nobody is owed a delivery here, and the record's own silence about a cell is
+   * not a word about a ticket. Only the ending can prove a break. */
   if (input.cell === undefined) return cutShortOf(ending) ? 'alert' : null
   if (input.cell.handed) return null
   if (cutShortOf(ending)) return 'alert'

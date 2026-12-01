@@ -789,58 +789,46 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
  *
  * This is the case the earlier version of this file was missing. Its five cases named a real root, an
  * alias of one, an empty string, "only the store knows" and "no identity at all": not one of them
- * handed a door a value that is not a string. A whole family of bugs lived in exactly that gap, and it
- * took three rounds to close because each round fixed the shape a reviewer had tried last:
- *
- * 1. `''` — read as a name, so a call that named nothing opened a session;
- * 2. `undefined`/`null`/a number — the same, because "is it a string" had replaced "is it there";
- * 3. a non-string **carrying a length** — the seam levelled every door onto "a non-empty string", but
- *    the consult open's own reading was HEAD's `workspaceRoot.length > 0`, a **property read**, so
- *    `['x']`, `new String('x')`, `{ length: 1 }` and `new Uint8Array([120])` were names there and are
- *    not names under a string test.
- *
- * The root cause of all three is one sentence: *"does this count as a name"* is a criterion each door
- * spelled differently, so it is now the question's own explicit field (`namedOf`, see `seams.ts`)
- * rather than one reading the seam picked for everybody. This table is what holds each door to its own
- * criterion, shape by shape, instead of to the seam's current favourite.
+ * handed a door a value that is not a string, and that is the family of shapes a handing door has to
+ * be held to. The criterion is one sentence for the whole half: **a name is a non-empty string**, and
+ * every door reads it at the one seam. A value of any other type is not a name, so the order moves on
+ * to `cwd` and the session side exactly as it does for `''`. A door that was handed its root
+ * unconditionally (`dispatchCell`, `advanceLine`, `openNodeSession`) states that by taking the value
+ * as it came; the panel's own boundary refuses the wire's non-strings before any of them sees one
+ * (`root-not-string`, pinned by the panel-endpoint case below).
  *
  * So the table is exhaustive over **shapes**, not over the values a reviewer happened to try:
  *
  * - `named-real` — the caller names the record tree itself;
  * - `named-alias` — the caller names a second spelling of it (a junction);
- * - `empty` — `''`, the shape the first round of this family caught, and the one value every door
- *   agrees is not a name (`length === 0`);
+ * - `empty` — `''`: a string that names nothing (`length === 0`), so every door agrees it is no name;
  * - `undefined` — a value that is not there at all, and the shape `named?: string | undefined` makes
  *   the most likely to arrive by accident;
  * - `null` — a value that is there and is not a path;
  * - `number` — a value that is there and is not even close, which is what keeps the rule from being
- *   written down as "not a string" instead of "the field is present";
- * - `array-1` / `array-2` / `array-0` — `['x']`, `['x','y']`, `[]`: `.length` 1, 2 and 0. The third is
- *   the control that tells "a length was read" from "any array is a name": `[]` has no name in it and
- *   must follow the session, exactly as `''` does;
+ *   written down as "falsy" or "empty";
+ * - `array-1` / `array-2` / `array-0` — `['x']`, `['x','y']`, `[]`: `.length` 1, 2 and 0, and not one
+ *   of them a string. The third is the control for "a length was read": all three are no name, and
+ *   all three follow the session;
  * - `boxed-string` / `uint8` — `new String('x')` and `new Uint8Array([120])`: a non-string whose
  *   `.length` reads 1 for two unrelated reasons (a text object, a byte view);
  * - `length-1` — `{ length: 1 }`: nothing at all but the property, so a cell that answers it as a name
- *   proves the criterion really is the property read and not a lucky type check;
+ *   would prove a property read had replaced the criterion;
  * - `nan` / `zero` / `false` / `true` — the primitives a truthiness test would get wrong in four
  *   different ways (`NaN` and `0` are falsy and have no `.length`; `false` and `true` are falsy and
  *   truthy respectively);
- * - `whitespace` — `'   '`: a non-empty string that is not a path;
+ * - `whitespace` — `'   '`: a non-empty string that is not a path, which is a name and is handed on;
  * - `named-trailing-slash` / `named-dot` / `named-parent` — `'<real><sep>'`, `'<real><sep>.'` and
  *   `'<real><sep>..<sep><basename>'` (on Windows spelled with `\`, on POSIX with `/`): three spellings
- *   of the same real tree, which a length test cannot tell
- *   from a wrong path and a canonicaliser resolves — they are what pins "the door spells the root the
- *   caller used" at the boundary;
+ *   of the same real tree, which a length test cannot tell from a wrong path and a canonicaliser
+ *   resolves — they are what pins "the door spells the root the caller used" at the boundary;
  * - `named-missing` — a real path that does not exist: there and not a directory, which is the last
  *   shape a resolver, not a name test, has to refuse.
  *
  * Each cell is answered by the door it names — `dispatchCell`, `advanceLine`, `openNodeSession`,
  * `openConsultSession` — and judged on three readings that are the door's own answers: the code it
  * refused with, the cwd of every session it minted, and whether a claim landed. A literal written
- * here instead of a door's answer would be a value no door ever answered, and would pin nothing. A
- * minted value that is not a directory at all is labelled by its own type and content
- * (`'<Array:["x"]>'`), because that **is** the answer: the consult open hands the value it was handed
- * to `create()`, and a label like `'named'` would pretend the door had resolved something.
+ * here instead of a door's answer would be a value no door ever answered, and would pin nothing.
  *
  * The session's own workspace is a **second record tree** — one that really can be opened in and really
  * can have a claim landed on it — while the root handed to the door is the first. That is what makes
@@ -857,19 +845,18 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
  * named shapes gave before the seam stays the answer they are expected to give — and the fallback
  * becomes a visibly different answer: `ok`, one session minted in the session's tree.
  *
- * The answers are the ones these four doors gave before the seam existed, so this case is a
- * regression table rather than a new specification. Two things a reader should not misread:
+ * Two things a reader should not misread:
  *
  * - `dispatchCell`/`advanceLine`/`openNodeSession` refuse every shape but a real root (with
  *   `dispatch-refused`, `dispatch-refused` and `prompt-missing` respectively) — they were handed the
  *   value unconditionally and the engine or the prompt read refused it, so they are the same answer for
  *   a value of any type;
- * - `openConsultSession` is the one door whose shapes differ from each other, and it differs **by the
- *   criterion**, which is why its column is the one with three kinds of answer in it: `''`, a number
- *   and the primitives are values that are there and are not names, so they follow the calling
- *   session's own workspace (that door's documented reading of all of them); `undefined` and `null`
- *   are `open-failed`, because reading `.length` off them threw before the seam existed; and the
- *   length-carrying non-strings are **minted as themselves** — HEAD handed them straight to `create()`.
+ * - `openConsultSession` is the one door with a fallback of its own, and its column therefore has
+ *   three kinds of answer: a real string is a name and the session opens there; `''`, a number, a
+ *   boolean, `NaN` and a non-string carrying a length are **not** names (a non-empty string is the
+ *   criterion) and follow the calling session's own workspace; and `undefined`/`null` are
+ *   `open-failed`, because that door refuses a root that is not there at all rather than opening a
+ *   session on a tree nobody named.
  */
 test('Every root shape, at every handing door: one table, and each cell is the door\'s own answer', async () => {
   /**
@@ -943,22 +930,22 @@ test('Every root shape, at every handing door: one table, and each cell is the d
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
     },
-    /* The family the third round missed: a non-string whose `.length` reads greater than zero. The
-     * consult open hands each one to `create()` as it arrived, which is what HEAD did; the other three
-     * doors refuse it before anything is minted. */
+    /* A length-carrying non-string: `.length` is not a name test anywhere in this half, so every door
+     * answers it as it answers a value that names nothing — the three handing doors refuse it, and the
+     * consult open follows the calling session's own workspace. */
     'array-1': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['<Array:["x"]>'], claim: 'none' },
+      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
     },
     'array-2': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['<Array:["x","y"]>'], claim: 'none' },
+      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
     },
-    /* The control: a length of zero is no name, so this one follows the session like `''` does. */
+    /* The control: a length of zero is no name either, and it answers exactly as the two above do. */
     'array-0': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
@@ -969,19 +956,19 @@ test('Every root shape, at every handing door: one table, and each cell is the d
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['<String:"x">'], claim: 'none' },
+      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
     },
     'length-1': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['<Object:{"length":1}>'], claim: 'none' },
+      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
     },
     uint8: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['<Uint8Array:{"0":120}>'], claim: 'none' },
+      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
     },
     /* The primitives: values that are there, are not names, and answer the same as `''` at the one
      * door with a fallback of its own. */
@@ -1069,12 +1056,11 @@ test('Every root shape, at every handing door: one table, and each cell is the d
       const seen = []
       const fake = context({ sessionCwd: own, sandboxRoot: own, seen, services: { agents: agents.registry } })
       /**
-       * Which of this cell's own trees a minted cwd is — or, for a value that is not a directory at
-       * all, its type and content: that *is* the door's answer (it handed the value to `create()`).
+       * Which of this cell's own trees a minted cwd is — or the spelling of a string that is neither
+       * (a path that does not exist, `'   '`), which is what the door was handed and opened at.
        */
       const where = (value) => (value === named ? 'named' : value === alias ? 'alias' : value === own ? 'session'
-        : typeof value === 'string' ? `<string:${value === '   ' ? value : '<other>'}>`
-          : `<${Object.prototype.toString.call(value).slice(8, -1)}:${JSON.stringify(value)}>`)
+        : `<string:${value === '   ' ? value : '<other>'}>`)
       try {
         const outcome = await callOf(handedOf({ named, alias }))(fake.ctx)
         const answered = {

@@ -409,6 +409,34 @@ test('a leg that stopped is superseded by a leg that began after it', () => {
   assert.equal('alert' in reading.children[0], false, 'a leg that just began was called broken')
 })
 
+test('with no main window the line\'s members are the named ones alone: the list\'s order is no bond', () => {
+  /* The shape a record naming nothing the list holds leaves: `mainId` is `undefined`, so there is no
+   * conversation whose children would be this line's. Membership then reads the record's names, and
+   * nothing else — a top-level session opened in this workspace afterwards is somebody else's
+   * conversation, and letting the list's own order stand for the bond would let it supersede this
+   * debt's only seat. The control is the caller that named nothing at all (`pipelineSessions` left
+   * out): there the list's order *is* all this reading has, and it supersedes, as it always did. */
+  const GHOST = 'session-ghost'
+  const LATE = 'session-late'
+  const scene = (named) => readOverview({
+    sessions: snapshot([LATE], { [LATE]: { id: LATE, running: false, displayTitle: '后来才开的一个会话', retainedBy: {} } }),
+    ...(named === undefined ? {} : { pipelineSessions: named }),
+    events: {
+      [GHOST]: [said(4, undefined, '写到一半就停了'), turnEnd(5, 'aborted', 'user')],
+      [LATE]: [said(20, undefined, '后来才开的一个会话')],
+    },
+    nodes: { [OWED_NODE]: { title: '这条腿的格子' } },
+    judgement: packetOf({ nodeOf: { [GHOST]: OWED_NODE }, undeliveredSessions: [GHOST] }),
+  })
+
+  const namedNone = scene([])
+  assert.deepEqual(namedNone.children.map((w) => w.id), [GHOST], 'a record naming nothing the list holds lost the debt its seat stands for')
+  assert.equal(namedNone.children[0].alert, true, 'the ghost owes work and said nothing about it')
+
+  const unnamed = scene(undefined)
+  assert.deepEqual(unnamed.children, [], 'with no record side at all the list\'s order stopped superseding')
+})
+
 test('a leg put out to wait stands quiet: a person is owed a word, nobody was broken', () => {
   /* `shelved` is a cell on the table waiting for a person, not an agent's debt: the window breathes at
    * the gate and is never drawn as a break, even though its last turn was stopped by hand. */

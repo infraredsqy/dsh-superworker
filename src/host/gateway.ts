@@ -16,9 +16,7 @@ import type {} from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { bindTypertRemote, Remote } from '@deepseek-ai/dsh-typert-protocol'
 import type { TypertGatewayBinding } from '@deepseek-ai/dsh-typert-protocol'
-import { projectRootOf } from 'superworker-core'
 import {
-  INSTRUCTION_SCOPES,
   instructionAddLine,
   instructionArchiveLine,
   instructionRemoveLine,
@@ -32,17 +30,18 @@ import { RecordsPump, stampOf } from './pump.ts'
 import { readPoolWeights, type PoolWeightsFolder } from './pool-weights.ts'
 import { declaredKnobs, parseConfigList, withDeclaredKnobs, type SuperworkerConfigReading } from './project-config.ts'
 import { dispatchCell } from './relay.ts'
-import { readReading } from './records.ts'
-import { aliveAgentIds, weightsFolderOf, workspaceRootOf } from './seams.ts'
+import { NEVER_ABORT, readReading } from './records.ts'
+import { aliveAgentIds, recordRootOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
 import { sparkAddLine, sparkDropLine } from './spark-lines.ts'
 import { lineIdOf, runWords } from './write.ts'
 
 /**
- * The scopes an entry can bind to, as this side spells them (`instruction-lines.ts`): the word is
- * forwarded to the plugin that owns the surface instead of being pre-judged here.
+ * The word a panel scope is forwarded as: the vocabulary belongs to the instruction plugin
+ * (`VALID_SCOPES`, read at the call through `instruction-scopes.ts`), and this side spells no list of
+ * its own — a word the plugin adds is legal here the moment the plugin declares it.
  */
-export type InstructionScope = (typeof INSTRUCTION_SCOPES)[number]
+export type InstructionScope = string
 
 
 /** Endpoint table: each method listed here gets an endpoint of the same name; a method on the class missing from this table fails construction on the spot. */
@@ -77,34 +76,22 @@ const REMOTE_METHODS: readonly string[] = [
 const STREAM_METHODS: ReadonlySet<string> = new Set(['watch'])
 
 /**
- * The signal a read uses when the caller passes none: never cancelled.
- *
- * "Never cancelled" is this layer's standing trade-off (these are all small
- * reads and writes, worth waiting for), but the idiom is declared exactly
- * once in this module; every read that needs it takes it from this constant.
- * A write carries no signal at all: the words layer answers it in this
- * process and is not interruptible.
- */
-const NEVER_ABORT = new AbortController().signal
-
-/**
  * The verdict a root argument earns once, at this boundary — before any resolver, and before any
  * of the doors below asks the seam's "is this a name" question.
  *
  * The wire delivers whatever a caller handed over (`SuperworkerRecordsGateway`'s parameters are
- * `string` at compile time only), and until this narrowing every value reached the doors: a
- * `['x']` or a `{ length: 1 }` was read as a name by the consult open's own criterion and minted
- * a session whose `cwd` was the array, and a `42` fell through the panel's doors onto the calling
- * session's workspace without a peep. The boundary settles it in one place instead:
+ * `string` at compile time only), and this narrowing is what every door below is spared: a `['x']`,
+ * a `{ length: 1 }`, a `42` or a `false` never reaches a read, a word or an open. The boundary
+ * settles it in one place instead:
  *
  * - a **string** passes verbatim, empty included (`''` stays the panel's "this session's own root");
  * - a value that is **not there at all** — `undefined`, a missing key, `null` — rides on as it
- *   arrived, so every door answers it exactly as it did before this narrowing existed: the panel
- *   doors take their unnamed fallback, the consult open keeps its refuse;
+ *   arrived, so every door answers it exactly as it always has: the panel doors take their unnamed
+ *   fallback, the consult open keeps its refuse;
  * - everything else — arrays, plain objects, numbers, booleans, boxed anything — is refused with
  *   the one code (`root-not-string`), before a record is read, a word is run, or a session is
- *   minted. The doors' own "is this a name" readings are not simplified or levelled here: this is
- *   a boundary check in front of them, not a replacement for them.
+ *   minted. Nothing about a name's criterion is decided here: a value that passes is the string it
+ *   arrived as, and every door asks the seam's one question about it.
  */
 type RootArgument =
   | { readonly verdict: 'string'; readonly root: string }
@@ -148,18 +135,6 @@ function rootArgumentRefusedError(detail: string): Error & { readonly code: Reco
   ) as Error & { code: RecordRefusalCode }
   error.code = 'root-not-string'
   return error
-}
-
-/**
- * The tree the panel's record doors act on: the record-bearing tree itself.
- *
- * A plain directory answers as it is; a linked worktree's checkout leads back to the main tree
- * that really holds `.superworker/` — the engine's own `projectRootOf`, the same function the
- * context injection (`instruction-context.ts`) resolves the account with, so the panel's reading
- * and a session's injected listing are two reads of one record, never two.
- */
-function recordRootOf(root: string): string {
-  return projectRootOf(undefined, root)
 }
 
 /**
@@ -257,7 +232,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
     const signal = options?.signal ?? NEVER_ABORT
-    const root = recordRootOf((await workspaceRootOf(this.ctx, { sessionId, named: argument.verdict === 'string' ? argument.root : '' })).root)
+    const root = recordRootOf(await this.#rootOf(sessionId, argument))
     /* The two plugin declarations the reading leans on — the pool's weight table and the instruction
      * account's scope vocabulary — are read off the same shipped plugins folder before the records:
      * neither is one of the five records, and both cost a cached lookup after the first frame. */
@@ -299,7 +274,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async *watch(sessionId: SessionId, workspaceRoot: string, signal: AbortSignal): AsyncIterable<SuperworkerFrame> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    const root = (await workspaceRootOf(this.ctx, { sessionId, named: argument.verdict === 'string' ? argument.root : '' })).root
+    const root = await this.#rootOf(sessionId, argument)
     const records = recordRootOf(root)
     /* One tree, one key — the shape every plain session takes. The split below is only for the
        worktree case, where the two halves really live apart. */
@@ -413,7 +388,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param cycle - Which cycle to bind, by cycle id; pass an empty string for other scopes.
    */
   async addInstruction(sessionId: SessionId, workspaceRoot: string, text: string, scope: InstructionScope, cycle: string): Promise<RecordOutcome> {
-    const line = instructionAddLine({ text, scope, cycle })
+    const line = instructionAddLine({ text, scope, cycle }, await readInstructionScopes(this.#weightsFolder))
     if (!line.ok) {
       return { ok: false, code: line.code, ...(line.detail.length > 0 ? { detail: line.detail } : {}) }
     }
@@ -520,24 +495,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async readConfig(sessionId: SessionId, workspaceRoot: string): Promise<SuperworkerConfigReading> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    const project = (await workspaceRootOf(this.ctx, { sessionId, named: argument.verdict === 'string' ? argument.root : '' })).root
-    const outcome = await runWords(project, ['config', 'list'])
-    if (!outcome.ok) {
-      return {
-        workspaceRoot: project,
-        ok: false,
-        text: '',
-        refusal: { code: outcome.code, ...(outcome.detail !== undefined ? { detail: outcome.detail } : {}) },
-        entries: {},
-      }
-    }
-    return {
-      workspaceRoot: project,
-      ok: true,
-      text: outcome.text,
-      refusal: null,
-      entries: withDeclaredKnobs(parseConfigList(outcome.text), await declaredKnobs()),
-    }
+    return this.#configReadingOf(await this.#rootOf(sessionId, argument), ['config', 'list'])
   }
 
   /**
@@ -585,24 +543,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async readLineConfig(sessionId: SessionId, workspaceRoot: string, cycle: string): Promise<SuperworkerConfigReading> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    const project = (await workspaceRootOf(this.ctx, { sessionId, named: argument.verdict === 'string' ? argument.root : '' })).root
-    const outcome = await runWords(project, ['config', 'list', '--cycle', cycle])
-    if (!outcome.ok) {
-      return {
-        workspaceRoot: project,
-        ok: false,
-        text: '',
-        refusal: { code: outcome.code, ...(outcome.detail !== undefined ? { detail: outcome.detail } : {}) },
-        entries: {},
-      }
-    }
-    return {
-      workspaceRoot: project,
-      ok: true,
-      text: outcome.text,
-      refusal: null,
-      entries: withDeclaredKnobs(parseConfigList(outcome.text), await declaredKnobs()),
-    }
+    return this.#configReadingOf(await this.#rootOf(sessionId, argument), ['config', 'list', '--cycle', cycle])
   }
 
   /**
@@ -643,24 +584,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async readGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<SuperworkerConfigReading> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    const project = await this.#globalRoot(sessionId, argument.verdict === 'string' ? argument.root : '')
-    const outcome = await runWords(project, ['config', 'list', '--global'])
-    if (!outcome.ok) {
-      return {
-        workspaceRoot: project,
-        ok: false,
-        text: '',
-        refusal: { code: outcome.code, ...(outcome.detail !== undefined ? { detail: outcome.detail } : {}) },
-        entries: {},
-      }
-    }
-    return {
-      workspaceRoot: project,
-      ok: true,
-      text: outcome.text,
-      refusal: null,
-      entries: withDeclaredKnobs(parseConfigList(outcome.text), await declaredKnobs()),
-    }
+    return this.#configReadingOf(await this.#globalRoot(sessionId, argument), ['config', 'list', '--global'])
   }
 
   /**
@@ -673,7 +597,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async setGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string): Promise<RecordOutcome> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    const root = await this.#globalRoot(sessionId, argument.verdict === 'string' ? argument.root : '')
+    const root = await this.#globalRoot(sessionId, argument)
     const outcome = await runWords(root, ['config', 'set', key, value, '--global'])
     this.#pump.stir(root)
     return outcome
@@ -719,21 +643,6 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   }
 
   /**
-   * Resolve a directory to hand to `runWords` for machine-layer (`--global`) config calls.
-   * Prefers the caller's workspace root when available (so `#pump.stir` wakes any panel watching it),
-   * and falls back to the user's home directory when no session or workspace is active.
-   */
-  async #globalRoot(sessionId: SessionId, named: string): Promise<string> {
-    try {
-      const resolved = (await workspaceRootOf(this.ctx, { sessionId, named })).root
-      if (typeof resolved === 'string' && resolved.length > 0) return resolved
-    } catch {
-      /* Global settings live under the user's home directory and do not require an active workspace. */
-    }
-    return homedir()
-  }
-
-  /**
    * Bring back the session side of the named workspace's layer, verbatim:
    * the per-node note files, the dispatch claims on disk (`started` markers
    * under the launch cells), and which sessions have a live agent in this
@@ -755,7 +664,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async readSessions(sessionId: SessionId, workspaceRoot: string, options?: SuperworkerReadOptions): Promise<SuperworkerSessionsReading> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    const root = (await workspaceRootOf(this.ctx, { sessionId, named: argument.verdict === 'string' ? argument.root : '' })).root
+    const root = await this.#rootOf(sessionId, argument)
     const scope = { sessionId, workspaceRoot: root }
     const signal = options?.signal ?? NEVER_ABORT
     return readSessionSide(this.ctx.workspaceFiles, scope, signal, () => aliveAgentIds(this.ctx))
@@ -790,7 +699,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async openNodeSession(sessionId: SessionId, workspaceRoot: string, cycle: string, node: string): Promise<SessionOpenOutcome> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    const root = (await workspaceRootOf(this.ctx, { sessionId, named: argument.verdict === 'string' ? argument.root : '' })).root
+    const root = await this.#rootOf(sessionId, argument)
     const outcome = await dispatchCell(this.ctx, sessionId, root, cycle, node)
     /* A dispatch lands the claim and the session note: the panel that pressed the button sees its own
        dispatch on the next frame instead of on the next page flip. */
@@ -810,16 +719,17 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * The parameter list stays on one line with no trailing comma, same reason as `read`.
    *
    * The root is narrowed once at the boundary ({@link rootArgumentOf}): a non-string, non-absent
-   * argument is refused before the open — the array that used to ride into `create()` as the
-   * session's `cwd` stops here. A value that is not there at all passes on as it arrived, so the
-   * open answers it exactly as it always has. These are session-opening doors: the root the caller
-   * named is the one the session opens at.
+   * argument is refused before the open — the length-carrying value that used to ride into
+   * `create()` as the session's `cwd` stops here. A value that is not there at all passes on as it
+   * arrived, so the open answers it exactly as it always has (its own `open-failed`). These are
+   * session-opening doors: the root the caller named is the one the session opens at, and the open
+   * itself is where `''` and an absent value are told apart (`executor.ts`).
    * @param workspaceRoot - The workspace to open the session in, absolute; an empty string means this session's own root.
    */
   async consultMigration(sessionId: SessionId, workspaceRoot: string): Promise<SessionOpenOutcome> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    return openConsultSession(this.ctx, sessionId, argument.verdict === 'string' ? argument.root : workspaceRoot)
+    return openConsultSession(this.ctx, sessionId, workspaceRoot)
   }
 
   /**
@@ -836,13 +746,69 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async consultRoute(sessionId: SessionId, workspaceRoot: string): Promise<SessionOpenOutcome> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    return openRouteSession(this.ctx, sessionId, argument.verdict === 'string' ? argument.root : workspaceRoot)
+    return openRouteSession(this.ctx, sessionId, workspaceRoot)
   }
 
   async consultConduct(sessionId: SessionId, workspaceRoot: string): Promise<SessionOpenOutcome> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    return openConductSession(this.ctx, sessionId, argument.verdict === 'string' ? argument.root : workspaceRoot)
+    return openConductSession(this.ctx, sessionId, workspaceRoot)
+  }
+
+  /**
+   * The root one endpoint resolves from the argument it was handed, at the seam and through it only:
+   * the panel's doors read `''` as "not named" (the selector's own word for "this session's own
+   * workspace"), which is the seam's default reading of the field.
+   *
+   * This is the one place the panel's doors spell "resolve my root": a change to the narrowing or to
+   * the fallback is a change here, not in every endpoint. A refused argument never reaches it — each
+   * door answers that itself, in its own channel (a thrown error on the reads, a code on the writes).
+   */
+  async #rootOf(sessionId: SessionId, argument: RootArgument): Promise<string> {
+    const named = argument.verdict === 'string' ? argument.root : ''
+    return (await workspaceRootOf(this.ctx, { sessionId, named })).root
+  }
+
+  /**
+   * The root a machine-layer (`--global`) config door runs at: the caller's own resolved workspace
+   * when this host can name one — so a write wakes the panel watching it — else the person's home
+   * directory, which is where that layer's own file lives and which needs no project at all.
+   *
+   * The "cannot say" half is the seam's ({@link workspaceRootOrNoneOf}), not a `try` of this door's:
+   * a host that cannot resolve a root answers "none" there and the fallback below is stated here, as
+   * this door's own choice, rather than a swallowed refusal nobody can point at.
+   */
+  async #globalRoot(sessionId: SessionId, argument: RootArgument): Promise<string> {
+    const named = argument.verdict === 'string' ? argument.root : ''
+    return (await workspaceRootOrNoneOf(this.ctx, { sessionId, named })) ?? homedir()
+  }
+
+  /**
+   * One `config list` reading, off one root and one argv: the words layer is asked, and its answer is
+   * either the reading or the refusal — the same two shapes, spelled once, for the three doors that
+   * read settings (this workspace's, one line's chain, the machine layer alone).
+   *
+   * Only the argv differs between them, and each door names its own; a fourth reader adds an argv, not
+   * a third copy of this assembly.
+   */
+  async #configReadingOf(root: string, argv: readonly string[]): Promise<SuperworkerConfigReading> {
+    const outcome = await runWords(root, argv)
+    if (!outcome.ok) {
+      return {
+        workspaceRoot: root,
+        ok: false,
+        text: '',
+        refusal: { code: outcome.code, ...(outcome.detail !== undefined ? { detail: outcome.detail } : {}) },
+        entries: {},
+      }
+    }
+    return {
+      workspaceRoot: root,
+      ok: true,
+      text: outcome.text,
+      refusal: null,
+      entries: withDeclaredKnobs(parseConfigList(outcome.text), await declaredKnobs()),
+    }
   }
 
   /**
@@ -858,7 +824,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async #superworker(sessionId: SessionId, workspaceRoot: string, args: readonly string[], atRecords: (root: string) => string): Promise<RecordOutcome> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    const root = atRecords((await workspaceRootOf(this.ctx, { sessionId, named: argument.verdict === 'string' ? argument.root : '' })).root)
+    const root = atRecords(await this.#rootOf(sessionId, argument))
     const outcome = await runWords(root, args)
     /* The write landed on disk a moment ago: the panel's channel is told now rather than waiting for
        its own file change to come back around through the directory watch. */

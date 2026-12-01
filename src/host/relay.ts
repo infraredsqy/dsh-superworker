@@ -40,6 +40,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { open, type Executor } from 'superworker-core'
+import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { executorOf, type SessionOpenOutcome } from './executor.ts'
 import type { RecordRefusalCode } from './failure.ts'
 import { busOf, logLineOf, messageOf, panelSwitchOn, workspaceRootOf } from './seams.ts'
@@ -60,13 +61,20 @@ export type DispatchOutcome = SessionOpenOutcome
  * dispatch named. Remembering the cycle alongside the root lets the relay judge and
  * carry each line independently when several lines run side by side, without any
  * persisted default-cycle pointer.
+ *
+ * The table is bounded on the same terms as this half's other per-root tables ({@link BoundedMap}):
+ * a long-lived host keeps meeting new sessions, and until the bound arrived this table only ever
+ * grew — `session/disposed` is the one notice that removes an entry, and a session that never sends
+ * one kept its seat for the whole process. Past the cap the least recently used entry gives way, so
+ * the growth has an end; the cap is generous enough (128 sessions) that no real deployment reaches
+ * it, and a seat it did take is a session whose turn-end notice the relay can no longer judge.
  */
 interface TrackedSession {
   readonly root: string
   readonly cycle: string
 }
 
-const tracked = new Map<string, TrackedSession>()
+const tracked = new BoundedMap<string, TrackedSession>(PER_ROOT_STATE_CAP)
 
 /**
  * The one writer of that table: a session this relay opened, and the root + cycle it

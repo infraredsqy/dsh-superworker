@@ -43,11 +43,11 @@
  */
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { RECORD_LAUNCH, RECORD_ROUTES, RECORD_SESSIONS, RECORD_SOURCES, HOST_CAPABILITY_FILE, LAUNCH_PROMPT_FILE } from './contract.ts'
-import { isAbsent, readWholeFile, type SuperworkerScope } from './records.ts'
+import { RECORD_LAUNCH, RECORD_ROUTES, RECORD_SESSIONS, HOST_CAPABILITY_FILE, LAUNCH_PROMPT_FILE } from './contract.ts'
+import { NEVER_ABORT, isAbsent, readCollection, readWholeFile, type SuperworkerScope } from './records.ts'
 import { agentsOf, canonicalRootOf, compactionSeamOf, fullRouteOf, logLineOf, messageOf, sessionControllerOf } from './seams.ts'
 import { noteOpenedSession } from './session-note.ts'
 import type { SuperworkerCycle, SuperworkerNode } from '../model/records.ts'
@@ -140,7 +140,11 @@ export async function ensureHostCapability(ctx: Context, root: string): Promise<
   const path = join(root, HOST_CAPABILITY_FILE)
   try {
     if (existsSync(path) && readFileSync(path, 'utf8') === capability) return
-    mkdirSync(join(root, '.superworker', 'meta'), { recursive: true })
+    /* The directory comes off the very file path this writes (`HOST_CAPABILITY_FILE`, whose own name
+     * comes from the engine's record directory): the record directory is spelled in one place, so an
+     * engine rename moves this file with it instead of leaving the capability behind at the old
+     * path — where the plugin's drain would read "no grounds" and archive lines nobody could review. */
+    mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, capability, 'utf8')
   } catch (error) {
     /* The capability file is the plugin's fork ground, not this open's gate: a tree that cannot
@@ -194,30 +198,26 @@ export async function openReviewSession(
     readonly onOpened?: (session: string) => void
   } = {},
 ): Promise<ReviewOpenOutcome> {
-  const signal = new AbortController().signal
+  /* The round's reads take a signal, and nothing in this open is cancellable: this is the half's one
+   * never-cancelled signal (`NEVER_ABORT` in `records.ts`), the same one every other read takes. */
+  const signal = NEVER_ABORT
   /* The one canonical spelling this open runs under, the way the ordinary open takes it: the
    * record reads, the capability file and the note all name the same directory. */
   const root = await canonicalRootOf(workspaceRoot)
   const scope: SuperworkerScope = { sessionId, workspaceRoot: root }
   const port = ctx.workspaceFiles
 
-  // The plan, off the two records: which round, which node it follows. An unreadable record table
-  // is a refusal naming the file — a fallback open would silently lose the fork chain.
+  // The plan, off the two records: which round, which node it follows. The reads go through the
+  // record-reading path (`readCollection` in `records.ts`) — the same shape judge every other reader
+  // of these files uses — so a record whose shape changes cannot leave this plan behind. An
+  // unreadable record table is a refusal naming the file: a fallback open would silently lose the
+  // fork chain.
   let cycleRecord: SuperworkerCycle | undefined
   let nodes: Record<string, ReviewForkNode> = {}
   try {
-    const state: unknown = JSON.parse(await readWholeFile(port, scope, RECORD_SOURCES.cycles, signal))
-    const table = (state as { cycles?: unknown } | null)?.cycles
-    if (Array.isArray(table)) {
-      cycleRecord = table.find((row) => row !== null && typeof row === 'object' && (row as { id?: unknown }).id === cycle) as
-        | SuperworkerCycle
-        | undefined
-    }
-    const ideas: unknown = JSON.parse(await readWholeFile(port, scope, RECORD_SOURCES.nodes, signal))
-    const held = (ideas as { nodes?: unknown } | null)?.nodes
-    if (held !== null && typeof held === 'object' && !Array.isArray(held)) {
-      nodes = held as Record<string, ReviewForkNode>
-    }
+    const cycles = await readCollection(port, scope, 'cycles', signal)
+    cycleRecord = cycles?.find((row) => row.id === cycle)
+    nodes = (await readCollection(port, scope, 'nodes', signal)) ?? {}
   } catch (error) {
     if (isAbsent(error)) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node} (no records to plan from)` }
     return { ok: false, code: 'open-failed', detail: messageOf(error) }

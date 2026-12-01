@@ -244,6 +244,25 @@ test('a ticket in hand quiets both shapes; a completed turn without one breaks t
   assert.equal('alert' in seatDone.children[0], false, 'a worker that closed its own turn was drawn as a break')
 })
 
+test('a leg the packet carries no cell for is not accused by that absence: only a cut-short turn breaks it', () => {
+  /* The packet is the record's word about which cell a session works. A leg it carries no cell for is
+   * a step whose delivery nothing here can name — and "no ticket stands behind this work" is a verdict
+   * about a cell, so there is none to read. The ending is the only witness left: a turn the log cut
+   * short is still a break, and one the step closed itself accuses nobody. */
+  const scene = (ending) => readOverview({
+    sessions: snapshot([MAIN, LEG], { [MAIN]: mainRow(MAIN), [LEG]: childRow(LEG, MAIN, false) }),
+    pipelineSessions: [MAIN, LEG],
+    ownSession: MAIN,
+    events: { [LEG]: [ending] },
+    judgement: packetOf({ undeliveredSessions: [LEG] }),
+  })
+  const quiet = scene(turnEnd(6, 'completed'))
+  assert.deepEqual(quiet.legs.map((one) => one.id), [MAIN, LEG], 'a leg with no cell left the rail')
+  assert.equal('alert' in quiet.legs[1], false, 'a leg with no cell was accused of a delivery nobody asked it for')
+  const cut = scene(turnEnd(6, 'aborted', 'user'))
+  assert.equal(cut.legs[1].alert, true, 'a leg with no cell whose turn was cut short read as resting')
+})
+
 test('a yield rescues a turn that closed itself, on the bar as on the seat; a cut-short turn it never rescues', () => {
   /* A worker of this step's own is still running — the notice that wakes the step is crossing. That
    * rescues a turn the step closed itself: it yielded to work of its own, and nothing is stuck. It does

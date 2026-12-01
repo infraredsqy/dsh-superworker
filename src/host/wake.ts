@@ -37,9 +37,8 @@
  * reaches the opener or the relay themselves.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { projectRootOf } from 'superworker-core'
 import { recordPresentAt } from './records.ts'
-import { agentIdOf, busOf, toolsOf, workspaceRootOf } from './seams.ts'
+import { agentIdOf, busOf, recordRootOf, toolsOf, workspaceRootOf } from './seams.ts'
 import {
   SKILL_NAME_PREFIX,
   SKILL_TOOL_NAME,
@@ -102,26 +101,26 @@ function userAskedForPipelineSkill(message: unknown): boolean {
  * **The root is resolved before anything is looked for.** The pipeline runs a node's work sessions
  * in linked worktrees (`fork` mode), and such a checkout carries no `.superworker/` of its own: the
  * account stays in the main tree, and the checkout's `.git` is the pointer git writes. The reading
- * below is therefore made at `projectRootOf(undefined, root)` — the same function the assembly
- * layer's record gate resolves with (`instruction-context.ts`). Asked of the raw session root it
- * answered "no" for every worktree session, so the tool never woke in exactly the sessions this
- * line exists for. In a plain project root the resolution answers the root itself, so nothing
- * changes there.
+ * below is therefore made at the one record-tree seam (`recordRootOf` in `seams.ts`, the same
+ * function the panel's record doors and the injection's record gate resolve with). Asked of the raw
+ * session root it answered "no" for every worktree session, so the tool never woke in exactly the
+ * sessions this line exists for. In a plain project root the resolution answers the root itself, so
+ * nothing changes there.
  *
  * **The legacy layer counts here, and that is this caller's call.** The shared reading
  * (`recordPresentAt`) is asked with it: a workspace holding only the older layer counts too, when
  * the engine recognizes it as one the pipeline laid down, so an unmigrated workspace reaches
  * `migrate` and `doctor` at all — the tool is how it reaches them. That recognition runs at
- * whatever root `projectRootOf` answered, and `projectRootOf` leads back to a main tree only when
- * that tree holds today's `.superworker/`; a main tree carrying the older layer alone therefore
- * leaves the reading at the checkout itself, which is where it stood before this fix too. An old
- * directory the engine does not recognize is somebody else's directory that shares a name: it
- * counts as nothing, and the workspace keeps the header it would have had without this plugin.
+ * whatever root `recordRootOf` answered, and it leads back to a main tree only when that tree holds
+ * today's `.superworker/`; a main tree carrying the older layer alone therefore leaves the reading
+ * at the checkout itself, which is where it stood before this fix too. An old directory the engine
+ * does not recognize is somebody else's directory that shares a name: it counts as nothing, and the
+ * workspace keeps the header it would have had without this plugin.
  */
 export function hasPipelineRecord(root: string | undefined): boolean {
   if (root === undefined) return false
   try {
-    return recordPresentAt(projectRootOf(undefined, root), true)
+    return recordPresentAt(recordRootOf(root), true)
   } catch {
     /* An unreadable root is not a record: the session stays as it would be without us. */
     return false

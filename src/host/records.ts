@@ -128,6 +128,16 @@ export function recordPresentAt(accountRoot: string, withLegacy: boolean): boole
 }
 
 /**
+ * The signal a read uses when the caller passes none: never cancelled.
+ *
+ * "Never cancelled" is this half's standing trade-off — every read here is a handful of local file
+ * pages, worth waiting for — and the idiom is declared exactly once, here beside the reader that
+ * takes it: the gateway's reads, the opener's prompt read and the review round's reads all take this
+ * one constant, so "nothing here is cancellable" is stated in one place.
+ */
+export const NEVER_ABORT = new AbortController().signal
+
+/**
  * The two ways the gateway refuses a page: the page's byte size is over the
  * cap, or the requested line count exceeds its tier. Both only mean "this
  * page size does not pass here" — shrink a tier and retry.
@@ -365,4 +375,44 @@ export async function readReading(
     }
   }
   return finish('records')
+}
+
+/**
+ * The collection each record source's key holds, as the reading carries it: the same shapes the five
+ * slots of {@link SuperworkerReading} have, keyed by the source's own name instead of the slot's.
+ */
+export type CollectionOf<K extends keyof typeof COLLECTION_KEY> = K extends 'nodes'
+  ? Record<string, SuperworkerNode>
+  : K extends 'cycles'
+    ? readonly SuperworkerCycle[]
+    : K extends 'instructions'
+      ? readonly SuperworkerInstruction[]
+      : K extends 'issues'
+        ? Record<string, SuperworkerIssue>
+        : Record<string, SuperworkerSpark>
+
+/**
+ * One record source's collection, read whole and judged exactly as {@link readReading} judges it.
+ *
+ * The callers outside `readReading` are the ones that need one table alone — the review opener's plan
+ * reads the cycles table and the node table and nothing else — and they come through here rather than
+ * parsing the file themselves: a record's shape has one judge in this half, so a record whose shape
+ * changes cannot leave one reader behind.
+ *
+ * A source that is absent from the workspace throws the gateway's own not-found; a source whose shape
+ * does not hold answers `undefined`, the same "unusable" word the reading gives that slot.
+ *
+ * @param key - Which source to read, by the reading's own source name.
+ */
+export async function readCollection<K extends keyof typeof COLLECTION_KEY>(
+  port: WorkspaceFilesPort,
+  scope: SuperworkerScope,
+  key: K,
+  signal: AbortSignal,
+): Promise<CollectionOf<K> | undefined> {
+  const text = await readWholeFile(port, scope, RECORD_SOURCES[key], signal)
+  const collection = collect(key, JSON.parse(text))
+  /* `collect` answers the slot its key names, so the cast is the one place the two spellings of the
+   * same fact (source key, slot name) meet — and the guard makes that a checked claim, not a hope. */
+  return collection === undefined || collection.slot !== key ? undefined : (collection.value as CollectionOf<K>)
 }
