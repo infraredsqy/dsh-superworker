@@ -24,6 +24,9 @@ export const SHEETS = [
   { sheet: 'milestones.css', root: '.superworker-page' },
   { sheet: 'register.css', root: '.superworker-issue' },
   { sheet: 'settings.css', root: '.superworker-page' },
+  /* The first-run tour is drawn last of the panel's own sheets: it is a card standing over the
+   * page, not a part of it, and its classes are its own, so nothing below it competes. */
+  { sheet: 'tour.css', root: '.superworker-page' },
   /* The panel's section inside DSH's settings is a page root of its own: it is drawn outside the
    * panel tree, so its rules lead with its own class. `standalone` marks a sheet whose module a slot
    * mounts by itself: it ships under that module and is **not** joined into the panel's product, so

@@ -593,7 +593,7 @@ test('pressing an item folds the menu with focus handed back to the trigger, not
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
-test('first-run Quick Start guide opens once, skips without a close button, and reopens from the ? door', { skip: bundleSkip }, async () => {
+test('first-run Quick Start tour opens once, walks to its last screen, and starts from there', { skip: bundleSkip }, async () => {
   const consulted = []
   const mounted = await mountBuiltPanel({
     record: record(),
@@ -602,27 +602,33 @@ test('first-run Quick Start guide opens once, skips without a close button, and 
   })
   const { window, act, container } = mounted
   const door = () => container.querySelector('#superworker-guide-door')
-  const modal = () => container.querySelector('.superworker-modal')
+  const modal = () => container.querySelector('.superworker-tour')
 
   try {
     assert.notEqual(door(), null, 'the ? door is rendered in the header')
-    assert.notEqual(modal(), null, 'first-run opens the Quick Start modal automatically')
-    assert.equal(modal().querySelector('.superworker-modal-head .superworker-mini'), null, 'no redundant top-right close button')
+    assert.notEqual(modal(), null, 'first-run opens the Quick Start tour automatically')
+    assert.equal(modal().querySelector('.superworker-mini'), null, 'no redundant top-right close button')
 
-    const [skipBtn] = [...modal().querySelectorAll('.superworker-modal-acts .superworker-btn')]
+    const skipBtn = modal().querySelector('.superworker-tour-skip')
     await act(async () => { skipBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
-    assert.equal(modal(), null, 'Skip closes the modal')
+    assert.equal(modal(), null, 'Skip closes the tour')
     await mounted.settle()
-    assert.equal(mounted.form.document().guideSeen, true, 'Skip does not record the guide as seen in the settings document')
+    assert.equal(mounted.form.document().guideSeen, true, 'Skip does not record the tour as seen in the settings document')
     assert.equal(window.localStorage.getItem('dsh-superworker.guide.seen'), null, 'the panel kept a second memory channel beside the settings document')
 
     await act(async () => { door().dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
-    assert.notEqual(modal(), null, 'pressing ? reopens the Quick Start modal')
+    assert.notEqual(modal(), null, 'pressing ? reopens the Quick Start tour')
 
-    const startBtn = modal().querySelector('.superworker-modal-acts .superworker-btn.is-primary')
+    /* The action lives on the last screen — the tour wants the loop told before it offers to run
+     * one — so the reader reaches it through the pager. */
+    const dots = [...modal().querySelectorAll('.superworker-tour-dot')]
+    await act(async () => { dots[dots.length - 1].dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    assert.equal(modal().querySelector('.superworker-tour-skip').textContent, '稍后再说', 'the last screen offers "later", not "skip"')
+
+    const startBtn = modal().querySelector('.superworker-tour-btn.is-primary')
     await act(async () => { startBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     await mounted.settle()
-    assert.equal(modal(), null, 'Start closes the modal')
+    assert.equal(modal(), null, 'Start closes the tour')
     assert.equal(consulted.length, 1, 'Start triggers /sw-route consult')
     assert.equal(consulted[0].door, 'route')
   } finally {
@@ -662,7 +668,7 @@ function watchModals(window, container) {
     for (const record of records) {
       for (const node of record.addedNodes) {
         if (node.nodeType !== 1) continue
-        if (node.matches('.superworker-modal') || node.querySelector('.superworker-modal') !== null) added.push(node)
+        if (node.matches('.superworker-tour') || node.querySelector('.superworker-tour') !== null) added.push(node)
       }
     }
   })
@@ -680,7 +686,7 @@ test('the first-run modal does not stand on the commit the settings document ans
   const { window, container, act } = mounted
   const watch = watchModals(window, container)
   try {
-    assert.equal(container.querySelector('.superworker-modal'), null, 'a loading document opens nothing')
+    assert.equal(container.querySelector('.superworker-tour'), null, 'a loading document opens nothing')
     await act(async () => {
       answer()
       await flush()
@@ -691,7 +697,7 @@ test('the first-run modal does not stand on the commit the settings document ans
     await flush()
     watch.stop()
     assert.equal(watch.added.length, 0, `the ready commit drew no modal to take back (${String(watch.added.length)} were drawn)`)
-    assert.equal(container.querySelector('.superworker-modal'), null, 'and no modal stands on the settled page either')
+    assert.equal(container.querySelector('.superworker-tour'), null, 'and no modal stands on the settled page either')
     assert.equal(form.document().guideSeen, true, 'the document still says the guide was seen')
   } finally {
     await mounted.unmount()
@@ -712,7 +718,7 @@ test('a settings service that is never served still settles the assembly, and th
     assert.equal(mounted.panel.prefs.getSnapshot().settled, true,
       'the assembly never settled: it is waiting for a callback that a service nobody serves never fires')
     assert.equal(mounted.panel.prefs.getSnapshot().status, 'unavailable', 'and the seat has no document to read')
-    assert.notEqual(mounted.container.querySelector('.superworker-modal'), null,
+    assert.notEqual(mounted.container.querySelector('.superworker-tour'), null,
       'a first run on a host with no settings service was never shown the guide')
   } finally {
     await mounted.unmount()
@@ -733,11 +739,11 @@ test('a settings form that arrives after the assembly settled takes the quick st
   const { container } = mounted
   try {
     assert.equal(mounted.panel.prefs.getSnapshot().settled, true, 'the round completed: the assembly has looked and settled')
-    assert.notEqual(container.querySelector('.superworker-modal'), null,
+    assert.notEqual(container.querySelector('.superworker-tour'), null,
       'the first screen opened the guide on the factory default it settled on')
     await mounted.deliverConfigForms()
     await mounted.settle()
-    assert.equal(container.querySelector('.superworker-modal'), null, 'the arriving document takes the guide back')
+    assert.equal(container.querySelector('.superworker-tour'), null, 'the arriving document takes the guide back')
     assert.equal(form.document().guideSeen, true, 'the document still says the guide was seen')
   } finally {
     await mounted.unmount()
@@ -783,7 +789,7 @@ test('a reader who dismissed the guide under the old build is not shown it again
     })
     await seenMounted.settle()
     await flush()
-    assert.equal(seenMounted.container.querySelector('.superworker-modal'), null, 'the document that says seen keeps its answer')
+    assert.equal(seenMounted.container.querySelector('.superworker-tour'), null, 'the document that says seen keeps its answer')
     assert.equal(seenMounted.window.localStorage.getItem('dsh-superworker.guide.seen'), null, 'the stale key leaves either way')
   } finally {
     await seenMounted.unmount()
@@ -794,7 +800,7 @@ test('a reader who dismissed the guide under the old build is not shown it again
   const freshMounted = await mountBuiltPanel({ record: record(), settingsForm: fresh })
   try {
     await freshMounted.settle()
-    assert.notEqual(freshMounted.container.querySelector('.superworker-modal'), null,
+    assert.notEqual(freshMounted.container.querySelector('.superworker-tour'), null,
       'a first-run reader with no memory anywhere is still shown the guide')
   } finally {
     await freshMounted.unmount()
@@ -820,7 +826,7 @@ test('a refused hand-over keeps the old key: the memory is never lost on both si
       await flush()
     })
     await mounted.settle()
-    assert.equal(mounted.container.querySelector('.superworker-modal') === null, true, 'the old answer still keeps the modal shut')
+    assert.equal(mounted.container.querySelector('.superworker-tour') === null, true, 'the old answer still keeps the modal shut')
     assert.equal(mounted.window.localStorage.getItem('dsh-superworker.guide.seen'), '1',
       'a refused write deleted the only copy of the reader\'s answer')
     assert.equal(form.writes.some((write) => write.ops[0]?.value === true), true, 'the hand-over never asked the document to remember it')
@@ -837,11 +843,11 @@ test('a seat with no settings service still opens the quick start on its first r
    * default is its whole answer: not seen, so the first run opens it. */
   const mounted = await mountBuiltPanel({ record: record(), withPrefs: false })
   try {
-    assert.notEqual(mounted.container.querySelector('.superworker-modal'), null,
+    assert.notEqual(mounted.container.querySelector('.superworker-tour'), null,
       'a host with no settings service was never shown the guide')
-    const [skipBtn] = [...mounted.container.querySelectorAll('.superworker-modal-acts .superworker-btn')]
+    const [skipBtn] = [...mounted.container.querySelectorAll('.superworker-tour-skip')]
     await mounted.act(async () => { skipBtn.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-    assert.equal(mounted.container.querySelector('.superworker-modal'), null, 'Skip still closes it on such a host')
+    assert.equal(mounted.container.querySelector('.superworker-tour'), null, 'Skip still closes it on such a host')
   } finally {
     await mounted.unmount()
   }
@@ -859,11 +865,11 @@ test('a host that hands a prefs store but never a settings form still opens the 
    * shows the guide again — the accepted degradation, not a memory that silently disappeared. */
   const mounted = await mountBuiltPanel({ record: record(), withConfigForms: false })
   try {
-    assert.notEqual(mounted.container.querySelector('.superworker-modal'), null,
+    assert.notEqual(mounted.container.querySelector('.superworker-tour'), null,
       'a host with a settings store but no form was never shown the guide')
-    const [skipBtn] = [...mounted.container.querySelectorAll('.superworker-modal-acts .superworker-btn')]
+    const [skipBtn] = [...mounted.container.querySelectorAll('.superworker-tour-skip')]
     await mounted.act(async () => { skipBtn.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-    assert.equal(mounted.container.querySelector('.superworker-modal'), null, 'Skip closes it on such a host')
+    assert.equal(mounted.container.querySelector('.superworker-tour'), null, 'Skip closes it on such a host')
   } finally {
     await mounted.unmount()
   }
@@ -871,7 +877,7 @@ test('a host that hands a prefs store but never a settings form still opens the 
 
   const again = await mountBuiltPanel({ record: record(), withConfigForms: false })
   try {
-    assert.notEqual(again.container.querySelector('.superworker-modal'), null,
+    assert.notEqual(again.container.querySelector('.superworker-tour'), null,
       'with no document to remember it, the next mount is a first run again')
   } finally {
     await again.unmount()

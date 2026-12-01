@@ -41,7 +41,8 @@ import { BoardPane } from './board.tsx'
 import type { NodeGo } from './map.tsx'
 import { ConfigPane } from './config.tsx'
 import { DeleteConfirm } from './delete-confirm.tsx'
-import { GuideDoor, GuideModal, clearLegacyGuideSeen, readLegacyGuideSeen } from './guide.tsx'
+import { GuideDoor, clearLegacyGuideSeen, readLegacyGuideSeen } from './guide.tsx'
+import { TourDialog } from './tour.tsx'
 import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
 import { IssuePool } from './pool.tsx'
@@ -1029,7 +1030,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       )}
 
       {guideOpen ? (
-        <GuideModal
+        <TourDialog
           canStart={workspaceRoot !== null && !pickedNone}
           busy={consulting}
           onStart={startFromGuide}

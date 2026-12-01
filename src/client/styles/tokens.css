@@ -121,8 +121,8 @@
   --superworker-state-run: var(--dsw-alias-link);
   --superworker-state-gate: var(--dsw-alias-state-warn-primary);
   --superworker-state-fail: var(--dsw-alias-state-error-primary);
-  /* The planning hue, on the same footing as the four above: the guide's route step is the one mark
-   * that says "this is where a line is planned", and it has to be a panel token like every other mark
+  /* The planning hue, on the same footing as the four above: it is the panel's one "go" blue — the
+   * tour's start action, the live route marks — and it has to be a panel token like every other mark
    * — a sheet that reads the theme's business alias directly leaves the panel no way to move its own
    * blue (or turn it into shape alone) without editing every drawing. The word is the theme's today;
    * what matters is that it is spent through this file. */
@@ -152,13 +152,6 @@
  * against both palettes and both floors on this page. */
 .superworker-page {
   --superworker-state-done-ink: color-mix(in srgb, var(--dsw-alias-state-success-primary) 65%, var(--dsw-alias-label-primary));
-}
-
-/* The gate hue read the same way, for the one place it stands as a mark a reader resolves on its
- * own: the theme's warn amber falls under the floor on the light palette too, and the guide's
- * numbered step states it as ink rather than as the hue of a frame. */
-.superworker-page {
-  --superworker-state-gate-ink: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 65%, var(--dsw-alias-label-primary));
 }
 
 /* The very shallow warm ground a waiting reading stands on: the gate's own hue mixed into the layer
