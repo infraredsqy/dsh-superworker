@@ -91,8 +91,8 @@ export interface CyclePolicies {
   when_shelved?: 'stop' | 'continue';
   /** How many nodes this line claims at once and how many sessions it opens. It is a ceiling: whether they can run in parallel is up to the graph. A line that states none inherits the chain (project layer, machine layer, factory 1). */
   parallel?: number;
-  /** Stop this line once this many of its nodes have closed. The node's own `mode` keeps its gate; this key can only add a stop point, never take one away. Absent means no count. */
-  stop_after_nodes?: number;
+  /** The model route the sessions this line opens use, as `provider/model`. A line that states none inherits the project layer, then the call's own `--model`, the machine's `DSH_CONDUCT_MODEL` and the host's default. */
+  model?: string;
   /** Knobs a plugin declares and that are allowed to be declared on the line layer. */
   [key: string]: unknown;
 }

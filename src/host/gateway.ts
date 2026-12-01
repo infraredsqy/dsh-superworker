@@ -31,7 +31,7 @@ import { readPoolWeights, type PoolWeightsFolder } from './pool-weights.ts'
 import { declaredKnobs, parseConfigList, withDeclaredKnobs, type SuperworkerConfigReading } from './project-config.ts'
 import { dispatchCell } from './relay.ts'
 import { NEVER_ABORT, readReading } from './records.ts'
-import { aliveAgentIds, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
+import { aliveAgentIds, modelRoutesOf, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
 import { sparkAddLine, sparkDropLine } from './spark-lines.ts'
 import { runWords } from './write.ts'
@@ -61,6 +61,7 @@ const REMOTE_METHODS: readonly string[] = [
   'dropSpark',
   'readConfig',
   'setConfig',
+  'unsetConfig',
   'readLineConfig',
   'setLineConfig',
   'unsetLineConfig',
@@ -491,6 +492,18 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   }
 
   /**
+   * Take one setting off this project's layer (`config unset`, no layer named): the entry
+   * is dropped, the next layer of the chain shows through. The one way off for a number / integer
+   * / word, and what a knob whose absence is a real reading needs — the model route is the one
+   * such row on this page, and a route that cannot be dropped back to "the host's own default"
+   * would be a one-way door.
+   * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
+   */
+  async unsetConfig(sessionId: SessionId, workspaceRoot: string, key: string): Promise<RecordOutcome> {
+    return this.#superworker(sessionId, workspaceRoot, ['config', 'unset', key], (root) => root)
+  }
+
+  /**
    * Read what one line can see: the chain named at that line
    * (`config list --cycle`), so the reading carries the line's own policies
    * and every plugin knob that line may override, each with the layer its
@@ -741,6 +754,9 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
       text: outcome.text,
       refusal: null,
       entries: withDeclaredKnobs(parseConfigList(outcome.text), await declaredKnobs()),
+      /* The live registry, not a declaration: the one knob that names a route offers what this host can
+       * really open. Read here so all three settings doors carry it, the way they all carry `entries`. */
+      routes: await modelRoutesOf(this.ctx),
     }
   }
 

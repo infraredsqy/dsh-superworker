@@ -125,6 +125,91 @@ test('the line category picks its line through the lens pill, not a bare-id sele
   }
 })
 
+/* ── The route row: the host's live catalogue, drawn as a grouped picker ─────────────────────── */
+
+const routeReading = (value, layer = 'project') => ({
+  workspaceRoot: 'C:\\workspace-for-the-render-check',
+  ok: true,
+  text: '',
+  refusal: null,
+  routes: [
+    { provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai' },
+    { provider: 'google', model: 'flash', name: 'Flash-Lite Latest (free tier)', providerName: 'Google' },
+  ],
+  entries: { model: { value, layer, layers: ['cycle', 'project'] } },
+})
+
+test('the project route row offers the host catalogue, grouped by provider, and writes the route back', { skip: bundleSkip }, async () => {
+  const mounted = await mountBuiltPanel({ record: configRecord(), settingsForm: fakeSettingsForm({}) })
+  const writes = []
+  try {
+    mounted.port.readConfig = async () => routeReading('-')
+    mounted.port.readLineConfig = async () => lineReading('2')
+    mounted.port.setConfig = async (_session, _root, key, value) => {
+      writes.push([key, value])
+      return { ok: true, text: '' }
+    }
+    await mounted.openView('pane-config')
+    await mounted.settle()
+    const row = mounted.container.querySelector('#pane-config .superworker-cfgrow[data-key="model"]')
+    assert.notEqual(row, null, 'the route is a row on the project page: the project layer can state it')
+    const select = row.querySelector('select')
+    assert.notEqual(select, null, 'the route draws as a picker, so no route has to be typed')
+
+    /* The one choice that is not a route: on this layer it means the host's own default model. */
+    assert.equal(select.value, '', 'an unstated reading stands on the empty choice, and on nothing else')
+    const groups = [...select.querySelectorAll('optgroup')]
+    assert.deepEqual(groups.map((group) => group.getAttribute('label')), ['Z.ai', 'Google'],
+      'one group per provider, in the host\'s order')
+    const options = [...select.querySelectorAll('option')].map((option) => [option.value, option.textContent])
+    assert.deepEqual(options, [
+      ['', '跟随 DSH 默认模型'],
+      ['zai/glm-5.4', 'GLM-5.4'],
+      ['google/flash', 'Flash-Lite Latest (free tier)'],
+    ], 'the value is the route the engine carries; the label is the provider\'s own name for the model')
+
+    await mounted.act(async () => {
+      select.value = 'zai/glm-5.4'
+      select.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
+    })
+    await mounted.settle()
+    assert.deepEqual(writes, [['model', 'zai/glm-5.4']], 'the pick writes the route, and nothing else')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('a route the host no longer advertises keeps its own option, and choosing the empty one takes the entry off', { skip: bundleSkip }, async () => {
+  const mounted = await mountBuiltPanel({ record: configRecord(), settingsForm: fakeSettingsForm({}) })
+  const unset = []
+  try {
+    mounted.port.readConfig = async () => routeReading('open-design/retired-model')
+    mounted.port.readLineConfig = async () => lineReading('2')
+    mounted.port.unsetConfig = async (_session, _root, key) => {
+      unset.push(key)
+      return { ok: true, text: '' }
+    }
+    await mounted.openView('pane-config')
+    await mounted.settle()
+    const select = mounted.container.querySelector('#pane-config .superworker-cfgrow[data-key="model"] select')
+    assert.equal(select.value, 'open-design/retired-model', 'the record is the truth, so the route in force selects itself')
+    const extra = [...select.querySelectorAll('option')].find((option) => option.value === 'open-design/retired-model')
+    assert.notEqual(extra, undefined, 'a route the catalogue dropped becomes an option of its own, never a silent snap')
+    assert.equal(extra.textContent, 'open-design/retired-model', 'with no name to show, the route stands as it is spelled')
+
+    await mounted.act(async () => {
+      select.value = ''
+      select.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
+    })
+    await mounted.settle()
+    assert.deepEqual(unset, ['model'], 'the empty choice is the one road off this layer')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
 test('a record with only work lines: the list stands unlabelled — one reading needs no header', { skip: bundleSkip }, async () => {
   /* The delivered line leaves the record: its cell goes adrift (no other line owns it), and the
    * two survivors are both in play. */

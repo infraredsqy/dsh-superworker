@@ -73,6 +73,8 @@ export interface PanelPort {
   readConfig(sessionId: string, workspaceRoot: string): Promise<SuperworkerConfigReading>
   /** Write one project setting; it always lands on this project's layer. */
   setConfig(sessionId: string, workspaceRoot: string, key: string, value: string): Promise<Outcome>
+  /** Take one project setting off this project's layer, so the wider layer (or the host's own default) shows through. */
+  unsetConfig(sessionId: string, workspaceRoot: string, key: string): Promise<Outcome>
   /** What one line can see: the chain named at that line, its own policies included. */
   readLineConfig(sessionId: string, workspaceRoot: string, cycle: string): Promise<SuperworkerConfigReading>
   /** Write one setting onto one line's layer. */
@@ -266,6 +268,7 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   dropSpark: ['sessionId', 'workspaceRoot', 'id'],
   readConfig: ['sessionId', 'workspaceRoot'],
   setConfig: ['sessionId', 'workspaceRoot', 'key', 'value'],
+  unsetConfig: ['sessionId', 'workspaceRoot', 'key'],
   readLineConfig: ['sessionId', 'workspaceRoot', 'cycle'],
   setLineConfig: ['sessionId', 'workspaceRoot', 'cycle', 'key', 'value'],
   unsetLineConfig: ['sessionId', 'workspaceRoot', 'cycle', 'key'],
@@ -416,6 +419,11 @@ const PANEL_FACE = {
     endpoint: 'setConfig',
     unfold: 'refuse',
     args: (sessionId: string, workspaceRoot: string, key: string, value: string) => ({ sessionId, workspaceRoot, key, value }),
+  },
+  unsetConfig: {
+    endpoint: 'unsetConfig',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, key: string) => ({ sessionId, workspaceRoot, key }),
   },
   readLineConfig: {
     endpoint: 'readLineConfig',

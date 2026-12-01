@@ -789,6 +789,73 @@ function sandboxRootIfAny(ctx: Context): string | undefined {
   }
 }
 
+/** One model route this host can open a session on, as the settings page offers it. */
+export interface ModelRoute {
+  /** The provider route the adapter registered (`provider` of `provider/model`). */
+  readonly provider: string
+  /** The provider's own id for the model (`model` of `provider/model`). */
+  readonly model: string
+  /** What the model is called in the reader's eye — the provider's own name for it, never the id. */
+  readonly name: string
+  /** What the provider is called: the group this route stands under. */
+  readonly providerName: string
+}
+
+/** The part of DSH's LLM registry this half reads: the two list verbs, each optional so a host with neither degrades to "no routes". */
+interface LlmRegistryPort {
+  listProviders?(): unknown
+  listModels?(provider: string): Promise<unknown>
+}
+
+/**
+ * Every route this host can open a session on, read off DSH's own LLM registry.
+ *
+ * The registry is the one authority on what a route is: the settings page offers exactly what the
+ * composer's model picker offers, from the same declaration, so a route picked here cannot be one the
+ * host would refuse. That is the whole reason this is read rather than typed: a hand-written
+ * `provider/model` is unvalidated until the first request of the first round fails on it.
+ *
+ * Both verbs are optional and each provider is read on its own: a provider whose model list refuses
+ * (a missing credential, an endpoint that is down) contributes no routes and does not take the others
+ * with it — the panel draws a shortlist rather than nothing.
+ *
+ * Fetched structurally by name like every service here. A host without a registry answers an empty
+ * list, which the panel draws as "no candidates": the row still shows the route in force and still
+ * takes a typed one, so nothing becomes unreachable.
+ */
+export async function modelRoutesOf(ctx: unknown): Promise<readonly ModelRoute[]> {
+  const held = serviceOf(ctx, 'llm') as LlmRegistryPort | undefined
+  const listProviders = held?.listProviders
+  const listModels = held?.listModels
+  if (held === undefined || typeof listProviders !== 'function' || typeof listModels !== 'function') return []
+  let providers: unknown
+  try {
+    providers = listProviders.call(held)
+  } catch {
+    return []
+  }
+  if (!Array.isArray(providers)) return []
+  const out: ModelRoute[] = []
+  for (const entry of providers as readonly { id?: unknown; name?: unknown }[]) {
+    const provider = nonEmpty(entry?.id)
+    if (provider === undefined) continue
+    const providerName = nonEmpty(entry?.name) ?? provider
+    let models: unknown
+    try {
+      models = await listModels.call(held, provider)
+    } catch {
+      continue
+    }
+    if (!Array.isArray(models)) continue
+    for (const model of models as readonly { id?: unknown; name?: unknown }[]) {
+      const id = nonEmpty(model?.id)
+      if (id === undefined) continue
+      out.push({ provider, model: id, name: nonEmpty(model?.name) ?? id, providerName })
+    }
+  }
+  return out
+}
+
 /**
  * The same question answered in its **optional** form: the root the order lands on, or `undefined`
  * when this host cannot name one at all.

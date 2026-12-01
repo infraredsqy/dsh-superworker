@@ -63,9 +63,10 @@ import type { CycleRecord, CycleStateWord, NodeMode, NodeRecord } from './types'
  *   importance and its tie order), and this module only deletes rows by readiness, by the line's picking range
  *   and by another line's holdings — it never rewrites the scoring.
  * - **stopping has one place**: the node's own `mode` speaks (`checkpoint` stops at the close, `manual`'s gate
- *   is inside the session, `auto` opens the next one at the close), and the line's own `stop_after_nodes`
- *   count can only tighten that rule — it adds a stop point, never takes one away. The line's own
- *   `when_shelved` decides whether the line goes on after "this node did not deliver".
+ *   is inside the session, `auto` opens the next one at the close), and the line's own `when_shelved`
+ *   decides whether the line goes on after "this node did not deliver". Those are the only two stop
+ *   points there are, and both are laid down before the line runs: a count in the settings could only
+ *   add a hidden third one.
  * - **the bytes of a plan are fixed byte for byte**: the action bag's key order is construction order (the
  *   corpus compares directly against the output of `plan --json`), and the preview keeps the "mechanical steps not
  *   run yet" outside the action, leaving only one `settling` note — that is the preview rule: **when the
@@ -374,18 +375,15 @@ function nodeRow(nodes: NodeMap, nodeId: string): NodeRecord & { id: string } {
 // ── the stopping criteria ────────────────────────────────────────────────────
 
 /**
- * (whether to stop, and why). **The line's own count can only tighten the stopping rule, never loosen it.**
+ * (whether to stop, and why).
  *
- * Whether a line goes on is decided first by this node's own `mode`, and the three gates each take one
+ * Whether a line goes on is decided by this node's own `mode`, and the three gates each take one
  * position: `auto` has no human confirmation point (the close opens the next one itself), `manual`'s gate is
  * inside that node's session (the whole cell is the back-and-forth with the user, and `completed` is the user's
  * "done, go on", so the closing step adds no second gate), and `checkpoint`'s gate is at the closing step
  * itself (one round runs, then it stops once, and the next one opens only when a person says continue).
  *
- * Only then does the line's own `stop_after_nodes` get its word: once this many of its nodes have closed, the
- * line stops too. That count is the line policy's (`config set stop_after_nodes <n> --cycle <line>`), it is read
- * after the mode, and it can therefore add a stop point but never take the checkpoint gate away; absent, it
- * adds nothing.
+ * The line's own `when_shelved` then says whether a round that did not deliver stops the line.
  *
  * Closing this node's own run follows the same reading: `--continue` cannot pry it open, and `--stop` can only
  * tighten it further.
@@ -394,18 +392,16 @@ function nodeRow(nodes: NodeMap, nodeId: string): NodeRecord & { id: string } {
  * A derived stop gate read off the line's path, its policies and the graph: whether this line is
  * blocked from picking any new node right now without human action.
  *
- * Three gates, checked in order (node-level human gates first, then line count):
+ * Two gates, checked in order:
  * 1. Unapproved checkpoint: the most recent step on the path delivered a `mode=checkpoint` node
  *    whose current graph status is still `completed` and whose `approved_at` does not cover that
  *    delivery (`dag approve <node>` clears it).
  * 2. Shelved stop: the most recent step on the path did not deliver (`result !== 'completed'`),
  *    the line's `when_shelved` is not `continue`, and that node is still `shelved` on the graph
  *    (`dag revive <node>` or marking it completed clears it).
- * 3. `stop_after_nodes`: the path has already reached the configured node limit
- *    (`config unset stop_after_nodes --cycle <id>` or raising the limit clears it).
  */
 export interface LineStopGate {
-  readonly kind: 'checkpoint' | 'shelved' | 'stop_after_nodes';
+  readonly kind: 'checkpoint' | 'shelved';
   readonly nodeId: string | null;
   readonly reason: string;
 }
@@ -448,17 +444,6 @@ export function lineStopGate(cycle: CycleRecord, nodes: NodeMap): LineStopGate |
     }
   }
 
-  const cap = policy.stop_after_nodes;
-  if (typeof cap === 'number' && path.length >= cap) {
-    return {
-      kind: 'stop_after_nodes',
-      nodeId: last?.node ?? null,
-      reason:
-        `stop_after_nodes=${cap}: stop after ${cap} nodes (ran ${path.length}); ` +
-        `to carry on: config unset stop_after_nodes --cycle ${cycle.id}`,
-    };
-  }
-
   return null;
 }
 
@@ -472,12 +457,12 @@ export function cycleDerivedState(cycle: CycleRecord, nodes: NodeMap): CycleStat
   if (cyclePaused(cycle)) return 'paused';
   if (cycleArchived(cycle, nodes)) return 'archived';
   if (cycleHoldingIds(cycle).length > 0) return 'running';
-  const gate = lineStopGate(cycle, nodes);
-  if (gate !== null && (gate.kind === 'checkpoint' || gate.kind === 'shelved')) return 'waiting';
+  if (lineStopGate(cycle, nodes) !== null) return 'waiting';
   return 'idle';
 }
 
-function stopCriterion(cycle: CycleRecord, node: { id: string; mode?: unknown } | null): [boolean, string] {
+/** Whether closing this node ends the round, and why: only the node's own `mode` speaks here. */
+function stopCriterion(node: { id: string; mode?: unknown } | null): [boolean, string] {
   const mode = normalizeMode(node?.mode);
   if (mode === 'checkpoint') {
     return [
@@ -485,14 +470,6 @@ function stopCriterion(cycle: CycleRecord, node: { id: string; mode?: unknown } 
       'node mode=checkpoint: this round is done, and the next node opens only once ' +
         'you say continue',
     ];
-  }
-  const cap = cyclePolicy(cycle).stop_after_nodes;
-  if (typeof cap === 'number') {
-    // "stop after N nodes": this close is the N-th — by now all N are delivered.
-    const done = (Array.isArray(cycle.path) ? cycle.path.length : 0) + 1;
-    if (done >= cap) {
-      return [true, `stop_after_nodes=${cap}: stop after ${cap} nodes`];
-    }
   }
   return [false, ''];
 }
@@ -948,7 +925,7 @@ async function settleAnswers(
     // checkpoint that finished owes a person a word, and a slot that *could* be filled does not
     // answer for them: filling it would carry the line past the one gate it exists to stop at.
     // So the stop is decided before the slots are read below, and a decided stop fills nothing.
-    const [mustStop, why] = stopCriterion(cycle, nodeRow(nodes, nodeId));
+    const [mustStop, why] = stopCriterion(nodeRow(nodes, nodeId));
     if (mustStop) {
       decision = 'stop';
       stopWhy = why;

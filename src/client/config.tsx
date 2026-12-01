@@ -23,6 +23,7 @@
  */
 import * as React from 'react'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
+import type { ModelRoute } from '../host/seams.ts'
 import type { CycleState } from '../model/contract.ts'
 import {
   configSectionsOf,
@@ -30,6 +31,8 @@ import {
   LAYER_WORDS,
   lineRowsOf,
   pickState,
+  routeGroupsOf,
+  routeState,
   rowWords,
   type ConfigGroup,
   type ConfigRow,
@@ -229,11 +232,19 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     note(left)
   }, [note])
 
-  const send = React.useCallback((key: string, next: string): void => {
-    void writeToNote(() => port.setConfig(sessionId, workspaceRoot, key, next), {
-      note: afterWrite,
-      after: () => { setTick((round) => round + 1) },
-    })
+  const send = React.useCallback((key: string, next: string | null): void => {
+    /* The project layer's two roads: a value lands on it, and `null` takes the entry off it so the wider
+     * layer (or the host's own default) shows through. Only a row whose absence is a real reading asks
+     * for the second — the model route — and the engine judges both the same way. */
+    void writeToNote(
+      () => next === null
+        ? port.unsetConfig(sessionId, workspaceRoot, key)
+        : port.setConfig(sessionId, workspaceRoot, key, next),
+      {
+        note: afterWrite,
+        after: () => { setTick((round) => round + 1) },
+      },
+    )
   }, [port, sessionId, workspaceRoot, afterWrite])
 
   const sendLine = React.useCallback((key: string, value: string | null): void => {
@@ -359,6 +370,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
               key={section.group}
               section={section}
               entries={reading.entries}
+              routes={reading.routes ?? []}
               revision={tick}
               onWrite={send}
             />
@@ -370,6 +382,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
               onPick={setPicked}
               rows={lineRows}
               entries={lineEntries}
+              routes={lineReading !== null && lineReading.ok ? (lineReading.routes ?? []) : []}
               revision={tick}
               onWrite={sendLine}
             />
@@ -387,8 +400,10 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
 function Section(props: {
   readonly section: ConfigSection
   readonly entries: Readonly<Record<string, ConfigEntry>>
+  /** The routes this host can open a session on, for the one row whose value names one. */
+  readonly routes: readonly ModelRoute[]
   readonly revision: number
-  readonly onWrite: (key: string, value: string) => void
+  readonly onWrite: (key: string, value: string | null) => void
 }): React.ReactElement {
   const t = useT()
   const { section } = props
@@ -404,12 +419,15 @@ function Section(props: {
             key={row.key}
             row={row}
             entry={props.entries[row.key]}
+            routes={props.routes}
             revision={props.revision}
             idPrefix="cfg-note"
-            /* The project layer has no door for taking an entry off: an empty commit there is no
-             * change at all, so the controls never announce the unset. */
-            clears={false}
-            commit={(value) => { if (value !== null) props.onWrite(row.key, value) }}
+            scope="project"
+            /* An empty commit is no change on a row that always has a factory value to fall back to;
+             * the model route is the one row here whose absence IS a reading (the host's own default),
+             * so it is the one row this page can take off. */
+            clears={row.kind === 'model'}
+            commit={(value) => props.onWrite(row.key, value)}
           />
         ))}
       </div>
@@ -426,12 +444,17 @@ function Section(props: {
 function Row(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
+  /** The host's live route list; empty on a host with no model registry, which types the route instead. */
+  readonly routes: readonly ModelRoute[]
   readonly revision: number
   /** The prefix the control's description id wears: the two pages name their rows separately. */
   readonly idPrefix: string
+  /** Which page this row stands on: it decides what the route control's empty choice says. */
+  readonly scope: 'project' | 'line'
   /**
-   * What an empty commit means on this row's layer: `false` for the project's (no change at all),
-   * `true` for a line's own (the entry goes, and the layer below shows through).
+   * What an empty commit means on this row's layer: `false` for a row that always has a factory value
+   * beneath it (nothing to fall back to, so nothing to announce), `true` for a line's own layer (the
+   * entry goes and the layer below shows through).
    */
   readonly clears: boolean
   readonly commit: Commit
@@ -453,7 +476,11 @@ function Row(props: {
           ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} clears={props.clears} commit={props.commit} />
           : row.kind === 'toggle'
             ? <Toggle row={row} entry={entry} noteId={noteId} clears={props.clears} commit={props.commit} />
-            : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} clears={props.clears} commit={props.commit} />}
+            : row.kind === 'model' && props.routes.length > 0
+              /* A host that can name routes offers them; one that cannot keeps the text box below, so
+               * the route is never unreachable — a control with nothing in it is not drawn. */
+              ? <ModelPick row={row} entry={entry} routes={props.routes} noteId={noteId} scope={props.scope} clears={props.clears} commit={props.commit} />
+              : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} clears={props.clears} commit={props.commit} />}
       {entry === undefined || entry.layer === null
         ? null
         : <span className="superworker-tag superworker-vlayer" data-layer={entry.layer}>{t(LAYER_WORDS[entry.layer])}</span>}
@@ -482,6 +509,65 @@ function Pick(props: {
         {(props.row.options ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
         {/* A value in the reading but not among the options: laid out as its own option, keeping the view consistent with the record. */}
         {pick.extra === null ? null : <option value={pick.extra}>{pick.extra}</option>}
+      </select>
+    </span>
+  )
+}
+
+/**
+ * The route control: the host's own model catalogue, grouped by provider, with the value spelled the
+ * way the engine carries it (`provider/model`) and the label the provider's own name for the model.
+ *
+ * The one choice that is not a route is the empty one, and what it means is the layer's own: a line
+ * says "inherit the project", the project says "the host's own default model". `scope` carries that,
+ * because the same control stands on both pages and one word over both would leave the reader unable
+ * to tell which of the two they are choosing.
+ *
+ * A value in the reading that the catalogue does not offer is drawn as its own option rather than
+ * snapped away (`routeState`'s rule): the record is the truth, and a route the host stopped advertising
+ * is exactly the one a reader needs to see in order to change it.
+ */
+function ModelPick(props: {
+  readonly row: ConfigRow
+  readonly entry: ConfigEntry | undefined
+  readonly routes: readonly ModelRoute[]
+  readonly noteId: string
+  /** Which page this row stands on: the empty choice means the layer below a line, and the host's own default on a project. */
+  readonly scope: 'project' | 'line'
+  /** Whether an empty commit takes the entry off this layer. A layer that cannot clear offers no such choice. */
+  readonly clears: boolean
+  readonly commit: Commit
+}): React.ReactElement {
+  const t = useT()
+  const held = routeState(props.entry, props.routes)
+  const groups = routeGroupsOf(props.routes)
+  return (
+    <span className="superworker-pick">
+      <select
+        aria-label={rowWords(t, props.row).name}
+        aria-describedby={props.noteId}
+        value={held.value}
+        onChange={(event) => {
+          const next = event.target.value
+          /* The empty choice is the only one that takes an entry off; a layer that cannot clear has no
+           * business offering it, and `clears` is what says what this row's layer can do. */
+          if (next === '') {
+            if (props.clears && !held.unset) props.commit(null)
+            return
+          }
+          if (next === held.value) return
+          props.commit(next)
+        }}
+      >
+        <option value="">{t(props.scope === 'line' ? 'config.model.inherit' : 'config.model.host-default')}</option>
+        {held.extra === null ? null : <option value={held.extra}>{held.extra}</option>}
+        {groups.map((group) => (
+          <optgroup key={group.provider} label={group.name}>
+            {group.models.map((model) => (
+              <option key={model.value} value={model.value}>{model.name}</option>
+            ))}
+          </optgroup>
+        ))}
       </select>
     </span>
   )
@@ -631,6 +717,8 @@ function LineSection(props: {
   readonly onPick: (id: string) => void
   readonly rows: readonly ConfigRow[]
   readonly entries: Readonly<Record<string, ConfigEntry>>
+  /** The host's live route list, for the one row whose value names a route. */
+  readonly routes: readonly ModelRoute[]
   readonly revision: number
   readonly onWrite: (key: string, value: string | null) => void
 }): React.ReactElement {
@@ -694,8 +782,10 @@ function LineSection(props: {
             key={row.key}
             row={row}
             entry={props.entries[row.key]}
+            routes={props.routes}
             revision={props.revision}
             idPrefix="cfg-line"
+            scope="line"
             /* The line's own layer is the one layer whose empty commit takes the entry off: the next
              * layer of the chain then shows through instead of the row pretending nothing happened. */
             clears

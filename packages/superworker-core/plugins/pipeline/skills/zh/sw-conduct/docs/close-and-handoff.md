@@ -30,7 +30,7 @@ settle <node> --json
 |---|---|
 | `dispatch` | **交票即止**：交接单已落盘、节点已 `settle`，下一棒由宿主自动接力开出，本会话直接结束，不再跑派发命令。仅当接力关闭或下一棒未开出时，才由人补跑 `advance --cycle <cycle>` |
 | 插入了维护节点 | `settle` 返回新插入的维护节点及 spec 路径（挂在下一待跑节点之前，不占当前持有，且**可能不止一个**）。照常提交推送后跑 `advance --cycle <cycle> --json`，它们会按正常排名被挑出派发。每个维护节点 spec 自带 `method:` 行，接手会话按该技能执行并严守 spec 范围 |
-| `stop_pipeline` | 原样向用户转述 `reason`（若有 `attention` 一并念出）并停手。停点由节点与履历实时推算，不写状态位：检查点停手用 `dag approve <node>`、搁置停手用 `dag revive <node>`、步数上限用 `config unset stop_after_nodes --cycle <cycle>`，然后 `advance --cycle <cycle>` 即可继续 |
+| `stop_pipeline` | 原样向用户转述 `reason`（若有 `attention` 一并念出）并停手。停点由节点与履历实时推算，不写状态位：检查点停手用 `dag approve <node>`、搁置停手用 `dag revive <node>`，然后 `advance --cycle <cycle>` 即可继续 |
 | `wait` | 按返回的 `note` / `close_with` 执行（收格命令即 `settle <node>`），**绝不轮询** |
 | `spawn_error` | 当前进程无原生 opener，不认领节点，输出会提示面板与 prompt 路径；照实汇报并将 prompt 路径与调用行交给用户 |
 

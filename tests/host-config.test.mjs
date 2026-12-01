@@ -219,6 +219,58 @@ test('The line door reads what one line sees, and the write lands in that line\'
   }
 })
 
+test('The project door takes one entry off, so the wider layer answers again', async () => {
+  const stage = await project()
+  try {
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+    const write = await gateway.setConfig('s1', '', 'worktree_mode', 'reuse')
+    assert.equal(write.ok, true, write.detail)
+    assert.equal((await gateway.readConfig('s1', '')).entries['worktree_mode']?.layer, 'project')
+
+    /* The one road off this layer: a knob whose absence is a reading (the route) has no other way back
+     * to what the layer below says, and a knob with a factory value proves it lands where it should. */
+    const clear = await gateway.unsetConfig('s1', '', 'worktree_mode')
+    assert.equal(clear.ok, true, clear.detail)
+    const after = await gateway.readConfig('s1', '')
+    assert.equal(after.entries['worktree_mode']?.layer, 'default', 'the factory cell shows through again')
+    const file = JSON.parse(readFileSync(join(stage.root, '.superworker', 'config.json'), 'utf8'))
+    assert.equal('worktree_mode' in file, false, 'the entry is gone from the project file, not set to a word')
+  } finally {
+    stage.done()
+  }
+})
+
+test('The route row arrives with the reading: this host\'s own routes, grouped by the provider that runs them', async () => {
+  const stage = await project()
+  try {
+    /* The registry is a host service, read structurally: the two list verbs are all this half asks of
+     * it. One provider refuses its list, and its silence takes no other provider's routes with it. */
+    const llm = {
+      listProviders: () => [{ id: 'zai', name: 'Z.ai' }, { id: 'google', name: 'Google' }, { id: 'dead', name: 'Down' }],
+      listModels: async (provider) => {
+        if (provider === 'dead') throw new Error('no credential')
+        return provider === 'zai'
+          ? [{ id: 'glm-5.4', name: 'GLM-5.4' }]
+          : [{ id: 'flash', name: 'Flash-Lite' }, { id: 'pro', name: 'Pro' }]
+      },
+    }
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root, services: { llm } }).ctx)
+    const reading = await gateway.readConfig('s1', '')
+    assert.deepEqual(reading.routes, [
+      { provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai' },
+      { provider: 'google', model: 'flash', name: 'Flash-Lite', providerName: 'Google' },
+      { provider: 'google', model: 'pro', name: 'Pro', providerName: 'Google' },
+    ], 'the ids are the value, the names are the label, and one dead provider costs nobody else a route')
+
+    /* A host with no registry answers no routes at all: the row still stands on the route in force and
+     * still takes a typed one, so nothing becomes unreachable. */
+    const bare = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+    assert.deepEqual((await bare.readConfig('s1', '')).routes, [])
+  } finally {
+    stage.done()
+  }
+})
+
 test('A line the record does not have is the engine\'s refusal, on the same reading shape', async () => {
   const stage = await project()
   try {

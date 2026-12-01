@@ -21,6 +21,7 @@
 import { acceptedLayers, declaredKnobSpecs, knobSpecs, loadPlugins } from 'superworker-core'
 import { shippedPluginsDir } from './skill-paths.ts'
 import type { RecordRefusal } from './failure.ts'
+import type { ModelRoute } from './seams.ts'
 
 /** Which layer a value actually lives on. */
 export type ConfigLayer = 'default' | 'cycle' | 'project' | 'global'
@@ -106,6 +107,15 @@ export interface SuperworkerConfigReading {
   readonly refusal: RecordRefusal | null
   /** Every printed line, keyed by setting key. Keys never printed are not here. */
   readonly entries: Readonly<Record<string, ConfigEntry>>
+  /**
+   * The model routes this host can open a session on, for the one knob whose value names one.
+   *
+   * It rides on the reading for the same reason the candidate words do: the side that draws a control
+   * spells no vocabulary of its own. This one is not a declaration though — it is the live registry, so
+   * it is read at the same moment as the values and goes stale exactly when they do. Absent means this
+   * host carries no model registry; the row then offers nothing and still takes a typed route.
+   */
+  readonly routes?: readonly ModelRoute[]
 }
 
 /** Parse a layer name into a layer; `null` when unreadable. */

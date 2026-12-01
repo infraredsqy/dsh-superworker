@@ -342,59 +342,7 @@ describe('planning: when to stop', () => {
     expect(behind.id).toBeTruthy();
   });
 
-  it("a line's own stop_after_nodes tightens the stop: 'walk two nodes then stop' stops at the 2nd, and keeps walking before that", async () => {
-    const root = freshRoot();
-    const superworker = open(root);
-    await superworker.ledger.init();
-    const first = await superworker.ledger.dag.add({ title: 'first round' });
-    const second = await superworker.ledger.dag.add({ title: 'second round' });
-    const next = await superworker.ledger.dag.add({ title: 'next' });
-    // One round is done: one step in the path, and the graph marks that step as delivered the same way the write side does. The next pick is colored in too, so the line carries on when the count allows.
-    await superworker.ledger.cycles.create({ id: 'c1' });
-    await superworker.ledger.cycles.attach('c1', [first.id, second.id, next.id]);
-    await superworker.ledger.cycles.hold('c1', first.id);
-    await superworker.ledger.cycles.close('c1', { node: first.id, result: 'completed' });
-    await superworker.ledger.dag.setStatus(first.id, 'completed');
-    await superworker.ledger.cycles.hold('c1', second.id);
-    putSignal(root, 'c1', second.id, 'completed');
-    // The count is the line's own policy key: writing it is `config set --cycle`, and the planner reads it off the same record.
-    const written = await superworker.ledger.cycles.setPolicy('c1', 'stop_after_nodes', 2);
-    expect(written.stop_after_nodes).toBe(2);
-    const stopped = await open(root).conductor.next({ after: second.id });
-    expect(actionOf(stopped)).toBe('stop_pipeline');
-    if (stopped.action === 'stop_pipeline') {
-      expect(stopped.reason).toBe('stop_after_nodes=2: stop after 2 nodes');
-    }
-    // The same line asked for 3: the count has not been reached, so it picks the next one.
-    await superworker.ledger.cycles.setPolicy('c1', 'stop_after_nodes', 3);
-    const carried = await open(root).conductor.next({ after: second.id });
-    expect(actionOf(carried)).toBe('open_node');
-    if (carried.action === 'open_node') expect(carried.node_id).toBe(next.id);
-    // `off` drops the count: no stop point of the line's own left.
-    await superworker.ledger.cycles.setPolicy('c1', 'stop_after_nodes', 'off');
-    const withoutCount = await open(root).conductor.next({ after: second.id });
-    expect(actionOf(withoutCount)).toBe('open_node');
-  });
-
-  it('the count sits under the node mode: a checkpoint node stops at its own gate even when the line asks for more', async () => {
-    const root = freshRoot();
-    const superworker = open(root);
-    await superworker.ledger.init();
-    const round = await superworker.ledger.dag.add({ title: 'round', mode: 'checkpoint' });
-    await superworker.ledger.cycles.create({ id: 'c1' });
-    await superworker.ledger.cycles.hold('c1', round.id);
-    await superworker.ledger.cycles.setPolicy('c1', 'stop_after_nodes', 99);
-    putSignal(root, 'c1', round.id, 'completed');
-    const stopped = await open(root).conductor.next({ after: round.id });
-    expect(actionOf(stopped)).toBe('stop_pipeline');
-    if (stopped.action === 'stop_pipeline') {
-      // The mode speaks first: the line's count can add a stop point, never take the checkpoint gate away.
-      expect(stopped.reason).toContain('node mode=checkpoint');
-      expect(stopped.reason).not.toContain('stop_after_nodes');
-    }
-  });
-
-  it('an entry in the instruction account no longer stops the plan: the count is the line policy, not the record', async () => {
+  it('an entry in the instruction account never stops the plan: a stop point belongs to the graph or the line, not to the record', async () => {
     const root = freshRoot();
     const superworker = open(root);
     await superworker.ledger.init();
@@ -410,24 +358,20 @@ describe('planning: when to stop', () => {
     putSignal(root, 'c1', second.id, 'completed');
     // A boundary entry written through the plugin's own command surface: it is on disk, and the plan does not read it.
     await instruction(
-      ['add', '--text', 'stop after two nodes', '--scope', 'global', '--target', 'boundary', '--stop-after-nodes', '2'],
+      ['add', '--text', 'mind the edges', '--scope', 'global', '--target', 'boundary'],
       { root, base: pluginBase(), projectRootOf },
     );
     const listed = JSON.parse(
       String(await instruction(['list', '--all', '--json'], { root, base: pluginBase(), projectRootOf })),
-    ) as Array<{
-      target: string;
-      stop_after_nodes?: number;
-    }>;
+    ) as Array<{ target: string }>;
     expect(listed).toHaveLength(1);
     expect(listed[0]!.target).toBe('boundary');
-    expect(listed[0]!.stop_after_nodes).toBe(2);
     const carried = await open(root).conductor.next({ after: second.id });
     expect(actionOf(carried)).toBe('open_node');
     if (carried.action === 'open_node') expect(carried.node_id).toBe(next.id);
   });
 
-  it('derived stop gates: pickNext and advance stop on unapproved checkpoint, shelved stop, and stop_after_nodes even when independent nodes are ready', async () => {
+  it('derived stop gates: pickNext and advance stop on unapproved checkpoint and shelved stop even when independent nodes are ready', async () => {
     const root = freshRoot();
     const superworker = open(root);
     await superworker.ledger.init();
@@ -467,16 +411,10 @@ describe('planning: when to stop', () => {
     const afterRevive = await superworker.conductor.next({ cycle: 'c1' });
     expect(actionOf(afterRevive)).toBe('open_node');
 
-    // 3. stop_after_nodes blocks pickNext & advance until raised or cleared.
-    await superworker.ledger.cycles.setPolicy('c1', 'stop_after_nodes', 2);
-    const blockedCap = await superworker.conductor.next({ cycle: 'c1' });
-    expect(actionOf(blockedCap)).toBe('stop_pipeline');
-    if (blockedCap.action === 'stop_pipeline') {
-      expect(blockedCap.reason).toContain('stop_after_nodes=2');
-    }
-    await superworker.ledger.cycles.setPolicy('c1', 'stop_after_nodes', 'off');
-    const afterUnset = await superworker.conductor.next({ cycle: 'c1' });
-    expect(actionOf(afterUnset)).toBe('open_node');
+    // 3. With both gates cleared the line goes on: the only two stop points are the graph's and the
+    //    line's own `when_shelved`, so nothing is left to block the pick.
+    const afterBoth = await superworker.conductor.next({ cycle: 'c1' });
+    expect(actionOf(afterBoth)).toBe('open_node');
     expect(extra.id).toBeTruthy();
   });
 });

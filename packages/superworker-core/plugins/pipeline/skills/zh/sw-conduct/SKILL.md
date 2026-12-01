@@ -43,7 +43,7 @@ disable-model-invocation: true
 | `auto` | 跑 | 自动接力，交票即止；仅卡死或需求冲突时上报用户 |
 
 - **`checkpoint` / `auto` 节点全程禁止调用 `ask_user_question`**：遇拿不准处按最贴近意图的选项自主决策，并将选择与理由记入 `run.md` 的「自主决策清单」。`manual` 不受此限。
-- 三档确认点及 `stop_after_nodes` / 推导态机制详见 [`docs/conduct-state.md`](docs/conduct-state.md)。
+- 三档确认点与推导态机制详见 [`docs/conduct-state.md`](docs/conduct-state.md)。
 
 ### 重量（`weight`）
 
@@ -104,7 +104,7 @@ disable-model-invocation: true
 
 全局及当前 cycle 的指令已随上下文注入，需要核对时执行 `instruction list --project <项目根绝对路径>`。
 - 新增指令只能走 `/sw-instruct`，归档/恢复只能由用户操作，`scope: global` 指令长期有效无需核销。
-- 本线策略（`when_shelved`、`parallel`、`stop_after_nodes`、`model`、维护阈值）在 `cycle current` 的 `Policy:` 行查看，用 `config set <键> <值> --cycle <cycle>` 修改（数值型用 `config unset <键> --cycle <cycle>` 取消）。
+- 本线策略（`when_shelved`、`parallel`、`model`、维护阈值）在 `cycle current` 的 `Policy:` 行查看，用 `config set <键> <值> --cycle <cycle>` 修改（`config unset <键> --cycle <cycle>` 摘掉那一层的条目；`parallel` 与 `model` 还收 project 层，线没写时读到的就是那一层）。
 
 ### 2. 一次读齐
 

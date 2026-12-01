@@ -373,7 +373,6 @@ const FLAGS = {
   target: { long: '--target', kind: 'value', choices: VALID_TARGETS },
   said_by: { long: '--said-by', kind: 'value' },
   note: { long: '--note', kind: 'value' },
-  stop_after_nodes: { long: '--stop-after-nodes', kind: 'value' },
   json: { long: '--json', kind: 'flag' },
   all: { long: '--all', kind: 'flag' },
   live: { long: '--live', kind: 'flag' },
@@ -388,7 +387,7 @@ const FLAGS = {
  */
 const SPECS = {
   add: {
-    options: ['text', 'scope', 'cycle', 'target', 'said_by', 'note', 'stop_after_nodes'],
+    options: ['text', 'scope', 'cycle', 'target', 'said_by', 'note'],
     required: ['text'],
     positional: { min: 0, max: 0 },
   },
@@ -446,9 +445,6 @@ async function cmdAdd(args, ctx) {
     resolved_at: null,
     note: args.options.note ?? null,
   };
-  if (args.options.stop_after_nodes !== undefined && args.options.stop_after_nodes !== null) {
-    entry.stop_after_nodes = Number(args.options.stop_after_nodes);
-  }
   data.instructions.push(entry);
   await writeInstructions(ctx.root, data, ctx.base);
   // The binding as a reader sees it: the line's id and the node's short form. A global entry records

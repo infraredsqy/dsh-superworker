@@ -18,14 +18,20 @@
  * in is decided where the row is drawn, by the translator handed to {@link rowWords}.
  */
 import type { ConfigEntry, ConfigLayer } from '../host/project-config.ts'
+import type { ModelRoute } from '../host/seams.ts'
 import type { Translate } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 
 /**
  * How a row's value is held. Every kind draws a control the tool can answer:
  * the write road judges, and a refusal returns the control to its place.
+ *
+ * `model` is the one kind whose candidates are not a declaration but a live reading of the host: the
+ * routes it can open a session on, handed in with the reading (`SuperworkerConfigReading.routes`). It
+ * draws as a picker with the value spelled `provider/model`, and its "nothing stated" choice is the
+ * chain below this layer.
  */
-export type ControlKind = 'pick' | 'num' | 'toggle' | 'text'
+export type ControlKind = 'pick' | 'num' | 'toggle' | 'text' | 'model'
 
 /** The categories the index names, in the order they stand there. `line` is the pane's own category — one line picked at its head, not keys of the wide reading. */
 export type ConfigGroup = 'general' | 'issue' | 'test' | 'review' | 'split' | 'line'
@@ -97,6 +103,13 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     name: 'config.row.parallel.name',
     caption: 'config.row.parallel.caption',
     kind: 'num',
+    group: 'general',
+  },
+  model: {
+    key: 'model',
+    name: 'config.row.model.name',
+    caption: 'config.row.model.caption',
+    kind: 'model',
     group: 'general',
   },
   issue_repair: {
@@ -202,18 +215,11 @@ const KNOWN_LINE_ROWS: Readonly<Record<string, ConfigRow>> = {
     kind: 'num',
     group: 'line',
   },
-  stop_after_nodes: {
-    key: 'stop_after_nodes',
-    name: 'config.line.row.stop_after_nodes.name',
-    caption: 'config.line.row.stop_after_nodes.caption',
-    kind: 'num',
-    group: 'line',
-  },
   model: {
     key: 'model',
     name: 'config.line.row.model.name',
     caption: 'config.line.row.model.caption',
-    kind: 'text',
+    kind: 'model',
     group: 'line',
   },
 }
@@ -316,6 +322,61 @@ function pickRowOf(known: ConfigRow, options: readonly string[] | undefined): Co
 export interface ConfigSection {
   readonly group: ConfigGroup
   readonly rows: readonly ConfigRow[]
+}
+
+/**
+ * One provider's routes, in the order the host listed them: what a grouped picker needs, and nothing
+ * more. Lives here rather than in the component because it is a reading of the host's answer, and
+ * because this file is measurable where no browser is installed.
+ *
+ * The value is the route as the engine carries it (`provider/model`), the label the provider's own
+ * name for the model: an id makes a poor thing to read, and a name makes a poor thing to store.
+ */
+export interface RouteGroup {
+  readonly provider: string
+  readonly name: string
+  readonly models: readonly { readonly value: string; readonly name: string }[]
+}
+
+/**
+ * Fold the host's flat route list into the groups a picker draws, keeping the host's own order — both
+ * the provider order and, inside a provider, the order it advertised its models in. A provider that
+ * appears twice in the list keeps one group; the routes are appended, never re-sorted.
+ * @param routes - The routes handed in with the read, already de-duplicated by the host.
+ */
+export function routeGroupsOf(routes: readonly ModelRoute[]): readonly RouteGroup[] {
+  const groups: RouteGroup[] = []
+  const at = new Map<string, number>()
+  for (const route of routes) {
+    const value = `${route.provider}/${route.model}`
+    const index = at.get(route.provider)
+    if (index === undefined) {
+      at.set(route.provider, groups.length)
+      groups.push({ provider: route.provider, name: route.providerName, models: [{ value, name: route.name }] })
+      continue
+    }
+    const held = groups[index]
+    if (held !== undefined) groups[index] = { ...held, models: [...held.models, { value, name: route.name }] }
+  }
+  return groups
+}
+
+/**
+ * The route a row's reading names, and whether it stands outside the catalogue: the picker needs both
+ * — the value to select, and whether it must add that value as an option of its own.
+ *
+ * The tool prints an unstated reading as its own dash, and a free-word knob can also hold the empty
+ * word; both say "nobody on this layer said anything", which is the picker's "follow the layer below".
+ */
+export function routeState(
+  entry: ConfigEntry | undefined,
+  routes: readonly ModelRoute[],
+): { readonly value: string; readonly unset: boolean; readonly extra: string | null } {
+  const held = entry?.value ?? ''
+  const unset = held.length === 0 || held === '-'
+  if (unset) return { value: '', unset: true, extra: null }
+  const offered = routes.some((route) => `${route.provider}/${route.model}` === held)
+  return { value: held, unset: false, extra: offered ? null : held }
 }
 
 /**

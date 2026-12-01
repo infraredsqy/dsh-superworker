@@ -304,6 +304,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.row.file_split.caption': 'Insert a split node at node close when a file the node changed crosses the line threshold',
   'config.row.split_line_threshold.name': 'File line threshold',
   'config.row.split_line_threshold.caption': 'A changed source file must reach this line count before a split evaluation is inserted; factory 1500 lines',
+  'config.row.model.name': 'Pipeline model',
+  'config.row.model.caption': 'Model the sessions of this project pipelines open with; leave blank to follow DSH own default model',
   /* The line category's rows: the engine's own line-layer knobs, then the plugin knobs a line may
    * carry — the knobs keep the names the project rows use, and speak these captions under the picker. */
   'config.line.row.kind.name': 'Line kind',
@@ -312,10 +314,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.line.row.when_shelved.caption': 'Pause the pipeline for review (stop) or shelve the node and continue (continue)',
   'config.line.row.parallel.name': 'Pipeline concurrency',
   'config.line.row.parallel.caption': 'Maximum number of nodes and sessions this pipeline runs concurrently; leave blank to inherit the project or global setting',
-  'config.line.row.stop_after_nodes.name': 'Stop after nodes',
-  'config.line.row.stop_after_nodes.caption': 'Automatically pause the pipeline after completing this many nodes; leave blank for no limit',
   'config.line.row.model.name': 'Session model',
-  'config.line.row.model.caption': 'Model route (provider/model) for sessions in this pipeline; leave blank to use default',
+  'config.line.row.model.caption': 'Model this pipeline sessions open with; leave blank to inherit the project setting',
+  'config.model.inherit': 'Inherit the project setting',
+  'config.model.host-default': 'Use DSH own default model',
   'config.line.row.issue_pool.caption': 'Whether to check issue pool weight at node close on this pipeline; overrides project setting',
   'config.line.row.issue_pool_weight_limit.caption': 'Pipeline-specific issue pool weight threshold; leave blank to inherit project setting',
   'config.line.row.test_audit.caption': 'Whether to check test runtime at node close on this pipeline; overrides project setting',

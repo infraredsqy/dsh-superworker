@@ -330,6 +330,8 @@ export const zh = {
   'config.row.file_split.caption': '节点完成时若其改动过的源码文件超过行数阈值，自动插入拆分节点评估',
   'config.row.split_line_threshold.name': '文件行数阈值',
   'config.row.split_line_threshold.caption': '改动过的源码文件达到该行数才触发拆分评估，出厂 1500 行',
+  'config.row.model.name': '管线默认模型',
+  'config.row.model.caption': '本项目各管线会话使用的模型，留空则沿用 DSH 自己的默认模型',
   /* The line category's rows: the engine's own line-layer knobs, then the plugin knobs a line may
    * carry — the knobs keep the names the project rows use, and speak these captions under the picker. */
   'config.line.row.kind.name': '管线类型',
@@ -338,10 +340,12 @@ export const zh = {
   'config.line.row.when_shelved.caption': '节点未交付时，管线暂停等待（stop）或搁置后继续（continue）',
   'config.line.row.parallel.name': '管线最大并发数',
   'config.line.row.parallel.caption': '该管线同时执行的最大节点与会话数量，留空则继承项目或全局配置',
-  'config.line.row.stop_after_nodes.name': '单次运行节点上限',
-  'config.line.row.stop_after_nodes.caption': '完成指定数量节点后自动停止管线，留空则不限制',
   'config.line.row.model.name': '指定模型',
-  'config.line.row.model.caption': '管线会话使用的模型（provider/model），留空则沿用默认配置',
+  'config.line.row.model.caption': '该管线会话使用的模型，留空则继承项目配置',
+  /* The route control's one non-route choice: a line inherits the project's route, and the project's
+   * own layer inherits whatever DSH itself opens a session with. */
+  'config.model.inherit': '继承项目配置',
+  'config.model.host-default': '跟随 DSH 默认模型',
   'config.line.row.issue_pool.caption': '该管线节点完成时是否检查问题池权重，设置后覆盖项目配置',
   'config.line.row.issue_pool_weight_limit.caption': '该管线专属的问题池权重阈值，留空则继承项目配置',
   'config.line.row.test_audit.caption': '该管线节点完成时是否检查测试耗时，设置后覆盖项目配置',

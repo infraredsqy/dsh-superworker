@@ -38,7 +38,6 @@ interface InstructionRecord {
   at: string;
   resolved_at: string | null;
   note: string | null;
-  stop_after_nodes?: number;
 }
 
 interface Ctx {
@@ -184,7 +183,6 @@ describe('add: registering one instruction', () => {
       note: null,
     });
     expect(entry.at).toMatch(SECONDS_SHAPE);
-    expect('stop_after_nodes' in entry).toBe(false);
     // The key set on disk is the frozen spelling: one key off and the record vocabulary has changed.
     expect(Object.keys(entry).sort()).toEqual([
       'at', 'cycle', 'id', 'node', 'note', 'resolved_at', 'said_by', 'scope',
@@ -192,11 +190,11 @@ describe('add: registering one instruction', () => {
     ]);
   });
 
-  it('every optional key given: target / said_by / note / stop_after_nodes, and the binding follows the named cycle', async () => {
+  it('every optional key given: target / said_by / note, and the binding follows the named cycle', async () => {
     await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
     await out([
       'add', '--scope', 'cycle', '--cycle', 'main', '--target', 'boundary', '--said-by', 'owner',
-      '--note', 'read it aloud at every wrap-up', '--stop-after-nodes', '2',
+      '--note', 'read it aloud at every wrap-up',
       '--text', 'clear the open questions before wrapping up',
     ]);
     const entry = entries()[0]!;
@@ -206,10 +204,12 @@ describe('add: registering one instruction', () => {
       cycle: 'main',
       said_by: 'owner',
       note: 'read it aloud at every wrap-up',
-      stop_after_nodes: 2,
     });
-    // stop_after_nodes is an optional key added later; it lands at the end of the record.
-    expect(Object.keys(entry)[Object.keys(entry).length - 1]).toBe('stop_after_nodes');
+    // The key set is the frozen spelling whatever was named: no optional key adds one of its own.
+    expect(Object.keys(entry).sort()).toEqual([
+      'at', 'cycle', 'id', 'node', 'note', 'resolved_at', 'said_by', 'scope',
+      'state', 'target', 'text',
+    ]);
   });
 
   it('the binding follows the spot: with a single line in service, cycle / node are remembered without being named (the node is the one the line holds)', async () => {
@@ -894,7 +894,6 @@ describe('the surface itself', () => {
   it('help lists the five verbs and their flags; an unknown verb and an unknown flag are refused', async () => {
     const page = await out(['help']);
     for (const verb of ['add', 'list', 'resolve', 'rm', 'revive']) expect(page).toContain(`${verb}`);
-    expect(page).toContain('--stop-after-nodes');
     expect(await err(['frobnicate'])).toContain('unrecognized command "frobnicate"');
     expect(await err(['list', '--wat'])).toContain('unrecognized argument: --wat');
     expect(await err(['rm', 'i-1', 'i-2'])).toContain('positional argument(s)');

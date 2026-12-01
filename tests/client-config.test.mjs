@@ -24,6 +24,8 @@ import {
   LAYER_WORDS,
   lineRowsOf,
   pickState,
+  routeGroupsOf,
+  routeState,
   rowWords,
 } from '../src/client/config-rows.ts'
 import { createLocalePort } from '../src/client/locale.ts'
@@ -105,13 +107,12 @@ test('a knob the declaration lets both wide layers carry is an ordinary describe
   assert.ok(rowWords(t, row).caption.length > 0, 'the caption says what the knob decides')
 })
 
-test('the line category\'s rows grow out of a line reading: the engine\'s four first, then the plugin knobs a line may carry', () => {
+test('the line category\'s rows grow out of a line reading: the engine\'s own first, then the plugin knobs a line may carry', () => {
   const lineEntry = (value, layer = 'cycle', extra) => ({ value, layer, ...extra })
   const rows = lineRowsOf({
     when_shelved: lineEntry('continue', 'cycle', { options: ['stop', 'continue'], layers: ['cycle'] }),
     parallel: lineEntry('2', 'cycle', { layers: ['cycle', 'project', 'global'] }),
-    stop_after_nodes: lineEntry('-', 'default', { layers: ['cycle'] }),
-    model: lineEntry('-', 'default', { layers: ['cycle'] }),
+    model: lineEntry('-', 'default', { layers: ['cycle', 'project'] }),
     issue_pool: lineEntry('on', 'project', { layers: ['node', 'cycle', 'project', 'global'] }),
     issue_pool_weight_limit: lineEntry('20', 'project', { layers: ['node', 'cycle', 'project', 'global'] }),
     test_audit: lineEntry('on', 'default', { layers: ['node', 'cycle', 'project', 'global'] }),
@@ -120,15 +121,16 @@ test('the line category\'s rows grow out of a line reading: the engine\'s four f
     answer: lineEntry('plain', 'default', { options: ['technical', 'plain'], layers: ['project', 'global'] }),
   })
 
-  /* The engine's four in their own order, then the plugin knobs the declaration lets a line carry;
+  /* The engine's own in their own order, then the plugin knobs the declaration lets a line carry;
    * the wide-only knobs (max_agents, answer) are not line settings and get no row. */
   assert.deepEqual(rows.map((row) => row.key), [
-    'when_shelved', 'parallel', 'stop_after_nodes', 'model',
+    'when_shelved', 'parallel', 'model',
     'issue_pool', 'issue_pool_weight_limit', 'test_audit', 'test_seconds_limit',
   ])
   const whenShelved = rows[0]
   assert.equal(whenShelved.kind, 'pick', 'when_shelved is a pick; its candidates are the reading\'s')
   assert.deepEqual(whenShelved.options, ['stop', 'continue'])
+  assert.equal(rows[2].kind, 'model', 'the route row is its own control: its candidates are the host\'s live registry, not a vocabulary')
   assert.ok(rowWords(t, whenShelved).caption.includes('管线'), 'the line rows speak the line-flavored captions')
   const poolOnLine = rows.find((row) => row.key === 'issue_pool')
   assert.equal(poolOnLine.name, KNOWN_CONFIG_ROWS['issue_pool'].name, 'a plugin knob keeps the name the project rows use — the same knob, one name')
@@ -150,6 +152,59 @@ test('an unregistered key the declaration lets a line carry falls back to a text
 test('the line layer reads as the category\'s own word, and the groups carry it in the index', () => {
   assert.ok(CONFIG_GROUPS.includes('line'), 'the line category is one of the index groups')
   assert.deepEqual(LAYER_WORDS.cycle, 'config.layer.cycle')
+})
+
+/* ── The route row: the host's live catalogue, not a declaration ────────────────────────────── */
+
+test('the route row is its own kind on both layers: the project page and the line page offer the same picker', () => {
+  assert.equal(KNOWN_CONFIG_ROWS['model'].kind, 'model', 'the project row is the route control')
+  assert.equal(KNOWN_CONFIG_ROWS['model'].group, 'general')
+  const lineRows = lineRowsOf({
+    model: { value: '-', layer: 'default', layers: ['cycle', 'project'] },
+  })
+  assert.deepEqual(lineRows.map((row) => row.key), ['model'])
+  assert.equal(lineRows[0].kind, 'model', 'the line row is the same control under the picker')
+  /* The two layers of one knob read differently on purpose: the project row says what the repository
+   * inherits, the line row says what this one line overrides. One word for both would leave the reader
+   * unable to tell which scope they are editing. */
+  assert.notEqual(lineRows[0].name, KNOWN_CONFIG_ROWS['model'].name, 'the line row names its own scope')
+  assert.notEqual(lineRows[0].caption, KNOWN_CONFIG_ROWS['model'].caption, 'and says what it overrides')
+  assert.ok(rowWords(t, lineRows[0]).caption.length > 0, 'the line row still has words to read')
+})
+
+test('routes fold into one group per provider, in the host\'s own order, and a repeated provider appends', () => {
+  const routes = [
+    { provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai' },
+    { provider: 'google', model: 'flash', name: 'Flash-Lite', providerName: 'Google' },
+    { provider: 'zai', model: 'glm-4', name: 'GLM-4', providerName: 'Z.ai' },
+  ]
+  assert.deepEqual(routeGroupsOf(routes), [
+    { provider: 'zai', name: 'Z.ai', models: [{ value: 'zai/glm-5.4', name: 'GLM-5.4' }, { value: 'zai/glm-4', name: 'GLM-4' }] },
+    { provider: 'google', name: 'Google', models: [{ value: 'google/flash', name: 'Flash-Lite' }] },
+  ], 'the group is the provider, the value is the route, and the label is the name')
+  assert.deepEqual(routeGroupsOf([]), [], 'a host with no registry offers no groups, and invents none')
+})
+
+test('a route reading: unstated is the empty choice, an advertised route selects itself, an unadvertised one keeps its own option', () => {
+  const routes = [
+    { provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai' },
+  ]
+  /* The tool prints an unstated reading as its dash, and a free-word cell can also hold the empty word:
+   * both mean nobody on this layer said anything, which is what the empty choice stands for. */
+  assert.deepEqual(routeState({ value: '-', layer: 'default' }, routes), { value: '', unset: true, extra: null })
+  assert.deepEqual(routeState({ value: '', layer: 'default' }, routes), { value: '', unset: true, extra: null })
+  assert.deepEqual(routeState(undefined, routes), { value: '', unset: true, extra: null })
+  assert.deepEqual(
+    routeState({ value: 'zai/glm-5.4', layer: 'cycle' }, routes),
+    { value: 'zai/glm-5.4', unset: false, extra: null },
+    'an advertised route selects itself',
+  )
+  /* The record is the truth: a route this host stopped advertising is exactly the one the reader needs
+   * to see in order to change it, so it becomes an option of its own rather than snapping away. */
+  assert.deepEqual(
+    routeState({ value: 'open-design/some-model', layer: 'project' }, routes),
+    { value: 'open-design/some-model', unset: false, extra: 'open-design/some-model' },
+  )
 })
 
 test('the table spells no candidates: the engine\'s declaration is the only vocabulary, the reading is where it arrives', () => {

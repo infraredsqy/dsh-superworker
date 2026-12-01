@@ -38,7 +38,7 @@ import {
   createCyclesNamespace,
   cycleDrainReady,
   cycleHoldingIds,
-  cyclePolicy,
+  cycleModel,
   cycleRecordOrRefuse,
   cycleScheduleBlock,
   cycleSinkIds,
@@ -86,9 +86,10 @@ export type {
 
 /**
  * What one dispatch names on the call itself: the line, the node and the model route. The route
- * resolves the most specific answer first: the call's own name beats the line's `model` policy, which
- * beats the machine's switch (`DSH_CONDUCT_MODEL`); left out, the executor's own default opens the
- * session. The model is the ecosystem's route spelling (`provider/model`), carried whole.
+ * resolves the most specific answer first: the call's own name beats the line's `model` knob, which
+ * beats the project's, which beats the machine's switch (`DSH_CONDUCT_MODEL`); left out, the executor's
+ * own default opens the session. The model is the ecosystem's route spelling (`provider/model`),
+ * carried whole.
  */
 export interface ConductorDispatchInput extends ConductorTarget {
   model?: string;
@@ -763,14 +764,19 @@ export function createConductorNamespace(
   };
 
   /**
-   * Which model route this dispatch opens with: the call's own name > the line's `model` policy > the
-   * machine's `DSH_CONDUCT_MODEL`, and nothing named leaves the executor's own default in force. Carried
-   * as one word in the ecosystem's spelling (`provider/model`); this layer never splits it.
+   * Which model route this dispatch opens with: the call's own name > the line's `model` knob, read off
+   * the settings chain (the line layer first, then the project's) > the machine's `DSH_CONDUCT_MODEL`,
+   * and nothing named leaves the executor's own default in force. Carried as one word in the ecosystem's
+   * spelling (`provider/model`); this layer never splits it.
+   *
+   * The chain is read here rather than off the record for the same reason the width is (`cycleParallel`):
+   * `model` takes a wide layer, so no folded policy set carries it, and one reading answers both the
+   * line's own slot and the project's fall-through.
    */
-  function modelOf(line: CycleRecord, named: string | undefined): string | undefined {
+  async function modelOf(line: CycleRecord, named: string | undefined): Promise<string | undefined> {
     if (named !== undefined && named !== '') return named;
-    const policy = cyclePolicy(line).model;
-    if (typeof policy === 'string' && policy !== '') return policy;
+    const policy = await cycleModel(root, { homeDir: options.homeDir, cycle: String(line.id ?? '') });
+    if (policy !== undefined) return policy;
     return envModel();
   }
 
@@ -952,7 +958,7 @@ export function createConductorNamespace(
       // receipt, not a result: the session is open, and the result will arrive as a ticket from the worker.
       // Which model route this session opens on is one resolution chain (`modelOf`); the drill switch rides
       // along the same seam.
-      const model = modelOf(cycle, input?.model);
+      const model = await modelOf(cycle, input?.model);
       const dryRun = envSpawnDryRun();
       const request: DispatchRequest = {
         cycle: cycleId,
@@ -1007,7 +1013,7 @@ export function createConductorNamespace(
       // would join them, instead of the refusal's exception.
       const blocked = await collectGates('dispatch', ctx, folders, warnings, true, assembly);
       const prompt = launchPromptPath(paths, cycleId, nodeId);
-      const model = modelOf(cycle, input?.model);
+      const model = await modelOf(cycle, input?.model);
       return {
         action: 'dispatch' as const,
         dry_run: true as const,

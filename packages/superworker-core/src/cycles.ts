@@ -78,14 +78,15 @@ const VALID_NODE_RESULTS: readonly NodeResult[] = ['completed', 'failed', 'stopp
 
 /**
  * The line's cycle-only policies, read off the settings list's one table: a folded policy is exactly a
- * knob the engine declares for the cycle layer and no wide layer (`when_shelved` / `stop_after_nodes` /
- * `model`, in `config.ts`), so the kind, the vocabulary and the factory value are read from the knob cell
- * and this module keeps no second copy — the word surface (`config set <key> <value> --cycle <id>`), the
- * chain's own reading and this record-side writer cannot drift apart. A knob that also takes a wide layer
- * (`parallel`, and a plugin knob that takes the line layer) is a chain knob: the chain reads it with its
- * own fall-through to the project layer, and it is not folded here. Nor is a knob whose value rides on a
- * field of the line record itself (`kind`): the `policies` slot is not its home, so it is not part of the
- * set this fold reads and writes — the settings chain is its one door.
+ * knob the engine declares for the cycle layer and no wide layer (`when_shelved`, in `config.ts`), so the
+ * kind, the vocabulary and the factory value are read from the knob cell and this module keeps no second
+ * copy — the word surface (`config set <key> <value> --cycle <id>`), the chain's own reading and this
+ * record-side writer cannot drift apart. A knob that also takes a wide layer (`parallel` and `model`, and
+ * a plugin knob that takes the line layer) is a chain knob: the chain reads it with its own fall-through
+ * to the project layer, and it is not folded here — the verbs that print a whole set lay the chain's
+ * answer on top (`cycleParallel`, `cycleModel`). Nor is a knob whose value rides on a field of the line
+ * record itself (`kind`): the `policies` slot is not its home, so it is not part of the set this fold
+ * reads and writes — the settings chain is its one door.
  *
  * The table is derived on first use rather than at import time: this module and `config.ts` import each
  * other, so a module-scope read of the knob list would run before that cell exists.
@@ -441,7 +442,7 @@ function parsePolicyValue(kind: PolicyKind, value: unknown, values?: readonly st
  * The effective set of one line's folded policies: the defaults underneath, the values written on the line
  * parsed by kind, and the ones that do not parse taken as never written. `parallel` is not in the set — it
  * takes the wide layers too, so the chain reads it (`cycleParallel`); the verbs that print a whole set lay
- * the chain's width on top.
+ * the chain's width on top. `model` is the same shape for the same reason (`cycleModel`).
  */
 export function cyclePolicy(record: CycleRecord): CyclePolicySet {
   const out: CyclePolicySet = { ...policyDefaults() };
@@ -476,6 +477,24 @@ export async function cycleParallel(
   const readings = await resolveConfig(root, { homeDir: options.homeDir, cycle: options.cycle });
   const value = readings['parallel']?.value;
   return typeof value === 'number' && value >= 1 ? value : 1;
+}
+
+/**
+ * The model route one line's sessions open with, read off the same chain: the line's own slot when named,
+ * then the project layer; nothing anywhere leaves it `undefined`, and the call that opens a session is
+ * then the one that decides (`conductor.modelOf`).
+ *
+ * The two readers are one shape because the two knobs are: both take the line layer and a wide one, so
+ * neither is in the folded set `cyclePolicy` returns, and the verbs that print a whole set lay these on
+ * top of it. The route is carried whole (`provider/model`) — splitting it is the opener's business.
+ */
+export async function cycleModel(
+  root: string,
+  options: CycleChainOptions & { cycle?: string } = {},
+): Promise<string | undefined> {
+  const readings = await resolveConfig(root, { homeDir: options.homeDir, cycle: options.cycle });
+  const value = readings['model']?.value;
+  return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
 /** One policy value on the write side: `off` / null clears the entry; the value is judged by the one gate (`parsePolicyValue`), and a value that fails it is refused. */
@@ -732,6 +751,22 @@ export function deliveryApproved(node: NodeRecord): boolean {
 /** Build the cycles namespace: one per project root; the machine layer's home is shut in by the caller (tests use a temporary directory). */
 export function createCyclesNamespace(root: string, options: CycleChainOptions = {}): CyclesNamespace {
   const paths = recordPaths(root);
+
+  /**
+   * The set the verbs print: the folded policies, then the two chain knobs laid on top — the width and
+   * the route take the wide layers too, so neither is folded and both are answered by the chain. The
+   * route is laid on only when somebody states one: `CyclePolicySet` carries values, and "no route
+   * anywhere" is the absence of the key, which is exactly how a caller reads it.
+   */
+  async function policySetOf(record: CycleRecord, id: string): Promise<CyclePolicySet> {
+    const parallel = await cycleParallel(root, { homeDir: options.homeDir, cycle: id });
+    const model = await cycleModel(root, { homeDir: options.homeDir, cycle: id });
+    return {
+      ...cyclePolicy(record),
+      parallel,
+      ...(model === undefined ? {} : { model }),
+    };
+  }
 
   /** The record's one reading (see `readStateLedger`), on this tree's paths. */
   async function readState(): Promise<StateLedger> {
@@ -995,7 +1030,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
         record.policies = policies;
         record.updated_at = nowSeconds();
         await writeState(ledger);
-        return { ...cyclePolicy(record), parallel: await cycleParallel(root, { homeDir: options.homeDir, cycle: id }) };
+        return policySetOf(record, id);
       });
     },
 
@@ -1042,11 +1077,11 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
       };
     },
 
-    /** One line's effective policy set: the folded defaults, then whatever this line states, with the width the chain answers for. */
+    /** One line's effective policy set: the folded defaults, then whatever this line states, with the width and the route the chain answers for. */
     async policies(id: string): Promise<CyclePolicySet> {
       const ledger = await readState();
       const record = cycleRecordOrRefuse(paths, ledger, id);
-      return { ...cyclePolicy(record), parallel: await cycleParallel(root, { homeDir: options.homeDir, cycle: id }) };
+      return policySetOf(record, id);
     },
 
     /**

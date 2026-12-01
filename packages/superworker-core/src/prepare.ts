@@ -204,6 +204,8 @@ function buildRunDoc(input: {
   readonly method: string | null;
   /** The width the chain answered for this line; the Policy line spells it with the folded set. */
   readonly parallel: number;
+  /** The route the chain answered for this line; the Policy line spells it beside the width, and its absence there means the opener decides. */
+  readonly model: string | undefined;
   readonly knobs: {
     readonly test_tier: ConfigValue | null;
     readonly worktree_mode: ConfigValue | null;
@@ -216,8 +218,14 @@ function buildRunDoc(input: {
   const weight = node?.weight ?? 'standard';
   const kind = cycleKindOf(cycle as unknown as Record<string, unknown>);
   // The policy line is spelled like the Policy line of `cycle current`: defaults underneath, what was written
-  // on the line laid on top, as `k=v, k=v` in the key order of the effective set.
-  const policyText = Object.entries({ ...cyclePolicy(cycle), parallel: input.parallel })
+  // on the line laid on top, as `k=v, k=v` in the key order of the effective set. The width and the route
+  // are laid on top for the same reason they are in `cycle current`: both take a wide layer, so neither is
+  // part of the folded set.
+  const policyText = Object.entries({
+    ...cyclePolicy(cycle),
+    parallel: input.parallel,
+    ...(input.model === undefined ? {} : { model: input.model }),
+  })
     .map(([key, value]) => `${key}=${String(value)}`)
     .join(', ');
   const holding = cycleHoldingIds(cycle).map(short);
@@ -321,6 +329,9 @@ export async function prepareDispatch(
       specPath,
       method,
       parallel: typeof chain['parallel']?.value === 'number' ? chain['parallel']!.value : 1,
+      model: typeof chain['model']?.value === 'string' && chain['model']!.value !== ''
+        ? chain['model']!.value as string
+        : undefined,
       knobs: {
         test_tier: chain['test_tier']?.value ?? null,
         worktree_mode: chain['worktree_mode']?.value ?? null,

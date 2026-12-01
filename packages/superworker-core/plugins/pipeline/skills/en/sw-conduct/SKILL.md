@@ -43,7 +43,7 @@ Read the settings below at Prepare steps 0 and 2 and record them under "Facts ch
 | `auto` | Runs | Relays automatically; stop after settling and let the host open the next session. Escalate only on stuck loops or conflicting requirements |
 
 - **`checkpoint` and `auto` nodes must never call `ask_user_question`**: when uncertain, pick the option closest to intent and log the choice and rationale under "Autonomous decisions" in `run.md`. `manual` nodes have no such restriction.
-- See [`docs/conduct-state.md`](docs/conduct-state.md) for confirmation points, `stop_after_nodes`, and derived stop gates.
+- See [`docs/conduct-state.md`](docs/conduct-state.md) for confirmation points and derived stop gates.
 
 ### Weight (`weight`)
 
@@ -104,7 +104,7 @@ From the project root, run `git pull --rebase` for code; if `.superworker/.git` 
 
 Active global and cycle instructions are injected into context; verify with `instruction list --project <abs project root>` if needed.
 - Instructions are added only via `/sw-instruct` and archived/restored only by the user; `scope: global` instructions remain active and need no sign-off.
-- Cycle policies (`when_shelved`, `parallel`, `stop_after_nodes`, `model`, maintenance thresholds) appear on the `Policy:` line of `cycle current` and are set via `config set <key> <value> --cycle <cycle>` (`config unset <key> --cycle <cycle>` clears numeric policies).
+- Cycle policies (`when_shelved`, `parallel`, `model`, maintenance thresholds) appear on the `Policy:` line of `cycle current` and are set via `config set <key> <value> --cycle <cycle>` (`config unset <key> --cycle <cycle>` clears a layer's entry; `parallel` and `model` also take the project layer, so their wide reading is what a line inherits).
 
 ### 2. Read Everything Up Front
 

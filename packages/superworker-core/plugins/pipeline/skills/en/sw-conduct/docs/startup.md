@@ -32,6 +32,6 @@ advance --json
 - **Host opener present**: the host opens new sessions immediately; end this session here—**do not wait**.
 - **No opener**: returns `spawn_error` without claiming any node and points to the panel; hand the user the prompt paths and `[pipeline]` call lines, then stop.
 
-Before stopping, tell the user how far the cycle will run (for full auto: "Full auto is active; this cycle will keep running until no ready nodes remain or `stop_after_nodes` is reached.").
+Before stopping, tell the user how far the cycle will run (for full auto: "Full auto is active; this cycle will keep running until no ready nodes remain, or until it reaches a node you drew as a checkpoint.").
 
-> Stop boundaries are derived live from node `mode` (e.g., `checkpoint`), `when_shelved`, and `stop_after_nodes`. When a stop gate applies, `advance` returns `stop_pipeline` without pinning new nodes; clear the gate and run `advance --cycle <cycle>` to resume (see [`conduct-state.md`](conduct-state.md)).
+> Stop boundaries are derived live from node `mode` (e.g., `checkpoint`) and `when_shelved`. When a stop gate applies, `advance` returns `stop_pipeline` without pinning new nodes; clear the gate and run `advance --cycle <cycle>` to resume (see [`conduct-state.md`](conduct-state.md)).

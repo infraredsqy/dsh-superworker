@@ -32,6 +32,6 @@ advance --json
 - **有宿主 opener**：宿主当场开出新会话，本会话到此结束，**不要等待**。
 - **无 opener**：返回 `spawn_error` 且不认领任何节点，点名面板；把 prompt 路径与调用行（带 `[pipeline]`）交给用户后收手。
 
-收手前告知用户本轮会推进到哪里；全自动模式可说明：「已进入全自动，会持续推进到图里没有就绪节点，或达到本线的 `stop_after_nodes` 上限。」
+收手前告知用户本轮会推进到哪里；全自动模式可说明：「已进入全自动，会持续推进到图里没有就绪节点，或走到你画成 checkpoint 的那个节点为止。」
 
-> 推进边界由节点 `mode`（如 `checkpoint`）、`when_shelved` 与 `stop_after_nodes` 实时推算：到达停点时 `advance` 返回 `stop_pipeline` 且不钉新节点，放行对应停点后再 `advance --cycle <cycle>` 即可继续（原理见 [`conduct-state.md`](conduct-state.md)）。
+> 推进边界由节点 `mode`（如 `checkpoint`）与 `when_shelved` 实时推算：到达停点时 `advance` 返回 `stop_pipeline` 且不钉新节点，放行对应停点后再 `advance --cycle <cycle>` 即可继续（原理见 [`conduct-state.md`](conduct-state.md)）。

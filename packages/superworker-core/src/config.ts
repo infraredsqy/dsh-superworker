@@ -63,9 +63,10 @@ import type { CyclePolicies, CycleRecord } from './types.ts';
  * the host along the whole chain, taking all four layers by default, and a declaration that narrows it is
  * followed. `set` / `unset` refuse a layer the knob does not take, naming the layers it does take, and
  * `get` refuses the same way; `list` has no key to refuse, so it shows the chain up to the named layer — a
- * knob that does not take that layer is shown from the layer below it. The line-level policy keys
- * (parallel / when_shelved / stop_after_nodes / model) live on the line record and are written by
- * `ledger.cycles.setPolicy`; this module does not know them. One line-layer knob is not a policy though:
+ * knob that does not take that layer is shown from the layer below it. The line record's own policy keys
+ * (`when_shelved` / `model`) ride in its `policies` slot and are written by `ledger.cycles.setPolicy`;
+ * `parallel` takes both wide layers as well, so the chain answers it and no fold sees it. This module
+ * does not know them. One line-layer knob is not a policy though:
  * `kind` is a field of the line record itself, and its cell names that field (`KnobSpec.recordSlot`) so
  * the chain reads and writes it there — the settings pane keeps one generic vocabulary either way.
  *
@@ -166,11 +167,12 @@ export interface KnobSpec {
    * The factory value in force when nobody on the chain states anything: a literal, or a function of the
    * project root for a value worked out per project. A declaration that leaves the key out is refused
    * when the list is merged, and so is one stating `null` — a default is required and may not be null,
-   * except on a knob that takes no wide layer: there no wide reader exists, so `null` is the honest
-   * spelling of "no factory value" for the engine's own cells too (the line's own stop count and model
-   * route state it), and the chain reads the absence as unset. A default that is
-   * not of its own kind is a broken cell wherever it comes from: it keeps out of the merged list, so the
-   * knob reads as unknown and doctor names the plugin and the knob.
+   * except in the two shapes of absence that are a reading rather than a gap: a knob that takes no wide
+   * layer (no wide reader exists, so `null` never reaches one), and a free-word knob (no vocabulary to
+   * fall back into, so "no word" is a real answer on every layer it takes). The line's model route is
+   * the second shape today: unset everywhere, the call and the host's own default decide. A default that
+   * is not of its own kind is a broken cell wherever it comes from: it keeps out of the merged list, so
+   * the knob reads as unknown and doctor names the plugin and the knob.
    */
   readonly default: ConfigValue | ConfigDefault | null;
   /** The vocabulary of a word; absent means any word is taken. */
@@ -193,7 +195,7 @@ export const CHAIN_LAYERS: readonly ConfigLayerName[] = ['node', 'cycle', 'proje
 /** The layers a built-in setting accepts: a setting governs the whole project or the whole machine, and the two narrow layers have no reader. */
 export const SETTING_LAYERS: readonly ConfigLayerName[] = ['project', 'global'];
 
-/** The settings the core itself reads. Vocabulary and defaults are in the table below. The line policies live here too: a line policy is a knob that takes the line layer only, so `config set --cycle` is their one door. */
+/** The settings the core itself reads. Vocabulary and defaults are in the table below. The line policies live here too: a line policy is a knob the line layer takes, and `config set --cycle` is their door. */
 export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
   max_agents: {
     kind: 'integer',
@@ -240,19 +242,13 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
     layers: ['cycle', 'project', 'global'],
     summary: "how many nodes this line holds and how many sessions it opens at once (a cap: whether they can run side by side is the graph's call); a line that states none inherits the project layer, then the machine layer",
   },
-  stop_after_nodes: {
-    kind: 'integer',
-    // No factory value: a line that states no count has none, and the planner reads the absence as "no count".
-    default: null,
-    layers: ['cycle'],
-    summary: "stop this line once this many of its nodes have closed (the line's own stop point, added on top of the node's own `mode`); unset means no count",
-  },
   model: {
     kind: 'word',
-    // No factory value: the call that opens the session decides when the line states no route.
+    // No factory value: the call that opens the session decides when neither the line nor the project
+    // states a route. A free-word cell has no vocabulary to fall back into (`assertDefault`).
     default: null,
-    layers: ['cycle'],
-    summary: "which model the sessions this line opens use (`provider/model`, carried whole to the opener; a call's own --model wins over it); unset means the call decides",
+    layers: ['cycle', 'project'],
+    summary: "which model the sessions this line opens use (`provider/model`, carried whole to the opener; a call's own --model wins over it); a line that states none inherits the project layer, and unset everywhere leaves the call and the host's own default in charge",
   },
 };
 
@@ -290,8 +286,9 @@ function defaultFits(spec: KnobSpec): boolean {
  * The declaration gate: a setting the engine declares carries a factory value, written down or worked
  * out from the project root. A declaration that leaves it out is refused right here, at the moment the
  * list is merged, and the refusal names the setting; a literal that is not of its own kind is refused
- * the same way. A `null` default is refused too — unless the knob takes no wide layer, where no wide
- * reader exists and the absence reads as unset (see `KnobSpec.default`).
+ * the same way. A `null` default is refused too — unless the knob's absence is itself a reading: a knob
+ * that takes no wide layer has no wide reader to reach, and a free-word knob has no vocabulary to fall
+ * back into (see `KnobSpec.default`).
  *
  * A plugin declaration is not put through that gate, but its cells state a default too — `null` is its
  * spelling for "no factory value" (see `KnobSpec.default`), and a cell that leaves the key out is turned
@@ -312,10 +309,13 @@ export function assertDefault(
   }
   if (stated === null) {
     if (declaredBy === 'plugin') return;
-    // A knob that takes no wide layer has no wide reader: "no factory value" never reaches a wide
-    // reading, so the engine may state it for a narrow-only knob — the line's own stop count and
-    // model route have no factory number to fall back to, and the chain reads their absence as unset.
+    // Two shapes of absence are a reading rather than a gap. A knob that takes no wide layer has no
+    // wide reader at all, so "no factory value" never reaches one. A free-word knob — a vocabulary of
+    // any word — has no finite set to fall back into, so on every layer it takes, absence is the
+    // answer; the line's model route is the one such cell, and what is in force then comes from the
+    // call and the host's own default.
     if (!acceptedLayers(spec).some((layer) => layer === 'project' || layer === 'global')) return;
+    if (spec.kind === 'word' && spec.values === undefined) return;
     throw new TypeError(
       `the setting ${JSON.stringify(name)} has a default of null: a default is required and may not ` +
         'be null (a literal, or a function of the project root)',

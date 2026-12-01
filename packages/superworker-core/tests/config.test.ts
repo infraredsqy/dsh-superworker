@@ -853,13 +853,12 @@ describe('where a write lands: one layer at a time', () => {
 });
 
 describe('the line layer: the policies of a line are knobs', () => {
-  it('the four line policies ride the chain: `set --cycle` writes the slot `cyclePolicy` reads, so the planner and the word surface cannot drift', async () => {
+  it('the line policies ride the chain: `set --cycle` writes the slot the readings read, so the planner and the word surface cannot drift', async () => {
     const { root, config } = await makeProject();
     try {
       seedCycle(root, 'c1');
       await config.set('when_shelved', 'continue', { cycle: 'c1' });
       await config.set('parallel', 2, { cycle: 'c1' });
-      await config.set('stop_after_nodes', 3, { cycle: 'c1' });
       await config.set('model', 'deepseek/deepseek-v4.1', { cycle: 'c1' });
       expect(await config.get('when_shelved', { cycle: 'c1' })).toEqual({ value: 'continue', source: 'cycle' });
       expect(await config.get('parallel', { cycle: 'c1' })).toEqual({ value: 2, source: 'cycle' });
@@ -867,28 +866,35 @@ describe('the line layer: the policies of a line are knobs', () => {
       const effective = await open(root).ledger.cycles.policies('c1');
       expect(effective.when_shelved).toBe('continue');
       expect(effective.parallel).toBe(2);
-      expect(effective.stop_after_nodes).toBe(3);
       expect(effective.model).toBe('deepseek/deepseek-v4.1');
 
-      // Unset drops the line's entry and the factory cell shows: the count disappears for the planner.
-      await config.unset('stop_after_nodes', { cycle: 'c1' });
-      expect(await config.get('stop_after_nodes', { cycle: 'c1' })).toEqual({ value: null, source: 'builtin' });
-      expect((await open(root).ledger.cycles.policies('c1')).stop_after_nodes).toBeUndefined();
+      // Unset drops the line's entry and the factory cell shows: the route disappears for the opener.
+      await config.unset('model', { cycle: 'c1' });
+      expect(await config.get('model', { cycle: 'c1' })).toEqual({ value: null, source: 'builtin' });
+      expect((await open(root).ledger.cycles.policies('c1')).model).toBeUndefined();
     } finally {
       cleanup(root);
     }
   });
 
-  it('the wide vocabulary does not carry the folded line policies, and naming the line widens `key` to them', async () => {
+  it('the wide vocabulary carries the project-layer route, and naming the line widens `key` to the line-only policy', async () => {
     const { root, config } = await makeProject();
     try {
       seedCycle(root, 'c1');
-      for (const key of ['when_shelved', 'stop_after_nodes', 'model']) {
-        expect(await config.keys()).not.toContain(key);
-        expect(await config.keys({ cycle: 'c1' })).toContain(key);
-        await expect(config.set(key, key === 'when_shelved' ? 'continue' : 'x', { project: true }))
-          .rejects.toThrow('does not take the project layer');
-      }
+      // `when_shelved` takes the line layer alone: the wide reading has no word for it, and naming a
+      // line is what makes it writable.
+      expect(await config.keys()).not.toContain('when_shelved');
+      expect(await config.keys({ cycle: 'c1' })).toContain('when_shelved');
+      await expect(config.set('when_shelved', 'continue', { project: true }))
+        .rejects.toThrow('does not take the project layer');
+      // `model` takes the project layer too, so the wide reading answers it and a project write lands.
+      expect(await config.keys()).toContain('model');
+      await config.set('model', 'zai/glm-5.4', { project: true });
+      expect(await config.get('model')).toEqual({ value: 'zai/glm-5.4', source: 'project' });
+      // The line's own route covers the project's, the way every narrower layer does.
+      await config.set('model', 'deepseek/deepseek-v4.1', { cycle: 'c1' });
+      expect(await config.get('model', { cycle: 'c1' })).toEqual({ value: 'deepseek/deepseek-v4.1', source: 'cycle' });
+      expect(await config.get('model')).toEqual({ value: 'zai/glm-5.4', source: 'project' });
     } finally {
       cleanup(root);
     }

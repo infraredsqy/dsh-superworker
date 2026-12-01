@@ -135,8 +135,6 @@ export interface SuperworkerInstruction {
   readonly resolved_by?: string | null
   readonly superseded_by?: string | null
   readonly note?: string | null
-  /** Stop after walking so many nodes; only a few entries in the records carry this number. */
-  readonly stop_after_nodes?: number | null
   readonly applied_rounds?: readonly unknown[]
   readonly applied?: readonly unknown[]
   readonly [field: string]: unknown

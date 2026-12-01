@@ -534,9 +534,9 @@ function cycleUnfinished(
 /**
  * Whether a cycle is stopped at a human gate: the two gates a person has to clear. An unapproved
  * `checkpoint` delivery ends the round until someone approves it, and a node that came back not
- * delivered and is shelved stops a line that does not say `when_shelved=continue`. The other stop the
- * engine has (`stop_after_nodes`) is a count, not a person, so it reads as `idle` here — the same word
- * the engine gives it.
+ * delivered and is shelved stops a line that does not say `when_shelved=continue`. Those are the only
+ * two stop points the engine derives — both are laid down before the line runs, and both are cleared by
+ * a person's own verb.
  *
  * The checkpoint is asked of the node's own gate and nowhere else ({@link gateOf}): the delivery, the
  * approval and whether a dependent's pickup has already released the line are one judgment, and a line
