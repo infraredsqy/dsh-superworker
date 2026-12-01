@@ -25,7 +25,7 @@ import { bucketOf, dispatchCycleOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 import { gateWord, NODE_WORDS, rowTitle, sourceWord, stampOf, timeOf, unit } from './words.ts'
-import { nodeName, nodeHover } from './nodes.ts'
+import { lineName, nodeName, nodeHover } from './nodes.ts'
 import { detailGroupsOf, type DetailGroup } from './detail-groups.ts'
 import { CellRow, FoldSection, useRowPress } from './widgets.tsx'
 import { DepsChip, StateMark } from './marks.tsx'
@@ -122,7 +122,7 @@ function DetailSection(props: {
    * The trailing section is the gate's own pile, and says the gate's own word — one fact, one word,
    * wherever it is met. */
   const cycle = group.cycle
-  const name = cycle === null ? t('board.unassigned.aria') : (cycle.title ?? cycle.id)
+  const name = cycle === null ? t('board.unassigned.aria') : lineName(cycle.title, cycle.id)
   /* The head's right end: the folded count (the one thing the section can still say while folded —
    * unfolded, the rows are in front of the reader and counting again would say the same thing
    * twice) and the line's last delivery beside it. A section with neither draws no figures at all. */

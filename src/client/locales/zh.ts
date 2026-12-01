@@ -293,6 +293,8 @@ export const zh = {
   'config.group.split': '拆分',
   'config.group.line': '管线',
   'config.line.pick.aria': '选择要设置的管线',
+  'config.line.group.open': '在办',
+  'config.line.group.archived': '已归档',
   'config.line.state.running': '进行中',
   'config.line.state.waiting': '等待处理',
   'config.line.state.paused': '已暂停',

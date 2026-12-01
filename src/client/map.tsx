@@ -40,10 +40,11 @@ import {
   type Size,
   type View,
 } from './map-layout.ts'
-import { BucketMark, runningTitle, StrandedMark } from './marks.tsx'
-import { nodeHover, nodeName } from './nodes.ts'
+import { runningTitle, StrandedMark } from './marks.tsx'
+import { lineHover, lineName, nodeHover, nodeName } from './nodes.ts'
 import type { JumpTarget } from './spark-jump.ts'
 import { gateWord, momentTitle, sourceWord, stampOf } from './words.ts'
+import { LensControl } from './widgets.tsx'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
 const FALLBACK: Size = { w: 1280, h: 720 }
@@ -184,34 +185,7 @@ export function MapBody(props: {
     ? null
     : (props.project.cycles.find((cycle) => cycle.id === scope) ?? null)
   const lensWord = props.lens === 'recent' ? t('map.lens.recent') : t('map.lens.all')
-  const lensLabel = focusLine === null ? lensWord : (focusLine.title ?? focusLine.id)
-
-  /* The lens list closes when the reader answers it from the keyboard anywhere else: the open state
-   * is a pointing hand's, and a travel key is not that hand. */
-  React.useEffect(() => {
-    if (!lensOpen) return undefined
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setLensOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [lensOpen])
-
-  /* And it closes on a press anywhere outside itself — the canvas, the tool rail, the top bar,
-   * another pane — the same outside press the top bar's own popup answers to. A press inside the
-   * lens is the list's own (a row's pick, the pill's toggle) and stands: closing the list under a
-   * row's pointerdown would unmount the row before its click could land, so a real mouse could
-   * pick no line at all. */
-  React.useEffect(() => {
-    if (!lensOpen) return undefined
-    const away = (event: Event): void => {
-      const element = event.target as Element | null
-      if (element !== null && typeof element.closest === 'function' && element.closest('.superworker-lens') !== null) return
-      setLensOpen(false)
-    }
-    document.addEventListener('pointerdown', away)
-    return () => document.removeEventListener('pointerdown', away)
-  }, [lensOpen])
+  const lensLabel = focusLine === null ? lensWord : lineName(focusLine.title, focusLine.id)
 
   /* The focus follows the drawing and the record: a card that is no longer drawn hands the focus to
    * the first card of what is left, and a line the reader picked — in the lens, on a card's tag, or
@@ -675,23 +649,46 @@ export function MapBody(props: {
         </div>
 
         <LensControl
+          id="map-lens"
           label={lensLabel}
+          hover={focusLine === null ? undefined : lineHover(focusLine.title, focusLine.id)}
+          pillAria={t('map.lens.pill.aria')}
+          popAria={t('map.lens.pop.aria')}
           open={lensOpen}
           onToggle={() => setLensOpen((open) => !open)}
-          lens={props.lens}
-          scope={scope}
-          rows={lensRows}
-          onLens={(base) => {
-            props.onLens(base)
-            setLensOpen(false)
-          }}
-          onPickCycle={(cycleId) => {
+          clearTitle={scope === null ? undefined : t('map.lens.clear.title')}
+          onClear={scope === null ? undefined : () => props.onFocusCycle(null)}
+          markTitle={t('state.running')}
+          picked={scope}
+          rows={lensRows.map(({ cycle, count }) => ({
+            id: cycle.id,
+            mark: cycle.state !== 'archived',
+            name: lineName(cycle.title, cycle.id),
+            hover: lineHover(cycle.title, cycle.id),
+            trailing: String(count),
+          }))}
+          onPick={(cycleId) => {
             props.onFocusCycle(cycleId)
             setLensOpen(false)
           }}
-          onClear={() => {
-            props.onFocusCycle(null)
-          }}
+          head={
+            <div className="superworker-seg" role="group" aria-label={t('map.lens.modes.aria')}>
+              {LENS_BASES.map((base) => (
+                <button
+                  key={base}
+                  type="button"
+                  className="superworker-segbtn"
+                  aria-pressed={scope === null && props.lens === base}
+                  onClick={() => {
+                    props.onLens(base)
+                    setLensOpen(false)
+                  }}
+                >
+                  {base === 'recent' ? t('map.lens.recent') : t('map.lens.all')}
+                </button>
+              ))}
+            </div>
+          }
         />
 
         <div className="superworker-tools">
@@ -874,114 +871,6 @@ function Card(props: {
         <span className="superworker-mtime superworker-num">{moment === null ? '' : stampOf(t, node, props.at)}</span>
       </span>
     </button>
-  )
-}
-
-/**
- * The lens control, at the field's own top-left corner: the pill that names where the page stands,
- * and the list it opens — the two base lenses, then the lines. The pill's word answers to a press;
- * the × beside a picked line's name hands the page back to the base lens. It is a control of the
- * field's, so a wheel, a press or a finger on it never pans or zooms the page under it.
- */
-function LensControl(props: {
-  /** What the pill says: the base lens' word, or the picked line's own name. */
-  readonly label: string
-  readonly open: boolean
-  readonly onToggle: () => void
-  readonly lens: LensBase
-  /** The line the drawing is filtered to, or `null` under the base lens. */
-  readonly scope: string | null
-  /** The lines to pick from: the work's first, the delivered newest-first, each with its cell count. */
-  readonly rows: readonly {
-    readonly cycle: { readonly id: string; readonly title?: string; readonly state: string }
-    readonly count: number
-  }[]
-  /** Set the base lens; the pane persists it and takes any picked line off. */
-  readonly onLens: (lens: LensBase) => void
-  /** Pick a line to read whole; the list closes with the pick. */
-  readonly onPickCycle: (cycleId: string) => void
-  /** Drop the picked line and stand the page back on the base lens. */
-  readonly onClear: () => void
-}): React.ReactElement {
-  const t = useT()
-  return (
-    <div className="superworker-lens">
-      <button
-        type="button"
-        className="superworker-lens-pill"
-        id="map-lens"
-        aria-expanded={props.open}
-        aria-label={t('map.lens.pill.aria')}
-        onClick={props.onToggle}
-      >
-        {/* The caret is the menu trigger's own mark everywhere on this panel: the pill opens a list
-            under itself, so it wears the same one rather than a second drawing for the same act. */}
-        <svg className="superworker-lens-caret" viewBox="0 0 10 10" aria-hidden="true">
-          <path d="M2.2 3.6 5 6.4l2.8-2.8" />
-        </svg>
-        <span className="superworker-lens-label">{props.label}</span>
-        {/* The clear is a pointer's control on the pill's own face — a span, not a button: a button
-            may hold no focusable descendant, and the keyboard's way back is the list's lens words.
-            The press is taken whole: a clear must not also open the list. */}
-        {props.scope === null ? null : (
-          <span
-            className="superworker-lens-clear"
-            title={t('map.lens.clear.title')}
-            onClick={(event) => {
-              event.stopPropagation()
-              props.onClear()
-            }}
-          >
-            <svg viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M2.6 2.6l4.8 4.8M7.4 2.6 2.6 7.4" />
-            </svg>
-          </span>
-        )}
-      </button>
-      {props.open ? (
-        <div className="superworker-lens-pop" role="region" aria-label={t('map.lens.pop.aria')}>
-          <div className="superworker-seg" role="group" aria-label={t('map.lens.modes.aria')}>
-            {LENS_BASES.map((base) => (
-              <button
-                key={base}
-                type="button"
-                className="superworker-segbtn"
-                aria-pressed={props.scope === null && props.lens === base}
-                onClick={() => props.onLens(base)}
-              >
-                {base === 'recent' ? t('map.lens.recent') : t('map.lens.all')}
-              </button>
-            ))}
-          </div>
-          {props.rows.length === 0 ? null : (
-            <React.Fragment>
-              <div className="superworker-lens-sep" />
-              <div className="superworker-lens-list">
-                {props.rows.map((row) => {
-                  const live = row.cycle.state !== 'archived'
-                  return (
-                    <button
-                      key={row.cycle.id}
-                      type="button"
-                      className="superworker-lens-item"
-                      data-cycle={row.cycle.id}
-                      aria-pressed={props.scope === row.cycle.id}
-                      onClick={() => props.onPickCycle(row.cycle.id)}
-                    >
-                      <span className="superworker-lens-name">
-                        {live ? <BucketMark bucket="run" title={t('state.running')} /> : null}
-                        <span className="superworker-lens-title">{row.cycle.title ?? row.cycle.id}</span>
-                      </span>
-                      <b className="superworker-num">{String(row.count)}</b>
-                    </button>
-                  )
-                })}
-              </div>
-            </React.Fragment>
-          )}
-        </div>
-      ) : null}
-    </div>
   )
 }
 

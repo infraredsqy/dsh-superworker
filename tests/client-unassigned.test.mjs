@@ -21,7 +21,7 @@ const json = (value) => JSON.stringify(value, null, 2) + '\n'
  * holds. `lines` lays the lines down (none at all when empty). Every source carries something, so the
  * panel draws its board rather than a "nothing here".
  */
-function recordWith({ free, lines = [{ id: 'line', nodes: ['owned'], holding: [], path: [] }] }) {
+function recordWith({ free, lines = [{ id: 'line', title: 'a named line', nodes: ['owned'], holding: [], path: [] }] }) {
   return {
     '.superworker/ideas.json': json({
       nodes: {
@@ -59,6 +59,8 @@ test('a cell no line owns stands the board\'s gate: the figure, the two targets,
       'the figure is the count of the unowned cells, not a word')
     assert.equal(gate.querySelectorAll('button.superworker-mini').length, 2, 'two targets, each press on its own control')
     assert.equal(gate.querySelectorAll('select').length, 1, 'a line already on the record is one target')
+    assert.equal(gate.querySelector('select option')?.textContent, 'a named line',
+      'the picker names the line by its record title — the id rides the value, which is what the write takes')
     assert.equal(gate.querySelectorAll('input[type="text"]').length, 1, 'and the reader\'s own name for a new line is the other')
     assert.equal(gate.querySelectorAll('button:disabled').length, 1,
       'the new line\'s press waits for words: there is nothing to name yet, and the other press does not wait')

@@ -167,6 +167,8 @@ test('a write through the corner lands with the scope the picker holds, not the 
   try {
     const { corner, field, scope } = await openedNotesForm(mounted)
     await pick(mounted, scope, 'cycle:c1')
+    assert.equal([...scope.querySelectorAll('option')].find((one) => one.value === 'cycle:c1')?.textContent, 'line one',
+      'the picker names the line by its record title — the id stays in the value, which is what the write carries')
     await type(mounted, field, 'bound to the line')
     const said = []
     mounted.port.say = (...values) => { said.push(values); return Promise.resolve({ ok: true, text: '' }) }
@@ -189,7 +191,8 @@ test('the cards keep the ledger\'s own order, and the archived join only with th
     const cycleCard = [...pane(mounted).querySelectorAll('.superworker-ins')]
       .find((card) => card.textContent.includes('the line-bound sentence'))
     assert.notEqual(cycleCard.querySelector('.superworker-tag'), null, 'the foot names what the sentence governs')
-    assert.match(cycleCard.querySelector('.superworker-tag').textContent, /c1/u, 'a line-bound card names the line by its own id')
+    assert.equal(cycleCard.querySelector('.superworker-tag').textContent, 'line one',
+      'a line-bound card names the line the record\'s way — its title, the same word the scope picker offers, not the raw id')
     assert.notEqual(cycleCard.querySelector('.superworker-ins-acts .superworker-mini'), null, 'the foot carries the hands')
     assert.equal(cycleCard.classList.contains('is-out'), false, 'a counting card is not drawn as out')
   } finally {

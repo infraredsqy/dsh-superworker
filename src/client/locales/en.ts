@@ -267,6 +267,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.group.split': 'Split',
   'config.group.line': 'Pipelines',
   'config.line.pick.aria': 'Choose the pipeline to set',
+  'config.line.group.open': 'In play',
+  'config.line.group.archived': 'Archived',
   'config.line.state.running': 'running',
   'config.line.state.waiting': 'waiting',
   'config.line.state.paused': 'paused',

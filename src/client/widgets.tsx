@@ -12,6 +12,7 @@ import * as React from 'react'
 import { NOT_ENABLED_WORD } from './constants.ts'
 import { useT } from './locale.ts'
 import type { Translate } from './locale.ts'
+import { BucketMark } from './marks.tsx'
 import { PaneBoundary } from './pane-boundary.tsx'
 import { VIEW_WORDS } from './prefs.ts'
 
@@ -452,5 +453,197 @@ export function CommitNumberInput(props: {
         commit()
       }}
     />
+  )
+}
+
+/** One row of the lens list, as the caller lays it out: the record's line, already named and already ordered. */
+export interface LensRow {
+  /** The record's own handle: what a pick hands back. */
+  readonly id: string
+  /** The run mark leads the row, the same judgment the view makes about that line. */
+  readonly mark?: boolean | undefined
+  /** What the row prints: the line's name, per `lineName`. */
+  readonly name: string
+  /** Hover on the row: the name with the record's handle beside it. */
+  readonly hover?: string | undefined
+  /** The reading at the row's right end, when the view carries one (the map's cell count). */
+  readonly trailing?: string | undefined
+  /** The group the row stands in, spelled; a new word opens a labelled group, a separator before it. */
+  readonly group?: string | undefined
+}
+
+/**
+ * The lens control: the pill that names the line the page in front is reading, and the list it opens
+ * to pick another. One primitive for every view that answers "which line am I reading" the same way —
+ * the map's field corner and the settings page's line category — so the pill's face, the menu
+ * material, and the two closes are stated once.
+ *
+ * The pill's word answers to a press; the × beside a picked line's name hands the page back (absent
+ * where the view has no way back at all). The popover's head and rows are the caller's readings — the
+ * map stands its base lenses above its counted list, the settings page its 在办/已归档 groups — the
+ * control owns the shape, and the list closes on Escape or a press anywhere outside it. A press
+ * inside the list is the list's own (a row's pick) and stands: closing under a row's pointerdown
+ * would unmount the row before its click could land.
+ *
+ * `anchor` decides how the list stands. `absolute` hangs it under the pill inside the view's own box
+ * (the map's field keeps the list over its drawing). `fixed` pins it to the pill's measured viewport
+ * box — the settings page scrolls under the list, and a list anchored to the page would travel with
+ * its rows and clip at the scrollport — and folds back on any scroll or resize, since the box it was
+ * measured from is then a lie.
+ */
+export function LensControl(props: {
+  /** What the pill says: the line the page reads, or the view's own word for where it stands. */
+  readonly label: string
+  /** Hover on the pill: the name with the record's handle beside it. */
+  readonly hover?: string | undefined
+  /** The pill's accessible name. */
+  readonly pillAria: string
+  /** The list's accessible name. */
+  readonly popAria: string
+  readonly open: boolean
+  readonly onToggle: () => void
+  /** The way back to no pick at all; absent where no such hand exists (no × is drawn then). */
+  readonly clearTitle?: string | undefined
+  readonly onClear?: (() => void) | undefined
+  /** The view's own rows above the list; the map's base lenses. The separator below is the control's. */
+  readonly head?: React.ReactNode
+  readonly rows: readonly LensRow[]
+  /** The run mark's word, for the row that wears one. */
+  readonly markTitle?: string | undefined
+  /** The line the page reads, as one of `rows`' ids. */
+  readonly picked: string | null
+  readonly onPick: (id: string) => void
+  /** How the list stands: `absolute` under the pill (default), or fixed to the pill's viewport box. */
+  readonly anchor?: 'absolute' | 'fixed'
+  readonly id?: string | undefined
+}): React.ReactElement {
+  const pill = React.useRef<HTMLButtonElement | null>(null)
+  const fixed = props.anchor === 'fixed'
+  /* The fixed list's viewport box, measured from the pill on the open beat: measured layout, never
+   * an assumed one, and measured afresh every open (the pill moves with its head between opens). */
+  const [stand, setStand] = React.useState<{ readonly top: number; readonly left: number } | null>(null)
+  React.useLayoutEffect(() => {
+    if (!props.open || !fixed) {
+      setStand(null)
+      return
+    }
+    const el = pill.current
+    if (el === null) return
+    const r = el.getBoundingClientRect()
+    setStand({ top: r.bottom + 6, left: r.left })
+  }, [props.open, fixed])
+  /* The two closes every open list owes, plus the fixed list's third: anything that moves the page
+   * under it — a scroll in any scroller, a window resize — folds it, because the box it was measured
+   * from no longer says where the pill is. A scroll inside the list itself is the list's own and
+   * stands, the same guard the outside-press keeps. */
+  React.useEffect(() => {
+    if (!props.open) return undefined
+    const inside = (event: Event): boolean => {
+      const element = event.target as Element | null
+      return element !== null && typeof element.closest === 'function' && element.closest('.superworker-lens') !== null
+    }
+    const away = (event: Event): void => { if (!inside(event)) props.onToggle() }
+    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') props.onToggle() }
+    const moved = fixed
+      ? (event: Event): void => { if (!inside(event)) props.onToggle() }
+      : undefined
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', onKey)
+    if (moved !== undefined) {
+      document.addEventListener('scroll', moved, true)
+      window.addEventListener('resize', moved)
+    }
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', onKey)
+      if (moved !== undefined) {
+        document.removeEventListener('scroll', moved, true)
+        window.removeEventListener('resize', moved)
+      }
+    }
+  }, [props.open, props.onToggle, fixed])
+  /* The list's rows: a new group word opens a labelled group, and a group that has rows above it
+   * takes the separator first — one list, read top to bottom, the labels riding where the reading
+   * changes. */
+  let held: string | null = null
+  return (
+    <div className="superworker-lens">
+      <button
+        type="button"
+        className="superworker-lens-pill"
+        id={props.id}
+        ref={pill}
+        title={props.hover}
+        aria-expanded={props.open}
+        aria-label={props.pillAria}
+        onClick={props.onToggle}
+      >
+        {/* The caret is the menu trigger's own mark everywhere on this panel: the pill opens a list
+            under itself, so it wears the same one rather than a second drawing for the same act. */}
+        <svg className="superworker-lens-caret" viewBox="0 0 10 10" aria-hidden="true">
+          <path d="M2.2 3.6 5 6.4l2.8-2.8" />
+        </svg>
+        <span className="superworker-lens-label">{props.label}</span>
+        {/* The × is a pointer's control on the pill's own face — a span, not a button: a button may
+            hold no focusable descendant, and the keyboard's way back is the list itself. The press is
+            taken whole: a clear must not also open the list. */}
+        {props.onClear === undefined ? null : (
+          <span
+            className="superworker-lens-clear"
+            title={props.clearTitle}
+            onClick={(event) => {
+              event.stopPropagation()
+              props.onClear?.()
+            }}
+          >
+            <svg viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M2.6 2.6l4.8 4.8M7.4 2.6 2.6 7.4" />
+            </svg>
+          </span>
+        )}
+      </button>
+      {props.open ? (
+        <div
+          className="superworker-lens-pop"
+          role="region"
+          aria-label={props.popAria}
+          style={fixed && stand !== null ? { position: 'fixed', top: stand.top, left: stand.left } : undefined}
+        >
+          {props.head}
+          {props.rows.length === 0 ? null : (
+            <React.Fragment>
+              {props.head === undefined ? null : <div className="superworker-lens-sep" />}
+              <div className="superworker-lens-list">
+                {props.rows.map((row, at) => {
+                  const fresh = row.group ?? null
+                  const leads = fresh !== null && fresh !== held
+                  held = fresh
+                  return (
+                    <React.Fragment key={row.id}>
+                      {leads && at > 0 ? <div className="superworker-lens-sep" /> : null}
+                      {leads ? <div className="superworker-lens-group">{fresh}</div> : null}
+                      <button
+                        type="button"
+                        className="superworker-lens-item"
+                        data-cycle={row.id}
+                        title={row.hover}
+                        aria-pressed={props.picked === row.id}
+                        onClick={() => props.onPick(row.id)}
+                      >
+                        <span className="superworker-lens-name">
+                          {row.mark ? <BucketMark bucket="run" title={props.markTitle} /> : null}
+                          <span className="superworker-lens-title">{row.name}</span>
+                        </span>
+                        {row.trailing === undefined ? null : <b className="superworker-num">{row.trailing}</b>}
+                      </button>
+                    </React.Fragment>
+                  )
+                })}
+              </div>
+            </React.Fragment>
+          )}
+        </div>
+      ) : null}
+    </div>
   )
 }

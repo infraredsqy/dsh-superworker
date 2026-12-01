@@ -16,6 +16,7 @@ import { dayParts, groupInstructions } from '../model/index.ts'
 import { LaunchCorner } from './launch-corner.tsx'
 import type { Translate } from './locale.ts'
 import { useT } from './locale.ts'
+import { lineName } from './nodes.ts'
 import { dayLabel, instructionScopeWord, timeOf } from './words.ts'
 import { PaneFrame, useCornerForm } from './widgets.tsx'
 
@@ -43,7 +44,7 @@ interface ScopeChoice {
 function scopeChoices(t: Translate, cycles: readonly CycleReading[]): readonly ScopeChoice[] {
   const out: ScopeChoice[] = [{ value: GLOBAL_VALUE, label: t('common.global'), scope: 'global', cycle: '' }]
   for (const cycle of cycles) {
-    out.push({ value: `cycle:${cycle.id}`, label: cycle.id, scope: 'cycle', cycle: cycle.id })
+    out.push({ value: `cycle:${cycle.id}`, label: lineName(cycle.title, cycle.id), scope: 'cycle', cycle: cycle.id })
   }
   return out
 }
@@ -187,6 +188,12 @@ function InstructionBook(props: {
    * first, newly spoken ones first) and the buckets stand in the record's own order, globals
    * first — flattening the buckets is a reading, not a re-sort. */
   const ordered = groupInstructions(project.cycles, visible).flatMap((group) => group.entries)
+  /* A cycle-scoped card names its line the record's way — the same word the scope picker offers —
+   * falling back to the id for a line the reading no longer carries. */
+  const nameOf = (cycleId: string): string => {
+    const cycle = project.cycles.find((one) => one.id === cycleId)
+    return cycle === undefined ? cycleId : lineName(cycle.title, cycle.id)
+  }
   return (
     <div className="superworker-ins-stack">
       {ordered.map((entry) => (
@@ -194,6 +201,7 @@ function InstructionBook(props: {
           key={entry.id}
           entry={entry}
           at={project.at}
+          nameOf={nameOf}
           onArchive={props.onArchive}
           onRevive={props.onRevive}
           onDelete={props.onDelete}
@@ -211,6 +219,8 @@ function InstructionBook(props: {
 function InstructionCard(props: {
   readonly entry: InstructionReading
   readonly at: Date
+  /** A cycle scope's name, resolved the record's way; the id for a line the reading no longer carries. */
+  readonly nameOf: (cycleId: string) => string
   readonly onArchive: (id: string) => void
   readonly onRevive: (id: string) => void
   readonly onDelete: (instruction: InstructionReading) => void
@@ -227,7 +237,7 @@ function InstructionCard(props: {
       {entry.note === undefined ? null : <div className="superworker-ins-note">{entry.note}</div>}
       <div className="superworker-ins-foot">
         <span className="superworker-ins-meta" title={`${said} ${timeOf(t, moment, at)}`}>
-          <span className="superworker-tag">{instructionScopeWord(t, entry)}</span>
+          <span className="superworker-tag">{instructionScopeWord(t, entry, props.nameOf)}</span>
           <span className="superworker-ins-mark">{mark}</span>
           {day.length === 0 ? null : <span className="superworker-num">{day}</span>}
         </span>

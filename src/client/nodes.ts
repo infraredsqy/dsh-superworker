@@ -1,6 +1,6 @@
 /**
- * A cell's name and handle: the panel's cards and rows and the dependency cell's marks and cards
- * consume the same reading and print the same names.
+ * A cell's name and handle, and a line's name: the panel's cards and rows and the dependency cell's
+ * marks and cards consume the same reading and print the same names.
  *
  * Cutting a name to fit is stated here and nowhere else: a second call site that decides its own
  * width and its own tail is a second answer to "what is this cell called".
@@ -29,4 +29,18 @@ export function nodeName(node: NodeReading): string {
 export function nodeHover(node: NodeReading): string {
   const short = shortId(node.id)
   return node.title === undefined || node.title === short ? nodeName(node) : `${node.title} · ${short}`
+}
+
+/** A line's hover text: the name, with the record's handle beside it — the handle is what the tool's own commands take. */
+export function lineHover(title: string | undefined, id: string): string {
+  return title === undefined ? id : `${title} · ${id}`
+}
+
+/**
+ * A line's name: the record's title, or the id when the record wrote none. One judgment for every
+ * road a line is named on — the map's pill and list, the chronicle, the detail groups, the settings
+ * page's picker, the board's gate, the instruction ledger — so a titled line never reads two ways.
+ */
+export function lineName(title: string | undefined, id: string): string {
+  return title ?? id
 }

@@ -39,9 +39,10 @@ import type { PanelPort } from './data.ts'
 import { failureOf } from './failure.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
+import { lineHover, lineName } from './nodes.ts'
 import type { Load as LoadOf, Note } from './outcome.ts'
 import { writeToNote } from './outcome.ts'
-import { CommitNumberInput, PaneFrame } from './widgets.tsx'
+import { CommitNumberInput, LensControl, PaneFrame } from './widgets.tsx'
 
 /** The two words of the on / off control, as keys; the pressed one states the value the tool holds. */
 const SIDES: readonly (readonly [WordKey, boolean])[] = [['config.toggle.on', true], ['config.toggle.off', false]]
@@ -96,8 +97,8 @@ export interface ConfigPaneProps {
   readonly noNodes: boolean
   /** Whether this pane is visible right now: the read happens only on the pass it becomes visible. */
   readonly active: boolean
-  /** The record's lines: candidates for the line picker, running > waiting > newest winning the default. */
-  readonly cycles: readonly { readonly id: string; readonly state: CycleState }[]
+  /** The record's lines: candidates for the line picker, running > waiting > newest winning the default. A line's title rides along — the picker names the line the reader's way. */
+  readonly cycles: readonly { readonly id: string; readonly title?: string; readonly state: CycleState }[]
   /**
    * The note line at the bottom of the panel: what this pane has to say. Taking a word back is
    * written in the updater form, and the update clears only when the line still holds exactly the
@@ -616,12 +617,16 @@ function Toggle(props: {
 
 /**
  * The line category's section: one line picked at the head, and only that line's rows under it —
- * the page's length is the picked line's, never the record's. The picker carries the record's lines
- * by their own ids; the in-service one wins the default, and the state word beside it says which
- * line is in hand.
+ * the page's length is the picked line's, never the record's. The picker is the lens control every
+ * view answers "which line am I reading" through: the pill names the picked line the record's way
+ * (its title, or its id when none was written), and the list stands the record's lines in two
+ * labelled groups — the work still in play, then the delivered ones — every line a row, whether or
+ * not it holds a cell yet (a line just opened is exactly the one that needs its knobs set). The
+ * list is pinned to the pill's viewport box, since the page scrolls under it. The state word beside
+ * the pill says which line is in hand and whether it is in service.
  */
 function LineSection(props: {
-  readonly cycles: readonly { readonly id: string; readonly state: CycleState }[]
+  readonly cycles: readonly { readonly id: string; readonly title?: string; readonly state: CycleState }[]
   readonly line: string | null
   readonly onPick: (id: string) => void
   readonly rows: readonly ConfigRow[]
@@ -630,26 +635,52 @@ function LineSection(props: {
   readonly onWrite: (key: string, value: string | null) => void
 }): React.ReactElement {
   const t = useT()
+  const [open, setOpen] = React.useState(false)
   const held = props.cycles.find((one) => one.id === props.line) ?? null
   const stateClass = held?.state === 'running'
     ? ' is-live'
     : held?.state === 'waiting'
       ? ' is-waiting'
       : ''
+  /* The list's two groups: the work still in play in the record's own order, then the delivered
+   * ones. Labels are drawn only while both groups hold a line — a lone group is the list's own
+   * shape, and a header over it would say what the list already shows. */
+  const inPlay = props.cycles.filter((one) => one.state !== 'archived')
+  const delivered = props.cycles.filter((one) => one.state === 'archived')
+  const labelled = inPlay.length > 0 && delivered.length > 0
+  const rowsOf = (list: typeof inPlay, group: string | undefined) => list.map((one) => ({
+    id: one.id,
+    /* The run mark says a round is in hand on that line right now — the head's word reads the
+     * picked line's whole state, so the mark stays for the one state it names exactly. */
+    mark: one.state === 'running',
+    name: lineName(one.title, one.id),
+    hover: lineHover(one.title, one.id),
+    group,
+  }))
+  const rows = [
+    ...rowsOf(inPlay, labelled ? t('config.line.group.open') : undefined),
+    ...rowsOf(delivered, labelled ? t('config.line.group.archived') : undefined),
+  ]
   return (
     <section className="superworker-cfgsec" data-cat="line">
       <header className="superworker-cfgsechead">
         <h2 className="superworker-cfgsecname">{t(GROUP_WORDS.line)}</h2>
-        <span className="superworker-pick">
-          <select
-            aria-label={t('config.line.pick.aria')}
-            value={props.line ?? ''}
-            onChange={(event) => props.onPick(event.target.value)}
-          >
-            {props.line === null ? <option value="" hidden /> : null}
-            {props.cycles.map((one) => <option key={one.id} value={one.id}>{one.id}</option>)}
-          </select>
-        </span>
+        <LensControl
+          pillAria={t('config.line.pick.aria')}
+          popAria={t('config.line.pick.aria')}
+          label={held === null ? '' : lineName(held.title, held.id)}
+          hover={held === null ? undefined : lineHover(held.title, held.id)}
+          open={open}
+          onToggle={() => setOpen((value) => !value)}
+          anchor="fixed"
+          markTitle={t('state.running')}
+          picked={props.line}
+          rows={rows}
+          onPick={(id) => {
+            props.onPick(id)
+            setOpen(false)
+          }}
+        />
         {held === null ? null : (
           <span className={`superworker-linehead-state${stateClass}`}>
             {t(LINE_STATE_WORDS[held.state])}

@@ -27,6 +27,7 @@ import type { ProjectReading } from '../model/index.ts'
 import { nodesOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
+import { lineName } from './nodes.ts'
 import { NODE_MODES, type LensBase, type NodeMode } from './prefs.ts'
 import type { JumpTarget } from './spark-jump.ts'
 import { PaneFrame } from './widgets.tsx'
@@ -175,7 +176,7 @@ export function BoardPane(props: {
                   disabled={adopting}
                   onChange={(event) => setInto(event.target.value)}
                 >
-                  {cycles.map((cycle) => <option key={cycle.id} value={cycle.id}>{cycle.id}</option>)}
+                  {cycles.map((cycle) => <option key={cycle.id} value={cycle.id}>{lineName(cycle.title, cycle.id)}</option>)}
                 </select>
               </span>
               <button

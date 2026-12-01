@@ -26,7 +26,7 @@ import type { AchievementsReading, MilestoneReading, NodeReading, ProjectReading
 import { readAchievements } from '../model/index.ts'
 import { useT } from './locale.ts'
 import { elapsedOf, lineKindWord, rowTitle, sourceWord, timeOf, unit } from './words.ts'
-import { nodeName, nodeHover } from './nodes.ts'
+import { lineName, nodeName, nodeHover } from './nodes.ts'
 import { StateMark } from './marks.tsx'
 import { CellRow, useRowPress } from './widgets.tsx'
 import type { NodeGo } from './map.tsx'
@@ -187,7 +187,7 @@ function MilestoneEntry(props: {
                 : <span className="superworker-num">{timeOf(t, milestone.completedAt, project.at)}</span>}
               {milestone.kind === 'code' ? null : <span className="superworker-tag">{lineKindWord(t, milestone.kind)}</span>}
             </span>
-            <span className="superworker-chron-title">{milestone.title ?? milestone.cycleId}</span>
+            <span className="superworker-chron-title">{lineName(milestone.title, milestone.cycleId)}</span>
           </span>
           <span className="superworker-chron-right">
             <span className="superworker-chron-nodes">
@@ -204,7 +204,7 @@ function MilestoneEntry(props: {
         <button
           type="button"
           className="superworker-mini superworker-chron-topo"
-          aria-label={`${topology} ${milestone.title ?? milestone.cycleId}`}
+          aria-label={`${topology} ${lineName(milestone.title, milestone.cycleId)}`}
           title={topology}
           onClick={() => props.onTopology(milestone.cycleId)}
         >

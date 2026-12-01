@@ -201,14 +201,20 @@ export function strandedTitle(t: Translate, cycleId: string, nodeId: string): st
  * The heading of one group on the instruction ledger.
  *
  * Spelled from the group's own key rather than carried in the reading: a group bound to a cycle is
- * headed by that cycle's id, which is a record's own word and reads the same in every language,
- * while the globals and the unnamed bucket have words of their own.
+ * headed by that cycle's name — resolved the record's way by the caller, the same word every other
+ * road names the line by — or by its id when no reading carries it, both record words that read the
+ * same in every language, while the globals and the unnamed bucket have words of their own.
  */
-export function instructionScopeWord(t: Translate, entry: { readonly scope?: string; readonly cycleId: string | null }): string {
+export function instructionScopeWord(
+  t: Translate,
+  entry: { readonly scope?: string; readonly cycleId: string | null },
+  nameOf?: (cycleId: string) => string,
+): string {
   if (entry.scope === 'cycle') {
     /* A cycle-bound entry whose cycle the records do not name: the same bucket as a session that
      * belongs to no workspace, and it says so rather than printing a word for nothing. */
-    return entry.cycleId !== null && entry.cycleId.length > 0 ? entry.cycleId : t('workspace.ungrouped')
+    if (entry.cycleId === null || entry.cycleId.length === 0) return t('workspace.ungrouped')
+    return nameOf === undefined ? entry.cycleId : nameOf(entry.cycleId)
   }
   return t('common.global')
 }
