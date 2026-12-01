@@ -51,9 +51,10 @@ Present three things together for confirmation:
 - **Target outcome**: synthesized from the user's request, project goal docs, existing DAG nodes, and current state
 - **Decisions to settle now**: scope, trade-offs, boundaries, and relationship to existing nodes
 - **Explicit non-goals**: what this pass intentionally excludes (unstated exclusions look like omissions)
-- **Excluded but worth keeping**: a long-term idea this pass excludes on purpose and that a later iteration might pick up does not get lost with the discussion—park it with `spark add <one-line title> --note <why it is worth keeping>`. It is a light record: it never enters the graph and buys no scheduling.
 
 **Do not write nodes until alignment is reached**, especially on the first turn. Leave unsettled details open rather than guessing.
+
+If an **unformed idea not ready to scope now** comes up, you may suggest parking it, and run `spark add <one-line title> --note <why it is worth keeping>` only when the user asks or confirms (a light record—never enters the graph or buys scheduling). Scoped exclusions belong under "Explicit non-goals," not the spark pool.
 
 ### Step 3: Split Work, Pick Paths, and Assign a Cycle
 
