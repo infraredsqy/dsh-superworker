@@ -132,13 +132,8 @@
  * (ink / blue / hollow), one frame per state, and the number follows it. Three numbers side by
  * side, the proportions read themselves. Arithmetic nobody reads ("178 edges") does not enter here.
  *
- * Where a count stands in the header is the header's own business: column two, against the right
- * edge. A count in a band is a flex child of that band and takes its place from the band's own rule
- * (`tokens.css`), so this one is scoped to the header and cannot reach a list's count. */
-.superworker-page .superworker-head .superworker-count {
-  grid-column: 2;
-  justify-self: end;
-}
+ * A count stands in a band, as that band's flex child: its place there is the band's own rule
+ * (`tokens.css`), and the header draws no count of its own. */
 
 /* The views, for the reader to pick: one button per view the row holds, each governing only its own
  * pane; nothing else on the page moves with it.
