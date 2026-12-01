@@ -30,14 +30,15 @@
  *    evaluation was interrupted, no verdict reached) and a ticket without a readable verdict touch
  *    nothing: a file nobody judged must not go quiet;
  * 2. a split node this cycle colored in is still open → wait (one live split evaluation per cycle);
- * 3. the changed files: in the node's own worktree when one exists, in the project root otherwise —
- *    the uncommitted changes and the freshly created unstaged files (`ls-files --others`) count,
- *    and so do committed changes: the worktree branch's commits since the merge-base with the
- *    root's branch (a worker that committed inside the worktree before the close is not invisible),
- *    and, worked directly in the root, the commits since the node's claim moment (a forkless worker
- *    that committed before the close is not invisible either). Every git answer that cannot be
- *    read simply contributes nothing: a close outside a repository, or without readable facts,
- *    inserts nothing;
+ * 3. the changed files, from the one tree that is this node's own: its worktree when one stands —
+ *    the uncommitted changes, the freshly created unstaged files (`ls-files --others`), and the
+ *    committed ones (the branch's commits since the merge-base with the root's branch, so a worker
+ *    that committed inside the worktree before the close is not invisible); with no worktree over a
+ *    repository, nothing at all — a repository's main tree is nobody's tree, and the commits and
+ *    bytes on it belong to whichever node landed them, so reading them is how a parallel line's
+ *    work gets the blame; with no repository under the root (a project that works straight in it),
+ *    the files whose mtime falls at or after the node's claim moment (`touchedSince`). Every answer
+ *    that cannot be read contributes nothing: a close without readable facts inserts nothing;
  * 4. the filter: binary files, build/dependency directories, lockfiles and pure data / document
  *    suffixes are out; the survivors are counted, and only those at the line cross;
  * 5. the pick: at most `max_per_close` files (one by default), the heaviest first.
@@ -61,7 +62,7 @@
  * as a close without this plugin.
  */
 
-import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -206,7 +207,7 @@ export function fineValues(settings) {
 }
 
 /**
- * Where the git questions are asked: this node's own worktree when one stands, the project root
+ * Where this close reads its facts: this node's own worktree when one stands, the project root
  * otherwise. The worktree area — and the short spelling a node's area is named by — is the record
  * layout's, so its landing comes from the base (`base.worktreeDir(root, nodeId)`, which cuts the id
  * itself and answers `null` when no id is in hand): this folder slices no id and spells no
@@ -257,37 +258,85 @@ function gitLines(cwd, args) {
   });
 }
 
+/** Whether git answers for this tree at all: true for a repository's work tree, false for a project with no repository under the root. */
+async function isRepository(root) {
+  const answer = await gitLines(root, ['rev-parse', '--is-inside-work-tree']);
+  return answer[0] === 'true';
+}
+
 /**
- * The files this close's node actually changed, as far as git can answer deterministically: the
- * uncommitted changes of the tree, the new files the worker created without staging them
- * (`ls-files --others` answers those — a fresh text source nobody `git add`ed is still a file the
- * node grew), plus — in a fork worktree — the commits the branch carries since its merge-base with
- * the root's branch, and — worked directly in the root — the commits made since the node's claim
- * moment (`since`, the record's own timestamp: the commits a worker landed on this branch before
- * the close are this node's work, and uncommitted alone would hide them). Any question that cannot
- * be answered contributes nothing; a tree with no readable facts at all answers an empty table.
+ * The files written at or after the claim moment, by the working tree's own clock: a project with no
+ * repository has no history to ask and no second tree to compare against, and the root is the one
+ * tree its nodes write, so a file's mtime is the fact that stays the node's own. Directories are
+ * pruned by the same exclusion cells the filter uses; the suffixes, the binary sniff, the line count
+ * and the veto door are the same chain as ever. A claim moment that cannot be read answers no facts.
  */
-export async function changedFiles(root, nodeId, since, base) {
+export function touchedSince(root, since, dirs) {
+  const floor = Date.parse(since);
+  if (!Number.isFinite(floor)) return [];
+  const out = [];
+  const walk = (dir, rel) => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      /* a directory that cannot be listed contributes nothing */
+      return;
+    }
+    for (const entry of entries) {
+      if (dirs.includes(entry.name)) continue;
+      const path = rel === '' ? entry.name : `${rel}/${entry.name}`;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, path);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      try {
+        if (statSync(full).mtimeMs >= floor) out.push(path);
+      } catch {
+        /* a file that vanished between the listing and the stat is not a candidate */
+      }
+    }
+  };
+  walk(root, '');
+  return out;
+}
+
+/**
+ * The files this close's node actually changed, from the one tree that is its own — never from a tree
+ * that belongs to everybody:
+ *
+ * - **its worktree still stands**: the uncommitted changes, the new files the worker created without
+ *   staging them (`ls-files --others` answers those — a fresh text source nobody `git add`ed is
+ *   still a file the node grew), and the commits the branch carries since its merge-base with the
+ *   root's branch (a worker that committed before the close is not invisible);
+ * - **no worktree over a repository**: nothing. A repository's main tree is nobody's tree — its
+ *   commits and its bytes belong to whichever node landed them, so reading them is how a parallel
+ *   line's work gets attributed to the wrong node. An empty answer inserts nothing, and a missed
+ *   patrol is cheaper than a split node blaming the wrong close;
+ * - **no repository under the root** (a project that works straight in it): the files written at or
+ *   after the node's claim moment (`touchedSince` — see there for why the clock is the fact).
+ *
+ * Any question that cannot be answered contributes nothing; a tree with no readable facts at all
+ * answers an empty table.
+ */
+export async function changedFiles(root, nodeId, since, dirs, base) {
   const worktree = worktreeOf(root, nodeId, base);
+  if (worktree === root) {
+    if (await isRepository(root)) return [];
+    return typeof since === 'string' ? touchedSince(root, since, dirs) : [];
+  }
   const out = new Set(await gitLines(worktree, ['diff', '--name-only', 'HEAD']));
   for (const file of await gitLines(worktree, ['ls-files', '--others', '--exclude-standard'])) {
     out.add(file);
   }
-  if (worktree !== root) {
-    const mainBranch = await gitLines(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
-    const branch = mainBranch[0];
-    if (typeof branch === 'string' && branch !== '' && branch !== 'HEAD') {
-      const base = await gitLines(worktree, ['merge-base', 'HEAD', branch]);
-      if (base[0] !== undefined && base[0] !== '') {
-        for (const file of await gitLines(worktree, ['diff', '--name-only', base[0], 'HEAD'])) {
-          out.add(file);
-        }
-      }
-    }
-  } else if (typeof since === 'string' && since !== '') {
-    const base = await gitLines(root, ['rev-list', '-n', '1', '--before', since, 'HEAD']);
-    if (base[0] !== undefined && base[0] !== '') {
-      for (const file of await gitLines(root, ['diff', '--name-only', base[0], 'HEAD'])) {
+  const mainBranch = await gitLines(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const branch = mainBranch[0];
+  if (typeof branch === 'string' && branch !== '' && branch !== 'HEAD') {
+    const mergeBase = await gitLines(worktree, ['merge-base', 'HEAD', branch]);
+    if (mergeBase[0] !== undefined && mergeBase[0] !== '') {
+      for (const file of await gitLines(worktree, ['diff', '--name-only', mergeBase[0], 'HEAD'])) {
         out.add(file);
       }
     }
@@ -432,9 +481,9 @@ async function effectiveThreshold(ctx) {
  * The moment this close's node began, as the records carry it: the walked path's own step carries
  * the claim moment forward (`started_at` is the claim's `since`) — at gate time the claim itself is
  * already laid down, so the path is where the moment lives. A node the line has not walked yet (a
- * rehearsal, a gate asked before the settle) reads the claim, then the node's creation moment. This
- * is the anchor the root-committed changes are asked against — without a fork worktree, the commits
- * a worker landed before the close are found by asking what HEAD looked like when this node began.
+ * rehearsal, a gate asked before the settle) reads the claim, then the node's creation moment. It is
+ * the floor the working tree's own clock is read against when the project has no repository to ask
+ * (see `changedFiles`): bytes written before the node began are not this node's work.
  */
 function claimAnchorOf(cycle, nodeId, node) {
   const record = cycle !== null && typeof cycle === 'object' ? cycle : {};
@@ -525,7 +574,13 @@ export async function offer(ctx) {
   const memory = await readVetos(ctx.root, ctx.base);
 
   const tree = worktreeOf(ctx.root, ctx.nodeId, ctx.base);
-  const changed = await changedFiles(ctx.root, ctx.nodeId, claimAnchorOf(ctx.cycle, ctx.nodeId, closed), ctx.base);
+  const changed = await changedFiles(
+    ctx.root,
+    ctx.nodeId,
+    claimAnchorOf(ctx.cycle, ctx.nodeId, closed),
+    fine.dirs,
+    ctx.base,
+  );
   if (changed.length === 0) return null;
   const picked = pickCandidates(changed, {
     threshold,

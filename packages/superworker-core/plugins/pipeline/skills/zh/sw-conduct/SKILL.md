@@ -188,9 +188,9 @@ disable-model-invocation: true
 | 1. 文档同步 | 派 Doc-sync subagent（`subagent-prompts/doc-sync.md`），只写已实现内容，**在工作树上跑**（`fork` 在 worktree，`off` 在主树） |
 | 2. 写 `run.md` | 趁 Doc-sync 运行期间写 `.superworker/nodes/<uuid>/run.md`（四节：做了什么、自主决策清单、已知未解决项、已核事实 + 改动清单与报告路径；Doc-sync 返回后补上同步出的文档）。落**主树**（worktree 里没有 `.superworker/`） |
 | 3. 合回 | 若走 `worktree_mode=fork`，按 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 提交节点并 squash 合回主树（`off` 档直接提交本节点 `feat:`） |
-| 4. 全量验证 | 在主树跑一次全量（`full` 档含慢档并**记录实测耗时秒数**；`minimal` 档跑项目约定检查项），失败当场修；合回后若他线又合入新提交需重跑再报数。`fork` 档全量通过后清理 worktree 与分支（见 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)） |
+| 4. 全量验证 | 在主树跑一次全量（`full` 档含慢档并**记录实测耗时秒数**；`minimal` 档跑项目约定检查项），失败当场修；合回后若他线又合入新提交需重跑再报数 |
 | 5. 自查 | 核对指令清单无遗漏；交付物、报告集、`.superworker/nodes/<uuid>/temp/` 各归其位（`temp/` 永不进版本库） |
-| 6. 关节点 | 仅 `[pipeline]` 派发执行：`handoff --form` → `handoff` → `settle`（详规见 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)） |
+| 6. 关节点 | 仅 `[pipeline]` 派发执行：`handoff --form` → `handoff` → `settle`（详规见 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)）；`fork` 档 settle 之后立刻清理 worktree 与分支，清理之前不要跑 `advance`（见 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)） |
 | 7. 提交记录 | 提交关节点产生的图、cycle 与交接单（只进记录仓库 `.superworker/.git`；没有它则记录留在本机，见 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)） |
 | 8. Push | 推送所有应推的提交，遇拒先 `git pull --rebase` 再推，冲突交用户；**全部推成功后才进入第 9 步** |
 | 9. 推进 | 执行 `advance --cycle <cycle> --json` 并按返回的 `action` 收手或提示（详规见 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)） |

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -22,6 +22,7 @@ import {
   readVetos,
   regrown,
   targetOf,
+  touchedSince,
   worktreeOf,
   writeVetos,
 } from '../plugins/file-split/impl.mjs';
@@ -32,9 +33,10 @@ import {
  * keeps a "do not split" verdict from repeating itself.
  *
  * Two tiers, the same one the repo's law draws: the pure decisions and the memory's record IO run
- * here in the fast tier, and every scene whose answer needs real git facts runs in the slow tier
- * (`SW_SLOW=1`), because those spawns are what the gate exists for. The veto exit walks the real
- * conductor close in the fast tier — it never reaches the changed-file question.
+ * here in the fast tier, and every scene whose answer needs a real tree — a fork worktree, a
+ * repository's main tree, a project with no repository at all — runs in the slow tier
+ * (`SW_SLOW=1`), because those reads and spawns are what the gate exists for. The veto exit walks
+ * the real conductor close in the fast tier — it never reaches the changed-file question.
  *
  * Engine operations all land in a temp project root; home is walled into `_home` inside that root.
  */
@@ -367,6 +369,25 @@ describe('the scene readers: the node worktree when one stands, the root otherwi
   });
 });
 
+// ── The clock reader: a project with no repository ───────────────────────────
+
+describe('the clock reader: a project with no repository answers by mtime', () => {
+  it('only files written at or after the claim come back; excluded directories are pruned; no moment means no facts', () => {
+    const root = makeLab('sw-file-split-clock-').root;
+    try {
+      writeProjectFile(root, 'src/old.ts', 'old\n');
+      const old = new Date('2019-01-01T00:00:00Z');
+      utimesSync(join(root, 'src', 'old.ts'), old, old);
+      writeProjectFile(root, 'src/fresh.ts', 'fresh\n');
+      writeProjectFile(root, 'node_modules/pkg/big.js', 'never\n');
+      expect(touchedSince(root, '2020-01-01T00:00:02Z', DEFAULT_EXCLUDE_DIRS)).toEqual(['src/fresh.ts']);
+      expect(touchedSince(root, 'not a moment', DEFAULT_EXCLUDE_DIRS)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 // ── The veto exit through the real close (no git facts needed) ───────────────
 
 /** The scene for a close of one of the plugin's own nodes: the node on the graph, its spec naming a target, a ticket in hand. */
@@ -476,17 +497,24 @@ describe('the veto exit at the close: the memory grows and shrinks, nothing is i
   });
 });
 
-// ── The trigger path: real git facts, the slow tier ──────────────────────────
+// ── The trigger path: real trees, the slow tier ──────────────────────────────
 
-/** The node id of the one this cycle held, read back from the graph by its title. */
-async function heldNode(lab: PluginLab, title: string): Promise<string> {
-  const row = (await lab.superworker.ledger.dag.list()).find((one) => one.title === title);
-  if (row === undefined) throw new Error(`fixture broke: no node titled ${title}`);
-  return row.id;
-}
+describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only source, one node', () => {
+  /** A temp root with no repository: the shape a non-git project presents, where the root is the node's own tree. */
+  async function plainScene(prefix: string, options: { readonly config?: Record<string, unknown> } = {}) {
+    const lab = makeLab(prefix);
+    await lab.superworker.ledger.init();
+    const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
+    holdingCycle(lab.root, 'c1', [nodeId]);
+    putSignal(lab.root, 'c1', nodeId, 'completed');
+    installShipped(lab);
+    if (options.config !== undefined) {
+      writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify(options.config), 'utf8');
+    }
+    return { lab, nodeId };
+  }
 
-describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only source, one node', () => {
-  /** A temp root that is a real git repo: baseline committed, plugin installed, a held node with a ticket. */
+  /** A temp root that is a real git repo: plugin installed, a held node with a ticket, no worktree yet. */
   async function gitScene(prefix: string, options: { readonly config?: Record<string, unknown> } = {}) {
     const lab = makeLab(prefix);
     await lab.superworker.ledger.init();
@@ -501,27 +529,51 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
     return { lab, nodeId };
   }
 
-  /** Lay a baseline file down as a tracked commit, then grow it past the line and leave the growth uncommitted. */
-  async function growUncommitted(root: string, rel: string, baseline: number, grown: number): Promise<void> {
-    writeProjectFile(root, rel, bigLines(baseline));
-    await git(root, 'add', rel);
-    await git(root, 'commit', '-m', `baseline ${rel}`, '--no-gpg-sign');
-    writeProjectFile(root, rel, bigLines(grown));
+  /** Fork one node's own worktree from the root's current tip: the tree a fork-mode close measures. */
+  async function forkWorktree(lab: PluginLab, nodeId: string): Promise<string> {
+    const short = nodeId.slice(0, 8);
+    const worktree = join(lab.root, '.superworker', 'worktrees', short);
+    mkdirSync(dirname(worktree), { recursive: true });
+    await git(lab.root, 'worktree', 'add', join('.superworker', 'worktrees', short), '-b', `sw/${short}`);
+    return worktree;
+  }
+
+  /** One more held node on the same line, for a second close in one lab. */
+  async function holdAnother(lab: PluginLab): Promise<string> {
+    const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
+    await lab.superworker.ledger.cycles.hold('c1', nodeId);
+    putSignal(lab.root, 'c1', nodeId, 'completed');
+    return nodeId;
+  }
+
+  /** Lay a baseline file down as a tracked commit in one tree, then grow it there and leave the growth uncommitted. */
+  async function growUncommitted(tree: string, rel: string, baseline: number, grown: number): Promise<void> {
+    writeProjectFile(tree, rel, bigLines(baseline));
+    await git(tree, 'add', rel);
+    await git(tree, 'commit', '-m', `baseline ${rel}`, '--no-gpg-sign');
+    writeProjectFile(tree, rel, bigLines(grown));
   }
 
   /** Track and commit already-written files by their exact paths: the record tree never enters a fixture commit. */
-  async function commitFiles(root: string, rels: readonly string[], message: string): Promise<void> {
-    for (const rel of rels) await git(root, 'add', rel);
-    await git(root, 'commit', '-m', message, '--no-gpg-sign');
+  async function commitFiles(tree: string, rels: readonly string[], message: string): Promise<void> {
+    for (const rel of rels) await git(tree, 'add', rel);
+    await git(tree, 'commit', '-m', message, '--no-gpg-sign');
   }
 
-  it('only what this close changed is scanned: a committed big file nobody touched never triggers', async () => {
+  /** Pin a file's mtime: the only "this file changed" fact a project with no repository has. */
+  function setMtime(tree: string, rel: string, iso: string): void {
+    const when = new Date(iso);
+    utimesSync(join(tree, ...rel.split('/')), when, when);
+  }
+
+  it('only what this close changed is scanned: a big file the node never touched never triggers', async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       writeProjectFile(lab.root, 'src/untouched.ts', bigLines(1600));
       writeProjectFile(lab.root, 'src/grown.ts', bigLines(1000));
       await commitFiles(lab.root, ['src/untouched.ts', 'src/grown.ts'], 'baseline');
-      writeProjectFile(lab.root, 'src/grown.ts', bigLines(1650)); // uncommitted growth
+      const worktree = await forkWorktree(lab, nodeId);
+      writeProjectFile(worktree, 'src/grown.ts', bigLines(1650)); // the node's uncommitted growth
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       const rows = await insertedRows(lab);
       expect(rows).toHaveLength(1);
@@ -539,7 +591,8 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
       const rels = ['node_modules/pkg/big.js', 'docs/big.md', 'data/big.json', 'dist/big.ts'];
       for (const rel of rels) writeProjectFile(lab.root, rel, bigLines(1600));
       await commitFiles(lab.root, rels, 'baseline');
-      for (const rel of rels) writeProjectFile(lab.root, rel, bigLines(1800)); // changed, big, none of them source
+      const worktree = await forkWorktree(lab, nodeId);
+      for (const rel of rels) writeProjectFile(worktree, rel, bigLines(1800)); // changed, big, none of them source
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toEqual([]);
     } finally {
@@ -550,14 +603,12 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
   it('the factory line is 1500 at a real close: one line short waits, exactly the line triggers', async () => {
     // One lab, two closes: the boundary's two sides are each proven alone — nothing else is in the
     // diff to outrank or hide the file under judgement.
-    const scene = await gitScene('sw-file-split-slow-');
+    const scene = await plainScene('sw-file-split-slow-');
     try {
-      await growUncommitted(scene.lab.root, 'src/edge.ts', 1000, 1499);
+      writeProjectFile(scene.lab.root, 'src/edge.ts', bigLines(1499));
       await closer(scene.lab).close({ cycle: 'c1', node: scene.nodeId });
       expect(await insertedRows(scene.lab)).toHaveLength(0);
-      const second = (await scene.lab.superworker.ledger.dag.add({ title: 'held node 2' })).id;
-      await scene.lab.superworker.ledger.cycles.hold('c1', second);
-      putSignal(scene.lab.root, 'c1', second, 'completed');
+      const second = await holdAnother(scene.lab);
       writeProjectFile(scene.lab.root, 'src/edge.ts', bigLines(1500));
       await closer(scene.lab).close({ cycle: 'c1', node: second });
       const rows = await insertedRows(scene.lab);
@@ -569,9 +620,9 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
   });
 
   it('the line the chain states wins over the factory: 1500 configured up, a 1600-line file waits', async () => {
-    const { lab, nodeId } = await gitScene('sw-file-split-slow-', { config: { split_line_threshold: 2000 } });
+    const { lab, nodeId } = await plainScene('sw-file-split-slow-', { config: { split_line_threshold: 2000 } });
     try {
-      await growUncommitted(lab.root, 'src/big.ts', 1500, 1600);
+      writeProjectFile(lab.root, 'src/big.ts', bigLines(1600));
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toEqual([]);
     } finally {
@@ -580,17 +631,14 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
   });
 
   it('many files over the line at once: exactly one node, for the heaviest', async () => {
-    const { lab, nodeId } = await gitScene('sw-file-split-slow-');
+    const { lab, nodeId } = await plainScene('sw-file-split-slow-');
     try {
       writeProjectFile(lab.root, 'src/heavy.ts', bigLines(2100));
       writeProjectFile(lab.root, 'src/mid.ts', bigLines(1800));
-      await commitFiles(lab.root, ['src/heavy.ts', 'src/mid.ts'], 'baseline');
-      writeProjectFile(lab.root, 'src/heavy.ts', bigLines(2110));
-      writeProjectFile(lab.root, 'src/mid.ts', bigLines(1900));
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       const rows = await insertedRows(lab);
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.title).toBe('Split: src/heavy.ts (2110 lines)');
+      expect(rows[0]!.title).toBe('Split: src/heavy.ts (2100 lines)');
     } finally {
       lab.cleanup();
     }
@@ -601,7 +649,8 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
     try {
       const open = (await lab.superworker.ledger.dag.add({ title: 'open split', inserted_by: IDENTITY })).id;
       holdingCycle(lab.root, 'c1', [nodeId], { nodes: [nodeId, open] });
-      await growUncommitted(lab.root, 'src/big.ts', 1500, 1650);
+      const worktree = await forkWorktree(lab, nodeId);
+      await growUncommitted(worktree, 'src/big.ts', 1500, 1650);
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toEqual([]);
       const stillOpen = (await lab.superworker.ledger.dag.list()).find((row) => row.title === 'open split');
@@ -615,11 +664,12 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
     // Both files carry a 1600 snapshot (it takes 1840 to clear); one lab, two closes, each side
     // proven alone — a blocked file is never judged in the same close as a cleared one, so the
     // per-close cap cannot hide one behind the other.
-    const scene = await gitScene('sw-file-split-slow-');
+    const scene = await plainScene('sw-file-split-slow-');
     try {
       writeProjectFile(scene.lab.root, 'src/quiet.ts', bigLines(1550));
       writeProjectFile(scene.lab.root, 'src/regrown.ts', bigLines(1550));
-      await commitFiles(scene.lab.root, ['src/quiet.ts', 'src/regrown.ts'], 'baseline');
+      setMtime(scene.lab.root, 'src/quiet.ts', '2019-01-01T00:00:00Z');
+      setMtime(scene.lab.root, 'src/regrown.ts', '2019-01-01T00:00:00Z');
       const memoryDir = dirname(join(scene.lab.root, '.superworker', 'file-split', 'veto.json'));
       mkdirSync(memoryDir, { recursive: true });
       writeFileSync(
@@ -633,14 +683,12 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
         }),
         'utf8',
       );
-      // First close: only the quiet file changed, to 1650 — well short of the mark, nothing inserts.
+      // First close: only the quiet file was written, to 1650 — well short of the mark, nothing inserts.
       writeProjectFile(scene.lab.root, 'src/quiet.ts', bigLines(1650));
       await closer(scene.lab).close({ cycle: 'c1', node: scene.nodeId });
       expect(await insertedRows(scene.lab)).toEqual([]);
       // Second close: the other file grew past the mark and re-triggers; the quiet one stays quiet.
-      const second = (await scene.lab.superworker.ledger.dag.add({ title: 'held node 2' })).id;
-      await scene.lab.superworker.ledger.cycles.hold('c1', second);
-      putSignal(scene.lab.root, 'c1', second, 'completed');
+      const second = await holdAnother(scene.lab);
       writeProjectFile(scene.lab.root, 'src/regrown.ts', bigLines(1900));
       await closer(scene.lab).close({ cycle: 'c1', node: second });
       const rows = await insertedRows(scene.lab);
@@ -652,9 +700,9 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
   });
 
   it('the whole loop closes: the inserted node names its target, and its own veto exit writes the snapshot', async () => {
-    const { lab, nodeId } = await gitScene('sw-file-split-slow-');
+    const { lab, nodeId } = await plainScene('sw-file-split-slow-');
     try {
-      await growUncommitted(lab.root, 'src/big.ts', 1500, 1650);
+      writeProjectFile(lab.root, 'src/big.ts', bigLines(1650));
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       const rows = await insertedRows(lab);
       expect(rows).toHaveLength(1);
@@ -679,8 +727,9 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
   it('a freshly created file the worker never staged counts too: an untracked text source triggers', async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
-      // Created after the baseline commit and never `git add`-ed: only the untracked listing sees it.
-      writeProjectFile(lab.root, 'src/fresh.ts', bigLines(1700));
+      const worktree = await forkWorktree(lab, nodeId);
+      // Created in the node's own worktree and never `git add`-ed: only the untracked listing sees it.
+      writeProjectFile(worktree, 'src/fresh.ts', bigLines(1700));
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       const rows = await insertedRows(lab);
       expect(rows).toHaveLength(1);
@@ -690,33 +739,19 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
     }
   });
 
-  it('a forkless worker that committed before the close is still seen: the commits since the claim answer', async () => {
+  it("a close with no worktree over a repository hands back nothing: the main tree is nobody's tree", async () => {
+    // A fork-mode session that lost its worktree before the close, or one that never forked: the
+    // root carries another cycle's commits and bytes, so whose work they are cannot be answered.
+    // The patrol measures nothing rather than blame this close for them.
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
-      // The fixture line's claim moment (2020-01-01T00:00:02Z) sits between the baseline commit
-      // (dated 00:00:01) and the worker's commit (dated 00:00:03): the patrol asks what HEAD looked
-      // like at the claim and diffs forward, so committed work counts though the tree is clean.
-      process.env.GIT_AUTHOR_DATE = '2020-01-01T00:00:01Z';
-      process.env.GIT_COMMITTER_DATE = '2020-01-01T00:00:01Z';
-      try {
-        writeProjectFile(lab.root, 'src/old.ts', bigLines(1600));
-        await commitFiles(lab.root, ['src/old.ts'], 'baseline with pinned date');
-        process.env.GIT_AUTHOR_DATE = '2020-01-01T00:00:03Z';
-        process.env.GIT_COMMITTER_DATE = '2020-01-01T00:00:03Z';
-        writeProjectFile(lab.root, 'src/old.ts', bigLines(1700));
-        await commitFiles(lab.root, ['src/old.ts'], 'node work, committed before the close');
-      } finally {
-        delete process.env.GIT_AUTHOR_DATE;
-        delete process.env.GIT_COMMITTER_DATE;
-      }
-      // No tracked file is touched: the commit is the only evidence (the record tree stays
-      // untracked by design, and its files are no candidates).
-      const clean = await git(lab.root, 'status', '--porcelain', '--untracked-files=no');
-      expect(clean).toBe('');
+      writeProjectFile(lab.root, 'src/old.ts', bigLines(1600));
+      await commitFiles(lab.root, ['src/old.ts'], 'baseline');
+      writeProjectFile(lab.root, 'src/old.ts', bigLines(1700));
+      await commitFiles(lab.root, ['src/old.ts'], 'node work, committed before the close');
+      writeProjectFile(lab.root, 'src/dirty.ts', bigLines(1750)); // uncommitted bytes in the root are nobody's either
       await closer(lab).close({ cycle: 'c1', node: nodeId });
-      const rows = await insertedRows(lab);
-      expect(rows).toHaveLength(1);
-      expect(rows[0]!.title).toBe('Split: src/old.ts (1700 lines)');
+      expect(await insertedRows(lab)).toEqual([]);
     } finally {
       lab.cleanup();
     }
@@ -727,13 +762,9 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
     try {
       writeProjectFile(lab.root, 'src/big.ts', bigLines(50));
       await commitFiles(lab.root, ['src/big.ts'], 'baseline');
-      const short = nodeId.slice(0, 8);
-      const worktree = join(lab.root, '.superworker', 'worktrees', short);
-      mkdirSync(dirname(worktree), { recursive: true });
-      await git(lab.root, 'worktree', 'add', join('.superworker', 'worktrees', short), '-b', `sw/${short}`);
+      const worktree = await forkWorktree(lab, nodeId);
       writeProjectFile(worktree, 'src/big.ts', bigLines(1700));
-      await git(worktree, 'add', 'src/big.ts');
-      await git(worktree, 'commit', '-m', 'node work, committed', '--no-gpg-sign');
+      await commitFiles(worktree, ['src/big.ts'], 'node work, committed');
       // The root stays clean: the only evidence is the worktree branch's commit over the merge-base.
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       const rows = await insertedRows(lab);
@@ -744,19 +775,18 @@ describe.skipIf(!SLOW)('the trigger at a real close: only changed files, only so
     }
   });
 
-  it('a close outside any repository answers no facts and inserts nothing, without a warning', async () => {
-    // The fast tier never reaches this question (the veto exit runs first); here the real git
-    // answer of a tree with no repository is the fixture: no facts, no offer, a quiet close.
-    const lab = makeLab('sw-file-split-slow-');
-    await lab.superworker.ledger.init();
-    const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
-    holdingCycle(lab.root, 'c1', [nodeId]);
-    putSignal(lab.root, 'c1', nodeId, 'completed');
-    writeProjectFile(lab.root, 'src/big.ts', bigLines(1700)); // big, but git has nothing to say here
-    installShipped(lab);
+  it("a project with no repository answers the working tree's clock: files written after the claim are the changes", async () => {
+    // Without a repository there is no history and no second tree: the file's own mtime is the fact
+    // that stays this node's. A file left untouched since before the claim is somebody else's work.
+    const { lab, nodeId } = await plainScene('sw-file-split-slow-');
     try {
+      writeProjectFile(lab.root, 'src/old.ts', bigLines(1700));
+      setMtime(lab.root, 'src/old.ts', '2019-01-01T00:00:00Z'); // written before the claim
+      writeProjectFile(lab.root, 'src/fresh.ts', bigLines(1700));
       const returned = await closer(lab).close({ cycle: 'c1', node: nodeId });
-      expect(await insertedRows(lab)).toEqual([]);
+      const rows = await insertedRows(lab);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.title).toBe('Split: src/fresh.ts (1700 lines)');
       expect(warningsOf(returned as object)).toEqual([]);
     } finally {
       lab.cleanup();

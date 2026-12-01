@@ -601,8 +601,9 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 `<root>/plugins`，一个插件一个文件夹）里的一个文件夹：一份纯数据的声明 `plugin.json`、一个
 实现入口 `impl.mjs`，自带技能（`skills/<语言>/<方法>/SKILL.md`）也住在文件夹里、随插件装与
 卸。装载只读声明、绝不执行它，时机的门才调用实现；实现装进本进程，插件命令也在本进程内
-跑，不联网、不启动外部进程。唯一的例外是 file-split：它的收尾巡检要从工作树取改动事实，
-起无 shell 的 `git` 子进程——每一次问话都 fail-soft，答不上来就当
+跑，不联网、不启动外部进程。唯一的例外是 file-split：它的收尾巡检要从
+节点自己的树取改动事实——worktree 还在时起无 shell 的 `git` 子进程问它，
+没有仓库的根上看文件的修改时刻；每一次问话都 fail-soft，答不上来就当
 没有这份事实，读不出任何事实的收尾插不了任何东西（设计出处见
 [../plugins/file-split/docs/design.md](../plugins/file-split/docs/design.md)）。
 

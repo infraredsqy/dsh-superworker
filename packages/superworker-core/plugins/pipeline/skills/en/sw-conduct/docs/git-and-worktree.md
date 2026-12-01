@@ -1,6 +1,6 @@
 # Git Sync, Record Repository, and Worktree Runbook
 
-> When to read this: Prepare step 0 (sync conflicts), Prepare step 4 (creating a worktree), or Close steps 3 & 7 (merge-back and record commits).
+> When to read this: Prepare step 0 (sync conflicts), Prepare step 4 (creating a worktree), or Close steps 3–7 (merge-back, cleanup and record commits).
 
 ## 1. `.superworker/` Sync and Conflict Handling
 
@@ -93,7 +93,7 @@ Record the main tree's current branch (`git rev-parse --abbrev-ref HEAD`) as the
 - Multiple parallel subagents within one node share the same worktree and merge back once at close.
 - If concurrent git writes on the main tree hit `index.lock`, wait a few seconds and retry (escalate after 2–3 failures); **never delete lock files manually**.
 
-### 3. Merge-Back and Cleanup (Close Steps 3–4)
+### 3. Merge-Back and Cleanup (Close Steps 3–6)
 
 Prerequisite: both Doc-sync and `run.md` have landed. **Run all commands below from the main tree root**:
 
@@ -110,10 +110,11 @@ Prerequisite: both Doc-sync and `run.md` have landed. **Run all commands below f
    git commit -m "feat: <same message>"
    ```
    If the main tree is not on the exit branch or squash still conflicts (another cycle merged meanwhile), stop and escalate to the user.
-3. **Run full verification on the main tree and clean up**:
+3. **Run full verification on the main tree**:
    - Run full verification on the main tree; before reporting numbers, check `git log` to ensure no other cycle merged after your merge-back (if so, re-run full verification).
-   - Once passing, remove the worktree and branch immediately before proceeding to Step 5 (self-check):
-     ```pwsh
-     git worktree remove .superworker/worktrees/<node short id>
-     git branch -D sw/<node short id>
-     ```
+4. **Clean up after `settle`** (close Step 6): settle succeeds, fails, or is stopped — the cleanup is the same, and `advance` must not run before it:
+   ```pwsh
+   git worktree remove .superworker/worktrees/<node short id>
+   git branch -D sw/<node short id>
+   ```
+   > The cleanup has to come after `settle`: a close-time plugin only measures a node's changes while the node's own worktree still stands, and hands back nothing once it is gone — a missed patrol is cheaper than blaming this close for commits another cycle landed on the main tree. Leave no gap between the cleanup and committing records (Step 7).

@@ -1,6 +1,6 @@
 # Git 同步、记录仓库与 Worktree 手册
 
-> 何时读本文件：准备第 0 步遇到同步冲突、准备第 4 步需要创建 worktree、或收尾第 3/7 步需要合回与提交记录时。
+> 何时读本文件：准备第 0 步遇到同步冲突、准备第 4 步需要创建 worktree、或收尾第 3~7 步需要合回、清理与提交记录时。
 
 ## 一、`.superworker/` 的同步与冲突处理
 
@@ -93,7 +93,7 @@ git worktree add .superworker/worktrees/<节点短id> -b sw/<节点短id>
 - 节点内部的多个并行 subagent 共用同一个 worktree，收尾只合回一次。
 - 多线在主树执行 git 写操作遇到 `index.lock` 时，等几秒重试，2~3 次仍失败交用户；**严禁手工删除锁文件**。
 
-### 3. 合回与清理（收尾第 3~4 步）
+### 3. 合回与清理（收尾第 3~6 步）
 
 前提：Doc-sync 与 `run.md` 均已落盘。**以下命令全部在主树根目录执行**：
 
@@ -110,10 +110,11 @@ git worktree add .superworker/worktrees/<节点短id> -b sw/<节点短id>
    git commit -m "feat: <同上>"
    ```
    若主树不在出口分支上、或 squash 仍冲突（期间他线合入了新提交），停手交用户。
-3. **主树跑全量并清理**：
+3. **主树跑全量**：
    - 全量验证在主树上跑；报数前确认 `git log` 未新增他线提交，若有则重跑全量。
-   - 全量通过后立刻清理 worktree 与分支，再继续第 5 步自查：
-     ```pwsh
-     git worktree remove .superworker/worktrees/<节点短id>
-     git branch -D sw/<节点短id>
-     ```
+4. **`settle` 之后再清理**（收尾第 6 步）：settle 成功、失败或中止都一样，清理之前不要跑 `advance`：
+   ```pwsh
+   git worktree remove .superworker/worktrees/<节点短id>
+   git branch -D sw/<节点短id>
+   ```
+   > 清理必须排在 `settle` 之后：收尾插件只在节点自己的 worktree 还在时才量它的改动，worktree 先没了它就放手——宁可漏巡，也不拿主树上的别人提交当这个节点的。清理到提交记录（第 7 步）之间不留空隙。
