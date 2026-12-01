@@ -38,7 +38,7 @@ export function OverviewLaunch(props: {
         <React.Fragment>
           <button
             type="button"
-            className="superworker-ofab-door is-route"
+            className="superworker-unfold superworker-ofab-door is-route"
             aria-label={t('overview.launch.route')}
             disabled={props.busy}
             onClick={() => { close(); props.onRoute() }}
@@ -58,7 +58,7 @@ export function OverviewLaunch(props: {
           </button>
           <button
             type="button"
-            className="superworker-ofab-door is-conduct"
+            className="superworker-unfold superworker-ofab-door is-conduct"
             aria-label={t('overview.launch.conduct')}
             disabled={props.busy || !props.runnable}
             onClick={() => { close(); props.onConduct() }}

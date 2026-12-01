@@ -980,22 +980,26 @@ test('the stopwatch beat is the running window\'s alone: the board keeps the fra
     sessionsService: service,
     useSessions: (select) => select(snapshotOf([])),
   })
-  await stageAt(mounted, 1024, 720)
-  const body = mounted.container
-  /* The window's own number, and the running cell's span on the map's card (the mark's hover sentence
-   * is where the card says how long the cell has been open). */
-  const windowSpan = () => body.querySelector('[data-window="m1"] .superworker-num')?.textContent
-  const cellSpan = () => body.querySelector('#pane-nodes .superworker-mnode .superworker-state.is-run')?.getAttribute('title')
-  const windowBefore = windowSpan()
-  const cellBefore = cellSpan()
-  assert.notEqual(windowBefore, undefined, 'the running window carries no span')
-  assert.notEqual(cellBefore, null, 'the running cell carries no span')
+  try {
+    await stageAt(mounted, 1024, 720)
+    const body = mounted.container
+    /* The window's own number, and the running cell's span on the map's card (the mark's hover sentence
+     * is where the card says how long the cell has been open). */
+    const windowSpan = () => body.querySelector('[data-window="m1"] .superworker-num')?.textContent
+    const cellSpan = () => body.querySelector('#pane-nodes .superworker-mnode .superworker-state.is-run')?.getAttribute('title')
+    const windowBefore = windowSpan()
+    const cellBefore = cellSpan()
+    assert.notEqual(windowBefore, undefined, 'the running window carries no span')
+    assert.notEqual(cellBefore, null, 'the running cell carries no span')
 
-  /* One beat of the panel's own clock, no frame in between: the window's number follows it... */
-  await across(mounted, () => windowSpan() !== windowBefore, 'the running window\'s span to move with the stopwatch beat')
-  /* ...and the board's reading does not: it is measured to the frame's moment, which did not move. */
-  assert.equal(cellSpan(), cellBefore, 'the board\'s own reading moved with the stopwatch beat')
-
-  await mounted.unmount()
+    /* One beat of the panel's own clock, no frame in between: the window's number follows it... */
+    await across(mounted, () => windowSpan() !== windowBefore, 'the running window\'s span to move with the stopwatch beat')
+    /* ...and the board's reading does not: it is measured to the frame's moment, which did not move. */
+    assert.equal(cellSpan(), cellBefore, 'the board\'s own reading moved with the stopwatch beat')
+  } finally {
+    /* The panel's stopwatch is still armed here: a red assertion above must not leave the 1s
+     * interval holding the runner open. */
+    await mounted.unmount()
+  }
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })

@@ -77,7 +77,6 @@ test('a fully written settings document reads as those panel values', () => {
     showClosedSparks: true,
     autoRelay: false,
     injectInstructions: false,
-    guideSeen: true,
   })
   assert.deepEqual(prefs, {
     tab: 'nodes',

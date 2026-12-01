@@ -2,13 +2,11 @@
  * column: the card opens with its sentence (the record's own annotation under it when it wrote
  * one), and the foot folds the scope, the state and the day in beside the archive / revive and
  * delete hands. Grouping, sorting and whether something counts all live in the model layer
- * (`src/model`, the record's own business); this side only draws. The record-one form lives in the
+ * (`src/model`, the record's own business); this side only draws. The card itself, its sentence,
+ * note, foot and meta line, and the courtesy its hands keep are the shared reading card
+ * (`tokens.css`); what stands here is what this page adds to it. The record-one form lives in the
  * pane's own corner disc (the shared object `tokens.css` states), so this sheet holds no entry row
  * of its own. */
-.superworker-page .superworker-pane.superworker-notes {
-  /* The corner disc hangs on the pane, so the pane is its positioned ancestor. */
-  position: relative;
-}
 
 /* The reading column: the cards stand centred at the reading width, and the foot's last row keeps
  * the column off the pane's edge — above the corner disc, on the narrow panes where the two would
@@ -22,28 +20,13 @@
   gap: 12px;
 }
 
+/* This page's column gives the card a wider side inset than the spark field does: a note is read
+ * sentence by sentence, so the words keep a generous margin from the card's own edge. */
 .superworker-page .superworker-ins {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   padding: 14px 18px;
-  background: var(--dsw-alias-bg-layer-1);
-  border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm);
 }
 
-/* The sentence is the card's own opening: the reader's words, whole, wrapped — never clamped to a
- * line, the way a reading column reads. */
-.superworker-page .superworker-ins-text {
-  min-width: 0;
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--dsw-alias-label-primary);
-  user-select: text;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-}
-
+/* An archived entry: known history, so its sentence reads one step quieter than a live one. */
 .superworker-page .superworker-ins.is-out .superworker-ins-text {
   color: var(--dsw-alias-label-caption);
 }
@@ -52,71 +35,23 @@
  * original is the user's words, this one the record's annotation; in the same color they would
  * wrongly read as one paragraph. */
 .superworker-page .superworker-ins-note {
-  min-width: 0;
   padding-left: 9px;
   border-left: 0.5px solid var(--dsw-alias-border-l2);
-  font: var(--dsw-font-xxs-12);
-  line-height: 18px;
   color: var(--dsw-alias-label-caption);
-  user-select: text;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
 }
 
-/* The foot: scope, state and day at the left, the hands at the right. A long line id wraps the
- * hands under the readings rather than squeezing either — the card grows, the words stay whole. */
+/* The foot's own spacing: the readings hold a step under the sentence they belong to. */
 .superworker-page .superworker-ins-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  flex-wrap: wrap;
   margin-top: 2px;
 }
 
-.superworker-page .superworker-ins-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  font: var(--dsw-font-xxs-12);
-  color: var(--dsw-alias-label-caption);
-}
-
-/* The state word: quiet ink in the meta line — the archive is said here, not by a pill on top of
- * the card; the card's dimmed sentence carries the same fact. */
-.superworker-page .superworker-ins-mark {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-/* A card-inline action: archive / restore / delete — after DSH's sidebar row: with no pointer on
- * it the foot holds only its readings, and once the pointer enters, the hands step up.
- * Unpointed, they are uninked but still occupy their cell and still reachable: keyboard Tab
- * reveals them on the spot — an invisible button that cannot be touched cannot be clicked either. */
+/* A card-inline action's row: archive / restore / delete. The hands' courtesy — uninked until the
+ * pointer or keyboard reaches the card — is the shared card's (`tokens.css`); this is only the row
+ * they stand in. */
 .superworker-page .superworker-ins-acts {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.superworker-page .superworker-ins .superworker-mini {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.superworker-page .superworker-ins:hover .superworker-mini,
-.superworker-page .superworker-ins:focus-within .superworker-mini {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-/* On devices with no hover, the hands stand at once. */
-@media (hover: none) {
-  .superworker-page .superworker-ins .superworker-mini {
-    opacity: 1;
-    pointer-events: auto;
-  }
 }
 
 /* The nothing-here reading: say which it is — "none in force right now", or "the record never had any". */
@@ -154,8 +89,8 @@
   margin: 10px 14px 0;
   padding: 8px 10px;
   border-radius: var(--dsw-radius-xs);
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
-  box-shadow: inset 2px 0 0 var(--dsw-alias-state-warn-primary);
+  background: var(--superworker-gate-ground);
+  box-shadow: inset 2px 0 0 var(--superworker-state-gate);
 }
 
 .superworker-page .superworker-del-warn p {

@@ -10,11 +10,13 @@
  * measures against the space it actually has. */
 
 /* ---- the pane: an index that owns the left edge, a page that takes the rest -----------------*/
-.superworker-page .superworker-cfg{
+.superworker-page .superworker-cfg {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-}.superworker-page .superworker-cfgnav{
+}
+
+.superworker-page .superworker-cfgnav {
   flex: none;
   width: 248px;
   display: flex;
@@ -22,12 +24,17 @@
   gap: 18px;
   padding: 14px 20px 16px 0;
   border-right: 0.5px solid var(--dsw-alias-border-l1);
-}.superworker-page .superworker-cfglist{
+}
+
+.superworker-page .superworker-cfglist {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}/* One line of the index: the category's name, and how many rows it holds. The line in play takes
-   the same fill DSH puts under a chosen row; hovering any other takes the step below it. */.superworker-page .superworker-cfgitem{
+}
+
+/* One line of the index: the category's name, and how many rows it holds. The line in play takes
+ * the same fill DSH puts under a chosen row; hovering any other takes the step below it. */
+.superworker-page .superworker-cfgitem {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 10px;
@@ -40,42 +47,60 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-}.superworker-page .superworker-cfgitem:hover{
+}
+
+.superworker-page .superworker-cfgitem:hover {
   background: var(--dsw-alias-interactive-bg-hover);
-}.superworker-page .superworker-cfgitem[aria-current='true']{
+}
+
+.superworker-page .superworker-cfgitem[aria-current='true'] {
   background: var(--dsw-alias-interactive-bg-active);
-}.superworker-page .superworker-cfgitem-name{
+}
+
+.superworker-page .superworker-cfgitem-name {
   font: var(--dsw-font-s-strong-14);
   color: var(--dsw-alias-label-primary);
-}.superworker-page .superworker-cfgitem-count{
+}
+
+.superworker-page .superworker-cfgitem-count {
   font: var(--dsw-font-xxxs-11);
   font-family: var(--ds-font-family-code);
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-caption);
-}/* The footer names the file every value on this page lives in: the layer tag on a row says whether
-   the value came from this file or from the factory. It stays at the foot of the index, so the words
-   are read once and the rows above stay about values. */.superworker-page .superworker-cfgnavfoot{
+}
+
+/* The footer names the file every value on this page lives in: the layer tag on a row says whether
+ * the value came from this file or from the factory. It stays at the foot of the index, so the words
+ * are read once and the rows above stay about values. */
+.superworker-page .superworker-cfgnavfoot {
   margin-top: auto;
   padding: 12px 10px 0;
   border-top: 0.5px solid var(--dsw-alias-border-l1);
   display: flex;
   flex-direction: column;
   gap: 2px;
-}.superworker-page .superworker-cfgnavfoot-term{
+}
+
+.superworker-page .superworker-cfgnavfoot-term {
   font: var(--dsw-font-xxxs-11);
   color: var(--dsw-alias-label-dimmed);
-}.superworker-page .superworker-cfgnavfoot-path{
+}
+
+.superworker-page .superworker-cfgnavfoot-path {
   font: var(--dsw-font-xxxs-11);
   font-family: var(--ds-font-family-code);
   color: var(--dsw-alias-label-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}/* The page scrolls on its own and never moves the panel: it takes the height it is given. It is also
-   the width ruler the rows are laid out against (`container-type`). It carries no top padding: a
-   pinned section head pins to the scrollport's edge, and a top padding would leave the head hanging
-   a padding's width below it while rows travelled past above. The first section's own top margin
-   stands in for that space. */.superworker-page .superworker-cfgpage{
+}
+
+/* The page scrolls on its own and never moves the panel: it takes the height it is given. It is also
+ * the width ruler the rows are laid out against (`container-type`). It carries no top padding: a
+ * pinned section head pins to the scrollport's edge, and a top padding would leave the head hanging
+ * a padding's width below it while rows travelled past above. The first section's own top margin
+ * stands in for that space. */
+.superworker-page .superworker-cfgpage {
   container-type: inline-size;
   flex: 1 1 auto;
   min-width: 0;
@@ -83,20 +108,28 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 36px 26px 30px;
-}/* The room a jump needs. A page whose rows are shorter than the scrollport has no scroll range at
-   all, and the browser would clamp the index's jump back to nothing; the page grows this much tail
-   on demand — what the jump needs (a whole scrollport standing below its head) past the content
-   already standing. It draws nothing and reads as nothing: the scroll range is all it carries. */
-.superworker-page .superworker-cfgtail{
+}
+
+/* The room a jump needs. A page whose rows are shorter than the scrollport has no scroll range at
+ * all, and the browser would clamp the index's jump back to nothing; the page grows this much tail
+ * on demand — what the jump needs (a whole scrollport standing below its head) past the content
+ * already standing. It draws nothing and reads as nothing: the scroll range is all it carries. */
+.superworker-page .superworker-cfgtail {
   height: var(--superworker-cfgtail, 0);
-}/* ---- section heads -------------------------------------------------------------------------
+}
+
+/* ---- section heads -------------------------------------------------------------------------
  * The category's name over a hairline to the page's right edge, held at the top while its rows are
- * read — the reader who has scrolled a long category can still say which category it is. */.superworker-page
-.superworker-cfgsec:first-child{
+ * read — the reader who has scrolled a long category can still say which category it is. */
+.superworker-page .superworker-cfgsec:first-child {
   margin-top: 20px;
-}.superworker-page .superworker-cfgsec + .superworker-cfgsec{
+}
+
+.superworker-page .superworker-cfgsec + .superworker-cfgsec {
   margin-top: 26px;
-}.superworker-page .superworker-cfgsechead{
+}
+
+.superworker-page .superworker-cfgsechead {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -105,25 +138,34 @@
   gap: 14px;
   padding: 2px 0 8px;
   background: var(--dsw-alias-bg-base);
-}.superworker-page .superworker-cfgsecname{
+}
+
+.superworker-page .superworker-cfgsecname {
   font: var(--dsw-font-base-16);
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
-}.superworker-page .superworker-cfgserule{
+}
+
+.superworker-page .superworker-cfgserule {
   flex: 1 1 auto;
   height: 0.5px;
   background: var(--dsw-alias-border-l2);
-}/* ---- the rows: two settings abreast while the page can hold them ---------------------------
+}
+
+/* ---- the rows: two settings abreast while the page can hold them ---------------------------
  * Each cell is the name over its sentence, the value at the cell's right edge, and the layer tag in
  * the last column. The line between two rows is drawn on the row below, so a section's first two
  * cells sit on the head's rule with no second line. An odd count leaves the last cell alone in the
  * first column — it spans one column, not the page, so its value and layer tag stand on the edges
  * the cells above put theirs on. The track beside it holds nothing at all: an empty track is empty
- * ground, not a padded empty cell. */.superworker-page .superworker-cfgrows{
+ * ground, not a padded empty cell. */
+.superworker-page .superworker-cfgrows {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 48px;
-}.superworker-page .superworker-cfgrow{
+}
+
+.superworker-page .superworker-cfgrow {
   display: grid;
   /* The last column takes the layer tag's own measure, with 64px as its floor (the widest Chinese
      layer word) — English's "This project" is longer than that, and a pill clamped to 64px would
@@ -133,41 +175,59 @@
   align-items: center;
   padding: 20px 0;
   border-top: 0.5px solid var(--dsw-alias-border-l1);
-}.superworker-page .superworker-cfgrow:nth-child(-n + 2){
+}
+
+.superworker-page .superworker-cfgrow:nth-child(-n + 2) {
   border-top: 0;
-}.superworker-page .superworker-cfgrowname{
+}
+
+.superworker-page .superworker-cfgrowname {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 1px;
-}/* A value this page only reads: the tool holds the key on the global layer and every write from
+}
+
+/* A value this page only reads: the tool holds the key on the global layer and every write from
  * here lands on the project's, so the row states what the record holds and stands no control —
  * what is drawn has to be usable. */
-.superworker-page .superworker-cfgvalue{
+.superworker-page .superworker-cfgvalue {
   font: var(--dsw-font-s-14);
   color: var(--dsw-alias-label-primary);
-}.superworker-page .superworker-vlayer{
+}
+
+.superworker-page .superworker-vlayer {
   justify-self: end;
-}/* The state word beside the line picker: which line is in hand, and whether it is in service. In
+}
+
+/* The state word beside the line picker: which line is in hand, and whether it is in service. In
  * service wears the link hue — the same word the board's running state says — and a line at rest
  * stays quiet: the picker is the control, this word only reads. */
-.superworker-page .superworker-linehead-state{
+.superworker-page .superworker-linehead-state {
   font: var(--dsw-font-xxxs-11);
   color: var(--dsw-alias-label-caption);
-}.superworker-page .superworker-linehead-state.is-live{
+}
+
+.superworker-page .superworker-linehead-state.is-live {
   color: var(--superworker-state-run);
-}.superworker-page .superworker-linehead-state.is-waiting{
+}
+
+.superworker-page .superworker-linehead-state.is-waiting {
   color: var(--superworker-state-gate);
-}/* The page cannot hold two columns any more: every row takes the whole measure, and the line
-   between rows is re-stacked — the first row keeps the head's rule alone. */
-@container (max-width: 1000px){
-  .superworker-page .superworker-cfgrows{
+}
+
+/* The page cannot hold two columns any more: every row takes the whole measure, and the line
+ * between rows is re-stacked — the first row keeps the head's rule alone. */
+@container (max-width: 1000px) {
+  .superworker-page .superworker-cfgrows {
     grid-template-columns: minmax(0, 1fr);
   }
-  .superworker-page .superworker-cfgrow:nth-child(-n + 2){
+
+  .superworker-page .superworker-cfgrow:nth-child(-n + 2) {
     border-top: 0.5px solid var(--dsw-alias-border-l1);
   }
-  .superworker-page .superworker-cfgrow:first-child{
+
+  .superworker-page .superworker-cfgrow:first-child {
     border-top: 0;
   }
 }

@@ -182,7 +182,7 @@
 }
 
 .superworker-page .superworker-mnode.is-gate.is-lit {
-  background: color-mix(in srgb, var(--superworker-state-gate) 8%, var(--dsw-alias-bg-layer-1));
+  background: var(--superworker-gate-ground);
 }
 
 /* Hover is said on the ground, not on the frame: the frame is already carrying this card's state,
@@ -297,8 +297,8 @@
  * the page under it — the list scrolls its rows and the camera stays where it was. */
 .superworker-page .superworker-lens {
   position: absolute;
-  top: 12px;
-  left: 12px;
+  top: var(--superworker-corner);
+  left: var(--superworker-corner);
   z-index: 3;
 }
 
@@ -462,8 +462,8 @@
 
 .superworker-page .superworker-tools {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: var(--superworker-corner);
+  right: var(--superworker-corner);
   z-index: 2;
   display: flex;
   gap: 4px;

@@ -79,13 +79,35 @@
  * delivery draws none — so the axis begins at the first dot and stops at the last, and never hangs
  * under a delivery that is not there.
  *
- * The dot stands outside its entry's box, so neither the axis nor the entry clips it. */
+ * The dot stands outside its entry's box, so neither the axis nor the entry clips it. Its place and
+ * the run's are one piece of arithmetic, so its numbers are stated here once and the three rules
+ * below derive theirs from them; nothing in the three repeats a distance the others would have to
+ * be kept level with.
+ *
+ *   --superworker-chron-axis  the run's line, left of an entry's own edge
+ *   --superworker-chron-run   the hairline the run is drawn with
+ *   --superworker-chron-dot   the dot's own box
+ *   --superworker-chron-ring  the page's ground come back round the dot, on every side
+ *   --superworker-chron-top   the dot's top, and the run's start
+ *   --superworker-chron-gap   the space between two entries — the run's overshoot past one */
 .superworker-page .superworker-chron {
+  --superworker-chron-axis: 18.5px;
+  --superworker-chron-run: 0.5px;
+  --superworker-chron-dot: 7px;
+  --superworker-chron-ring: 2px;
+  --superworker-chron-top: 18px;
+  --superworker-chron-gap: 12px;
+
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-left: 22px;
+  gap: var(--superworker-chron-gap);
+  /* The dot's ink starts on this column's own left edge: the entry is inset by the run's line plus
+   * the dot's outer radius, and the ring is what comes back over that edge. */
+  padding-left: calc(
+    var(--superworker-chron-axis) + (var(--superworker-chron-dot) + 2 * var(--superworker-chron-ring)) / 2
+      - var(--superworker-chron-ring)
+  );
 }
 
 .superworker-page .superworker-chron-entry {
@@ -96,15 +118,15 @@
 }
 
 /* The run to the next dot: it starts at this entry's dot and ends at the next entry's, so the axis
- * is exact at both ends — 23.5px is the dot's own centre (18px top plus half of its 11px outer box),
- * reached again one entry plus one 12px gap later. */
+ * is exact at both ends — the dot's centre (its top plus half its ringed box) is reached again one
+ * entry plus one gap later. */
 .superworker-page .superworker-chron-entry:not(:last-child)::before {
   content: '';
   position: absolute;
-  left: -18.75px;
-  top: 23.5px;
-  width: 0.5px;
-  height: calc(100% + 12px);
+  left: calc(-1 * var(--superworker-chron-axis) - var(--superworker-chron-run) / 2);
+  top: calc(var(--superworker-chron-top) + (var(--superworker-chron-dot) + 2 * var(--superworker-chron-ring)) / 2);
+  width: var(--superworker-chron-run);
+  height: calc(100% + var(--superworker-chron-gap));
   background: var(--dsw-alias-border-l3);
 }
 
@@ -120,9 +142,9 @@
  * The ring is the ground come back over the axis: two pixels of the page's own base all round the
  * dot, so the run stops at the dot's edge instead of running into it, and the delivery reads as
  * standing over the chronicle rather than as a thickening of its line. It is drawn outside the dot's
- * own box (`content-box`, so the dot keeps its seven pixels), and the dot's box is placed from its
- * eleven-pixel outer size: -24px is what puts that outer centre on the run at -18.5px, and 18px what
- * puts it at the run's own start.
+ * own box (`content-box`, so the dot keeps its own pixels), and the dot's box is placed from its
+ * ringed outer size — the same arithmetic the column and the run read, so the outer centre lands on
+ * the run's line and the dot's top on the run's start.
  *
  * The ink is the ladder's quiet step, not its leading one: a routine closing is the page's ordinary
  * case and the axis it stands on is a rule, so the dot has to be resolved against that rule without
@@ -134,12 +156,12 @@
  * pointed at the day-to-day closings. */
 .superworker-page .superworker-chron-dot {
   position: absolute;
-  left: -24px;
-  top: 18px;
+  left: calc(-1 * (var(--superworker-chron-axis) + (var(--superworker-chron-dot) + 2 * var(--superworker-chron-ring)) / 2));
+  top: var(--superworker-chron-top);
   box-sizing: content-box;
-  width: 7px;
-  height: 7px;
-  border: 2px solid var(--dsw-alias-bg-base);
+  width: var(--superworker-chron-dot);
+  height: var(--superworker-chron-dot);
+  border: var(--superworker-chron-ring) solid var(--dsw-alias-bg-base);
   border-radius: 50%;
   corner-shape: round;
   background: var(--superworker-ink-3);
@@ -307,14 +329,6 @@
   transition: grid-template-rows var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
-/* A reader who asked the system for less motion gets the unfold as a state change, not as a slide:
- * the same fallback the panel's spinner and the overview's pane state for their own animations. */
-@media (prefers-reduced-motion: reduce) {
-  .superworker-page .superworker-chron-body {
-    transition: none;
-  }
-}
-
 /* An open entry's body takes the rows' own height; the entry's `is-folded` is the one state the
  * whole fold is read off, so the head's aria-expanded, the entry's class and the body's height all
  * say the same thing on the same flag. */
@@ -342,15 +356,6 @@
 .superworker-page .superworker-chron-entry:not(.is-folded) .superworker-chron-rows {
   visibility: visible;
   transition: visibility 0s linear 0s;
-}
-
-/* A reader who asked the system for less motion gets the fold as a state change, not as a slide:
- * the same fallback the panel's spinner and the overview's pane state for their own animations. */
-@media (prefers-reduced-motion: reduce) {
-  .superworker-page .superworker-chron-entry.is-folded .superworker-chron-rows,
-  .superworker-page .superworker-chron-entry:not(.is-folded) .superworker-chron-rows {
-    transition: none;
-  }
 }
 
 .superworker-page .superworker-chron-cells {

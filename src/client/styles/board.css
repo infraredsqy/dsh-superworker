@@ -1,10 +1,10 @@
 /* dsh-superworker · the node board — one reading, three drawings, and the band over them.
  *
- * The band is this page's own row: which drawing stands in front, and how much is in hand. It takes
- * the hairline the issue page's band also wears (that page's rule is its own, in `register.css`), so
- * a page's body starts under one line. The two things in it are the panel's own objects — the
- * segmented control the issue page uses, and the count line `tokens.css` states once — so what stands
- * here is only where they sit and how far apart.
+ * The band is the panel's shared row (`tokens.css`): it takes the hairline the issue page's band
+ * also wears, so a page's body starts under one line, and the node page asks for its own rhythm
+ * with the `is-board` modifier — its two ends sit closer than the card pages'. The two things in it
+ * are the panel's own objects — the segmented control the issue page uses, and the count line
+ * `tokens.css` states once — so the band holds no rule of this page's.
  *
  * Nothing else stands in the band: a line is read by asking for it (an achievement's topology, a
  * promoted spark's association), so there is no scope picker beside the switch. That is also what
@@ -13,15 +13,6 @@
 
 .superworker-page .superworker-board {
   overflow: hidden;
-}
-
-.superworker-page .superworker-board .superworker-band {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
 }
 
 /* ---- The unassigned gate ---------------------------------------------------
@@ -90,13 +81,4 @@
 .superworker-page .superworker-board .superworker-unassigned .superworker-mini:disabled:hover {
   background: none;
   color: var(--dsw-alias-label-dimmed);
-}
-
-/* The band's right end: how much is in hand. The count line is the panel's one arithmetic and is
- * stated in `tokens.css` (the pill, the mark's cell, the monospace figure); standing in a band over
- * the drawings instead of over a list, it takes no padding of its own, and it holds the band's right
- * edge — the switch keeps the left one, so the two never trade places as the readings change. */
-.superworker-page .superworker-board .superworker-band .superworker-count {
-  margin-left: auto;
-  padding-top: 0;
 }

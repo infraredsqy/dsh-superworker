@@ -209,7 +209,7 @@ export function BoardPane(props: {
           </button>
         </section>
       )}
-      <section className="superworker-band">
+      <section className="superworker-band is-board">
         {/* The page's three drawings, as the issue page's segmented control says its own two levels:
             one of them in play, all three named. Where it stands never moves — the band's other end
             is a reading, and a reading that comes and goes is why the count holds the right edge. */}

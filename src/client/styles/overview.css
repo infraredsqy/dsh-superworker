@@ -67,11 +67,9 @@
  * to decide whether opening is allowed; the one fact it reads greys the line's door when the
  * record holds nothing that could ever be worked again. Collapsed the corner is one quiet disc,
  * so an empty stage keeps its emptiness; the doors stand up over it while it is open, and the
- * whole corner stands down while a door's call is out. It hangs on the pane, so the pane is its
- * positioned ancestor — one rule, and the stage's own field is untouched. */
-.superworker-page .superworker-ohost {
-  position: relative;
-}
+ * whole corner stands down while a door's call is out. The stage is the corner's positioned
+ * ancestor by the shared `superworker-corner-host` class it wears — one rule, and the stage's own
+ * field is untouched. */
 /* A door is the command it opens the session with: glyph first, then the invocation in the code
  * face every command on this panel wears — what the press will send, shown before the press. The
  * pill's right edge sits on the fold disc's, so the stack reads as one object standing up. */
@@ -106,23 +104,9 @@
   background: var(--dsw-alias-bg-layer-3);
   color: var(--superworker-ink-1);
 }
-/* The doors fold by standing up: opacity and a short rise. The global reduced-motion rule in
- * `tokens.css` spends the travel away and keeps the fold instant — the doors still arrive, they
- * just do not travel. */
-.superworker-page .superworker-ofab-door {
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(6px);
-  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s linear 0.18s;
-  pointer-events: none;
-}
-.superworker-page .superworker-ofab.is-open .superworker-ofab-door {
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-  transition: opacity 0.18s ease, transform 0.18s ease;
-  pointer-events: auto;
-}
+/* The doors fold by standing up: the shared unfold (`tokens.css`'s `superworker-unfold`), so a door
+ * and a pane's compact form arrive on the same motion and a change to it moves both corners at
+ * once. The global reduced-motion rule spends the travel away and keeps the fold instant. */
 /* Nothing to work: the line's door keeps its seat and loses its light — the dimmest ink that
  * still clears the mark floor, so a grey door is still a door, only not this round's. */
 .superworker-page .superworker-ofab-door:disabled {
@@ -139,8 +123,8 @@
  * drawing than the field, so it is read over the windows without needing a layer of its own. */
 .superworker-page .superworker-omode {
   position: absolute;
-  right: 14px;
-  top: 14px;
+  right: var(--superworker-corner);
+  top: var(--superworker-corner);
 }
 
 /* ---- The lines between windows -------------------------------------------- */
@@ -256,7 +240,7 @@
   display: block;
   height: 2px;
   border-radius: 1px;
-  background: color-mix(in srgb, var(--superworker-ink-1) 26%, transparent);
+  background: var(--superworker-ink-rail);
 }
 /* A step this machine's list does not hold: the bar stands — the record says the step is on the
  * table — and it is a mark, not a switch. A dashed rule in the unlit bar's own ink, so the colour
@@ -266,7 +250,7 @@
 .superworker-page .superworker-orail button.is-elsewhere b {
   background: repeating-linear-gradient(
     to right,
-    color-mix(in srgb, var(--superworker-ink-1) 26%, transparent) 0 2px,
+    var(--superworker-ink-rail) 0 2px,
     transparent 2px 5px
   );
 }
@@ -295,10 +279,11 @@
 }
 .superworker-page .superworker-opane.is-wait {
   border-color: var(--superworker-state-gate);
-  /* The warm ground the demo draws for a waiting pane: the theme's warn hue mixed into the layer the
-   * window already stands on, so no literal colour is invented and a palette switch moves it with
-   * the rest. It is the row's own ground, so a waiting window reads amber without shouting. */
-  background: color-mix(in srgb, var(--superworker-state-gate) 8%, var(--dsw-alias-bg-layer-1));
+  /* The warm ground the demo draws for a waiting pane: the panel's shared gate ground (`tokens.css`),
+   * the gate's hue mixed into the layer the window already stands on, so no literal colour is invented
+   * and a palette switch moves it with the rest. It is the row's own ground, so a waiting window reads
+   * amber without shouting. */
+  background: var(--superworker-gate-ground);
 }
 /* In hand, and delivered: the frame says the same word the map's card says, at the strength the
  * stage gives the normal flow. The gate and the break keep their full ink and their extra weight

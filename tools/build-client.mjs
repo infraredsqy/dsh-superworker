@@ -77,6 +77,14 @@ if (leaked.length > 0) {
   throw new Error(`build-client: a selector in the product is not on the panel's layer (it escaped into the host page):\n  ${leaked.join('\n  ')}`)
 }
 
+/* A sheet the manifest marks `standalone` is one a slot of its own mounts (the panel's settings
+ * section, drawn outside the panel's page root): besides being joined into the product above, its
+ * body is handed out under a module of its own, so the slot injects the one source instead of a
+ * copy kept level with it by hand. The module's id comes from the sheet's name. */
+const standalone = SHEETS.filter(({ standalone: alone }) => alone === true)
+const standaloneIdOf = (sheet) => `virtual:superworker-${sheet.replace(/\.css$/u, '')}`
+const standaloneBodies = new Map(standalone.map(({ sheet }) => [standaloneIdOf(sheet), readFileSync(join(STYLES, sheet), 'utf8')]))
+
 const bundle = await rolldown({
   input: join(root, 'src/client/index.ts'),
   platform: 'browser',
@@ -88,10 +96,12 @@ const bundle = await rolldown({
     {
       name: 'superworker-styles',
       resolveId(source) {
-        return source === 'virtual:superworker-styles' ? source : null
+        return source === 'virtual:superworker-styles' || standaloneBodies.has(source) ? source : null
       },
       load(id) {
-        return id === 'virtual:superworker-styles' ? `export default ${JSON.stringify(css)}` : null
+        if (id === 'virtual:superworker-styles') return `export default ${JSON.stringify(css)}`
+        const body = standaloneBodies.get(id)
+        return body === undefined ? null : `export default ${JSON.stringify(body)}`
       },
     },
   ],

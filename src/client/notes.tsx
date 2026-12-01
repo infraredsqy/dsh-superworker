@@ -69,7 +69,7 @@ export function NotesPane(props: {
    * state: the scope picker cannot list a line the ledger beside it was not read with. */
   const cycles = props.project?.cycles ?? []
   return (
-    <PaneFrame id="notes" active={props.active} noNodes={props.noNodes} fill className="superworker-notes">
+    <PaneFrame id="notes" active={props.active} noNodes={props.noNodes} fill className="superworker-notes superworker-corner-host">
       {props.project === null ? null : (
         <div className="superworker-scroll" id="notes-scroll" role="region" aria-label={t('notes.scroll.aria')} tabIndex={0}>
           <InstructionBook
@@ -126,7 +126,7 @@ function InstructionForm(props: {
   })
 
   return (
-    <form className="superworker-ofab-form" onSubmit={(event) => { event.preventDefault(); submit() }}>
+    <form className="superworker-ofab-form superworker-unfold" onSubmit={(event) => { event.preventDefault(); submit() }}>
       <span className="superworker-pick">
         <select
           aria-label={t('notes.scope.aria')}

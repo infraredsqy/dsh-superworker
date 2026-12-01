@@ -883,7 +883,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               window to draw is an empty stage with its own sentence, never a stand-in window: the
               law is "draw nothing that is not there". The standing corner hangs on the pane's own
               edge in every state — doors first, then the stage's sentence. */}
-          <PaneFrame id="overview" active={tab === 'overview'} noNodes={false} fill className="superworker-ohost">
+          <PaneFrame id="overview" active={tab === 'overview'} noNodes={false} fill className="superworker-ohost superworker-corner-host">
             {overview === null
               ? null
               : emptySaid === null
@@ -942,7 +942,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               pane's own switch decides whether the closed history joins the parked rows, and the
               write hands — park one, set one aside, and the way over to what a promotion became —
               go through the shell like every other write here. */}
-          <PaneFrame id="spark" active={tab === 'spark'} noNodes={false} className="is-frame superworker-spark" fill>
+          <PaneFrame id="spark" active={tab === 'spark'} noNodes={false} className="is-frame superworker-spark superworker-corner-host" fill>
             {project === null ? null : (
               <SparkPool
                 project={project}

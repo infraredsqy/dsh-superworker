@@ -145,9 +145,13 @@ export function momentTitle(t: Translate, node: NodeReading, at: Date): string {
  */
 export function rowTitle(t: Translate, node: NodeReading, at: Date, admitted: boolean): string {
   const gate = gateTitle(t, node, at)
-  /* A gated cell's moment *is* the gate's (`stampAt`), so the gate's title is the whole time reading:
-   * joining both would say the same clock twice. */
-  const moment = gate.length > 0 ? gate : momentTitle(t, node, at)
+  /* A gate that names its moment is the whole time reading — that moment *is* the cell's `stampAt`,
+   * so joining both would say the same clock twice. A gate with no moment (a manual cell nobody
+   * started, a shelved one with no verdict) still owes the hour: it falls to the cell's own
+   * `stampAt`, the same clock the card's face reads. */
+  const moment = node.gate !== null && node.gate.since !== null
+    ? gate
+    : [gate, momentTitle(t, node, at)].filter((one) => one.length > 0).join(' · ')
   return [moment, admitted ? t('board.row.go') : ''].filter((one) => one.length > 0).join(' · ')
 }
 

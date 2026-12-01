@@ -70,7 +70,7 @@ function SparkForm(props: {
   })
 
   return (
-    <form className="superworker-ofab-form" onSubmit={(event) => { event.preventDefault(); submit() }}>
+    <form className="superworker-ofab-form superworker-unfold" onSubmit={(event) => { event.preventDefault(); submit() }}>
       <input
         ref={box}
         type="text"
@@ -200,7 +200,7 @@ export function SparkPool(props: {
        * nothing set aside, the lean/full pair and the census would be a choice the pool does not
        * offer. */}
       {hasClosedSparks(pool) ? (
-        <section className="superworker-band">
+        <section className="superworker-band is-spark">
           {/* The same two-level control the issues pane names its own with: parked ideas are what
            * the page opens for, the closed history is what "full" puts back. */}
           <div className="superworker-seg" role="group" aria-label={t('spark.detail-level.aria')}>

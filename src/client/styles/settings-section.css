@@ -1,0 +1,136 @@
+/* dsh-superworker · the panel's section inside DSH's own settings — one row per switch, and the
+ * machine-layer row that borrows the current session's workspace. The section is drawn in DSH's
+ * settings panel, a tree of its own, so its rules lead with the section's own root
+ * (`.superworker-settings-page`) rather than the main page's class; the build hands the sheet out on
+ * its own for that slot as well as joining it into the product, so this file is the page's one
+ * source either way.
+ *
+ * The row shape is DSH's own: the name with one description line under it, the control at the right
+ * end — 16px 0 padding, 24px gap, a 14/20 name and a 12/18 caption — so the page reads as a
+ * continuation of the settings pages around it. Colours are DSH's own aliases only: the section
+ * lives inside the settings panel, where those aliases always exist. */
+
+.superworker-settings-page {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0;
+  max-width: 760px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-settings-page .superworker-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 16px 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-settings-page .superworker-settings-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.superworker-settings-page .superworker-settings-label {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-settings-page .superworker-settings-desc {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* The switch: a track the size of DSH's own, with the thumb riding inside it. The checked track is
+ * the theme's link ink, the one colour this panel uses for "in play". */
+.superworker-settings-page .superworker-settings-switch {
+  flex: none;
+  display: inline-flex;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-border-l3);
+  cursor: pointer;
+}
+
+.superworker-settings-page .superworker-settings-switch[aria-checked='true'] {
+  background: var(--dsw-alias-link);
+}
+
+.superworker-settings-page .superworker-settings-swthumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-label-primary);
+  transition: transform 120ms ease;
+}
+
+.superworker-settings-page .superworker-settings-switch[aria-checked='true'] .superworker-settings-swthumb {
+  transform: translateX(16px);
+}
+
+/* A line of the section's own words under the row: the refusal, the unavailable namespace, the
+ * sentence standing where no session is bridged. It is a reading, not a control. */
+.superworker-settings-page .superworker-settings-msg {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The machine-layer picker: the panel's own select, drawn here because this page stands outside the
+ * page root that states it — same fill, same hairline, same caret, so the control reads as the one
+ * the panel's own rows wear. */
+.superworker-settings-page .superworker-settings-pick {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.superworker-settings-page .superworker-settings-pick::after {
+  content: '\25BE';
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 9px;
+  line-height: 1;
+  color: var(--dsw-alias-label-caption);
+  pointer-events: none;
+}
+
+.superworker-settings-page .superworker-settings-pick select {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  padding: 5px 26px 5px 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  font: var(--dsw-font-xxs-12);
+  cursor: pointer;
+}
+
+.superworker-settings-page .superworker-settings-pick select:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-settings-page .superworker-settings-pick select option {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+}

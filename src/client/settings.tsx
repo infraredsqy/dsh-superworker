@@ -2,8 +2,9 @@
  * The panel's own section inside DSH's settings: one navigation row plus the page it opens.
  *
  * This section lives in DSH's own settings panel, not in the same tree as the main panel, so it
- * cannot reach the sheets bundled into `.superworker-page` at build time — it carries its own stylesheet,
- * class names all use the `superworker-settings-` prefix, and colors use only DSH's theme tokens. The page holds
+ * cannot wear the sheets scoped to the panel's page root — it has a sheet of its own
+ * (`styles/settings-section.css`), built and handed to this slot beside the product, class names
+ * all use the `superworker-settings-` prefix, and colors use only DSH's theme tokens. The page holds
  * the panel's five switches -- archived, other states, the promoted-and-dropped sparks, auto relay, and the
  * injection of the instructions in force -- and one machine-layer knob, the terminology level, which travels with
  * the person: its read and write borrow the current session's workspace through the port, the one
@@ -11,6 +12,7 @@
  * flipping a switch changes the panel (or that injection) on the spot.
  */
 import * as React from 'react'
+import settingsSheet from 'virtual:superworker-settings-section'
 import { DEFAULT_SOURCE, PANEL_PREF_FIELDS } from './prefs.ts'
 import type { PrefField, PrefsForm, PrefsSource, PrefsStore } from './prefs.ts'
 import type { PanelPort } from './data.ts'
@@ -57,36 +59,17 @@ export const SECTION_WORD: WordKey = 'settings.section'
 const STYLE_ID = SETTINGS_STYLE_ID
 
 /**
- * This section's stylesheet.
+ * This section's stylesheet, as the build hands it out.
  *
  * Row shape is DSH's own settings row: the name with one description line under it, the control at
  * the right end. The numbers are DSH's, so this page reads as a continuation of the pages around it:
- * 16px 0 padding, 24px gap, a 14/20 name and a 12/18 caption.
- *
- * Colors are written only as DSH's own alias tokens, with no
- * fallback literal colors left — this section lives only inside DSH's own settings panel, where the
- * aliases certainly exist.
+ * 16px 0 padding, 24px gap, a 14/20 name and a 12/18 caption. The declarations themselves live in
+ * `styles/settings-section.css`, where `node tools/css-check.mjs` reads them with every other sheet.
  */
-const CSS = `
-.superworker-settings-page{display:flex;flex-direction:column;padding:8px 0;max-width:760px;font-family:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary)}
-.superworker-settings-row{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2)}
-.superworker-settings-text{display:flex;flex-direction:column;flex:1 1 auto;min-width:0}
-.superworker-settings-label{font-size:14px;line-height:20px;color:var(--dsw-alias-label-primary)}
-.superworker-settings-desc{margin-top:4px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
-.superworker-settings-switch{flex:none;width:36px;height:20px;padding:2px;border:0;border-radius:999px;corner-shape:round;background:var(--dsw-alias-border-l3);cursor:pointer;display:inline-flex}
-.superworker-settings-switch[aria-checked='true']{background:var(--dsw-alias-link)}
-.superworker-settings-swthumb{width:16px;height:16px;border-radius:50%;corner-shape:round;background:var(--dsw-alias-label-primary);transition:transform 120ms ease}
-.superworker-settings-switch[aria-checked='true'] .superworker-settings-swthumb{transform:translateX(16px)}
-.superworker-settings-msg{margin:0;font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}
-.superworker-settings-pick{position:relative;flex:none;display:inline-flex;align-items:center}
-.superworker-settings-pick::after{content:'\\25BE';position:absolute;right:9px;top:50%;transform:translateY(-50%);font-size:9px;line-height:1;color:var(--dsw-alias-label-caption);pointer-events:none}
-.superworker-settings-pick select{appearance:none;-webkit-appearance:none;margin:0;padding:5px 26px 5px 10px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-xs);font:var(--dsw-font-xxs-12);cursor:pointer}
-.superworker-settings-pick select:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.superworker-settings-pick select option{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
-`
+export const SETTINGS_CSS: string = settingsSheet
 
 export function ensureSettingsStyle(): void {
-  ensureStyleTag(STYLE_ID, CSS)
+  ensureStyleTag(STYLE_ID, SETTINGS_CSS)
 }
 
 export function dropSettingsStyle(): void {
@@ -101,9 +84,6 @@ export interface SettingsSectionProps {
   /** The panel's record port: the machine-layer row reads and writes the engine through it. */
   readonly port?: PanelPort | undefined
 }
-
-/** This section's stylesheet body, as the bundle carries it. */
-export const SETTINGS_CSS: string = CSS
 
 /** One row: the name, the line that says what the switch does, and the switch itself. */
 function Row(props: {

@@ -3,7 +3,7 @@
  * line). The pool is what nobody has closed, so that is the page; one movable hairline cuts it in
  * two, and the page reads without writing — closing a case is the agent's move in this version. */
 .superworker-issue {
-  --superworker-rule: 0.5px;      /* the page's own hairlines: the band, the two heads, the bar */
+  --superworker-rule: 0.5px;      /* this page's own hairlines: the two heads, the split's bar */
   --superworker-left: 55%;        /* the pool's column, until a reader moves the bar */
   --superworker-gutter: 11px;     /* the bar between the two halves */
   --superworker-lead: 62px;       /* state mark + severity chip */
@@ -40,11 +40,7 @@
  * band is reading, and how many cases are in it. Those marks are what the panel's
  * node counts are made of, which is why the reading belongs in the body rather
  * than the header's corner, where the shell's own figure stands. It is the last
- * thing in the band and holds the band's right edge. */
-.superworker-issue .superworker-band .superworker-count {
-  margin-left: auto;
-  padding-top: 0;
-}
+ * thing in the band; where it stands is the band's own rule (`tokens.css`). */
 
 /* ---- the state marks ----------------------------------------------------
  * Four readings over one vocabulary with the census in the panel's header
@@ -57,15 +53,10 @@
  * go with it. The strip is the weight drawn and the squares are the cases -- one
  * reading of one pool, so those two hold the ends of a single line -- and the
  * control that decides how much of the register is drawn stands at the row's
- * left end, before the instrument, where it costs the list no height at all. */
-.superworker-issue .superworker-band {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 28px;
-  padding: 14px 0 16px;
-  border-bottom: var(--superworker-rule) solid var(--dsw-alias-border-l1);
-}
+ * left end, before the instrument, where it costs the list no height at all.
+ *
+ * The band itself is the panel's shared row (`tokens.css`: the flex line, the hairline, the count
+ * at its right end); this page asks for its own rhythm with the `is-register` modifier. */
 
 /* One hairline from the top of the list to the bottom of the page: the pool on
  * the left, the record on the right, at every height. The hairline is a bar of

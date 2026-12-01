@@ -171,7 +171,7 @@ export function IssuePool(props: {
 
   return (
     <div className={`superworker-page${dragging ? ' is-dragging' : ''}`}>
-      <section className="superworker-band">
+      <section className="superworker-band is-register">
         <div className="superworker-seg" role="group" aria-label={t('pool.detail-level.aria')}>
           <button
             type="button"

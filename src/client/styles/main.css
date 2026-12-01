@@ -130,9 +130,12 @@
 
 /* Top right: three numbers, each with a framed mark. The frame is the state's language
  * (ink / blue / hollow), one frame per state, and the number follows it. Three numbers side by
- * side, the proportions read themselves. Arithmetic nobody reads ("178 edges") does not enter here. */
-.superworker-page .superworker-count {
-  /* Header column two, against the right edge. `tokens.css` supplies this row's whole rhythm; this only says where it stands. */
+ * side, the proportions read themselves. Arithmetic nobody reads ("178 edges") does not enter here.
+ *
+ * Where a count stands in the header is the header's own business: column two, against the right
+ * edge. A count in a band is a flex child of that band and takes its place from the band's own rule
+ * (`tokens.css`), so this one is scoped to the header and cannot reach a list's count. */
+.superworker-page .superworker-head .superworker-count {
   grid-column: 2;
   justify-self: end;
 }
@@ -210,7 +213,12 @@
   right: -18px;
 }
 
-.superworker-page .superworker-tab {
+/* A stop's face: the tab and the "more" door are one word — 13px medium in the quiet ink, no box of
+ * its own, and a long press on one does not select its text (it would start the browser's
+ * selection instead of the row's own drag). The face is stated once for both; each control adds
+ * only what its own press needs below. */
+.superworker-page .superworker-tab,
+.superworker-page .superworker-more-trigger {
   position: relative;
   padding: 0 0 9px;
   font-size: 13px;
@@ -220,11 +228,14 @@
   background: none;
   border: 0;
   cursor: pointer;
-  /* A long press on a tab would start the browser's own text selection instead of the drag. */
   user-select: none;
 }
 
-.superworker-page .superworker-tab::after {
+/* The rail's active mark: the 2px bar pressed onto the header's 0.5px hairline under whichever
+ * stop says where the reader is. One drawing, stated once, and the ink is the only thing the two
+ * stops decide for themselves. */
+.superworker-page .superworker-tab::after,
+.superworker-page .superworker-more-trigger[data-current]::after {
   content: '';
   position: absolute;
   left: 0;
@@ -232,14 +243,15 @@
   bottom: -1px;
   height: 2px;
   border-radius: 2px;
-  background: none;
 }
 
-.superworker-page .superworker-tab[aria-selected='true'] {
+.superworker-page .superworker-tab[aria-selected='true'],
+.superworker-page .superworker-more-trigger[data-current] {
   color: var(--dsw-alias-state-business-primary);
 }
 
-.superworker-page .superworker-tab[aria-selected='true']::after {
+.superworker-page .superworker-tab[aria-selected='true']::after,
+.superworker-page .superworker-more-trigger[data-current]::after {
   background: var(--dsw-alias-state-business-primary);
 }
 
@@ -281,20 +293,12 @@
   align-items: center;
 }
 
+/* The trigger's own difference from a tab: the caret stands beside its word inside the same press,
+ * so it is an inline line with a small gap. Its face and its underline are the shared stop's. */
 .superworker-page .superworker-more-trigger {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 0 0 9px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 16px;
-  color: var(--dsw-alias-label-tertiary);
-  background: none;
-  border: 0;
-  cursor: pointer;
-  user-select: none;
 }
 
 .superworker-page .superworker-more-trigger:hover {
@@ -302,21 +306,8 @@
 }
 
 /* The reader is on a view that waits under this trigger: it says that view's name and carries the
- * row's active mark, so "where am I" still has an answer on the row itself. */
-.superworker-page .superworker-more-trigger[data-current] {
-  color: var(--dsw-alias-state-business-primary);
-}
-
-.superworker-page .superworker-more-trigger[data-current]::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--dsw-alias-state-business-primary);
-}
+ * row's active mark (the shared underline above), so "where am I" still has an answer on the row
+ * itself. */
 
 /* The trigger's own mark: the closed triangle the menu opens under, drawn in the caption ink the
  * row's quiet end wears. It is a path in a 9px box rather than the `▾` character, so the triangle is
@@ -407,9 +398,8 @@
   padding-top: 8px;
 }
 
-.superworker-page .superworker-pane[hidden] {
-  display: none;
-}
+/* `[hidden]` is the page's rule (`tokens.css`), stated once for every box that gives itself a
+ * `display`: this pane, the modal below, and whatever a later sheet mounts hidden. */
 
 /* The issue pool is a whole-block thing that needs ground to spread on: it carries a min-height of
    its own, the module fills the whole footprint, and the drawing grows with it. */
@@ -500,10 +490,6 @@
   justify-content: center;
   padding: 24px;
   background: var(--dsw-alias-bg-mask-1);
-}
-
-.superworker-page .superworker-modal[hidden] {
-  display: none;
 }
 
 .superworker-page .superworker-modal-panel {
@@ -676,13 +662,16 @@
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 13%, transparent);
 }
 
+/* The number is a mark a reader resolves on its own, so both done and gate hues are stated as the
+ * panel's inks (`tokens.css`), each read toward the reading ink: the theme's green and amber fall
+ * under the 3:1 floor on the light palette, and the tint each one sits on takes more of it away. */
 .superworker-page .superworker-guide-step.is-conduct .superworker-guide-num {
-  color: var(--dsw-alias-state-success-primary);
+  color: var(--superworker-state-done-ink);
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 13%, transparent);
 }
 
 .superworker-page .superworker-guide-step.is-track .superworker-guide-num {
-  color: var(--dsw-alias-state-warn-primary);
+  color: var(--superworker-state-gate-ink);
   background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent);
 }
 

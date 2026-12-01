@@ -30,8 +30,16 @@
   /* The page's side padding: one value for every page that stands on this panel, stated here so a
    * second page cannot take a different one. */
   --superworker-pad: 24px;
+  /* The inset every control standing on a corner of the stage keeps: one distance from the two
+   * edges it hangs on, so the corners of two pages line up. */
+  --superworker-corner: 12px;
 }
 
+/* Reduced motion: the timing is spent here once for the whole panel, and only a motion's *form* is a
+ * sheet's own business. A sheet that has to draw the still shape of something (the spinner as a
+ * dashed ring, a fold as a plain fade) states it in its own sheet; a sheet that only wants a motion
+ * to take no time adds nothing — this block already does that, and a second `transition: none` beside
+ * it is the same statement written twice. */
 @media (prefers-reduced-motion: reduce) {
   .superworker-page,
   .superworker-page *,
@@ -96,6 +104,11 @@
   --superworker-ink-2: var(--dsw-alias-label-secondary);
   --superworker-ink-3: var(--dsw-alias-label-tertiary);
   --superworker-ink-4: color-mix(in srgb, var(--dsw-alias-label-tertiary) 50%, transparent);
+  /* The rail's idle bar: the fifth step the ladder above does not name — an axis drawn in the
+   * reading ink at a quarter strength, so a column of them reads as mass and never as a mark. It is
+   * stated here because two rules draw it (the bar and its dashed variant) and a ratio that lives in
+   * two sheets drifts the first time one of them moves. */
+  --superworker-ink-rail: color-mix(in srgb, var(--superworker-ink-1) 26%, transparent);
 }
 
 /* The five marks' four values, stated once: a frame and a mark on either page say the same word
@@ -120,6 +133,22 @@
  * against both palettes and both floors on this page. */
 .superworker-page {
   --superworker-state-done-ink: color-mix(in srgb, var(--dsw-alias-state-success-primary) 65%, var(--dsw-alias-label-primary));
+}
+
+/* The gate hue read the same way, for the one place it stands as a mark a reader resolves on its
+ * own: the theme's warn amber falls under the floor on the light palette too, and the guide's
+ * numbered step states it as ink rather than as the hue of a frame. */
+.superworker-page {
+  --superworker-state-gate-ink: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 65%, var(--dsw-alias-label-primary));
+}
+
+/* The very shallow warm ground a waiting reading stands on: the gate's own hue mixed into the layer
+ * the reading already sits on. Three drawings paint it (a waiting window, a gated card on the map,
+ * the delete dialog's alert zone), so it is stated once here — and it reads the panel's gate token
+ * rather than the theme's warn alias, so a panel that separates the two keeps this ground with its
+ * own hue. */
+.superworker-page {
+  --superworker-gate-ground: color-mix(in srgb, var(--superworker-state-gate) 8%, var(--dsw-alias-bg-layer-1));
 }
 
 /* One cell = one issue. The register's rows and the issue band's pills read the
@@ -422,6 +451,45 @@
   color: var(--dsw-alias-label-caption);
 }
 
+/* ---- the band -------------------------------------------------------------
+ * The row a list page opens with: the control over the drawing at one end, what the page is holding
+ * at the other, and one hairline under both — so every list page starts its body on the same line.
+ * The band is one object; the three pages ask for three rhythms, and each asks with one modifier
+ * class of its own rather than with another copy of this box.
+ *
+ * The count is the band's right end: the band is a flex line, so the reading is pushed there with
+ * `margin-left: auto`, and it takes no padding of its own (the 4px above belongs to a count standing
+ * under a head, not to one standing on a rule). */
+.superworker-page .superworker-band {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 12px 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-band .superworker-count {
+  margin-left: auto;
+  padding-top: 0;
+}
+
+/* The node board's two ends sit closer: its band holds a three-segment switch and one reading. */
+.superworker-page .superworker-band.is-board {
+  gap: 14px;
+}
+
+/* The spark page's cards start one step under the band's own bottom line. */
+.superworker-page .superworker-band.is-spark {
+  padding-bottom: 10px;
+}
+
+/* The issue page keeps a taller band: its strip is the instrument, and it needs the breathing room
+ * the other two bands spend on the gap. */
+.superworker-page .superworker-band.is-register {
+  padding: 14px 0 16px;
+}
+
 .superworker-page .superworker-pill {
   display: inline-flex;
   align-items: center;
@@ -498,11 +566,13 @@
 }
 
 /* A drawing that is mounted but not the one in front keeps its place — the map's camera, the
- * list's folds and its scroll — and draws nothing. A box of its own (`display: flex`, a grid)
- * out-ranks the browser's default `display: none` for the attribute, so the pane says it once
- * for every drawing inside it. */
-.superworker-page .superworker-pane [hidden] {
-  display: none;
+ * list's folds and its scroll — and draws nothing. The panel states a `display` of its own on
+ * nearly every box (a flex column, a grid), and that out-ranks the browser's default `display: none`
+ * for the attribute — so the attribute is given its meaning back for the whole page, once, and a
+ * sheet that writes a box never has to remember a guard of its own. `!important` because the
+ * declaration competes with those later, equally specific `display` rules. */
+.superworker-page [hidden] {
+  display: none !important;
 }
 
 .superworker-page .superworker-sec {
@@ -705,6 +775,93 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* ---- the reading card ------------------------------------------------------
+ * The two reading pages — the instructions column and the ideas field — stand the same card: one
+ * fill, one hairline, one corner, a sentence that leads, its note under it, and a foot that folds
+ * the readings in beside the hands the record allows. The two sheets keep only what their own page
+ * adds (a column's padding, the spark's weight, the annotation's indent, the different note inks),
+ * so the card's shape and its hover courtesy are stated once here instead of twice over.
+ *
+ * The courtesy is the same on both: out of the ink until the pointer or the keyboard reaches the
+ * card, and always standing on a page the reader cannot hover. */
+.superworker-page .superworker-ins,
+.superworker-page .superworker-spark-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.superworker-page .superworker-ins-text,
+.superworker-page .superworker-spark-title {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.superworker-page .superworker-ins-note,
+.superworker-page .superworker-spark-note {
+  min-width: 0;
+  font: var(--dsw-font-xxs-12);
+  line-height: 18px;
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.superworker-page .superworker-ins-foot,
+.superworker-page .superworker-spark-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+
+.superworker-page .superworker-ins-meta,
+.superworker-page .superworker-spark-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-caption);
+}
+
+.superworker-page .superworker-ins-mark,
+.superworker-page .superworker-spark-state {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-ins .superworker-mini,
+.superworker-page .superworker-spark-card .superworker-spark-acts .superworker-mini {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.superworker-page .superworker-ins:hover .superworker-mini,
+.superworker-page .superworker-ins:focus-within .superworker-mini,
+.superworker-page .superworker-spark-card:hover .superworker-spark-acts .superworker-mini,
+.superworker-page .superworker-spark-card:focus-within .superworker-spark-acts .superworker-mini {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .superworker-page .superworker-ins .superworker-mini,
+  .superworker-page .superworker-spark-card .superworker-spark-acts .superworker-mini {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 /* ---- the width handle ------------------------------------------------------
  * One object on this panel: the seam between the detail pane's two halves. It
  * stands in the flow and moves the sidebar's width; the body swaps, the window
@@ -757,10 +914,16 @@
  * in, never scrolling away with the pane's own list. The stack hangs from the pane's right edge,
  * so whatever unfolds grows upward and leftward out of the disc — the motion leaves from the
  * element that was pressed, and nothing here animates a box that was never measured. */
+.superworker-page .superworker-corner-host {
+  /* The container a launch corner hangs on. Stated here with the corner itself, so a pane that
+   * carries one cannot be given the disc and forget what the disc is positioned against. */
+  position: relative;
+}
+
 .superworker-page .superworker-ofab {
   position: absolute;
-  right: 14px;
-  bottom: 14px;
+  right: var(--superworker-corner);
+  bottom: var(--superworker-corner);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -852,10 +1015,12 @@
   gap: 8px;
 }
 
-/* The unfold: opacity and a short rise out of the disc — the same motion the overview's doors
- * make, so every version of the corner unfolds the same way. The reduced-motion rule at the top
- * of this sheet spends the travel away and keeps the fold instant. */
-.superworker-page .superworker-ofab-form {
+/* The unfold: opacity and a short rise out of the disc. One motion, so one class carries it — the
+ * compact form here and the overview's doors both wear `superworker-unfold` and state nothing of
+ * their own about it, and a change to the distance, the clock or the easing moves both corners at
+ * once. The reduced-motion rule at the top of this sheet spends the travel away and keeps the fold
+ * instant. */
+.superworker-page .superworker-unfold {
   opacity: 0;
   visibility: hidden;
   transform: translateY(6px);
@@ -863,7 +1028,7 @@
   pointer-events: none;
 }
 
-.superworker-page .superworker-ofab.is-open .superworker-ofab-form {
+.superworker-page .superworker-ofab.is-open .superworker-unfold {
   opacity: 1;
   visibility: visible;
   transform: none;

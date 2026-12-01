@@ -23,6 +23,10 @@ export const SHEETS = [
   { sheet: 'milestones.css', root: '.superworker-page' },
   { sheet: 'register.css', root: '.superworker-issue' },
   { sheet: 'settings.css', root: '.superworker-page' },
+  /* The panel's section inside DSH's settings is a page root of its own: it is drawn outside the
+   * panel tree, so its rules lead with its own class. `standalone` marks the sheet the build also
+   * hands out under its own module — that slot injects it without the panel's page around it. */
+  { sheet: 'settings-section.css', root: '.superworker-settings-page', standalone: true },
 ]
 
 /**

@@ -431,17 +431,25 @@ const MARKS = [
   { what: 'detail row mark · running', where: '.superworker-row .superworker-state.is-run', decl: '.superworker-state.is-run', property: 'color', ink: 'var(--superworker-state-run)', ground: '--dsw-alias-bg-base', tier: null },
   { what: 'map card · running', where: '.superworker-mnode .superworker-state.is-run', decl: '.superworker-state.is-run', property: 'color', ink: 'var(--superworker-state-run)', ground: '--dsw-alias-bg-layer-2', tier: null },
   { what: 'issue pool mark · open', where: '.superworker-cell.is-open', property: 'box-shadow', ink: 'var(--superworker-state-gate)', ground: '--dsw-alias-bg-base', tier: null },
-  /* The delete dialog's alert zone: the bar is the mark, and the layer the dialog
-   * itself stands on is its ground — the amber tint under the sentence is 8%, so the
-   * bar reads against that layer and the check can keep saying so. */
-  { what: 'delete-this row · alert zone left edge', where: '.superworker-del-warn', property: 'box-shadow', ink: 'var(--dsw-alias-state-warn-primary)', ground: '--dsw-alias-bg-layer-2', tier: null },
+  /* The guide's numbered steps: each is a mark a reader resolves on its own, in its own hue, on the
+   * same hue's 13–14% tint laid over the dialog's surface. One row per place, because the three
+   * steps state three inks; the route step keeps the theme's business hue, which clears the floor on
+   * its tint, and the other two take the panel's inks (`tokens.css`) for the reason stated there. */
+  { what: 'guide step number · the route', where: '.superworker-guide-step.is-route .superworker-guide-num', property: 'color', ink: 'var(--dsw-alias-state-business-primary)', ground: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 13%, transparent)', under: 'var(--dsw-alias-bg-layer-2)', tier: 'A' },
+  { what: 'guide step number · the conduct', where: '.superworker-guide-step.is-conduct .superworker-guide-num', property: 'color', ink: 'var(--superworker-state-done-ink)', ground: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 13%, transparent)', under: 'var(--dsw-alias-bg-layer-2)', tier: 'A' },
+  { what: 'guide step number · the track', where: '.superworker-guide-step.is-track .superworker-guide-num', property: 'color', ink: 'var(--superworker-state-gate-ink)', ground: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent)', under: 'var(--dsw-alias-bg-layer-2)', tier: 'A' },
+  /* The delete dialog's alert zone: the bar is the mark, and the ground it is drawn on is the zone
+   * itself — the panel's shared gate ground, the 8% warm wash `tokens.css` states. Reading the ground
+   * off the token (rather than naming the layer the dialog stands on) is what keeps this row honest if
+   * the panel separates its gate hue from the theme's warn alias. */
+  { what: 'delete-this row · alert zone left edge', where: '.superworker-del-warn', property: 'box-shadow', ink: 'var(--superworker-state-gate)', ground: '--superworker-gate-ground', tier: null },
   /* The overview's own marks. The node rail's bars stand in a dense column read as mass — the
    * lane's ground is the page's base, which nothing in the panel paints over — so the rail
    * answers the dense floor, and the bar's ink is read as painted (the colour-mix's alpha
    * composited over that ground). Each bar is the inside of its button: the button is the hit
    * area and paints nothing, the rule inside it is the mark. The warn and error families keep
    * the convention above: the theme's own hue, read for the record. */
-  { what: 'overview rail bar · an idle step', where: '.superworker-orail b', property: 'background', ink: 'color-mix(in srgb, var(--superworker-ink-1) 26%, transparent)', ground: '--dsw-alias-bg-base', tier: 'B' },
+  { what: 'overview rail bar · an idle step', where: '.superworker-orail b', property: 'background', ink: 'var(--superworker-ink-rail)', ground: '--dsw-alias-bg-base', tier: 'B' },
   { what: 'overview rail bar · the step the stage draws', where: '.superworker-orail button.is-on b', property: 'background', ink: 'var(--superworker-ink-1)', ground: '--dsw-alias-bg-base', tier: 'B' },
   { what: 'overview rail bar · a step at a person\'s gate', where: '.superworker-orail button.is-need b', property: 'background', ink: 'color-mix(in srgb, var(--superworker-state-gate) 70%, transparent)', ground: '--dsw-alias-bg-base', tier: null },
   { what: 'overview rail bar · a step with nobody on it', where: '.superworker-orail button.is-broken b', property: 'background', ink: 'var(--superworker-state-fail)', ground: '--dsw-alias-bg-base', tier: null },

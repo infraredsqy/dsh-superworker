@@ -15,7 +15,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readInstructions, readProject } from '../src/model/index.ts'
-import { instructionScopeWord, stampOf } from '../src/client/words.ts'
+import { gateTitle, gateWord, instructionScopeWord, momentTitle, rowTitle, stampOf } from '../src/client/words.ts'
 import { zh } from '../src/client/locales/zh.ts'
 import { en } from '../src/client/locales/en.ts'
 import { AT, instruction, node, cycle, record } from './helpers/record-fixtures.mjs'
@@ -84,4 +84,31 @@ test('each turn reads with the age phrase in its language\'s own order, from the
 test('a cell with no moment at all says nothing, and the caller draws no reading', () => {
   const blank = readingOf({})
   assert.equal(stampOf(t, blank, at), '', 'no moment is no sentence — an empty string, never a bare verb')
+})
+
+/* ---- The row's hover title: the exact hour, gated or not ------------------- */
+
+/** One step of a line's walk: the model reads a manual cell's gate moment off the step that took it. */
+const stepOf = (node, started, ended, result) => ({ node, started_at: started, ended_at: ended, result })
+
+test('a gate with no moment still names the cell\'s exact hour, after the gate\'s word', () => {
+  const manual = readingOf({ mode: 'manual', created_at: '2026-03-01T08:00:00.000Z' })
+  assert.equal(manual.gate.kind, 'manual', 'the fixture stands a manual gate')
+  assert.equal(manual.gate.since, null, 'the fixture gate names no moment')
+  assert.equal(momentTitle(t, manual, at).length > 0, true, 'the cell itself has a moment to name')
+
+  const title = rowTitle(t, manual, at, false)
+  assert.equal(title, `${gateWord(t, manual.gate)} · ${momentTitle(t, manual, at)}`, 'the gate word leads, the cell\'s own clock follows')
+  assert.match(title, /\d{2}:\d{2}/u, 'the hover title carries the exact clock the card\'s face carries')
+})
+
+test('a gate that names its own moment says that clock once, and it is the same moment', () => {
+  const manual = readingOf(
+    { mode: 'manual' },
+    [cycle({ path: [stepOf('n', '2026-03-10T11:55:00.000Z', null, null)] })],
+  )
+  assert.equal(manual.gate.since?.getTime(), Date.parse('2026-03-10T11:55:00.000Z'), 'the gate names the moment the step took the cell')
+  const title = rowTitle(t, manual, at, false)
+  assert.equal(title, gateTitle(t, manual, at), 'the gate\'s title already says the moment: it is the whole reading')
+  assert.equal(title.match(/\d{2}:\d{2}/gu)?.length, 1, 'the gate\'s moment is not said twice')
 })
