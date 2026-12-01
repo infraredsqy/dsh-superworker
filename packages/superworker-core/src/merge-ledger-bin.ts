@@ -39,30 +39,20 @@ const dryRun = argv.includes('--dry-run');
 const sides = argv.filter((arg) => arg !== '--dry-run');
 const [base, ours, theirs, path] = sides;
 
-const io = {
-  stdout: (text: string): void => {
-    process.stdout.write(text);
-  },
-  stderr: (text: string): void => {
-    process.stderr.write(text);
-  },
-};
-
 if (base === undefined || ours === undefined || theirs === undefined) {
-  io.stderr(
+  // The one line this shell writes itself: the driver's own default output stream is the process's,
+  // and a usage refusal never reaches the driver at all.
+  process.stderr.write(
     "sw-merge-ledger: git hands a merge driver four arguments (%O %A %B %P: the common side, " +
       'this side, the other side, and the path in the repository)\n',
   );
   procWithExitCode.exitCode = 2;
 } else {
-  procWithExitCode.exitCode = await runMergeDriver(
-    {
-      base,
-      ours,
-      theirs,
-      ...(path === undefined || path === '' ? {} : { path }),
-      ...(dryRun ? { dryRun: true } : {}),
-    },
-    io,
-  );
+  procWithExitCode.exitCode = await runMergeDriver({
+    base,
+    ours,
+    theirs,
+    ...(path === undefined || path === '' ? {} : { path }),
+    ...(dryRun ? { dryRun: true } : {}),
+  });
 }

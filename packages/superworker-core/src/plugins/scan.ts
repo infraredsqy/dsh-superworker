@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { envPluginsDir } from '../env';
+import { isMissingPath } from '../fs-helpers';
 import { readJsonFile } from '../jsonio';
 import { byName } from './cells';
 import type { PluginDeclaration, PluginFolder, PluginImplModule } from './types';
@@ -54,11 +55,13 @@ function sortedNames(dir: string): string[] {
  * not count as a plugin (build output and odds and ends).
  */
 export async function loadPlugins(dir: string): Promise<PluginScan> {
-  if (!existsSync(dir)) return { folders: [], problems: [] };
-  let stat: Awaited<ReturnType<typeof statSync>>;
+  let stat: ReturnType<typeof statSync>;
   try {
     stat = statSync(dir);
   } catch (error) {
+    // Absent is the normal state (no plugins installed here); any other reading is a problem the
+    // caller sees, not an empty folder set — the foundation's one distinction (`fs-helpers`).
+    if (isMissingPath(error)) return { folders: [], problems: [] };
     return { folders: [], problems: [scanSentence(dir, error)] };
   }
   if (!stat.isDirectory()) {

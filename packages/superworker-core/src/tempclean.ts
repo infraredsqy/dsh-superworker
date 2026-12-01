@@ -2,7 +2,8 @@ import { readdirSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cycleHoldingIds, readStateLedger } from './cycles.ts';
-import { isMissingPath } from './fs-helpers.ts';
+import { isDirectoryThere, isMissingPath } from './fs-helpers.ts';
+import { readNodeTable, resolveNodeId } from './graph.ts';
 import { nodeTempDir, type RecordPaths } from './paths.ts';
 
 /**
@@ -59,7 +60,14 @@ export interface CleanTempReport {
   readonly removed: readonly CleanTempEntry[];
 }
 
-/** Clean the leftover `temp/` directories: list or delete each node's process-artifact directory. */
+/**
+ * Clean the leftover `temp/` directories: list or delete each node's process-artifact directory.
+ *
+ * A node named on the line reads through the engine's one id resolution (`readNodeTable` +
+ * `resolveNodeId`): the full id or a prefix long enough to be unique names the one node, an id the
+ * graph does not hold is refused, and a prefix matching several nodes is refused rather than swept —
+ * the graph layer's one reading, so this sweep cannot delete several nodes' temp under one name.
+ */
 export async function cleanTemp(
   paths: RecordPaths,
   options: CleanTempOptions = {},
@@ -67,13 +75,16 @@ export async function cleanTemp(
   const held = await heldNodeIds(paths);
   const targets: CleanTempEntry[] = [];
   const running: CleanTempEntry[] = [];
+  // One node by name, or every node directory when none was named.
+  const only =
+    options.node === undefined || options.node === ''
+      ? null
+      : resolveNodeId(options.node, (await readNodeTable(paths)).nodes);
 
   for (const name of nodeDirectoryNames(paths.nodesDir)) {
-    if (options.node !== undefined && name !== options.node && !name.startsWith(options.node)) {
-      continue;
-    }
+    if (only !== null && name !== only) continue;
     const dir = nodeTempDir(paths, name);
-    if (!isDirectory(dir)) continue;
+    if (!isDirectoryThere(dir)) continue;
     const entry: CleanTempEntry = {
       name,
       node: name,
@@ -94,7 +105,7 @@ export async function cleanTemp(
       } catch {
         // A half-deleted directory will still be listed next time; it is not counted as cleaned here.
       }
-      if (!isDirectory(entry.dir)) removed.push(entry);
+      if (!isDirectoryThere(entry.dir)) removed.push(entry);
     }
   }
   return { targets, running, removed };
@@ -133,16 +144,6 @@ function measure(dir: string): { files: number; bytes: number } {
   };
   walk(dir);
   return { files, bytes };
-}
-
-/** Whether this location is a directory; a missing one answers "no such cell", and any other disk error is thrown as it is. */
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch (error) {
-    if (isMissingPath(error)) return false;
-    throw error;
-  }
 }
 
 /**

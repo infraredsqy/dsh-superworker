@@ -18,11 +18,12 @@
  * about a workspace root — is there one, can it be recognised, may it be moved — and carries the
  * sentence the panel's link hands to a person.
  */
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { GitRunner } from './git.ts';
-import { INIT_MARKERS } from './initledger.ts';
-import { RECORD_DIR_NAME } from './paths.ts';
+import { isDirectoryThere, isFileThere, isOccupied } from './fs-helpers.ts';
+import { carriesInitMarks, saysTracked, trackedDirArgs } from './initledger.ts';
+import { RECORD_DIR_NAME, ledgerLockIn, worktreesIn } from './paths.ts';
 
 /**
  * The record directory as it was spelled before the rename. This is the only copy of that literal
@@ -37,37 +38,24 @@ export function legacyRecordDir(root: string): string {
 
 /**
  * Whether this root holds a directory under the old name at all. A path that cannot be stat-ed is
- * not one: an unreadable root answers as the workspace that never had a record.
+ * not one: a root that is not there answers as the workspace that never had a record (a directory
+ * that is there but cannot be read is thrown — the foundation's one reading, `isDirectoryThere`).
  */
 export function hasLegacyRecord(root: string): boolean {
-  try {
-    const dir = legacyRecordDir(root);
-    return existsSync(dir) && statSync(dir).isDirectory();
-  } catch {
-    return false;
-  }
+  return isDirectoryThere(legacyRecordDir(root));
 }
 
 /**
- * Whether the old directory is one `init` laid down: the same two marks every record directory
- * carries, `.gitignore` and `.gitattributes`. A `.pf` that is not marked is somebody else's
- * directory that happens to share the name, and the pipeline treats it as absent every place but
- * `migrate`, which says so rather than guessing.
+ * Whether the old directory is one `init` laid down: the same marks every record directory carries,
+ * `.gitignore` and `.gitattributes`. A `.pf` that is not marked is somebody else's directory that
+ * happens to share the name, and the pipeline treats it as absent every place but `migrate`, which
+ * says so rather than guessing.
  *
- * The marks are asked of the layout table (`INIT_MARKERS`), not restated here: the day a third mark
- * lands, both readings learn it at once.
+ * The marks are asked by the layout's one reading (`carriesInitMarks`, over the table's `INIT_MARKERS`),
+ * not restated here: the day a third mark lands, both readings learn it at once.
  */
 export function isRecognizableLegacyRecord(root: string): boolean {
-  if (!hasLegacyRecord(root)) return false;
-  const dir = legacyRecordDir(root);
-  return INIT_MARKERS.every((marker) => {
-    const path = join(dir, marker);
-    try {
-      return existsSync(path) && statSync(path).isFile();
-    } catch {
-      return false;
-    }
-  });
+  return hasLegacyRecord(root) && carriesInitMarks(legacyRecordDir(root));
 }
 
 /**
@@ -129,37 +117,29 @@ export function migrationRefusalSentence(
 /**
  * Whether one record directory an `init` laid down holds a worktree of the parallel mode. The
  * directory is the record tree's own, not a repository's: an empty `worktrees/` is a worktree
- * reading of zero.
+ * reading of zero. The location comes from `paths.ts` (`worktreesIn`), the one module that spells it.
  */
 function holdsWorktrees(recordDir: string): boolean {
-  const dir = join(recordDir, 'worktrees');
-  try {
-    return existsSync(dir) && statSync(dir).isDirectory() && readdirSync(dir, { withFileTypes: true }).length > 0;
-  } catch {
-    return false;
-  }
+  const dir = worktreesIn(recordDir);
+  return isDirectoryThere(dir) && readdirSync(dir, { withFileTypes: true }).length > 0;
 }
 
 /** Whether the cross-process lock is present: a run that holds it is a run that must not be moved. */
 function lockHeld(recordDir: string): boolean {
-  try {
-    return existsSync(join(recordDir, 'meta', 'ledger.lock'));
-  } catch {
-    return false;
-  }
+  return isFileThere(ledgerLockIn(recordDir));
 }
 
 /**
  * Whether the project's git tracks the old record directory. Asked through the injected runner and
- * nothing else: the engine starts no process, and a git that cannot answer is read as "not
- * tracked" — the migration then proceeds and the tracked-directory check `init` performs catches
- * the mistake before a byte lands.
+ * nothing else: the engine starts no process, the argv and the reading of the answer come from the
+ * one git-facts table (`initledger.trackedDirArgs` / `saysTracked`), and a git that cannot answer is
+ * read as "not tracked" — the migration then proceeds and the tracked-directory check `init` performs
+ * catches the mistake before a byte lands.
  */
 async function trackedByProjectGit(root: string, git: GitRunner | undefined): Promise<boolean> {
   if (git === undefined) return false;
   try {
-    const listing = await git.run(root, ['ls-files', '--', LEGACY_DIR_NAME]);
-    return listing.code === 0 && listing.stdout.trim() !== '';
+    return saysTracked(await git.run(root, trackedDirArgs(LEGACY_DIR_NAME)));
   } catch {
     return false;
   }
@@ -180,7 +160,7 @@ export async function migrationPreconditions(
   const recordDir = join(root, RECORD_DIR_NAME);
   if (!hasLegacyRecord(root)) return { ready: false, refusal: 'absent' };
   if (!isRecognizableLegacyRecord(root)) return { ready: false, refusal: 'unrecognizable' };
-  if (existsSync(recordDir)) return { ready: false, refusal: 'both-present' };
+  if (isOccupied(recordDir)) return { ready: false, refusal: 'both-present' };
   if (await trackedByProjectGit(root, git)) return { ready: false, refusal: 'tracked-by-git' };
   if (lockHeld(legacyDir)) return { ready: false, refusal: 'locked' };
   if (holdsWorktrees(legacyDir)) return { ready: false, refusal: 'worktrees' };

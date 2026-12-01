@@ -1,6 +1,7 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isFileThere } from '../fs-helpers';
 import { sourceCells } from './cells';
 import { conflicts, folderProblems, usable } from './declare';
 import { doorForAction, noDoor, noneThisRound, previewDoorOf, raisedDoor, wrongAnswer } from './doors';
@@ -31,7 +32,7 @@ export async function verifyPlugins(folders: readonly PluginFolder[]): Promise<s
   problems.push(...conflicts(folders));
   // Loading comes first: the runtime problem table has to be filled before the checks below can read it.
   for (const folder of folders) {
-    if (existsSync(implPathOf(folder))) await implOf(folder);
+    if (isFileThere(implPathOf(folder))) await implOf(folder);
   }
   // The runtime problem table is keyed by implementation entry path, so only this batch's own folders are reported (a broken plugin of another project does not mix in).
   const ownPaths = new Set(folders.map((f) => implPathOf(f)));
@@ -43,7 +44,7 @@ export async function verifyPlugins(folders: readonly PluginFolder[]): Promise<s
     const decl = folder.decl;
     if (decl === null) continue;
     // The computing function of a claimed source: only whether the name is there is checked, it is never called — a number is taken when a runtime timing asks for it.
-    const impl = existsSync(implPathOf(folder)) ? await implOf(folder) : null;
+    const impl = isFileThere(implPathOf(folder)) ? await implOf(folder) : null;
     if (impl === null) continue;
     for (const [source, cell] of Object.entries(sourceCells(decl))) {
       const by = (impl as Record<string, unknown>)[cell.by];
@@ -70,7 +71,7 @@ export async function previewGaps(folders: readonly PluginFolder[]): Promise<str
     const record = decl as Record<string, unknown>;
     const door = doorForAction(record.action);
     if (door === null) continue;
-    const impl = existsSync(implPathOf(folder)) ? await implOf(folder) : null;
+    const impl = isFileThere(implPathOf(folder)) ? await implOf(folder) : null;
     if (impl === null) continue; // a load failure is the `plugins` check's own line
     const cells = impl as Record<string, unknown>;
     if (typeof cells[door] !== 'function') continue; // "no door at all" is a problem, not a gap

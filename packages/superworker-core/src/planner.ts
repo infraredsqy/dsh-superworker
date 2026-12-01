@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import type {
   AskPlan,
   DispatchPlan,
@@ -34,6 +33,7 @@ import {
   short,
   type NodeMap,
 } from './graph';
+import { isFileThere } from './fs-helpers';
 import { readJsonFile } from './jsonio';
 import {
   launchDir,
@@ -124,7 +124,7 @@ export interface CellState extends CellMaterial {
   readonly ticket: Record<string, unknown> | null;
 }
 
-/** Read one cell's material and claim (`CellMaterial`): two `exists` calls, no record read. */
+/** Read one cell's material and claim (`CellMaterial`): two presence questions (`fs-helpers.isFileThere`), no record read. */
 export async function materialOf(
   root: string,
   cycleId: string,
@@ -132,8 +132,8 @@ export async function materialOf(
 ): Promise<CellMaterial> {
   const paths = recordPaths(root);
   return {
-    prompt_on_disk: existsSync(launchPromptPath(paths, cycleId, nodeId)),
-    started: existsSync(startedMarkerPath(paths, cycleId, nodeId)),
+    prompt_on_disk: isFileThere(launchPromptPath(paths, cycleId, nodeId)),
+    started: isFileThere(startedMarkerPath(paths, cycleId, nodeId)),
   };
 }
 

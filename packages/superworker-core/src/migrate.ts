@@ -1,28 +1,20 @@
 import { readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { GitRunner } from './git';
-import { isExistingPath, isMissingPath, messageOf } from './fs-helpers';
+import { isExistingPath, isFileThere, messageOf } from './fs-helpers';
 import {
-  excludeDecoder,
-  excludeLineFor,
-  gitPathOf,
-  isFileThere,
   mergeDriverCommand,
+  probeCheckout,
   repairLayoutFile,
+  updateExcludeFile,
   withExcludeLine,
   writeMergeDriverKeys,
 } from './initledger';
-import {
-  atomicWriteBytes,
-  atomicWriteJson,
-  exclusiveCreateBytes,
-  jsonOptionsForRecord,
-  readJsonFile,
-} from './jsonio';
+import { exclusiveCreateBytes } from './jsonio';
 import { withLedgerLock } from './ledgerlock';
 import { LEGACY_DIR_NAME, legacyRecordDir, migrationPreconditions, migrationRefusalSentence } from './legacy';
 import type { MigrationRefusal } from './legacy';
-import { RECORD_DIR_NAME, globalConfigPath, globalHomeDir, recordPaths } from './paths';
+import { RECORD_DIR_NAME, configIn, globalConfigPath, globalHomeDir, recordPaths } from './paths';
 import type { RecordPaths } from './paths';
 
 /**
@@ -45,12 +37,19 @@ import type { RecordPaths } from './paths';
  *   directory's own `.gitattributes` is brought to the current constant bytes; the driver is
  *   re-registered in the absolute form; the machine layer's settings are **copied**, never moved (an
  *   install that has not moved yet keeps answering where it always did), and a settings file already
- *   at the new home is kept, because it is newer than anything migration may add; the issue pool's
- *   `plan_path` values follow the directory, because a value still naming the old one is a directory
- *   the pipeline would recreate on its next write.
+ *   at the new home is kept, because it is newer than anything migration may add.
+ * - **A record another module owns is handed to that module, never written from here.** The issue
+ *   pool's `plan_path` values follow the directory, but the pool belongs to the issue plugin: the
+ *   migration reads no byte of it and writes none, it hands the two directory names to the pool's own
+ *   writer (the `poolPlanPaths` seam), which counts the values still naming the old one and repoints
+ *   them under its own lock (`<record>/meta/issues.lock`). What comes back is reported: how many still
+ *   named it, how many were repointed. The same reading keeps the machine layer out of the project
+ *   tree's lock — the copy holds `<home>`'s own record lock, taken after the project tree's is released.
  * - **The migrated tree is a record tree like any other once it has moved.** The steps that write
  *   into it run under its own record lock, the same protocol every engine writer holds; the rename
- *   itself runs before that lock exists to hold, and the preconditions are what gate it.
+ *   itself runs before that lock exists to hold, and the preconditions are what gate it. One operation
+ *   never holds two locks: every step that acts on another record runs after this tree's lock is
+ *   released, in sequence.
  */
 
 /** One generation this engine can move: the word a person types, and the one line about what a workspace of that generation holds. */
@@ -68,12 +67,40 @@ export const KNOWN_GENERATIONS: readonly KnownGeneration[] = [
   { id: '0.1.0', label: 'the records 0.1.x wrote' },
 ];
 
+/** What one hand-over of the issue pool's plan paths read and did. */
+export interface PlanPathHandoverReading {
+  /** How many `plan_path` values still named the old record directory when the pool's own writer was asked. */
+  readonly pending: number;
+  /** How many of those the pool's writer repointed under its own lock. */
+  readonly rewritten: number;
+}
+
+/**
+ * The issue pool's `plan_path` step, handed in by the layer that owns that record.
+ *
+ * The pool belongs to the issue plugin (`rules.md`, the ownership rule), whose writer holds
+ * `<record>/meta/issues.lock` — so the migration never reads nor writes `issues.json`: it hands over
+ * the two record-directory names, and the implementor counts the values still naming the old one and
+ * repoints them in the pool's own byte contract, under that lock. The two numbers come back to be
+ * reported; a throw is one warning sentence, never a failed migration.
+ */
+export type PlanPathHandover = (change: {
+  readonly from: string;
+  readonly to: string;
+}) => Promise<PlanPathHandoverReading>;
+
 /** The choices of `migrate`. */
 export interface LedgerMigrateOptions {
   /** The git capability; without it the two git-side attachments are skipped and named in `warnings`. */
   readonly git?: GitRunner;
   /** The machine layer's home; absent, it resolves the way every home does (`paths.globalHomeDir`). */
   readonly homeDir?: string;
+  /**
+   * The issue pool's own writer (`PlanPathHandover`). Not handed in — a caller that does not hold the
+   * pool, such as a test or another embedder — the pool is not looked at, and the report says so in
+   * `warnings` instead of reading `issues.json` behind its owner's back.
+   */
+  readonly poolPlanPaths?: PlanPathHandover;
 }
 
 /** How the exclude attachment read this time. */
@@ -142,7 +169,12 @@ export interface MigrationReport {
   /** The command `merge.superworker.driver` holds after this run; null when it could not be written. */
   mergeDriverCommand: string | null;
   machineLayer: MigrationMachineLayerReading;
-  /** How many `plan_path` values in the issue pool now name the new directory. */
+  /**
+   * How many `plan_path` values in the issue pool still named the old record directory when the pool's
+   * own writer was asked; 0 when there were none, or when no pool writer was handed in.
+   */
+  planPathsPending: number;
+  /** How many of those the pool's own writer repointed under its own lock (`meta/issues.lock`); 0 the same way. */
   planPathsRewritten: number;
   /** One sentence per attachment that did not happen: what was not done, why, and what the workspace is like without it. */
   warnings: string[];
@@ -159,8 +191,9 @@ interface DriverStep extends Step<MigrationDriverReading> {
   readonly command: string | null;
 }
 
-/** The issue pool step's outcome carries the count of rewritten values. */
+/** The issue pool step's outcome carries the two numbers the pool's own writer answered. */
 interface PlanPathStep {
+  readonly pending: number;
   readonly rewritten: number;
   readonly warning?: string;
 }
@@ -194,32 +227,36 @@ export async function migrateLedger(
   // and the record tree's writers hold its lock there from this point on.
   await rename(reading.legacyDir, reading.recordDir);
   const paths: RecordPaths = recordPaths(root);
+  // The project tree's own lock covers the steps that write into this tree, and only those: the two
+  // steps below act on records of their own (the machine layer's file, the issue pool), each under its
+  // own lock and in sequence — one operation never holds two locks.
+  const inside = await withLedgerLock(paths, async () => ({
+    exclude: await moveExcludeLine(root, options.git),
+    gitattributes: await repairDriverAttributes(paths),
+    driver: await registerMigratedDriver(root, options.git),
+  }));
   const warnings: string[] = [];
-  return withLedgerLock(paths, async () => {
-    const exclude = await moveExcludeLine(root, options.git);
-    if (exclude.warning !== undefined) warnings.push(exclude.warning);
-    const gitattributes = await repairDriverAttributes(paths);
-    if (gitattributes.warning !== undefined) warnings.push(gitattributes.warning);
-    const driver = await registerMigratedDriver(root, options.git);
-    if (driver.warning !== undefined) warnings.push(driver.warning);
-    const machineLayer = await copyMachineLayer(options.homeDir);
-    if (machineLayer.warning !== undefined) warnings.push(machineLayer.warning);
-    const planPaths = await rewritePlanPaths(paths);
-    if (planPaths.warning !== undefined) warnings.push(planPaths.warning);
-    return {
-      generation,
-      moved: true,
-      from: reading.legacyDir,
-      to: reading.recordDir,
-      exclude: exclude.reading,
-      gitattributes: gitattributes.reading,
-      mergeDriver: driver.reading,
-      mergeDriverCommand: driver.command,
-      machineLayer: machineLayer.reading,
-      planPathsRewritten: planPaths.rewritten,
-      warnings,
-    };
-  });
+  for (const step of [inside.exclude, inside.gitattributes, inside.driver]) {
+    if (step.warning !== undefined) warnings.push(step.warning);
+  }
+  const machineLayer = await copyMachineLayer(options.homeDir);
+  if (machineLayer.warning !== undefined) warnings.push(machineLayer.warning);
+  const planPaths = await handOverPlanPaths(options.poolPlanPaths);
+  if (planPaths.warning !== undefined) warnings.push(planPaths.warning);
+  return {
+    generation,
+    moved: true,
+    from: reading.legacyDir,
+    to: reading.recordDir,
+    exclude: inside.exclude.reading,
+    gitattributes: inside.gitattributes.reading,
+    mergeDriver: inside.driver.reading,
+    mergeDriverCommand: inside.driver.command,
+    machineLayer: machineLayer.reading,
+    planPathsPending: planPaths.pending,
+    planPathsRewritten: planPaths.rewritten,
+    warnings,
+  };
 }
 
 /**
@@ -237,6 +274,7 @@ function quietReport(generation: string, known?: readonly KnownGeneration[]): Mi
     mergeDriver: 'skipped',
     mergeDriverCommand: null,
     machineLayer: 'skipped',
+    planPathsPending: 0,
     planPathsRewritten: 0,
     warnings: [],
   };
@@ -261,93 +299,36 @@ function refusalError(root: string, refusal: MigrationRefusal): Error {
 
 // ── the exclude line ─────────────────────────────────────────────────────────
 
-/** The opening clause of every exclude warning: the sentence says what the workspace is like without the line. */
-const EXCLUDE_NOT_KEPT_OUT = `the new record directory (${RECORD_DIR_NAME}/) is not kept out of the project repository`;
-
-function notKeptOut(why: string): string {
-  return `${EXCLUDE_NOT_KEPT_OUT}: ${why}.`;
-}
-
 /**
  * Switch the project repository's `info/exclude` to the new directory: the old line out, the new
- * line in. The reader, the splicer and the byte rules are `init`'s own — a file that cannot be
- * re-encoded is not rewritten, and a read failure is never folded to an empty file, because
- * rewriting from a half-reading would drop every other project's line in it. The old spelling is
- * taken out in both forms it is written in: the root-anchored one for a project at the repository
- * root, the prefixed one for a project that sits deeper.
+ * line in. The reader, the splicer, the byte rules and the failure sentences are the one exclude
+ * flow (`initledger.updateExcludeFile`) — nothing here re-reads the file or re-encodes it by hand.
+ * The old spelling is taken out in both forms it is written in: the root-anchored one for a project
+ * at the repository root, the prefixed one for a project that sits deeper.
  */
 async function moveExcludeLine(
   root: string,
   git: GitRunner | undefined,
 ): Promise<Step<MigrationExcludeReading>> {
-  if (git === undefined) {
-    return {
-      reading: 'skipped-not-a-checkout',
-      warning: notKeptOut('the info/exclude line was not written because no git was handed to the engine'),
-    };
-  }
-  const excludePath = await gitPathOf(root, git, '--git-path', 'info/exclude');
-  if (excludePath === null) {
-    return {
-      reading: 'skipped-not-a-checkout',
-      warning:
-        notKeptOut('git would not say where info/exclude is ' +
-          '(rev-parse --git-path info/exclude answered nothing usable)'),
-    };
-  }
-  const newLine = await excludeLineFor(root, git, RECORD_DIR_NAME);
-  if (newLine === null) {
-    return {
-      reading: 'skipped-not-a-checkout',
-      warning:
-        notKeptOut('git would not say where this project sits inside the repository ' +
-          '(rev-parse --show-prefix answered nothing usable)'),
-    };
-  }
-  const oldLine = await excludeLineFor(root, git, LEGACY_DIR_NAME);
-  let bytes: Uint8Array | null = null;
-  try {
-    bytes = await readFile(excludePath);
-  } catch (error) {
-    // Only a file that is not there yet means "no exclude file"; any other read failure is named,
-    // and nothing is written — the same rule `init` reads the file by.
-    if (!isMissingPath(error)) {
-      return {
-        reading: 'failed',
-        warning:
-          `${EXCLUDE_NOT_KEPT_OUT}: ${excludePath} was found but could not be read (${messageOf(error)}), ` +
-          'so rewriting it could drop another project\'s line; nothing was written, and the old line is still there.',
-      };
-    }
-  }
-  let current = '';
-  if (bytes !== null) {
-    try {
-      current = excludeDecoder.decode(bytes);
-    } catch {
-      return {
-        reading: 'failed',
-        warning:
-          `${EXCLUDE_NOT_KEPT_OUT}: ${excludePath}'s bytes are not valid UTF-8, so rewriting it would replace ` +
-          'bytes this engine cannot re-encode; nothing was written, and the old line is still there.',
-      };
-    }
-  }
-  const withoutRootForm = withExcludeLine(current, `/${LEGACY_DIR_NAME}/`, false);
-  const withoutOld = oldLine === null ? withoutRootForm : withExcludeLine(withoutRootForm.text, oldLine, false);
-  const next = withExcludeLine(withoutOld.text, newLine, true);
-  if (next.text === current) return { reading: 'written' };
-  try {
-    await atomicWriteBytes(excludePath, new TextEncoder().encode(next.text));
-  } catch (error) {
-    return {
-      reading: 'failed',
-      warning:
-        `${EXCLUDE_NOT_KEPT_OUT}: ${excludePath} was found but could not be written (${messageOf(error)}); ` +
-        'the old line may still be there and the new one may be missing.',
-    };
-  }
-  return { reading: 'written' };
+  const outcome = await updateExcludeFile(root, await probeCheckout(root, git), {
+    lineNames: [RECORD_DIR_NAME, LEGACY_DIR_NAME],
+    requiredLine: RECORD_DIR_NAME,
+    rewrite: (current, lines) => {
+      const withoutRootForm = withExcludeLine(current, `/${LEGACY_DIR_NAME}/`, false).text;
+      const oldLine = lines[LEGACY_DIR_NAME];
+      const withoutOld =
+        oldLine === null ? withoutRootForm : withExcludeLine(withoutRootForm, oldLine, false).text;
+      return withExcludeLine(withoutOld, lines[RECORD_DIR_NAME]!, true).text;
+    },
+    wording: {
+      goal: `the new record directory (${RECORD_DIR_NAME}/) is not kept out of the project repository`,
+      tail: 'the old line is still there',
+    },
+  });
+  return {
+    reading: outcome.reading,
+    ...(outcome.warning === undefined ? {} : { warning: outcome.warning }),
+  };
 }
 
 // ── the record directory's own .gitattributes ────────────────────────────────
@@ -419,93 +400,96 @@ async function registerMigratedDriver(root: string, git: GitRunner | undefined):
  * a settings file at the new home is somebody's newer writing, not a leftover to overwrite. The
  * landing is the record foundation's exclusive creation, so two runs racing on one target cannot
  * both write it.
+ *
+ * `<home>/.superworker/` is a record directory of its own, and this is its writer's step: the whole
+ * read → create runs under **that** directory's lock (`<home>/.superworker/meta/ledger.lock`) — the
+ * same protocol a project tree's writers hold, its own file, never the project tree's (the caller runs
+ * this after the project tree's lock is released, so the two are held in sequence, never nested).
+ *
+ * The presence gate outside the lock is a plain filesystem read: a home with nothing to copy is not
+ * given `<home>/.superworker/meta/` just by a migration running (the same reason `init` gates its
+ * config landing). The gate asks again inside the lock, so the copy acts on an answer that still holds.
  */
 async function copyMachineLayer(homeDir?: string): Promise<Step<MigrationMachineLayerReading>> {
   const home = globalHomeDir(homeDir);
-  const source = join(home, LEGACY_DIR_NAME, 'config.json');
+  // The old home's spelling comes from `paths.ts`'s one machine-layer builder; the current name's from
+  // `globalConfigPath`. No directory layout is spelled here.
+  const source = configIn(home, LEGACY_DIR_NAME);
   const target = globalConfigPath(homeDir);
   if (isFileThere(target)) return { reading: 'skipped-target-present' };
   if (!isFileThere(source)) return { reading: 'skipped-no-source' };
-  let bytes: Uint8Array;
-  try {
-    bytes = await readFile(source);
-  } catch (error) {
-    return {
-      reading: 'failed',
-      warning:
-        `The machine layer's settings were not copied: ${source} could not be read (${messageOf(error)}). ` +
-        'The old machine layer is untouched, and the settings fall back to the factory defaults until the copy lands.',
-    };
-  }
-  try {
-    await exclusiveCreateBytes(target, bytes);
-    return { reading: 'copied' };
-  } catch (error) {
-    if (isExistingPath(error)) return { reading: 'skipped-target-present' };
-    return {
-      reading: 'failed',
-      warning:
-        `The machine layer's settings were not copied: ${target} could not be written (${messageOf(error)}). ` +
-        'The old machine layer is untouched, and the settings fall back to the factory defaults until the copy lands.',
-    };
-  }
+  return withLedgerLock(recordPaths(home), async () => {
+    if (isFileThere(target)) return { reading: 'skipped-target-present' };
+    if (!isFileThere(source)) return { reading: 'skipped-no-source' };
+    let bytes: Uint8Array;
+    try {
+      bytes = await readFile(source);
+    } catch (error) {
+      return {
+        reading: 'failed',
+        warning:
+          `The machine layer's settings were not copied: ${source} could not be read (${messageOf(error)}). ` +
+          'The old machine layer is untouched, and the settings fall back to the factory defaults until the copy lands.',
+      };
+    }
+    try {
+      await exclusiveCreateBytes(target, bytes);
+      return { reading: 'copied' };
+    } catch (error) {
+      if (isExistingPath(error)) return { reading: 'skipped-target-present' };
+      return {
+        reading: 'failed',
+        warning:
+          `The machine layer's settings were not copied: ${target} could not be written (${messageOf(error)}). ` +
+          'The old machine layer is untouched, and the settings fall back to the factory defaults until the copy lands.',
+      };
+    }
+  });
 }
 
 // ── the issue pool's plan paths ──────────────────────────────────────────────
 
 /**
- * The prefix a `plan_path` value may still carry, spelled as a path segment: the old directory's
- * name at the value's start or behind a separator, and nowhere else — a directory that merely ends
- * in the old name is somebody else's and stays as it is.
+ * Hand the pool's `plan_path` step to the layer that owns that record and report what it answered.
+ *
+ * **No byte of `issues.json` is read or written here.** The pool belongs to the issue plugin: its
+ * values name directories this migration is moving, so the change is handed to its own writer
+ * (`LedgerMigrateOptions.poolPlanPaths`), which counts the values still naming the old directory and
+ * repoints them in the pool's byte contract under `meta/issues.lock`. What the engine reports is that
+ * reading: how many were pending, how many were repointed — and, when no writer was handed in or the
+ * writer failed, one warning naming what the workspace is like without the step (a `plan_path` still
+ * naming the old directory is a directory the pipeline would recreate).
  */
-const OLD_PREFIX = new RegExp(`(^|/)${LEGACY_DIR_NAME.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}/`, 'gu');
-
-/**
- * Rewrite the `plan_path` values of the issue pool that name the old directory, and nothing else in
- * the pool: every other field, free text included, travels through the round-trip untouched. The
- * write is the pool's own byte contract (its writer sorts the keys), so the file on disk stays a
- * file the pool wrote; the pool's own lock is not taken, because the migration runs only where the
- * preconditions found no run in flight — and the step is worth its window, since a value left
- * naming the old directory is a directory the pipeline would recreate.
- */
-async function rewritePlanPaths(paths: RecordPaths): Promise<PlanPathStep> {
-  let value: unknown;
-  try {
-    const read = await readJsonFile(paths.issuesJson, 'issues.json');
-    if (read.kind === 'missing') return { rewritten: 0 };
-    value = read.value;
-  } catch (error) {
+async function handOverPlanPaths(handover: PlanPathHandover | undefined): Promise<PlanPathStep> {
+  const consequence =
+    'a plan_path still naming the old directory makes the pipeline recreate it — consult an agent.';
+  if (handover === undefined) {
     return {
+      pending: 0,
       rewritten: 0,
       warning:
-        `The issue pool's plan paths were not rewritten: ${paths.issuesJson} could not be read as a record ` +
-        `(${messageOf(error)}); a plan path still naming the old directory makes the pipeline recreate it — consult an agent.`,
+        'The issue pool was not asked about its plan paths: the pool belongs to the issue plugin, and no pool ' +
+        `writer was handed to the migration, so nothing of it was read or written; ${consequence}`,
     };
   }
-  const pool = value as { issues?: unknown };
-  if (pool === null || typeof pool !== 'object' || typeof pool.issues !== 'object' || pool.issues === null) {
-    return { rewritten: 0 };
-  }
-  let rewritten = 0;
-  for (const record of Object.values(pool.issues as Record<string, unknown>)) {
-    if (record === null || typeof record !== 'object') continue;
-    const planPath = (record as { plan_path?: unknown }).plan_path;
-    if (typeof planPath !== 'string') continue;
-    const next = planPath.replace(OLD_PREFIX, `$1${RECORD_DIR_NAME}/`);
-    if (next === planPath) continue;
-    (record as { plan_path: string }).plan_path = next;
-    rewritten += 1;
-  }
-  if (rewritten === 0) return { rewritten: 0 };
+  let reading: PlanPathHandoverReading;
   try {
-    await atomicWriteJson(paths.issuesJson, value, jsonOptionsForRecord('issues'));
+    reading = await handover({ from: LEGACY_DIR_NAME, to: RECORD_DIR_NAME });
   } catch (error) {
     return {
+      pending: 0,
       rewritten: 0,
-      warning:
-        `The issue pool's plan paths were read but not rewritten: ${paths.issuesJson} could not be written ` +
-        `(${messageOf(error)}); a plan path still naming the old directory makes the pipeline recreate it — consult an agent.`,
+      warning: `The issue pool's plan paths were not repointed: its own writer failed (${messageOf(error)}); ${consequence}`,
     };
   }
-  return { rewritten };
+  const pending = Number.isFinite(reading.pending) ? reading.pending : 0;
+  const rewritten = Number.isFinite(reading.rewritten) ? reading.rewritten : 0;
+  if (pending <= rewritten) return { pending, rewritten };
+  return {
+    pending,
+    rewritten,
+    warning:
+      `The issue pool's plan paths were only partly repointed: ${pending - rewritten} of ${pending} value(s) ` +
+      `still name the old directory after its writer ran; ${consequence}`,
+  };
 }

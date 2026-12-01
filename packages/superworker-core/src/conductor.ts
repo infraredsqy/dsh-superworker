@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { createDagNamespace } from './dag';
 import { nowSeconds } from './clock';
 import { DOCTOR_GIT_TIMEOUT_MS, mergeDriverCheck, migrationChecks, recordChecks } from './doctor';
@@ -22,7 +22,7 @@ import type { DispatchRequest, Executor, OpenedSession } from './executor';
 import { envModel, envSpawnDryRun } from './env';
 import { RecordError } from './errors';
 import type { GitRunner } from './git';
-import { messageOf } from './fs-helpers';
+import { isFileThere, messageOf } from './fs-helpers';
 import { atomicWriteBytes, atomicWriteJson, jsonOptionsForRecord, readJsonFile, recordTransaction, textBytes } from './jsonio';
 import { assertLedgerInitialized } from './initledger';
 import { materialOf, pinSlots, planNext, promptTextOf, settleClose, settleGate, short } from './planner';
@@ -1028,7 +1028,7 @@ export function createConductorNamespace(
       assertLedgerInitialized(paths);
       const cycle = await resolveCycle(input?.cycle);
       const cycleId = String(cycle.id ?? '');
-      return cycleHoldingIds(cycle).filter((nodeId) => existsSync(startedMarkerPath(paths, cycleId, nodeId)));
+      return cycleHoldingIds(cycle).filter((nodeId) => isFileThere(startedMarkerPath(paths, cycleId, nodeId)));
     },
 
     /**

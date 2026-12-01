@@ -14,10 +14,16 @@ import { fileURLToPath } from 'node:url';
 import type { ConfigLayer } from '../config';
 import { cycleKindOf } from '../cycles';
 import { readNodeTable } from '../graph';
-import type { DagAddManyRow } from '../ledger';
+import type { DagAddManyRow, LedgerMigrateOptions } from '../ledger';
 import { runMergeDriver } from '../ledgermerge/driver';
 import { recordPaths } from '../paths';
 import { cycleDerivedState } from '../planner';
+import { pluginAssemblyOf } from '../plugins/assembly';
+import { createContext } from '../plugins/context';
+import { usable } from '../plugins/declare';
+import { PLAN_PATHS_MOVED_DOOR } from '../plugins/doors';
+import { implOf } from '../plugins/scan';
+import type { PluginContext } from '../plugins/types';
 import { recordRouteSession } from '../sessions';
 import type { NodeResult, NodeStatus } from '../types';
 import { usageError } from './argparse';
@@ -104,12 +110,17 @@ export const registerVerb = run("register", async (call) => {
  * the listing question — no generation named — is answered from the report's own list.
  */
 export const migrateVerb = run("migrate", async (call) => {
-  const { values, positionals, io, superworker } = call;
+  const { values, positionals, io, superworker, root } = call;
   const generation = (positionals[0] ?? [])[0];
-  const report = await superworker.ledger.migrate(generation, {
+  // The pool's `plan_path` values are not the engine's to read or write: the plugin that owns the pool
+  // is asked to carry them across the move (see `poolPlanPathsOf`), and only when a move is asked for.
+  const poolPlanPaths = generation === undefined ? undefined : await poolPlanPathsOf(root, io);
+  const migrateOptions: LedgerMigrateOptions = {
     git: io.git,
     ...(io.homeDir === undefined ? {} : { homeDir: io.homeDir }),
-  });
+    ...(poolPlanPaths === undefined ? {} : { poolPlanPaths }),
+  };
+  const report = await superworker.ledger.migrate(generation, migrateOptions);
   if (values.json === true) return { stdout: pyIndented(report) };
   if (generation === undefined) {
     // The listing question: the engine named what it can move and moved nothing.
@@ -155,12 +166,63 @@ export const migrateVerb = run("migrate", async (call) => {
     failed: 'the machine layer\'s settings could not be copied (the warning below names why)',
   }[report.machineLayer];
   if (machineLayer !== undefined) lines.push(`Machine layer: ${machineLayer}.`);
-  if (report.planPathsRewritten > 0) {
-    lines.push(`Issue pool: ${report.planPathsRewritten} plan_path value(s) rewritten to the new record directory.`);
+  if (report.planPathsPending > 0) {
+    lines.push(
+      `Issue pool: ${report.planPathsPending} plan_path value(s) named the old record directory; its own writer ` +
+        `repointed ${report.planPathsRewritten} of them under the pool's lock.`,
+    );
   }
   for (const warning of report.warnings) lines.push(`Warning: ${warning}`);
   return { stdout: lines.join('\n') };
 });
+
+/**
+ * The one cross-record step of `migrate`, asked of the plugin that owns that record: the issue pool's
+ * `plan_path` values name paths inside the record directory, so a move has to carry them — but the
+ * pool belongs to the issue plugin, who alone writes it under its own lock (`rules.md`). The engine
+ * therefore hands the two directory names over instead of touching `issues.json`: a plugin folder that
+ * carries the migration's door (`PLAN_PATHS_MOVED_DOOR`, `plugins/doors.ts`) is asked, its writer counts
+ * the values still naming the old directory and repoints them, and the counts come back for the report.
+ *
+ * A folder without the door says nothing (an installed set that carries no pool owner leaves the step
+ * undone, which the report names in one warning); a folder that throws is reported the same way by the
+ * migration. Nothing here reads a record or writes one.
+ */
+async function poolPlanPathsOf(
+  root: string,
+  io: WordsIO,
+): Promise<((change: { readonly from: string; readonly to: string }) => Promise<{
+  readonly pending: number;
+  readonly rewritten: number;
+}>) | undefined> {
+  const folders = await pluginAssemblyOf(root, io.pluginsDir).folders();
+  const doors: Array<(change: { readonly from: string; readonly to: string }, ctx: PluginContext) => unknown> = [];
+  for (const folder of folders) {
+    if (!usable(folder)) continue;
+    const impl = await implOf(folder);
+    const door = impl === null ? undefined : impl[PLAN_PATHS_MOVED_DOOR];
+    if (typeof door === 'function') doors.push(door);
+  }
+  if (doors.length === 0) return undefined;
+  // The context is assembled the way every other plugin call gets one; the pool's door reads no knob
+  // and no reading, so the tolerant path's own warnings have nothing to say here.
+  const ctx = createContext({
+    root,
+    folders,
+    warnings: [],
+    ...(io.homeDir === undefined ? {} : { homeDir: io.homeDir }),
+  });
+  return async (change) => {
+    let pending = 0;
+    let rewritten = 0;
+    for (const door of doors) {
+      const reading = (await door(change, ctx)) as { pending?: unknown; rewritten?: unknown } | null;
+      if (typeof reading?.pending === 'number') pending += reading.pending;
+      if (typeof reading?.rewritten === 'number') rewritten += reading.rewritten;
+    }
+    return { pending, rewritten };
+  };
+}
 
 /** `clean-temp`: list (or with `--yes`, remove) every node's `temp/` directory. */
 export const cleanTempVerb = run("clean-temp", async (call) => {

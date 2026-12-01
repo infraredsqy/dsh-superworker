@@ -1,5 +1,5 @@
-import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { isFileThere } from '../fs-helpers';
 import {
   cellOf,
   declOf,
@@ -361,12 +361,12 @@ export function folderProblems(folder: PluginFolder): string[] {
   const out = declarationProblems(folder);
   if (declOf(folder) === null) return out;
   const implPath = join(folder.folder, PLUGIN_IMPL_NAME);
-  if (!existsSync(implPath) || !statSync(implPath).isFile()) {
+  if (!isFileThere(implPath)) {
     out.push(`plugin ${JSON.stringify(folder.name)}: no ${PLUGIN_IMPL_NAME} in ${folder.folder}`);
   }
   for (const entry of usableFiles((declOf(folder) as PluginDeclaration).files)) {
     const path = join(folder.folder, ...entry.split(/[\\/]/));
-    if (!existsSync(path) || !statSync(path).isFile()) {
+    if (!isFileThere(path)) {
       out.push(`plugin ${JSON.stringify(folder.name)}: ${entry} is not in its folder, and its declaration ` +
         `lists it under "files"`);
     }

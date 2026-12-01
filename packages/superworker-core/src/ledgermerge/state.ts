@@ -29,6 +29,7 @@ import {
   stampField,
   stampOf,
   threeWay,
+  unionList,
 } from './generic';
 
 /** The line account: the `cycles` list is walked entry by entry, the remaining fields follow the ordinary rules. */
@@ -109,8 +110,8 @@ function cycleNodes(
   if (got !== UNDECIDED) return got;
   const ids = (value: unknown): string[] =>
     Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
-  const oursIds = ids(oursValue);
-  const merged = [...oursIds, ...ids(theirsValue).filter((id) => !oursIds.includes(id))];
+  // The one union rule (`unionList`): ids are compared by identity.
+  const merged = unionList(ids(oursValue), ids(theirsValue), (mine, other) => mine === other);
   report.decide(`${label}: the colored subgraph takes the union (${merged.length} id(s))`);
   return merged;
 }

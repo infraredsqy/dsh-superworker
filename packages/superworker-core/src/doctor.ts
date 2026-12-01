@@ -1,11 +1,17 @@
-import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { cycleHoldingIds, readStateLedger } from './cycles';
+import { isDirectoryThere, isFileThere, isOccupied } from './fs-helpers';
 import type { GitResult, GitRunner } from './git';
 import {
+  CHECKOUT_PROBE_ARGS,
   LAYOUT_FILE_NAMES,
+  configKeyArgs,
+  configValueOf,
   driverRunsHere,
+  isCheckoutAnswer,
   readAbsoluteForm,
+  saysTracked,
+  trackedDirArgs,
 } from './initledger';
 import {
   hasLegacyRecord,
@@ -57,11 +63,10 @@ export async function recordChecks(
   dag: DagNamespace,
 ): Promise<DoctorCheck[]> {
   const gaps: string[] = [];
-  const initialized = existsSync(paths.recordDir) && statSync(paths.recordDir).isDirectory();
+  const initialized = isDirectoryThere(paths.recordDir);
   if (initialized) {
     for (const name of LAYOUT_FILE_NAMES) {
-      const path = join(paths.recordDir, name);
-      if (!existsSync(path) || !statSync(path).isFile()) gaps.push(`${RECORD_DIR_NAME}/${name} is missing`);
+      if (!isFileThere(join(paths.recordDir, name))) gaps.push(`${RECORD_DIR_NAME}/${name} is missing`);
     }
   }
 
@@ -210,30 +215,27 @@ export async function mergeDriverCheck(
     };
   }
   try {
-    const checkout = await boundedGitAnswer(git, root, ['rev-parse', '--git-common-dir'], timeoutMs);
+    // The three questions and the reading of their answers come from the one git-facts table
+    // (`initledger`): this cell only wraps each of them in its own bound.
+    const checkout = await boundedGitAnswer(git, root, CHECKOUT_PROBE_ARGS, timeoutMs);
     if (checkout.result === null) {
-      return unansweredCell(['rev-parse', '--git-common-dir'], checkout.waitedMs, timeoutMs);
+      return unansweredCell(CHECKOUT_PROBE_ARGS, checkout.waitedMs, timeoutMs);
     }
-    if (checkout.result.code !== 0) {
+    if (!isCheckoutAnswer(checkout.result)) {
       return {
         name: 'merge-driver',
         ok: true,
         detail: 'not a git checkout: there is nowhere to register a merge driver, so nothing is missing',
       };
     }
-    const nameArgs = ['config', '--local', '--get', 'merge.superworker.name'] as const;
+    const nameArgs = configKeyArgs('merge.superworker.name');
     const nameRead = await boundedGitAnswer(git, root, nameArgs, timeoutMs);
     if (nameRead.result === null) return unansweredCell(nameArgs, nameRead.waitedMs, timeoutMs);
-    const driverArgs = ['config', '--local', '--get', 'merge.superworker.driver'] as const;
+    const driverArgs = configKeyArgs('merge.superworker.driver');
     const driverRead = await boundedGitAnswer(git, root, driverArgs, timeoutMs);
     if (driverRead.result === null) return unansweredCell(driverArgs, driverRead.waitedMs, timeoutMs);
-    /** One read key: a key git does not have is absent, not empty (git says so with its exit code and no text). */
-    const readKey = (result: GitResult): string | null => {
-      const value = result.stdout.trim();
-      return result.code === 0 && value !== '' ? value : null;
-    };
-    const name = readKey(nameRead.result);
-    const driver = readKey(driverRead.result);
+    const name = configValueOf(nameRead.result);
+    const driver = configValueOf(driverRead.result);
     // git runs the driver and shows the name; a driver without its label still drives merges, so
     // only the driver key missing is the red state — the label's absence is said, not redded.
     if (driver === null) {
@@ -338,10 +340,11 @@ export async function migrationChecks(
       });
     }
   }
-  if (git !== undefined && existsSync(join(root, RECORD_DIR_NAME))) {
-    const trackedArgs = ['ls-files', '--', RECORD_DIR_NAME] as const;
-    const tracked = await boundedGitAnswer(git, root, trackedArgs, timeoutMs);
-    if (tracked.result !== null && tracked.result.code === 0 && tracked.result.stdout.trim() !== '') {
+  if (git !== undefined && isOccupied(join(root, RECORD_DIR_NAME))) {
+    // The same argv and answer reading `init` refuses on (`initledger`): the doctor's tracked cell and
+    // init's gate ask git one question, worded once.
+    const tracked = await boundedGitAnswer(git, root, trackedDirArgs(RECORD_DIR_NAME), timeoutMs);
+    if (tracked.result !== null && saysTracked(tracked.result)) {
       cells.push({
         name: 'record-tracked',
         ok: false,

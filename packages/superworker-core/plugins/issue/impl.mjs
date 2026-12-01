@@ -69,6 +69,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { main as runCommand, poolWeight } from './tools/commands.mjs';
+import { repointPlanPaths } from './tools/storage.mjs';
 
 // ── The declaration beside this file ─────────────────────────────────────────
 // The names (which reading, which line, which method) live in `plugin.json`; they are not
@@ -378,4 +379,19 @@ function spec(hit, specPath) {
 /** `issue …`: this folder's own tool; the command surface's verbs live in `tools/commands.mjs`. */
 export async function main(argv, ctx) {
   return runCommand(argv, ctx);
+}
+
+// ── The directory move: this plugin's record carried across ──────────────────
+// The engine's `migrate` renames the record directory. The pool's `plan_path` values name paths inside
+// it, so they have to follow — but the pool belongs to this folder, and the engine reads no byte of it.
+// The engine therefore hands the two directory names to this door, and the pool's own writer does the
+// rest under the pool's own lock (`tools/storage.mjs`): one read → change → write, no second writer.
+
+/**
+ * The migration's hand-over: repoint the pool's `plan_path` values that name the old record directory
+ * and answer the two counts the report carries. A door the engine asks of every plugin folder — this
+ * one owns the record those paths live in, so it is the one answering.
+ */
+export async function plan_paths_moved(change, ctx) {
+  return repointPlanPaths(ctx.root, change, ctx.base);
 }

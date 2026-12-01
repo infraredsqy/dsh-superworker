@@ -35,6 +35,7 @@ import {
   sameValue,
   stampField,
   threeWay,
+  unionList,
 } from './generic';
 
 /** The three rungs, low to high: how far each of the graph's three words has got. */
@@ -219,7 +220,9 @@ function dependencies(
   const addedTheirs = theirsValue.filter((dep) => !contains(baseValue, dep));
   const removedTheirs = baseValue.filter((dep) => !contains(theirsValue, dep));
   if (removedOurs.length === 0 && removedTheirs.length === 0) {
-    const merged = [...oursValue, ...theirsValue.filter((dep) => !contains(oursValue, dep))];
+    // The one union rule (`unionList`): edges are compared by value, the same reading the
+    // added / removed sets above take.
+    const merged = unionList(oursValue, theirsValue, sameValue);
     report.decide(
       `${label}: dependencies both sides only added edges -> take the union ${fmt(merged)}`,
     );

@@ -12,11 +12,15 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { answer } from '../src/index';
 import { mergeDriverCommand, readAbsoluteForm } from '../src/initledger';
 import { LEGACY_DIR_NAME, legacyRecordDir } from '../src/legacy';
 import { open } from '../src/open';
 import { RECORD_DIR_NAME, globalConfigPath } from '../src/paths';
+import { pluginBase } from '../src/plugins/base';
+import { repointPlanPaths } from '../plugins/issue/tools/storage.mjs';
 import { git, gitRunner as realGit } from './helpers/git-runner';
 import { SLOW } from './helpers/slow';
 
@@ -25,8 +29,9 @@ import { SLOW } from './helpers/slow';
  * checkout, the old directory carrying init's marks): the rename is the bottom line and the five
  * attachments follow — the exclude line switches names, the record tree's `.gitattributes` comes
  * back to the current constant, the driver is re-registered in the one absolute form, the machine
- * layer's settings are **copied** (never moved, never onto what is already there), and the pool's
- * `plan_path` values follow the directory while every other field travels untouched.
+ * layer's settings are **copied** (never moved, never onto what is already there), and the issue
+ * pool's `plan_path` values follow the directory — through the pool's own writer, which the caller
+ * hands in (`LedgerMigrateOptions.poolPlanPaths`): the migration reads no byte of `issues.json`.
  *
  * The move is judged, not attempted: the five refusals each leave the old tree exactly where it
  * was and hand the job to an agent, an unknown generation is refused before any read, a call with
@@ -138,10 +143,26 @@ function hashTree(dir: string): string {
   return hash.digest('hex');
 }
 
+/**
+ * The issue pool's own writer, handed in the way the word surface hands the plugin's door over: the
+ * migration hands the two directory names out and reads no byte of the pool itself.
+ */
+function poolHandover(project: string): (change: { readonly from: string; readonly to: string }) => Promise<{
+  readonly pending: number;
+  readonly rewritten: number;
+}> {
+  const base = pluginBase();
+  return async (change) => repointPlanPaths(project, change, base);
+}
+
 describe('the six steps, end to end on a real checkout', () => {
-  it.skipIf(!SLOW)('the tree moves, the exclude line and the attributes follow, the driver is re-registered, the machine layer is copied, the plan paths are rewritten', async () => {
+  it.skipIf(!SLOW)('the tree moves, the exclude line and the attributes follow, the driver is re-registered, the machine layer is copied, the plan paths are repointed by the pool\'s own writer', async () => {
     const staged = await stageGeneration010({ home: true });
-    const report = await open(staged.project).ledger.migrate('0.1.0', { git: realGit, homeDir: staged.home });
+    const report = await open(staged.project).ledger.migrate('0.1.0', {
+      git: realGit,
+      homeDir: staged.home,
+      poolPlanPaths: poolHandover(staged.project),
+    });
 
     expect(report.moved).toBe(true);
     expect(report.from).toBe(legacyRecordDir(staged.project));
@@ -173,8 +194,9 @@ describe('the six steps, end to end on a real checkout', () => {
     expect(readFileSync(globalConfigPath(staged.home), 'utf8')).toBe('{"session_host_override":"on"}');
     expect(readFileSync(join(staged.home, LEGACY_DIR_NAME, 'config.json'), 'utf8'))
       .toBe('{"session_host_override":"on"}');
-    // 6. the pool's plan paths follow the directory; the path that merely begins with the old
-    //    name's letters and the free text do not.
+    // 6. the pool's plan paths follow the directory, repointed by the pool's own writer (its own lock,
+    //    its own bytes); the path that merely begins with the old name's letters and the free text do not.
+    expect(report.planPathsPending).toBe(2);
     expect(report.planPathsRewritten).toBe(2);
     const pool = JSON.parse(
       readFileSync(join(staged.project, RECORD_DIR_NAME, 'issues', 'issues.json'), 'utf8'),
@@ -224,12 +246,62 @@ describe('the six steps, end to end on a real checkout', () => {
     expect(report.moved).toBe(true);
     expect(report.exclude).toBe('skipped-not-a-checkout');
     expect(report.mergeDriver).toBe('skipped-no-config');
-    expect(report.warnings).toHaveLength(2);
+    // The two git-side sentences, plus the pool's: no pool writer was handed in, so the migration
+    // says the step was not taken instead of reading `issues.json` behind its owner's back.
+    expect(report.warnings).toHaveLength(3);
     const said = report.warnings.join('\n');
     expect(said).toContain('not kept out of the project repository');
     expect(said).toContain('merge driver');
+    expect(said).toContain('The issue pool was not asked about its plan paths');
     // The machine layer was still asked: an empty walled home has no old settings to copy.
     expect(report.machineLayer).toBe('skipped-no-source');
+    // The engine read nothing and wrote nothing of the pool: absent, it stays absent.
+    expect(existsSync(join(root, RECORD_DIR_NAME, 'issues', 'issues.json'))).toBe(false);
+    expect(report.planPathsPending).toBe(0);
+    expect(report.planPathsRewritten).toBe(0);
+  });
+
+  it('the pool is the owner\'s to write: without a writer handed in, its bytes are not read and not touched', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'superworker-migrate-home-'));
+    homes.push(home);
+    await open(root).ledger.init();
+    renameSync(join(root, RECORD_DIR_NAME), legacyRecordDir(root));
+    // A pool naming the old directory, staged on the old side of the move.
+    const poolDir = join(legacyRecordDir(root), 'issues');
+    mkdirSync(poolDir, { recursive: true });
+    const staged = JSON.stringify({ version: 1, issues: { one: row({ plan_path: `${LEGACY_DIR_NAME}/plan/a.md` }) } }, null, 2);
+    writeFileSync(join(poolDir, 'issues.json'), staged, 'utf8');
+
+    const report = await open(root).ledger.migrate('0.1.0', { homeDir: home });
+    expect(report.moved).toBe(true);
+    // The one step the migration may not take itself: the pool's own writer was not handed in, so the
+    // file travelled with the rename byte for byte and the report names the step it did not take.
+    expect(readFileSync(join(root, RECORD_DIR_NAME, 'issues', 'issues.json'), 'utf8')).toBe(staged);
+    expect(report.planPathsPending).toBe(0);
+    expect(report.planPathsRewritten).toBe(0);
+    expect(report.warnings.join('\n')).toContain('The issue pool was not asked about its plan paths');
+  });
+});
+
+describe('a plain file where the new record directory would go', () => {
+  it('both-present: the move refuses, and the file keeps every byte', async () => {
+    // The precondition asks whether anything is at the new name, not whether it is a directory: a
+    // file somebody else put there is exactly the position a move must not decide by itself.
+    const home = mkdtempSync(join(tmpdir(), 'superworker-migrate-home-'));
+    homes.push(home);
+    await open(root).ledger.init();
+    renameSync(join(root, RECORD_DIR_NAME), legacyRecordDir(root));
+    const occupied = join(root, RECORD_DIR_NAME);
+    const content = 'SOMEONES FILE, NOT A RECORD DIRECTORY\n';
+    writeFileSync(occupied, content, 'utf8');
+
+    await expect(open(root).ledger.migrate('0.1.0', { homeDir: home })).rejects.toThrow(
+      /both .* are here/,
+    );
+    // Judged, not tidied: the file is still a file, byte for byte, and the old tree did not move.
+    expect(statSync(occupied).isFile()).toBe(true);
+    expect(readFileSync(occupied, 'utf8')).toBe(content);
+    expect(existsSync(legacyRecordDir(root))).toBe(true);
   });
 });
 
@@ -357,5 +429,70 @@ describe.skipIf(!SLOW)('the five refusals: each names the fact that stopped the 
     writeFileSync(join(worktree, 'README'), 'a checked-out worktree\n', 'utf8');
     await expectRefusal(staged.project, /worktree/);
     expect(existsSync(join(staged.project, RECORD_DIR_NAME))).toBe(false);
+  });
+});
+
+const SHIPPED_PLUGINS = fileURLToPath(new URL('../plugins/', import.meta.url));
+
+/**
+ * The word surface's own seam (`words/verbs.ts`, `poolPlanPathsOf`): the plugin folder is scanned,
+ * `plan_paths_moved` is taken off every usable folder, and the counts those doors answer are summed
+ * into the report. The engine-level cases above hand the writer in directly and never walk this path.
+ */
+describe('the word surface finds the pool writer through the plugin door', () => {
+  /** init, rename to the old name, and a pool with two old-directory paths plus one look-alike prefix. */
+  async function stagePool(): Promise<{ readonly home: string; readonly pool: string }> {
+    await open(root).ledger.init();
+    renameSync(join(root, RECORD_DIR_NAME), legacyRecordDir(root));
+    const poolDir = join(legacyRecordDir(root), 'issues');
+    mkdirSync(poolDir, { recursive: true });
+    const pool = JSON.stringify(
+      {
+        version: 1,
+        issues: {
+          moved_root: row({ plan_path: `${LEGACY_DIR_NAME}/plan/a.md` }),
+          moved_nested: row({ plan_path: `docs/${LEGACY_DIR_NAME}/plan/b.md` }),
+          kept_prefix: row({ plan_path: `${LEGACY_DIR_NAME}notes/keep.md` }),
+        },
+      },
+      null,
+      2,
+    );
+    writeFileSync(join(poolDir, 'issues.json'), pool, 'utf8');
+    const home = mkdtempSync(join(tmpdir(), 'superworker-migrate-home-'));
+    homes.push(home);
+    return { home, pool };
+  }
+
+  it('a shipped folder handed in: the door is found, 2/2 comes back, and the pool follows the rename', async () => {
+    const staged = await stagePool();
+    const answered = await answer(['migrate', '0.1.0'], {
+      root,
+      homeDir: staged.home,
+      pluginsDir: SHIPPED_PLUGINS,
+    });
+    expect(answered.code).toBe(0);
+    expect(answered.stdout).toContain('Issue pool: 2 plan_path value(s)');
+    expect(answered.stdout).toContain('repointed 2 of them');
+    const pool = JSON.parse(
+      readFileSync(join(root, RECORD_DIR_NAME, 'issues', 'issues.json'), 'utf8'),
+    ) as { issues: Record<string, Record<string, unknown>> };
+    expect(pool.issues.moved_root!.plan_path).toBe(`${RECORD_DIR_NAME}/plan/a.md`);
+    expect(pool.issues.moved_nested!.plan_path).toBe(`docs/${RECORD_DIR_NAME}/plan/b.md`);
+    expect(pool.issues.kept_prefix!.plan_path).toBe(`${LEGACY_DIR_NAME}notes/keep.md`);
+  });
+
+  it('a folder carrying no door: the pool keeps every byte and one WARNING names the step', async () => {
+    const staged = await stagePool();
+    const empty = join(root, '_empty_plugins');
+    mkdirSync(empty);
+    const answered = await answer(['migrate', '0.1.0'], {
+      root,
+      homeDir: staged.home,
+      pluginsDir: empty,
+    });
+    expect(answered.code).toBe(0);
+    expect(answered.stdout).toContain('Warning: The issue pool was not asked about its plan paths');
+    expect(readFileSync(join(root, RECORD_DIR_NAME, 'issues', 'issues.json'), 'utf8')).toBe(staged.pool);
   });
 });

@@ -19,6 +19,7 @@
  * side touched is asked about by nobody.
  */
 
+import { splitPosixSlashes, toPosixSlashes } from '../fs-helpers';
 import { IDEAS_FILE_NAME, SIGNALS_DIR_NAME, STATE_FILE_NAME } from '../paths';
 
 /**
@@ -183,7 +184,7 @@ export type IndexReader = (value: unknown) => EntryIndex;
  */
 export function kindOf(name: string | null | undefined): MergeKind | null {
   if (name === null || name === undefined || name === '') return null;
-  const parts = String(name).replace(/\\/g, '/').split('/');
+  const parts = splitPosixSlashes(String(name));
   const base = parts[parts.length - 1] ?? '';
   for (const row of RECORD_KINDS) {
     if (row.fileName !== null && base === row.fileName) return row.kind;
@@ -347,7 +348,7 @@ export class MergeReport {
 
 /** How a path is spelled in the verdict: forward slashes, a question mark by default. */
 export function displayPath(path: string | null | undefined): string {
-  return path ? String(path).replace(/\\/g, '/') : '?';
+  return path ? toPosixSlashes(String(path)) : '?';
 }
 
 /** How a value is said on a conflict line: a missing key, a deletion, or its JSON. */
@@ -433,6 +434,24 @@ export function keyOrder(...objs: unknown[]): string[] {
     for (const key of Object.keys(obj)) {
       if (!out.includes(key)) out.push(key);
     }
+  }
+  return out;
+}
+
+/**
+ * The union of two list-shaped cells: ours kept whole and in order, then every entry of theirs that
+ * ours does not already hold. `same` is the one judgement of "already holds" the caller states — a
+ * set of ids compares by identity, a list of arbitrary values compares by value (`sameValue`) — so
+ * the rule "ours all stay, theirs appends what is new" is written once instead of once per record.
+ */
+export function unionList<T>(
+  ours: readonly T[],
+  theirs: readonly T[],
+  same: (mine: T, other: T) => boolean,
+): T[] {
+  const out: T[] = [...ours];
+  for (const entry of theirs) {
+    if (!out.some((kept) => same(kept, entry))) out.push(entry);
   }
   return out;
 }

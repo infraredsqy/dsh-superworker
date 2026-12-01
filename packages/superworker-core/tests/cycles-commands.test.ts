@@ -515,3 +515,36 @@ describe('list / show / current: the read side', () => {
     }
   });
 });
+
+describe('one id spelling: blanks around an id read the same everywhere', () => {
+  it('a subgraph and a dependency edge name the graph id alike, blanks and all', async () => {
+    const base = await superworker.ledger.dag.add({ title: 'named by both sides' });
+    // The write side of a dependency edge: the node is registered from a spelling with blanks around it.
+    const dependent = await superworker.ledger.dag.add({ title: 'depends on it', depends_on: [`  ${base.id}  `] });
+    const ideas = JSON.parse(readFileSync(join(root, '.superworker', 'ideas.json'), 'utf8')) as {
+      nodes: Record<string, { dependencies: string[] }>;
+    };
+    expect(ideas.nodes[dependent.id]!.dependencies).toEqual([base.id]);
+    // And the read side of a line's subgraph, which a hand-written or older record may carry padded:
+    // the same normalization, so `show` cites the id the graph holds, once.
+    writeFileSync(
+      join(root, '.superworker', 'state.json'),
+      JSON.stringify({
+        cycles: [{
+          id: 'padded',
+          title: 'a line with a padded subgraph',
+          nodes: [` ${base.id} `, `  ${base.id}  `],
+          holding: [],
+          path: [],
+          created_at: '2020-01-01T00:00:00Z',
+          updated_at: '2020-01-01T00:00:00Z',
+        }],
+      }, null, 2),
+      'utf8',
+    );
+    const shown = await superworker.ledger.cycles.show('padded');
+    expect(shown.nodes).toEqual([base.id]);
+    const info = await superworker.ledger.dag.info(dependent.id);
+    expect(info.depends_on).toEqual([{ id: base.id, title: 'named by both sides' }]);
+  });
+});

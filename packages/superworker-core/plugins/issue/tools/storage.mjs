@@ -112,6 +112,54 @@ export function withPoolLock(root, body, base) {
   return base.withLock(poolLockPath(root), body, { label: 'issue pool' });
 }
 
+// ═══ The records a directory move carries ═══════════════════════════════════
+
+/**
+ * The prefix of one `plan_path` value that names a record directory, spelled as a path segment: the
+ * directory's name at the value's start or behind a separator, and nowhere else — a directory that
+ * merely ends in that name is somebody else's and stays as it is.
+ */
+function segmentPrefix(dirName) {
+  return new RegExp(`(^|/)${dirName.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}/`, 'gu');
+}
+
+/**
+ * Repoint the pool's `plan_path` values that name one record directory: the move the engine's
+ * migration performs renames the directory, and a value left naming the old one is a directory the
+ * pipeline would recreate on its next write.
+ *
+ * **The pool's owner writes it, under the pool's own lock.** The engine hands the two directory names
+ * over (its migration reads no byte of `issues.json`); this function is the whole of that step: the
+ * read → change → write runs inside `withPoolLock` (its own `issues.lock`), lands through `writePool`
+ * (the pool's own byte contract), and touches nothing but those values — every other field, free text
+ * included, travels through the round-trip untouched. An absent pool answers zero of both; a pool that
+ * will not read throws, and the migration names that in one warning.
+ *
+ * Answers how many values still named the old directory (`pending`) and how many were repointed
+ * (`rewritten`).
+ */
+export async function repointPlanPaths(root, change, base) {
+  const prefix = segmentPrefix(String(change.from));
+  const to = String(change.to);
+  return withPoolLock(root, async () => {
+    const data = await readPool(root, base);
+    let pending = 0;
+    let rewritten = 0;
+    for (const issue of Object.values(data.issues)) {
+      if (issue === null || typeof issue !== 'object' || Array.isArray(issue)) continue;
+      const planPath = issue.plan_path;
+      if (typeof planPath !== 'string') continue;
+      const next = planPath.replace(prefix, `$1${to}/`);
+      if (next === planPath) continue;
+      pending += 1;
+      issue.plan_path = next;
+      rewritten += 1;
+    }
+    if (rewritten > 0) await writePool(root, data, base);
+    return { pending, rewritten };
+  }, base);
+}
+
 // ═══ Small pieces ════════════════════════════════════════════════════════════
 
 /** Where a repair plan lands: the directory is created (a relative spelling resolves from the project root). */

@@ -25,7 +25,9 @@ import { SLOW } from './helpers/slow';
  * arrive complete.
  *
  * The test drives the real module: `process.argv` is set as git would, the driver itself is mocked
- * so the assertion is about the shell, not about a merge.
+ * so the assertion is about the shell, not about a merge. One case bypasses that mock and drives the
+ * real driver with no io handed over: the shell hands none, so `defaultIo` writing through this
+ * process's streams is the other half of the same contract, and it needs a reader of its own.
  */
 
 vi.mock('../src/ledgermerge/driver', () => ({ runMergeDriver: vi.fn() }));
@@ -47,6 +49,8 @@ interface ShellOutcome {
   readonly exitCode: number | null | undefined;
   /** The request handed to the driver; undefined when the shell refused before calling it. */
   readonly request: MergeDriverRequest | undefined;
+  /** The io the shell handed to the driver; undefined when it let the driver's own default streams stand. */
+  readonly handedIo: MergeDriverIo | undefined;
   readonly stdout: string;
   readonly stderr: string;
 }
@@ -79,10 +83,11 @@ async function runShell(args: readonly string[], verdict = 0): Promise<ShellOutc
   });
   const driver = await import('../src/ledgermerge/driver');
   let request: MergeDriverRequest | undefined;
+  let handedIo: MergeDriverIo | undefined;
   (driver.runMergeDriver as unknown as { mockImplementation(fn: unknown): void }).mockImplementation(
-    async (received: MergeDriverRequest, io: MergeDriverIo) => {
+    async (received: MergeDriverRequest, io?: MergeDriverIo) => {
       request = received;
-      io.stdout('driver answered\n');
+      handedIo = io;
       return verdict;
     },
   );
@@ -102,7 +107,7 @@ async function runShell(args: readonly string[], verdict = 0): Promise<ShellOutc
     process.exitCode = previousExitCode;
   }
   if (failed !== undefined) throw failed;
-  return { exits, exitCode, request, stdout: stdout.join(''), stderr: stderr.join('') };
+  return { exits, exitCode, request, handedIo, stdout: stdout.join(''), stderr: stderr.join('') };
 }
 
 describe('the process entry: argv in, exit code out', () => {
@@ -117,8 +122,45 @@ describe('the process entry: argv in, exit code out', () => {
     expect(run.exitCode).toBe(0);
     // The ending is a fall off the end: process.exit is the call that can cut queued pipe writes.
     expect(run.exits).toEqual([]);
-    // The io the shell hands over really points at this process's streams.
-    expect(run.stdout).toContain('driver answered');
+    // No io is handed over: the driver's own default streams are this process's, and the case
+    // below drives that pair for real; a shell that handed one over would be spelling them twice.
+    expect(run.handedIo).toBeUndefined();
+    // The shell writes nothing on the merge path: the answer is the driver's, on its default stream.
+    expect(run.stdout).toBe('');
+  });
+
+  it('with no io handed over, the driver\'s default streams are this process\'s own: the answer lands on stdout', async () => {
+    // The half the shell cannot show by itself: with `handedIo === undefined` above, the bytes a
+    // person sees are the driver's `defaultIo` writing through `process.stdout`. Driven here for
+    // real (the module mock is bypassed), on a dry run of three agreeing empty sides, so no record
+    // tree and no write is involved.
+    const sides = mkdtempSync(join(tmpdir(), 'superworker-bin-default-io-'));
+    try {
+      const side = (name: string): string => {
+        const path = join(sides, name);
+        writeFileSync(path, JSON.stringify({ nodes: {} }), 'utf8');
+        return path;
+      };
+      const stdout: string[] = [];
+      vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string): boolean => {
+        stdout.push(String(chunk));
+        return true;
+      });
+      const actual = await vi.importActual<typeof import('../src/ledgermerge/driver')>(
+        '../src/ledgermerge/driver',
+      );
+      const code = await actual.runMergeDriver({
+        base: side('base.json'),
+        ours: side('ours.json'),
+        theirs: side('theirs.json'),
+        path: '.superworker/ideas.json',
+        dryRun: true,
+      });
+      expect(code).toBe(0);
+      expect(stdout.join('')).toContain('merge-ledger --dry-run [.superworker/ideas.json]');
+    } finally {
+      rmSync(sides, { recursive: true, force: true });
+    }
   });
 
   it('--dry-run is taken out wherever it sits, and the fourth argument is still the path', async () => {

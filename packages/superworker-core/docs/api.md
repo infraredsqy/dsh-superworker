@@ -133,8 +133,12 @@ argv 与退出码的搬运，一条合并规则都不在它里面。
 工作区在旧目录下的记录搬进 `.superworker`。不带参数时列出已知的记录代，不动任何字节；不认得的代拒绝
 并列出已知代；已迁完的工作区再跑是空报告。搬的六件事：目录改名；`info/exclude` 删旧行写新行；记录目录
 里 `.gitattributes` 的合并驱动词改写；重注册合并驱动；机器层设置从旧名字的 home **复制**到新 home
-（目标已存在则跳过，旧目录原样不动）；`issues.json` 里 `plan_path` 值的旧前缀改写——不改这一步，下一次
-落盘会把旧目录重建出来。任何一条拒绝命中就整份不动，报告与 `init` 同构：做了什么、跳了什么、为什么。
+（目标已存在则跳过，旧目录原样不动）；问题池里 `plan_path` 值的旧前缀改写——不改这一步，下一次
+落盘会把旧目录重建出来。第六件归池子的主人：池子归问题池插件，引擎对它一个字节都不读也不写，只把
+新旧两个目录名交给池子的写者（`LedgerMigrateOptions.poolPlanPaths`，词面从插件目录里那道
+`plan_paths_moved` 门取），它在自己那把 `issues.lock` 下数一遍、改一遍，交回「还有几条指着旧目录」
+与「改了几条」，报告照这两格说；没交写者时报告留一句 WARNING 点名这一步没做，而不是绕过主人去读。
+任何一条拒绝命中就整份不动，报告与 `init` 同构：做了什么、跳了什么、为什么。
 
 ## superworker.ledger
 
@@ -206,7 +210,7 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 | `ledger.dag.add` | `add(input)` | 登记一个节点：标题必填，依赖、模式、重量可选（`inserted_by` 是插件落插入件时带的身份格，人写的 add 不写它） |
 | `ledger.dag.addMany` | `addMany(rows, options?)` | 一批登记为一次图的写：行可带 `ref`，坏行 / 悬空依赖 / 成环拒整批，一个字节不落；`options.cycle` 把整批染进一条线 |
 | `ledger.dag.split` | `split(id, rows)` | 把一个还没开始的节点换成整张子图：行的形状与 `addMany` 同形，入口行继承原节点的上游、出口行接管它的下游，落盘时继承原节点状态；已经开始（已交付 / 被线握着 / 已出过 path 步）的节点拒整批（`node_started`），一个字节不落；旧节点的目录与其 `spec.md` 一并移除（`dag rm` 口径） |
-| `ledger.dag.remove` | `remove(id, options?)` | 把节点取下图，它的会话档一并删掉；还有依赖者时拒绝，除非 `force` |
+| `ledger.dag.remove` | `remove(id, options?)` | 把节点取下图：该 id 同时从各线 `nodes` 子图与 `holding` 里摘除（同一把锁、一次图写与一次线写），它的会话档一并删掉；还有依赖者时拒绝，除非 `force` |
 | `ledger.dag.update` | `update(id, patch)` | 改节点的标题 / 模式 / 重量 |
 | `ledger.dag.link` | `link(id, dependsOn \| dependsOn[])` | 加依赖边；自查环，成环即拒绝；交数组时是一批、一次写入，全部落或一条都不落 |
 | `ledger.dag.unlink` | `unlink(id, dependency)` | 摘一条依赖边 |
@@ -605,6 +609,10 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
   同一条判据、同一套上下文——预演的上下文能读（`knob` / `reading` / `capture`），`run` 拒跑并留
   一句 WARNING（效果归真时机）。没有预演的插件照常在真时机里生效；预演时它被跳过、留一条点名的
   WARNING，`doctor` 把这条缺口当提示列在插件面里（不是声明问题、不判红）。
+- **记录跟着目录走的那一步也归主人**：`migrate` 改记录目录名时，插件自己的记录里若有指向记录目录内的
+  路径，实现入口在 `offer` 旁边再交一道 `plan_paths_moved(change, ctx)`（`change` 是新旧两个目录名）：
+  引擎不读也不写那份记录，只把这一格交给它，它在自己那把锁下改一遍，交回 `{ pending, rewritten }`
+  两个数供报告。没有这道门的插件照样工作，只是这一步不做，`migrate` 的 WARNING 点名它。
 - **运行时容忍、doctor 严格**：坏插件在运行时折成一句 WARNING、这一轮不出力，主流程照常；
   doctor 把坏点逐条列出——声明、实现装载、自带技能、认领的来源，外加对着替身项目把实现
   真实问一遍（声明配了门而实现缺入口、答非所问都算坏点）——另报两张撞名表：插件旋钮撞

@@ -21,16 +21,23 @@ function pad(value: number, width: number = PAD_WIDTH): string {
   return String(value).padStart(width, '0');
 }
 
+/**
+ * The second-resolution prefix both shapes share: `YYYY-MM-DDTHH:MM:SS`, UTC. The two spellings below
+ * are this prefix plus their own tail, so the calendar spelling of one instant is written once.
+ */
+function utcSecondText(moment: Date): string {
+  return (
+    `${pad(moment.getUTCFullYear(), 4)}-${pad(moment.getUTCMonth() + 1)}-${pad(moment.getUTCDate())}` +
+    `T${pad(moment.getUTCHours())}:${pad(moment.getUTCMinutes())}:${pad(moment.getUTCSeconds())}`
+  );
+}
+
 /** The microsecond-shape spelling of an epoch-microsecond reading (seconds and milliseconds go into Date, the last three digits are the microsecond remainder). */
 export function microTimestampOf(epochUs: number): MicroTimestamp {
   const epochMs = Math.floor(epochUs / 1000);
   const microRemainder = epochUs - epochMs * 1000;
   const moment = new Date(epochMs);
-  return (
-    `${pad(moment.getUTCFullYear(), 4)}-${pad(moment.getUTCMonth() + 1)}-${pad(moment.getUTCDate())}` +
-    `T${pad(moment.getUTCHours())}:${pad(moment.getUTCMinutes())}:${pad(moment.getUTCSeconds())}` +
-    `.${pad(moment.getUTCMilliseconds() * 1000 + microRemainder, 6)}Z`
-  );
+  return `${utcSecondText(moment)}.${pad(moment.getUTCMilliseconds() * 1000 + microRemainder, 6)}Z`;
 }
 
 /**
@@ -73,11 +80,7 @@ export function nowMicro(): MicroTimestamp {
 
 /** The seconds-shape spelling of an epoch-microsecond reading (the sub-second tail is cut off, UTC with a literal `Z`). */
 export function secondsTimestampOf(epochUs: number): SecondsTimestamp {
-  const moment = new Date(Math.floor(epochUs / 1000));
-  return (
-    `${pad(moment.getUTCFullYear(), 4)}-${pad(moment.getUTCMonth() + 1)}-${pad(moment.getUTCDate())}` +
-    `T${pad(moment.getUTCHours())}:${pad(moment.getUTCMinutes())}:${pad(moment.getUTCSeconds())}Z`
-  );
+  return `${utcSecondText(new Date(Math.floor(epochUs / 1000)))}Z` as SecondsTimestamp;
 }
 
 /**

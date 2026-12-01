@@ -1,8 +1,8 @@
-import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { nowSeconds } from './clock';
 import { cycleRecordOrRefuse, holdingCycles, readStateLedger, type StateLedger } from './cycles';
 import { RecordError } from './errors';
+import { isDirectoryThere, isOccupied } from './fs-helpers';
 import { readNodeTable } from './graph';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
 import { assertLedgerInitialized } from './initledger';
@@ -212,7 +212,9 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
     kind: 'word',
     values: ['off', 'fork', 'reuse'],
     // Worked out per project: a git project forks by default, anything else works on the main tree.
-    default: (root: string) => (existsSync(join(root, '.git')) ? 'fork' : 'off'),
+    // `.git` is a directory in a checkout and a file in a linked worktree, so the question is whether
+    // the position is occupied at all (`fs-helpers.isOccupied`), not whether it is a directory.
+    default: (root: string) => (isOccupied(join(root, '.git')) ? 'fork' : 'off'),
     layers: SETTING_LAYERS,
     summary: 'whether a node gets a worktree of its own: fork by default in a git project, off otherwise',
   },
@@ -524,7 +526,7 @@ function rootOf(dir: string | undefined, fallback: string, requireProject = true
     }
     root = resolve(dir);
   }
-  if (requireProject && !existsSync(join(root, RECORD_DIR_NAME))) {
+  if (requireProject && !isDirectoryThere(join(root, RECORD_DIR_NAME))) {
     throw new RecordError(
       'not_a_project',
       root,
@@ -974,6 +976,14 @@ async function landWrite(
 
 // ── the namespace ───────────────────────────────────────────────────────────
 
+/** The scope one verb works in: the layer it points at (a read verb may name none), the directory it works in, that directory's merged settings list, and its record locations. */
+interface ConfigScope {
+  readonly point: LayerPoint | undefined;
+  readonly rootHere: string;
+  readonly specs: Record<string, KnobSpec>;
+  readonly paths: RecordPaths;
+}
+
 /** Assemble the config namespace (the real implementation; home and the source of the plugin declarations are taken from its own options, and the frozen surface does not change). */
 export function createConfigNamespace(
   root: string,
@@ -984,29 +994,49 @@ export function createConfigNamespace(
   const specsHere = (rootHere: string): Promise<Record<string, KnobSpec>> => specsFor(rootHere, options);
 
   /**
+   * The one opening every verb shares: read the layer out of the spelling (`layerPointOf`), the
+   * directory the verb works in (`rootOf` — the handle's own project root when none is named, and no
+   * project at all for the `global` layer), the merged settings list of that directory, and its record
+   * locations. The five verbs differ in what they do with the scope, never in how it is read.
+   *
+   * `layerMayBeAbsent` is the read verbs' half: `get` / `list` / `keys` may name no layer (they read
+   * up to one), while the two write verbs always need one — a write with none is the refusal
+   * `layerPointOf` spells.
+   */
+  const scopeOf = async (
+    at: ConfigLayer | undefined,
+    dir: string | undefined,
+    verb: string,
+    layerMayBeAbsent: boolean,
+  ): Promise<ConfigScope> => {
+    const unnamed = at === undefined || at === null;
+    const point = unnamed && layerMayBeAbsent ? undefined : layerPointOf(at, verb);
+    const rootHere = rootOf(dir, root, point?.layer !== 'global');
+    return { point, rootHere, specs: await specsHere(rootHere), paths: recordPaths(rootHere) };
+  };
+
+  /**
    * The read side's gate on a node layer, the same one a write goes through: the id is resolved against
    * the graph before anything is read, so a mistyped id is refused instead of answering with a wider
    * layer's value. A node that is on the graph but has no settings file of its own is not an error —
    * that layer yields nothing and the reading goes on below it.
    */
-  const resolveReadNode = async (point: LayerPoint | undefined, rootHere: string): Promise<void> => {
+  const resolveReadNode = async (point: LayerPoint | undefined, paths: RecordPaths): Promise<void> => {
     if (point !== undefined && point.layer === 'node') {
-      await requireNode(recordPaths(rootHere), point.node);
+      await requireNode(paths, point.node);
     }
   };
 
   return {
     get: async (key: string, at?: ConfigLayer, dir?: string) => {
-      const point = at === undefined || at === null ? undefined : layerPointOf(at, 'get');
-      const rootHere = rootOf(dir, root, point?.layer !== 'global');
-      const specs = await specsHere(rootHere);
+      const { point, rootHere, specs, paths } = await scopeOf(at, dir, 'get', true);
       // The key side is an own-property question too: a name every object inherits is not a setting,
       // and answering it would hand back a function where `{ value, source }` belongs.
       const spec = knobOf(specs, key);
-      if (spec === undefined) throw unknownKeyRefusal(recordPaths(rootHere).configJson, key, specs);
+      if (spec === undefined) throw unknownKeyRefusal(paths.configJson, key, specs);
       if (point !== undefined && !acceptedLayers(spec).includes(point.layer)) {
         throw layerNotAllowedRefusal(
-          recordPaths(rootHere).configJson,
+          paths.configJson,
           key,
           spec,
           point.layer,
@@ -1019,44 +1049,38 @@ export function createConfigNamespace(
         // reading. The refusal names the layer to name instead.
         throw new RecordError(
           'layer_not_allowed',
-          recordPaths(rootHere).configJson,
+          paths.configJson,
           `${key} takes only the ${acceptedLayers(spec).join(' / ')} layer: name it to read it ` +
             '(--cycle <id> names the line).',
         );
       }
-      await resolveReadNode(point, rootHere);
+      await resolveReadNode(point, paths);
       const chain = chainUpTo(point);
       const readings = await chainValues(rootHere, options, chain.narrow, chain.wide, specs);
       return readings[key]!;
     },
 
     set: async (key: string, value: ConfigValue, at: ConfigLayer, dir?: string) => {
-      const point = layerPointOf(at, 'set');
-      const rootHere = rootOf(dir, root, point.layer !== 'global');
-      const specs = await specsHere(rootHere);
-      const { spec, stored } = await validated(rootHere, key, value, point, specs);
-      await landWrite(recordPaths(rootHere), point, key, stored, options, spec);
+      const { point, rootHere, specs, paths } = await scopeOf(at, dir, 'set', false);
+      const { spec, stored } = await validated(rootHere, key, value, point!, specs);
+      await landWrite(paths, point!, key, stored, options, spec);
     },
 
     unset: async (key: string, at: ConfigLayer, dir?: string) => {
-      const point = layerPointOf(at, 'unset');
-      const rootHere = rootOf(dir, root, point.layer !== 'global');
-      const specs = await specsHere(rootHere);
-      const { spec } = await validated(rootHere, key, null, point, specs);
-      await landWrite(recordPaths(rootHere), point, key, null, options, spec);
+      const { point, rootHere, specs, paths } = await scopeOf(at, dir, 'unset', false);
+      const { spec } = await validated(rootHere, key, null, point!, specs);
+      await landWrite(paths, point!, key, null, options, spec);
     },
 
     list: async (at?: ConfigLayer, dir?: string) => {
-      const point = at === undefined || at === null ? undefined : layerPointOf(at, 'list');
-      const rootHere = rootOf(dir, root, point?.layer !== 'global');
-      await resolveReadNode(point, rootHere);
+      const { point, rootHere, specs, paths } = await scopeOf(at, dir, 'list', true);
+      await resolveReadNode(point, paths);
       const chain = chainUpTo(point);
-      return chainValues(rootHere, options, chain.narrow, chain.wide, await specsHere(rootHere));
+      return chainValues(rootHere, options, chain.narrow, chain.wide, specs);
     },
 
     keys: async (at?: ConfigLayer, dir?: string) => {
-      const point = at === undefined || at === null ? undefined : layerPointOf(at, 'keys');
-      const specs = await specsHere(rootOf(dir, root, point?.layer !== 'global'));
+      const { point, specs } = await scopeOf(at, dir, 'keys', true);
       // No layer named: the settings a get / set / unset answers about on the wide two (the project layer
       // or the machine layer, the two the three verbs reach), in the order the help lists them (the names
       // sorted). A machine-only knob belongs here too — `--global` is the word that names it. A layer

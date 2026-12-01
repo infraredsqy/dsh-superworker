@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { envHomeDir } from './env.ts';
 import { RecordError } from './errors.ts';
+import { toPosixSlashes } from './fs-helpers.ts';
 
 /**
  * The `.superworker` directory layout: the record directory, the records this engine keeps, the signals
@@ -71,10 +72,30 @@ export function recordPaths(projectRoot: string): RecordPaths {
     configJson: join(recordDir, 'config.json'),
     signalsDir: join(recordDir, SIGNALS_DIR_NAME),
     nodesDir: join(recordDir, 'nodes'),
-    worktreesDir: join(recordDir, 'worktrees'),
+    worktreesDir: worktreesIn(recordDir),
     metaDir: join(recordDir, 'meta'),
     sessionsDir: join(recordDir, 'meta', 'sessions'),
   };
+}
+
+/**
+ * The parallel-mode worktree area of one record directory: `<record>/worktrees/`. It takes the
+ * record directory itself rather than a project root, because the readers of a record directory
+ * under another name ask the same question — the old `.pf` a migration inspects for a checked-out
+ * worktree — and the landing is spelled here once either way.
+ */
+export function worktreesIn(recordDir: string): string {
+  return join(recordDir, 'worktrees');
+}
+
+/** The cross-process lock of one record directory: `<record>/meta/ledger.lock` — the project tree's own lock, or the old directory's before a move. */
+export function ledgerLockIn(recordDir: string): string {
+  return join(recordDir, 'meta', 'ledger.lock');
+}
+
+/** The settings file of one machine-layer home: `<home>/<record dir name>/config.json` — the current name, or the old one a migration copies forward. */
+export function configIn(home: string, dirName: string): string {
+  return join(home, dirName, 'config.json');
 }
 
 /**
@@ -120,7 +141,7 @@ export const SPEC_FILE_NAME = 'spec.md';
  * run doc) both take the spelling from here.
  */
 export function nodeSpecPath(paths: RecordPaths, nodeId: string): string {
-  return join(nodeDir(paths, nodeId), SPEC_FILE_NAME).split('\\').join('/');
+  return toPosixSlashes(join(nodeDir(paths, nodeId), SPEC_FILE_NAME));
 }
 
 /**
@@ -153,7 +174,7 @@ export function globalHomeDir(homeDir?: string): string {
 
 /** The location of the machine-layer settings file: `<home>/.superworker/config.json` — the same spelling as the project layer. */
 export function globalConfigPath(homeDir?: string): string {
-  return join(globalHomeDir(homeDir), RECORD_DIR_NAME, 'config.json');
+  return configIn(globalHomeDir(homeDir), RECORD_DIR_NAME);
 }
 
 /** The process-artifact directory of one node: `<record>/nodes/<node>/temp/` (temporary, not in the repository). */
@@ -199,7 +220,7 @@ export function startedMarkerPath(paths: RecordPaths, cycleId: string, nodeId: s
 
 /** The location of the cross-process lock: `<record>/meta/ledger.lock`. */
 export function ledgerLockPath(paths: RecordPaths): string {
-  return join(paths.metaDir, 'ledger.lock');
+  return ledgerLockIn(paths.recordDir);
 }
 
 /**

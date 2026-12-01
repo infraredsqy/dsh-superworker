@@ -48,13 +48,33 @@ const encoder = new TextEncoder();
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /**
+ * The bytes of UTF-8 text exactly as it stands — no newline rewriting: the one encoder behind every
+ * byte writer of this engine (the records, the layout files, the exclude file), so a text that
+ * `utf8Text` reads back is the same text and the same bytes.
+ */
+export function utf8Bytes(text: string): Uint8Array {
+  return encoder.encode(text);
+}
+
+/**
+ * Strict UTF-8 decoding, the pair of `utf8Bytes`: a bad byte reports at once rather than turning into
+ * a replacement character, and a byte order mark stays in the text (so it fails parsing just the
+ * same). The one decoder behind the record reader (`recordValueOf`) and the exclude file's read
+ * (`initledger.updateExcludeFile`): what these bytes are, and what they say, cannot be judged two
+ * ways — valid UTF-8 round-trips byte for byte through the encoder above.
+ */
+export function utf8Text(bytes: Uint8Array): string {
+  return strictUtf8.decode(bytes);
+}
+
+/**
  * The bytes of a text product a person reads (the dispatch prompt, the run doc, the `started` marker):
  * the text with its line endings normalized to the platform's (`EOL`), encoded as UTF-8 — the same
  * convention the record writer follows, in one spelling. Every text face lands through here, so the
  * newline rule has one home.
  */
 export function textBytes(text: string): Uint8Array {
-  return encoder.encode(text.replace(/\n/g, EOL));
+  return utf8Bytes(text.replace(/\n/g, EOL));
 }
 
 /** The options of `jsonBytes` / `atomicWriteJson`. */
@@ -124,7 +144,7 @@ export function jsonBytes(value: unknown, options: JsonBytesOptions = {}): Uint8
   if (text === undefined) {
     throw new TypeError('the value jsonBytes received does not serialize to JSON (undefined / function / symbol)');
   }
-  return encoder.encode(text);
+  return utf8Bytes(text);
 }
 
 /** The reading of one record: present, or missing. Unparsable throws `RecordError`, see the module head. */
@@ -182,6 +202,40 @@ function topLevelNumberLiterals(text: string): Record<string, string> {
 }
 
 /**
+ * The value of one record taken from bytes already in hand: the strict decode and the parse
+ * `readJsonFile` performs, with its two decidable errors (`invalid_utf8` / `parse_failure`).
+ *
+ * Exported because a reader that has to keep the bytes it read parses those same bytes here instead
+ * of reading the file a second time: the merge driver's three sides decide on the bytes (does the
+ * merged result differ from `%A`?) *and* on the parsed record, and one read is the only way the two
+ * cannot come from two different moments of the file.
+ */
+export function recordValueOf(
+  bytes: Uint8Array,
+  path: string,
+  label: string = path,
+  options: ReadJsonFileOptions = {},
+): { readonly value: unknown; readonly numberLiterals?: Readonly<Record<string, string>> } {
+  let text: string;
+  try {
+    text = utf8Text(bytes);
+  } catch (error) {
+    throw new RecordError('invalid_utf8', path, `${label} is not valid UTF-8: ${messageOf(error)}`, {
+      cause: error,
+    });
+  }
+  try {
+    const value = JSON.parse(text) as unknown;
+    if (options.numberLiterals !== true) return { value };
+    return { value, numberLiterals: topLevelNumberLiterals(text) };
+  } catch (error) {
+    throw new RecordError('parse_failure', path, `${label} parse failure: ${messageOf(error)}`, {
+      cause: error,
+    });
+  }
+}
+
+/**
  * Read one record. `label` is the name the caller shows people (`state.json`,
  * `signals/<line>/<node>.json`); errors name it, and the path itself is the default.
  */
@@ -197,23 +251,7 @@ export async function readJsonFile(
     if (isMissingPath(error)) return { kind: 'missing' };
     throw error;
   }
-  let text: string;
-  try {
-    text = strictUtf8.decode(bytes);
-  } catch (error) {
-    throw new RecordError('invalid_utf8', path, `${label} is not valid UTF-8: ${messageOf(error)}`, {
-      cause: error,
-    });
-  }
-  try {
-    const value = JSON.parse(text) as unknown;
-    if (options.numberLiterals !== true) return { kind: 'present', value };
-    return { kind: 'present', value, numberLiterals: topLevelNumberLiterals(text) };
-  } catch (error) {
-    throw new RecordError('parse_failure', path, `${label} parse failure: ${messageOf(error)}`, {
-      cause: error,
-    });
-  }
+  return { kind: 'present', ...recordValueOf(bytes, path, label, options) };
 }
 
 /**

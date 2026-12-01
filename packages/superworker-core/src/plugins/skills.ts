@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDirectoryThere, isFileThere } from '../fs-helpers';
 import { byName } from './cells';
 import { methodsOf } from './tables';
 import type { PluginFolder, PluginSkillFolder } from './types';
@@ -18,7 +19,7 @@ export const PLUGIN_SKILL_FILE = 'SKILL.md';
 export function skillFolders(folder: PluginFolder): PluginSkillFolder[] {
   const root = join(folder.folder, PLUGIN_SKILLS_DIR);
   const out: PluginSkillFolder[] = [];
-  if (!existsSync(root) || !statSync(root).isDirectory()) return out;
+  if (!isDirectoryThere(root)) return out;
   const langs = readdirSync(root, { withFileTypes: true })
     .filter((e) => e.isDirectory() && !e.name.startsWith('.') && !e.name.startsWith('__'))
     .map((e) => e.name)
@@ -58,7 +59,7 @@ export function skillProblems(folders: readonly PluginFolder[]): string[] {
   for (const folder of folders) {
     const backed = new Set<string>();
     for (const skill of skillFolders(folder)) {
-      if (existsSync(join(skill.folder, PLUGIN_SKILL_FILE))) backed.add(skill.method);
+      if (isFileThere(join(skill.folder, PLUGIN_SKILL_FILE))) backed.add(skill.method);
       const first = owner.get(skill.method);
       if (first === undefined) owner.set(skill.method, { plugin: folder.name, lang: skill.lang });
       else if (first.plugin !== folder.name) {

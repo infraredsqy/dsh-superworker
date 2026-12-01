@@ -1053,9 +1053,10 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
           if (!holding.some((item) => item.id === key)) {
             holding.push({ id: key, since: now });
           }
-          // The claim colors the node in when it was not part of this line's subgraph yet: explicit
-          // ownership is the one path to scheduling, and a claim is as explicit as it gets.
-          if (!colored.includes(key)) colored.push(key);
+          // The claim colors the node in: explicit ownership is the one path to scheduling, and a claim
+          // is as explicit as it gets. The one dedupe is `setNodes`' normalization below — the key comes
+          // from `resolveNodeId`, so it is already the graph's own spelling.
+          colored.push(key);
         }
         setHolding(record, holding);
         setNodes(record, colored);

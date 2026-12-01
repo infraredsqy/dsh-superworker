@@ -47,9 +47,9 @@
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { isRecordError } from '../errors';
-import { bytesEqual, isMissingPath, messageOf } from '../fs-helpers';
+import { bytesEqual, isMissingPath, messageOf, splitPosixSlashes } from '../fs-helpers';
 import { assertLedgerInitialized, isLedgerInitialized } from '../initledger';
-import { atomicWriteBytes, jsonBytes, jsonOptionsForRecord, readJsonFile } from '../jsonio';
+import { atomicWriteBytes, jsonBytes, jsonOptionsForRecord, recordValueOf } from '../jsonio';
 import { withLedgerLock } from '../ledgerlock';
 import { RECORD_DIR_NAME, recordPaths } from '../paths';
 import {
@@ -335,7 +335,7 @@ function mergeByKind(
  */
 function recordRootOf(path: string | undefined, cwd: string): string | null {
   if (path !== undefined && path !== '') {
-    const segments = path.replace(/\\/g, '/').split('/');
+    const segments = splitPosixSlashes(path);
     const at = segments.lastIndexOf(RECORD_DIR_NAME);
     if (at >= 0) {
       const candidate = resolve(cwd, ...segments.slice(0, at));
@@ -381,7 +381,11 @@ function sideLabel(side: SideRole, path: string): string {
  * resolved, so it is a usage error with a line on stderr, and not a byte is written. Anything else
  * has to read as the record: a file that is only whitespace, carries a byte order mark, or is
  * written in UTF-16 does not get quietly dropped in favour of the other side — it is a parse error
- * with a decidable code (`readJsonFile`'s own), and the human sees it.
+ * with a decidable code (`recordValueOf`'s own, the one `readJsonFile` spells), and the human sees it.
+ *
+ * The bytes are read **once** and the value is parsed out of those same bytes: the merge decides on
+ * both (does the result differ from `%A`? what is the record?), and two reads could answer from two
+ * moments of one file.
  */
 async function readSide(path: string, side: SideRole, io: MergeDriverIo): Promise<SideReading> {
   let bytes: Uint8Array;
@@ -404,8 +408,8 @@ async function readSide(path: string, side: SideRole, io: MergeDriverIo): Promis
     };
   }
   try {
-    const read = await readJsonFile(path, sideLabel(side, path));
-    return { side: read.kind === 'present' ? { bytes, value: read.value } : null };
+    const { value } = recordValueOf(bytes, path, sideLabel(side, path));
+    return { side: { bytes, value } };
   } catch (error) {
     if (isRecordError(error)) {
       io.stderr(`Error: ${messageOf(error)}\n`);

@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { unlink } from 'node:fs/promises';
 
 /**
@@ -68,6 +69,61 @@ export function isBusyPath(error: unknown): boolean {
 /** This step failed because the target is already there (an exclusive creation met an existing file). */
 export function isExistingPath(error: unknown): boolean {
   return errorCodeOf(error) === 'EEXIST';
+}
+
+/**
+ * A path as it is shown and compared: backslashes folded to forward slashes. The one spelling of
+ * "a path a person reads" — the layout's spec path, the merge driver's verdict, its record-tree
+ * lookup and the exclude line all take it from here, so a path compared in two places cannot be
+ * compared by two spellings.
+ */
+export function toPosixSlashes(path: string): string {
+  return path.replace(/\\/gu, '/');
+}
+
+/** The same path cut into segments: the folded spelling above, split on `/`. */
+export function splitPosixSlashes(path: string): string[] {
+  return toPosixSlashes(path).split('/');
+}
+
+/**
+ * Whether this location is a file. The reading is the same everywhere it is asked — is a layout file
+ * in place, is the old directory one `init` laid down, is a settings file at the new home — so it is
+ * written once:
+ *
+ * - a path that is not there answers "no such file" (`ENOENT` / `ENOTDIR`, an absent directory
+ *   included): a cell that was never written is an answer, not a failure;
+ * - any other disk error is thrown as it is: a permission or a handle that stops the question is not
+ *   the same fact as an absent file, and folding it into "no" is how a writer rewrites what it could
+ *   not read.
+ */
+export function isFileThere(path: string): boolean {
+  return statsSay(path, (stats) => stats.isFile());
+}
+
+/** Whether this location is a directory, by the one reading above: absent answers "no", every other disk error is thrown. */
+export function isDirectoryThere(path: string): boolean {
+  return statsSay(path, (stats) => stats.isDirectory());
+}
+
+/**
+ * Whether anything is at this location at all — a file, a directory, whatever the name holds. The
+ * question a caller asks when the name itself is the fact: is the new record directory free to land
+ * (a plain file there is not free either), is this position occupied before an answer is asked about
+ * it. `isFileThere` / `isDirectoryThere` answer a narrower question and must not stand in for this
+ * one — a file where a directory is expected would read as "nothing there".
+ */
+export function isOccupied(path: string): boolean {
+  return statsSay(path, () => true);
+}
+
+function statsSay(path: string, reading: (stats: ReturnType<typeof statSync>) => boolean): boolean {
+  try {
+    return reading(statSync(path));
+  } catch (error) {
+    if (isMissingPath(error)) return false;
+    throw error;
+  }
 }
 
 /**

@@ -5,17 +5,17 @@
  * engine hands back plain values with the key order already fixed, so the spelling is the only thing
  * left to get right.
  */
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { RecordError } from '../errors';
 import type { RecordErrorCode } from '../errors';
+import { isDirectoryThere, isFileThere } from '../fs-helpers';
+import { utf8Bytes } from '../jsonio';
 import { open } from '../open';
 import type { Superworker } from '../open';
 import { short as shortOf } from '../graph';
 import { RECORD_DIR_NAME } from '../paths';
 import type { VerbAnswer, VerbCall, WordsIO } from './types';
-
-const encoder = new TextEncoder();
 
 /**
  * The first eight characters of an id: the short form the lines print. The width is the graph layer's
@@ -196,10 +196,12 @@ export function projectRootOf(named: string | undefined, start: string): string 
 
 /** The main tree a linked worktree's checkout root points back at, or `null` when this is no worktree root. */
 function mainTreeOf(start: string): string | null {
+  const dotGit = join(start, '.git');
+  // The two presence questions are the foundation's one reading (`fs-helpers`): absent answers no,
+  // any other disk error is thrown rather than folded into "not a worktree root".
+  if (!isFileThere(dotGit)) return null;
   let firstLine: string;
   try {
-    const dotGit = join(start, '.git');
-    if (!statSync(dotGit).isFile()) return null;
     firstLine = readFileSync(dotGit, 'utf8').split('\n')[0]!.trim();
   } catch {
     return null;
@@ -211,11 +213,7 @@ function mainTreeOf(start: string): string | null {
   // `<main>/.git/worktrees/<name>` and nothing else: a submodule's `gitdir:` does not name a worktree.
   if (basename(dirname(gitdir)) !== 'worktrees') return null;
   const main = resolve(gitdir, '..', '..', '..');
-  try {
-    if (!statSync(join(main, RECORD_DIR_NAME)).isDirectory()) return null;
-  } catch {
-    return null;
-  }
+  if (!isDirectoryThere(join(main, RECORD_DIR_NAME))) return null;
   return main;
 }
 
@@ -266,7 +264,7 @@ const LONG_RESULT_POINTERS: Record<string, string> = {
  * after it.
  */
 export function longResultPointerOf(stdout: string, word: string): string | null {
-  if (encoder.encode(stdout).byteLength <= LONG_RESULT_LIMIT) return null;
+  if (utf8Bytes(stdout).byteLength <= LONG_RESULT_LIMIT) return null;
   return LONG_RESULT_POINTERS[word] ?? null;
 }
 

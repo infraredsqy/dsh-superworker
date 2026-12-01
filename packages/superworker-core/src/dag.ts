@@ -566,8 +566,9 @@ export function createDagNamespace(root: string): DagNamespace {
           );
         }
         // The lines are read under this same lock: the node leaving the table leaves the subgraph
-        // and the roster of every line that colored or held it, so no line keeps a reference to an
-        // id the graph no longer holds.
+        // and the roster of every line that colored or held it. A line's `path` may still name the
+        // removed id — that step is history, and `cycleArchived` reads such a step as delivered
+        // (the same fallback a dangling colored id gets).
         const state = await readStateLedger(paths);
         for (const node of Object.values(nodes)) {
           const deps = node.dependencies ?? [];
@@ -577,7 +578,8 @@ export function createDagNamespace(root: string): DagNamespace {
         delete nodes[uid];
         await writeIdeas(ledger);
         // The line account lands with the graph write, under the same lock: the id leaves every
-        // subgraph and roster that still names it (no line points at a node the table no longer holds).
+        // subgraph and roster that still names it (the subgraph and the roster hold no id the table
+        // no longer does; a `path` step is history and keeps its own).
         const cycles = dropNodeFromCycles(state, uid);
         if (cycles.length > 0) await writeStateLedger(paths, state);
         rmSync(nodeDir(paths, uid), { recursive: true, force: true });

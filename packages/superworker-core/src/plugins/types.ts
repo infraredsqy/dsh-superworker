@@ -199,6 +199,17 @@ export interface PluginImplModule {
   check_preview?: (ctx: PluginContext) => unknown | Promise<unknown>;
   /** The gate of a command: run this word in this process and hand back an output string, an exit code, or just do the work. */
   main?: (argv: readonly string[], ctx: PluginContext) => unknown | Promise<unknown>;
+  /**
+   * The migration's cross-record door (`doors.ts` `PLAN_PATHS_MOVED_DOOR`): the folder that owns a
+   * record carrying pointers into the record directory is asked to carry them across a rename. `change`
+   * is the two directory names the engine hands over (it reads no byte of that record itself), and the
+   * answer is the two counts the migration's report carries: the values still naming the old directory
+   * and the ones repointed. A folder without this door leaves the step undone, named in one WARNING.
+   */
+  plan_paths_moved?: (
+    change: { readonly from: string; readonly to: string },
+    ctx: PluginContext,
+  ) => unknown | Promise<unknown>;
   /** The computing function of a claimed source: its name comes from the declaration's sources.<name>.by. */
   [key: string]: unknown;
 }

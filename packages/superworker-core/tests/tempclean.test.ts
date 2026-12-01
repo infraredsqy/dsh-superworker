@@ -82,6 +82,18 @@ beforeEach(() => {
   plant(join(paths.worktreesDir, SHORT_ID_NAMED, RECORD_DIR_NAME, 'nodes', NODE_A, 'spec.md'), '# spec by hand\n');
   plant(join(paths.worktreesDir, 'scratch', 'temp', 'note.txt'), 'scratch');
   plant(join(paths.worktreesDir, WORKTREE, 'sub', RECORD_DIR_NAME, 'nodes', NODE_A, 'temp', 'deep.txt'), 'deep');
+  // The graph the nodes belong to: `--node` reads through the engine's one id resolution, so a
+  // name has to be a node this record holds (a prefix long enough to be unique is enough).
+  plant(
+    join(paths.recordDir, 'ideas.json'),
+    JSON.stringify({
+      nodes: {
+        [NODE_A]: { title: 'a', status: 'todo', dependencies: [] },
+        [NODE_B]: { title: 'b', status: 'todo', dependencies: [] },
+        [NODE_C]: { title: 'c', status: 'todo', dependencies: [] },
+      },
+    }),
+  );
   // A cycle holds B right now: its temp may be holding raw output a session is still writing.
   plant(
     paths.stateJson,
@@ -168,6 +180,14 @@ describe('filtering and an unreadable record', () => {
     expect(report.targets).toEqual([]);
     expect(report.running.map((entry) => entry.node)).toEqual([NODE_B]);
     expect(existsSync(nodeTempDir(paths, NODE_A))).toBe(true);
+  });
+
+  it('a name the graph does not hold is refused, and not one temp is touched', async () => {
+    // The one id resolution refuses an unknown name (`node <id> not found`): a sweep that read an
+    // unrecognised name as "nothing to look at" would silently delete nothing and look successful.
+    const before = snapshot(root);
+    await expect(cleanTemp(paths, { remove: true, node: 'ffff' })).rejects.toThrow('not found');
+    expect(snapshot(root)).toEqual(before);
   });
 
   it('unreadable state.json: the whole thing refuses and no temp is touched', async () => {

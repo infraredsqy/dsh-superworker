@@ -1,10 +1,17 @@
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { GitResult, GitRunner } from './git';
-import { bytesEqual, isMissingPath, messageOf } from './fs-helpers';
-import { atomicWriteBytes } from './jsonio';
+import {
+  bytesEqual,
+  isDirectoryThere,
+  isFileThere,
+  isMissingPath,
+  toPosixSlashes,
+  messageOf,
+} from './fs-helpers';
+import { atomicWriteBytes, utf8Bytes, utf8Text } from './jsonio';
 import { withLedgerLock } from './ledgerlock';
 import { RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths';
 
@@ -109,8 +116,6 @@ const LEDGER_AGENTS_BODY = [
  */
 const EMPTY_CONFIG_BODY = '{}';
 
-const encoder = new TextEncoder();
-
 /**
  * The layout files, and the one table they come from: the name, the bytes, whether the file is an **init
  * marker** (the presence of the markers is what `isLedgerInitialized` reads), and whether it lands only
@@ -150,14 +155,6 @@ const INIT_MARKERS: readonly string[] = LAYOUT_FILES.filter((file) => file.initM
 /** The marks, under their own name: a legacy record directory is recognised by the same two files. */
 export { INIT_MARKERS };
 
-/**
- * The strict reader of the exclude file: bytes that are not valid UTF-8 are refused rather than
- * replaced, and a leading byte order mark is kept as U+FEFF, so what this run writes back is the
- * same bytes it read (valid UTF-8 round-trips byte for byte). Exported because the migration
- * switches the same file to the new directory name under the same rules.
- */
-export const excludeDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-
 /** The args git hands a merge driver, in its own order — one array, and both the command string and the reading pattern are built from it. */
 const MERGE_DRIVER_ARGS = ['%O', '%A', '%B', '%P'] as const;
 
@@ -167,13 +164,19 @@ const MERGE_DRIVER_ARGS_TEXT = MERGE_DRIVER_ARGS.join(' ');
 /** The built entry the absolute form points at (a sibling of `dist/index.mjs`). */
 const MERGE_DRIVER_PRODUCT = 'merge-ledger.mjs';
 
+/**
+ * Whether one record directory carries every init mark (`INIT_MARKERS`) — the one reading of
+ * "deliberately set up", asked of this project tree's record directory and of the old directory a
+ * migration may move. The marks are the layout table's own column, so a third mark lands in both
+ * readings at once.
+ */
+export function carriesInitMarks(dir: string): boolean {
+  return INIT_MARKERS.every((marker) => isFileThere(join(dir, marker)));
+}
+
 /** Whether this record directory counts as init-ed: the directory is there and both marks are there — a pure filesystem question, git is never asked. */
 export function isLedgerInitialized(paths: RecordPaths): boolean {
-  if (!existsSync(paths.recordDir) || !statSync(paths.recordDir).isDirectory()) return false;
-  return INIT_MARKERS.every((marker) => {
-    const path = join(paths.recordDir, marker);
-    return existsSync(path) && statSync(path).isFile();
-  });
+  return isDirectoryThere(paths.recordDir) && carriesInitMarks(paths.recordDir);
 }
 
 /** The one gate the verbs that change records share: refuse when never init-ed, landing no byte and creating no directory. */
@@ -274,15 +277,6 @@ async function bytesMatch(path: string, payload: Uint8Array): Promise<boolean> {
   }
 }
 
-/** Whether the file is there and is a file (a directory or an unreadable cell is not). Exported: the migration's machine-layer copy asks the same question about two files. */
-export function isFileThere(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Land the layout files from the one table: the three constant files whenever their bytes differ,
  * `.superworker/config.json` only when absent (or `force`).
@@ -308,7 +302,7 @@ async function writeLayoutFiles(paths: RecordPaths, force: boolean): Promise<str
   const land = async (): Promise<void> => {
     for (const file of LAYOUT_FILES) {
       const path = join(paths.recordDir, file.name);
-      const payload = encoder.encode(file.body);
+      const payload = utf8Bytes(file.body);
       if (file.onlyWhenAbsent === true) {
         // `force` is the one way to reset what a person wrote; without it an existing config.json is never touched.
         if (!force && isFileThere(path)) continue;
@@ -336,7 +330,7 @@ export async function repairLayoutFile(paths: RecordPaths, name: string): Promis
   const file = LAYOUT_FILES.find((entry) => entry.name === name);
   if (file === undefined || file.onlyWhenAbsent === true) return false;
   const path = join(paths.recordDir, file.name);
-  const payload = encoder.encode(file.body);
+  const payload = utf8Bytes(file.body);
   if (await bytesMatch(path, payload)) return false;
   await atomicWriteBytes(path, payload);
   return true;
@@ -344,16 +338,52 @@ export async function repairLayoutFile(paths: RecordPaths, name: string): Promis
 
 // ── git, as asked through the injected runner ────────────────────────────────
 
+/**
+ * The three questions the engine puts to git, as argv, and how each answer is read — one spelling per
+ * fact, so the four callers of a fact cannot drift into two wordings (the checkout probe, the tracked
+ * directory, one local config key).
+ */
+export const CHECKOUT_PROBE_ARGS: readonly string[] = ['rev-parse', '--git-common-dir'];
+
+/** The argv of "does this project's git track that directory". */
+export function trackedDirArgs(dirName: string): readonly string[] {
+  return ['ls-files', '--', dirName];
+}
+
+/** The argv of "what does this local config key hold". */
+export function configKeyArgs(key: string): readonly string[] {
+  return ['config', '--local', '--get', key];
+}
+
+/** Whether one checkout-probe answer says "this directory is in a checkout". */
+export function isCheckoutAnswer(result: GitResult): boolean {
+  return result.code === 0;
+}
+
+/** Whether one tracked-directory answer says "the directory is tracked by this project's git". */
+export function saysTracked(result: GitResult): boolean {
+  return result.code === 0 && result.stdout.trim() !== '';
+}
+
+/**
+ * The value one config-key answer names; null when git does not have the key. A key git does not have
+ * is absent, not empty (git says so with its exit code and no text).
+ */
+export function configValueOf(result: GitResult): string | null {
+  const value = result.stdout.trim();
+  return result.code === 0 && value !== '' ? value : null;
+}
+
 /** The answer of "can git answer here at all?"; nothing below it runs when the answer is no. */
-type CheckoutProbe =
+export type CheckoutProbe =
   | { readonly kind: 'checkout'; readonly git: GitRunner }
   | { readonly kind: 'not-a-checkout'; readonly note: string };
 
-async function probeCheckout(root: string, git: GitRunner | undefined): Promise<CheckoutProbe> {
+export async function probeCheckout(root: string, git: GitRunner | undefined): Promise<CheckoutProbe> {
   if (git === undefined) return { kind: 'not-a-checkout', note: 'no git was handed to the engine' };
   try {
-    const result = await git.run(root, ['rev-parse', '--git-common-dir']);
-    if (result.code === 0) return { kind: 'checkout', git };
+    const result = await git.run(root, CHECKOUT_PROBE_ARGS);
+    if (isCheckoutAnswer(result)) return { kind: 'checkout', git };
     return {
       kind: 'not-a-checkout',
       note: `git answered that this is not a checkout (rev-parse --git-common-dir exited ${result.code})`,
@@ -474,14 +504,15 @@ export async function excludeLineFor(
   try {
     const result = await git.run(root, ['rev-parse', '--show-prefix']);
     if (result.code !== 0) return null;
-    const prefix = result.stdout.trim().replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+    const prefix = toPosixSlashes(result.stdout.trim()).replace(/^\/+/u, '').replace(/\/+$/u, '');
     return prefix === '' ? `/${dirName}/` : `/${prefix}/${dirName}/`;
   } catch {
     return null;
   }
 }
 
-interface ExcludeOutcome {
+/** One exclude reading: what happened, and (on a failure or a skip) the one sentence naming it. */
+export interface ExcludeOutcome {
   readonly reading: ExcludeReading;
   readonly warning?: string;
 }
@@ -489,15 +520,26 @@ interface ExcludeOutcome {
 /** The three ways the exclude file itself can defeat this run: unreadable, bytes we cannot re-encode, unwritable. */
 type ExcludeFailure = 'read' | 'bytes' | 'write';
 
-/** The exclude attachment's opening clause: the sentence says what the workspace is like without the line. */
-const EXCLUDE_GOAL = '.superworker is not kept out of the project repository';
+/**
+ * How one caller words its exclude attachment: the opening clause says what the workspace is like
+ * without the line (`init` states its own tree, `migrate` the moved one), and the tail is the
+ * caller's own extra fact after a failure (`migrate` says the old line is still there).
+ */
+export interface ExcludeWording {
+  /** The sentence's opening clause: what the workspace is like without this line. */
+  readonly goal: string;
+  /** What is still true after a failure, said after the shared sentence's own clause. */
+  readonly tail?: string;
+}
 
 /**
  * The sentence a failed exclude attachment leaves. All three kinds are `failed` readings: a file
  * the engine could not read, could not re-encode, or could not write must not be rewritten from a
- * half-reading of it, and each sentence names which one it was.
+ * half-reading of it, and each sentence names which one it was. One table for every writer of the
+ * file (`init` and `migrate`), so the byte rules and their wording cannot drift apart.
  */
 function excludeFailure(
+  wording: ExcludeWording,
   excludePath: string,
   kind: ExcludeFailure,
   detail?: string,
@@ -508,46 +550,71 @@ function excludeFailure(
       : kind === 'bytes'
         ? `${excludePath} was found but its bytes are not valid UTF-8`
         : `${excludePath} was found but could not be written (${detail ?? ''})`;
-  if (kind === 'read') {
-    return (
-      `${EXCLUDE_GOAL}: ${failure}, so rewriting it could drop ` +
-      "another project's line; nothing was written."
-    );
-  }
-  if (kind === 'bytes') {
-    return (
-      `${EXCLUDE_GOAL}: ${failure}, so rewriting it would replace ` +
-      'bytes this engine cannot re-encode; nothing was written.'
-    );
-  }
-  return `${EXCLUDE_GOAL}: ${failure}.`;
+  const why =
+    kind === 'read'
+      ? "so rewriting it could drop another project's line"
+      : kind === 'bytes'
+        ? 'so rewriting it would replace bytes this engine cannot re-encode'
+        : null;
+  const tail = wording.tail === undefined ? '' : `, and ${wording.tail}`;
+  return why === null
+    ? `${wording.goal}: ${failure}; nothing was written${tail}.`
+    : `${wording.goal}: ${failure}, ${why}; nothing was written${tail}.`;
 }
 
-async function syncExclude(root: string, probe: CheckoutProbe): Promise<ExcludeOutcome> {
+/**
+ * One caller's change to this project's exclude text: the lines it needs (resolved from the
+ * directory names it names) and the text it wants landed. The splice itself is the caller's rule —
+ * `init` puts this project's line in, `migrate` takes the old one out and the new one in — and comes
+ * from the one splicer (`withExcludeLine`).
+ */
+export interface ExcludeUpdateOptions {
+  /** The directory names this call's change is spelled with; each is resolved through `excludeLineFor` first. */
+  readonly lineNames: readonly string[];
+  /** The name git must be able to place for the update to go ahead (a null line for the others is the caller's to tolerate). */
+  readonly requiredLine: string;
+  /** The caller's change: the current text (absent file reads as `''`), and the resolved lines by directory name. */
+  readonly rewrite: (current: string, lines: Readonly<Record<string, string | null>>) => string;
+  readonly wording: ExcludeWording;
+}
+
+/**
+ * Switch this project's line in the repository's `info/exclude`: **the whole flow, once** — ask git
+ * where the file is and where this project sits, read the file (absent means an empty one), decode it
+ * strictly, splice the caller's change in (`withExcludeLine`), land the result atomically when its
+ * bytes differ, and name every failure in one sentence.
+ *
+ * The rules that must not fork between the two writers live here, not in each of them: only a missing
+ * file reads as empty (a read failure folded to `''` and written back would drop every other
+ * project's line), bytes this engine cannot re-encode are never rewritten (lenient decoding would
+ * destroy the user's own lines), and a failure leaves the file exactly as it was.
+ */
+export async function updateExcludeFile(
+  root: string,
+  probe: CheckoutProbe,
+  options: ExcludeUpdateOptions,
+): Promise<ExcludeOutcome> {
+  const skipped = (fact: string): ExcludeOutcome => ({
+    reading: 'skipped-not-a-checkout',
+    warning: `${options.wording.goal}: ${fact}`,
+  });
   if (probe.kind !== 'checkout') {
-    return {
-      reading: 'skipped-not-a-checkout',
-      warning:
-        `${EXCLUDE_GOAL}: the info/exclude line was not written because ${probe.note}.`,
-    };
+    return skipped(`the info/exclude line was not written because ${probe.note}.`);
   }
   const excludePath = await gitPathOf(root, probe.git, '--git-path', 'info/exclude');
   if (excludePath === null) {
-    return {
-      reading: 'skipped-not-a-checkout',
-      warning:
-        `${EXCLUDE_GOAL}: git would not say where info/exclude is ` +
+    return skipped(
+      'git would not say where info/exclude is ' +
         '(rev-parse --git-path info/exclude answered nothing usable).',
-    };
+    );
   }
-  const line = await excludeLineFor(root, probe.git);
-  if (line === null) {
-    return {
-      reading: 'skipped-not-a-checkout',
-      warning:
-        `${EXCLUDE_GOAL}: git would not say where this project sits ` +
+  const lines: Record<string, string | null> = {};
+  for (const name of options.lineNames) lines[name] = await excludeLineFor(root, probe.git, name);
+  if (lines[options.requiredLine] === null) {
+    return skipped(
+      'git would not say where this project sits ' +
         'inside the repository (rev-parse --show-prefix answered nothing usable).',
-    };
+    );
   }
   let bytes: Uint8Array | null = null;
   try {
@@ -560,14 +627,14 @@ async function syncExclude(root: string, probe: CheckoutProbe): Promise<ExcludeO
     if (!isMissingPath(error)) {
       return {
         reading: 'failed',
-        warning: excludeFailure(excludePath, 'read', messageOf(error)),
+        warning: excludeFailure(options.wording, excludePath, 'read', messageOf(error)),
       };
     }
   }
   let current = '';
   if (bytes !== null) {
     try {
-      current = excludeDecoder.decode(bytes);
+      current = utf8Text(bytes);
     } catch {
       // The file is there, but its bytes are not valid UTF-8: decoding it leniently would turn them
       // into replacement characters, and writing the result back would destroy the user's own
@@ -575,36 +642,41 @@ async function syncExclude(root: string, probe: CheckoutProbe): Promise<ExcludeO
       // `failed`, the warning names the encoding, and the file is left exactly as it was.
       return {
         reading: 'failed',
-        warning: excludeFailure(excludePath, 'bytes'),
+        warning: excludeFailure(options.wording, excludePath, 'bytes'),
       };
     }
   }
-  const next = withExcludeLine(current, line, true);
-  if (next.text !== current) {
+  const next = options.rewrite(current, lines);
+  if (next !== current) {
     try {
-      await atomicWriteBytes(excludePath, encoder.encode(next.text));
+      await atomicWriteBytes(excludePath, utf8Bytes(next));
     } catch (error) {
       // git was asked and answered: the checkout and the file were both found, so this is a write
       // that failed, not a checkout this engine could not see. The reading says so and the warning
       // names the file and the reason.
       return {
         reading: 'failed',
-        warning: excludeFailure(excludePath, 'write', messageOf(error)),
+        warning: excludeFailure(options.wording, excludePath, 'write', messageOf(error)),
       };
     }
   }
   return { reading: 'written' };
 }
 
-// ── the merge driver's registration string ───────────────────────────────────
-
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
+/**
+ * `init`'s attachment: this project's line goes into the repository's `info/exclude` — the flow, the
+ * byte rules and the sentences are `updateExcludeFile`'s, and only the line itself is this word's.
+ */
+async function syncExclude(root: string, probe: CheckoutProbe): Promise<ExcludeOutcome> {
+  return updateExcludeFile(root, probe, {
+    lineNames: [RECORD_DIR_NAME],
+    requiredLine: RECORD_DIR_NAME,
+    rewrite: (current, lines) => withExcludeLine(current, lines[RECORD_DIR_NAME]!, true).text,
+    wording: { goal: '.superworker is not kept out of the project repository' },
+  });
 }
+
+// ── the merge driver's registration string ───────────────────────────────────
 
 /**
  * The built entry the absolute form points at. Three shapes are shipped or run, and the entry sits
@@ -628,7 +700,7 @@ function mergeLedgerProductPath(): string {
         join(dir, MERGE_DRIVER_PRODUCT),
         resolve(dir, '..', '..', 'packages', 'superworker-core', 'dist', MERGE_DRIVER_PRODUCT),
       ];
-  return candidates.find((candidate) => isFile(candidate)) ?? candidates[0]!;
+  return candidates.find((candidate) => isFileThere(candidate)) ?? candidates[0]!;
 }
 
 /**
@@ -671,7 +743,7 @@ export function readAbsoluteForm(driver: string): AbsoluteFormReading {
   const match = ABSOLUTE_FORM.exec(driver);
   if (match === null) return { shaped: false, paths: [], missing: [] };
   const paths = [match[1]!, match[2]!];
-  const missing = paths.filter((path) => !isFile(path));
+  const missing = paths.filter((path) => !isFileThere(path));
   return { shaped: true, paths, missing };
 }
 
@@ -742,8 +814,8 @@ async function writeMergeDriver(root: string, probe: CheckoutProbe): Promise<Mer
     };
   }
   try {
-    const read = await probe.git.run(root, ['config', '--local', '--get', 'merge.superworker.driver']);
-    const registered = read.code === 0 ? read.stdout.trim() : '';
+    const read = await probe.git.run(root, configKeyArgs('merge.superworker.driver'));
+    const registered = configValueOf(read) ?? '';
     if (registered !== '' && driverRunsHere(registered)) {
       // Already there and answerable here: kept byte for byte, and the report says which string it is.
       return { reading: 'kept', command: registered };
@@ -826,11 +898,11 @@ async function refuseTrackedRecordDir(root: string, git: GitRunner | undefined):
   if (git === undefined) return;
   let listing: GitResult;
   try {
-    listing = await git.run(root, ['ls-files', '--', RECORD_DIR_NAME]);
+    listing = await git.run(root, trackedDirArgs(RECORD_DIR_NAME));
   } catch {
     return;
   }
-  if (listing.code === 0 && listing.stdout.trim() !== '') {
+  if (saysTracked(listing)) {
     throw new Error(
       `${join(root, RECORD_DIR_NAME)} is tracked by this project's git: the records belong to the ` +
         'machine that runs the pipeline, and taking them back out of the repository\'s history is not ' +
