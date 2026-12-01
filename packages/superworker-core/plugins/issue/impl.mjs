@@ -2,11 +2,12 @@
  * The issue plugin's own implementation: the judgement and the node's body, plus the command entry
  * point.
  *
- * **The machinery in this file is a copy, and it is declared as one.** Six pieces are written out
- * again in the sibling plugin that watches test wall clock (`plugins/test-audit/impl.mjs`), because
- * each plugin folder is installed and removed on its own and nothing is shared between two of them —
- * not a module, not a template. Each piece has a named destination, so a person can see which of them
- * still has to move and which one is meant to stay a copy:
+ * **The machinery in this file is a copy, and it is declared as one.** Seven pieces are accounted for
+ * below: five of them are still written out again in the sibling plugin that watches test wall clock
+ * (`plugins/test-audit/impl.mjs`) and two are gone, because each plugin folder is installed and
+ * removed on its own and nothing is shared between two of them — not a module, not a template. Each
+ * piece has a named destination, so a person can see which of them still has to move and which ones
+ * are meant to stay copies:
  *
  *   1. reading the declaration (`plugin.json` beside the entry) plus the `objectOf` shape test — **one
  *      spelling in three folders**: this file, `plugins/test-audit/impl.mjs` and
@@ -144,11 +145,12 @@ function metricsOf(decl) {
   for (const [key, spec] of Object.entries(declared)) {
     const prose = PROSE[key];
     if (spec === null || typeof spec !== 'object' || Array.isArray(spec) || prose === undefined) continue;
-    // The source cell is read the way the engine's registry reads it (`readingsOf`): the cell as it
-    // stands, and a reading that names no source is not served (doctor reports it), so this metric
-    // is not judged — no fallback source is invented here, and the number never comes from the
-    // ticket by accident. The source itself rides on nothing: the metric answers `reading` / `line` /
-    // `method`, so this cell is only ever read here.
+    // The source cell is checked for its shape only: a reading that names no source is not served
+    // (doctor reports it), so this metric is not judged — no fallback source is invented here, and
+    // the number never comes from the ticket by accident. Whether the core *serves* the word it does
+    // name is the registry's question (`readingsOf` asks `servedSources` as well), and this file sees
+    // no registry: the half it can make is this one. The source itself rides on nothing: the metric
+    // answers `reading` / `line` / `method`, so this cell is only ever read here.
     if (typeof objectOf(readings[key]).source !== 'string') continue;
     out.push({ ...prose, ...spec, reading: key });
   }

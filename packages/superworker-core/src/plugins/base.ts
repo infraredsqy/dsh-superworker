@@ -43,7 +43,12 @@ import {
 export interface PluginBase {
   /** The platform line ending; only text a person reads follows the platform, a record on disk is LF everywhere. */
   readonly EOL: string;
-  /** The record directory of one project root (`src/paths.ts`'s one layout): a plugin's own record hangs under it, and no plugin folder spells that name itself. */
+  /**
+   * The record directory of one project root (`src/paths.ts`'s one layout): a plugin's own record
+   * hangs under it. This cell is the convenience spelling of that directory — where a plugin's own
+   * record lands, and the lock path beside it, stay the plugin's own to name, and some plugin
+   * folders do spell `.superworker` themselves.
+   */
   recordDir(root: string): string;
   /**
    * One project's settings file as it stands (`.superworker/config.json`): the parsed object, or

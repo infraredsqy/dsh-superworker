@@ -505,6 +505,21 @@ describe('mark / search / export_plan: the three helpers for closing out', () =>
     expect(text).toContain('Total: 2 issue(s)');
     expect(await err(['export_plan'])).toContain('positional argument(s)');
   });
+
+  it('export_plan: a record stating no module prints `unknown` (the cell fallback every read shares), while one stating the empty string still prints nothing', async () => {
+    // The two shapes are not the same reading: an absent cell falls back to the registry's `unknown`,
+    // a cell stated as `''` is a value and prints as it stands. A call site that hand-defaults to '?'
+    // prints '?' for the first one, so the fallback is asserted by its own spelling here.
+    seed({
+      noModule: row({ id: 'noModule', module: undefined }),
+      emptyModule: row({ id: 'emptyModule', module: '' }),
+    });
+    const text = await out(['export_plan', 'noModule', 'emptyModule']);
+    const printed = text.split(/\r?\n/);
+    expect(printed).toContain('Module: unknown');
+    expect(printed).toContain('Module: ');
+    expect(text).not.toContain('Module: ?');
+  });
 });
 
 describe('record cells: the registry is the one place an unstated cell gets its value', () => {

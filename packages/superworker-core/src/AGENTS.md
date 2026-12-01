@@ -9,7 +9,7 @@
 - `config.ts` `sessions.ts` `env.ts` `clock.ts` `tempclean.ts` — 设置解析链、会话档、运行期开关、时刻、临时清理
 - `paths.ts` `jsonio.ts` `ledgerlock.ts` `errors.ts` `fs-helpers.ts` — 记录 IO 底座：落点（含「哪个目录是项目根」）、读写、锁、错误码
 - `legacy.ts` `migrate.ts` — 旧记录目录唯一的事实来源（在不在、认不认得出、迁不迁得动）与把一份工作区的记录搬进 `.superworker` 的那个词；doctor 与 migrate 共用同一份前置判断
-- `initledger.ts` `git.ts` `executor.ts` `doctor.ts` — 立起 `.superworker` 并接上 git、记录与 git 那半体检、git 接缝、执行者接缝
+- `initledger.ts` `git.ts` `executor.ts` `doctor.ts` — 立起 `.superworker` 并接上 git（布局表、exclude 行、git 事实与合并驱动的注册各在 `initledger/` 下的一支）、记录与 git 那半体检、git 接缝、执行者接缝
 - `merge-ledger-bin.ts` `ledgermerge/` — 唯一的进程入口与它背后的合并驱动
 - `words/` — 词面：一张词表与它的解析、打印、读法与路由（`answer` / `describe`），命令面与 agent 面共用的那一层；接缝全部经 `WordsIO` 注入
 - `plugins/` — 插件框架：声明校验、装载、时机门、命令词路由表（`commands.ts`，核心词由词面层交入）；交到 `ctx.base` 的底座、命令面骨架（`base.ts` / `verb-surface.ts`）与 `ctx.projectRootOf` 那一格（引擎 `paths.ts` 的那一个函数，此处只负责递）也在这层

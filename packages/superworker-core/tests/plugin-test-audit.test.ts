@@ -1,8 +1,12 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createConductorNamespace, warningsOf } from '../src/conductor';
+import { createContext } from '../src/plugins/context';
+import { implOf, loadPlugins } from '../src/plugins/registry';
+import type { PluginContext } from '../src/plugins/types';
+import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { makeLab, type PluginLab } from './helpers/plugin-lab';
 
 /**
@@ -235,5 +239,61 @@ describe('switch and missing reading: the whole thing steps aside, and a missing
         lab.cleanup();
       }
     }
+  });
+});
+
+/**
+ * The declaration cell the plugin's own gate reads: with the reading's `source` taken out the metric
+ * is not judged at all, so no invented source picks the ticket's number up through the host's
+ * fallback. Such a declaration is also a declaration problem, so a real close never asks this plugin
+ * (the runtime gate skips a folder that is not usable); the question is put to `offer` directly, the
+ * way doctor's stand-in does.
+ */
+
+/** Install this repo's copy and take `source` out of the reading's declaration cell. */
+function installWithoutSource(lab: PluginLab): string {
+  const folder = installShipped(lab);
+  const path = join(folder, 'plugin.json');
+  const decl = JSON.parse(readFileSync(path, 'utf8')) as {
+    readings: { test_seconds: { source?: string } };
+  };
+  delete decl.readings.test_seconds.source;
+  writeFileSync(path, JSON.stringify(decl, null, 2), 'utf8');
+  return folder;
+}
+
+describe('a metric whose declared reading names no source is not judged', () => {
+  let lab: PluginLab;
+  let warnings: string[];
+
+  beforeEach(async () => {
+    lab = makeLab('sw-test-audit-offer-');
+    await lab.superworker.ledger.init();
+    holdingCycle(lab.root, 'c1', [], { line: 600 });
+    installWithoutSource(lab);
+    warnings = [];
+  });
+
+  afterEach(() => {
+    lab.cleanup();
+  });
+
+  it('a crossed line and a ticket stating 900s still insert nothing: the number never rides in through the host fallback', async () => {
+    const { folders } = await loadPlugins(join(lab.root, 'plugins'));
+    const ctx = createContext({
+      coreWords: CORE_COMMAND_WORDS,
+      root: lab.root,
+      folders,
+      homeDir: lab.home,
+      warnings,
+      cycle: { id: 'c1', kind: 'code' },
+      // The round's handoff ticket, stating the number a `ticket` source would read.
+      sig: { outputs: { reading: { test_seconds: 900 } } },
+    });
+    const impl = (await implOf(folders.find((entry) => entry.name === 'test-audit')!)) as {
+      offer(ctx: PluginContext): Promise<unknown>;
+    };
+    expect(await impl.offer(ctx)).toBeNull();
+    expect(warnings).toEqual([]);
   });
 });

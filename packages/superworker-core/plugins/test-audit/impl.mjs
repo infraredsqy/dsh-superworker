@@ -122,10 +122,12 @@ function metrics(decl) {
     if (prose === undefined || spec === null || typeof spec !== 'object' || Array.isArray(spec)) {
       continue;
     }
-    // The source cell is read the way the engine's registry reads it (`readingsOf`) — the same
-    // reading the sibling plugin (the one watching the issue pool) makes: a reading that names no
-    // source is not served (doctor reports it), so this metric is not judged. No fallback source is
-    // invented, and the cell rides on nothing: the metric answers `reading` / `line` / `method`.
+    // The source cell is checked for its shape only, the same half the sibling plugin (the one
+    // watching the issue pool) checks: a reading that names no source is not served (doctor reports
+    // it), so this metric is not judged. No fallback source is invented, and the cell rides on
+    // nothing: the metric answers `reading` / `line` / `method`. Whether the core serves the word
+    // the cell does name is the registry's question (`readingsOf` asks `servedSources` as well), and
+    // it is doctor's to report.
     if (typeof objectOf(readings[key]).source !== 'string') continue;
     out.push({ ...prose, ...spec, reading: key });
   }
