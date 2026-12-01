@@ -3,8 +3,8 @@ import { createDagNamespace } from './dag';
 import { nowSeconds } from './clock';
 import { DOCTOR_GIT_TIMEOUT_MS, mergeDriverCheck, migrationChecks, recordChecks } from './doctor';
 import type { DoctorCheck, DoctorReport } from './doctor';
-import { pluginAssemblyOf } from './plugins/assembly';
-import type { PluginAssembly } from './plugins/assembly';
+import { pluginAssemblyOf, type PluginAssembly } from './plugins/assembly';
+import { CORE_COMMAND_WORDS } from './words/core-words';
 import { createContext, routeCommand, warnLine } from './plugins/context';
 import { readGraphSnapshot } from './graph';
 import { collectGates, collectOffers } from './plugins/host';
@@ -225,6 +225,13 @@ export interface HandoffForm {
 export interface ConductorPluginCommandInput {
   word: string;
   argv?: readonly string[];
+  /**
+   * The round's own assembly, when the caller already holds one: the word is then routed through the
+   * very scan the caller read its listing from, so one line of words scans the plugin directory once
+   * (the words layer does exactly this when it has to decide whether a word is a plugin's at all).
+   * Left out, this call assembles the directory for itself.
+   */
+  readonly assembly?: PluginAssembly;
 }
 
 /**
@@ -602,7 +609,7 @@ export function createConductorNamespace(
    */
   async function pluginContext(
     scene: PluginScene,
-    assembly: PluginAssembly = pluginAssemblyOf(root, options.pluginsDir),
+    assembly: PluginAssembly = pluginAssemblyOf(root, options.pluginsDir, CORE_COMMAND_WORDS),
   ): Promise<{ assembly: PluginAssembly; folders: PluginFolder[]; ctx: PluginContext; warnings: string[] }> {
     const warnings: string[] = [];
     const folders = await assembly.folders();
@@ -1089,8 +1096,10 @@ export function createConductorNamespace(
       }
       // The context is the same one a timing's door gets, through the one factory: the knobs' chain,
       // the readings, the tag lookup, the graph snapshot and the node layout. A plugin word run from
-      // outside the pipeline stands on no node and no line, so the scene hands both cells empty.
-      const { assembly, folders, ctx, warnings } = await pluginContext({ cycle: null, nodeId: null });
+      // outside the pipeline stands on no node and no line, so the scene hands both cells empty. A
+      // caller that already assembled the round hands it over (`input.assembly`), and the routing
+      // table this word is looked up in is that scan's own: nothing is read twice for one line.
+      const { assembly, folders, ctx, warnings } = await pluginContext({ cycle: null, nodeId: null }, input?.assembly);
       // The one routing both readers take: this word is routed exactly the way `capture` / `run` route it, and
       // its four cells (ran / text / code / error) are the same answer those two read.
       const route = await routeCommand(argv, folders, ctx, warnings, await assembly.routable());
@@ -1102,7 +1111,7 @@ export function createConductorNamespace(
       return answer;
     },
 
-    pluginCommands: async () => await pluginAssemblyOf(root, options.pluginsDir).routable(),
+    pluginCommands: async () => await pluginAssemblyOf(root, options.pluginsDir, CORE_COMMAND_WORDS).routable(),
 
     handoffForm: async (input) => {
       const cycle = await resolveCycle(input?.cycle);
@@ -1124,7 +1133,7 @@ export function createConductorNamespace(
       const folders: PluginFolder[] = await assembly.folders();
       const problems = [...(await assembly.scanProblems()), ...(await verifyPlugins(folders))];
       const shadows = shadowedKnobs(folders);
-      const clashes = commandClashes(folders);
+      const clashes = commandClashes(folders, CORE_COMMAND_WORDS);
       // The rehearsal gaps are a notice, never a declaration problem: the plugin still serves its timing, and a
       // `--dry-run` skip is where the gap is paid (one WARNING line on the round).
       const gaps = await previewGaps(folders);

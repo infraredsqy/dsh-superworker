@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { envHomeDir } from './env.ts';
 import { RecordError } from './errors.ts';
-import { toPosixSlashes } from './fs-helpers.ts';
+import { isDirectoryThere, isFileThere, toPosixSlashes } from './fs-helpers.ts';
 
 /**
  * The `.superworker` directory layout: the record directory, the records this engine keeps, the signals
@@ -29,6 +30,52 @@ import { toPosixSlashes } from './fs-helpers.ts';
 
 /** The name of the record directory, hung under the project root. */
 export const RECORD_DIR_NAME = '.superworker';
+
+// ── which directory is the project root ──────────────────────────────────────
+
+/**
+ * The project root a word acts on: the directory named, else the caller's own — as it is, with one
+ * exception. Inside a linked worktree the ledger is not the worktree's own copy: in parallel mode a
+ * node's code work goes into the main tree's `.superworker/worktrees/<short id>`, and that checkout holds a
+ * copy of `.superworker/` as of the fork, so a recording command that accepted it would settle on a stale
+ * snapshot. A worktree root is recognised by its `.git` being a **file** pointing at
+ * `<main>/.git/worktrees/<name>`; that pointer leads back to the main tree, and only when the main
+ * tree really has a `.superworker/`. Everything else — a subdirectory, a submodule (its `.git` file points at
+ * `.git/modules/…`), a directory that is no project at all — is answered as the directory it is.
+ * Nothing climbs to a repository root: the engine itself refuses a folder with no `.superworker` of its own
+ * rather than trying one above it.
+ *
+ * It lives here, beside the layout it resolves against: the words layer asks it before every verb and
+ * a plugin's command surface reaches it through `ctx.projectRootOf`, so both sides read this one
+ * function bottom-up rather than the plugin framework having to reach into `words/` for it.
+ */
+export function projectRootOf(named: string | undefined, start: string): string {
+  const base = named === undefined || named === '' ? start : resolve(named);
+  return mainTreeOf(base) ?? base;
+}
+
+/** The main tree a linked worktree's checkout root points back at, or `null` when this is no worktree root. */
+function mainTreeOf(start: string): string | null {
+  const dotGit = join(start, '.git');
+  // The two presence questions are the foundation's one reading (`fs-helpers`): absent answers no,
+  // any other disk error is thrown rather than folded into "not a worktree root".
+  if (!isFileThere(dotGit)) return null;
+  let firstLine: string;
+  try {
+    firstLine = readFileSync(dotGit, 'utf8').split('\n')[0]!.trim();
+  } catch {
+    return null;
+  }
+  if (!firstLine.startsWith('gitdir:')) return null;
+  const target = firstLine.slice('gitdir:'.length).trim();
+  if (target === '') return null;
+  const gitdir = resolve(start, target);
+  // `<main>/.git/worktrees/<name>` and nothing else: a submodule's `gitdir:` does not name a worktree.
+  if (basename(dirname(gitdir)) !== 'worktrees') return null;
+  const main = resolve(gitdir, '..', '..', '..');
+  if (!isDirectoryThere(join(main, RECORD_DIR_NAME))) return null;
+  return main;
+}
 
 /**
  * The record file names and the handoff tickets' directory name: `recordPaths` builds every location from

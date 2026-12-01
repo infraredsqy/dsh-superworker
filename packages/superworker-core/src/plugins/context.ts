@@ -1,11 +1,10 @@
 import { resolveConfig, type ConfigValue, type KnobSpec } from '../config';
-import { nodeSpecPath, recordPaths } from '../paths';
+import { nodeSpecPath, projectRootOf, recordPaths } from '../paths';
 import { pluginBase } from './base';
 import type { PluginAssembly } from './assembly';
-import { implOf } from './scan';
+import { implOf, PLUGIN_IMPL_NAME } from './scan';
+import { routableCommands, requiredCoreWords } from './commands';
 import { declaredKnobSpecs, readingsOf } from './tables';
-import { routableCommands } from '../words/plugin-commands';
-import { projectRootOf } from '../words/out';
 import type {
   PluginCommandEntry,
   PluginContext,
@@ -14,7 +13,6 @@ import type {
   PluginInsertTarget,
   PluginReadingEntry,
 } from './types';
-import { PLUGIN_IMPL_NAME } from './scan';
 
 /**
  * The record base, handed to every context as `ctx.base`: stateless cells over the engine's own
@@ -100,13 +98,17 @@ export function refusalCodeOf(error: unknown): number | null {
  * and reads as "it did not run"; a command that ran to its end ran even when it answered no text at all.
  * A thrown refusal may say how the run ended, and this seam carries exactly one code: `code: 2`, the code
  * a refused line of the core's own answers with; every other refusal carries no code and folds to 1.
+ *
+ * `routable` is the routing table itself, handed in: the core's words are its caller's fact (a word the
+ * core answers never routes to a plugin), so this layer is told which words are on the table, and does
+ * not work the judgement out again.
  */
 export async function routeCommand(
   argv: readonly string[],
   folders: readonly PluginFolder[],
   ctx: PluginContext,
   warnings: string[],
-  routable: readonly PluginCommandEntry[] = routableCommands(folders),
+  routable: readonly PluginCommandEntry[],
 ): Promise<CommandRoute> {
   const neverRan: CommandRoute = { plugin: null, ran: false, text: null, code: null, error: null };
   if (argv.length === 0 || typeof argv[0] !== 'string') return neverRan;
@@ -166,9 +168,18 @@ export interface ContextOptions {
   readonly preview?: boolean;
   /**
    * The round's own assembly: the merged tables (knobs, readings, routing) are worked out once and read
-   * from there, instead of being rebuilt by every question this context answers.
+   * from there, instead of being rebuilt by every question this context answers. The assembly was told
+   * the core's own words when it was built, so its routing table has them taken off.
    */
   readonly assembly?: PluginAssembly;
+  /**
+   * The core's own words, for a context built on bare folders with no assembly: they are taken off the
+   * routing table its `capture` / `run` walk. The engine's own contexts are built on the round's
+   * assembly, which carries the set already; only a caller that reads the context outside a round —
+   * a test, a one-off question — hands it in here, and a caller that answers no words of its own says
+   * `NO_CORE_WORDS` rather than leaving the cell out (this one is not defaulted: see below).
+   */
+  readonly coreWords?: ReadonlySet<string>;
 }
 
 /** The merged tables one context reads: from the round's assembly when it was handed in, worked out from the folders in hand otherwise. */
@@ -187,7 +198,7 @@ async function tablesOf(options: ContextOptions): Promise<{
   return {
     knobs: declaredKnobSpecs(options.folders),
     readings: readingsOf(options.folders),
-    routable: routableCommands(options.folders),
+    routable: routableCommands(options.folders, requiredCoreWords('createContext', options.coreWords)),
   };
 }
 
@@ -198,6 +209,12 @@ export function createContext(options: ContextOptions): PluginContext {
   const nodeId = options.nodeId ?? null;
   // The merged tables are read once per context (a table should not shift within one timing); a context
   // built on the round's assembly reads the assembly's own copy, which is one for the whole round.
+  //
+  // A context built on bare folders must be told the core's words here and now: refused before a single
+  // table is read, so the caller learns it on this call rather than on the first `capture` — and never
+  // quietly gets a routing table that subtracts nothing (`tablesOf` asks the same guard where it builds
+  // that table, which is what narrows the type).
+  if (options.assembly === undefined) requiredCoreWords('createContext', options.coreWords);
   const tables = tablesOf(options);
 
   // Knobs: the whole chain is read once and cached for this round (a value should not shift within one timing).
@@ -275,7 +292,7 @@ export function createContext(options: ContextOptions): PluginContext {
     dag: options.dag ?? { nodes: {} },
     target: options.target ?? null,
     // Which project root a directory named on a command line acts on: the engine answers it in one
-    // place (`src/words/out.ts`), and this is the one way a plugin's command surface reaches that
+    // place (`src/paths.ts`), and this is the one way a plugin's command surface reaches that
     // answer. Nothing here re-spells the rule — a second copy would be the drift this seam exists to
     // prevent.
     projectRootOf,

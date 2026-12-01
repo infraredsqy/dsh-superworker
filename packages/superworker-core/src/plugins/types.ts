@@ -238,7 +238,7 @@ export interface PluginContext {
   readonly preview?: boolean;
   /**
    * The project root a directory named on a command line acts on — `projectRootOf(named, start)` of
-   * `src/words/out.ts`, handed in rather than copied: the engine's resolution (a linked worktree's
+   * `src/paths.ts`, handed in rather than copied: the engine's resolution (a linked worktree's
    * checkout root leads back to the main tree that really holds the record directory, everything else
    * is the directory it is) is the one answer, and a plugin's command surface asks here instead of
    * carrying a second implementation of the rule. An argument the engine's own words accept: an

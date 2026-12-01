@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { isRecordError, RecordError } from '../src/errors.ts';
-import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from '../src/jsonio.ts';
+import {
+  EOL,
+  atomicWriteJson,
+  jsonOptionsForRecord,
+  readJsonFile,
+  recordTextBytes,
+  textBytes,
+} from '../src/jsonio.ts';
 import { recordPaths } from '../src/paths.ts';
 
 /**
@@ -113,5 +120,26 @@ describe('the three readings of a read', () => {
     expect(isRecordError(outcome, 'invalid_utf8')).toBe(false);
     expect(isRecordError(outcome, 'lock_timeout')).toBe(false);
     expect(new RecordError('parse_failure', 'x', 'y').code).toBe('parse_failure');
+  });
+});
+
+describe('a text\'s line endings: one break per line, never doubled', () => {
+  // A plugin hands a text over in whatever spelling its own platform produced: LF, CRLF, the doubled
+  // `\r\r\n` a naive `\n` → `EOL` rewrite leaves behind, or a lone CR from an old file. Every one of
+  // them is one line break, and each writes exactly one line ending.
+  const spellings = ['a\nb\n', 'a\r\nb\r\n', 'a\r\r\nb\r\r\n', 'a\rb\r'];
+
+  for (const text of spellings) {
+    it(`textBytes(${JSON.stringify(text)}) is one ${'EOL'} per break`, () => {
+      expect(Buffer.from(textBytes(text)).toString('hex'))
+        .toBe(Buffer.from(`a${EOL}b${EOL}`, 'utf8').toString('hex'));
+    });
+  }
+
+  it('recordTextBytes writes the same breaks as LF on every platform, whatever spelling came in', () => {
+    for (const text of spellings) {
+      expect(Buffer.from(recordTextBytes(text)).toString('hex'))
+        .toBe(Buffer.from('a\nb\n', 'utf8').toString('hex'));
+    }
   });
 });

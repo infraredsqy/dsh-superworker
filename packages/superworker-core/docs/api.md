@@ -94,7 +94,8 @@ usageError
 migrate、合并驱动的进程交接）与其余词一样在词面的表上、由词面路由——命令面的适配器要不要先抢着答是它自己的
 选择，不是这张表缺了词。`describe()` 交出词表的静态索引数据（`WordsIndex`：形状说明、三个
 自述词、动词与组的行、版式常数），顶层清单与 agent 面的帮助页渲染同一份；`topHelp(io)` 交出拼好的
-顶层清单文本（插件词按 `io` 现读）。`COMMANDS` / `GROUPS` / `specOf` / `helpText` / `parse` /
+顶层清单文本（插件词按 `io` 现读；调用方手上已扫好那份清单时随第二个参数交进来，一遍扫描既回答
+「这个词是不是插件的」又回答顶层清单）。`COMMANDS` / `GROUPS` / `specOf` / `helpText` / `parse` /
 `usageError` 是那张词表与它的桥、打印器、解析器与用法错误——一张表喂解析、打印与路由，谁需要表
 从引擎拿（`COMMANDS` 是平铺后的读法：顶层动词按词、组动词按 `"<组> <动词>"`，它由 `GROUPS` 的
 `commands` 现推，组动词只有一份）。`LONG_RESULT_LIMIT`（4000，按 UTF-8 字节计——与 `Buffer.byteLength` 同一把尺子，不是字符数）与
@@ -455,7 +456,7 @@ id，写口认的是节点已有的那个目录。
 | `conductor.startedHolding` | `startedHolding(input?)` | 这条线握着、且会话已经开出去的那些节点：派发写下的 `started` 记号由引擎读，调用方不必自己试这个文件 |
 | `conductor.handoff` | `handoff(input)` | 写一张交接单，落在 signals 下的「线 id / 节点 id」 |
 | `conductor.handoffForm` | `handoffForm(input?)` | 这条线要的交接单形状：它问哪几个读数格（不写一个字节） |
-| `conductor.pluginCommand` | `pluginCommand(input)` | 把一个词连同它的行交给声明这个词的插件，在本进程里跑，交回 `PluginCommandAnswer { word; plugin; ran; text; code; error }` |
+| `conductor.pluginCommand` | `pluginCommand(input)` | 把一个词连同它的行交给声明这个词的插件，在本进程里跑，交回 `PluginCommandAnswer { word; plugin; ran; text; code; error }`；调用方手上已有本轮装配时随 `input.assembly` 交进来，这个词就在同一遍扫描里路由（词面层判断「这个词是不是插件的」时正是这么交的） |
 | `conductor.pluginCommands` | `pluginCommands()` | 装上的插件声明的命令词，按文件夹次序，带路由表认的那个名字 |
 | `conductor.doctor` | `doctor(options?)` | 体检：记录齐全、引用不悬空、没有成环 |
 
@@ -536,6 +537,12 @@ id，写口认的是节点已有的那个目录。
 通用的退出码通道；不认的数字折成 `main failed` + `1`。插件自己的
 stdout / stderr 是它在本进程里直接写的，调用方不必、也不能替它重印一遍。调用方拿到 `code` 就原样
 交回。
+
+**词表外的词由词面层先问一遍「是不是插件的」。** `answer()` 对不在表里的词只看一遍插件目录：
+同一份装配既回答「这个词有人认领吗」，也回答「没人认领时顶层清单上该印哪些插件词」。认领了就走
+`pluginCommand`（`input.assembly` 把同一份装配递进去，不再扫第二遍）；没人认领答 `code: 2` 加顶层
+清单。插件目录读不出来时按「什么都没装」处理——与顶层清单同一份容忍，拼错的词因此照旧答那句可诊断
+的拒绝，而不是从词面层抛出。
 
 ### 只读规划（`conductor.next`）
 
@@ -624,8 +631,10 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
   的落点、把命令行上一个目录换成「它落在哪个项目根上」（`ctx.projectRootOf(named, start)`：运行期与
   doctor 替身两处装配递进去的都是引擎那一个 `projectRootOf`，插件问到的就是引擎自己的词答的那一个
   答案；linked worktree 的 checkout 根回溯到主树，其余原样——插件的命令面因此只认这一格，识别规则
-  只在 `src/words/out.ts` 一处），以及记录底座 `ctx.base`——插件自己的记录层从这一格取机制：记录在
-  盘上的字节格式、读、原子落盘、跨进程记录锁（带进程内排队）、两种时刻拼写、平台行尾与命令面骨架；
+  只在 `src/paths.ts` 一处），以及记录底座 `ctx.base`——插件自己的记录层从这一格取机制：记录在
+  盘上的字节格式、读、原子落盘、跨进程记录锁（带进程内排队）、两种时刻拼写、平台行尾与命令面骨架
+  （一段文本的字节拼写不在这一格：记录永远是 LF，引擎自己那一份从 `src/jsonio.ts` 取，插件要落自己
+  的文本时按它自己记录的口径自己编码）；
   记录的落点、锁路径、词汇与命令词归插件自报，底座本体引擎只有一份（`src/plugins/base.ts`），插件
   不经这一格够不到它，不读这一格的插件照常工作。读图也从这一格取表：`readGraph` 是图那张表
   唯一的读（就是 `src/graph.ts` 的 `readNodeTable`），插件不自己读 `ideas.json`、也不自带

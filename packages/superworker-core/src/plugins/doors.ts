@@ -20,17 +20,11 @@ export const DOORS: Readonly<Record<PluginAction, { readonly door: string; reado
 /**
  * The migration's own door: the one a folder answers when a record it owns carries pointers into the
  * record directory (`plan_paths_moved(change, ctx)`, see `PluginImplModule`). The name lives beside the
- * timing doors so the runtime and the plugin contract read one spelling, not two literals.
+ * timing doors so the plugin contract and the migration read one spelling; the reader is
+ * `words/verbs.ts`'s `poolPlanPathsOf`, which asks every usable folder for this cell. It is not one
+ * action's timing and owes no rehearsal (`migrate` has either run or not), so it is not in `DOORS`.
  */
 export const PLAN_PATHS_MOVED_DOOR = 'plan_paths_moved';
-
-/**
- * The doors that are not one action's timing: asked of every usable folder with one change in hand,
- * and owing no rehearsal (`migrate` has either run or not, so there is nothing to preview). A new
- * cross-record door is added here — its name, its `PluginImplModule` cell and its reader's one
- * literal all come from this table.
- */
-export const CROSS_RECORD_DOORS = [PLAN_PATHS_MOVED_DOOR] as const;
 
 /** The door of one action: the real one, or its rehearsal. A declaration of any other action has no door to ask. */
 export function doorOf(action: PluginAction, preview = false): string {

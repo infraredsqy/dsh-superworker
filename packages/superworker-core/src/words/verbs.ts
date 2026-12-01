@@ -27,6 +27,7 @@ import type { PluginContext } from '../plugins/types';
 import { recordRouteSession } from '../sessions';
 import type { NodeResult, NodeStatus } from '../types';
 import { usageError } from './argparse';
+import { CORE_COMMAND_WORDS } from './core-words';
 import {
   EXIT,
   messageOf,
@@ -204,12 +205,14 @@ async function poolPlanPathsOf(
     if (typeof door === 'function') doors.push(door);
   }
   if (doors.length === 0) return undefined;
-  // The context is assembled the way every other plugin call gets one; the pool's door reads no knob
-  // and no reading, so the tolerant path's own warnings have nothing to say here.
+  // The context is assembled the way every other plugin call gets one (the core's own words taken off
+  // its routing table included); the pool's door reads no knob and no reading, so the tolerant path's
+  // own warnings have nothing to say here.
   const ctx = createContext({
     root,
     folders,
     warnings: [],
+    coreWords: CORE_COMMAND_WORDS,
     ...(io.homeDir === undefined ? {} : { homeDir: io.homeDir }),
   });
   return async (change) => {
@@ -339,7 +342,6 @@ async function readOutputs(
       };
     }
   } else if (text.startsWith('@')) {
-    const { readFile } = await import('node:fs/promises');
     payload = await readFile(text.slice(1), 'utf8');
   }
   try {
@@ -400,12 +402,15 @@ export const cycleCreateVerb = run("cycle create", async (call) => {
 export const cycleStartVerb = run("cycle start", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
+  // `--parallel off` says "leave the slot unset" (`readCount` answers nothing for it), so the chain
+  // underneath answers the count: the project layer, the machine layer, then the factory.
+  const parallel = values.parallel === undefined ? undefined : readCount(values.parallel);
   const record = await superworker.ledger.cycles.start({
     id,
     ...(values.title === undefined ? {} : { title: values.title }),
     ...(values.kind === undefined ? {} : { kind: values.kind }),
     nodes: values.nodes === undefined ? [] : splitTags(values.nodes),
-    ...(values.parallel === undefined ? {} : { parallel: readCount(values.parallel) as number }),
+    ...(parallel === undefined ? {} : { parallel: parallel as number }),
   });
   await noteRouteSession(call, String(record.id));
   const holding = Array.isArray(record.holding) ? record.holding : [];
@@ -635,6 +640,22 @@ async function batchRowsFrom(
 }
 
 /**
+ * The receipt one freshly created node prints: its id (and the row's `ref`, when it carried one), then
+ * the directory its requirements go in. `dag add` and `dag split` both spell their batch this way, so
+ * the two lines live here and each word adds only its own.
+ */
+async function nodeReceiptLines(
+  superworker: Superworker,
+  node: { readonly id: string; readonly ref?: string },
+): Promise<string[]> {
+  const specPath = await superworker.ledger.dag.specPath(node.id);
+  return [
+    node.ref === undefined ? `Node created: ${node.id}` : `Node created: ${node.id}  (ref ${node.ref})`,
+    `Node dir: ${posix(dirname(specPath))}`,
+  ];
+}
+
+/**
  * `dag add`: one node from a title, or a whole batch from a file. The file form is the same graph
  * write for every row: each row prints its id (and its `ref`, when it carried one) and the node
  * directory the requirements go in. `--cycle` colors into a line: a single node at birth (two serial
@@ -675,14 +696,7 @@ export const dagAddVerb = run("dag add", async (call) => {
     );
     const lines: string[] = [];
     if (cycle !== undefined) lines.push(`Colored into cycle: ${cycle}  (${added.length} node(s))`);
-    for (const node of added) {
-      lines.push(
-        node.ref === undefined
-          ? `Node created: ${node.id}`
-          : `Node created: ${node.id}  (ref ${node.ref})`,
-      );
-      lines.push(`Node dir: ${posix(dirname(await superworker.ledger.dag.specPath(node.id)))}`);
-    }
+    for (const node of added) lines.push(...(await nodeReceiptLines(superworker, node)));
     return { stdout: lines.join('\n') };
   }
   const node = await superworker.ledger.dag.add({
@@ -733,14 +747,7 @@ export const dagSplitVerb = run("dag split", async (call) => {
   const lines: string[] = [
     `Replaced: ${split.replaced}  (${split.replaced_title})  →  ${split.nodes.length} node(s)`,
   ];
-  for (const node of split.nodes) {
-    lines.push(
-      node.ref === undefined
-        ? `Node created: ${node.id}`
-        : `Node created: ${node.id}  (ref ${node.ref})`,
-    );
-    lines.push(`Node dir: ${posix(dirname(await superworker.ledger.dag.specPath(node.id)))}`);
-  }
+  for (const node of split.nodes) lines.push(...(await nodeReceiptLines(superworker, node)));
   lines.push(
     split.upstream.length === 0
       ? 'Inherited upstream: none'
@@ -1175,4 +1182,3 @@ export const mergeLedgerVerb = run("merge-ledger", async (call) => {
   );
   return { code, stdout: out.join(''), stderr: err.join('') };
 });
-;

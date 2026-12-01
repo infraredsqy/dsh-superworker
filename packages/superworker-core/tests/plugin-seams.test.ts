@@ -18,6 +18,8 @@ import { closeInsertDecl, dispatchBlockDecl, makeLab } from './helpers/plugin-la
  */
 
 const SPEC_A = '# Greeter spec\n\nInserted by the greeter plugin at the close.\n';
+/** The same text as the file has it: a spec.md is a record, so its line endings are LF on every platform. */
+const SPEC_A_BYTES = SPEC_A;
 const SPEC_B = '# Second spec\n';
 
 function greeterFiles(spec: string): Record<string, string> {
@@ -84,7 +86,7 @@ describe('close: settlement and the insertion seam each land their own part', ()
         'created_at', 'dependencies', 'inserted_by', 'mode', 'status', 'title', 'updated_at',
       ]);
       expect(record!.dependencies).toEqual([nodeId]);
-      expect(readFileSync(join(recordPaths(lab.root).nodesDir, inserted!.id, 'spec.md'), 'utf8')).toBe(SPEC_A);
+      expect(readFileSync(join(recordPaths(lab.root).nodesDir, inserted!.id, 'spec.md'), 'utf8')).toBe(SPEC_A_BYTES);
       // Settlement and insertion in one close: the verdict enters path, the closed node lands completed, and the
       // freed slot is claimed for the inserted node — it is this line's work now (colored in), and it precedes
       // the next pick in the ranking. The subgraph carries both: the closed node it walked, and the insertion.
@@ -185,6 +187,22 @@ describe('close: settlement and the insertion seam each land their own part', ()
       expect((await lab.superworker.ledger.dag.list()).length).toBe(graphBefore.length);
       expect(returned.holding).toEqual([]);
       expect(returned.path[0]).toMatchObject({ node: nodeId, result: 'completed' });
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a spec handed over in CRLF lands as LF, one break per line: a record does not follow the platform', async () => {
+    // A plugin's `spec_of` usually reads a template file, and a Windows-authored template is CRLF. The
+    // landing writes the record spelling: LF, with every spelling of a line break — `\r\n`, a doubled
+    // `\r\r\n`, a lone `\r` — read as one break and never doubled.
+    const { lab, nodeId } = await seededLab('superworker-plugin-seam-');
+    try {
+      lab.plugin('greeter', closeInsertDecl({ name: undefined }), greeterFiles('# Greeter spec\r\n\r\nline two\r\n'));
+      await lab.superworker.conductor.close({ cycle: 'c1', node: nodeId });
+      const inserted = (await lab.superworker.ledger.dag.list()).find((row) => row.title === 'Greeter: say hello')!;
+      const landed = readFileSync(join(recordPaths(lab.root).nodesDir, inserted.id, 'spec.md'));
+      expect([...landed]).toEqual([...Buffer.from('# Greeter spec\n\nline two\n', 'utf8')]);
     } finally {
       lab.cleanup();
     }

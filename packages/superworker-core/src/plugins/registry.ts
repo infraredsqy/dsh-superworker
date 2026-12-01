@@ -9,7 +9,8 @@
  * - `doctor.ts` — doctor's strict face: declarations, implementations, sources, a real question put to
  *   each implementation on a stand-in project;
  * - `doors.ts` — the timing door's contract: the door names, "none this round", the failure sentences;
- * - `words/plugin-commands.ts` — the command words a plugin claims, judged against the word table.
+ * - `commands.ts` — the command words a plugin claims, judged against the core's own words (the set is
+ *   handed in by the reader that answers them; the framework does not read the word table).
  *
  * `cells.ts` holds the small pieces those readers share (the folder ordering and the cell readers).
  */
@@ -37,5 +38,4 @@ export { previewGaps, verifyPlugins } from './doctor';
 
 export { noneThisRound, previewDoorOf } from './doors';
 
-export { CORE_COMMAND_WORDS } from '../words/core-words';
-export { commandClashes, commandTable, routableCommands } from '../words/plugin-commands';
+export { commandClashes, commandTable, routableCommands } from './commands';

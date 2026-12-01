@@ -5,17 +5,22 @@
  * engine hands back plain values with the key order already fixed, so the spelling is the only thing
  * left to get right.
  */
-import { readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
 import { RecordError } from '../errors';
 import type { RecordErrorCode } from '../errors';
-import { isDirectoryThere, isFileThere } from '../fs-helpers';
 import { utf8Bytes } from '../jsonio';
 import { open } from '../open';
 import type { Superworker } from '../open';
 import { short as shortOf } from '../graph';
-import { RECORD_DIR_NAME } from '../paths';
+import { projectRootOf } from '../paths';
 import type { VerbAnswer, VerbCall, WordsIO } from './types';
+
+/**
+ * Which project root a directory named on a line means is the layout's own question (`src/paths.ts`),
+ * answered there once: a plugin's command surface (`ctx.projectRootOf`) and this layer ask the same
+ * function, so the worktree rule has no second home. Exported from here because this layer is where
+ * the words layer's readers — and the package's own exit — already look for it.
+ */
+export { projectRootOf };
 
 /**
  * The first eight characters of an id: the short form the lines print. The width is the graph layer's
@@ -178,44 +183,9 @@ export function run(verb: string, body: VerbBody): VerbHandler {
 }
 
 /**
- * The project root a word acts on: the directory named, else the caller's own — as it is, with one
- * exception. Inside a linked worktree the ledger is not the worktree's own copy: in parallel mode a
- * node's code work goes into the main tree's `.superworker/worktrees/<short id>`, and that checkout holds a
- * copy of `.superworker/` as of the fork, so a recording command that accepted it would settle on a stale
- * snapshot. A worktree root is recognised by its `.git` being a **file** pointing at
- * `<main>/.git/worktrees/<name>`; that pointer leads back to the main tree, and only when the main
- * tree really has a `.superworker/`. Everything else — a subdirectory, a submodule (its `.git` file points at
- * `.git/modules/…`), a directory that is no project at all — is answered as the directory it is.
- * Nothing climbs to a repository root: the engine itself refuses a folder with no `.superworker` of its own
- * rather than trying one above it.
+ * The project root a word acts on: `paths.projectRootOf`, re-exported above — this layer's readers
+ * import it from here, and the engine's package exit exports it from this module.
  */
-export function projectRootOf(named: string | undefined, start: string): string {
-  const base = named === undefined || named === '' ? start : resolve(named);
-  return mainTreeOf(base) ?? base;
-}
-
-/** The main tree a linked worktree's checkout root points back at, or `null` when this is no worktree root. */
-function mainTreeOf(start: string): string | null {
-  const dotGit = join(start, '.git');
-  // The two presence questions are the foundation's one reading (`fs-helpers`): absent answers no,
-  // any other disk error is thrown rather than folded into "not a worktree root".
-  if (!isFileThere(dotGit)) return null;
-  let firstLine: string;
-  try {
-    firstLine = readFileSync(dotGit, 'utf8').split('\n')[0]!.trim();
-  } catch {
-    return null;
-  }
-  if (!firstLine.startsWith('gitdir:')) return null;
-  const target = firstLine.slice('gitdir:'.length).trim();
-  if (target === '') return null;
-  const gitdir = resolve(start, target);
-  // `<main>/.git/worktrees/<name>` and nothing else: a submodule's `gitdir:` does not name a worktree.
-  if (basename(dirname(gitdir)) !== 'worktrees') return null;
-  const main = resolve(gitdir, '..', '..', '..');
-  if (!isDirectoryThere(join(main, RECORD_DIR_NAME))) return null;
-  return main;
-}
 
 /** The engine handle of one project, opened on this call's own seams. */
 export function handleOf(root: string, io: WordsIO): Superworker {
@@ -231,9 +201,13 @@ export function splitTags(text: unknown): string[] {
   return String(text).split(',').map((tag) => tag.trim()).filter((tag) => tag !== '');
 }
 
-/** A count cell (`--parallel`, `--limit`): the number as written, `off` as the default. */
-export function readCount(text: unknown): number | string {
-  if (text === 'off') return 1;
+/**
+ * A count cell (`--parallel`): the number as written, or `undefined` for `off` — the word then leaves
+ * the slot unset, and the settings chain underneath answers it (`project`, `global`, factory). A
+ * spelling that is not a number travels as written: the engine refuses it with its own sentence.
+ */
+export function readCount(text: unknown): number | string | undefined {
+  if (text === 'off') return undefined;
   const value = Number(text);
   return Number.isFinite(value) ? value : String(text);
 }

@@ -412,10 +412,9 @@ function firstClaims(label: string, values: ReadonlyArray<readonly [string, stri
   return out;
 }
 
-/** Name conflicts: plugin names (the folder scan already guarantees uniqueness), knobs, readings, sources, dedupe methods, commands. */
+/** Name conflicts across plugins: knobs, readings, sources, dedupe methods, commands. A plugin name is the folder's own name (`readdir`), so it is unique before any of this runs and is not judged here. */
 export function conflicts(folders: readonly PluginFolder[]): string[] {
   return [
-    ...firstClaims('plugin name', folders.map((f) => [f.name, f.name] as const)),
     ...firstClaims('knob', claimedNames(folders, 'knobs')),
     ...firstClaims('reading', claimedNames(folders, 'readings')),
     ...firstClaims('source', claimedNames(folders, 'sources')),

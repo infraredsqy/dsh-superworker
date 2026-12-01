@@ -3,9 +3,12 @@
  * (`argparse.ts`). It turns a row into the action list both read, so nothing has to be restated: the
  * usage line, the two section listings, the defaults and the routing all come off the same row.
  *
- * The help word is the row's own `-h, --help` entry for a leaf; a group's row does not carry it
- * (the group's listing prints it as its only option), so it is added here.
+ * Two cells are supplied here rather than copied into every row: the help option every word carries
+ * (a row that states its own sense keeps that cell), and the settings verbs' knob list, which is read
+ * at run time — from the settings table in force, or from the wide settings when no record directory
+ * can be read.
  */
+import { BUILTIN_KNOBS, SETTING_LAYERS, acceptedLayers } from '../config';
 import { COMMAND_ROWS, GROUP_ROWS } from './table';
 import type { SpecAction, WordRow, WordSpec } from './types';
 
@@ -16,10 +19,22 @@ const HELP_OPTION = {
   kind: 'help',
 };
 
-/** One table row's options, with `next`'s own help cell kept as its row carries it. */
+/**
+ * The settings a page lists when the run-time list could not be read (a folder with no record
+ * directory of its own): the knobs that take only the wide layers, since the narrow ones live on a
+ * line and a node such a folder does not have. Worked out from the settings table, so a new wide
+ * setting shows up here without a second copy.
+ */
+function wideKnobNames(): readonly string[] {
+  return Object.entries(BUILTIN_KNOBS)
+    .filter(([, knob]) => acceptedLayers(knob).every((layer) => SETTING_LAYERS.includes(layer)))
+    .map(([name]) => name);
+}
+
+/** One table row's options, with the help cell every word carries supplied here unless the row states its own. */
 function optionsOf(row: WordRow): SpecAction[] {
   const options: SpecAction[] = [];
-  for (const [index, cell] of (row.options ?? []).entries()) {
+  for (const cell of row.options ?? []) {
     const option: SpecAction & { flags: readonly string[]; help: string } = {
       kind: 'option',
       isHelp: cell.flags.some((flag) => flag === '--help'),
@@ -33,10 +48,14 @@ function optionsOf(row: WordRow): SpecAction[] {
       // A repeated option's usage prints the metavar twice; the first flag is the one it names.
       usageFlag: cell.flags[0],
     };
-    if (index === 0) option.help = cell.help ?? HELP_OPTION.help;
     options.push(option);
   }
-  if (options.length === 0) options.push({ ...HELP_OPTION, kind: 'option', isHelp: true });
+  // The help cell is one shape for every word: a row that spells it out (its own sense, a group's
+  // listing) keeps that cell where it stands; every other row gets it injected here, first, as the
+  // listings print it — the table carries the word order, not the boilerplate.
+  if (!options.some((option) => option.isHelp === true)) {
+    options.unshift({ ...HELP_OPTION, kind: 'option', isHelp: true });
+  }
   // The exclusive cells named by the usage line: an option is in one, and the group is what the
   // parser refuses a second member of.
   for (const group of row.exclusive ?? []) {
@@ -69,21 +88,24 @@ export function specOf(row: WordRow, knobs?: readonly string[]): WordSpec {
   actions.push(...optionsOf(row));
   const key = row.group === undefined ? row.word : `${row.group} ${row.word}`;
   for (const [index, cell] of (row.positionals ?? []).entries()) {
-    // The settings verbs' knob cell is read at run time: the metavar, the listing and the refusal all
-    // come off the same list, so the help cannot offer a name the engine would refuse.
-    const knobCell = index === 0 && knobs !== undefined && knobs.length > 0 && CONFIG_KEY_WORDS.has(key);
-    const metavar = knobCell ? `{${knobs!.join(',')}}` : cell.metavar;
+    // The settings verbs' knob cell is supplied here and nowhere else: the name, the metavar and the
+    // refusal all come off the list this call read — or off the wide settings when the folder has no
+    // record directory of its own to read one from. The table's row therefore carries no copy of the
+    // names, so the page cannot drift from the settings the engine really accepts.
+    const settingsCell = index === 0 && CONFIG_KEY_WORDS.has(key);
+    const names = !settingsCell ? undefined : knobs !== undefined && knobs.length > 0 ? knobs : wideKnobNames();
+    const metavar = names === undefined ? cell.metavar : `{${names.join(',')}}`;
     actions.push({
       kind: 'positional',
-      name: knobCell ? metavar : cell.name,
+      name: names === undefined ? cell.name : metavar,
       // The name a refusal prints is the cell's own `dest`, or its name when the row states nothing
       // further: a cell whose name spells its choices still answers with the role it stands for.
-      dest: knobCell ? 'key' : (cell.dest ?? cell.name),
+      dest: cell.dest ?? cell.name,
       metavar,
       required: cell.required === true,
       ...(cell.nargs === undefined ? {} : { nargs: cell.nargs }),
-      ...(knobCell || cell.choices === undefined ? {} : { choices: cell.choices }),
-      ...(knobCell ? { choices: knobs! } : {}),
+      ...(names === undefined && cell.choices !== undefined ? { choices: cell.choices } : {}),
+      ...(names === undefined ? {} : { choices: names }),
       ...(cell.help === undefined ? {} : { help: cell.help }),
     });
   }

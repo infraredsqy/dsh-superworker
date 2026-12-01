@@ -1,7 +1,12 @@
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { pluginAssemblyOf } from '../src/plugins/assembly';
+import { NO_CORE_WORDS } from '../src/plugins/commands';
 import { createContext } from '../src/plugins/context';
 import { commandClashes, commandTable, conflicts, loadPlugins, routableCommands } from '../src/plugins/registry';
+import { CORE_COMMAND_WORDS } from '../src/words/core-words';
+import { answer } from '../src/words/router';
 import { makeLab } from './helpers/plugin-lab';
 
 /**
@@ -28,6 +33,41 @@ const TALKER_IMPL = [
   'export function main(argv, ctx) { return "said:" + argv.join("|"); }',
 ].join('\n');
 
+describe('the core\'s own words are not a default', () => {
+  it('an assembly that was told nothing refuses to answer a routing table, naming what is missing', async () => {
+    const lab = makeLab('superworker-plugin-cmd-');
+    try {
+      await lab.superworker.ledger.init();
+      lab.plugin('talker', commandsOnlyDecl({ plan: 'shadows a core verb' }), { 'impl.mjs': TALKER_IMPL });
+      // The third argument left out: before the guard, this table routed the plugin's `plan` — a word
+      // the core answers — with nothing said about it, which is the shadowing this judgment exists to
+      // stop. A caller that answers no words of its own says `NO_CORE_WORDS` out loud.
+      const forgotten = pluginAssemblyOf(lab.root);
+      await expect(forgotten.routable()).rejects.toThrow(/core's own words are not in hand/u);
+      // A bare read of the folder tables asks no routing question, so it is still answered.
+      expect(await forgotten.folders()).toHaveLength(1);
+      // The stated cell (`NO_CORE_WORDS`) is a decision, and its consequence is visible: `plan` routes.
+      const stated = pluginAssemblyOf(lab.root, undefined, NO_CORE_WORDS);
+      expect((await stated.routable()).map((entry) => entry.name)).toEqual(['plan']);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a context built on bare folders refuses on the call, before any table is read', async () => {
+    const lab = makeLab('superworker-plugin-cmd-');
+    try {
+      await lab.superworker.ledger.init();
+      const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
+      expect(() =>
+        createContext({ root: lab.root, folders, homeDir: lab.home, warnings: [], dag: { nodes: {} } }),
+      ).toThrow(/core's own words are not in hand/u);
+    } finally {
+      lab.cleanup();
+    }
+  });
+});
+
 describe('a command clash: the core wins and the clash is reported', () => {
   it('the word table keeps the clashing word (the word is declared), the routing table drops it (the core wins)', async () => {
     const lab = makeLab('superworker-plugin-cmd-');
@@ -43,16 +83,17 @@ describe('a command clash: the core wins and the clash is reported', () => {
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const table = commandTable(folders);
       expect(table.map((entry) => entry.name).sort()).toEqual(['issuelist', 'list', 'plan']);
-      const routable = routableCommands(folders);
+      const routable = routableCommands(folders, CORE_COMMAND_WORDS);
       // `plan` is a word the word table answers, so the core keeps it. `list` is a verb inside the `dag`
       // group, not a word of its own: it is not a core word and it routes to the plugin that declares it.
       expect(routable.map((entry) => entry.name)).toEqual(['issuelist', 'list']);
-      expect(commandClashes(folders).join('\n')).toContain(
+      expect(commandClashes(folders, CORE_COMMAND_WORDS).join('\n')).toContain(
         'command "plan" is a word this core already answers',
       );
-      expect(commandClashes(folders).join('\n')).not.toContain('"list"');
+      expect(commandClashes(folders, CORE_COMMAND_WORDS).join('\n')).not.toContain('"list"');
       // Routing inside this process follows the routing table: a word the core keeps answers
-      // nothing, while a word the core only has inside a group runs the plugin's own command.
+      // nothing, while a word the core only has inside a group runs the plugin's own command. The
+      // context is handed the core's own words, exactly as the engine's round does.
       const warnings: string[] = [];
       const ctx = createContext({
         root: lab.root,
@@ -60,6 +101,7 @@ describe('a command clash: the core wins and the clash is reported', () => {
         homeDir: lab.home,
         warnings,
         dag: { nodes: {} },
+        coreWords: CORE_COMMAND_WORDS,
       });
       expect(await ctx.capture(['plan'])).toBeNull();
       expect(await ctx.capture(['list'])).toBe('said:list');
@@ -76,7 +118,7 @@ describe('a command clash: the core wins and the clash is reported', () => {
       lab.plugin('first', commandsOnlyDecl({ samecmd: 'first claim' }), { 'impl.mjs': TALKER_IMPL });
       lab.plugin('second', commandsOnlyDecl({ samecmd: 'second claim' }), { 'impl.mjs': TALKER_IMPL });
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
-      const routable = routableCommands(folders).filter((entry) => entry.name === 'samecmd');
+      const routable = routableCommands(folders, CORE_COMMAND_WORDS).filter((entry) => entry.name === 'samecmd');
       expect(routable.length).toBe(1);
       expect(routable[0]!.plugin).toBe('first');
       expect(conflicts(folders).join('\n')).toContain(
@@ -111,6 +153,61 @@ describe('a command clash: the core wins and the clash is reported', () => {
       expect(report.ok).toBe(true);
       expect(report.checks.find((check) => check.name === 'commands')!.detail)
         .toContain('no plugin command claims a core word');
+    } finally {
+      lab.cleanup();
+    }
+  });
+});
+
+describe('a word nobody claims: the probe into the plugin directory is not a second way to fail', () => {
+  it('a misspelled word in a project whose ideas.json will not parse still answers the code-2 refusal', async () => {
+    // The probe used to build a whole plugin round — settings chain, graph snapshot — before it could
+    // say "nobody claims this", so a broken node table turned every misspelled word into a thrown
+    // `RecordError` out of `answer()`, which neither the host tool nor the write verb catches. Nothing
+    // is installed here: a word outside the table is a word outside the table, whatever state the
+    // project's own records are in.
+    const lab = makeLab('superworker-plugin-cmd-');
+    try {
+      await lab.superworker.ledger.init();
+      writeFileSync(join(lab.root, '.superworker', 'ideas.json'), '{ not json', 'utf8');
+      const answered = await answer(['nosuchword'], { root: lab.root, homeDir: lab.home });
+      expect(answered.code).toBe(2);
+      expect(answered.stdout).toBe('');
+      expect(answered.stderr).toContain('no word `nosuchword` in this table.');
+      // The same page a project with no plugin section prints: the listing answered too.
+      expect(answered.stderr).toContain('  the tool itself:');
+      expect(answered.stderr).toContain('  verbs:');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('the same with a plugin installed: the broken record is not read for a word nobody claims', async () => {
+    const lab = makeLab('superworker-plugin-cmd-');
+    try {
+      await lab.superworker.ledger.init();
+      lab.plugin('talker', commandsOnlyDecl({ talk: 'a word of its own' }), { 'impl.mjs': TALKER_IMPL });
+      writeFileSync(join(lab.root, '.superworker', 'ideas.json'), '{ not json', 'utf8');
+      const answered = await answer(['nosuchword'], { root: lab.root, homeDir: lab.home });
+      expect(answered.code).toBe(2);
+      expect(answered.stderr).toContain('no word `nosuchword` in this table.');
+      // The listing came from the one scan the probe made: the installed plugin word is on it.
+      expect(answered.stderr).toContain('talk');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a claimed word still runs through the plugin contract, and a broken record still fails it', async () => {
+    // The trade-off is deliberate and unchanged: a word somebody claims is a plugin round, records
+    // included, so a node table that will not parse still fails it the way it always did.
+    const lab = makeLab('superworker-plugin-cmd-');
+    try {
+      await lab.superworker.ledger.init();
+      lab.plugin('talker', commandsOnlyDecl({ talk: 'a word of its own' }), { 'impl.mjs': TALKER_IMPL });
+      expect((await answer(['talk', 'a'], { root: lab.root, homeDir: lab.home })).stdout).toBe('said:talk|a\n');
+      writeFileSync(join(lab.root, '.superworker', 'ideas.json'), '{ not json', 'utf8');
+      await expect(answer(['talk', 'a'], { root: lab.root, homeDir: lab.home })).rejects.toThrow(/ideas\.json/u);
     } finally {
       lab.cleanup();
     }

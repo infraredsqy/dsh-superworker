@@ -19,6 +19,9 @@ import { helpText, listingBlock, parse, senseColumnOf, usageError, wrap } from '
 import type { ListingGeometry } from './argparse';
 import { handleOf, projectRootOf, refuse } from './out';
 import type { VerbHandler } from './out';
+import { pluginAssemblyOf } from '../plugins/assembly';
+import type { PluginCommandAnswer } from '../conductor';
+import type { PluginCommandEntry } from '../plugins/types';
 import { TABLE_TOP } from './table';
 import * as verbs from './verbs';
 import { planVerb } from './plan';
@@ -29,11 +32,18 @@ import type { VerbAnswer, VerbCall, WordRow, WordSpec, WordsIO } from './types';
 /** The words this layer answers before it consults any table: the listing and the two help flags (one spelling, shared with the core's own word set). */
 const HELP_WORDS = CORE_HELP_WORDS;
 
-/** The knob names a folder with no `.superworker` of its own can still be asked for: the engine's three core settings. */
-const CORE_CONFIG_KEYS = ['max_agents', 'test_tier', 'worktree_mode'];
-
 /** The words the tool itself runs: word → the form `--help` prints, the one line of sense (one home, shared with the core's own word set). */
 const SELF_VERBS = CORE_SELF_VERBS;
+
+/**
+ * The scene one call's words act on: the project root this layer resolves and the engine handle opened
+ * on the call's own seams. Every place that needs either asks here, so a call reads its project once
+ * and no second spelling of these two lines appears in this file.
+ */
+function sceneOf(io: WordsIO): { root: string; superworker: ReturnType<typeof handleOf> } {
+  const root = projectRootOf(undefined, io.root);
+  return { root, superworker: handleOf(root, io) };
+}
 
 /**
  * Every routed word and the handler that answers it: the top-level verbs by their word, a group's
@@ -115,9 +125,7 @@ const USAGE_SHAPE = `superworker -- the agent pipeline's own words
 /** The plugin command words the installed plugins claim, or nothing when none are installed. */
 async function pluginCommands(io: WordsIO) {
   try {
-    const root = projectRootOf(undefined, io.root);
-    const superworker = handleOf(root, io);
-    return await superworker.conductor.pluginCommands();
+    return await sceneOf(io).superworker.conductor.pluginCommands();
   } catch {
     // The listing answers even when the folder behind it cannot be read; `doctor` names that.
     return [];
@@ -165,11 +173,15 @@ export function describe(): WordsIndex {
   };
 }
 
-/** `--help`: the shape of the listing, then every word the router walks. */
-export async function topHelp(io: WordsIO): Promise<string> {
+/**
+ * `--help`: the shape of the listing, then every word the router walks. `installed` is the plugin
+ * listing the caller has already scanned — a word nobody claimed prints the same page off the same
+ * scan; left out, the page reads the plugin directory itself.
+ */
+export async function topHelp(io: WordsIO, installed?: readonly PluginCommandEntry[]): Promise<string> {
   const index = describe();
   const groupRows = index.groups.map(([word, sense]) => [`${word} <verb>`, sense] as const);
-  const plugins = (await pluginCommands(io)).filter((entry) => !CORE_COMMAND_WORDS.has(entry.name));
+  const plugins = (installed ?? (await pluginCommands(io))).filter((entry) => !CORE_COMMAND_WORDS.has(entry.name));
   let text =
     USAGE_SHAPE +
     '\n  the tool itself:\n' +
@@ -251,20 +263,7 @@ async function runGroupWord(groupSpec: WordSpec, rest: readonly string[], io: Wo
     };
   }
   const parsed = parse(command, rest.slice(at + 1));
-  return settle(await runRow(command, parsed, io));
-}
-
-/** One answer → the two streams and the exit code. */
-function settle(answer: VerbAnswer) {
-  return { code: answer.code ?? 0, stdout: answer.stdout ?? '', stderr: answer.stderr ?? '' };
-}
-
-/** The plugin command one word names, or nothing (a word no installed plugin claims). */
-async function pluginWord(word: string, io: WordsIO) {
-  const root = projectRootOf(undefined, io.root);
-  const superworker = handleOf(root, io);
-  const entries = await superworker.conductor.pluginCommands();
-  return entries.find((entry) => entry.name === word);
+  return runRow(command, parsed, io);
 }
 
 /**
@@ -277,17 +276,18 @@ async function pluginWord(word: string, io: WordsIO) {
  * failure answers with; the plugin's own streams went out from this same process, so nothing of its
  * stderr is swallowed here.
  */
-async function runPluginWord(entry: { plugin: string }, word: string, rest: readonly string[], io: WordsIO) {
-  const root = projectRootOf(undefined, io.root);
-  const superworker = handleOf(root, io);
-  const answer = await superworker.conductor.pluginCommand({ word, argv: [...rest] });
+function pluginAnswer(
+  plugin: string,
+  word: string,
+  answer: { readonly ran: boolean; readonly text: string | null; readonly code: number | null; readonly error: string | null },
+): VerbAnswer {
   if (!answer.ran) {
     if (answer.error !== null) {
-      return { code: answer.code ?? 1, stderr: `${pluginRefusal(entry.plugin, answer.error, answer.code)}\n` };
+      return { code: answer.code ?? 1, stderr: `${pluginRefusal(plugin, answer.error, answer.code)}\n` };
     }
     return {
       code: 1,
-      stderr: `plugin '${entry.plugin}': the command \`${word}\` could not be run\n`,
+      stderr: `plugin '${plugin}': the command \`${word}\` could not be run\n`,
     };
   }
   return {
@@ -320,14 +320,13 @@ async function configKeysOf(io: WordsIO, rest: readonly string[]): Promise<strin
         ? { global: true }
         : undefined;
   try {
-    const root = projectRootOf(undefined, io.root);
-    const superworker = handleOf(root, io);
+    const superworker = sceneOf(io).superworker;
     return await superworker.config.keys(at as Parameters<typeof superworker.config.keys>[0]);
   } catch {
-    // A folder with no `.superworker` of its own still answers its help page, and with the names that folder
-    // can really be asked for. The plugin knobs a table from another project carries are refused here, so they
-    // have no place in this page.
-    return CORE_CONFIG_KEYS;
+    // A folder with no `.superworker` of its own still answers its help page, and with the names that
+    // folder can really be asked for: the page falls back to the wide settings (`specOf`), so this
+    // layer keeps no second list of them.
+    return [];
   }
 }
 
@@ -358,23 +357,43 @@ export async function answer(argv: readonly string[], io: WordsIO): Promise<{ co
     const parsed = parse(specOf(row, knobs), rest);
     if (parsed.verb !== undefined) {
       // A group: the sub-command's own row is what prints and what runs.
-      return normalize(settle(await runRow(parsed.subcommand!, parsed, io)));
+      return normalize(await runRow(parsed.subcommand!, parsed, io));
     }
-    return normalize(settle(await runRow(specOf(row, knobs), parsed, io, knobs)));
+    return normalize(await runRow(specOf(row, knobs), parsed, io, knobs));
   }
   const group = groupFor(verb);
   if (group !== undefined) {
-    const answers = await runGroupWord(specOf(group, knobs), rest, io);
-    return normalize(answers);
+    return normalize(await runGroupWord(specOf(group, knobs), rest, io));
   }
-  const plugin = await pluginWord(verb, io);
-  if (plugin !== undefined) {
-    const answer = await runPluginWord(plugin as { plugin: string }, verb, rest, io);
-    return normalize(answer);
+  // ── a word outside the table: an installed plugin may claim it ──────────────
+  //
+  // One scan of the plugin directory answers both questions this branch asks: whether the word is
+  // really a plugin's (it is then run through the plugin contract in this process, as a claimed word
+  // always was) and, when nobody claims it, the listing the refusal prints. A scan that cannot be
+  // read — a plugins directory that will not open — answers "nothing installed", the same tolerance
+  // the listing has, so the refusal below still answers instead of a throw leaving this layer: a
+  // project whose own records are unreadable must not turn every misspelled word into a crash.
+  const { root, superworker } = sceneOf(io);
+  const assembly = pluginAssemblyOf(root, io.pluginsDir, CORE_COMMAND_WORDS);
+  let installed: readonly PluginCommandEntry[] = [];
+  try {
+    installed = await assembly.routable();
+  } catch {
+    // The plugin folder cannot be read: as far as this line can tell, nothing is installed.
+    installed = [];
+  }
+  if (installed.some((entry) => entry.name === verb)) {
+    // A claimed word runs exactly as it always did, its own failures included, through the same scan.
+    const routed: PluginCommandAnswer = await superworker.conductor.pluginCommand({
+      word: verb,
+      argv: [...rest],
+      assembly,
+    });
+    if (routed.plugin !== null) return normalize(pluginAnswer(routed.plugin, verb, routed));
   }
   return normalize({
     code: 2,
-    stderr: `no word \`${verb}\` in this table.\n\n${await topHelp(io)}`,
+    stderr: `no word \`${verb}\` in this table.\n\n${await topHelp(io, installed)}`,
   });
 }
 

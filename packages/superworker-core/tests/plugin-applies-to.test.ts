@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { collectOffers } from '../src/plugins/host';
+import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { createContext } from '../src/plugins/context';
 import { loadPlugins } from '../src/plugins/registry';
 import { readGraphSnapshot } from '../src/graph';
@@ -36,6 +37,7 @@ async function offersOnLine(lab: ReturnType<typeof makeLab>, cycleKind: Record<s
   const warnings: string[] = [];
   const { folders } = await loadPlugins(join(lab.root, 'plugins'));
   const ctx = createContext({
+    coreWords: CORE_COMMAND_WORDS,
     root: lab.root,
     folders,
     homeDir: lab.home,

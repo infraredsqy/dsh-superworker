@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import type { ConfigValue } from '../config';
+import { projectRootOf } from '../paths';
 import { cellOf, group, isKnownKind, servedSources, wordsCell } from './cells';
 import { pluginBase } from './base';
-import { projectRootOf } from '../words/out';
 import type { PluginContext, PluginDeclaration, PluginInsertTarget } from './types';
 
 /**

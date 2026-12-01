@@ -1,6 +1,7 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { createContext } from '../src/plugins/context';
 import { DOORS, doorForAction } from '../src/plugins/doors';
 import { collectGates, collectOffers } from '../src/plugins/host';
@@ -37,6 +38,7 @@ describe('runtime tolerance: a bad plugin degrades, the main flow is not burdene
       const warnings: string[] = [];
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -63,6 +65,7 @@ describe('runtime tolerance: a bad plugin degrades, the main flow is not burdene
       const warnings: string[] = [];
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -87,6 +90,7 @@ describe('runtime tolerance: a bad plugin degrades, the main flow is not burdene
       const warnings: string[] = [];
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -114,6 +118,7 @@ describe('runtime tolerance: a bad plugin degrades, the main flow is not burdene
       const warnings: string[] = [];
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -138,6 +143,7 @@ describe('runtime tolerance: a bad plugin degrades, the main flow is not burdene
       const warnings: string[] = [];
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -458,6 +464,7 @@ describe('the offer contract is the shape the core uses: nothing beside it is ca
       const warnings: string[] = [];
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -476,6 +483,8 @@ describe('the offer contract is the shape the core uses: nothing beside it is ca
         ['identity', 'nodeId', 'note', 'plugin', 'specPath', 'title', 'why'],
       );
       expect(applied.identity).toBe('talker:probe');
+      // A spec.md is a record: one line break per line, LF on every platform (the plugin handed the same
+      // text in either spelling, and the landing normalizes it).
       expect(readFileSync(applied.specPath, 'utf8')).toBe('# talker spec\n');
       expect(warnings).toEqual([]);
     } finally {
@@ -493,6 +502,7 @@ describe('one tolerance for "none this round": the timing reads what doctor read
       const warnings: string[] = [];
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -540,6 +550,7 @@ describe('one assembly is one picture of the round', () => {
       const folders = await assembly.folders();
       const warnings: string[] = [];
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         assembly,

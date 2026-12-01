@@ -48,12 +48,21 @@ export function wrap(text: unknown, width: number): string[] {
 
 // ── the usage line ──────────────────────────────────────────────────────────
 
+/**
+ * One option spelled with its value cell: the flags a caller names it by, then its metavar — and a
+ * repeated option (`nargs` `*` / `+`) prints that metavar twice (`--status {a} [{a} ...]`). The usage
+ * line and the listing's word column both spell an option through this one rule; they differ only in
+ * the flag string they hand in (a section lists every spelling, the usage line names the first).
+ */
+function optionCell(flags: string, action: SpecAction): string {
+  if (action.metavar === undefined) return flags;
+  if (action.nargs === '*' || action.nargs === '+') return `${flags} ${action.metavar} [${action.metavar} ...]`;
+  return `${flags} ${action.metavar}`;
+}
+
 /** One option's usage spelling: its first flag and its value cell. */
 function optionUsage(action: SpecAction): string {
-  const flag = action.usageFlag ?? action.flags![0]!;
-  if (action.metavar === undefined) return flag;
-  if (action.nargs === '*' || action.nargs === '+') return `${flag} ${action.metavar} [${action.metavar} ...]`;
-  return `${flag} ${action.metavar}`;
+  return optionCell(action.usageFlag ?? action.flags![0]!, action);
 }
 
 /** One piece of a usage line: its words, and whether they are a positional's. */
@@ -144,13 +153,7 @@ export function usageBlock(spec: WordSpec): string {
 /** The invocation printed in the word column: flags, then the metavar, as the listing spells it. */
 export function invocationOf(action: SpecAction): string {
   if (action.kind === 'positional') return action.metavar!;
-  const flags = action.flags!.join(', ');
-  if (action.metavar === undefined) return flags;
-  // A repeated option prints its value cell twice: `--status {a} [{a} ...]`.
-  if (action.nargs === '*' || action.nargs === '+') {
-    return `${flags} ${action.metavar} [${action.metavar} ...]`;
-  }
-  return `${flags} ${action.metavar}`;
+  return optionCell(action.flags!.join(', '), action);
 }
 
 /** One row of a section listing: the word column's invocation, the sense beside it, and its indent. */
@@ -297,6 +300,15 @@ export function destOf(flags: readonly string[]): string {
 }
 
 /**
+ * The one sentence a line gets for a word outside the choices a cell declares: the same text whether
+ * the cell takes one value, a repeatable list, or positional words — a repeated option refuses an
+ * illegal word word by word, exactly as a single one does.
+ */
+function invalidChoice(name: string, word: string, choices: readonly string[]): string {
+  return `argument ${name}: invalid choice: '${word}' (choose from ${choices.map((choice) => `'${choice}'`).join(', ')})`;
+}
+
+/**
  * Parse one line of words against one table row.
  *
  * Returns `{ help: true }` for a help word, `{ error }` for a line the row refuses, and `{ values,
@@ -347,11 +359,23 @@ export function parse(spec: WordSpec, argv: readonly string[]): ParsedLine {
       }
       const cells = valueCells(action);
       if (cells === null) {
-        const collected: string[] = [];
+        // The inline spelling (`--status=todo`) is this occurrence's first value, and it goes through
+        // the same list and the same check as the space spelling: a repeatable option declares its
+        // choices once, and dropping the `=` value here left `--status=bogus` silently accepted while
+        // `--status bogus` was refused — with the empty list that followed listing the whole table.
+        const collected: string[] = inline === undefined ? [] : [inline];
         let j = i + 1;
         while (j < argv.length && !argv[j]!.startsWith('-')) {
           collected.push(argv[j]!);
           j += 1;
+        }
+        // A repeatable option declares its choices once, so every word it collected is checked the
+        // same way a single value is: an illegal word is refused here, with the usage line above it,
+        // rather than silently matching nothing further down the word's own filter.
+        for (const word of collected) {
+          if (action.choices !== undefined && !action.choices.includes(word)) {
+            return { error: invalidChoice(flag, word, action.choices) };
+          }
         }
         values[dest] = collected;
         i = j;
@@ -365,9 +389,7 @@ export function parse(spec: WordSpec, argv: readonly string[]): ParsedLine {
       const raw = inline ?? argv[i + 1];
       if (raw === undefined) return { error: `argument ${flag}: expected one argument` };
       if (action.choices !== undefined && !action.choices.includes(raw)) {
-        return {
-          error: `argument ${flag}: invalid choice: '${raw}' (choose from ${action.choices.map((c) => `'${c}'`).join(', ')})`,
-        };
+        return { error: invalidChoice(flag, raw, action.choices) };
       }
       values[dest] = raw;
       i += inline === undefined ? 2 : 1;
@@ -418,9 +440,7 @@ export function parse(spec: WordSpec, argv: readonly string[]): ParsedLine {
     if (action.choices !== undefined) {
       for (const word of words) {
         if (!action.choices.includes(word)) {
-          return {
-            error: `argument ${action.dest ?? action.metavar}: invalid choice: '${word}' (choose from ${action.choices.map((c) => `'${c}'`).join(', ')})`,
-          };
+          return { error: invalidChoice(String(action.dest ?? action.metavar), word, action.choices) };
         }
       }
     }
@@ -441,9 +461,7 @@ export function parse(spec: WordSpec, argv: readonly string[]): ParsedLine {
     const dest = option.dest ?? destOf(option.flags!);
     const given = values[dest];
     if (typeof given === 'string' && !option.choices.includes(given)) {
-      return {
-        error: `argument ${option.flags![0]}: invalid choice: '${given}' (choose from ${option.choices.map((c) => `'${c}'`).join(', ')})`,
-      };
+      return { error: invalidChoice(option.flags![0]!, given, option.choices) };
     }
   }
   return { values, positionals };

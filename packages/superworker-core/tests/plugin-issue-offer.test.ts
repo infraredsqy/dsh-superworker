@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createContext } from '../src/plugins/context';
+import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { implOf, loadPlugins } from '../src/plugins/registry';
 import { makeLab, type PluginLab } from './helpers/plugin-lab';
 import type { PluginContext } from '../src/plugins/types';
@@ -69,6 +70,7 @@ describe('the issue plugin at the close: a metric with no declared source is not
   it('a declaration whose reading names no source stays silent even with the line crossed and the ticket stating a number: no invented source picks the ticket number up', async () => {
     const { folders } = await loadPlugins(join(lab.root, 'plugins'));
     const ctx = createContext({
+      coreWords: CORE_COMMAND_WORDS,
       root: lab.root,
       folders,
       homeDir: lab.home,

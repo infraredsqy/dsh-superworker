@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createContext } from '../src/plugins/context';
+import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { readGraphSnapshot, readNodeTable } from '../src/graph';
 import { loadPlugins } from '../src/plugins/registry';
 import { recordPaths } from '../src/paths';
@@ -56,6 +57,7 @@ describe('readings: one path through the ticket, one through the claimed source'
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const warnings: string[] = [];
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -82,6 +84,7 @@ describe('readings: one path through the ticket, one through the claimed source'
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const warnings: string[] = [];
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -112,6 +115,7 @@ describe('readings: one path through the ticket, one through the claimed source'
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const warnings: string[] = [];
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -137,6 +141,7 @@ describe('nodes by identity', () => {
       const d = (await lab.superworker.ledger.dag.add({ title: 'd' })).id;
       await lab.superworker.ledger.dag.setStatus(b, 'completed');
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders: [],
         homeDir: lab.home,
@@ -162,6 +167,7 @@ describe('nodes by identity', () => {
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const warnings: string[] = [];
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -189,6 +195,7 @@ describe('the record base on the context', () => {
     try {
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -226,6 +233,7 @@ describe('the record base on the context', () => {
     try {
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,
@@ -257,6 +265,7 @@ describe('one routing, two readers: capture / run and conductor.pluginCommand re
       const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
       const warnings: string[] = [];
       const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
         root: lab.root,
         folders,
         homeDir: lab.home,

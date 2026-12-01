@@ -1,7 +1,11 @@
-import { writeFileSync } from 'node:fs';
 import type { DagNamespace } from '../ledger';
+import { recordTextBytes } from '../jsonio';
 import { nodeSpecPath, recordPaths, type RecordPaths } from '../paths';
+import { pluginBase } from './base';
 import type { NormalizedOffer } from './types';
+
+/** The record base every landing in this layer goes through: the same stateless object `ctx.base` is. */
+const BASE = pluginBase();
 
 /**
  * The core mechanism that turns an offer into a real node on the graph: set the node up, write its text, wire the
@@ -102,13 +106,17 @@ export async function applyInsertion(
 
   // The text: evaluated a second time once the real uuid is in hand, and written into the new node's own spec.md
   // (this write is what creates the file: `dag.add` lays the node directory down and leaves no spec.md behind,
-  // its absence being how "the requirements are not written yet" is expressed).
+  // its absence being how "the requirements are not written yet" is expressed). The landing is the base's
+  // atomic one; the bytes are the record spelling (`recordTextBytes`): any line ending the plugin's text
+  // already carries becomes one break written as LF, so a spec.md is the same bytes on every platform and
+  // a Windows plugin's CRLF template is not doubled. A spec.md cut in half by an interruption would read as
+  // requirements that are half written, and its presence is exactly what says that they are.
   const text = await offer.specOf(added.id);
   if (typeof text !== 'string') {
     throw new TypeError(`\`spec_of\` must return the node's text as a string, got ${typeof text}`);
   }
   const specPath = nodeSpecPath(paths, added.id);
-  writeFileSync(specPath, text, 'utf8');
+  await BASE.atomicWrite(specPath, recordTextBytes(text));
 
   return {
     plugin: offer.plugin,

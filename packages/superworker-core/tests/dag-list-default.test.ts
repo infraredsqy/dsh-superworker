@@ -167,6 +167,24 @@ describe('the escape hatches: --all, -a, and an explicit --status', () => {
     expect(every.result.stderr).toBe('');
   });
 
+  it('the `=` spelling is the same option: a word outside the choices is refused, and a legal one filters', async () => {
+    // `--status=bogus` used to drop its value on the floor: the list came out empty, the word's own
+    // filter matched everything, and the whole table was printed with code 0. The choices the row
+    // declares are checked for both spellings.
+    const refused = await answer(['dag', 'list', '--status=bogus'], io());
+    expect(refused.code).toBe(2);
+    expect(refused.stdout).toBe('');
+    expect(refused.stderr).toContain('usage:');
+    expect(refused.stderr).toContain("argument --status: invalid choice: 'bogus' (choose from 'todo', 'shelved', 'completed')");
+
+    const parkedOnly = await listing(['dag', 'list', '--status=shelved']);
+    expect(parkedOnly.ids).toEqual([nodes.parked]);
+    expect(parkedOnly.result.stderr).toBe('');
+
+    // An empty `=` value is no status either.
+    expect((await answer(['dag', 'list', '--status='], io())).code).toBe(2);
+  });
+
   it('an explicit --status outranks --all: the named statuses are what is listed', async () => {
     const { ids } = await listing(['dag', 'list', '--all', '--status', 'shelved']);
     expect(ids).toEqual([nodes.parked]);

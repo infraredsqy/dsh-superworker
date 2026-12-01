@@ -68,13 +68,34 @@ export function utf8Text(bytes: Uint8Array): string {
 }
 
 /**
+ * One text with every line ending it already carries read as one break: `\r\n`, a doubled `\r\r\n`
+ * (what rewriting an already-CRLF text produces when the rule is a bare `\n` → `EOL`), and a lone `\r`
+ * all become `\n`. The one place the newline rule is applied downwards, so the writer below and the
+ * record spelling beside it cannot disagree about what a line break is.
+ */
+function lfText(text: string): string {
+  return text.replace(/\r+\n|\r/gu, '\n');
+}
+
+/**
  * The bytes of a text product a person reads (the dispatch prompt, the run doc, the `started` marker):
  * the text with its line endings normalized to the platform's (`EOL`), encoded as UTF-8 — the same
  * convention the record writer follows, in one spelling. Every text face lands through here, so the
- * newline rule has one home.
+ * newline rule has one home. A text that already carries CRLF is normalized, never doubled: the answer
+ * is one `EOL` per line break, whatever spelling came in.
  */
 export function textBytes(text: string): Uint8Array {
-  return utf8Bytes(text.replace(/\n/g, EOL));
+  return utf8Bytes(lfText(text).replace(/\n/gu, EOL));
+}
+
+/**
+ * The bytes of one record's text (a node's `spec.md`): the same normalization, written back as LF —
+ * a record is LF in every platform, so the same text lands byte for byte the same whichever machine
+ * the plugin ran on. The one spelling beside `textBytes`, and the only difference between them is
+ * which line ending a line break gets.
+ */
+export function recordTextBytes(text: string): Uint8Array {
+  return utf8Bytes(lfText(text));
 }
 
 /** The options of `jsonBytes` / `atomicWriteJson`. */
