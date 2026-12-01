@@ -20,7 +20,7 @@ import type { SuperworkerSpark } from './records.ts'
 import type { SparkCensus, SparkPoolReading, SparkReading, SparkState } from './contract.ts'
 import { cutAt, field, text, toMoment } from './fields.ts'
 
-/** The order a reader meets the pool in, and the order the spark tool's `list` prints it in. */
+/** The order a reader meets the pool in — the one copy on this side: the spark tool's `list` draws the same pool in this order (`packages/superworker-core/plugins/spark/tools/commands.mjs` states the rule for the command face, and the two are kept equal on purpose: a plugin folder imports nothing from the engine, so the convergence point is the `ctx` seam the tool reads its record base through, never one side importing the other). */
 const RANK: Readonly<Record<SparkState, number>> = { open: 0, promoted: 1, dropped: 2 }
 
 /** `open` unless the record names one of the two closed states; a word outside the vocabulary has closed nothing. */

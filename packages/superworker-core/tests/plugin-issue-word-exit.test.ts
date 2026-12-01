@@ -2,11 +2,11 @@ import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { EOL } from '../src/jsonio';
 import { SimulatedExecutor } from '../src/executor';
 import { open, type Pf } from '../src/open';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
-import { EOL } from '../plugins/issue/tools/storage.mjs';
 
 /**
  * How one `issue …` line ends, at the words layer: the two endings the plugin's own header speaks of.

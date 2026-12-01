@@ -614,6 +614,10 @@ describe('list: position, order and the two views', () => {
     const live = JSON.parse(await out(['list', '--live', '--json'])) as Array<Record<string, unknown>>;
     expect(live.map((row) => row.id)).toEqual(['i-0001', 'i-0003']);
     expect('state' in live[0]!).toBe(true);
+    // `--live` is one request, not a second filter stacked on the view: spelled beside `--all` it
+    // still answers the live rows alone, instead of canceling what `--all` just put back.
+    const liveWithAll = JSON.parse(await out(['list', '--all', '--live', '--json'])) as Array<Record<string, unknown>>;
+    expect(liveWithAll.map((row) => row.id)).toEqual(['i-0001', 'i-0003']);
   });
 
   it('an empty project with no cycle book: both views are empty', async () => {
@@ -798,7 +802,7 @@ describe('list: position, order and the two views', () => {
       for (const shape of readShapes) {
         expect(
           text,
-          `${file} carries "${shape}": this folder reads .git — the resolution has one home, src/words/out.ts`,
+          `${file} carries "${shape}": this folder reads .git — the resolution has one home, src/paths.ts`,
         ).not.toContain(shape);
       }
     }

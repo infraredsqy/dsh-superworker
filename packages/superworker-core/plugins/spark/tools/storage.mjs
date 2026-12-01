@@ -61,9 +61,6 @@ export function sparksLockPath(root) {
  */
 export const VALID_STATUSES = Object.freeze(['open', 'promoted', 'dropped']);
 
-/** The line ending of the text a command hands back to a person (stdout only); a record on disk is LF on every platform. */
-export const EOL = process.platform === 'win32' ? '\r\n' : '\n';
-
 // ═══ Reading and writing ═════════════════════════════════════════════════════
 
 /**

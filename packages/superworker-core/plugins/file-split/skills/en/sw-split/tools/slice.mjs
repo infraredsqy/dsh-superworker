@@ -1,18 +1,21 @@
 #!/usr/bin/env node
-// split 的切分脚手架：按行段把源文件切成子目录里的多个新文件。
-// 源文件只读不改；没被任何 range 认领的行留在原文件（部分拆分即天然支持）。
+// Slice scaffolding: cut a source file into a subdirectory of new files, by line range.
+// The source file is read only and never rewritten; lines no range claims stay in the original
+// file (a partial split is the natural case).
 //
-// 用法：
-//   node slice.mjs --source <源文件> --plan <plan.json> [--dry-run]
+// Usage:
+//   node slice.mjs --source <source file> --plan <plan.json> [--dry-run]
 //
-// plan 格式：
+// Plan shape:
 //   {
-//     "outDir": "play",                 // 必填，产物子目录，相对源文件所在目录，自动创建
+//     "outDir": "play",                 // required, product subdirectory, relative to the source
+//                                       // file's directory, created as needed
 //     "parts": [
 //       {
-//         "range": [41, 210],           // 必填，1-based 闭区间
-//         "file": "parser.mjs",         // 必填，相对 outDir，一个文件只吃一个 range
-//         "header": "import { x } from './y.mjs';"  // 可选，字符串或字符串数组，写在产物开头
+//         "range": [41, 210],           // required, 1-based inclusive
+//         "file": "parser.mjs",         // required, relative to outDir; one file takes one range
+//         "header": "import { x } from './y.mjs';"  // optional, a string or a list of strings,
+//                                       // written at the top of the product
 //       }
 //     ]
 //   }
@@ -31,21 +34,21 @@ function parseArgs(argv) {
     if (argv[i] === '--dry-run') { args.dryRun = true; continue; }
     if (argv[i] === '--source' || argv[i] === '--plan') {
       const value = argv[++i];
-      if (!value) fail(`${argv[i - 1]} 缺值`);
+      if (!value) fail(`${argv[i - 1]} needs a value`);
       args[argv[i - 1].slice(2)] = value;
       continue;
     }
-    fail(`未知参数 ${argv[i]}`);
+    fail(`unknown argument ${argv[i]}`);
   }
-  if (!args.source) fail('缺 --source <源文件>');
-  if (!args.plan) fail('缺 --plan <plan.json>');
+  if (!args.source) fail('--source <source file> is missing');
+  if (!args.plan) fail('--plan <plan.json> is missing');
   return args;
 }
 
 function checkRelPath(path, what) {
-  if (typeof path !== 'string' || path.length === 0) fail(`${what} 必须是非空字符串`);
-  if (isAbsolute(path)) fail(`${what} 不允许绝对路径：${path}`);
-  if (path.split(/[\\/]/).includes('..')) fail(`${what} 不允许 ..：${path}`);
+  if (typeof path !== 'string' || path.length === 0) fail(`${what} must be a non-empty string`);
+  if (isAbsolute(path)) fail(`${what} must not be an absolute path: ${path}`);
+  if (path.split(/[\\/]/).includes('..')) fail(`${what} must not carry ..: ${path}`);
 }
 
 function headerLines(header) {
@@ -59,12 +62,12 @@ const sourcePath = resolve(args.source);
 const planPath = resolve(args.plan);
 
 let raw;
-try { raw = readFileSync(sourcePath, 'utf8'); } catch { fail(`读不到源文件 ${sourcePath}`); }
+try { raw = readFileSync(sourcePath, 'utf8'); } catch { fail(`cannot read the source file ${sourcePath}`); }
 let plan;
-try { plan = JSON.parse(readFileSync(planPath, 'utf8')); } catch { fail(`读不出 plan JSON ${planPath}`); }
+try { plan = JSON.parse(readFileSync(planPath, 'utf8')); } catch { fail(`cannot read the plan JSON ${planPath}`); }
 
 checkRelPath(plan.outDir, 'plan.outDir');
-if (!Array.isArray(plan.parts) || plan.parts.length === 0) fail('plan.parts 必须是非空数组');
+if (!Array.isArray(plan.parts) || plan.parts.length === 0) fail('plan.parts must be a non-empty array');
 
 const eol = raw.includes('\r\n') ? '\r\n' : '\n';
 const lines = raw.split(/\r?\n/);
@@ -72,10 +75,10 @@ const lineCount = raw.endsWith('\n') ? lines.length - 1 : lines.length;
 
 const parts = plan.parts.map((p, i) => {
   const label = `parts[${i}]`;
-  if (!Array.isArray(p.range) || p.range.length !== 2) fail(`${label}.range 必须是 [起, 止]`);
+  if (!Array.isArray(p.range) || p.range.length !== 2) fail(`${label}.range must be [start, end]`);
   const [a, b] = p.range;
-  if (!Number.isInteger(a) || !Number.isInteger(b)) fail(`${label}.range 必须是整数：[${a}, ${b}]`);
-  if (a < 1 || a > b || b > lineCount) fail(`${label}.range 越界：[${a}, ${b}]，源文件共 ${lineCount} 行`);
+  if (!Number.isInteger(a) || !Number.isInteger(b)) fail(`${label}.range must be integers: [${a}, ${b}]`);
+  if (a < 1 || a > b || b > lineCount) fail(`${label}.range is out of bounds: [${a}, ${b}], the source file has ${lineCount} lines`);
   checkRelPath(p.file, `${label}.file`);
   return { a, b, file: p.file, header: headerLines(p.header), label };
 });
@@ -83,12 +86,12 @@ const parts = plan.parts.map((p, i) => {
 parts.sort((x, y) => x.a - y.a);
 for (let i = 1; i < parts.length; i++) {
   if (parts[i].a <= parts[i - 1].b) {
-    fail(`range 重叠：${parts[i - 1].label} [${parts[i - 1].a}, ${parts[i - 1].b}] 与 ${parts[i].label} [${parts[i].a}, ${parts[i].b}]`);
+    fail(`ranges overlap: ${parts[i - 1].label} [${parts[i - 1].a}, ${parts[i - 1].b}] and ${parts[i].label} [${parts[i].a}, ${parts[i].b}]`);
   }
 }
 const seen = new Set();
 for (const p of parts) {
-  if (seen.has(p.file)) fail(`目标文件重复：${p.file}（一个文件只吃一个 range，要拆两段就先切后并）`);
+  if (seen.has(p.file)) fail(`duplicate target file: ${p.file} (one file takes one range; to cut two ranges, split first and join after)`);
   seen.add(p.file);
 }
 
@@ -108,6 +111,6 @@ for (const p of parts) {
   }
 }
 
-console.log(`slice ${args.dryRun ? 'dry-run（未写盘）' : '已写出'}：${parts.length} 个产物 → ${outRoot}`);
-for (const r of rows) console.log(`  ${r.file.padEnd(32)}${r.range.padEnd(14)}${r.lines} 行`);
-console.log(`  留在原文件：${lineCount - claimed} 行（源文件共 ${lineCount} 行）`);
+console.log(`slice ${args.dryRun ? 'dry run (nothing written)' : 'written'}: ${parts.length} product(s) -> ${outRoot}`);
+for (const r of rows) console.log(`  ${r.file.padEnd(32)}${r.range.padEnd(14)}${r.lines} lines`);
+console.log(`  left in the original file: ${lineCount - claimed} lines (the source has ${lineCount})`);

@@ -22,7 +22,6 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import {
-  EOL,
   SEVERITY_WEIGHTS,
   VALID_DECISIONS,
   VALID_SEVERITIES,
@@ -125,13 +124,20 @@ function buildIssueRecord(source, uid, moment, where = '') {
     }
   }
   const title = pick(source, 'title', uid);
+  // Where the issue came from: one of the closed set, `scan` when nothing is stated. A single `add`
+  // has this flag's closed set checked by the argument surface; a `--from-file` row reaches this
+  // construction without passing a parser, so the set is read here, where every record is built.
+  const origin = pick(source, 'source', 'scan');
+  if (!VALID_SOURCES.includes(origin)) {
+    throw new Error(`${where}invalid source "${origin}", valid: ${[...VALID_SOURCES].sort().join(', ')}`);
+  }
   return {
     id: uid,
     severity,
     module: pick(source, 'module', ''),
     title: title ? title : uid,
     decision,
-    source: pick(source, 'source', 'scan'),
+    source: origin,
     status: 'open',
     discovered: moment,
     updated_at: moment,
@@ -189,7 +195,7 @@ function autoId(item) {
   return slug ? `${mod}-${slug}` : `${mod}-untitled`;
 }
 
-/** `base`, or `base-2` / `base-3`… when this batch has already used it (two real findings in one scan). */
+/** `base`, or `base-2` / `base-3`… when this batch or the pool already holds it (two real findings in one scan, or one this scan is about to re-find). */
 function freeId(base, named) {
   let uid = base;
   let n = 2;
@@ -233,6 +239,14 @@ const FLAGS = {
 const UPDATE_FIELDS = ['severity', 'decision', 'status', 'module', 'title', 'description', 'suggestion', 'reason', 'files', 'functions', 'plan_path'];
 
 /**
+ * The `add` flags that state a cell a `--from-file` row carries itself, the row's `id` included: a
+ * line spelling one of them beside the file is refused rather than having the flag quietly dropped.
+ * `--auto-id` is not on the list — it fills in what a row leaves out, which is the one thing a batch
+ * cannot state for itself.
+ */
+const ADD_ROW_FIELDS = ['id', 'severity', 'decision', 'source', 'module', 'title', 'description', 'suggestion', 'reason', 'files', 'functions', 'plan_path'];
+
+/**
  * One verb's option table: which flags it knows and how many positional arguments it takes.
  * `suppliedBy` names the option whose rows carry the positional arguments themselves (`--from-file`),
  * so a line taking that option needs none. `label` is the placeholder word the verb's usage row
@@ -266,21 +280,9 @@ const SPECS = {
 const VERB_ALIASES = Object.freeze({ by_module: 'by-module', export_plan: 'export-plan' });
 
 // ═══ Small output pieces ═════════════════════════════════════════════════════
-
-/**
- * One piece of output text: the two-space-indent form, and the compact form that folds the
- * separators into `", "` / `": "` (a structural comma is followed by a newline, while a comma inside
- * a string is followed by some other character, which is what makes the fold exact).
- */
-function jsonText(value, indent = 2) {
-  if (indent > 0) return `${JSON.stringify(value, null, indent).replace(/\n/g, EOL)}${EOL}`;
-  const shaped = JSON.stringify(value, null, 1)
-    .split(/,\r?\n\s*/)
-    .join(', ')
-    .split(/\r?\n\s*/)
-    .join('');
-  return `${shaped}${EOL}`;
-}
+// The JSON text and the platform line ending are the record base's one copy
+// (`ctx.base.jsonText` / `ctx.base.EOL`): one line of JSON and this machine's line ending are one
+// fact, so the pool does not spell either of them a second time.
 
 function sortedCounts(counts) {
   const out = {};
@@ -335,10 +337,10 @@ function newestFirst(issues) {
 }
 
 /** One read's answer: the rows under the limit, printed in full or brief. */
-function printed(issues, options) {
+function printed(issues, options, base) {
   const limit = options.limit ?? 0;
   const rows = limit > 0 ? issues.slice(0, limit) : issues;
-  return options.brief ? jsonText(rows.map(briefIssue), 0) : jsonText(rows);
+  return options.brief ? base.jsonText(rows.map(briefIssue), 0) : base.jsonText(rows);
 }
 
 /** How many issues each value of one cell accounts for, keys sorted (the vocabulary's default is a cell of its own). */
@@ -382,25 +384,36 @@ async function cmdAdd(args, ctx) {
   await writePool(ctx.root, data, ctx.base);
   const lines = [`Issue created: ${uid}`];
   if (record.plan_path) lines.push(`Plan path (nonexistent): ${resolveFrom(ctx.root, record.plan_path)}`);
-  return `${lines.join(EOL)}${EOL}`;
+  return `${lines.join(ctx.base.EOL)}${ctx.base.EOL}`;
 }
 
 async function cmdAddFromFile(args, ctx) {
+  for (const field of ADD_ROW_FIELDS) {
+    if (args.options[field] !== undefined) {
+      throw new Error(`--from-file carries its own fields; drop ${FLAGS[field].long}`);
+    }
+  }
   const batch = readRowsFile(ctx.root, args.options.from_file);
 
   const out = [];
   // First pass: fill in the missing ids and build every record (each one goes through the content
-  // checks on the spot).
+  // checks on the spot). The pool's own ids sit in the same table as the batch's, so an auto id is
+  // free across the whole pool: a generated duplicate never comes back as a silent "already exists"
+  // skip on the second pass.
   const data = await readPool(ctx.root, ctx.base);
   const moment = ctx.base.nowMicro();
   const records = [];
-  const named = new Set();
+  const allowed = new Set(ADD_ROW_FIELDS);
+  const named = new Set(Object.keys(data.issues));
   for (let index = 0; index < batch.length; index += 1) {
     const item = batch[index];
     if (item === null || typeof item !== 'object' || Array.isArray(item)) {
       throw new Error(`row ${index + 1} is not an object`);
     }
     const row = `row ${index + 1}`;
+    for (const key of Object.keys(item)) {
+      if (!allowed.has(key)) throw new Error(`${row}: unknown field "${key}"`);
+    }
     let uid = item.id;
     if (!uid) {
       if (args.options.auto_id) {
@@ -430,7 +443,7 @@ async function cmdAddFromFile(args, ctx) {
   }
   await writePool(ctx.root, data, ctx.base);
   out.push(`Batch import: ${created} created, ${skipped} skipped`);
-  return `${out.join(EOL)}${EOL}`;
+  return `${out.join(ctx.base.EOL)}${ctx.base.EOL}`;
 }
 
 /**
@@ -445,7 +458,7 @@ async function cmdList(args, ctx) {
   const sevOrder = severityOrder();
   // A stable sort: newest discovery first, then by severity.
   const rows = stableSort(newestFirst(issues), (issue) => sevOrder[issue.severity] ?? 99);
-  return printed(rows, args.options);
+  return printed(rows, args.options, ctx.base);
 }
 
 // ═══ Update: one patch, one record or a batch ════════════════════════════════
@@ -559,25 +572,37 @@ function uniqueIds(positional) {
   return ids;
 }
 
+/**
+ * The one "change these rows and land the pool" walk both update entry points take: every id is
+ * checked before anything changes, one moment stamps the batch, the plan directories are made once,
+ * and one write lands the whole thing. The caller reads the pool and builds its entries first — one
+ * shared patch on the ids the line named, or one patch per row of a `--from-file` file, validated
+ * whole before this walk begins — and gets the per-row answer back for its own last lines.
+ */
+async function updatePool(ctx, data, entries) {
+  for (const entry of entries) get(entry.id, data);
+  const moment = ctx.base.nowMicro();
+  ensurePatchPlanDirs(ctx.root, entries.map((entry) => entry.patch));
+  const results = [];
+  for (const entry of entries) {
+    const issue = get(entry.id, data);
+    const changed = applyUpdatePatch(issue, entry.patch);
+    if (changed.size > 0) issue.updated_at = moment;
+    results.push({ id: entry.id, changed });
+  }
+  const changedCount = results.filter((entry) => entry.changed.size > 0).length;
+  if (changedCount > 0) await writePool(ctx.root, data, ctx.base);
+  return { results, changedCount };
+}
+
 async function cmdUpdate(args, ctx) {
   if (args.options.from_file !== undefined) return cmdUpdateFromFile(args, ctx);
   const data = await readPool(ctx.root, ctx.base);
-  const ids = uniqueIds(args.positional);
   const patch = updatePatch(args.options);
-  for (const uid of ids) get(uid, data);
-  const moment = ctx.base.nowMicro();
-  ensurePatchPlanDirs(ctx.root, [patch]);
-  const results = [];
-  for (const uid of ids) {
-    const issue = get(uid, data);
-    const changed = applyUpdatePatch(issue, patch);
-    if (changed.size > 0) issue.updated_at = moment;
-    results.push({ id: uid, changed });
-  }
-  const changedCount = results.filter((entry) => entry.changed.size > 0).length;
-  if (changedCount === 0) return `No changes specified${EOL}`;
-  await writePool(ctx.root, data, ctx.base);
-  return `${updateLines(results).join(EOL)}${EOL}`;
+  const entries = uniqueIds(args.positional).map((uid) => ({ id: uid, patch }));
+  const { results, changedCount } = await updatePool(ctx, data, entries);
+  if (changedCount === 0) return `No changes specified${ctx.base.EOL}`;
+  return `${updateLines(results).join(ctx.base.EOL)}${ctx.base.EOL}`;
 }
 
 async function cmdUpdateFromFile(args, ctx) {
@@ -606,20 +631,10 @@ async function cmdUpdateFromFile(args, ctx) {
     validateUpdateRow(row, where);
     entries.push({ id: uid, patch: updatePatch(row) });
   }
-  const moment = ctx.base.nowMicro();
-  ensurePatchPlanDirs(ctx.root, entries.map((entry) => entry.patch));
-  const results = [];
-  for (const entry of entries) {
-    const issue = get(entry.id, data);
-    const changed = applyUpdatePatch(issue, entry.patch);
-    if (changed.size > 0) issue.updated_at = moment;
-    results.push({ id: entry.id, changed });
-  }
-  const changedCount = results.filter((entry) => entry.changed.size > 0).length;
+  const { results, changedCount } = await updatePool(ctx, data, entries);
   const lines = changedCount === 0 ? ['No changes specified'] : updateLines(results);
   lines.push(`Batch update: ${changedCount} updated, ${results.length - changedCount} unchanged`);
-  if (changedCount > 0) await writePool(ctx.root, data, ctx.base);
-  return `${lines.join(EOL)}${EOL}`;
+  return `${lines.join(ctx.base.EOL)}${ctx.base.EOL}`;
 }
 
 /**
@@ -645,7 +660,7 @@ async function markStatus(args, ctx, status, verb = {}) {
     lines.push(`Issue ${status}: ${uid}`);
   }
   await writePool(ctx.root, data, ctx.base);
-  return `${lines.join(EOL)}${EOL}`;
+  return `${lines.join(ctx.base.EOL)}${ctx.base.EOL}`;
 }
 
 async function cmdResolve(args, ctx) {
@@ -678,7 +693,7 @@ async function cmdRemove(args, ctx) {
     lines.push(`Issue removed: ${uid}`);
   }
   await writePool(ctx.root, data, ctx.base);
-  return `${lines.join(EOL)}${EOL}`;
+  return `${lines.join(ctx.base.EOL)}${ctx.base.EOL}`;
 }
 
 async function cmdStatus(args, ctx) {
@@ -692,7 +707,7 @@ async function cmdStatus(args, ctx) {
     stale: staleIssues(all, STALE_CHECK_COUNT).length,
   };
   if (args.options.verbose) result.total = all.length;
-  return jsonText(result);
+  return ctx.base.jsonText(result);
 }
 
 /** The pool's own split of the work that is still outstanding: all of it, and the part somebody here can pay. */
@@ -724,9 +739,9 @@ async function cmdWeight(args, ctx) {
   const data = await readPool(ctx.root, ctx.base);
   const { actionable, payable } = payableOf(data);
   const weight = weightOf(payable);
-  if (!args.options.verbose) return `${weight}${EOL}`;
+  if (!args.options.verbose) return `${weight}${ctx.base.EOL}`;
   const heldBack = actionable.filter((issue) => decisionOf(issue) === 'external');
-  return jsonText({
+  return ctx.base.jsonText({
     weight,
     counted: payable.length,
     by_severity: countsBy(payable, 'severity'),
@@ -745,7 +760,7 @@ async function cmdTop(args, ctx) {
   return printed(rows, {
     limit: args.options.limit === undefined ? 5 : args.options.limit,
     brief: args.options.brief,
-  });
+  }, ctx.base);
 }
 
 /**
@@ -757,27 +772,38 @@ async function cmdTop(args, ctx) {
  */
 async function cmdByModule(args, ctx) {
   const data = await readPool(ctx.root, ctx.base);
-  const modules = {};
-  for (const issue of Object.values(data.issues)) {
-    if (!OWED.has(issue.status)) continue;
+  // The two halves `weight` reads, split by module: the rows still owed (the count) and the ones this
+  // side can pay (the weight). Both rules — `OWED`, `decision !== external` — stay in `payableOf`, and
+  // the sum stays in `weightOf`, so this split can never disagree with the numbers it splits.
+  const { actionable, payable } = payableOf(data);
+  const counts = new Map();
+  for (const issue of actionable) {
     const module = cellOf(issue, 'module');
-    const cell = modules[module] ?? { count: 0, weight: 0 };
-    cell.count += 1;
-    if (decisionOf(issue) !== 'external') cell.weight += SEVERITY_WEIGHTS[issue.severity] ?? 0;
-    modules[module] = cell;
+    counts.set(module, (counts.get(module) ?? 0) + 1);
+  }
+  const payableRows = new Map();
+  for (const issue of payable) {
+    const module = cellOf(issue, 'module');
+    const rows = payableRows.get(module);
+    if (rows === undefined) payableRows.set(module, [issue]);
+    else rows.push(issue);
+  }
+  const modules = {};
+  for (const [module, count] of counts) {
+    modules[module] = { count, weight: weightOf(payableRows.get(module) ?? []) };
   }
   const heaviestFirst = Object.entries(modules)
     .sort((a, b) => b[1].weight - a[1].weight || b[1].count - a[1].count || compareText(a[0], b[0]));
   const out = {};
   for (const [module, cell] of heaviestFirst) out[module] = cell;
-  return jsonText(out);
+  return ctx.base.jsonText(out);
 }
 
 async function cmdStale(args, ctx) {
   const data = await readPool(ctx.root, ctx.base);
   const threshold = args.options.threshold === undefined ? STALE_CHECK_COUNT : args.options.threshold;
   const stale = staleIssues(Object.values(data.issues), threshold);
-  return jsonText(stableSort(stale, (issue) => -(issue.check_count ?? 0)));
+  return ctx.base.jsonText(stableSort(stale, (issue) => -(issue.check_count ?? 0)));
 }
 
 async function cmdMark(args, ctx) {
@@ -801,7 +827,7 @@ async function cmdMark(args, ctx) {
     .filter((issue) => issue.status === 'open' && !markedSet.has(issue.id))
     .sort((a, b) => compareText(a.id ?? '', b.id ?? ''));
   await writePool(ctx.root, data, ctx.base);
-  return jsonText({
+  return ctx.base.jsonText({
     marked,
     unknown_ids: unknown,
     candidates: candidates.map((issue) => ({
@@ -821,7 +847,7 @@ async function cmdOpenPlan(args, ctx) {
   const uid = args.positional[0];
   const issue = get(uid, data);
   if (!issue.plan_path) throw new Error(`Issue "${uid}" has no plan_path set`);
-  return `${resolveFrom(ctx.root, issue.plan_path)}${EOL}`;
+  return `${resolveFrom(ctx.root, issue.plan_path)}${ctx.base.EOL}`;
 }
 
 async function cmdSearch(args, ctx) {
@@ -887,7 +913,7 @@ async function cmdSearch(args, ctx) {
     }
   }
   const limit = args.options.limit === undefined ? 10 : args.options.limit;
-  return printed([...tier1, ...tier2, ...tier3], { limit });
+  return printed([...tier1, ...tier2, ...tier3], { limit }, ctx.base);
 }
 
 async function cmdExportPlan(args, ctx) {
@@ -895,16 +921,17 @@ async function cmdExportPlan(args, ctx) {
   const ids = args.positional;
   if (ids.length === 0) throw new Error('specify issue IDs to export');
   const sevOrder = severityOrder();
+  // One reading of a record's cells: the order and the printed rows both ask `cellOf`, so a cell
+  // nobody stated falls back the way every other read of this pool spells it.
   const issues = stableSort(
     ids.map((uid) => get(uid, data)),
-    (issue) => [sevOrder[String(issue.severity ?? '').toUpperCase()] ?? 99, issue.discovered ?? ''],
+    (issue) => [sevOrder[cellOf(issue, 'severity')] ?? 99, issue.discovered ?? ''],
   );
   const lines = ['# Execution Plan\n'];
   for (const issue of issues) {
     const severity = cellOf(issue, 'severity');
-    const module = issue.module ? issue.module : '?';
     lines.push(`## ${issue.id}  (${severity})`);
-    if (module) lines.push(`Module: ${module}`);
+    lines.push(`Module: ${cellOf(issue, 'module')}`);
     if (Array.isArray(issue.functions) && issue.functions.length > 0) {
       lines.push(`Functions: ${issue.functions.join(', ')}`);
     }
@@ -927,7 +954,7 @@ async function cmdExportPlan(args, ctx) {
   }
   lines.push('---');
   lines.push(`Total: ${issues.length} issue(s)`);
-  return `${lines.join(EOL)}${EOL}`;
+  return `${lines.join(ctx.base.EOL)}${ctx.base.EOL}`;
 }
 
 // ═══ Small helpers ═══════════════════════════════════════════════════════════

@@ -27,7 +27,6 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
-  EOL,
   VALID_STATUSES,
   missingSpark,
   readSparks,
@@ -137,9 +136,15 @@ const SPECS = {
 // ═══ The pool's own reading order ════════════════════════════════════════════
 
 /**
- * The order a reader meets the pool in, and the order the panel draws it in
- * (`src/model/spark.ts` states the same rule for the browser half): what still needs a decision
- * first, then what was turned into work, then what was set aside; newest first inside each.
+ * The order a reader meets the pool in: what still needs a decision first, then what was turned
+ * into work, then what was set aside; newest first inside each.
+ *
+ * **This rule is one copy, and it is written down as one.** The browser half reads the same pool
+ * through `src/model/spark.ts` — its `RANK` and `stateOf` and the identical stable sort — and the
+ * two are kept equal on purpose: a plugin folder is loaded by path and imports nothing from the
+ * engine, so one implementation cannot serve both sides today. The convergence point is a `ctx`
+ * seam (the host handing the pool's reading order in, the way `ctx.base` hands in the rest), never
+ * this plugin importing the model layer; until then, changing one of the two changes both.
  *
  * The three ranks are the pool's own vocabulary, not a priority: a dropped spark is not unimportant,
  * it is closed. A record whose word is outside the vocabulary reads as `open` — nobody has closed it.
@@ -170,11 +175,8 @@ function inReadingOrder(sparks) {
 }
 
 // ═══ Small output pieces ═════════════════════════════════════════════════════
-
-/** One structured answer, spelled the record's way: two-space indent, this platform's line ending. */
-function jsonText(value) {
-  return `${JSON.stringify(value, null, 2).replace(/\n/g, EOL)}${EOL}`;
-}
+// One structured answer and this platform's line ending are the record base's one copy
+// (`ctx.base.jsonText` / `ctx.base.EOL`): the pool does not spell either of them a second time.
 
 /** One row of the human listing: the id a caller acts on, the state, the sentence, and — when promoted — what it became. */
 function lineOf(spark) {
@@ -203,8 +205,8 @@ async function cmdAdd(args, ctx) {
   const data = await readSparks(ctx.root, ctx.base);
   data.sparks[record.id] = record;
   await writeSparks(ctx.root, data, ctx.base);
-  if (args.options.json) return jsonText(record);
-  return `Spark created: ${record.id}${EOL}`;
+  if (args.options.json) return ctx.base.jsonText(record);
+  return `Spark created: ${record.id}${ctx.base.EOL}`;
 }
 
 async function cmdList(args, ctx) {
@@ -212,9 +214,9 @@ async function cmdList(args, ctx) {
   const all = inReadingOrder(Object.values(data.sparks));
   const status = args.options.status;
   const rows = status === undefined ? all : all.filter((spark) => stateOf(spark) === status);
-  if (args.options.json) return jsonText(rows);
-  if (rows.length === 0) return `No sparks.${EOL}`;
-  return `${rows.map(lineOf).join(EOL)}${EOL}`;
+  if (args.options.json) return ctx.base.jsonText(rows);
+  if (rows.length === 0) return `No sparks.${ctx.base.EOL}`;
+  return `${rows.map(lineOf).join(ctx.base.EOL)}${ctx.base.EOL}`;
 }
 
 /** The one state both closed verbs refuse: the pool is not reopened by a second `promote` / `drop`. */
@@ -242,8 +244,8 @@ async function cmdPromote(args, ctx) {
   spark.status = 'promoted';
   spark.promoted_to = target;
   await writeSparks(ctx.root, data, ctx.base);
-  if (args.options.json) return jsonText(spark);
-  return `Spark promoted: ${id} -> ${target}${EOL}`;
+  if (args.options.json) return ctx.base.jsonText(spark);
+  return `Spark promoted: ${id} -> ${target}${ctx.base.EOL}`;
 }
 
 async function cmdDrop(args, ctx) {
@@ -258,8 +260,8 @@ async function cmdDrop(args, ctx) {
   // Set aside means no association is claimed any more: the field the promoted rows carry is cleared.
   spark.promoted_to = null;
   await writeSparks(ctx.root, data, ctx.base);
-  if (args.options.json) return jsonText(spark);
-  return `Spark dropped: ${id}${EOL}`;
+  if (args.options.json) return ctx.base.jsonText(spark);
+  return `Spark dropped: ${id}${ctx.base.EOL}`;
 }
 
 // ═══ The command surface ═════════════════════════════════════════════════════

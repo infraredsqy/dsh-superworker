@@ -70,7 +70,7 @@ describe('the stand-in hands in the engine\u2019s own resolution, not a rule of 
     // be invisible: a local rule has the identical signature `(named, start) => string`, so `tsc` and
     // every behavioural assertion stay green while doctor's question and the run-time door answer
     // about two different directories. Identity is the assertion, not behaviour — the rework in
-    // `src/words/out.ts` is the answer the plugin contract points at, and this is where it is handed
+    // `src/paths.ts` is the answer the plugin contract points at, and this is where it is handed
     // in a second time. No git scene is needed: any local rule, even one spelled the same, is another
     // function and this stays red.
     const ctx = standInContext({}, PROJECT);

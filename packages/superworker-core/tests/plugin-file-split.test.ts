@@ -222,11 +222,12 @@ describe('the pick: at the line, past the veto, heaviest first, capped per close
   });
 });
 
-describe('the fine-grained values: config.json only, a wrong shape reads as the factory default', () => {
-  it('a project with no config.json answers every factory default', () => {
+describe('the fine-grained values: the project settings document only, a wrong shape reads as the factory default', () => {
+  it('a project with no config.json answers every factory default', async () => {
     const root = makeLab('sw-file-split-fine-').root;
+    const base = pluginBase();
     try {
-      expect(fineValues(root)).toEqual({
+      expect(fineValues(await base.projectSettings(root))).toEqual({
         dirs: [...DEFAULT_EXCLUDE_DIRS],
         exts: [...DEFAULT_EXCLUDE_EXTS],
         maxPerClose: 1,
@@ -238,8 +239,9 @@ describe('the fine-grained values: config.json only, a wrong shape reads as the 
     }
   });
 
-  it('well-formed cells are taken as they stand, in either list shape; broken cells fall back', () => {
+  it('well-formed cells are taken as they stand, in either list shape; broken cells fall back', async () => {
     const root = makeLab('sw-file-split-fine-').root;
+    const base = pluginBase();
     try {
       const dir = join(root, '.superworker');
       mkdirSync(dir, { recursive: true });
@@ -250,7 +252,7 @@ describe('the fine-grained values: config.json only, a wrong shape reads as the 
         split_regrow_lines: 250,
         split_regrow_ratio: 0.25,
       }), 'utf8');
-      expect(fineValues(root)).toEqual({
+      expect(fineValues(await base.projectSettings(root))).toEqual({
         dirs: ['vendor', 'generated'],
         exts: ['.proto', '.sql'],
         maxPerClose: 2,
@@ -264,7 +266,7 @@ describe('the fine-grained values: config.json only, a wrong shape reads as the 
         split_regrow_lines: -1, // below the floor: factory
         split_regrow_ratio: 'half', // not a number: factory
       }), 'utf8');
-      const mixed = fineValues(root);
+      const mixed = fineValues(await base.projectSettings(root));
       expect(mixed.dirs).toEqual(['not', 'a', 'table', 'but', 'a', 'word']); // a comma word is one shape the cell takes
       expect(mixed.exts).toEqual(['ok']);
       expect(mixed.maxPerClose).toBe(1);
@@ -343,10 +345,11 @@ describe('the scene readers: the node worktree when one stands, the root otherwi
     const root = makeLab('sw-file-split-wt-').root;
     try {
       const id = '0123456789abcdef';
-      expect(worktreeOf(root, id)).toBe(root);
+      const base = pluginBase();
+      expect(worktreeOf(root, id, base)).toBe(root);
       mkdirSync(join(root, '.superworker', 'worktrees', id.slice(0, 8)), { recursive: true });
-      expect(worktreeOf(root, id)).toBe(join(root, '.superworker', 'worktrees', id.slice(0, 8)));
-      expect(worktreeOf(root, 'short')).toBe(root);
+      expect(worktreeOf(root, id, base)).toBe(join(root, '.superworker', 'worktrees', id.slice(0, 8)));
+      expect(worktreeOf(root, 'short', base)).toBe(root);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

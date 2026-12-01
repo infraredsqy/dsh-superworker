@@ -61,9 +61,6 @@ export const VALID_SOURCES = Object.freeze(['scan', 'manual', 'conduct']);
 /** Severity -> weight: the pool's weight is the sum of these. */
 export const SEVERITY_WEIGHTS = Object.freeze({ P0: 8, P1: 4, P2: 2, P3: 1 });
 
-/** The line ending of the text a command hands back to a person (stdout only); a record on disk is LF on every platform. */
-export const EOL = process.platform === 'win32' ? '\r\n' : '\n';
-
 // ═══ Reading and writing ═════════════════════════════════════════════════════
 
 /**

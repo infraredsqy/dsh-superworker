@@ -55,22 +55,22 @@ import {
   short,
   withInstructionsLock,
   writeInstructions,
-} from './storage.mjs'
+} from './storage.mjs';
 
 /** The head of the usage page, and of every usage refusal. */
-const USAGE_HEAD = 'usage: instruction <verb> [options]'
+const USAGE_HEAD = 'usage: instruction <verb> [options]';
 
 /** The two scopes as a reader sees them, spelled out (the account's own vocabulary). */
 const SCOPE_WORDS = {
   global: 'global (counts anywhere)',
   cycle: 'for this run (it stops counting once this run ends)',
-}
+};
 
 /** How an entry is delivered: the two words the reader's view prints for the reach cell. */
-const REACH_WORDS = { stage: 'every node', boundary: 'read only at the close' }
+const REACH_WORDS = { stage: 'every node', boundary: 'read only at the close' };
 
 /** The account view's delivery cell: what each target means for somebody reading the raw rows. */
-const DELIVER_WORDS = { stage: 'visible while working', boundary: 'read only when closing out' }
+const DELIVER_WORDS = { stage: 'visible while working', boundary: 'read only when closing out' };
 
 /**
  * The two sentences a project with no entries at all reads: the account is absent, and that state is
@@ -81,7 +81,7 @@ const DELIVER_WORDS = { stage: 'visible while working', boundary: 'read only whe
 const NO_RECORD_LINES = [
   'This project has no instruction record at all.',
   'That is not an error: work can start as usual.',
-]
+];
 
 // ═══ The command surface, assembled from the engine's one copy ════════════════
 
@@ -91,18 +91,18 @@ const NO_RECORD_LINES = [
  * this plugin's own words. The base arrives on the context the host hands in — a build of this
  * plugin run by an engine that hands none in is named as it is, instead of failing obscurely.
  */
-let surface = null
+let surface = null;
 
 function baseOf(ctx) {
-  const base = ctx === null || typeof ctx !== 'object' ? undefined : ctx.base
+  const base = ctx === null || typeof ctx !== 'object' ? undefined : ctx.base;
   if (base === undefined || base === null || typeof base.verbSurface !== 'function') {
     throw new Error(
       'the instruction tool reads its command surface and record base from the context the host hands ' +
         'in (ctx.base), and this engine hands none in: update the engine, or install the build of this ' +
         'plugin that still carries its own record base',
-    )
+    );
   }
-  return base
+  return base;
 }
 
 /**
@@ -112,15 +112,15 @@ function baseOf(ctx) {
  * failing with a bare `is not a function` the caller cannot act on.
  */
 function seamOf(ctx) {
-  const seam = ctx === null || typeof ctx !== 'object' ? undefined : ctx.projectRootOf
+  const seam = ctx === null || typeof ctx !== 'object' ? undefined : ctx.projectRootOf;
   if (typeof seam !== 'function') {
     throw new Error(
       'the instruction tool reads which project root a --project directory acts on from the context the ' +
         'host hands in (ctx.projectRootOf), and this engine hands none in: update the engine, or install ' +
         'the build of this plugin that still carries its own project root resolution',
-    )
+    );
   }
-  return seam
+  return seam;
 }
 
 function surfaceOf(base) {
@@ -152,9 +152,9 @@ function surfaceOf(base) {
       writingVerbs: ['add', 'resolve', 'rm', 'revive'],
       withWrite: (ctxOf, body) => withInstructionsLock(ctxOf.root, body, ctxOf.base),
       contextOf,
-    })
+    });
   }
-  return surface
+  return surface;
 }
 
 /**
@@ -165,16 +165,16 @@ function surfaceOf(base) {
  */
 function usageError(sentence) {
   if (surface === null) {
-    throw new Error('the instruction command surface is not assembled yet: run the tool through main')
+    throw new Error('the instruction command surface is not assembled yet: run the tool through main');
   }
-  return new surface.UsageError(sentence)
+  return new surface.UsageError(sentence);
 }
 
 // ═══ The shape of one entry ══════════════════════════════════════════════════
 
 /** Whether this counts as live: `live` is the only state word read, and an old entry missing the state reads as it. */
 function isLive(entry) {
-  return (entry.state ?? LIVE_STATE) === LIVE_STATE
+  return (entry.state ?? LIVE_STATE) === LIVE_STATE;
 }
 
 /**
@@ -183,19 +183,19 @@ function isLive(entry) {
  * row was bound to is gone, so no read hands it to anybody. The row itself is never touched.
  */
 function isRetired(entry) {
-  return RETIRED_SCOPES.includes(entry.scope)
+  return RETIRED_SCOPES.includes(entry.scope);
 }
 
 /** The scope of an entry: a word outside the vocabulary (or a missing key) reads as global — erring towards "visible". */
 function entryScope(entry) {
-  return VALID_SCOPES.includes(entry.scope) ? entry.scope : 'global'
+  return VALID_SCOPES.includes(entry.scope) ? entry.scope : 'global';
 }
 
 /** What the scope is measured against: `('cycle', id)` or an empty binding. An empty binding is visible everywhere. */
 function scopeBinding(entry) {
-  const scope = entryScope(entry)
-  if (scope === 'cycle' && entry.cycle) return ['cycle', entry.cycle]
-  return [null, null]
+  const scope = entryScope(entry);
+  if (scope === 'cycle' && entry.cycle) return ['cycle', entry.cycle];
+  return [null, null];
 }
 
 /**
@@ -207,53 +207,53 @@ function scopeBinding(entry) {
  * costs the outside reader nothing.
  */
 function inScope(entry, readerCycle) {
-  const [kind, bound] = scopeBinding(entry)
+  const [kind, bound] = scopeBinding(entry);
   if (kind === 'cycle') {
-    if (readerCycle === null) return false
-    return bound === readerCycle
+    if (readerCycle === null) return false;
+    return bound === readerCycle;
   }
-  return true
+  return true;
 }
 
 /** The tombstones: a missing key, or a key that is not an array, reads as none. */
 function removedTracesOf(data) {
-  return Array.isArray(data[REMOVED_KEY]) ? data[REMOVED_KEY] : []
+  return Array.isArray(data[REMOVED_KEY]) ? data[REMOVED_KEY] : [];
 }
 
 /** The next id: the highest issued + 1 (entries and tombstones counted together); an issued number is never issued again. */
 function nextInstructionId(data) {
-  let highest = 0
-  const records = [...data.instructions, ...removedTracesOf(data)]
+  let highest = 0;
+  const records = [...data.instructions, ...removedTracesOf(data)];
   for (const record of records) {
-    const value = record !== null && typeof record === 'object' ? record.id : undefined
-    if (typeof value !== 'string') continue
-    const match = ISSUED_ID.exec(value)
-    if (match !== null) highest = Math.max(highest, Number(match[1]))
+    const value = record !== null && typeof record === 'object' ? record.id : undefined;
+    if (typeof value !== 'string') continue;
+    const match = ISSUED_ID.exec(value);
+    if (match !== null) highest = Math.max(highest, Number(match[1]));
   }
-  return `i-${String(highest + 1).padStart(4, '0')}`
+  return `i-${String(highest + 1).padStart(4, '0')}`;
 }
 
 /** Find an id: `(entry, tombstone)` hits at most one place; when both miss, the id never existed on this account. */
 function locate(data, id) {
   for (const entry of data.instructions) {
-    if (entry !== null && typeof entry === 'object' && entry.id === id) return [entry, null]
+    if (entry !== null && typeof entry === 'object' && entry.id === id) return [entry, null];
   }
   for (const trace of removedTracesOf(data)) {
-    if (trace !== null && typeof trace === 'object' && trace.id === id) return [null, trace]
+    if (trace !== null && typeof trace === 'object' && trace.id === id) return [null, trace];
   }
-  return [null, null]
+  return [null, null];
 }
 
 /** The roster one line holds, accepting both on-disk shapes (the canonical `{id, since}` and a bare id string). */
 function holdingIds(record) {
-  const holding = record.holding
-  if (!Array.isArray(holding)) return []
-  const out = []
+  const holding = record.holding;
+  if (!Array.isArray(holding)) return [];
+  const out = [];
   for (const item of holding) {
-    if (item !== null && typeof item === 'object' && typeof item.id === 'string' && item.id !== '') out.push(item.id)
-    else if (typeof item === 'string' && item !== '') out.push(item)
+    if (item !== null && typeof item === 'object' && typeof item.id === 'string' && item.id !== '') out.push(item.id);
+    else if (typeof item === 'string' && item !== '') out.push(item);
   }
-  return out
+  return out;
 }
 
 /**
@@ -263,39 +263,39 @@ function holdingIds(record) {
  * say which node it works stands on no line, and the globals alone are visible.
  */
 function positionOf(cycles, namedNode) {
-  if (namedNode === null) return { cycle: null, node: null }
-  const hits = cycles.filter((record) => holdingIds(record).includes(namedNode))
-  if (hits.length !== 1) return { cycle: null, node: null }
-  const cycleId = typeof hits[0].id === 'string' ? hits[0].id : null
-  if (cycleId === null) return { cycle: null, node: null }
-  return { cycle: cycleId, node: namedNode }
+  if (namedNode === null) return { cycle: null, node: null };
+  const hits = cycles.filter((record) => holdingIds(record).includes(namedNode));
+  if (hits.length !== 1) return { cycle: null, node: null };
+  const cycleId = typeof hits[0].id === 'string' ? hits[0].id : null;
+  if (cycleId === null) return { cycle: null, node: null };
+  return { cycle: cycleId, node: namedNode };
 }
 
 /** The binding of a new entry: named first (and checked), then the single running line and the node it holds. */
 function bindingOf(options, cycles) {
-  const running = cycles.filter((record) => holdingIds(record).length > 0)
-  const known = cycles.map((record) => record.id).filter((id) => typeof id === 'string' && id !== '')
-  let cycleId = null
+  const running = cycles.filter((record) => holdingIds(record).length > 0);
+  const known = cycles.map((record) => record.id).filter((id) => typeof id === 'string' && id !== '');
+  let cycleId = null;
   if (options.cycle !== undefined) {
     if (!known.includes(options.cycle)) {
       throw new Error(
         `cycle ${JSON.stringify(options.cycle)} is not in state.json; the account has ` +
           `${known.length > 0 ? JSON.stringify(known) : 'no cycle'}`,
-      )
+      );
     }
-    cycleId = options.cycle
+    cycleId = options.cycle;
   } else if (running.length === 1) {
-    const only = running[0].id
-    cycleId = typeof only === 'string' ? only : null
+    const only = running[0].id;
+    cycleId = typeof only === 'string' ? only : null;
   }
 
   // The node half is provenance, never a level: where the sentence was said, taken from the line's
   // own hand. Nothing binds to it — visibility reads the scope word and the cycle alone.
-  let nodeId = null
+  let nodeId = null;
   if (cycleId !== null) {
-    const record = cycles.find((entry) => entry.id === cycleId)
-    const holding = record === undefined ? [] : holdingIds(record)
-    nodeId = holding.length > 0 ? holding[0] : null
+    const record = cycles.find((entry) => entry.id === cycleId);
+    const holding = record === undefined ? [] : holdingIds(record);
+    nodeId = holding.length > 0 ? holding[0] : null;
   }
 
   if (options.scope === 'cycle' && cycleId === null) {
@@ -303,28 +303,28 @@ function bindingOf(options, cycles) {
       'a cycle-scoped entry needs a line to bind to (no single running cycle in state.json). ' +
         'Name it: cycle: <id>. Without a binding the entry would be read as visible to ' +
         'everyone, forever, so nothing was written.',
-    )
+    );
   }
-  return { cycle: cycleId, node: nodeId }
+  return { cycle: cycleId, node: nodeId };
 }
 
 /** The reader-facing row of one entry: the sentence, the scope as read, and how it is delivered. */
 function readerRow(entry) {
-  const target = entry.target ?? null
+  const target = entry.target ?? null;
   return {
     id: entry.id,
     text: typeof entry.text === 'string' ? entry.text : '',
     scope: entryScope(entry),
     target,
     reach: target === 'boundary' ? 'boundary' : 'stage',
-  }
+  };
 }
 
 // ═══ Output pieces ═══════════════════════════════════════════════════════════
 
 /** One value in the two-space indented spelling (JSON.stringify's own line ending is LF). */
 function jsonText(value) {
-  return JSON.stringify(value, null, 2)
+  return JSON.stringify(value, null, 2);
 }
 
 /** The reader's view found nothing while the account holds entries: the count, and why silence is not a green light. */
@@ -332,7 +332,7 @@ function nothingVisibleLines(total) {
   return [
     'No instruction is visible from this step.',
     `(The instruction record has ${total} entries: the cycle-bound ones reach only the sessions working their own line's nodes, and the others are no longer in force. Reading as empty here means they really cannot reach this step.)`,
-  ]
+  ];
 }
 
 /**
@@ -341,28 +341,28 @@ function nothingVisibleLines(total) {
  * a retired row reaches nobody, and the injected listing is the reader's view.
  */
 function retiredLine(count) {
-  return `(${count} more entr${count === 1 ? 'y' : 'ies'} on this account carry a retired scope word: kept, read by no view. instruction rm <id> takes one off.)`
+  return `(${count} more entr${count === 1 ? 'y' : 'ies'} on this account carry a retired scope word: kept, read by no view. instruction rm <id> takes one off.)`;
 }
 
 /** One of the account views found nothing: say which of the four states this is. */
 function emptyAccountLines(total, scope, globalTotal) {
-  if (total === 0) return NO_RECORD_LINES
+  if (total === 0) return NO_RECORD_LINES;
   if (scope !== undefined) {
     return [
       `No instruction with scope=${scope} is still in force.`,
       `(The instruction record has ${total} entries.)`,
-    ]
+    ];
   }
   if (globalTotal === 0) {
     return [
       'This project has no global instruction.',
       `(The instruction record has ${total} entries, and none of them is global.)`,
-    ]
+    ];
   }
   return [
     'No instruction record is in force right now.',
     `(The instruction record has ${total} entries, and none of them is in force. Only the owner can archive an instruction.)`,
-  ]
+  ];
 }
 
 // ═══ The argument surface ════════════════════════════════════════════════════
@@ -383,7 +383,7 @@ const FLAGS = {
   live: { long: '--live', kind: 'flag' },
   project: { long: '--project', kind: 'value' },
   state: { long: '--state', kind: 'value', choices: ['withdrawn'] },
-}
+};
 
 /**
  * One verb's option table: which flags it knows, how many positional arguments, and which flag it
@@ -404,7 +404,7 @@ const SPECS = {
   },
   rm: { options: ['project'], positional: { min: 1, max: 1, label: '<ins_id>' } },
   revive: { options: ['project'], positional: { min: 1, max: 1, label: '<ins_id>' } },
-}
+};
 
 // ═══ Verbs ═══════════════════════════════════════════════════════════════════
 
@@ -420,23 +420,23 @@ const SPECS = {
  * not a malformed line: it is thrown plain, as it always was, and the host answers it with `code: 1`.
  */
 function checkAddLine(args) {
-  const { text, scope = 'global', target = 'stage' } = args.options
-  if (typeof text !== 'string' || text.trim() === '') throw new Error('text must not be empty')
+  const { text, scope = 'global', target = 'stage' } = args.options;
+  if (typeof text !== 'string' || text.trim() === '') throw new Error('text must not be empty');
   if (!VALID_SCOPES.includes(scope)) {
-    throw usageError(`scope must be one of ${JSON.stringify([...VALID_SCOPES])}, got ${JSON.stringify(scope)}`)
+    throw usageError(`scope must be one of ${JSON.stringify([...VALID_SCOPES])}, got ${JSON.stringify(scope)}`);
   }
   if (!VALID_TARGETS.includes(target)) {
-    throw usageError(`target must be one of ${JSON.stringify([...VALID_TARGETS])}, got ${JSON.stringify(target)}`)
+    throw usageError(`target must be one of ${JSON.stringify([...VALID_TARGETS])}, got ${JSON.stringify(target)}`);
   }
 }
 
 async function cmdAdd(args, ctx) {
-  const { text, scope = 'global', target = 'stage' } = args.options
+  const { text, scope = 'global', target = 'stage' } = args.options;
   // The wording was checked before this run took the lock (`checkAddLine`, declared on the surface):
   // what this verb does is read the account, build the entry, and land it.
-  const data = await readInstructions(ctx.root, ctx.base)
-  const cycles = await readCycles(ctx.root, ctx.base)
-  const binding = bindingOf({ ...args.options, scope, target }, cycles)
+  const data = await readInstructions(ctx.root, ctx.base);
+  const cycles = await readCycles(ctx.root, ctx.base);
+  const binding = bindingOf({ ...args.options, scope, target }, cycles);
   const entry = {
     id: nextInstructionId(data),
     text,
@@ -449,12 +449,12 @@ async function cmdAdd(args, ctx) {
     at: ctx.base.nowSeconds(),
     resolved_at: null,
     note: args.options.note ?? null,
-  }
+  };
   if (args.options.stop_after_nodes !== undefined && args.options.stop_after_nodes !== null) {
-    entry.stop_after_nodes = Number(args.options.stop_after_nodes)
+    entry.stop_after_nodes = Number(args.options.stop_after_nodes);
   }
-  data.instructions.push(entry)
-  await writeInstructions(ctx.root, data, ctx.base)
+  data.instructions.push(entry);
+  await writeInstructions(ctx.root, data, ctx.base);
   // The binding as a reader sees it: the line's id and the node's short form. A global entry records
   // where it was said, and the printed line leaves that bookkeeping on the account.
   const where =
@@ -462,137 +462,138 @@ async function cmdAdd(args, ctx) {
       ? []
       : [entry.cycle, typeof entry.node === 'string' && entry.node !== '' ? short(entry.node) : undefined].filter(
           (cell) => typeof cell === 'string' && cell !== '',
-        )
+        );
   return (
     `INSTRUCTION ${entry.id}: [${scope}/${target}] ${entry.text}` +
     (where.length > 0 ? `   @ ${where.join(' / ')}` : '')
-  )
+  );
 }
 
 async function cmdList(args, ctx) {
-  const { all, live, scope, node, json } = args.options
-  const data = await readInstructions(ctx.root, ctx.base)
+  const { all, live, scope, node, json } = args.options;
+  const data = await readInstructions(ctx.root, ctx.base);
   /* Retired rows leave every view here: they are not entries a reader could reach, and counting them
    * in a silence's sentence would say "there is something to read" about rows nothing can read. The
    * account views below still say how many are sitting on the account. */
-  const rows = data.instructions.filter((entry) => !isRetired(entry))
-  const retiredCount = data.instructions.length - rows.length
-  const accountView = all === true || live === true || scope !== undefined
+  const rows = data.instructions.filter((entry) => !isRetired(entry));
+  const retiredCount = data.instructions.length - rows.length;
+  const accountView = all === true || live === true || scope !== undefined;
 
   if (!accountView) {
-    const cycles = await readCycles(ctx.root, ctx.base)
-    const position = positionOf(cycles, node ?? null)
+    const cycles = await readCycles(ctx.root, ctx.base);
+    const position = positionOf(cycles, node ?? null);
     const visible = rows
       .filter((entry) => isLive(entry))
       .filter((entry) => inScope(entry, position.cycle))
-      .map(readerRow)
+      .map(readerRow);
     if (json === true) {
       // The machine's view carries the four structural cells and nothing else.
-      return jsonText(visible.map(({ id, text, scope: rowScope, target }) => ({ id, text, scope: rowScope, target })))
+      return jsonText(visible.map(({ id, text, scope: rowScope, target }) => ({ id, text, scope: rowScope, target })));
     }
     if (visible.length === 0) {
       // Two silences with two meanings: no record at all, or a record whose entries cannot reach this
       // step. The account's own count is what tells them apart.
-      const total = rows.length
-      return (total === 0 ? NO_RECORD_LINES : nothingVisibleLines(total)).join(EOL)
+      const total = rows.length;
+      return (total === 0 ? NO_RECORD_LINES : nothingVisibleLines(total)).join(EOL);
     }
-    const lines = [`This project has ${visible.length} instruction(s) visible from this step:`]
+    const lines = [`This project has ${visible.length} instruction(s) visible from this step:`];
     for (const [index, row] of visible.entries()) {
-      lines.push('')
-      lines.push(`${index + 1}. ${row.text}`)
-      lines.push(`   visibility: ${SCOPE_WORDS[row.scope] ?? row.scope}`)
-      const reach = REACH_WORDS[row.reach]
-      if (reach !== undefined) lines.push(`   reach: ${reach}`)
+      lines.push('');
+      lines.push(`${index + 1}. ${row.text}`);
+      lines.push(`   visibility: ${SCOPE_WORDS[row.scope] ?? row.scope}`);
+      const reach = REACH_WORDS[row.reach];
+      if (reach !== undefined) lines.push(`   reach: ${reach}`);
     }
     // The listing closes on a blank line, so the last entry's block ends where the next one begins.
-    lines.push('')
-    return `${lines.join(EOL)}${EOL}`
+    lines.push('');
+    return `${lines.join(EOL)}${EOL}`;
   }
 
-  let cells = rows
-  if (all !== true) cells = cells.filter((entry) => isLive(entry))
-  if (scope !== undefined) cells = cells.filter((entry) => entryScope(entry) === scope)
-  if (live === true) cells = cells.filter((entry) => isLive(entry))
-  if (json === true) return jsonText(cells)
-  const tail = retiredCount > 0 ? [retiredLine(retiredCount)] : []
+  let cells = rows;
+  // One live filter, one condition: the account view shows what is in force unless `--all` puts the
+  // archived rows back, and `--live` asks for the live rows even when `--all` is spelled beside it.
+  if (all !== true || live === true) cells = cells.filter((entry) => isLive(entry));
+  if (scope !== undefined) cells = cells.filter((entry) => entryScope(entry) === scope);
+  if (json === true) return jsonText(cells);
+  const tail = retiredCount > 0 ? [retiredLine(retiredCount)] : [];
   if (cells.length === 0) {
-    const total = rows.length
-    const globalTotal = rows.filter((entry) => entryScope(entry) === 'global').length
-    return [...emptyAccountLines(total, scope, globalTotal), ...tail].join(EOL)
+    const total = rows.length;
+    const globalTotal = rows.filter((entry) => entryScope(entry) === 'global').length;
+    return [...emptyAccountLines(total, scope, globalTotal), ...tail].join(EOL);
   }
-  const lines = []
+  const lines = [];
   for (const entry of cells) {
-    const mark = STATE_MARKS[entry.state] ?? STATE_MARKS.withdrawn
-    const deliver = DELIVER_WORDS[entry.target] ?? '?'
-    lines.push(`${mark} ${entry.id}  [${entry.scope}/${deliver}]  ${entry.text ?? ''}`)
-    if (typeof entry.note === 'string' && entry.note !== '') lines.push(`      note: ${entry.note}`)
+    const mark = STATE_MARKS[entry.state] ?? STATE_MARKS.withdrawn;
+    const deliver = DELIVER_WORDS[entry.target] ?? '?';
+    lines.push(`${mark} ${entry.id}  [${entry.scope}/${deliver}]  ${entry.text ?? ''}`);
+    if (typeof entry.note === 'string' && entry.note !== '') lines.push(`      note: ${entry.note}`);
   }
-  return [...lines, ...tail].join(EOL)
+  return [...lines, ...tail].join(EOL);
 }
 
 async function cmdResolve(args, ctx) {
-  const id = args.positional[0]
-  const data = await readInstructions(ctx.root, ctx.base)
-  const hit = data.instructions.find((entry) => entry.id === id)
-  if (hit === undefined) throw new Error(`no instruction ${JSON.stringify(id)}`)
+  const id = args.positional[0];
+  const data = await readInstructions(ctx.root, ctx.base);
+  const hit = data.instructions.find((entry) => entry.id === id);
+  if (hit === undefined) throw new Error(`no instruction ${JSON.stringify(id)}`);
   // Resolving touches the state and timestamp cells, plus the note when one is given: text, scope and
   // binding are all kept as they are, and a note that was never given is not cleared.
-  hit.state = 'withdrawn'
-  hit.resolved_at = ctx.base.nowSeconds()
-  if (args.options.note !== undefined && args.options.note !== '') hit.note = args.options.note
-  await writeInstructions(ctx.root, data, ctx.base)
-  return `INSTRUCTION ${id} → ${args.options.state}`
+  hit.state = 'withdrawn';
+  hit.resolved_at = ctx.base.nowSeconds();
+  if (args.options.note !== undefined && args.options.note !== '') hit.note = args.options.note;
+  await writeInstructions(ctx.root, data, ctx.base);
+  return `INSTRUCTION ${id} → ${args.options.state}`;
 }
 
 async function cmdRevive(args, ctx) {
-  const id = args.positional[0]
-  const data = await readInstructions(ctx.root, ctx.base)
-  const [hit, trace] = locate(data, id)
-  if (hit === null && trace === null) throw new Error(`no instruction ${JSON.stringify(id)}`)
+  const id = args.positional[0];
+  const data = await readInstructions(ctx.root, ctx.base);
+  const [hit, trace] = locate(data, id);
+  if (hit === null && trace === null) throw new Error(`no instruction ${JSON.stringify(id)}`);
   if (hit === null) {
     throw new Error(
       `instruction ${JSON.stringify(id)} was removed at ${trace.at}; its text went with it, and ` +
         'putting an entry back is not how a removal is undone',
-    )
+    );
   }
   if (isLive(hit)) {
-    throw new Error(`instruction ${JSON.stringify(id)} is already live: there is nothing to put back`)
+    throw new Error(`instruction ${JSON.stringify(id)} is already live: there is nothing to put back`);
   }
   // Reviving touches only the state and the timestamp: a live entry has no resolution timestamp.
-  hit.state = 'live'
-  hit.resolved_at = null
-  await writeInstructions(ctx.root, data, ctx.base)
-  return `INSTRUCTION ${id} → live`
+  hit.state = 'live';
+  hit.resolved_at = null;
+  await writeInstructions(ctx.root, data, ctx.base);
+  return `INSTRUCTION ${id} → live`;
 }
 
 async function cmdRm(args, ctx) {
-  const id = args.positional[0]
-  const data = await readInstructions(ctx.root, ctx.base)
-  const [hit, trace] = locate(data, id)
-  if (hit === null && trace === null) throw new Error(`no instruction ${JSON.stringify(id)}`)
+  const id = args.positional[0];
+  const data = await readInstructions(ctx.root, ctx.base);
+  const [hit, trace] = locate(data, id);
+  if (hit === null && trace === null) throw new Error(`no instruction ${JSON.stringify(id)}`);
   if (hit === null) {
     throw new Error(
       `instruction ${JSON.stringify(id)} was removed at ${trace.at}; its text is already off the account`,
-    )
+    );
   }
   // The sentence is printed first, then it goes: the entry leaves with its text, the tombstone keeps
   // the id and the moment, and an issued number is never issued again.
-  const head = `INSTRUCTION ${hit.id}: [${hit.scope}/${hit.target ?? 'stage'}] ${hit.text}\n`
-  const at = data.instructions.indexOf(hit)
-  data.instructions.splice(at, 1)
-  let traces = data[REMOVED_KEY]
+  const head = `INSTRUCTION ${hit.id}: [${hit.scope}/${hit.target ?? 'stage'}] ${hit.text}\n`;
+  const at = data.instructions.indexOf(hit);
+  data.instructions.splice(at, 1);
+  let traces = data[REMOVED_KEY];
   if (!Array.isArray(traces)) {
-    traces = []
-    data[REMOVED_KEY] = traces
+    traces = [];
+    data[REMOVED_KEY] = traces;
   }
-  traces.push({ id, at: ctx.base.nowSeconds() })
-  await writeInstructions(ctx.root, data, ctx.base)
-  return `${head}REMOVED ${id}`
+  traces.push({ id, at: ctx.base.nowSeconds() });
+  await writeInstructions(ctx.root, data, ctx.base);
+  return `${head}REMOVED ${id}`;
 }
 
 // ═══ The command surface ═════════════════════════════════════════════════════
 
-const RUNNERS = { add: cmdAdd, list: cmdList, resolve: cmdResolve, rm: cmdRm, revive: cmdRevive }
+const RUNNERS = { add: cmdAdd, list: cmdList, resolve: cmdResolve, rm: cmdRm, revive: cmdRevive };
 
 /**
  * The context one verb runs under: a named `--project` replaces the root the host handed in. Which
@@ -602,9 +603,9 @@ const RUNNERS = { add: cmdAdd, list: cmdList, resolve: cmdResolve, rm: cmdRm, re
  * exactly as it came: `ctx.root` is already resolved by the host, and asking again could only move it.
  */
 function contextOf(args, ctx) {
-  const named = args.options.project
-  if (named === undefined || named === '') return ctx
-  return { ...ctx, root: seamOf(ctx)(named, ctx.root) }
+  const named = args.options.project;
+  if (named === undefined || named === '') return ctx;
+  return { ...ctx, root: seamOf(ctx)(named, ctx.root) };
 }
 
 /**
@@ -622,5 +623,5 @@ function contextOf(args, ctx) {
 export async function main(argv, ctx) {
   // The base is read on **every** call, not only on the one that assembles the surface: a caller
   // that hands in a context without one is answered with the sentence below, whichever call it is.
-  return surfaceOf(baseOf(ctx)).main(argv, ctx)
+  return surfaceOf(baseOf(ctx)).main(argv, ctx);
 }

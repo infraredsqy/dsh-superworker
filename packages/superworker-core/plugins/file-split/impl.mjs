@@ -44,10 +44,15 @@
  *
  * The knobs `file_split` / `split_line_threshold` are declared in `plugin.json` and ride the whole
  * settings chain; the fine-grained values (the exclusion lists, the per-close cap, and the two
- * regrow doors a vetoed file must pass to trigger again — new lines and rise) are read straight
- * from this project's `.superworker/config.json` and are deliberately not declared — they must not
- * appear in the settings pane, only in the file. An unreadable value reads
- * as its factory default, never as an error: a typo in a hand-edited list must not stop a close.
+ * regrow doors a vetoed file must pass to trigger again — new lines and rise) are read out of this
+ * project's settings document, which the base hands over (`ctx.base.projectSettings`) and are
+ * deliberately not declared — they must not appear in the settings pane, only in the file. An
+ * unreadable value reads as its factory default, never as an error: a typo in a hand-edited list
+ * must not stop a close.
+ *
+ * The record directory the memory and the worktrees live under is the layout's own
+ * (`ctx.base.recordDir`): this folder spells no `.superworker` of its own, so a record tree that
+ * moves is one answer rather than four.
  *
  * This file spawns `git` (never a shell, `windowsHide`, a fixed identity like the repo's own git
  * runner) because the changed-file facts live in the working tree, not in the records. Every call
@@ -162,12 +167,14 @@ function intOf(value, min) {
 }
 
 /**
- * The fine-grained values of one project, read straight from `.superworker/config.json`: the
- * exclusion lists, the per-close cap, the regrowth ratio. Only the project layer is read — these
- * cells are not declared knobs, they have no chain, and a value that does not fit its shape reads
- * as the factory default.
+ * The fine-grained values of one project, from the project settings document the record base hands
+ * over (`ctx.base.projectSettings`, which reads `.superworker/config.json` in the engine's one
+ * spelling and answers `null` for a file that is absent, unreadable or not an object): the exclusion
+ * lists, the per-close cap, the regrowth ratio. Only the project layer is read — these cells are not
+ * declared knobs, they have no chain, and a value that does not fit its shape reads as the factory
+ * default.
  */
-export function fineValues(root) {
+export function fineValues(settings) {
   const out = {
     dirs: [...DEFAULT_EXCLUDE_DIRS],
     exts: [...DEFAULT_EXCLUDE_EXTS],
@@ -175,13 +182,7 @@ export function fineValues(root) {
     regrowLines: DEFAULT_REGROW_LINES,
     regrowRatio: DEFAULT_REGROW_RATIO,
   };
-  let data = null;
-  try {
-    const parsed = JSON.parse(readFileSync(join(root, '.superworker', 'config.json'), 'utf8'));
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) data = parsed;
-  } catch {
-    data = null;
-  }
+  const data = settings !== null && typeof settings === 'object' && !Array.isArray(settings) ? settings : null;
   if (data === null) return out;
   const dirs = listOf(data.split_exclude_dirs);
   if (dirs !== null) out.dirs = dirs;
@@ -198,11 +199,11 @@ export function fineValues(root) {
   return out;
 }
 
-/** Where the git questions are asked: this node's own worktree when one stands, the project root otherwise. */
-export function worktreeOf(root, nodeId) {
+/** Where the git questions are asked: this node's own worktree when one stands, the project root otherwise. The worktree area is the record layout's (`base.recordDir`). */
+export function worktreeOf(root, nodeId, base) {
   const short = typeof nodeId === 'string' && nodeId.length >= 8 ? nodeId.slice(0, 8) : '';
   if (short !== '') {
-    const worktree = join(root, '.superworker', 'worktrees', short);
+    const worktree = join(base.recordDir(root), 'worktrees', short);
     try {
       if (statSync(worktree).isDirectory()) return worktree;
     } catch {
@@ -255,8 +256,8 @@ function gitLines(cwd, args) {
  * the close are this node's work, and uncommitted alone would hide them). Any question that cannot
  * be answered contributes nothing; a tree with no readable facts at all answers an empty table.
  */
-export async function changedFiles(root, nodeId, since) {
-  const worktree = worktreeOf(root, nodeId);
+export async function changedFiles(root, nodeId, since, base) {
+  const worktree = worktreeOf(root, nodeId, base);
   const out = new Set(await gitLines(worktree, ['diff', '--name-only', 'HEAD']));
   for (const file of await gitLines(worktree, ['ls-files', '--others', '--exclude-standard'])) {
     out.add(file);
@@ -284,17 +285,19 @@ export async function changedFiles(root, nodeId, since) {
 }
 
 // ── The veto memory: this plugin's own record ────────────────────────────────
-// One record, one owner: the memory lives at `.superworker/file-split/veto.json` under its own lock
-// (`.superworker/meta/file-split-veto.lock`, deliberately not the record tree's ledger lock and not
-// the issue pool's), every byte through the engine's one record base. The table maps a project
-// relative path to the line snapshot taken when its sw-split node closed not delivered.
+// One record, one owner: the memory lives at `<record>/file-split/veto.json` under its own lock
+// (`<record>/meta/file-split-veto.lock`, deliberately not the record tree's ledger lock and not
+// the issue pool's), every byte through the engine's one record base. The record directory itself
+// is the layout's (`base.recordDir`), so this folder spells no `.superworker` of its own. The table
+// maps a project relative path to the line snapshot taken when its sw-split node closed not
+// delivered.
 
-export function vetoPath(root) {
-  return join(root, '.superworker', 'file-split', 'veto.json');
+export function vetoPath(root, base) {
+  return join(base.recordDir(root), 'file-split', 'veto.json');
 }
 
-export function vetoLockPath(root) {
-  return join(root, '.superworker', 'meta', 'file-split-veto.lock');
+export function vetoLockPath(root, base) {
+  return join(base.recordDir(root), 'meta', 'file-split-veto.lock');
 }
 
 /**
@@ -306,7 +309,7 @@ export function vetoLockPath(root) {
  */
 export async function readVetos(root, base) {
   try {
-    const reading = await base.readJson(vetoPath(root), 'file-split veto memory');
+    const reading = await base.readJson(vetoPath(root, base), 'file-split veto memory');
     if (reading.kind !== 'present') return {};
     const data = reading.value;
     const table = data !== null && typeof data === 'object' && !Array.isArray(data) ? data.vetoed : null;
@@ -330,13 +333,13 @@ export async function readVetos(root, base) {
 
 /** Upsert one file's snapshot and drop another's (the two things a close does to the memory), under the memory's own lock. */
 export async function writeVetos(root, base, upsert, remove) {
-  await base.withLock(vetoLockPath(root), async () => {
+  await base.withLock(vetoLockPath(root, base), async () => {
     const held = await readVetos(root, base);
     if (upsert !== null) held[upsert.file] = { lines: upsert.lines, at: base.nowMicro(), node: upsert.node };
     if (remove !== null) delete held[remove];
     const clean = {};
     for (const [file, cell] of Object.entries(held).sort()) clean[file] = { lines: cell.lines, at: cell.at, node: cell.node };
-    const path = vetoPath(root);
+    const path = vetoPath(root, base);
     mkdirSync(dirname(path), { recursive: true });
     await base.writeJson(path, { version: 1, vetoed: clean }, { sortKeys: true });
   });
@@ -401,8 +404,8 @@ function verdictOf(sig) {
 }
 
 /** The line count the target file stands at in this node's own tree, or `null` when it cannot be read. */
-function targetLines(root, nodeId, file) {
-  return countProjectFile(worktreeOf(root, nodeId), file);
+function targetLines(root, nodeId, file, base) {
+  return countProjectFile(worktreeOf(root, nodeId, base), file);
 }
 
 /** The line-count line in force, as the knob chain states it: an unreadable value reads as the factory line. */
@@ -430,12 +433,32 @@ function claimAnchorOf(cycle, nodeId, node) {
     if (typeof step.started_at === 'string' && step.started_at !== '') return step.started_at;
     break;
   }
-  const holding = Array.isArray(record.holding) ? record.holding : [];
-  const held = holding.find((item) => item !== null && typeof item === 'object' && item.id === nodeId);
-  const since = typeof held?.since === 'string' && held.since !== '' ? held.since : null;
-  if (since !== null) return since;
+  const held = holdingOf(record).find((item) => item.id === nodeId);
+  if (held !== undefined && held.since !== null) return held.since;
   const created = node !== null && typeof node === 'object' ? node.created_at : null;
   return typeof created === 'string' && created !== '' ? created : undefined;
+}
+
+/**
+ * The roster one line holds, in the one shape this file reads it in: the canonical `{ id, since }`
+ * and the old on-disk bare id string — the same two shapes the instruction account's `holdingIds`
+ * reads for the same record. A bare id carries no moment, so it reads as `since: null` instead of
+ * being missed: the claim is recognised either way, and no moment is invented for the shape that
+ * holds none (the anchor then falls back to the node's own creation moment).
+ */
+function holdingOf(record) {
+  const holding = Array.isArray(record.holding) ? record.holding : [];
+  const out = [];
+  for (const item of holding) {
+    if (item !== null && typeof item === 'object') {
+      if (typeof item.id === 'string' && item.id !== '') {
+        out.push({ id: item.id, since: typeof item.since === 'string' && item.since !== '' ? item.since : null });
+      }
+    } else if (typeof item === 'string' && item !== '') {
+      out.push({ id: item, since: null });
+    }
+  }
+  return out;
 }
 
 // ── The gate ─────────────────────────────────────────────────────────────────
@@ -463,7 +486,7 @@ export async function offer(ctx) {
     if (file === null) return null;
     if (closed.status === 'completed') {
       const threshold = await effectiveThreshold(ctx);
-      const lines = targetLines(ctx.root, ctx.nodeId, file);
+      const lines = targetLines(ctx.root, ctx.nodeId, file, ctx.base);
       if (lines !== null && lines >= threshold) {
         await writeVetos(ctx.root, ctx.base, { file, lines, node: ctx.nodeId }, null);
       } else {
@@ -473,7 +496,7 @@ export async function offer(ctx) {
     }
     const verdict = verdictOf(ctx.sig);
     if (verdict === null || verdict === 'stopped') return null;
-    const lines = targetLines(ctx.root, ctx.nodeId, file);
+    const lines = targetLines(ctx.root, ctx.nodeId, file, ctx.base);
     if (lines === null) return null;
     await writeVetos(ctx.root, ctx.base, { file, lines, node: ctx.nodeId }, null);
     return null;
@@ -486,11 +509,11 @@ export async function offer(ctx) {
   if (liveInCycle.length > 0) return null;
 
   const threshold = await effectiveThreshold(ctx);
-  const fine = fineValues(ctx.root);
+  const fine = fineValues(await ctx.base.projectSettings(ctx.root));
   const memory = await readVetos(ctx.root, ctx.base);
 
-  const tree = worktreeOf(ctx.root, ctx.nodeId);
-  const changed = await changedFiles(ctx.root, ctx.nodeId, claimAnchorOf(ctx.cycle, ctx.nodeId, closed));
+  const tree = worktreeOf(ctx.root, ctx.nodeId, ctx.base);
+  const changed = await changedFiles(ctx.root, ctx.nodeId, claimAnchorOf(ctx.cycle, ctx.nodeId, closed), ctx.base);
   if (changed.length === 0) return null;
   const picked = pickCandidates(changed, {
     threshold,

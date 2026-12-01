@@ -2,14 +2,16 @@
  * The issue plugin's own implementation: the judgement and the node's body, plus the command entry
  * point.
  *
- * **The machinery in this file is a copy, and it is declared as one.** Seven pieces are written out
+ * **The machinery in this file is a copy, and it is declared as one.** Six pieces are written out
  * again in the sibling plugin that watches test wall clock (`plugins/test-audit/impl.mjs`), because
  * each plugin folder is installed and removed on its own and nothing is shared between two of them —
  * not a module, not a template. Each piece has a named destination, so a person can see which of them
  * still has to move and which one is meant to stay a copy:
  *
- *   1. reading the declaration (`plugin.json` beside the entry) — into a `ctx` seam: the engine could
- *      hand each plugin its own parsed declaration;
+ *   1. reading the declaration (`plugin.json` beside the entry) plus the `objectOf` shape test — **one
+ *      spelling in three folders**: this file, `plugins/test-audit/impl.mjs` and
+ *      `plugins/review/impl.mjs` carry the same pair byte for byte, and the convergence point is a
+ *      `ctx` seam: the engine could hand each plugin its own parsed declaration;
  *   2. pairing it with the prose (the summary, the unit) — each side carries its own, held by the
  *      pairing test: the prose is the plugin's own words;
  *   3. the kind reading — gone: the host gate reads the declaration's `applies_to` against the
@@ -17,20 +19,14 @@
  *   4. the `>=` comparison against the line — into a `ctx` seam: one comparison, in one place;
  *   5. assembling the offer (title, dedupe identity, body builder, one line of why) — each side carries its own,
  *      held by the pairing test: the shape is shared, the words are not;
- *   6. the six-significant-digit formatter — into a `ctx` seam: one number is spelled one way;
+ *   6. the six-significant-digit formatter — gone: `ctx.base.numberText` is the one spelling of that
+ *      number, so the titles and the spec bodies of both plugins print a reading the same way;
  *   7. the generated spec template — into a `ctx` seam: the landing path and the sections are the
  *      engine's layout, not a plugin's.
  *
- * The convergence point for 1, 3, 4, 6 and 7 is those `ctx` seams; none of them exists yet, and the
+ * The convergence point for 1, 4 and 7 is those `ctx` seams; none of them exists yet, and the
  * convergence is never one plugin importing the other's file. The two copies are held to the same
  * shapes by review; 2 and 5 stay copies by design.
- *
- * **One cell of that pairing is a known divergence, and it is a debt, not a promise.** For a reading
- * whose six-digit rounding carries into a new decade (999999.7: seven significant digits, six of them
- * rounding up to 1000000) this side's formatter notices the carry and spells `1e+06`; the test-audit
- * side keeps the fixed spelling `1000000`. The debt is on this side's carry branch: when one
- * spelling is chosen — the fixed one reads better — this side changes, and that cell becomes an
- * equality like every other cell in the batch.
  *
  * The host loads this file by path (the `plugin.json` beside it is its declaration), so it imports
  * nothing from the engine: everything it touches is brought by the `ctx` handed in —
@@ -67,7 +63,6 @@
  * never as 0: reading it as 0 would make a real debt look paid off.
  */
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { main as runCommand, poolWeight } from './tools/commands.mjs';
 import { repointPlanPaths } from './tools/storage.mjs';
 
@@ -75,25 +70,32 @@ import { repointPlanPaths } from './tools/storage.mjs';
 // The names (which reading, which line, which method) live in `plugin.json`; they are not
 // written a second time here. A declaration that cannot be read leaves this plugin without any
 // judgement for the pass — the same treatment as throwing inside `offer`.
+//
+// This pair — the reader and the shape test — is the same pair the two sibling plugins carry
+// (`plugins/test-audit/impl.mjs`, `plugins/review/impl.mjs`), byte for byte: a plugin folder is
+// installed on its own, so the copy is the price of independence. The convergence point is a `ctx`
+// seam (the host handing each plugin its own parsed declaration); until that exists, the three stay
+// one spelling and one of them is not silently a third variant.
 
-const DECLARATION = fileURLToPath(new URL('plugin.json', import.meta.url));
+const DECLARATION = new URL('./plugin.json', import.meta.url);
 
-let loadedDeclaration;
-let declarationError = null;
+let readOnce = false;
+let declarationValue = null;
 
-/** This plugin's declaration, read once per process; `null` when it cannot be read. */
+/** This plugin's declaration, read once per process; `null` when it cannot be read (or is not an object). */
 function declaration() {
-  if (loadedDeclaration === undefined) {
+  if (!readOnce) {
+    readOnce = true;
     try {
-      const loaded = JSON.parse(readFileSync(DECLARATION, 'utf8'));
-      loadedDeclaration = loaded !== null && typeof loaded === 'object' && !Array.isArray(loaded) ? loaded : null;
-      if (loadedDeclaration === null) declarationError = 'plugin.json is not an object';
-    } catch (error) {
-      loadedDeclaration = null;
-      declarationError = error instanceof Error ? error.message : String(error);
+      const parsed = JSON.parse(readFileSync(DECLARATION, 'utf8'));
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        declarationValue = parsed;
+      }
+    } catch {
+      declarationValue = null;
     }
   }
-  return loadedDeclaration;
+  return declarationValue;
 }
 
 /**
@@ -136,25 +138,28 @@ export async function pool_weight(ctx) {
 
 /** The declared metrics paired with the prose above, in the declaration's own order; a metric with no prose here cannot produce a body and is skipped. */
 function metricsOf(decl) {
-  const readings = asRecord(decl.readings);
-  const declared = asRecord(decl.metrics);
+  const declared = objectOf(decl.metrics);
+  const readings = objectOf(decl.readings);
   const out = [];
   for (const [key, spec] of Object.entries(declared)) {
     const prose = PROSE[key];
     if (spec === null || typeof spec !== 'object' || Array.isArray(spec) || prose === undefined) continue;
-    const reading = asRecord(readings[key]);
     // The source cell is read the way the engine's registry reads it (`readingsOf`): the cell as it
     // stands, and a reading that names no source is not served (doctor reports it), so this metric
-    // is not judged — no fallback value is invented here.
-    const source = reading.source;
-    if (typeof source !== 'string') continue;
-    out.push({ ...prose, ...spec, reading: key, source });
+    // is not judged — no fallback source is invented here, and the number never comes from the
+    // ticket by accident. The source itself rides on nothing: the metric answers `reading` / `line` /
+    // `method`, so this cell is only ever read here.
+    if (typeof objectOf(readings[key]).source !== 'string') continue;
+    out.push({ ...prose, ...spec, reading: key });
   }
   return out;
 }
 
-function asRecord(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {};
+/** The object shape of one declared entry; an entry that does not fit counts as an empty table (declaration problems are doctor's to report, this file only has to not throw). */
+function objectOf(value) {
+  return value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value)
+    ? value
+    : {};
 }
 
 /** Only a line whose kind subscribes this plugin reaches the offer at all: the host gate reads the declaration's `applies_to`, so no judgement lives in this file. */
@@ -225,10 +230,10 @@ export async function offer(ctx) {
     }
     const [value, line] = got;
     const hit = { ...metric, value, at: line };
-    hit.title = titleOf(hit);
+    hit.title = titleOf(hit, ctx.base);
     // A function, not that text: the node's uuid decides where the body lands, and the uuid only
     // exists once the node does.
-    const specOf = (nodeId) => spec(hit, ctx.specPath(nodeId));
+    const specOf = (nodeId) => spec(hit, ctx.specPath(nodeId), ctx.base);
     return offerOf(ctx, cycle, hit, specOf);
   }
   return null;
@@ -241,33 +246,9 @@ export async function offer(ctx) {
  */
 export const offer_preview = offer;
 
-/** One number as the reader sees it: an integer stays an integer, a decimal stays a decimal (six significant digits, trailing zeros dropped). */
-function shown(value, unit) {
-  return `${generalFormat(value)}${unit ?? ''}`;
-}
-
-/**
- * The six-significant-digit form: exponents within -4…5 take the fixed spelling, the rest take
- * `e±NN`. Numbers and lines may both be written as decimals by people, and the title and the body
- * have to print them the same way.
- */
-function generalFormat(value) {
-  if (!Number.isFinite(value)) return String(value);
-  if (value === 0) return '0';
-  const negative = value < 0;
-  const magnitude = Math.abs(value);
-  let exponent = Math.floor(Math.log10(magnitude));
-  const rounded = Number((magnitude / 10 ** exponent).toFixed(5));
-  if (rounded >= 10) exponent += 1;
-  if (exponent < -4 || exponent >= 6) {
-    const mantissa = String(Number((magnitude / 10 ** exponent).toFixed(5)));
-    const sign = exponent < 0 ? '-' : '+';
-    return `${negative ? '-' : ''}${mantissa}e${sign}${String(Math.abs(exponent)).padStart(2, '0')}`;
-  }
-  const decimals = Math.max(0, 5 - exponent);
-  let text = magnitude.toFixed(decimals);
-  if (text.includes('.')) text = text.replace(/0+$/, '').replace(/\.$/, '');
-  return `${negative ? '-' : ''}${text}`;
+/** One number as the reader sees it: the engine's one spelling (`ctx.base.numberText`), plus the metric's unit. */
+function shown(base, value, unit) {
+  return `${base.numberText(value)}${unit ?? ''}`;
 }
 
 /** That crossing, as the engine reads it: what to insert, and the note around it. */
@@ -275,8 +256,8 @@ function offerOf(ctx, cycle, hit, specOf) {
   const target = ctx.target || {};
   const targetId = target.id || '';
   const closed = ctx.nodeId || '';
-  const reading = shown(hit.value, hit.unit);
-  const line = shown(hit.at, hit.unit);
+  const reading = shown(ctx.base, hit.value, hit.unit);
+  const line = shown(ctx.base, hit.at, hit.unit);
   const note = `${hit.subject} read ${reading}, over the line ${line} in force for this close `
     + `(the \`${hit.line}\` knob): a node is inserted between the just-closed ${String(closed).slice(0, 8)} `
     + `and the ${target.title || targetId} it had picked. No session was opened, `
@@ -297,17 +278,17 @@ function offerOf(ctx, cycle, hit, specOf) {
 // ── The node's own body ──────────────────────────────────────────────────────
 
 /** The node's title: which metric, which line, one line for people to read. */
-function titleOf(hit) {
-  return `Maintenance: ${hit.subject} = ${shown(hit.value, hit.unit)}, `
-    + `over the line ${shown(hit.at, hit.unit)}`;
+function titleOf(hit, base) {
+  return `Maintenance: ${hit.subject} = ${shown(base, hit.value, hit.unit)}, `
+    + `over the line ${shown(base, hit.at, hit.unit)}`;
 }
 
 /** What the next judgement of this debt reads: the issue tool computes the pool's number itself, so it does not go into the note where nobody would use it. */
-function closingReading(hit) {
+function closingReading(hit, base) {
   return '- the issue tool computes this metric itself (`issue weight`); the note does '
     + 'not carry it:\n'
     + '  at the next close, a number the tool computes below'
-    + ` ${shown(hit.at, hit.unit)} counts as back under the line.\n`;
+    + ` ${shown(base, hit.at, hit.unit)} counts as back under the line.\n`;
 }
 
 /**
@@ -322,7 +303,7 @@ function closingReading(hit) {
  * No project function name, file path or line number appears here: which files to touch is this
  * node's own business, and a guessed template is a template that lies.
  */
-function spec(hit, specPath) {
+function spec(hit, specPath, base) {
   return '# Maintenance node (generated by the tool)\n'
     + "This node's spec is generated by a conduct plugin and copied verbatim; it says **why this "
     + 'node was inserted**, **the scope of this one pass**, **how to do it**, and **the completion '
@@ -332,8 +313,8 @@ function spec(hit, specPath) {
     + '\n'
     + `- metric: ${hit.subject}\n`
     + `- where this number comes from: ${hit.where}\n`
-    + `- read at the close: **${shown(hit.value, hit.unit)}**\n`
-    + `- the line in force for this close: **${shown(hit.at, hit.unit)}** `
+    + `- read at the close: **${shown(base, hit.value, hit.unit)}**\n`
+    + `- the line in force for this close: **${shown(base, hit.at, hit.unit)}** `
     + `(the \`${hit.line}\` knob; it may be stated on the line, the project, the machine or a `
     + 'node, and the value the close read is the one that counts)\n'
     + '- this plugin is project-level: maintenance debt belongs to no line and has no edge in '
@@ -357,7 +338,7 @@ function spec(hit, specPath) {
     + '\n'
     + '## Completion rule (mechanically judgeable)\n'
     + '\n'
-    + `- ${hit.criterion} ${shown(hit.at, hit.unit)}.\n`
+    + `- ${hit.criterion} ${shown(base, hit.at, hit.unit)}.\n`
     + `- how to see this number: ${hit.remedy}.\n`
     + '- if the criterion fails, do **not** report `completed`; report `failed` and write the '
     + 'number you read in `-s`, leaving this debt out in the open for a human.\n'
@@ -366,7 +347,7 @@ function spec(hit, specPath) {
     + '\n'
     + 'Follow the "closing out" section of sw-conduct: get a freshly printed note form, then '
     + 'hand the ticket in -> `settle` the node -> commit and push -> `dispatch` the next cell.\n'
-    + closingReading(hit)
+    + closingReading(hit, base)
     + `\n(this spec lands at: ${specPath})\n`;
 }
 

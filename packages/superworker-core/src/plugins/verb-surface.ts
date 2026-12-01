@@ -134,6 +134,52 @@ export interface VerbSurfaceTables<C> {
   readonly emptyArgv?: 'help' | 'refuse';
 }
 
+/**
+ * The text a command hands back to a person: one JSON answer in this platform's line ending, and one
+ * number spelled the way a reader meets it. Both live here — beside the surface that prints them —
+ * because a command surface's two output pieces are as much the engine's one copy as its parser.
+ */
+
+/**
+ * One JSON answer as a command hands it back: the text a person reads through their own platform's
+ * line ending, plus the one line ending a printed answer ends with. `indent` 2 (the default) is the
+ * two-space-indented spelling; `indent` 0 is the compact one, with a structural comma folded into
+ * `", "` (a comma inside a string is not: it is followed by some other character, which is what makes
+ * the fold exact).
+ */
+export function jsonText(value: unknown, indent: number = 2): string {
+  if (indent > 0) return `${JSON.stringify(value, null, indent).replace(/\n/gu, EOL)}${EOL}`;
+  const shaped = JSON.stringify(value, null, 1)
+    .split(/,\r?\n\s*/u)
+    .join(', ')
+    .split(/\r?\n\s*/u)
+    .join('');
+  return `${shaped}${EOL}`;
+}
+
+/**
+ * One number, spelled the way a reader meets it in a title and in a body: six significant digits,
+ * trailing zeros dropped; the fixed spelling wherever it stays readable, `e±NN` outside -4…5.
+ *
+ * The carry is spelled in the same branch as the number it came from: a reading that rounds up into
+ * a new decade (999999.7 → seven digits, six of them carrying to 1000000) prints `1000000`, not
+ * `1e+06`, so one number is written one way in every title and every spec body.
+ */
+export function numberText(value: number): string {
+  if (!Number.isFinite(value)) return String(value);
+  if (value === 0) return '0';
+  const exponent = Math.floor(Math.log10(Math.abs(value)));
+  if (exponent < -4 || exponent >= 6) {
+    let [mantissa, power] = value.toExponential(5).split('e');
+    if (mantissa!.includes('.')) mantissa = mantissa!.replace(/0+$/u, '').replace(/\.$/u, '');
+    const sign = power!.startsWith('-') ? '-' : '+';
+    return `${mantissa}e${sign}${power!.replace(/^[+-]/u, '').padStart(2, '0')}`;
+  }
+  let fixed = value.toFixed(Math.max(0, 5 - exponent));
+  if (fixed.includes('.')) fixed = fixed.replace(/0+$/u, '').replace(/\.$/u, '');
+  return fixed;
+}
+
 /** A refusal about how the line was written, not about what the record holds: `code = 2`, answered with the usage page. */
 export class UsageError extends Error {
   /** The one code the plugin-command seam carries for a refused line; every other failure carries none. */

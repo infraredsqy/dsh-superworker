@@ -6,9 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // loads by path).
 import { CELL_FALLBACK, main as issue, poolWeight } from '../plugins/issue/tools/commands.mjs';
 import { pool_weight } from '../plugins/issue/impl.mjs';
-import { EOL } from '../plugins/issue/tools/storage.mjs';
 import { pluginBase, type PluginBase } from '../src/plugins/base';
-import { jsonBytes } from '../src/jsonio';
+import { EOL, jsonBytes } from '../src/jsonio';
 
 /**
  * The command surface of the issue pool: a sample of verb behaviour, pinning invariants (the
@@ -132,6 +131,38 @@ describe('add: identity and defaults', () => {
     expect(await err(['add', '--from-file', 'batch.json'])).toContain('missing "id" field');
     writeFileSync(batch, '{"not": "an array"}', 'utf8');
     expect(await err(['add', '--from-file', 'batch.json'])).toContain('JSON array');
+  });
+
+  it('add --from-file keeps the discipline update --from-file has: no field flag beside the file, row keys on the record whitelist, source on its closed set', async () => {
+    await out(['add', '--id', 'kept']);
+    const batch = join(root, 'strict.json');
+    // A flag naming a field a row carries would be dropped without a word before: the file owns the
+    // fields, so the line is refused and nothing lands.
+    writeFileSync(batch, JSON.stringify([{ id: 'a', severity: 'P2' }]), 'utf8');
+    expect(await err(['add', '--from-file', 'strict.json', '--severity', 'P1']))
+      .toContain('--from-file carries its own fields; drop --severity');
+    expect(await err(['add', '--from-file', 'strict.json', '--id', 'b']))
+      .toContain('--from-file carries its own fields; drop --id');
+    expect(Object.keys(poolData().issues)).toEqual(['kept']);
+    // A key the record does not have is a bad row, not a cell silently left on the floor.
+    writeFileSync(batch, JSON.stringify([{ id: 'a', wat: 1 }]), 'utf8');
+    expect(await err(['add', '--from-file', 'strict.json'])).toContain('row 1: unknown field "wat"');
+    // The source is a closed set wherever a record is built: the flag's choices and the row's word
+    // are judged by the same reading, so no record reaches the pool with a word nobody defined.
+    writeFileSync(batch, JSON.stringify([{ id: 'a', source: 'rumor' }]), 'utf8');
+    expect(await err(['add', '--from-file', 'strict.json']))
+      .toContain('invalid source "rumor", valid: conduct, manual, scan');
+    expect(Object.keys(poolData().issues)).toEqual(['kept']);
+  });
+
+  it('add --from-file takes an auto id free across the pool, not only across the batch: a clash is disambiguated instead of skipped', async () => {
+    await out(['add', '--id', 'm-fresh-one']);
+    const batch = join(root, 'auto.json');
+    writeFileSync(batch, JSON.stringify([{ module: 'm', title: 'Fresh One' }]), 'utf8');
+    const text = await out(['add', '--from-file', 'auto.json', '--auto-id']);
+    expect(text).toContain('Auto-id disambiguated: row 1 "m-fresh-one" -> "m-fresh-one-2"');
+    expect(text).toContain('1 created, 0 skipped');
+    expect(Object.keys(poolData().issues).sort()).toEqual(['m-fresh-one', 'm-fresh-one-2']);
   });
 });
 

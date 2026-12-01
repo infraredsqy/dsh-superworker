@@ -16,7 +16,11 @@
  * comparing the number against the line, assembling the offer, writing the node's title and body — all
  * of it is here; the other one in the same batch of plugins (the one watching the issue pool) carries
  * its own copy of the same machinery: this thing is not shared between plugins, and it is not lifted
- * into the core either. The core merges names, looks for collisions, and turns an offer into a node in
+ * into the core either. The declaration reading and its `objectOf` shape test are one spelling in
+ * **three** folders — here, `plugins/issue/impl.mjs` and `plugins/review/impl.mjs`, byte for byte: a
+ * plugin folder is installed on its own, so the copy is the price of independence, and the
+ * convergence point is a `ctx` seam (the host handing each plugin its own parsed declaration). The
+ * core merges names, looks for collisions, and turns an offer into a node in
  * `src/plugins/insertion.ts`. Whether this plugin is asked at all is the host's two gates (`enable_knob`,
  * and the declaration's `applies_to` against the line's `kind`) — no judgement of that lives here.
  *
@@ -110,16 +114,20 @@ function numberOf(value) {
 
 /** The metrics the declaration accepts, merged with the prose above, in the declaration's own order; a metric with no prose here cannot be written out and is skipped. */
 function metrics(decl) {
-  const readings = objectOf(decl.readings);
   const declared = objectOf(decl.metrics);
+  const readings = objectOf(decl.readings);
   const out = [];
   for (const [key, spec] of Object.entries(declared)) {
     const prose = PROSE[key];
     if (prose === undefined || spec === null || typeof spec !== 'object' || Array.isArray(spec)) {
       continue;
     }
-    const reading = objectOf(readings[key]);
-    out.push({ ...prose, ...spec, reading: key, source: reading.source || 'ticket' });
+    // The source cell is read the way the engine's registry reads it (`readingsOf`) — the same
+    // reading the sibling plugin (the one watching the issue pool) makes: a reading that names no
+    // source is not served (doctor reports it), so this metric is not judged. No fallback source is
+    // invented, and the cell rides on nothing: the metric answers `reading` / `line` / `method`.
+    if (typeof objectOf(readings[key]).source !== 'string') continue;
+    out.push({ ...prose, ...spec, reading: key });
   }
   return out;
 }
@@ -178,10 +186,10 @@ export async function offer(ctx) {
     }
     const [value, line] = got;
     const hit = { ...metric, value, at: line };
-    hit.title = title(hit);
+    hit.title = title(hit, ctx.base);
     // What comes back is a function: the node's uuid decides where its body lands, and the uuid only
     // exists once the node does.
-    hit.spec_of = (nodeId) => spec(hit, ctx.specPath(nodeId));
+    hit.spec_of = (nodeId) => spec(hit, ctx.specPath(nodeId), ctx.base);
     return offerText(ctx, hit);
   }
   return null;
@@ -193,24 +201,9 @@ export async function offer(ctx) {
  */
 export const offer_preview = offer;
 
-/** One number written the way the reader sees it: six significant digits, trailing zeros dropped, plus the unit. */
-function shown(value, unit) {
-  return `${gFormat(value)}${unit}`;
-}
-
-function gFormat(value) {
-  if (!Number.isFinite(value)) return String(value);
-  if (value === 0) return '0';
-  const exponent = Math.floor(Math.log10(Math.abs(value)));
-  if (exponent < -4 || exponent >= 6) {
-    let [mantissa, power] = value.toExponential(5).split('e');
-    if (mantissa.includes('.')) mantissa = mantissa.replace(/0+$/, '').replace(/\.$/, '');
-    const sign = power.startsWith('-') ? '-' : '+';
-    return `${mantissa}e${sign}${power.replace(/^[+-]/, '').padStart(2, '0')}`;
-  }
-  let fixed = value.toFixed(Math.max(0, 5 - exponent));
-  if (fixed.includes('.')) fixed = fixed.replace(/0+$/, '').replace(/\.$/, '');
-  return fixed;
+/** One number written the way the reader sees it: the engine's one spelling of it (`ctx.base.numberText`), plus the unit. */
+function shown(base, value, unit) {
+  return `${base.numberText(value)}${unit}`;
 }
 
 /** This crossing, as the core reads it: what to insert, plus the few sentences around it. */
@@ -218,8 +211,8 @@ function offerText(ctx, hit) {
   const target = objectOf(ctx.target);
   const targetId = typeof target.id === 'string' ? target.id : '';
   const closed = typeof ctx.nodeId === 'string' ? ctx.nodeId : '';
-  const reading = shown(hit.value, hit.unit);
-  const line = shown(hit.at, hit.unit);
+  const reading = shown(ctx.base, hit.value, hit.unit);
+  const line = shown(ctx.base, hit.at, hit.unit);
   const cycleId = objectOf(ctx.cycle).id;
   const note =
     `${hit.subject} read ${reading}, over the line ${line} in force for this close ` +
@@ -242,13 +235,13 @@ function offerText(ctx, hit) {
 // ── The node's own body ──────────────────────────────────────────────────────
 
 /** The node's title: which reading was measured, which line, one line of words for people. */
-function title(hit) {
-  return `Maintenance: ${hit.subject} = ${shown(hit.value, hit.unit)}, ` +
-    `over the line ${shown(hit.at, hit.unit)}`;
+function title(hit, base) {
+  return `Maintenance: ${hit.subject} = ${shown(base, hit.value, hit.unit)}, ` +
+    `over the line ${shown(base, hit.at, hit.unit)}`;
 }
 
 /** What this debt's next judgement reads: the wall clock only the session that ran the verification can measure, and the ticket's form points this field out. */
-function closingReading(hit) {
+function closingReading(hit, base) {
   return `- in the note's \`-o\`, carry \`"reading": {"${hit.reading}": <measured number>}\`` +
     ' (the form points this slot out), so the next close can judge whether it is back ' +
     'under the line.\n';
@@ -265,7 +258,7 @@ function closingReading(hit) {
  * No project function name, file path or line number appears here: which files to touch is this node's
  * own business, and a guessed template is a template that lies.
  */
-function spec(hit, specPath) {
+function spec(hit, specPath, base) {
   return (
     '# Maintenance node (generated by the tool)\n' +
     "This node's spec is generated by a conduct plugin and copied verbatim; it says **why this " +
@@ -276,8 +269,8 @@ function spec(hit, specPath) {
     '\n' +
     `- metric: ${hit.subject}\n` +
     `- where this number comes from: ${hit.where}\n` +
-    `- read at the close: **${shown(hit.value, hit.unit)}**\n` +
-    `- the line in force for this close: **${shown(hit.at, hit.unit)}** ` +
+    `- read at the close: **${shown(base, hit.value, hit.unit)}**\n` +
+    `- the line in force for this close: **${shown(base, hit.at, hit.unit)}** ` +
     `(the \`${hit.line}\` knob; it may be stated on the line, the project, the machine or a ` +
     'node, and the value the close read is the one that counts)\n' +
     '- this plugin is project-level: maintenance debt belongs to no line and has no edge in ' +
@@ -301,7 +294,7 @@ function spec(hit, specPath) {
     '\n' +
     '## Completion rule (mechanically judgeable)\n' +
     '\n' +
-    `- ${hit.criterion} ${shown(hit.at, hit.unit)}.\n` +
+    `- ${hit.criterion} ${shown(base, hit.at, hit.unit)}.\n` +
     `- how to see this number: ${hit.remedy}.\n` +
     '- if the criterion fails, do **not** report `completed`; report `failed` and write the ' +
     'number you read in `-s`, leaving this debt out in the open for a human.\n' +
@@ -310,7 +303,7 @@ function spec(hit, specPath) {
     '\n' +
     'Follow the "closing out" section of sw-conduct: get a freshly printed note form, then ' +
     'hand the ticket in -> `settle` the node -> commit and push -> `dispatch` the next cell.\n' +
-    closingReading(hit) +
+    closingReading(hit, base) +
     `\n(this spec lands at: ${specPath})\n`
   );
 }

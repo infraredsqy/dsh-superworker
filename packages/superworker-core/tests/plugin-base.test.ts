@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -65,6 +65,51 @@ describe('moments and bytes', () => {
       // The record carries the value as data; the bytes around it stay LF.
       expect(readFileSync(path, 'utf8')).toContain('"eol"');
     });
+  });
+});
+
+describe('the two output pieces a command surface prints from', () => {
+  it('jsonText is one JSON answer in this platform\u2019s line ending: the indented spelling, and the compact fold at indent 0', () => {
+    const base = pluginBase();
+    const value = { a: 1, b: [1, 2], s: 'x, y' };
+    // The indented form: JSON.stringify's two-space spelling, its LF endings folded to this platform's.
+    expect(base.jsonText(value)).toBe(`${JSON.stringify(value, null, 2).replace(/\n/g, base.EOL)}${base.EOL}`);
+    // The compact form folds the structural separators and nothing inside a string ("x, y" keeps its comma).
+    expect(base.jsonText(value, 0)).toBe(`{"a": 1, "b": [1, 2], "s": "x, y"}${base.EOL}`);
+    // An answer always ends with exactly one line ending, whatever the value was.
+    expect(base.jsonText([])).toBe(`[]${base.EOL}`);
+  });
+
+  it('numberText is six significant digits, trailing zeros dropped, and the carry lands in the fixed spelling', () => {
+    const base = pluginBase();
+    // The carry is the cell that used to diverge: 999999.7 rounds up into a new decade and keeps the
+    // fixed spelling, so one reading prints the same way in a title and in a spec body.
+    expect(base.numberText(999999.7)).toBe('1000000');
+    expect(base.numberText(999999.5)).toBe('1000000');
+    expect(base.numberText(123456.789)).toBe('123457');
+    expect(base.numberText(-999999.7)).toBe('-1000000');
+    // Inside -4…5 the fixed spelling; outside it `e±NN`, the exponent padded to two digits.
+    expect(base.numberText(0.0001)).toBe('0.0001');
+    expect(base.numberText(0.0000123)).toBe('1.23e-05');
+    expect(base.numberText(1e6)).toBe('1e+06');
+    expect(base.numberText(0)).toBe('0');
+    expect(base.numberText(3.5)).toBe('3.5');
+  });
+
+  it('recordDir is the layout\u2019s own directory, and projectSettings reads the project layer tolerantly', async () => {
+    const base = pluginBase();
+    expect(base.recordDir(root)).toBe(recordPaths(root).recordDir);
+    // Absent is "nothing stated here", not a failure.
+    expect(await base.projectSettings(root)).toBeNull();
+    mkdirSync(recordPaths(root).recordDir, { recursive: true });
+    writeFileSync(recordPaths(root).configJson, '{"split_max_per_close": 2}', 'utf8');
+    expect(await base.projectSettings(root)).toEqual({ split_max_per_close: 2 });
+    // A hand-edited file that will not parse, or one whose top level is not an object, is the same
+    // answer: a settings typo must not stop a close.
+    writeFileSync(recordPaths(root).configJson, '{not json', 'utf8');
+    expect(await base.projectSettings(root)).toBeNull();
+    writeFileSync(recordPaths(root).configJson, '[]', 'utf8');
+    expect(await base.projectSettings(root)).toBeNull();
   });
 });
 

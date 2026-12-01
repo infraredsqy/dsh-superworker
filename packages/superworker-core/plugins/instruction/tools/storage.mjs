@@ -32,17 +32,17 @@
  * Whether a record directory counts as init-ed is the engine's reading alone — this layer does not
  * answer that question a second time.
  */
-import { join } from 'node:path'
+import { join } from 'node:path';
 
 // The record directory's name is spelled here because a plugin's tool file cannot import the engine's constant.
-const RECORD_DIR_NAME = '.superworker'
+const RECORD_DIR_NAME = '.superworker';
 
 export function recordDir(root) {
-  return join(root, RECORD_DIR_NAME)
+  return join(root, RECORD_DIR_NAME);
 }
 
 export function instructionsPath(root) {
-  return join(recordDir(root), 'instructions.json')
+  return join(recordDir(root), 'instructions.json');
 }
 
 /**
@@ -52,14 +52,14 @@ export function instructionsPath(root) {
  * lock; no operation of this folder holds another record's lock.
  */
 export function instructionsLockPath(root) {
-  return join(recordDir(root), 'meta', 'instructions.lock')
+  return join(recordDir(root), 'meta', 'instructions.lock');
 }
 
 /**
  * The scopes an entry can bind to, in the order the command surface lists them — the one home of this
  * vocabulary (the `--scope` choices read it, and so does `list`'s account view).
  */
-export const VALID_SCOPES = Object.freeze(['global', 'cycle'])
+export const VALID_SCOPES = Object.freeze(['global', 'cycle']);
 
 /**
  * The scope words this account no longer issues. A retired word is not an unknown one: an unknown
@@ -69,22 +69,22 @@ export const VALID_SCOPES = Object.freeze(['global', 'cycle'])
  * and an issued number is never issued again. The panel's host half reads this same constant through
  * the seam that loads this file, so the vocabulary has one home either way.
  */
-export const RETIRED_SCOPES = Object.freeze(['node'])
+export const RETIRED_SCOPES = Object.freeze(['node']);
 
 /** What an entry hangs on: a process stage, or the line-closing boundary. */
-export const VALID_TARGETS = Object.freeze(['stage', 'boundary'])
+export const VALID_TARGETS = Object.freeze(['stage', 'boundary']);
 
 /** The one state word a live entry carries; `withdrawn` is the archived one. */
-export const LIVE_STATE = 'live'
+export const LIVE_STATE = 'live';
 
 /** The key of the tombstone table: the id and the moment a removal left (bookkeeping, shown to no view). */
-export const REMOVED_KEY = 'removed'
+export const REMOVED_KEY = 'removed';
 
 /** The shape of an issued id: `i-` and digits. An issued number is never issued again. */
-export const ISSUED_ID = /^i-(\d+)$/
+export const ISSUED_ID = /^i-(\d+)$/;
 
 /** The two marks the account view prints beside an entry. */
-export const STATE_MARKS = Object.freeze({ live: '●', withdrawn: '✗' })
+export const STATE_MARKS = Object.freeze({ live: '●', withdrawn: '✗' });
 
 /**
  * The text a command hands back to a person ends its lines with LF on every platform — the same line
@@ -92,7 +92,7 @@ export const STATE_MARKS = Object.freeze({ live: '●', withdrawn: '✗' })
  * not depend on which machine answered. Deliberately the literal and not `base.EOL`: that cell is the
  * **platform** line ending, and taking it here would flip these answers to CRLF on Windows.
  */
-export const EOL = '\n'
+export const EOL = '\n';
 
 // ═══ Reading and writing ═════════════════════════════════════════════════════
 
@@ -101,37 +101,34 @@ export const EOL = '\n'
  * base's decidable errors handed up as they are (`invalid_utf8` / `parse_failure`, the same
  * sentences the reader spells) and are never repaired automatically. A document whose top level is
  * not an object reads as an empty account (nothing in it could be one), the way the engine's reader
- * read it.
+ * read it — the same "read, or empty" shape `readJsonRecord` gives every record this folder reads.
  */
 export async function readInstructions(root, base) {
-  const reading = await base.readJson(instructionsPath(root), 'instructions.json')
-  if (reading.kind === 'missing') return { instructions: [] }
-  const data = reading.value
-  if (data === null || typeof data !== 'object' || Array.isArray(data)) return { instructions: [] }
-  if (!Array.isArray(data.instructions)) data.instructions = []
-  return data
+  const data = await readJsonRecord(instructionsPath(root), 'instructions.json', base);
+  if (!Array.isArray(data.instructions)) data.instructions = [];
+  return data;
 }
 
 /** Write the whole document: the base's atomic landing, this record's own key habit (construction order, never sorted). */
 export async function writeInstructions(root, data, base) {
-  await base.writeJson(instructionsPath(root), data)
+  await base.writeJson(instructionsPath(root), data);
 }
 
 /** The line account: `state.json`'s `cycles` table, read as records. */
 export async function readCycles(root, base) {
-  const data = await readJsonRecord(join(recordDir(root), 'state.json'), 'state.json', base)
-  return Array.isArray(data.cycles) ? data.cycles.filter(isRecord) : []
+  const data = await readJsonRecord(join(recordDir(root), 'state.json'), 'state.json', base);
+  return Array.isArray(data.cycles) ? data.cycles.filter(isRecord) : [];
 }
 
 function isRecord(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** One JSON record of another owner, read the way the engine reads it: absent is empty, unreadable reports, a non-object top level is empty. */
+/** One JSON record, read the way the engine reads it: absent is empty, unreadable reports, a non-object top level is empty. */
 async function readJsonRecord(path, label, base) {
-  const reading = await base.readJson(path, label)
-  if (reading.kind === 'missing') return {}
-  return isRecord(reading.value) ? reading.value : {}
+  const reading = await base.readJson(path, label);
+  if (reading.kind === 'missing') return {};
+  return isRecord(reading.value) ? reading.value : {};
 }
 
 // ═══ One read-modify-write at a time, in this process and across processes ═══
@@ -149,12 +146,12 @@ async function readJsonRecord(path, label, base) {
  * the path) is the base's, not this layer's; the path is this record's own.
  */
 export function withInstructionsLock(root, body, base) {
-  return base.withLock(instructionsLockPath(root), body, { label: 'instruction account' })
+  return base.withLock(instructionsLockPath(root), body, { label: 'instruction account' });
 }
 
 // ═══ Small pieces ════════════════════════════════════════════════════════════
 
 /** The first eight characters of an id: the short form a printed line shows. */
 export function short(id) {
-  return String(id).slice(0, 8)
+  return String(id).slice(0, 8);
 }

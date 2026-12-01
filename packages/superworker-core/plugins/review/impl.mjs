@@ -12,6 +12,11 @@
  *     ctx.base.readJson(path)   the engine's own record reader (the anchor files this judgement reads)
  *     ctx.root / ctx.cycle / ctx.dag / ctx.specPath
  *
+ * The pair at the head of this file — the declaration reader and its `objectOf` shape test — is one
+ * spelling in three plugin folders (`plugins/issue/impl.mjs`, `plugins/test-audit/impl.mjs` and this
+ * one), byte for byte: a plugin folder is installed on its own, so a shared module is not an option,
+ * and the convergence point is a `ctx` seam (the host handing each plugin its own parsed declaration).
+ *
  * **The timing is the drain.** The core asks `offer(ctx)` only when a line's subgraph is delivered,
  * nothing is held, and no close-time plugin inserted anything this round — the moment the line would
  * otherwise read as archived. The judgement, in order:
@@ -61,7 +66,7 @@ function declaration() {
   return declarationValue;
 }
 
-/** The object shape of one declared entry; an entry that does not fit counts as an empty table. */
+/** The object shape of one declared entry; an entry that does not fit counts as an empty table (declaration problems are doctor's to report, this file only has to not throw). */
 function objectOf(value) {
   return value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value)
     ? value

@@ -6,7 +6,7 @@ import { SimulatedExecutor } from '../src/executor';
 import { open, type Pf } from '../src/open';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
-import { EOL } from '../plugins/spark/tools/storage.mjs';
+import { EOL } from '../src/jsonio';
 
 /**
  * How one `spark …` line ends, at the words layer: the plugin's word reaches this plugin and nowhere

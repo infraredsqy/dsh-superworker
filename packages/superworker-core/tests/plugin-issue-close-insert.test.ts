@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import { open, type Superworker } from '../src/open';
 import { recordPaths } from '../src/paths';
+import { pluginBase } from '../src/plugins/base';
 import { offer } from '../plugins/issue/impl.mjs';
 
 /**
@@ -270,6 +271,8 @@ describe("the issue pool's close-time insert", () => {
       },
       nodesInsertedBy: () => [],
       specPath: (id: string) => `/tmp/${id}/spec.md`,
+      // The record base the host hands in: the title's number spelling is the engine's one copy.
+      base: pluginBase(),
     });
     // The gate lives in `enabled()` (`src/plugins/host.ts`, walked by this file's switch test above):
     // a plugin asking again would be a second implementation of one rule, with its own tolerance.
