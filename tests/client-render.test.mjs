@@ -54,6 +54,13 @@ const openDrawing = async (mounted, mode) => {
   await mounted.settle()
 }
 
+/** The exact moment a card's hover ends with: the card appends its press word while it is focused. */
+const cardMomentOf = (container, id) => {
+  const said = container.querySelector(`#pane-nodes .superworker-mnode[data-id="${id}"]`).getAttribute('title')
+  const go = ` · ${word('map.card.go')}`
+  return (said.endsWith(go) ? said.slice(0, -go.length) : said).split(' · ').slice(-1)[0]
+}
+
 const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
 /** A record with something in every one of the five sources: the panes draw content rather than an empty state. */
@@ -872,6 +879,62 @@ test('the two time readings print one answer: the card\'s foot and the row\'s ri
   const rowArrived = mounted.container.querySelector('#pane-nodes .superworker-row[data-id="c2"] .superworker-gate')
   assert.notEqual(rowArrived, null, 'the arrived checkpoint still wears its gate word on the row')
   assert.equal(rowArrived.classList.contains('is-quiet'), false, 'loud on the row too')
+
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  await mounted.unmount()
+})
+
+test('the row\'s hover says the cell\'s exact moment whether or not the row can be pressed, and a gated row keeps its gate word', { skip: bundleSkip }, async () => {
+  /* A machine with no navigation gateway cannot open any cell's conversation, so every detail row
+   * stands without a role or a tab stop. The hover is a reading, not a control: it must still say the
+   * exact hour, in the two kinds the entry names — a cell with no gate at all (`c1`, the checkpoint the
+   * line has not reached) and a gated one (`c2`) — and the gated row must keep the gate's own word
+   * beside its moment. The moment each row must say is read off the card's hover, which is where the
+   * exact hour already stood: one reading, so the two faces cannot drift. */
+  const mounted = await mountBuiltPanel({ record: stampRecord() })
+  await openPane(mounted, 'pane-nodes')
+  const momentOf = (id) => cardMomentOf(mounted.container, id)
+  await openDrawing(mounted, 'detail')
+
+  const row = (id) => mounted.container.querySelector(`#pane-nodes .superworker-row[data-id="${id}"]`)
+  for (const id of ['d1', 'h1', 'c1', 'c2']) {
+    assert.equal(row(id).getAttribute('role'), null, `${id}: no gateway here, so the row is not a control`)
+    assert.equal(row(id).getAttribute('title'), id === 'c2' ? `${word('gate.checkpoint')} · ${momentOf(id)}` : momentOf(id),
+      `${id}: the row says the exact moment the card's hover says`)
+    assert.match(momentOf(id), /\d{2}:\d{2}/, `${id}: and the moment is a clock, not an age`)
+  }
+  /* The two kinds are told apart on the row as well: the coming checkpoint has no gate of its own, so
+   * its hover is the moment alone; the arrived one wears the gate's word before it. */
+  assert.ok(!(row('c1').getAttribute('title') ?? '').includes(word('gate.checkpoint')),
+    'a checkpoint the line has not reached says its hour and claims no gate it does not have')
+  assert.ok((row('c2').getAttribute('title') ?? '').includes(word('gate.checkpoint')), 'the gate the row waits on keeps its word')
+
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  await mounted.unmount()
+})
+
+test('a pressable row adds the press word beside its moment, and a gated pressable row carries the gate word too', { skip: bundleSkip }, async () => {
+  /* The other half of the same assembly: the press's word joins the reading only while the row is a
+   * way in — and joining it must not displace the moment or the gate's word. */
+  const record = stampRecord()
+  record['.superworker/meta/sessions/d1.json'] = json({ run: [{ session: 's-d1', at: '2026-01-05T00:00:00.000Z' }] })
+  record['.superworker/meta/sessions/c2.json'] = json({ run: [{ session: 's-c2', at: '2026-01-06T00:00:00.000Z' }] })
+  const mounted = await mountBuiltPanel({
+    record,
+    useSessions: (select) => select({ ids: ['s-d1', 's-c2'], byId: { 's-d1': { id: 's-d1' }, 's-c2': { id: 's-c2' } } }),
+    openSession: () => undefined,
+  })
+  await openPane(mounted, 'pane-nodes')
+  const momentOf = (id) => cardMomentOf(mounted.container, id)
+  await openDrawing(mounted, 'detail')
+  const row = (id) => mounted.container.querySelector(`#pane-nodes .superworker-row[data-id="${id}"]`)
+
+  assert.equal(row('d1').getAttribute('role'), 'button', 'a cell whose conversation this machine holds is a press')
+  assert.equal(row('d1').getAttribute('title'), `${momentOf('d1')} · ${word('board.row.go')}`,
+    'the pressable row keeps its moment and adds the press word')
+  assert.equal(row('c2').getAttribute('role'), 'button', 'the gated cell is a press too when its conversation is here')
+  assert.equal(row('c2').getAttribute('title'), `${word('gate.checkpoint')} · ${momentOf('c2')} · ${word('board.row.go')}`,
+    'the gated pressable row carries the gate word, the moment and the press word, in that order')
 
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   await mounted.unmount()

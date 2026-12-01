@@ -54,7 +54,8 @@ export interface DeclarationReading<T> {
  * @param shape - The module-specific judgement: it reads the constants it wants off the plugin's own
  *   storage module and answers the declaration, or `null` when the exports do not hold that shape.
  *   Judged here so nothing outside this file ever touches a raw module namespace.
- */export function declarationOf<T>(
+ */
+export function declarationOf<T>(
   pluginDir: string,
   shape: (declared: Readonly<Record<string, unknown>>) => T | null,
 ): DeclarationReading<T> {

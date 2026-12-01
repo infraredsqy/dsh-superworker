@@ -19,6 +19,7 @@
 import { injectAt, type ClientContext } from './context.ts'
 import { serviceAt } from './data.ts'
 import type { OverviewEvent } from '../model/index.ts'
+import { sameList } from './store.ts'
 
 /**
  * The overview's face on DSH's session windows: watch, read, subscribe.
@@ -59,16 +60,6 @@ interface Hold {
 interface WindowRead {
   readonly events: readonly OverviewEvent[]
   readonly live: readonly OverviewEvent[]
-}
-
-/** Whether two forwarded lists hold the same entries in the same order — the test that keeps an unchanged window from asking for a redraw. */
-function sameEvents(left: readonly OverviewEvent[], right: readonly OverviewEvent[]): boolean {
-  if (left === right) return true
-  if (left.length !== right.length) return false
-  for (let at = 0; at < left.length; at++) {
-    if (left[at] !== right[at]) return false
-  }
-  return true
 }
 
 /** What one window carries: durable entries forward whole; live chunks ride `transient` and land in their own list, never the durable one. */
@@ -193,8 +184,8 @@ export function sessionWindowsAt(owner: unknown): SessionWindows | undefined {
       try {
         const off = (subscribe as (listener: () => void) => unknown).call(source, () => {
           const next = readWindow(source)
-          const eventsMoved = !sameEvents(hold.events, next.events)
-          const liveMoved = !sameEvents(hold.live, next.live)
+          const eventsMoved = !sameList(hold.events, next.events)
+          const liveMoved = !sameList(hold.live, next.live)
           hold.events = next.events
           hold.live = next.live
           if (eventsMoved) {

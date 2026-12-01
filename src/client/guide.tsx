@@ -1,30 +1,41 @@
 /**
  * First-run Quick Start guide: a standing `?` door in the header and a concise, skippable modal
  * explaining the three-step loop without narrating individual UI controls.
+ *
+ * Whether the reader has been shown it is not remembered here: that fact is a panel preference like
+ * any other, held in the settings document (`guideSeen`), so the panel keeps one memory — a second
+ * store beside it would be invisible to the settings page and would not travel with the document.
+ * What does stand here is the one-time hand-over of the key an earlier build left behind
+ * ({@link takeLegacyGuideSeen}): it is read, written into the document, and removed, so no second
+ * channel stays behind after the upgrade.
  */
 import * as React from 'react'
 import { useT } from './locale.ts'
 import { ModalShell } from './widgets.tsx'
 
-export const GUIDE_SEEN_KEY = 'dsh-superworker.guide.seen'
+/** The key an older version kept the quick start's "seen" flag under, before the settings document held it. */
+const LEGACY_SEEN_KEY = 'dsh-superworker.guide.seen'
 
-/** Whether the user has already dismissed or started from the Quick Start guide on this host. */
-export function readGuideSeen(): boolean {
+/**
+ * Take the old memory once, from `localStorage`, and leave nothing behind: `true` when that version had
+ * recorded the guide as seen.
+ *
+ * An earlier build remembered the reader's answer in `localStorage` alone (a value of `'1'`), and the
+ * document has no such field to read it from. A reader who dismissed the guide under that build would
+ * be shown it again on their next visit, so the old flag is read here, once, and the key is removed as
+ * it is read: the settings document is the one memory from now on, and no second channel stands beside
+ * it afterwards. Storage that cannot be read (a restricted page, no store at all) simply reports "not
+ * seen" — the document still answers.
+ */
+export function takeLegacyGuideSeen(): boolean {
   try {
     const storage = globalThis.localStorage
-    if (storage === undefined || storage === null) return true
-    return storage.getItem(GUIDE_SEEN_KEY) === '1'
+    if (storage === undefined || storage === null) return false
+    const seen = storage.getItem(LEGACY_SEEN_KEY) === '1'
+    storage.removeItem(LEGACY_SEEN_KEY)
+    return seen
   } catch {
-    return true
-  }
-}
-
-/** Persist that the Quick Start guide has been seen on this DSH instance. */
-export function writeGuideSeen(): void {
-  try {
-    globalThis.localStorage?.setItem(GUIDE_SEEN_KEY, '1')
-  } catch {
-    /* Ignore storage failures in restricted or headless contexts. */
+    return false
   }
 }
 

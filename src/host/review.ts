@@ -46,7 +46,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { RECORD_LAUNCH, RECORD_ROUTES, RECORD_SESSIONS, HOST_CAPABILITY_FILE, LAUNCH_PROMPT_FILE } from './contract.ts'
+import { RECORD_LAUNCH, RECORD_ROUTES, RECORD_SESSIONS, RECORD_SOURCES, HOST_CAPABILITY_FILE, LAUNCH_PROMPT_FILE } from './contract.ts'
 import { NEVER_ABORT, isAbsent, readCollection, readWholeFile, type SuperworkerScope } from './records.ts'
 import { agentsOf, canonicalRootOf, compactionSeamOf, fullRouteOf, logLineOf, messageOf, sessionControllerOf } from './seams.ts'
 import { noteOpenedSession } from './session-note.ts'
@@ -216,7 +216,13 @@ export async function openReviewSession(
   let nodes: Record<string, ReviewForkNode> = {}
   try {
     const cycles = await readCollection(port, scope, 'cycles', signal)
-    cycleRecord = cycles?.find((row) => row.id === cycle)
+    /* The cycles table is judged whole: one row whose shape does not hold marks the table unreadable.
+     * Planning from that blank table would answer round 1 and lose the fork chain silently, so the
+     * refusal the comment above promises stands here, naming the record file. */
+    if (cycles === undefined) {
+      return { ok: false, code: 'open-failed', detail: `${RECORD_SOURCES.cycles} carries no readable cycles table` }
+    }
+    cycleRecord = cycles.find((row) => row.id === cycle)
     nodes = (await readCollection(port, scope, 'nodes', signal)) ?? {}
   } catch (error) {
     if (isAbsent(error)) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node} (no records to plan from)` }

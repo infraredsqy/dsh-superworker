@@ -43,7 +43,7 @@ import {
 import { BucketMark, runningTitle, StrandedMark } from './marks.tsx'
 import { nodeHover, nodeName } from './nodes.ts'
 import type { JumpTarget } from './spark-jump.ts'
-import { gateWord, sourceWord, stampOf } from './words.ts'
+import { gateWord, momentTitle, sourceWord, stampOf } from './words.ts'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
 const FALLBACK: Size = { w: 1280, h: 720 }
@@ -777,7 +777,11 @@ function Card(props: {
 }): React.ReactElement {
   const { node, t } = props
   const target = props.go === null ? null : props.go.targetOf(node)
-  const hover = nodeHover(node)
+  /* The card's hover: the cell's name whole (the card may print a shortened one), then the exact time
+   * the cell speaks of — the precise clock the face's relative age leaves out. The accessible name
+   * stays the name alone: the clock is a reading the hover carries, not part of what this card is. */
+  const name = nodeHover(node)
+  const hover = [name, momentTitle(t, node, props.at)].filter((one) => one.length > 0).join(' · ')
   const canGo = target !== null
   const moment = node.stampAt
   const dead = props.dead !== null && props.dead.length > 0
@@ -794,7 +798,7 @@ function Card(props: {
       data-id={node.id}
       style={{ left: `${String(props.point.x)}px`, top: `${String(props.point.y)}px` }}
       title={props.focused && canGo ? `${hover} · ${t('map.card.go')}` : hover}
-      aria-label={t('map.card.aria', { node: hover })}
+      aria-label={t('map.card.aria', { node: name })}
       onClick={(event) => {
         /* A press answers with the focus reading, never with a pointing hand left out: the
          * pointer's press takes the spotlight off. The keyboard's own press keeps it — the card's

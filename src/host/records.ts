@@ -378,33 +378,43 @@ export async function readReading(
 }
 
 /**
+ * The sources the one-table shortcut reads: every collection but the instruction table. Those rows
+ * pass one door only — {@link readReading} — because the retired-scope word is judged there, and a
+ * caller that could ask for the table here would receive exactly the rows that door drops.
+ */
+export type ShortcutKey = Exclude<keyof typeof COLLECTION_KEY, 'instructions'>
+
+/**
  * The collection each record source's key holds, as the reading carries it: the same shapes the five
  * slots of {@link SuperworkerReading} have, keyed by the source's own name instead of the slot's.
  */
-export type CollectionOf<K extends keyof typeof COLLECTION_KEY> = K extends 'nodes'
+export type CollectionOf<K extends ShortcutKey> = K extends 'nodes'
   ? Record<string, SuperworkerNode>
   : K extends 'cycles'
     ? readonly SuperworkerCycle[]
-    : K extends 'instructions'
-      ? readonly SuperworkerInstruction[]
-      : K extends 'issues'
-        ? Record<string, SuperworkerIssue>
-        : Record<string, SuperworkerSpark>
+    : K extends 'issues'
+      ? Record<string, SuperworkerIssue>
+      : Record<string, SuperworkerSpark>
 
 /**
- * One record source's collection, read whole and judged exactly as {@link readReading} judges it.
+ * One record source's collection, read whole and judged by the same shape judge {@link readReading}
+ * applies: a record's shape has one judge in this half, so a record whose shape changes cannot leave
+ * one reader behind.
+ *
+ * The instruction table is not among the keys this can be asked for, by design: its rows carry the
+ * scope word a retired vocabulary takes out, and that judgement lives at the one place records enter
+ * the reading ({@link readReading}), not in a second shortcut around it.
  *
  * The callers outside `readReading` are the ones that need one table alone — the review opener's plan
  * reads the cycles table and the node table and nothing else — and they come through here rather than
- * parsing the file themselves: a record's shape has one judge in this half, so a record whose shape
- * changes cannot leave one reader behind.
+ * parsing the file themselves.
  *
  * A source that is absent from the workspace throws the gateway's own not-found; a source whose shape
  * does not hold answers `undefined`, the same "unusable" word the reading gives that slot.
  *
  * @param key - Which source to read, by the reading's own source name.
  */
-export async function readCollection<K extends keyof typeof COLLECTION_KEY>(
+export async function readCollection<K extends ShortcutKey>(
   port: WorkspaceFilesPort,
   scope: SuperworkerScope,
   key: K,

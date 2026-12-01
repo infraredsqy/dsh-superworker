@@ -72,9 +72,117 @@ export function PaneFrame(props: {
 }
 
 /**
+ * The submit loop the two floating corner forms share (park an idea, record a sentence): hold the
+ * form while the write is in flight, refuse a blank sentence without writing anything, and clear the
+ * reader's own fields plus fold the corner back only once the write landed. What differs between the
+ * two forms is only their fields, which stay with each form.
+ *
+ * @param filled - Whether there is a sentence to send at all; a blank one takes the focus back to the
+ *   field rather than spending a write.
+ * @param focus - Where that focus goes (the form's own first field).
+ * @param send - The write; `true` when it landed.
+ * @param clear - Drop the reader's own words — done only on a landed write, so a refusal leaves them
+ *   in place to be revised.
+ * @param close - Fold the corner back, on the same landing.
+ */
+export function useCornerForm(options: {
+  readonly filled: boolean
+  readonly focus: () => void
+  readonly send: () => Promise<boolean>
+  readonly clear: () => void
+  readonly close: () => void
+}): { readonly busy: boolean; readonly submit: () => void } {
+  const [busy, setBusy] = React.useState(false)
+  const submit = React.useCallback((): void => {
+    /* A second submit inside the window would write the same words twice. */
+    if (busy) return
+    if (!options.filled) {
+      options.focus()
+      return
+    }
+    setBusy(true)
+    void options.send().then((accepted) => {
+      setBusy(false)
+      if (!accepted) return
+      options.clear()
+      options.close()
+    })
+  }, [busy, options.filled, options.focus, options.send, options.clear, options.close])
+  return { busy, submit }
+}
+
+/**
+ * The press on a whole row: a row of cells is the way into its own conversation, and that activation
+ * road is written once here — the role, the tab stop, the accessible name and the two keys — instead of
+ * once per drawing that stands rows up. The row's hover title is not the press's: it is a reading, so
+ * it rides the shell (`CellRow`'s `title`) and survives a row this machine cannot open.
+ *
+ * Admission is the caller's (`admitted`): a row whose conversation this machine cannot open takes no
+ * role, no focus and no pointer cursor, and does not pretend to be a control. The road itself is the
+ * browser's own `click`, which a mouse, a pen, a finger and a keyboard all end at; Enter and Space
+ * answer on the focused row, and only when the row itself holds the focus — a press on a control
+ * inside the row is that control's, never the row's as well.
+ *
+ * @param label - The name a screen reader announces for a face whose own text does not name it.
+ */
+export function useRowPress(options: {
+  readonly admitted: boolean
+  readonly label?: string | undefined
+  readonly press: () => void
+}): React.HTMLAttributes<HTMLElement> {
+  if (!options.admitted) return {}
+  return {
+    role: 'button',
+    tabIndex: 0,
+    ...(options.label === undefined ? {} : { 'aria-label': options.label }),
+    onClick: options.press,
+    onKeyDown: (event) => {
+      if (event.target !== event.currentTarget) return
+      if (event.key !== 'Enter' && event.key !== ' ') return
+      event.preventDefault()
+      options.press()
+    },
+  }
+}
+
+/**
+ * The row shell the board's two drawings stand their cells up in: the state mark, the cell's name, and
+ * everything that qualifies it at the right end. `press` is where {@link useRowPress}'s answer rides
+ * and `title` is the row's own hover — an assembly the caller reads off the cell
+ * ({@link rowTitle}), so the row says its time whether or not it can be pressed: the two drawings'
+ * rows are one shell apiece rather than one copy apiece.
+ */
+export function CellRow(props: {
+  readonly id: string
+  /** Extra face the row's own bucket earns (the list's quieter title for work not started). */
+  readonly extra?: string | undefined
+  readonly mark: React.ReactNode
+  readonly name: React.ReactNode
+  /** The name's own hover: the cell's title and its state, as the reading spells them. */
+  readonly hover: string
+  /** The row's own hover: the exact moment it speaks of, with the press's word while it is a way in. */
+  readonly title: string
+  readonly press: React.HTMLAttributes<HTMLElement>
+  readonly children?: React.ReactNode
+}): React.ReactElement {
+  return (
+    <div
+      className={`superworker-row${props.extra ?? ''}`}
+      data-id={props.id}
+      title={props.title.length === 0 ? undefined : props.title}
+      {...props.press}
+    >
+      {props.mark}
+      <span className="superworker-rowtitle" title={props.hover}>{props.name}</span>
+      <span className="superworker-rowfigs">{props.children}</span>
+    </div>
+  )
+}
+
+/**
  * A foldable section: the head switch, its figures row, and the folding state stand once here; the
- * callers contribute only their own head word, their own counts, and the rows under the head. The
- * folded state is controlled — the caller owns it, one boolean or one key in its own table, so a
+ * callers contribute only their own head word, their own counts, and the rows under the head.
+ * The folded state is controlled — the caller owns it, one boolean or one key in its own table, so a
  * pane that folds by a table of its own keeps that table.
  *
  * The figures row (`figs`) stands at the head's right end; `null` stands none — a reading the

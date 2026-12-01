@@ -88,7 +88,7 @@
  */
 import * as React from 'react'
 import type { BriefRow, OverviewEnding, OverviewReading, OverviewRowKind, OverviewWindow } from '../model/index.ts'
-import { briefRowsOf } from '../model/index.ts'
+import { briefRowsOf, secondsBetween } from '../model/index.ts'
 import {
   BORN_BASE_W,
   BORN_SCALE,
@@ -122,8 +122,10 @@ import {
   type StageSize,
 } from './overview-geom.ts'
 import { useTimedMarks } from './timed-marks.ts'
+import { sameList, withoutKey } from './store.ts'
 import { useT, type Translate } from './locale.ts'
 import { CheckGlyph, FaultGlyph, PauseGlyph } from './marks.tsx'
+import { useRowPress } from './widgets.tsx'
 import { elapsedOf, sourceWord } from './words.ts'
 import type { WordKey } from './locales/index.ts'
 import { briefLineOf } from './brief.ts'
@@ -457,6 +459,17 @@ function BriefRows(props: {
   )
 }
 
+/**
+ * A window's span as this drawing says it. A window still running is measured to the display's own
+ * ticking moment — that number has to keep counting while no frame moves, and the reading's own moment
+ * is the fetched frame's, which stays put. A window that stopped is measured to the moment it stopped,
+ * and a page drawn only for its own fold keeps the reading it was drawn with.
+ */
+function spanOf(pane: OverviewWindow, now: number, still: boolean): number | null {
+  if (still || pane.settled === true) return pane.elapsedSeconds
+  return secondsBetween(pane.startedAt, new Date(now))
+}
+
 /** One window pane: the main window wears its nameplate outside the frame, a child keeps its title line inside. */
 function WindowPane(props: {
   readonly box: OverviewBox
@@ -464,6 +477,8 @@ function WindowPane(props: {
   readonly main: boolean
   readonly leave: boolean
   readonly fresh: boolean
+  /** The stopwatch beat the drawing is measured from, in epoch milliseconds: the running span's own moment. */
+  readonly now: number
   /** The flight this window is flying — shift, size, and where it is aimed — or nothing when it did
    *  not just join; the start frame is read once, on the joining beat, and never re-read. */
   readonly born: { readonly dx: number; readonly dy: number; readonly s: number } | undefined
@@ -488,26 +503,21 @@ function WindowPane(props: {
   /* The conversation this window stands for, admitted by the panel: a window this machine cannot open
    * stays the drawing it was — no role, no tab stop, no press, no cursor. */
   const target = props.go === null ? null : props.go.targetOf(pane.id)
-  const press = (): void => {
-    if (target !== null) props.go?.open(target)
-  }
   /* A press travels the browser's own activation road — `click`, which a mouse, a pen, a finger and a
    * keyboard all end at; `mousedown` alone would be the mouse's road only. The pane wears the button
    * role instead of being a `<button>` because it holds block content (a nameplate, a feed of rows, a
    * verdict mark) that a button may not legally contain, and its box, ink and motion are the
    * geometry's. The whole face is the target: the nameplate, the title line, the rows, and the mark
-   * standing over them are all children here, so even the mark's own hover title never eats a press. */
-  const pressable: React.HTMLAttributes<HTMLElement> = target === null ? {} : {
-    role: 'button',
-    tabIndex: 0,
-    'aria-label': pane.title ?? t('overview.window.aria'),
-    onClick: press,
-    onKeyDown: (event: React.KeyboardEvent<HTMLElement>): void => {
-      if (event.key !== 'Enter' && event.key !== ' ') return
-      event.preventDefault()
-      press()
+   * standing over them are all children here, so even the mark's own hover title never eats a press.
+   * The road itself is the shared row press (`widgets.tsx`), the same one the board's rows take; the
+   * window says no hover title of its own — its inner lines carry the words. */
+  const pressable = useRowPress({
+    admitted: target !== null,
+    label: pane.title ?? t('overview.window.aria'),
+    press: () => {
+      if (target !== null) props.go?.open(target)
     },
-  }
+  })
   /* The states a window wears, one drawing per fact and the person's gate first. A gate — a checkpoint
    * or a manual node, the reading does not say which and this drawing never asks — is why its
    * conversation stopped, so the window breathes amber and carries no check. The rest reach both
@@ -615,7 +625,7 @@ function WindowPane(props: {
           <p className="superworker-oplate-t">
             <span className="superworker-oplate-n">{pane.title ?? ''}</span>
             <span className="superworker-ocorner">
-              <span className="superworker-num">{elapsedOf(t, pane.elapsedSeconds)}</span>
+              <span className="superworker-num">{elapsedOf(t, spanOf(pane, props.now, props.verdict === false))}</span>
             </span>
           </p>
           {readings === null ? null : (
@@ -629,7 +639,7 @@ function WindowPane(props: {
         <div className="superworker-ohead" style={{ right: HEAD_RIGHT }}>
           <span className="superworker-ohead-t">{pane.title ?? ''}</span>
           {readings === null ? null : <span className="superworker-ohead-r">{readings}</span>}
-          <span className="superworker-num">{elapsedOf(t, pane.elapsedSeconds)}</span>
+          <span className="superworker-num">{elapsedOf(t, spanOf(pane, props.now, props.verdict === false))}</span>
         </div>
       )}
       <Feed
@@ -702,42 +712,13 @@ interface Flight {
   readonly s: number
 }
 
-/** The map without the one flight; a map that never held it is returned as it stands, so nothing
- * redraws for a drop that was already true. */
-function withoutFlight(map: ReadonlyMap<string, Flight>, id: string): ReadonlyMap<string, Flight> {
-  if (!map.has(id)) return map
-  const next = new Map(map)
-  next.delete(id)
-  return next
-}
-
-/** The map without the one row count; same bail as {@link withoutFlight}. */
-function withoutRows(map: ReadonlyMap<string, number>, id: string): ReadonlyMap<string, number> {
-  if (!map.has(id)) return map
-  const next = new Map(map)
-  next.delete(id)
-  return next
-}
-
-/** Whether a set of ids and a list of ids hold the same names: the beat effects' bail-out, so a
- * beat that names the same windows re-renders nothing extra. */
-function sameIds(stood: ReadonlySet<string>, ids: readonly string[]): boolean {
-  if (stood.size !== ids.length) return false
-  for (const id of ids) if (!stood.has(id)) return false
-  return true
-}
-
-/** Whether two casts are the same list — same names in the same order, same row counts: the bail
- * that keeps the previous cast's identity across a beat that changed nothing. */
-function sameCast(
-  left: readonly { readonly id: string; readonly rows: number }[],
-  right: readonly { readonly id: string; readonly rows: number }[],
+/** How one cast's entry is compared with another list's: the id the window stands at and the rows it
+ * was drawn with, which is the whole of what a cast entry says. */
+function sameCastRow(
+  one: { readonly id: string; readonly rows: number },
+  other: { readonly id: string; readonly rows: number },
 ): boolean {
-  if (left.length !== right.length) return false
-  return left.every((one, index) => {
-    const other = right[index]
-    return other !== undefined && one.id === other.id && one.rows === other.rows
-  })
+  return one.id === other.id && one.rows === other.rows
 }
 
 /**
@@ -747,7 +728,12 @@ function sameCast(
  */
 export function OverviewPane(props: {
   readonly reading: OverviewReading
-  readonly at: Date
+  /**
+   * The moment the display is measured from, in epoch milliseconds: the stopwatch's own beat. A window
+   * still running is measured to this one, so its number keeps counting while nothing else in the
+   * reading moves — the reading's own moment belongs to the fetched frame and stays where it was.
+   */
+  readonly now: number
   /** Which of the two drawings stands in front: the feed whole, or one line per step. */
   readonly mode: OverviewMode
   /** Where a pick on the corner's switch goes: the panel owns it and remembers it. */
@@ -927,7 +913,7 @@ export function OverviewPane(props: {
      * in the same breath as the removal — the render that hands out the freed boxes carries the
      * mark, so the close-up spends on the way rather than snapping after it. */
     arrivedOnce.current.delete(id)
-    setHeldRows((stood) => withoutRows(stood, id))
+    setHeldRows((stood) => withoutKey(stood, id))
     marks.hold([SETTLE_MARK], SETTLE_SPAN_MS)
   })
 
@@ -953,7 +939,7 @@ export function OverviewPane(props: {
   /* The windows inside their entrance's span: the mark is held for exactly that long (the note at
    * `arrivedNow` says why the *arrival* is not read from this). The flight's aim dies with the mark:
    * the aim was read on the joining beat, and a flight outliving its entrance has nothing left to aim. */
-  const joined = useTimedMarks((id) => { setFlying((stood) => withoutFlight(stood, id)) })
+  const joined = useTimedMarks((id) => { setFlying((stood) => withoutKey(stood, id)) })
 
   /* The order the column last drew with no fold in flight: what a held window's slot is read from,
    * and — on a hand-over — the page the stage is closing. Declared here, above the drawing's own
@@ -1143,7 +1129,7 @@ export function OverviewPane(props: {
   React.useLayoutEffect(() => {
     if (leavingIds.length !== 0) return
     const next = cast.map((one) => ({ id: one.id, rows: one.rows }))
-    setCastOrder((stood) => (sameCast(stood, next) ? stood : next))
+    setCastOrder((stood) => (sameList(stood, next, sameCastRow) ? stood : next))
   }, [leavingIds, cast])
 
   const childRows = React.useMemo(() => cast.map((one) => one.rows), [cast])
@@ -1262,11 +1248,11 @@ export function OverviewPane(props: {
     /* The span running out is what sheds the mark: a class left standing would spend the next
      * change too, and only the opening's growth is allowed to travel. */
     openingMarks.holdUntil(open, (id) => deadlines.get(id) ?? now)
-    setOpening((stood) => (sameIds(stood, open) ? stood : new Set<string>(open)))
+    setOpening((stood) => (sameList([...stood], open) ? stood : new Set<string>(open)))
   }, [reading, currentIds, openingBeat])
 
   React.useEffect(() => {
-    setHeldIds((stood) => (sameIds(stood, [...currentIds]) ? stood : currentIds))
+    setHeldIds((stood) => (sameList([...stood], [...currentIds]) ? stood : currentIds))
     /* A replaced set has nothing to leave: drop what was held, say nothing, and draw the new cast. */
     const swappedNow = heldMain !== mainId
     setHeldMain(mainId)
@@ -1510,6 +1496,7 @@ export function OverviewPane(props: {
             born={undefined}
             grow={opening.has(reading.main.id)}
             brief={linesOf(reading.main)}
+            now={props.now}
             go={props.go}
           />
         ) : null}
@@ -1534,6 +1521,7 @@ export function OverviewPane(props: {
               born={flying.get(one.id)}
               grow={opening.has(one.id)}
               brief={linesOf(one)}
+              now={props.now}
               go={props.go}
             />
           )
@@ -1569,6 +1557,7 @@ export function OverviewPane(props: {
               born={undefined}
               grow={false}
               brief={linesOf(window)}
+              now={props.now}
               go={props.go}
             />
           )
@@ -1589,6 +1578,7 @@ export function OverviewPane(props: {
             born={undefined}
             grow={false}
             brief={linesOf(pane.window)}
+            now={props.now}
             go={null}
           />
         ))}

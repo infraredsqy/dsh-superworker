@@ -298,7 +298,6 @@ export const zh = {
   'config.line.state.paused': '已暂停',
   'config.line.state.archived': '已归档',
   'config.line.state.idle': '空闲',
-  'config.line.empty': '这个工作区还没有线。',
   'config.toggle.on': '开',
   'config.toggle.off': '关',
   'config.unregistered-caption': '暂无说明，输入值由引擎校验',

@@ -41,7 +41,7 @@ import { BoardPane } from './board.tsx'
 import type { NodeGo } from './map.tsx'
 import { ConfigPane } from './config.tsx'
 import { DeleteConfirm } from './delete-confirm.tsx'
-import { GuideDoor, GuideModal, readGuideSeen, writeGuideSeen } from './guide.tsx'
+import { GuideDoor, GuideModal, takeLegacyGuideSeen } from './guide.tsx'
 import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
 import { IssuePool } from './pool.tsx'
@@ -271,12 +271,25 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const events = React.useSyncExternalStore(windows.subscribe, windows.getSnapshot, windows.getSnapshot)
   const live = React.useSyncExternalStore(windows.subscribe, windows.getLive, windows.getLive)
   /* Which moment the read happened at: fixed on the fetch beat. Everything displays by it — the
-   * reading already carries this moment; "now" is never fetched separately. */
+   * reading already carries this moment; "now" is never fetched separately. It is the frame's moment
+   * and only ever the frame's: the stopwatch beat below does not move it. */
   const [at, setAt] = React.useState<Date>(() => new Date())
+  /* The stopwatch beat's own moment, in epoch milliseconds: the one reading a running span is measured
+   * to while the frames stand still. It is deliberately *not* `at` — see the beat's own note below. */
+  const [now, setNow] = React.useState<number>(() => Date.now())
   const [tick, setTick] = React.useState(0)
   const [note, setNote] = React.useState<Note | null>(null)
   const [deleting, setDeleting] = React.useState<InstructionReading | null>(null)
-  const [guideOpen, setGuideOpen] = React.useState<boolean>(() => !readGuideSeen())
+  /* The quick start's memory and its door. `guideSeen` is a panel preference like the switches, so it
+   * is read and written through the settings document — the panel keeps one memory, the settings page
+   * can see it, and it travels with the document. The door is this screen's own state: the reader
+   * asking to look at the guide again is not a fact to remember after the look. */
+  const [guideSeen, setGuideSeen] = usePreference<boolean>(stored.guideSeen)
+  const [guideDoor, setGuideDoor] = React.useState(false)
+  /* Whether the automatic open may happen at all. It waits for the document's own answer and for the
+   * one-time taking of the old memory (see the effect beside {@link guideOpen}), so neither the
+   * loading→ready commit nor the migration draws the modal for a frame and takes it back. */
+  const [guideReady, setGuideReady] = React.useState(false)
   /* The cell whose open-session write is in flight: that cell's own action stands disabled until
    * the write settles, success or refusal alike — settling a round takes the model minutes, and a
    * second click inside that window would open a second session on the same cell. The
@@ -308,6 +321,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     const off = port.watch(sessionId, workspaceRoot, (frame) => {
       if (!live) return
       setAt(new Date(frame.at))
+      setNow(frame.at)
       if (frame.reading !== null) {
         setLoad({ phase: 'ok', reading: frame.reading, space: frame.workspaceRoot })
       } else if (frame.failure !== undefined) {
@@ -547,18 +561,21 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   }, [windows, watchIds, overview, tab])
   React.useEffect(() => () => windows.watch([]), [windows])
 
-  /* The stopwatch beat: a frame only goes out when the reading's content changes, so the
-     moment a running span is measured to would freeze between frames — the span is the one
-     fact that moves while nothing else does, and a timer read off a frozen moment says the
-     same second forever, then jumps the whole silence at the next frame. While the stage
-     holds a window still running, the display's moment follows this machine's clock at
-     one-second steps; every pushed frame sets it back to the host's own read moment. */
+  /* The stopwatch beat: a frame only goes out when the reading's content changes, so the moment a
+     running span is measured to would freeze between frames — the span is the one fact that moves
+     while nothing else does, and a timer read off a frozen moment says the same second forever,
+     then jumps the whole silence at the next frame. While the stage holds a window still running,
+     `now` follows this machine's clock at one-second steps — and it is a reading of its own, kept
+     out of `at` on purpose: `at` is the frame's moment, and all three readings built on it (the
+     project, the overview, the map's layout) are rebuilt from the record, so advancing it once a
+     second rebuilt them all every second and set the relative ages ticking with them. Only the
+     overview's running spans are drawn from `now`; everything else stays on the frame. */
   const runningShown = overview !== null
     && ((overview.main !== null && overview.main.settled !== true)
       || overview.children.some((one) => one.settled !== true))
   React.useEffect(() => {
     if (!runningShown) return undefined
-    const timer = setInterval(() => setAt(new Date()), 1000)
+    const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [runningShown])
 
@@ -624,16 +641,6 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     consult(() => port.consultConduct(sessionId ?? '', workspaceRoot))
   }, [consult, port, sessionId, workspaceRoot])
 
-  const closeGuide = React.useCallback(() => {
-    writeGuideSeen()
-    setGuideOpen(false)
-  }, [])
-
-  const startFromGuide = React.useCallback(() => {
-    closeGuide()
-    consultRoute()
-  }, [closeGuide, consultRoute])
-
   /* Whether the record still holds a node that could ever be worked: any cell not yet delivered and
    * not shelved out of the game. It is the line door's light, and nothing more — which line to
    * drive, or whether a second may run while one runs, is the session's own question to ask. */
@@ -664,6 +671,43 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     setTab(id)
     keep(PANEL_PREF_FIELDS.lastTab, id)
   }, [keep])
+
+  /* The quick start, on the same two hands as the switches above: the reader's answer closes the
+   * modal on the spot (`usePreference`'s own value leads), and the settings document is where the fact
+   * is remembered — the panel keeps no second store, so the settings page can see it and the document
+   * carries it to another machine.
+   *
+   * It opens by itself only when the document itself says the reader has not seen it. The local mirror
+   * is never the answer to that question: before the document answers it stands on the factory default,
+   * and at the loading→ready commit it is still one effect behind the document — read as "not seen", it
+   * would draw the modal for that commit and take it back on the next. The mirror answers the opposite
+   * question instead: it leads the document from the reader's own press until the write lands, so a
+   * just-dismissed modal does not reopen in that window. */
+  const guideOpen = guideDoor || (guideReady && preferences.status === 'ready' && !stored.guideSeen && !guideSeen)
+  /* The one-time hand-over from the key an earlier build kept in `localStorage`: it is taken only once
+   * the document has answered, and the automatic open waits for it — the run that adopts the old flag
+   * must not draw the modal first and take it back after the write lands. */
+  React.useEffect(() => {
+    if (guideReady || preferences.status !== 'ready') return
+    const legacy = takeLegacyGuideSeen()
+    /* A document that already says the guide was seen keeps its answer; the old flag only fills in
+     * where the document states nothing. Either way the old key is gone after this run. */
+    if (legacy && !stored.guideSeen) {
+      setGuideSeen(true)
+      keep(PANEL_PREF_FIELDS.guideSeen, true)
+    }
+    setGuideReady(true)
+  }, [guideReady, preferences.status, stored.guideSeen, keep, setGuideSeen])
+  const closeGuide = React.useCallback(() => {
+    setGuideDoor(false)
+    setGuideSeen(true)
+    keep(PANEL_PREF_FIELDS.guideSeen, true)
+  }, [keep, setGuideSeen])
+
+  const startFromGuide = React.useCallback(() => {
+    closeGuide()
+    consultRoute()
+  }, [closeGuide, consultRoute])
 
   /* The three moves the row's arrangement takes, each writing the whole list back: the settings
    * service's `set` replaces a field rather than merging into it, so a list field is written the way
@@ -810,7 +854,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           </div>
         </div>
         <div className="superworker-head-right">
-          <GuideDoor active={guideOpen} onPress={() => setGuideOpen((open) => !open)} />
+          <GuideDoor active={guideOpen} onPress={() => setGuideDoor((open) => !open)} />
           {(nothing === null || noRecord) && legacy === null ? (
             <SettingsDoor active={tab === 'config'} onPress={pressSettings} />
           ) : null}
@@ -843,7 +887,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             {overview === null
               ? null
               : emptySaid === null
-                ? <OverviewPane key={pageSpace} reading={overview} at={at} go={windowGo} pick={setPickedLeg} mode={overviewMode} onMode={pickOverviewMode} />
+                ? <OverviewPane key={pageSpace} reading={overview} now={now} go={windowGo} pick={setPickedLeg} mode={overviewMode} onMode={pickOverviewMode} />
                 : <OverviewEmptyStage said={emptySaid} />}
             <OverviewLaunch runnable={runnable} busy={consulting} onRoute={consultRoute} onConduct={consultConduct} />
           </PaneFrame>

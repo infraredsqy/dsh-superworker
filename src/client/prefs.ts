@@ -8,7 +8,7 @@
  * as no record: the panel stands on the factory defaults.
  */
 import type { WordKey } from './locales/index.ts'
-import { createStore, upstreamBinding } from './store.ts'
+import { createStore, sameList, upstreamBinding } from './store.ts'
 import { pinnedOrder } from './tabs.ts'
 import {
   MAP_LENS_BASES,
@@ -88,6 +88,8 @@ export interface PanelPrefs {
   readonly injectInstructions: boolean
   /** Whether the host opens the next round itself after a session settles and the plan says dispatch. */
   readonly autoRelay: boolean
+  /** Whether the reader has already been shown the quick start: the first-run modal opens on this, and the reader's first answer records it here. */
+  readonly guideSeen: boolean
 }
 
 export const DEFAULT_PREFS: PanelPrefs = {
@@ -101,6 +103,7 @@ export const DEFAULT_PREFS: PanelPrefs = {
   closedSparks: PANEL_PREF_DEFAULTS.showClosedSparks,
   autoRelay: PANEL_PREF_DEFAULTS.autoRelay,
   injectInstructions: PANEL_PREF_DEFAULTS.injectInstructions,
+  guideSeen: PANEL_PREF_DEFAULTS.guideSeen,
 }
 
 /**
@@ -136,6 +139,9 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     /* The one field whose default is "on": a workspace that holds standing constraints carries them
      * without anyone visiting this page first, so an unreadable value reads as on. */
     injectInstructions: typeof inject === 'boolean' ? inject : DEFAULT_PREFS.injectInstructions,
+    /* Read strictly: only a recorded `true` says the reader has been shown the quick start, so an
+     * unreadable document opens it rather than swallowing it. */
+    guideSeen: held[PANEL_PREF_FIELDS.guideSeen] === true,
   }
 }
 
@@ -230,13 +236,7 @@ function sameSnapshot(left: PrefsSnapshot, right: PrefsSnapshot): boolean {
     && samePrefs(left.prefs, right.prefs)
 }
 
-/** Whether two lists hold the same things in the same order. */
-function sameList<T>(left: readonly T[], right: readonly T[]): boolean {
-  return left.length === right.length && left.every((entry, index) => entry === right[index])
-}
-
-/**
- * Whether the panel's values say the same thing: key by key over the defaults' own key set — the
+/** Whether the panel's values say the same thing: key by key over the defaults' own key set — the
  * keys `DEFAULT_PREFS` carries are the keys compared, so a preference added there joins the
  * comparison on its own and the hand-written field list stays gone.
  *

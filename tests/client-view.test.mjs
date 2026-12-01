@@ -612,7 +612,9 @@ test('first-run Quick Start guide opens once, skips without a close button, and 
     const [skipBtn] = [...modal().querySelectorAll('.superworker-modal-acts .superworker-btn')]
     await act(async () => { skipBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     assert.equal(modal(), null, 'Skip closes the modal')
-    assert.equal(window.localStorage.getItem('dsh-superworker.guide.seen'), '1', 'Skip persists seen flag')
+    await mounted.settle()
+    assert.equal(mounted.form.document().guideSeen, true, 'Skip does not record the guide as seen in the settings document')
+    assert.equal(window.localStorage.getItem('dsh-superworker.guide.seen'), null, 'the panel kept a second memory channel beside the settings document')
 
     await act(async () => { door().dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     assert.notEqual(modal(), null, 'pressing ? reopens the Quick Start modal')
@@ -627,6 +629,131 @@ test('first-run Quick Start guide opens once, skips without a close button, and 
     await mounted.unmount()
   }
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+})
+
+/**
+ * A settings document that answers late, the way the real one does: the form is `loading` for the first
+ * commits — with no value to read yet — and only then states what it holds.
+ */
+function lateSettingsForm(initial = {}) {
+  const form = fakeSettingsForm(initial, { writeLog: true })
+  let status = 'loading'
+  form.getSnapshot = () => ({
+    status,
+    value: status === 'ready' ? form.document() : undefined,
+    base: undefined,
+    user: undefined,
+    revision: 1,
+    writable: true,
+  })
+  return {
+    form,
+    answer: () => {
+      status = 'ready'
+      form.notify()
+    },
+  }
+}
+
+/** Watch the page for a modal being put into it and taken back out: the flash a settled DOM cannot show. */
+function watchModals(window, container) {
+  const added = []
+  const observer = new window.MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue
+        if (node.matches('.superworker-modal') || node.querySelector('.superworker-modal') !== null) added.push(node)
+      }
+    }
+  })
+  observer.observe(container, { childList: true, subtree: true })
+  return { added, stop: () => { observer.disconnect() } }
+}
+
+test('the first-run modal does not stand on the commit the settings document answers', { skip: bundleSkip }, async () => {
+  /* On a real host the document is `loading` for the first commits and only then says whether the guide
+   * was seen. The automatic open has to wait for that answer: read off the panel's local mirror, the
+   * ready commit drew the modal for a frame and the next effect took it back — the flash this case
+   * measures through the MutationObserver, since the settled DOM shows nothing. */
+  const { form, answer } = lateSettingsForm({ guideSeen: true })
+  const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
+  const { window, container, act } = mounted
+  const watch = watchModals(window, container)
+  try {
+    assert.equal(container.querySelector('.superworker-modal'), null, 'a loading document opens nothing')
+    await act(async () => {
+      answer()
+      await flush()
+    })
+    await mounted.settle()
+    /* The observer's own delivery is a microtask behind the mutation: let the loop turn once more so
+     * the records are in hand before they are judged, rather than after the watch is stopped. */
+    await flush()
+    watch.stop()
+    assert.equal(watch.added.length, 0, `the ready commit drew no modal to take back (${String(watch.added.length)} were drawn)`)
+    assert.equal(container.querySelector('.superworker-modal'), null, 'and no modal stands on the settled page either')
+    assert.equal(form.document().guideSeen, true, 'the document still says the guide was seen')
+  } finally {
+    await mounted.unmount()
+  }
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+})
+
+test('a reader who dismissed the guide under the old build is not shown it again: the old key is taken into the document once and removed', { skip: bundleSkip }, async () => {
+  /* The previous build remembered the answer in `localStorage` under its own key; the document has no
+   * field to read it from, so every upgrade would show the first-run modal once more. The key is read
+   * once, written into the document, and removed — one memory, and no channel standing beside it. */
+  const { form, answer } = lateSettingsForm({})
+  const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
+  const { window, container, act } = mounted
+  const watch = watchModals(window, container)
+  try {
+    window.localStorage.setItem('dsh-superworker.guide.seen', '1')
+    await act(async () => {
+      answer()
+      await flush()
+    })
+    await mounted.settle()
+    await flush()
+    watch.stop()
+    assert.equal(watch.added.length, 0, `the upgraded reader is not drawn the modal again, not even for a frame (${String(watch.added.length)} were drawn)`)
+    assert.equal(form.document().guideSeen, true, 'the old answer is written into the settings document')
+    assert.equal(window.localStorage.getItem('dsh-superworker.guide.seen'), null, 'and the old key is gone')
+  } finally {
+    await mounted.unmount()
+  }
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+
+  /* The same document answered the other way around — the record already says seen — keeps its own
+   * answer and still takes the stale key away; a document that states nothing and no old key opens the
+   * first-run modal as it always did. */
+  const stale = lateSettingsForm({ guideSeen: true })
+  const seenMounted = await mountBuiltPanel({ record: record(), settingsForm: stale.form })
+  try {
+    seenMounted.window.localStorage.setItem('dsh-superworker.guide.seen', '1')
+    await seenMounted.act(async () => {
+      stale.answer()
+      await flush()
+    })
+    await seenMounted.settle()
+    await flush()
+    assert.equal(seenMounted.container.querySelector('.superworker-modal'), null, 'the document that says seen keeps its answer')
+    assert.equal(seenMounted.window.localStorage.getItem('dsh-superworker.guide.seen'), null, 'the stale key leaves either way')
+  } finally {
+    await seenMounted.unmount()
+  }
+  assert.deepEqual(seenMounted.consoleErrors, [], 'there is an error in the console')
+
+  const fresh = fakeSettingsForm({}, { writeLog: true })
+  const freshMounted = await mountBuiltPanel({ record: record(), settingsForm: fresh })
+  try {
+    await freshMounted.settle()
+    assert.notEqual(freshMounted.container.querySelector('.superworker-modal'), null,
+      'a first-run reader with no memory anywhere is still shown the guide')
+  } finally {
+    await freshMounted.unmount()
+  }
+  assert.deepEqual(freshMounted.consoleErrors, [], 'there is an error in the console')
 })
 
 test('noRecord empty state offers a Quick Start /sw-route button and the standing + launcher', { skip: bundleSkip }, async () => {

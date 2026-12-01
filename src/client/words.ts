@@ -118,6 +118,39 @@ export function gateTitle(t: Translate, node: NodeReading, at: Date): string {
   return node.gate.since === null ? word : `${word} · ${timeOf(t, node.gate.since, at)}`
 }
 
+/**
+ * The exact time one cell speaks of, as a hover says it: the model's own moment (`stampAt`, with the
+ * transition beside it) in the panel's one spelling of an absolute time — the day it fell on and the
+ * clock. A gated cell's moment is the gate's, a delivered one's is the delivery's, one in hand speaks
+ * of its pick-up and one not started yet of its creation; a record that names no moment says nothing.
+ *
+ * The board's faces print *relative* ages and their transition — that is what a glance needs — so the
+ * precise hour is what a hover is for, and every cell has it: a cell with no gate stands on the same
+ * road as one waiting on a person.
+ */
+export function momentTitle(t: Translate, node: NodeReading, at: Date): string {
+  return node.stampAt === null ? '' : timeOf(t, node.stampAt, at)
+}
+
+/**
+ * The whole hover title one board row carries: the time its cell speaks of (`gateTitle` for a cell
+ * waiting on a person, which already names that moment, else `momentTitle`), and — while the row is a
+ * way into its conversation — the press's own word.
+ *
+ * The title is a reading, not a control: the two are assembled here once, so a row this machine cannot
+ * open still says the exact hour, and a gated row keeps the gate's word beside it. Every face that
+ * stands a row up reads this one string; a list that spelled its own would drift from the others.
+ * @param admitted - Whether the row is a press this machine can answer; only then does the press's
+ *   word join the reading.
+ */
+export function rowTitle(t: Translate, node: NodeReading, at: Date, admitted: boolean): string {
+  const gate = gateTitle(t, node, at)
+  /* A gated cell's moment *is* the gate's (`stampAt`), so the gate's title is the whole time reading:
+   * joining both would say the same clock twice. */
+  const moment = gate.length > 0 ? gate : momentTitle(t, node, at)
+  return [moment, admitted ? t('board.row.go') : ''].filter((one) => one.length > 0).join(' · ')
+}
+
 /** The issue's own state, in words. */
 export function issueWord(t: Translate, state: IssueState): string {
   return t(ISSUE_WORDS[state])

@@ -24,10 +24,10 @@ import type { DetailGroupKey, NodeBucket, NodeReading, ProjectReading } from '..
 import { bucketOf, dispatchCycleOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
-import { gateTitle, gateWord, NODE_WORDS, sourceWord, stampOf, timeOf, unit } from './words.ts'
+import { gateWord, NODE_WORDS, rowTitle, sourceWord, stampOf, timeOf, unit } from './words.ts'
 import { nodeName, nodeHover } from './nodes.ts'
 import { detailGroupsOf, type DetailGroup } from './detail-groups.ts'
-import { FoldSection } from './widgets.tsx'
+import { CellRow, FoldSection, useRowPress } from './widgets.tsx'
 import { DepsChip, StateMark } from './marks.tsx'
 import type { NodeGo } from './map.tsx'
 
@@ -76,16 +76,18 @@ export function DetailBody(props: {
   const { project } = props
   /* The ledger is read whole: the sections are the record's, not the map's lens'. */
   const groups = React.useMemo(
-    () => (project === null ? [] : detailGroupsOf(project, null)),
+    () => (project === null ? [] : detailGroupsOf(project)),
     [project],
   )
   return (
     <div className="superworker-scroll" role="region" aria-label={t('view.nodes')} tabIndex={0} hidden={props.hidden}>
-      {groups.map((group) => (
+      {/* A pane with no reading is drawing nothing, and a reading with no section owes no row: the
+          moment every row stands on is the frame's own (`project.at`), never a clock read here. */}
+      {project === null ? null : groups.map((group) => (
         <DetailSection
           key={group.cycle === null ? 'unassigned' : group.cycle.id}
           group={group}
-          at={project?.at ?? new Date()}
+          at={project.at}
           go={props.go}
           stranded={props.stranded}
           openingNode={props.openingNode}
@@ -176,7 +178,9 @@ function DetailSection(props: {
  *
  * The row is also the way into the cell's own conversation. A row whose cell has no session this
  * machine holds is not pressable and does not pretend to be: it takes no pointer cursor, no focus
- * and no role.
+ * and no role. The road itself is the shared row press (`widgets.tsx`), the same one the chronicle's
+ * rows and the overview's windows take; the row's hover is the cell's own time reading and stands
+ * with or without that road.
  */
 function Row(props: {
   readonly node: NodeReading
@@ -208,62 +212,57 @@ function Row(props: {
     : node.gate === null && node.checkpointAhead
       ? { word: t('gate.checkpoint'), quiet: true }
       : null
-  const hover = [gateTitle(t, node, at), target === null ? '' : t('board.row.go')].filter((one) => one.length > 0).join(' · ')
-  const goTo = (): void => {
-    if (target !== null) props.go?.open(target)
-  }
+  const press = useRowPress({
+    admitted: target !== null,
+    press: () => {
+      if (target !== null) props.go?.open(target)
+    },
+  })
   return (
-    <div
+    <CellRow
       /* The row's face is its bucket's, the same mapping the band's counts read: not-started work
        * wears the quieter title, and every other bucket's face is its mark. */
-      className={`superworker-row${bucketOf(node) === 'todo' ? ' is-todo' : ''}`}
-      data-id={node.id}
-      role={target === null ? undefined : 'button'}
-      tabIndex={target === null ? undefined : 0}
-      title={hover.length === 0 ? undefined : hover}
-      onClick={target === null ? undefined : goTo}
-      onKeyDown={target === null ? undefined : (event) => {
-        /* Only the row's own keys: a press on the action inside it is the action's. */
-        if (event.target !== event.currentTarget) return
-        if (event.key !== 'Enter' && event.key !== ' ') return
-        event.preventDefault()
-        goTo()
-      }}
+      id={node.id}
+      extra={bucketOf(node) === 'todo' ? ' is-todo' : ''}
+      mark={<StateMark node={node} at={at} dead={props.stranded[node.id] ?? null} />}
+      name={nodeName(node)}
+      hover={nodeHover(node)}
+      /* The row's own hover is the cell's time reading, and it stands whether or not this machine can
+       * open the cell's conversation: a cell with no gate keeps the exact hour it would otherwise
+       * lose, and a gated one keeps the gate's own word beside its moment. */
+      title={rowTitle(t, node, at, target !== null)}
+      press={press}
     >
-      <StateMark node={node} at={at} dead={props.stranded[node.id] ?? null} />
-      <span className="superworker-rowtitle" title={nodeHover(node)}>{nodeName(node)}</span>
-      <span className="superworker-rowfigs">
-        {/* The time reading is the one the card's foot prints: how long ago, and which transition
-            (`stampOf` in `words.ts`), from the model's own pair — never a second judgment here. */}
-        {moment === null ? null : <span className="superworker-rowtime superworker-num">{stampOf(t, node, at)}</span>}
-        {inserted === null ? null : <span className="superworker-mtag">{inserted}</span>}
-        {/* The lines the cell belongs to: every row of the ledger wears its own, no scope narrowing
-            this list. */}
-        {owners.length === 0 ? null : <span className="superworker-mtag">{owners.join('·')}</span>}
-        {gate === null ? null : <span className={`superworker-gate${gate.quiet ? ' is-quiet' : ''}`}>{gate.word}</span>}
-        {/* The dependency answer is the reading's own (`readDeps`): ready rows say 可开工, rows
-            that still owe a prerequisite say how many, and finished, held and parked rows owe no
-            answer at all and draw nothing. One section now holds rows in several states, so the
-            answer lives on the row rather than on a section head. */}
-        <DepsChip node={node} />
-        {/* The one cell a session can be opened for is a ready one: the other rows say their own
-            states and carry no action. While this cell's own open is in flight the action stands
-            disabled until the write settles (settling takes the model minutes, and a second click
-            would open a second session on the same cell). */}
-        {node.ready && cycle !== null ? (
-          <button
-            type="button"
-            className="superworker-mini"
-            disabled={props.openingNode === node.id}
-            onClick={(event) => {
-              event.stopPropagation()
-              props.onOpenNode(node.id, cycle)
-            }}
-          >
-            {t('node.open')}
-          </button>
-        ) : null}
-      </span>
-    </div>
+      {/* The time reading is the one the card's foot prints: how long ago, and which transition
+          (`stampOf` in `words.ts`), from the model's own pair — never a second judgment here. */}
+      {moment === null ? null : <span className="superworker-rowtime superworker-num">{stampOf(t, node, at)}</span>}
+      {inserted === null ? null : <span className="superworker-mtag">{inserted}</span>}
+      {/* The lines the cell belongs to: every row of the ledger wears its own, no scope narrowing
+          this list. */}
+      {owners.length === 0 ? null : <span className="superworker-mtag">{owners.join('·')}</span>}
+      {gate === null ? null : <span className={`superworker-gate${gate.quiet ? ' is-quiet' : ''}`}>{gate.word}</span>}
+      {/* The dependency answer is the reading's own (`readDeps`): ready rows say 可开工, rows
+          that still owe a prerequisite say how many, and finished, held and parked rows owe no
+          answer at all and draw nothing. One section now holds rows in several states, so the
+          answer lives on the row rather than on a section head. */}
+      <DepsChip node={node} />
+      {/* The one cell a session can be opened for is a ready one: the other rows say their own
+          states and carry no action. While this cell's own open is in flight the action stands
+          disabled until the write settles (settling takes the model minutes, and a second click
+          would open a second session on the same cell). */}
+      {node.ready && cycle !== null ? (
+        <button
+          type="button"
+          className="superworker-mini"
+          disabled={props.openingNode === node.id}
+          onClick={(event) => {
+            event.stopPropagation()
+            props.onOpenNode(node.id, cycle)
+          }}
+        >
+          {t('node.open')}
+        </button>
+      ) : null}
+    </CellRow>
   )
 }

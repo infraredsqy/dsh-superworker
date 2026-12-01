@@ -48,7 +48,7 @@ test('the sections read in the reader\'s order: the work in play first, the deli
     ],
   }))
 
-  const groups = detailGroupsOf(reading, null)
+  const groups = detailGroupsOf(reading)
   assert.deepEqual(idsOf(groups), ['c-alpha', 'c-new', 'c-old', null],
     'the live line leads, the delivered lines follow newest delivery first, the unowned close the page')
   assert.deepEqual(iso(groups[1]), '2026-03-09T18:00:00.000Z', 'the newer delivery names its moment')
@@ -79,7 +79,7 @@ test('inside a section the cells stand in the triage order, and the unowned sect
     ],
   }))
 
-  const groups = detailGroupsOf(reading, null)
+  const groups = detailGroupsOf(reading)
   assert.deepEqual(groups[0].nodes.map((one) => one.id), ['a3', 'a2', 'a4', 'a5', 'a1'],
     'a person\'s wait first, the line\'s hand next, what may start, what still owes, the settled last')
   assert.deepEqual(groups[1].nodes.map((one) => one.id), ['o2', 'o1'],
@@ -102,7 +102,7 @@ test('a cell two lines color in stands in each line\'s section; a delivered line
     ],
   }))
 
-  const groups = detailGroupsOf(reading, null)
+  const groups = detailGroupsOf(reading)
   assert.deepEqual(idsOf(groups), ['c-live'],
     'the rerun names no section of its own: the past is read where the past owns a cell')
   assert.deepEqual(groups[0].nodes.map((one) => one.id), ['fresh', 'shared', 'rerun'],
@@ -124,7 +124,7 @@ test('a cell two drawing lines both claim stands in both sections, and the reade
     ],
   }))
 
-  const groups = detailGroupsOf(reading, null)
+  const groups = detailGroupsOf(reading)
   assert.deepEqual(idsOf(groups), ['c-now', 'c-past'], 'both lines draw their own section')
   assert.deepEqual(groups[0].nodes.map((one) => one.id), ['live1', 'shared'], 'the live line reads its hand first, the shared cell with it')
   assert.deepEqual(groups[1].nodes.map((one) => one.id), ['shared', 'own1'], 'the delivered line reads the shared cell among its own')
@@ -132,7 +132,7 @@ test('a cell two drawing lines both claim stands in both sections, and the reade
     true, 'the shared cell is readable in each line\'s section')
 })
 
-test('under one scope the page holds that line\'s section; a line with no cell draws nothing at any scope', () => {
+test('a line that colors nothing in draws no section; the cells no line owns close the page in one section of their own', () => {
   const reading = readProject(record({
     nodes: {
       a1: node({ status: 'completed', completed_at: '2026-03-08T09:00:00.000Z' }),
@@ -146,10 +146,9 @@ test('under one scope the page holds that line\'s section; a line with no cell d
     ],
   }))
 
-  assert.deepEqual(idsOf(detailGroupsOf(reading, null)), ['c-alpha', null],
-    'the empty line names no section over the whole workspace either')
-  const scoped = detailGroupsOf(reading, 'c-alpha')
-  assert.deepEqual(idsOf(scoped), ['c-alpha'], 'the scope is a filter: one line, one section')
-  assert.deepEqual(scoped[0].nodes.map((one) => one.id), ['a2', 'a1'], 'the section holds the line\'s own cells')
-  assert.equal(scoped.length, 1, 'no trailing section stands under a scope: an unowned cell is not in the line')
+  const groups = detailGroupsOf(reading)
+  assert.deepEqual(idsOf(groups), ['c-alpha', null],
+    'the empty line names no section, and the cell no line owns closes the page')
+  assert.deepEqual(groups[0].nodes.map((one) => one.id), ['a2', 'a1'], 'the line\'s own cells read in the model\'s triage order')
+  assert.deepEqual(groups[1].nodes.map((one) => one.id), ['stray'], 'the cell nothing colors in stands in the trailing section')
 })

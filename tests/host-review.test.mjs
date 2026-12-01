@@ -285,6 +285,23 @@ test('a node without the review identity is not this opener\'s cell', async () =
   }
 })
 
+test('a cycles table with one ill-shaped row is a refusal naming the file, not a silent round 1', async () => {
+  const scene = rig({ rounds: 1 })
+  /* The table is judged whole: one row that is not an object sinks it. Planning from the blank table
+   * would answer round 1 (fork from the routing anchor, no compact) and lose the chain that exists. */
+  scene.dict['.superworker/state.json'] = JSON.stringify({ cycles: [{ id: 'c1', nodes: ['n-work', 'n-review-1', 'n1'] }, 'not-a-row'] })
+  try {
+    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.code, 'open-failed')
+    assert.match(outcome.detail, /state\.json/)
+    assert.equal(scene.calls.fork.length, 0)
+    assert.equal(scene.calls.prompt.length, 0)
+  } finally {
+    scene.cleanup()
+  }
+})
+
 test('a cell with no launch prompt refuses as prompt-missing, and forks nothing', async () => {
   const scene = rig({ prompt: null })
   try {

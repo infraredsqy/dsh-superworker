@@ -47,6 +47,13 @@ import { CommitNumberInput, PaneFrame } from './widgets.tsx'
 const SIDES: readonly (readonly [WordKey, boolean])[] = [['config.toggle.on', true], ['config.toggle.off', false]]
 
 /**
+ * What one row's control hands back on a commit: the word to write, or `null` — "take the entry off
+ * this layer", the door only a line's own layer has. Which of the two an empty commit means is the
+ * row's layer's business, carried to the control as `clears`; the control never decides it.
+ */
+type Commit = (value: string | null) => void
+
+/**
  * What the line picker's head says about the picked line: the record's own five state words, one key
  * per word. Which word a line wears is the model's one derivation (`CycleReading.state`); this table
  * only says it in the reader's language.
@@ -147,20 +154,23 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     speak.current(next)
   }, [])
 
-  /* Read only while this pane is actually visible: one read costs a tool command, and panes nobody
-   * is looking at need not spend it.
-   *
-   * A successful read retracts only the previous failed-read note; the failed-write note is the
-   * write's own business — otherwise every refused write would be wiped away on the spot by the
+  /* The picked line's own reading, beside the wide one: two loads, because the two pages are read
+   * for different targets and a refusal of one is not a refusal of the other. */
+  const [lineLoad, setLineLoad] = React.useState<Load>({ phase: 'loading' })
+
+  /* One read body for both targets this pane reads — the project's own page and the picked line's
+   * page differ only in which door they ask and which load they land in. Reading is skipped while the
+   * pane is hidden (one read costs a tool command), and the note line's bookkeeping is the same on
+   * either: a successful read retracts only the previous failed-read note; the failed-write note is
+   * the write's own business — otherwise every refused write would be wiped away on the spot by the
    * re-read that follows, and the reader would see nothing. The retraction is the updater form and
    * clears only while the line still holds this pane's own note object. */
-  React.useEffect(() => {
-    if (noNodes || !active || sessionId.length === 0) return undefined
+  const readInto = React.useCallback((read: () => Promise<SuperworkerConfigReading>, land: (next: Load) => void): (() => void) => {
     let live = true
-    port.readConfig(sessionId, workspaceRoot).then(
+    read().then(
       (reading) => {
         if (!live) return
-        setLoad({ phase: 'ok', reading })
+        land({ phase: 'ok', reading })
         if (reading.ok) {
           const held = said.current
           if (held !== null && held.who === 'read') {
@@ -176,41 +186,26 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
       },
       (error: unknown) => {
         if (!live) return
-        setLoad({ phase: 'failed', failure: failureOf(error) })
+        land({ phase: 'failed', failure: failureOf(error) })
       },
     )
     return () => { live = false }
-  }, [noNodes, active, sessionId, workspaceRoot, port, tick, note])
+  }, [note])
 
-  /* The line category's own read: the same visibility discipline as the wide read, one road per
-   * picked line — the reading exists for the line in hand, and a record with no line is not read
-   * at all. A refusal says its word on the note line, the same said-ref the wide read keeps. */
-  const [lineLoad, setLineLoad] = React.useState<Load>({ phase: 'loading' })
+  /* The wide page, read only while this pane is actually visible: one read costs a tool command, and
+   * panes nobody is looking at need not spend it. */
+  React.useEffect(() => {
+    if (noNodes || !active || sessionId.length === 0) return undefined
+    return readInto(() => port.readConfig(sessionId, workspaceRoot), setLoad)
+  }, [noNodes, active, sessionId, workspaceRoot, port, tick, readInto])
+
+  /* The picked line's page, on the same visibility discipline and one road per picked line — the
+   * reading exists for the line in hand, and a record with no line is not read at all. Kept a second
+   * effect rather than folded into the first so picking another line reads that line alone. */
   React.useEffect(() => {
     if (noNodes || !active || sessionId.length === 0 || line === null) return undefined
-    let live = true
-    port.readLineConfig(sessionId, workspaceRoot, line).then(
-      (reading) => {
-        if (!live) return
-        setLineLoad({ phase: 'ok', reading })
-        const held = said.current
-        if (reading.ok) {
-          if (held !== null && held.who === 'read') {
-            said.current = null
-            note((line) => (line === held.note ? null : line))
-          }
-        } else {
-          said.current = { who: 'read', note: { kind: 'failure', failure: reading.refusal ?? { code: 'config-unreadable' } } }
-          note(said.current.note)
-        }
-      },
-      (error: unknown) => {
-        if (!live) return
-        setLineLoad({ phase: 'failed', failure: failureOf(error) })
-      },
-    )
-    return () => { live = false }
-  }, [noNodes, active, sessionId, workspaceRoot, port, line, tick, note])
+    return readInto(() => port.readLineConfig(sessionId, workspaceRoot, line), setLineLoad)
+  }, [noNodes, active, sessionId, workspaceRoot, port, line, tick, readInto])
 
   /* One write: the tool's word is final, then read again — what controls show always follows the
      re-read copy. No key filtering: unregistered keys are passed through as well, and when the
@@ -409,7 +404,11 @@ function Section(props: {
             row={row}
             entry={props.entries[row.key]}
             revision={props.revision}
-            onWrite={(next) => { props.onWrite(row.key, next) }}
+            idPrefix="cfg-note"
+            /* The project layer has no door for taking an entry off: an empty commit there is no
+             * change at all, so the controls never announce the unset. */
+            clears={false}
+            commit={(value) => { if (value !== null) props.onWrite(row.key, value) }}
           />
         ))}
       </div>
@@ -417,15 +416,28 @@ function Section(props: {
   )
 }
 
+/**
+ * One settings row: the key's name over its one sentence, its control at the right, and the layer tag
+ * at the end. The project's page and a line's draw through this one shell — what differs between them
+ * is the entry's own layer and what an empty commit means, and both arrive as props rather than as a
+ * second copy of the row.
+ */
 function Row(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly revision: number
-  readonly onWrite: (value: string) => void
+  /** The prefix the control's description id wears: the two pages name their rows separately. */
+  readonly idPrefix: string
+  /**
+   * What an empty commit means on this row's layer: `false` for the project's (no change at all),
+   * `true` for a line's own (the entry goes, and the layer below shows through).
+   */
+  readonly clears: boolean
+  readonly commit: Commit
 }): React.ReactElement {
   const t = useT()
   const { row, entry } = props
-  const noteId = `cfg-note-${row.key}`
+  const noteId = `${props.idPrefix}-${row.key}`
   const words = rowWords(t, row)
   return (
     <div className="superworker-cfgrow" data-key={row.key}>
@@ -435,12 +447,12 @@ function Row(props: {
         <span className="superworker-setcaption" id={noteId}>{words.caption}</span>
       </div>
       {row.kind === 'pick'
-        ? <Pick row={row} entry={entry} noteId={noteId} onWrite={props.onWrite} />
+        ? <Pick row={row} entry={entry} noteId={noteId} onWrite={(value) => props.commit(value)} />
         : row.kind === 'num'
-          ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} onWrite={props.onWrite} />
+          ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} clears={props.clears} commit={props.commit} />
           : row.kind === 'toggle'
-            ? <Toggle row={row} entry={entry} noteId={noteId} onWrite={props.onWrite} />
-            : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} onWrite={props.onWrite} />}
+            ? <Toggle row={row} entry={entry} noteId={noteId} clears={props.clears} commit={props.commit} />
+            : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} clears={props.clears} commit={props.commit} />}
       {entry === undefined || entry.layer === null
         ? null
         : <span className="superworker-tag superworker-vlayer" data-layer={entry.layer}>{t(LAYER_WORDS[entry.layer])}</span>}
@@ -483,13 +495,17 @@ function Pick(props: {
  * The tool marks a limit nobody has filled in with its own word (a dash); a number box cannot hold
  * that, and showing an empty box without saying so would read as "the value is zero". Such a row
  * draws as unset instead — the reading says no number stands there, and the box says the same.
+ *
+ * An empty commit is the row's layer's answer: a line's own layer takes the entry off (`clears`), the
+ * project's has no such door and writes nothing.
  */
 function NumberBox(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly noteId: string
   readonly revision: number
-  readonly onWrite: (value: string) => void
+  readonly clears: boolean
+  readonly commit: Commit
 }): React.ReactElement {
   const t = useT()
   const held = props.entry?.value ?? ''
@@ -502,57 +518,84 @@ function NumberBox(props: {
       describedBy={props.noteId}
       revision={props.revision}
       onCommit={(typed) => {
-        if (typed.length === 0 || typed === held) return
-        props.onWrite(typed)
+        if (typed.length === 0) {
+          if (props.clears && numeric) props.commit(null)
+          return
+        }
+        if (typed === held) return
+        props.commit(typed)
       }}
     />
   )
 }
 
 /**
- * The text control (for unregistered keys): the number control's commit rules on the shared input,
- * as a text box — writes only on commit (Enter or blur), keystrokes in between live only in the
- * box, and it yields only when a reading arrives, so a refused word does not squat in the box. Every
- * key that can reach this row exists in the reading, so the box starts out holding the reading's
- * value, and a reading never leaves a key unset here.
+ * The text control: the number control's commit rules on the shared input — writes only on commit
+ * (Enter or blur), keystrokes in between live only in the box, and it yields only when a reading
+ * arrives, so a refused word does not squat in the box.
+ *
+ * The tool marks an empty entry with its own word (a dash). A line's row can take the entry off, so
+ * such a row reads as blank and an empty commit is the unset; the project's page has no door there, so
+ * it shows the reading as it stands and an empty commit is no change.
  */
 function TextBox(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly noteId: string
   readonly revision: number
-  readonly onWrite: (value: string) => void
+  readonly clears: boolean
+  readonly commit: Commit
 }): React.ReactElement {
   const t = useT()
   const held = props.entry?.value ?? ''
+  const unset = props.clears && (held.length === 0 || held === '-')
   return (
     <CommitNumberInput
       type="text"
       spellCheck={false}
-      held={held}
-      unset={false}
+      held={unset ? '' : held}
+      unset={unset}
       label={rowWords(t, props.row).name}
       describedBy={props.noteId}
       revision={props.revision}
       onCommit={(typed) => {
-        if (typed.length === 0 || typed === held) return
-        props.onWrite(typed)
+        if (typed.length === 0) {
+          if (unset) return
+          if (props.clears) props.commit(null)
+          return
+        }
+        if (typed === held) return
+        props.commit(typed)
       }}
     />
   )
 }
 
 /**
- * The on / off control: two buttons, the pressed one being the current value; neither lights when the record does not carry the key.
+ * The on / off control: two buttons, the pressed one being the current value. The project's layer has
+ * a value or none (neither side lit when the record does not carry the key); a line's own layer has a
+ * third state, so a value it states neither way lights nothing and the tag at the row's end says which
+ * layer the value in force came from. Pressing the lit side of a line's row takes that line's entry
+ * off; pressing the other writes it.
  */
 function Toggle(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly noteId: string
-  readonly onWrite: (value: string) => void
+  readonly clears: boolean
+  readonly commit: Commit
 }): React.ReactElement {
   const t = useT()
-  const on = props.entry === undefined ? null : props.entry.value === 'on'
+  const value = props.entry?.value
+  const on = props.clears
+    ? value === 'on'
+      ? true
+      : value === 'off'
+        ? false
+        : null
+    : props.entry === undefined
+      ? null
+      : value === 'on'
   return (
     <div className="superworker-seg" role="group" aria-label={rowWords(t, props.row).name}>
       {SIDES.map(([word, flag]) => (
@@ -562,7 +605,7 @@ function Toggle(props: {
           className="superworker-segbtn"
           aria-pressed={on === flag}
           aria-describedby={props.noteId}
-          onClick={() => props.onWrite(flag ? 'on' : 'off')}
+          onClick={() => props.commit(props.clears && on === flag ? null : flag ? 'on' : 'off')}
         >
           {t(word)}
         </button>
@@ -616,148 +659,19 @@ function LineSection(props: {
       </header>
       <div className="superworker-cfgrows">
         {props.rows.map((row) => (
-          <LineRow
+          <Row
             key={row.key}
             row={row}
             entry={props.entries[row.key]}
             revision={props.revision}
-            onWrite={(value) => props.onWrite(row.key, value)}
+            idPrefix="cfg-line"
+            /* The line's own layer is the one layer whose empty commit takes the entry off: the next
+             * layer of the chain then shows through instead of the row pretending nothing happened. */
+            clears
+            commit={(value) => props.onWrite(row.key, value)}
           />
         ))}
       </div>
     </section>
-  )
-}
-
-/**
- * One of the line category's rows: the project row's shape, with the one difference the line layer
- * earns — an empty commit takes the line's entry off (the door exists here), so the next layer of
- * the chain shows through instead of the row pretending nothing happened.
- */
-function LineRow(props: {
-  readonly row: ConfigRow
-  readonly entry: ConfigEntry | undefined
-  readonly revision: number
-  readonly onWrite: (value: string | null) => void
-}): React.ReactElement {
-  const t = useT()
-  const { row, entry } = props
-  const noteId = `cfg-line-${row.key}`
-  const words = rowWords(t, row)
-  return (
-    <div className="superworker-cfgrow" data-key={row.key}>
-      <div className="superworker-cfgrowname">
-        <span className="superworker-setlabel" title={row.name === null ? undefined : row.key}>{words.name}</span>
-        <span className="superworker-setcaption" id={noteId}>{words.caption}</span>
-      </div>
-      {row.kind === 'pick'
-        ? <Pick row={row} entry={entry} noteId={noteId} onWrite={props.onWrite} />
-        : row.kind === 'num'
-          ? <LineNumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} onWrite={props.onWrite} />
-          : row.kind === 'toggle'
-            ? <LineToggle row={row} entry={entry} noteId={noteId} onWrite={props.onWrite} />
-            : <LineText row={row} entry={entry} noteId={noteId} revision={props.revision} onWrite={props.onWrite} />}
-      {entry === undefined || entry.layer === null
-        ? null
-        : <span className="superworker-tag superworker-vlayer" data-layer={entry.layer}>{t(LAYER_WORDS[entry.layer])}</span>}
-    </div>
-  )
-}
-
-/** The line's number box: an empty commit is the unset (the entry off), a value the write. */
-function LineNumberBox(props: {
-  readonly row: ConfigRow
-  readonly entry: ConfigEntry | undefined
-  readonly noteId: string
-  readonly revision: number
-  readonly onWrite: (value: string | null) => void
-}): React.ReactElement {
-  const t = useT()
-  const held = props.entry?.value ?? ''
-  const numeric = held.length > 0 && Number.isFinite(Number(held))
-  return (
-    <CommitNumberInput
-      held={held}
-      unset={!numeric}
-      label={rowWords(t, props.row).name}
-      describedBy={props.noteId}
-      revision={props.revision}
-      onCommit={(typed) => {
-        if (typed.length === 0) {
-          if (!numeric) return
-          props.onWrite(null)
-          return
-        }
-        if (typed === held) return
-        props.onWrite(typed)
-      }}
-    />
-  )
-}
-
-/**
- * The line's text box (the model route): the number box's rules on the shared input — an empty
- * commit is the unset, a word the write, and a refused word does not squat in the box.
- */
-function LineText(props: {
-  readonly row: ConfigRow
-  readonly entry: ConfigEntry | undefined
-  readonly noteId: string
-  readonly revision: number
-  readonly onWrite: (value: string | null) => void
-}): React.ReactElement {
-  const t = useT()
-  const held = props.entry?.value ?? ''
-  const unset = held.length === 0 || held === '-'
-  return (
-    <CommitNumberInput
-      type="text"
-      spellCheck={false}
-      held={unset ? '' : held}
-      unset={unset}
-      label={rowWords(t, props.row).name}
-      describedBy={props.noteId}
-      revision={props.revision}
-      onCommit={(typed) => {
-        if (typed.length === 0) {
-          if (!unset) props.onWrite(null)
-          return
-        }
-        if (typed === held) return
-        props.onWrite(typed)
-      }}
-    />
-  )
-}
-
-/**
- * The line's three-state switch: on / off written on the line's layer, neither lit when the line
- * states nothing — the tag at the row's end then says which layer the value in force came from.
- * Pressing the lit side takes the line's entry off; pressing the other writes it.
- */
-function LineToggle(props: {
-  readonly row: ConfigRow
-  readonly entry: ConfigEntry | undefined
-  readonly noteId: string
-  readonly onWrite: (value: string | null) => void
-}): React.ReactElement {
-  const t = useT()
-  const value = props.entry?.value
-  const on = value === 'on' ? true : value === 'off' ? false : null
-  return (
-    <div className="superworker-seg" role="group" aria-label={rowWords(t, props.row).name}>
-      {SIDES.map(([word, flag]) => (
-        <button
-          key={word}
-          type="button"
-          className="superworker-segbtn"
-          aria-pressed={on === flag}
-          aria-describedby={props.noteId}
-          onClick={() => props.onWrite(on === flag ? null : flag ? 'on' : 'off')}
-        >
-          {t(word)}
-        </button>
-      ))}
-    </div>
   )
 }

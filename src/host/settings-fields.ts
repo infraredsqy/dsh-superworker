@@ -66,6 +66,7 @@ export const PANEL_PREF_FIELDS = {
   showClosedSparks: 'showClosedSparks',
   autoRelay: 'autoRelay',
   injectInstructions: 'injectInstructions',
+  guideSeen: 'guideSeen',
 } as const
 
 /** The six views, ordered as the row of tabs. */
@@ -122,7 +123,9 @@ export const AUX_VIEW_IDS: readonly ViewId[] = TAB_VIEW_IDS.filter((id) => !ANCH
  * panel's memory of where it was, not a choice to offer (a row for it would be
  * overwritten by the next click anyway), and `nodeMode` is the same memory for
  * the node page's two drawings. Both still live in this document, so both still
- * get a factory default here.
+ * get a factory default here. `guideSeen` is the third of that kind: whether the
+ * quick start has already been shown is an answer the reader gave once, not a
+ * switch to offer back.
  *
  * The relay switch defaults to on: whether a round is opened by hand or by
  * the relay should not depend on a row nobody has touched. The injection
@@ -153,4 +156,8 @@ export const PANEL_PREF_DEFAULTS = {
   showClosedSparks: false,
   autoRelay: true,
   injectInstructions: true,
+  /* The quick start has not been shown yet: the panel opens it once, and the reader's first answer
+   * (Skip or Start) records it here — the panel's one memory, visible to the settings document like
+   * every other value it keeps, and carried to another machine with it. */
+  guideSeen: false,
 } as const

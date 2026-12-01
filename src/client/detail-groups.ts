@@ -44,13 +44,12 @@ export interface DetailGroup {
 /**
  * The list's sections, in the order the reader meets them: the lines still in play in the record's
  * own order, then the delivered lines newest delivery first, then — when any cell is left that no
- * drawn line claims — one trailing section for them. Under a scope it is the same walk with the
- * scope's cells only, so the one line a reader asked for is the one section the page holds.
+ * drawn line claims — one trailing section for them. The ledger is read whole: there is no scope to
+ * narrow it to, because the map's lens is the map's own business and the walk back here from a
+ * scoped map must still find every line.
  * @param project - The reading at one moment; its cycles and cells are the whole input.
- * @param scope - The line to collect for; `null` for the whole workspace.
  */
-export function detailGroupsOf(project: ProjectReading, scope: string | null): readonly DetailGroup[] {
-  const inScope = (node: NodeReading): boolean => scope === null || belongsTo(node, scope)
+export function detailGroupsOf(project: ProjectReading): readonly DetailGroup[] {
   const byRank = (nodes: readonly NodeReading[]): readonly NodeReading[] =>
     [...nodes].sort((left, right) => rankOf(left) - rankOf(right))
 
@@ -78,7 +77,7 @@ export function detailGroupsOf(project: ProjectReading, scope: string | null): r
 
   const groups: DetailGroup[] = []
   for (const cycle of ordered) {
-    const nodes = byRank(project.nodes.filter((node) => belongsTo(node, cycle.id) && inScope(node)))
+    const nodes = byRank(project.nodes.filter((node) => belongsTo(node, cycle.id)))
     if (nodes.length === 0) continue
     groups.push({
       cycle,
@@ -88,7 +87,7 @@ export function detailGroupsOf(project: ProjectReading, scope: string | null): r
     })
   }
 
-  const orphans = byRank(project.nodes.filter((node) => !claimed.has(node.id) && inScope(node)))
+  const orphans = byRank(project.nodes.filter((node) => !claimed.has(node.id)))
   if (orphans.length > 0) {
     groups.push({
       cycle: null,

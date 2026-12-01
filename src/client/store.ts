@@ -62,6 +62,41 @@ export function createStore<T>(initial: T, same: (left: T, right: T) => boolean 
 }
 
 /**
+ * A map without one key: the one move the panel's transient maps make — a flight that has played, a
+ * row count that is no longer held. A map that never held the key comes back as it stands, so nothing
+ * redraws for a drop that was already true.
+ */
+export function withoutKey<K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap<K, V> {
+  if (!map.has(key)) return map
+  const next = new Map(map)
+  next.delete(key)
+  return next
+}
+
+/**
+ * Whether two lists hold the same entries in the same order: the bail-out that keeps a beat which
+ * changed nothing from asking for a redraw, and the one comparison every list the panel remembers or
+ * forwards is judged by.
+ *
+ * @param same - How one pair of entries is compared; `Object.is` by default, so a list of freshly
+ *   built objects judges equal only when the caller says which of their fields are the list's own.
+ */
+export function sameList<T>(
+  left: readonly T[],
+  right: readonly T[],
+  same: (one: T, other: T) => boolean = Object.is,
+): boolean {
+  if (left === right) return true
+  if (left.length !== right.length) return false
+  for (let at = 0; at < left.length; at += 1) {
+    const one = left[at] as T
+    const other = right[at] as T
+    if (!same(one, other)) return false
+  }
+  return true
+}
+
+/**
  * The one rebind skeleton the attachable ports run: a held disposer, a detach that drops the
  * references and swallows a disposer that throws, and a subscribe probe that falls back to no
  * upstream. The preferences port and the language port each attach an upstream they do not own —

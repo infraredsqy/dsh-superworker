@@ -25,9 +25,10 @@ import * as React from 'react'
 import type { AchievementsReading, MilestoneReading, NodeReading, ProjectReading } from '../model/index.ts'
 import { readAchievements } from '../model/index.ts'
 import { useT } from './locale.ts'
-import { elapsedOf, lineKindWord, sourceWord, timeOf, unit } from './words.ts'
+import { elapsedOf, lineKindWord, rowTitle, sourceWord, timeOf, unit } from './words.ts'
 import { nodeName, nodeHover } from './nodes.ts'
 import { StateMark } from './marks.tsx'
+import { CellRow, useRowPress } from './widgets.tsx'
 import type { NodeGo } from './map.tsx'
 
 /**
@@ -236,7 +237,8 @@ function MilestoneEntry(props: {
  * source beside them when a plugin laid it down. The row is also the way into the cell's own
  * conversation — the same target the map's cards and the list's rows go to — and a row whose cell
  * has no session this machine holds is not pressable and does not pretend to be: it takes no
- * pointer, no focus and no role.
+ * pointer, no focus and no role. What it keeps is the reading: its hover says the delivery's exact
+ * hour either way.
  */
 function MilestoneRow(props: {
   readonly node: NodeReading
@@ -247,37 +249,34 @@ function MilestoneRow(props: {
   const t = useT()
   const { node } = props
   const target = props.go === null ? null : props.go.targetOf(node)
-  const goTo = (): void => {
-    if (target !== null) props.go?.open(target)
-  }
+  /* The same whole-row press the list's rows take: the row is the way into the cell's own
+   * conversation, and a row nothing admits is not a control. */
+  const press = useRowPress({
+    admitted: target !== null,
+    press: () => {
+      if (target !== null) props.go?.open(target)
+    },
+  })
   return (
-    <div
-      className="superworker-row"
-      data-id={node.id}
-      role={target === null ? undefined : 'button'}
-      tabIndex={target === null ? undefined : 0}
-      title={target === null ? undefined : t('board.row.go')}
-      onClick={target === null ? undefined : goTo}
-      onKeyDown={target === null ? undefined : (event) => {
-        /* Only the row's own keys: a press on an action inside it is the action's. */
-        if (event.target !== event.currentTarget) return
-        if (event.key !== 'Enter' && event.key !== ' ') return
-        event.preventDefault()
-        goTo()
-      }}
+    <CellRow
+      id={node.id}
+      mark={<StateMark node={node} at={props.at} />}
+      name={nodeName(node)}
+      hover={nodeHover(node)}
+      /* The row's hover carries the exact time the delivery landed: the chronicle's own line spells it
+       * already, and a cell standing in a folded section is read by this alone. It is the delivery's
+       * hour whether or not this machine still holds the conversation. */
+      title={rowTitle(t, node, props.at, target !== null)}
+      press={press}
     >
-      <StateMark node={node} at={props.at} />
-      <span className="superworker-rowtitle" title={nodeHover(node)}>{nodeName(node)}</span>
-      <span className="superworker-rowfigs">
-        {/* The moment a delivered cell speaks of is its delivery; one the record never wrote stays
-            blank rather than wearing a placeholder. */}
-        {node.completedAt === null
-          ? null
-          : <span className="superworker-rowtime superworker-num">{timeOf(t, node.completedAt, props.at)}</span>}
-        {/* The cell's source, when a plugin laid it down: the same quiet word the map's card and the
-            list's row wear — one reading, one face, wherever the cell is met. */}
-        {node.insertedBy === undefined ? null : <span className="superworker-mtag">{sourceWord(t, node.insertedBy)}</span>}
-      </span>
-    </div>
+      {/* The moment a delivered cell speaks of is its delivery; one the record never wrote stays
+          blank rather than wearing a placeholder. */}
+      {node.completedAt === null
+        ? null
+        : <span className="superworker-rowtime superworker-num">{timeOf(t, node.completedAt, props.at)}</span>}
+      {/* The cell's source, when a plugin laid it down: the same quiet word the map's card and the
+          list's row wear — one reading, one face, wherever the cell is met. */}
+      {node.insertedBy === undefined ? null : <span className="superworker-mtag">{sourceWord(t, node.insertedBy)}</span>}
+    </CellRow>
   )
 }

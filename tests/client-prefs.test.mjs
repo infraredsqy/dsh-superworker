@@ -66,6 +66,7 @@ test('the field table is exactly those keys, and the factory defaults line up it
 
 test('a fully written settings document reads as those panel values', () => {
   const prefs = prefsFromSection({
+    guideSeen: true,
     lastTab: 'nodes',
     pinnedTabs: ['nodes', 'overview', 'issue', 'spark'],
     nodeMode: 'detail',
@@ -76,6 +77,7 @@ test('a fully written settings document reads as those panel values', () => {
     showClosedSparks: true,
     autoRelay: false,
     injectInstructions: false,
+    guideSeen: true,
   })
   assert.deepEqual(prefs, {
     tab: 'nodes',
@@ -88,6 +90,7 @@ test('a fully written settings document reads as those panel values', () => {
     closedSparks: true,
     autoRelay: false,
     injectInstructions: false,
+    guideSeen: true,
   })
 })
 
@@ -116,7 +119,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true },
+    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true, guideSeen: false },
   )
   /* The spark filter is off unless the document says exactly `true`: an older document never named
    * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
@@ -275,7 +278,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true, guideSeen: false })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)

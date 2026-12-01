@@ -34,7 +34,7 @@ import { useT } from './locale.ts'
 import { closedSparksWord, dayLabel, sparkWord } from './words.ts'
 import { hasClosedSparks, hiddenSparkCount, visibleSparkRows } from './spark-rows.ts'
 import { sparkTargetOf, type JumpTarget } from './spark-jump.ts'
-import { Pill } from './widgets.tsx'
+import { Pill, useCornerForm } from './widgets.tsx'
 
 /**
  * The park-one form, unfolded out of the corner's own disc: the idea's sentence, the optional note
@@ -54,33 +54,23 @@ function SparkForm(props: {
   const t = useT()
   const [title, setTitle] = React.useState('')
   const [note, setNote] = React.useState('')
-  const [busy, setBusy] = React.useState(false)
   const box = React.useRef<HTMLInputElement | null>(null)
   React.useEffect(() => {
     if (props.open) box.current?.focus()
   }, [props.open])
-
-  const submit = (event: React.FormEvent<HTMLFormElement>): void => {
-    event.preventDefault()
-    if (busy) return
-    const said = title.trim()
-    if (said.length === 0) {
-      box.current?.focus()
-      return
-    }
-    setBusy(true)
-    void props.onAdd(said, note.trim()).then((accepted) => {
-      setBusy(false)
-      if (accepted) {
-        setTitle('')
-        setNote('')
-        props.close()
-      }
-    })
-  }
+  const { busy, submit } = useCornerForm({
+    filled: title.trim().length > 0,
+    focus: () => box.current?.focus(),
+    send: () => props.onAdd(title.trim(), note.trim()),
+    clear: () => {
+      setTitle('')
+      setNote('')
+    },
+    close: props.close,
+  })
 
   return (
-    <form className="superworker-ofab-form" onSubmit={submit}>
+    <form className="superworker-ofab-form" onSubmit={(event) => { event.preventDefault(); submit() }}>
       <input
         ref={box}
         type="text"

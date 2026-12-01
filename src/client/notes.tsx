@@ -17,7 +17,7 @@ import { LaunchCorner } from './launch-corner.tsx'
 import type { Translate } from './locale.ts'
 import { useT } from './locale.ts'
 import { dayLabel, instructionScopeWord, timeOf } from './words.ts'
-import { PaneFrame } from './widgets.tsx'
+import { PaneFrame, useCornerForm } from './widgets.tsx'
 
 /** The global entry's own scope value: first on the scope table, and where the picker starts. */
 const GLOBAL_VALUE = 'global'
@@ -117,19 +117,13 @@ function InstructionForm(props: {
     if (props.open) box.current?.focus()
   }, [props.open])
 
-  const submit = (): void => {
-    const said = text.trim()
-    if (said.length === 0) {
-      box.current?.focus()
-      return
-    }
-    void props.onAdd(said, chosen.scope, chosen.cycle).then((accepted) => {
-      if (accepted) {
-        setText('')
-        props.close()
-      }
-    })
-  }
+  const { busy, submit } = useCornerForm({
+    filled: text.trim().length > 0,
+    focus: () => box.current?.focus(),
+    send: () => props.onAdd(text.trim(), chosen.scope, chosen.cycle),
+    clear: () => setText(''),
+    close: props.close,
+  })
 
   return (
     <form className="superworker-ofab-form" onSubmit={(event) => { event.preventDefault(); submit() }}>
@@ -137,6 +131,7 @@ function InstructionForm(props: {
         <select
           aria-label={t('notes.scope.aria')}
           value={chosen.value}
+          disabled={busy}
           onChange={(event) => setPicked(event.target.value)}
         >
           {choices.map((one) => <option key={one.value} value={one.value}>{one.label}</option>)}
@@ -149,6 +144,7 @@ function InstructionForm(props: {
         aria-label={t('notes.text.aria')}
         autoComplete="off"
         value={text}
+        disabled={busy}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey) {
@@ -158,8 +154,8 @@ function InstructionForm(props: {
         }}
       />
       <div className="superworker-ofab-foot">
-        <button type="button" className="superworker-mini" onClick={props.close}>{t('common.cancel')}</button>
-        <button type="submit" className="superworker-btn">{t('notes.add')}</button>
+        <button type="button" className="superworker-mini" onClick={props.close} disabled={busy}>{t('common.cancel')}</button>
+        <button type="submit" className="superworker-btn" disabled={busy}>{t('notes.add')}</button>
       </div>
     </form>
   )

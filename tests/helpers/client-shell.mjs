@@ -110,7 +110,6 @@ export async function loadSpecOnly() {
  */
 export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true }) {
   const window = bootPage()
-  if (guideSeen) window.localStorage.setItem('dsh-superworker.guide.seen', '1')
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
   /* Every `console.error` is a failure: this is the one reading a smoke case can take without
@@ -189,7 +188,10 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
   /* ---- boot the plugin the way the shell does ---- */
   const { ledger, slots } = fakeSlotRoster()
   const provided = {}
-  const form = settingsForm ?? fakeSettingsForm({}, { watchCount: true })
+  /* The quick start's memory rides the settings document with the panel's other preferences: a case
+   * that wants the first-run modal asks for `guideSeen: false`, and every other case stands on a
+   * reader who has already seen it. */
+  const form = settingsForm ?? fakeSettingsForm(guideSeen ? { guideSeen: true } : {}, { watchCount: true })
   const services = {
     'remote.superworker': remoteFace,
     slots,

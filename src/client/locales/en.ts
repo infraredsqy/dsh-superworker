@@ -272,7 +272,6 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.line.state.paused': 'paused',
   'config.line.state.archived': 'archived',
   'config.line.state.idle': 'idle',
-  'config.line.empty': 'No line in this workspace yet.',
   'config.toggle.on': 'On',
   'config.toggle.off': 'Off',
   'config.unregistered-caption': 'No description available; value is validated by the engine',

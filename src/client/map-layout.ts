@@ -846,14 +846,38 @@ export function fitView(size: Size, placement: Placement): View {
  *
  * The card is shrunk only when the viewport cannot hold it whole at that scale, so what the reader
  * came to look at is never a card cut in half by the frame's own edge.
+ *
+ * A drawing that fits the viewport *whole* — at a scale its titles are still legible — is stood whole,
+ * inside the frame's own margin at either edge, rather than offset until the focused card is exactly
+ * centred: centring the card alone is what pushed the other column of a two-column line half out of
+ * the frame. Only a drawing too large to fit is cut at the frame's faded edge, and there the focused
+ * card is the middle.
  */
 export function focusView(size: Size, placement: Placement, focus: string | null): View {
   const at = focus === null ? undefined : placement.pos[focus]
   if (focus === null || at === undefined) return fitView(size, placement)
 
   const roomy = Math.min(FOCUS_SCALE, (size.w - FOCUS_MARGIN) / CARD_W, (size.h - FOCUS_MARGIN) / CARD_H)
-  const s = Math.max(SCALE_MIN, roomy)
-  return panView({ s, tx: size.w / 2 - at.x * s, ty: size.h / 2 - at.y * s }, size, placement)
+  /* The scale the whole drawing stands at inside the frame's margins. */
+  const whole = Math.min((size.w - 2 * FOCUS_MARGIN) / placement.width, (size.h - 2 * FOCUS_MARGIN) / placement.height)
+  /* Stepping back to the whole drawing is only a read while its cards still print their titles; below
+   * that the page is a field of dots, and the focus's own scale is the answer. */
+  const s = Math.max(SCALE_MIN, whole >= TITLE_AT ? Math.min(roomy, whole) : roomy)
+  const wanted: View = { s, tx: size.w / 2 - at.x * s, ty: size.h / 2 - at.y * s }
+  /* Whether the drawing stands whole inside the frame's margins is answered against the scale the
+   * whole drawing measured (`whole`), never by measuring the budget a second time — multiplying that
+   * scale back out rounds, and a viewport a hair narrower than the drawing came out one unit in the
+   * last place over its own budget, which skipped the whole-drawing answer and centred the focused
+   * card alone: exactly the crop this branch exists to stop. */
+  const fits = s <= whole
+  const kept = fits
+    ? {
+      s,
+      tx: Math.min(size.w - FOCUS_MARGIN - placement.width * s, Math.max(FOCUS_MARGIN, wanted.tx)),
+      ty: Math.min(size.h - FOCUS_MARGIN - placement.height * s, Math.max(FOCUS_MARGIN, wanted.ty)),
+    }
+    : wanted
+  return panView(kept, size, placement)
 }
 
 /**

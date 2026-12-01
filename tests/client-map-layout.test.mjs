@@ -502,6 +502,60 @@ test('focus view: when the viewport cannot hold a whole cell, the camera narrows
   assert.deepEqual(focusView({ w: 1200, h: 700 }, placement, null), fitView({ w: 1200, h: 700 }, placement), 'with no cell focused, it falls back to the fit view')
 })
 
+test('focus view: a drawing that fits stands whole inside the frame\'s margins, so the line\'s first card is never cut', () => {
+  /* The topology ask lands on a two-column line — the very drawing a spark's or an achievement's
+   * press is answered with. The focused card is the far one, and centring it alone pulled the camera
+   * to the pan bound, leaving the first column half outside the frame (its left edge at -176 on a
+   * 1280-wide viewport). A drawing that fits is stood whole instead, with the frame's margin at
+   * either edge; only a drawing too large to fit is cut, and there the focused card leads. */
+  const line = grid(2, 1)
+  const edgeOf = (placement, view) => (placement.pos[placement.columns[0][0]].x - CARD_W / 2) * view.s + view.tx
+
+  const roomy = focusView({ w: 1280, h: 720 }, line, 'c1r0')
+  assert.equal(roomy.s, FOCUS_SCALE, 'the line fits at the focus scale, so nothing is zoomed')
+  assert.ok(edgeOf(line, roomy) >= 48, `the first column's card stands inside the frame's margin, not half outside it (${String(edgeOf(line, roomy))})`)
+  assert.ok(roomy.tx + line.width * roomy.s <= 1280 - 48, 'and the drawing\'s right edge keeps the same margin')
+
+  /* A narrow viewport cannot hold the drawing at the focus scale: the camera steps back to the whole
+   * drawing, but never below the scale its cards\' titles are still legible at. */
+  const narrow = focusView({ w: 720, h: 560 }, line, 'c1r0')
+  assert.ok(narrow.s < FOCUS_SCALE && narrow.s >= TITLE_AT, `the narrow frame steps back to a legible whole-drawing scale (${String(narrow.s)})`)
+  assert.ok(edgeOf(line, narrow) >= 48, `and the first column is still whole inside the frame (${String(edgeOf(line, narrow))})`)
+
+  /* A drawing too large to fit keeps the focus zoom: the reader asked for one card, and the rest is
+   * cut at the frame's faded edge — a page of dots would be no read. */
+  const wide = grid(12, 1)
+  const zoomed = focusView({ w: 1280, h: 720 }, wide, 'c6r0')
+  assert.equal(zoomed.s, FOCUS_SCALE, 'a drawing that cannot fit keeps the focus scale')
+  assert.ok(Math.abs(wide.pos.c6r0.x * zoomed.s + zoomed.tx - 640) < 1e-6, 'and the focused card stands in the frame\'s middle')
+})
+
+test('focus view: a viewport a hair wider than the drawing still stands the drawing whole, never the focused card alone', () => {
+  /* The whole-drawing scale is a division, and the budget it was measured against is that same scale
+   * multiplied back out — which rounds. On a two-column line the product came out one unit in the last
+   * place over the budget at some widths, so the whole-drawing answer was skipped and the left column
+   * was cut at -141…-148: the very stop the case above locks. The band is pinned rather than one happy
+   * width, and its two edges (the first width that fits, the last one before the scale stops rounding
+   * up) are in it. */
+  const line = grid(2, 1)
+  const edgeOf = (view, column, side) => (line.pos[line.columns[column][0]].x + (side * CARD_W) / 2) * view.s + view.tx
+  for (const w of [1081, 1082, 1087, 1093, 1098, 1099, 1104, 1110, 1115, 1116]) {
+    const view = focusView({ w, h: 720 }, line, 'c1r0')
+    assert.ok(view.s >= TITLE_AT, `${w}: the drawing stands at a scale its cards' titles are still legible at`)
+    assert.ok(edgeOf(view, 0, -1) >= 48, `${w}: the left column's card stands inside the frame's margin (${String(edgeOf(view, 0, -1))})`)
+    assert.ok(edgeOf(view, 1, 1) <= w - 48 + 1e-9, `${w}: and the drawing's right edge keeps the same margin (${String(edgeOf(view, 1, 1))})`)
+  }
+
+  /* The height-bound half of the same rounding: the same product over the vertical budget, where the
+   * first row is the one a skipped whole-drawing answer crops. */
+  const column = grid(1, 2)
+  const topOf = (view) => (column.pos[column.columns[0][0]].y - CARD_H / 2) * view.s + view.ty
+  for (const h of [330, 337]) {
+    const view = focusView({ w: 1100, h }, column, 'c0r1')
+    assert.ok(topOf(view) >= 48, `${h}: the first row stands inside the frame's margin (${String(topOf(view))})`)
+  }
+})
+
 test('level of detail: each scale reads at its own step, and the two thresholds are those numbers', () => {
   assert.equal(lodOf(0.3), 'dot')
   assert.equal(lodOf(TITLE_AT), 'mid')

@@ -944,3 +944,58 @@ test('under StrictMode the beat marks stand on their own first commit: the doubl
   }
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
+
+/* The stopwatch beat belongs to the running span alone. The panel's moment is the record's frame, and
+ * every reading built on it — the project, the overview, the map's layout — is a projection of the
+ * record: advancing that moment once a second rebuilt them all every second, and set the board's own
+ * relative readings ticking on a clock the record had not moved. The beat is its own number now, read
+ * only where a running window's span is said. This case is the two readings one beat apart: the
+ * window's number moves on its own, the board's does not. */
+test('the stopwatch beat is the running window\'s alone: the board keeps the frame\'s moment', { skip: bundleSkip }, async () => {
+  const began = new Date(Date.now() - 3000).toISOString()
+  const runningRecord = {
+    '.superworker/ideas.json': json({
+      nodes: { n0: { title: 'the running step', mode: 'auto', status: 'todo', created_at: began, dependencies: [] } },
+    }),
+    '.superworker/state.json': json({
+      cycles: [{
+        id: 'c0',
+        title: 'a line',
+        created_at: began,
+        updated_at: began,
+        policies: {},
+        holding: [{ id: 'n0', since: began }],
+        nodes: ['n0'],
+        path: [{ node: 'n0', started_at: began }],
+      }],
+    }),
+    '.superworker/instructions.json': json({ instructions: [] }),
+    '.superworker/issues/issues.json': json({ version: 1, issues: {} }),
+    '.superworker/meta/sessions/n0.json': json({ run: [{ session: 'm1', at: began }] }),
+  }
+  const service = fakeSessionsService()
+  service.set('m1', [said('start.', Date.now() - 3000)])
+  const mounted = await mountBuiltPanel({
+    record: runningRecord,
+    sessionsService: service,
+    useSessions: (select) => select(snapshotOf([])),
+  })
+  await stageAt(mounted, 1024, 720)
+  const body = mounted.container
+  /* The window's own number, and the running cell's span on the map's card (the mark's hover sentence
+   * is where the card says how long the cell has been open). */
+  const windowSpan = () => body.querySelector('[data-window="m1"] .superworker-num')?.textContent
+  const cellSpan = () => body.querySelector('#pane-nodes .superworker-mnode .superworker-state.is-run')?.getAttribute('title')
+  const windowBefore = windowSpan()
+  const cellBefore = cellSpan()
+  assert.notEqual(windowBefore, undefined, 'the running window carries no span')
+  assert.notEqual(cellBefore, null, 'the running cell carries no span')
+
+  /* One beat of the panel's own clock, no frame in between: the window's number follows it... */
+  await across(mounted, () => windowSpan() !== windowBefore, 'the running window\'s span to move with the stopwatch beat')
+  /* ...and the board's reading does not: it is measured to the frame's moment, which did not move. */
+  assert.equal(cellSpan(), cellBefore, 'the board\'s own reading moved with the stopwatch beat')
+
+  await mounted.unmount()
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+})
