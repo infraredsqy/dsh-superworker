@@ -197,15 +197,16 @@ export interface OverviewWindow {
    */
   readonly delivered?: boolean
   /**
-   * Whether this window owes work that nobody is doing: its node is still owed
-   * by a line, its session is not alive, its last turn can be read — stopped,
-   * disposed of by the host, interrupted, failed, or closed by itself with
-   * nobody taking the work up — and the line has stopped, meaning no leg of this
-   * pipeline is running. A conversation that merely yielded to work of its own
-   * (waiting for a leg it dispatched), or one that ran again since its abort, is
-   * not this: the pipeline is still moving, so nothing is stuck. A ghost leg
-   * carries it too — a leg that stopped while the record still has not delivered
-   * its work is the case a ghost exists for.
+   * Whether this window owes work that nobody is doing: the record still owes the work, no ticket
+   * stands behind it, and nothing of the window itself is still on its way. The conversation is at
+   * rest, none of its own children is running, and a turn that closed itself is not a yield — a
+   * child that came home after the conversation's last word is the notice still crossing, while a
+   * turn the log cut short is a break whether a worker came home afterwards or not. The record's own
+   * claim outliving its session can accuse a conversation whose log says nothing at all; one with no
+   * cell of its own owes nobody a delivery, so only a cut-short turn is its break.
+   *
+   * This is the same judgment the rail's bar and a ghost seat read ({@link verdictOf}), carried as
+   * the window's own word.
    */
   readonly alert?: boolean
   /**
@@ -609,16 +610,6 @@ function derivedIn(derived: Readonly<Record<string, SessionDerived>>, id: string
   return derived[id] ?? NOTHING_DERIVED
 }
 
-/**
- * How the conversation's last turn ended: the **last** `turn/end` the events
- * carry, folded to the two facts above. Absent when the window has no such
- * event, which is not the same as "it ended well" — a conversation still
- * running has none, and one whose log could not be read has none either.
- */
-export function endingOf(events: readonly OverviewEvent[] | undefined): OverviewEnding | undefined {
-  return derivedOf(events).ending
-}
-
 /** Whether a conversation was cut off rather than closing its own turn: a readable ending that is not `completed`. */
 function cutShortOf(ending: OverviewEnding | undefined): boolean {
   return ending !== undefined && ending.kind !== 'completed'
@@ -731,6 +722,8 @@ function windowOf(
  */
 interface WindowContext {
   readonly rows: Readonly<Record<string, OverviewSessionRow>>
+  /** The snapshot's parent links, scanned once by the reading and never re-read by a window. */
+  readonly links: ChildLinks
   readonly judgement: OverviewJudgement | undefined
   readonly nodes: Readonly<Record<string, SuperworkerNode>> | undefined
   readonly capacity: unknown
@@ -819,7 +812,7 @@ export function readJudgement(input: JudgementInput): OverviewJudgement {
   const project = Object.values(input.nodes)
   const pipelineDeliveredOn = panelSession !== undefined && project.length > 0
     && project.every((node) => node.state === 'completed')
-    && verdictOf({ nodeOf, cells, pipelineDeliveredOn: null, owed: [] }, panelSession)?.delivered !== true
+    && cellOf({ nodeOf, cells, pipelineDeliveredOn: null, owed: [] }, panelSession)?.delivered !== true
     ? panelSession
     : null
   /* The work the record still owes, session by session: every session working a cell its own record has
@@ -876,7 +869,7 @@ export function owedSessions(judgement: OverviewJudgement | undefined): readonly
  * all is the packet's own statement ({@link OverviewJudgement.cells}) — this reader
  * only turns a session into the cell it works, and states nothing about the map.
  */
-function verdictOf(judgement: OverviewJudgement | undefined, id: string): OverviewCellVerdict | undefined {
+function cellOf(judgement: OverviewJudgement | undefined, id: string): OverviewCellVerdict | undefined {
   const node = nodeIdOf(judgement, id)
   return node === undefined ? undefined : judgement?.cells[node]
 }
@@ -889,96 +882,73 @@ function nodeIdOf(judgement: OverviewJudgement | undefined, id: string): string 
   return judgement?.nodeOf[id]
 }
 
-/** Whether this session's cell handed its work in: a ticket on disk, whoever still holds the cell. */
-function handedOf(judgement: OverviewJudgement | undefined, id: string): boolean {
-  return verdictOf(judgement, id)?.handed === true
-}
-
 /** Whether this session's cell's claim outlived the session: the debt nobody is left to settle. */
 function strandedOf(judgement: OverviewJudgement | undefined, id: string): boolean {
-  return verdictOf(judgement, id)?.stranded === true
+  return cellOf(judgement, id)?.stranded === true
 }
 
 /**
- * The four facts a window's last state is read from, in the order the drawing
- * reads them — a person's gate first (a checkpoint is why its conversation
- * stopped, and nothing about it is broken), then the delivery the record names,
- * then a debt nobody is working.
+ * The window fields a standing is drawn with: the three verdicts on the window, and the two facts
+ * that ride beside every one of them — `settled` (the list's own bit, negated) and the ending
+ * verbatim.
  *
- * `alert` is deliberately narrow but it is **not** read off the turn's own ending
- * alone. DSH closes a turn with `completed` whether the step handed its work in or
- * gave up before it — the word says the model stopped talking, never that the node
- * was delivered — so a rule keyed on it cannot tell a clean finish from a step
- * that quit early, and keying one on it painted every self-closed stop as innocent.
- * The proof read here is the record's own: a **ticket** handed in for the cell.
- * Work is owed and no ticket stands behind it, so this conversation stopped before
- * delivering. Three further facts narrow it, and each is a real reason not to
- * accuse:
- *
- * - the cell must be owed (`stranded` / held): a cell nobody holds is the line's
- *   next work, not money owed.
- * - **no session of its own may still be running** — its own dispatched children.
- *   A leg that yielded to work of its own is a pipeline in motion. A *sibling* leg
- *   of the same line is not this window's business: whether the other parallel
- *   node is still working says nothing about whether this one stopped owing its
- *   work, and a rule that waited on the whole line hid a dead leg exactly as long
- *   as any sibling kept going.
- * - **no session of its own may be owed an answer** (`yielding`): a child that ended
- *   after this conversation's own last word has handed its result back and the
- *   conversation has not spoken since — the notice that wakes it is still crossing.
- *   A stop like that is a yield, not a quit: reading it as a break made the frame
- *   flash red for the beat between a background subagent finishing and the parent it
- *   woke, which is the one moment nothing of the window happens to be running. A
- *   turn the log cut short is still a break — a step killed mid-round is not
- *   excused by a worker of its own that came home afterwards.
- * - the window must be at rest. A debt is about work nobody is doing.
- *
- * A gate wins over all of it: a checkpoint or a manual node is a person being
- * owed, which is drawn as the breath and never as a break.
+ * The judgment itself is {@link verdictOf}, the same one the rail bar and a ghost seat read; this
+ * only organizes the main window's inputs (its own cell's verdict, its children's motion) and lays
+ * the answer out as window fields.
  */
 function factsOf(input: {
+  readonly cell: OverviewCellVerdict | undefined
   readonly settled: boolean
-  readonly gated: boolean
   readonly delivered: boolean
   readonly owed: boolean
   readonly moving: boolean
   readonly yielding: boolean
-  readonly handed: boolean
   readonly ending: OverviewEnding | undefined
 }): Pick<OverviewWindow, 'settled' | 'delivered' | 'alert' | 'waiting' | 'ending'> {
   const ending = input.ending === undefined ? {} : { ending: input.ending }
   const settled = input.settled ? { settled: true } : {}
-  if (input.gated) return { ...settled, ...ending, waiting: true }
-  /* A delivery is a verdict about a piece of work that is over: while the conversation still runs, the
-      record naming the node completed is the *previous* round's word, and stamping a moving window with
-      a check would claim a run that has not ended. */
-  if (input.delivered && input.settled) return { ...settled, ...ending, delivered: true }
-  /* A debt is drawn only while this conversation stands still — `moving` is this window's own children,
-      never the line's other legs; `yielding` is the one that came back after the window's last word and
-      has not been read yet. A step that yielded to work of its own is a pipeline in motion; a step that
-      stopped while a parallel sibling happened to keep working is not rescued by it.
-      `handed` is the ticket: a cell whose work was handed in owes the record a settle, not the reader a
-      red frame — the engine settles a clean end in its own time, and a record running behind its own
-      session is a lag, not a fault. An unreadable ending accuses nobody either: a silence is not a debt
-      being dropped. */
-  const stalled = input.settled && !input.moving && !input.yielding
-  const cut = !input.handed && input.ending !== undefined
-  if (input.owed && stalled && cut) return { ...settled, ...ending, alert: true }
+  const verdict = verdictOf(input)
+  if (verdict === 'waiting') return { ...settled, ...ending, waiting: true }
+  if (verdict === 'delivered') return { ...settled, ...ending, delivered: true }
+  if (verdict === 'alert') return { ...settled, ...ending, alert: true }
   return { ...settled, ...ending }
 }
 
-/** A row's parent link: the session that dispatched it, when the row names one. */
-function parentOf(id: string, rows: Readonly<Record<string, OverviewSessionRow>>): string | undefined {
-  const parent = rows[id]?.parentId
-  return typeof parent === 'string' && parent.length > 0 ? parent : undefined
+/**
+ * The rows' parent links, read once for the whole reading: each session's children, and every row
+ * that names a parent at all (the rows the list holds without listing them).
+ *
+ * The bond — which conversation dispatched which — is one fact of the snapshot, so it is scanned
+ * once here and every reader asks this index: the seats, the rail's order, the yield test and the
+ * panel's watch list all read the same links, and none of them reads `parentId` again.
+ */
+interface ChildLinks {
+  /** Each session's children, in the list's own key order. */
+  readonly of: ReadonlyMap<string, ReadonlySet<string>>
+  /** Every row naming a parent, in the list's own key order. */
+  readonly ids: readonly string[]
+}
+
+function childLinksOf(rows: Readonly<Record<string, OverviewSessionRow>>): ChildLinks {
+  const of = new Map<string, Set<string>>()
+  const ids: string[] = []
+  for (const [id, row] of Object.entries(rows)) {
+    const parent = row?.parentId
+    if (typeof parent !== 'string' || parent.length === 0) continue
+    ids.push(id)
+    const held = of.get(parent)
+    if (held === undefined) of.set(parent, new Set([id]))
+    else held.add(id)
+  }
+  return { of, ids }
 }
 
 /* The rows the list knows without listing: DSH keeps a session's dispatched subagents in its own
     `byId` map — each carrying the `parentId` of the session that dispatched it — while the ordered
     list holds top-level sessions only. A row with no parent link is a top-level session and is drawn
     only when the list lists it; the bond to a window is the only reason to look past the list. */
-function rowIdsOf(order: readonly string[], rows: Readonly<Record<string, OverviewSessionRow>>): readonly string[] {
-  return [...new Set([...order, ...Object.keys(rows).filter((id) => parentOf(id, rows) !== undefined)])]
+function rowIdsOf(order: readonly string[], links: ChildLinks): readonly string[] {
+  return [...new Set([...order, ...links.ids])]
 }
 
 /* Whether this session owes work somebody was on: the record holding its cell, or the record's
@@ -1030,12 +1000,15 @@ function yieldingOf(
   id: string,
   rowIds: readonly string[],
   rows: Readonly<Record<string, OverviewSessionRow>>,
+  links: ChildLinks,
   named: ReadonlySet<string> | undefined,
   derived: Readonly<Record<string, SessionDerived>>,
 ): boolean {
   const spoken = derivedIn(derived, id).turnedAt
+  const mine = links.of.get(id)
+  if (mine === undefined) return false
   for (const child of rowIds) {
-    if (child === id || isLegOf(child, named) || parentOf(child, rows) !== id) continue
+    if (child === id || isLegOf(child, named) || !mine.has(child)) continue
     if (rows[child]?.running === true) return true
     const ended = derivedIn(derived, child).turnedAt
     if (ended !== null && (spoken === null || ended >= spoken)) return true
@@ -1062,9 +1035,9 @@ function ofThisLineOf(
   mainId: string | undefined,
   order: readonly string[],
   named: ReadonlySet<string> | undefined,
-  rows: Readonly<Record<string, OverviewSessionRow>>,
+  links: ChildLinks,
 ): boolean {
-  return parentOf(id, rows) === mainId
+  return (mainId !== undefined && links.of.get(mainId)?.has(id) === true)
     || (named === undefined ? order.includes(id) : named.has(id))
 }
 
@@ -1073,13 +1046,13 @@ function supersededByOf(
   mainId: string | undefined,
   order: readonly string[],
   named: ReadonlySet<string> | undefined,
-  rows: Readonly<Record<string, OverviewSessionRow>>,
+  links: ChildLinks,
   derived: Readonly<Record<string, SessionDerived>>,
 ): boolean {
   const end = derivedIn(derived, id).endedAt
   if (end === null) return false
   for (const other of order) {
-    if (other === id || other === mainId || !ofThisLineOf(other, mainId, order, named, rows)) continue
+    if (other === id || other === mainId || !ofThisLineOf(other, mainId, order, named, links)) continue
     const start = derivedIn(derived, other).startedAt
     if (start !== null && start.getTime() > end.getTime()) return true
   }
@@ -1127,6 +1100,7 @@ function seatKindsOf(
   mainId: string | undefined,
   rowIds: readonly string[],
   rows: Readonly<Record<string, OverviewSessionRow>>,
+  links: ChildLinks,
   named: ReadonlySet<string> | undefined,
   undelivered: ReadonlySet<string>,
   mainWindowDebt: boolean,
@@ -1137,23 +1111,24 @@ function seatKindsOf(
   const movingLegs: string[] = []
   const ghosts: string[] = []
   if (mainId !== undefined) {
+    const mine = links.of.get(mainId)
     for (const id of rowIds) {
       if (id === mainId) continue
       const row: OverviewSessionRow | undefined = rows[id]
       if (row === undefined) continue
-      const parent = parentOf(id, rows)
+      const parentedByMain = mine?.has(id) === true
       /* A ghost needs no parent link and no running bit — that is exactly what the dead leg lost — only
          the record's own word that the node is still on the table. */
       if (row.running !== true) {
         if (undelivered.has(id)) ghosts.push(id)
-        else if (parent === mainId && mainWindowDebt && cutShortOf(derivedIn(derived, id).ending)) ghosts.push(id)
+        else if (parentedByMain && mainWindowDebt && cutShortOf(derivedIn(derived, id).ending)) ghosts.push(id)
         continue
       }
       if (isLegOf(id, named)) {
         movingLegs.push(id)
         continue
       }
-      if (parent === mainId) kids.push(id)
+      if (parentedByMain) kids.push(id)
     }
   }
   /* A leg the record has not delivered whose conversation the list no longer holds at all — deleted,
@@ -1177,41 +1152,76 @@ function standingOf(
   mainId: string | undefined,
   order: readonly string[],
   named: ReadonlySet<string> | undefined,
-  rows: Readonly<Record<string, OverviewSessionRow>>,
+  links: ChildLinks,
   derived: Readonly<Record<string, SessionDerived>>,
   moving: boolean,
 ): readonly string[] {
   return ghosts.filter((id) =>
-    !supersededByOf(id, mainId, order, named, rows, derived) && (isLegOf(id, named) || !moving)
+    !supersededByOf(id, mainId, order, named, links, derived) && (isLegOf(id, named) || !moving)
   )
 }
 
-/* Whether this conversation owes work nobody is doing — the one formula the ghost seat and
-    the rail bar share, so the two readers can never give one step two verdicts. The two words
-    it replaces were the same formula once each reader's own context is carried in:
-    - no readable ending: the record's stranded judgment is the only witness;
-    - a cell the record names: a ticket excuses (the cell's own `handed`), and a turn still
-      owed a wake (`yielding`) is a yield, not a quit. The bar reads this clause only after its
-      own three rescues below — the step standing still, no worker of its own moving, no yield —
-      so `yielding` is false there and the clause reduces to the bare `!handed` the bar has
-      always spelled;
-    - no cell of its own: a worker owes nobody a delivery, and only a turn the log cut short is
-      its break. A leg is record-named for a node — the notes name both — so the bar never reads
-      this word on this input; a caller that names a pipeline without its cell map does, and
-      keeps the leg's bare `!handed` there. */
-function alertOf(
-  id: string,
-  judgement: OverviewJudgement | undefined,
-  named: ReadonlySet<string> | undefined,
-  rowIds: readonly string[],
-  rows: Readonly<Record<string, OverviewSessionRow>>,
-  derived: Readonly<Record<string, SessionDerived>>,
-): boolean {
-  const cell = nodeIdOf(judgement, id) ?? ''
-  const ending = derivedIn(derived, id).ending
-  if (ending === undefined) return strandedOf(judgement, id)
-  if (cell.length === 0) return isLegOf(id, named) ? !handedOf(judgement, id) : ending.kind !== 'completed'
-  return !handedOf(judgement, id) && (ending.kind !== 'completed' || !yieldingOf(id, rowIds, rows, named, derived))
+/**
+ * One window's standing, in the order the drawing reads it: `waiting` (a person is owed a word),
+ * `delivered` (the record says the work is in and the conversation is over), `alert` (work is owed
+ * and nobody is doing it), or `null` (nothing to say).
+ *
+ * This is the **one** judgment the frame, the rail bar and a ghost seat read: each of them only
+ * organizes the inputs below — its own admission of the conversation, its own cell's verdict, and
+ * what its children are doing — so a step can never wear one word on one of the three and another
+ * on the next.
+ *
+ * - A gate decides first, and only a settled window stands at one: a gate is a stop, and a window
+ *   still running is being worked, so it is waiting on nobody.
+ * - A delivery is a verdict about a piece of work that is over: while the conversation still runs,
+ *   the record naming the node completed is the *previous* round's word, and stamping a moving
+ *   window with a check would claim a run that has not ended.
+ * - A debt is about work nobody is doing: the window must be at rest, and its own children must not
+ *   be running. A *sibling* leg still working is not this window's business — whether another step
+ *   of the line is busy says nothing about whether this one stopped owing its work.
+ * - `alert` is never read off the turn's own ending alone. DSH closes a turn with `completed`
+ *   whether the step handed its work in or gave up before it — the word says the model stopped
+ *   talking, never that the node was delivered — so the proof is the record's own: a **ticket**
+ *   handed in for the cell (a clean end owes the record a settle, not the reader a red frame), and
+ *   the record still owing the work.
+ * - An unreadable ending accuses nobody, unless the record's own claim outlived the session
+ *   (`stranded`): a silence is not a debt being dropped, and only the record can witness one.
+ * - A turn the log cut short (aborted, errored, interrupted) is a break, wherever it stands: a step
+ *   killed mid-round is not excused by a worker of its own coming home afterwards. A turn that
+ *   closed itself is a quit only while nothing of its own is on the way back — a child that came
+ *   home after this conversation's last word is a yield, and the notice that wakes it is still
+ *   crossing.
+ * - A conversation the record names no cell for owes nobody a delivery — a subagent's work is its
+ *   dispatcher's — so only a turn the log cut short is its break.
+ */
+type WindowVerdict = 'waiting' | 'delivered' | 'alert' | null
+
+function verdictOf(input: {
+  /** The record's verdict about the cell this conversation works; absent when it works none. */
+  readonly cell: OverviewCellVerdict | undefined
+  /** The list's own bit, negated: the rows will not move again. */
+  readonly settled: boolean
+  /** Whether the record calls this conversation's work handed in. */
+  readonly delivered: boolean
+  /** Whether the record still owes this conversation's work — its cell's, or the work it was dispatched for. */
+  readonly owed: boolean
+  /** Whether a child of its own is still running. */
+  readonly moving: boolean
+  /** Whether a child of its own came home after this conversation's last word. */
+  readonly yielding: boolean
+  /** How its last turn ended, verbatim; `undefined` when the log carried no `turn/end`. */
+  readonly ending: OverviewEnding | undefined
+}): WindowVerdict {
+  if (input.cell?.waiting === true && input.settled) return 'waiting'
+  if (input.delivered && input.settled) return 'delivered'
+  if (!input.settled || input.moving || !input.owed) return null
+  const ending = input.ending
+  /* No readable ending: the record's own claim outliving its session is the only witness there is. */
+  if (ending === undefined) return input.cell?.stranded === true ? 'alert' : null
+  if (input.cell === undefined) return cutShortOf(ending) ? 'alert' : null
+  if (input.cell.handed) return null
+  if (cutShortOf(ending)) return 'alert'
+  return input.yielding ? null : 'alert'
 }
 
 /**
@@ -1306,7 +1316,6 @@ function childSeatsOf(
   kids: readonly string[],
   standing: readonly string[],
   named: ReadonlySet<string> | undefined,
-  waiting: ReadonlySet<string>,
   rowIds: readonly string[],
   stock: WindowContext,
 ): OverviewWindow[] {
@@ -1321,32 +1330,29 @@ function childSeatsOf(
     seats.push(ending === undefined ? window : { ...window, ending })
   }
   /* The dead children stand after the moving seats. What one says is the thing the reader has to act
-      on: the line stands here. It says "broken" only when the debt is proved — the record's stranded
-      judgment (the claim is on disk and the session is gone), a step's last turn that did not close
-      itself or closed it with no ticket behind it, or a **subagent's** last turn the log cut short —
-      unless a person is the one owed (a gate), which is a different debt and is drawn as the breath.
-      A step resting between rounds keeps its window quietly, which is the truth about it.
-      A **subagent** that closed its own turn is never a break: its work is not its own to deliver —
-      it hands the turn back to the conversation that dispatched it, and that conversation reads the
-      result. Only a worker whose turn was cut (aborted, errored, interrupted) died owing the work,
-      which is the one case its red seat exists for. */
+      on: the line stands here. Its standing is the one judgment the frame and the rail bar read too
+      ({@link verdictOf}) — a person's gate as the breath, a debt nobody is working as the break — and a
+      seat exists only because the record owes the work, so it is owed by admission. A step resting
+      between rounds keeps its window quietly, which is the truth about it; a **subagent** that closed
+      its own turn is a hand-back, never a break (see the judgment's own words). */
   for (const id of standing) {
     if (isLegOf(id, named)) continue
     const window = windowFor(id, stock)
     if (window.title === null && window.rows.length === 0) continue
     const ending = derivedIn(stock.derived, id).ending
-    const gated = atGateOf(id, waiting, stock.rows)
-    /* The proof is whichever witness spoke: a ticket the cell never handed in, or — when the log
-        carried no word at all — the record's stranded judgment (the claim is on disk and the session is
-        gone). A cell that did hand a ticket in is no break, whoever still holds it: the engine settles
-        a clean end in its own time, and a record running behind its own session is a lag, not a fault.
-        Whether a cell is owed at all is read off the record (`nodeOf`), not off the caller's naming:
-        a session working a node can owe a ticket even when the caller said nothing about a pipeline. */
-    const broken = !gated && alertOf(id, stock.judgement, named, rowIds, stock.rows, stock.derived)
+    const verdict = verdictOf({
+      cell: cellOf(stock.judgement, id),
+      settled: true,
+      delivered: false,
+      owed: true,
+      moving: false,
+      yielding: yieldingOf(id, rowIds, stock.rows, stock.links, named, stock.derived),
+      ending,
+    })
     seats.push({
       ...window,
       settled: true,
-      ...(gated ? { waiting: true } : broken ? { alert: true } : {}),
+      ...(verdict === 'waiting' ? { waiting: true } : verdict === 'alert' ? { alert: true } : {}),
       ...(ending === undefined ? {} : { ending }),
     })
   }
@@ -1356,9 +1362,10 @@ function childSeatsOf(
 function legsOf(
   legIds: readonly string[],
   named: ReadonlySet<string> | undefined,
-  waiting: ReadonlySet<string>,
   rowIds: readonly string[],
   ownMoving: boolean,
+  delivered: ReadonlySet<string>,
+  undelivered: ReadonlySet<string>,
   stock: WindowContext,
 ): OverviewLeg[] {
   return legIds.map((id): OverviewLeg => {
@@ -1372,21 +1379,23 @@ function legsOf(
       rows: window.rows.length,
       readable: stock.rows[id] !== undefined,
     }
-    const gated = atGateOf(id, waiting, stock.rows)
-    /* A bar says the two verdicts a step can stand in and nothing else: a person's gate in the warn
-        ink, a debt nobody is working in the break's. Both are read the way the window's own frame reads
-        them — one ink, one fact — and a debt is read off the ticket the cell never handed in, never off
-        a sibling leg's progress: a parallel step still working is the line's own motion, and this bar
-        reports this step. A bar still moving wears neither, and a gate is only ever worn at rest: a
-        running step is being worked. A worker of this step's own that came home after its last word is
-        no break either: the bar waits for the notice to land, the way the frame does. */
-    if (gated) return { ...leg, waiting: true }
-    /* The bar's own rescues come first — a step still running is being worked, the main's own
-        work moving is the line at work, a yield is the notice still crossing — and then the one
-        debt formula the seat reads too. After these rescues `yielding` is false, so the formula's
-        yield clause folds away and the bar reads the same `!handed` it always has. */
-    if (stock.rows[id]?.running === true || ownMoving || yieldingOf(id, rowIds, stock.rows, named, stock.derived)) return leg
-    return alertOf(id, stock.judgement, named, rowIds, stock.rows, stock.derived) ? { ...leg, alert: true } : leg
+    /* A bar says the two words a step can stand in and nothing else: a person's gate in the warn ink,
+        a debt nobody is working in the break's. Both are the one judgment the window's own frame reads
+        ({@link verdictOf}) — the ruler and the page cannot give one step two words — and the inputs are
+        this bar's own: the list's running bit (a step being worked is at rest in nobody's sense), the
+        delivery the record names, the work the record still owes the step, and what its own children
+        are doing. */
+    const verdict = verdictOf({
+      cell: cellOf(stock.judgement, id),
+      settled: stock.rows[id]?.running !== true,
+      delivered: delivered.has(id),
+      owed: undelivered.has(id),
+      moving: ownMoving,
+      yielding: yieldingOf(id, rowIds, stock.rows, stock.links, named, stock.derived),
+      ending: derivedIn(stock.derived, id).ending,
+    })
+    if (verdict === 'waiting') return { ...leg, waiting: true }
+    return verdict === 'alert' ? { ...leg, alert: true } : leg
   })
 }
 
@@ -1425,17 +1434,17 @@ function legsOf(
  * one it is replacing. A **child** is never one of them, however it is drawn: a
  * seat on the stage is a conversation to read, not a step to switch to.
  *
- * The window's state facts are read here and nowhere else ({@link factsOf}), and every one of them
- * that is a word about a cell is read off the judgement packet the record assembled
- * ({@link OverviewJudgement}): `waiting` is the record naming this session's cell as one owing a
- * person a word **and the window being at rest** — a gate is a stop, and a conversation still
+ * The window's state is one judgment, read here and nowhere else ({@link verdictOf}): the frame, the
+ * rail bar and a ghost seat all carry that same answer, so one step can never wear two words on one
+ * page. Every answer that is a word about a cell is read off the judgement packet the record
+ * assembled ({@link OverviewJudgement}): `waiting` is the record naming this session's cell as one
+ * owing a person a word **and the window being at rest** — a gate is a stop, and a conversation still
  * running is being worked — `delivered` is that cell's entry saying the record calls the work
- * completed, and `alert` is a debt nobody is working — the record's stranded judgment and the
- * ticket the cell never handed in, read only while the line stands still (no leg of the pipeline
- * running) and only off a last turn that can be read. `settled` is the one fact that is the list's
- * own, not the record's: the running bit not being true. The check belongs to `delivered` alone: a
- * conversation going quiet is not a piece of work handed in, and a checkpoint's silence is why the
- * gate is drawn first.
+ * completed, and `alert` is a debt nobody is working: the record still owes the work, no ticket
+ * stands behind it, and nothing of the window itself is on the way back. `settled` is the one fact
+ * that is the list's own, not the record's: the running bit not being true. The check belongs to
+ * `delivered` alone: a conversation going quiet is not a piece of work handed in, and a checkpoint's
+ * silence is why the gate is drawn first.
  *
  * While a window's step streams, its two tail rows — each the newest slice of
  * one live buffer, read off the transient chunks the caller hands over — hang
@@ -1473,8 +1482,12 @@ export function readOverview(input: OverviewInput): OverviewReading {
      and its leg's row count never fold the same log twice. */
   const derived = derivedAll(input.events)
   const folded = foldsOnce(input.events)
+  /* The snapshot's parent links, scanned once: the seats, the rail's order, the yield test and the
+     watch list all read this index instead of the rows' `parentId` again. */
+  const links = childLinksOf(rows)
   const stock: WindowContext = {
     rows,
+    links,
     judgement,
     nodes: input.nodes,
     capacity: input.capacity,
@@ -1489,12 +1502,12 @@ export function readOverview(input: OverviewInput): OverviewReading {
   const mainId = choice?.id
   const main = mainId === undefined ? undefined : rows[mainId]
   const undelivered = new Set(owedSessions(judgement))
-  const rowIds = rowIdsOf(order, rows)
+  const rowIds = rowIdsOf(order, links)
   const mainWindowDebt = mainId === undefined ? false : debtOf(mainId, held, judgement)
-  const { kids, movingLegs, ghosts } = seatKindsOf(mainId, rowIds, rows, named, undelivered, mainWindowDebt, judgement, derived)
+  const { kids, movingLegs, ghosts } = seatKindsOf(mainId, rowIds, rows, links, named, undelivered, mainWindowDebt, judgement, derived)
   const moving = movingOf(movingLegs, kids, named, order, rows)
   const ownMoving = ownMovingOf(kids)
-  const standing = standingOf(ghosts, mainId, order, named, rows, derived, moving)
+  const standing = standingOf(ghosts, mainId, order, named, links, derived, moving)
   const self = text(input.ownSession)
   const legIds = legIdsOf(rowIds, undelivered, named, judgement, rows, waiting, mainId, self)
   const mainWindow = main === undefined || mainId === undefined
@@ -1502,29 +1515,26 @@ export function readOverview(input: OverviewInput): OverviewReading {
     : {
       ...windowFor(mainId, stock),
       ...factsOf({
+        cell: cellOf(judgement, mainId),
         settled: main.running !== true,
-        gated: atGateOf(mainId, waiting, rows),
         delivered: delivered.has(mainId),
         owed: mainWindowDebt,
         moving: ownMoving,
-        yielding: yieldingOf(mainId, rowIds, rows, named, derived),
-        handed: handedOf(judgement, mainId),
+        yielding: yieldingOf(mainId, rowIds, rows, links, named, derived),
         ending: derivedIn(derived, mainId).ending,
       }),
     }
   const anchors = dispatchAnchorsOf(mainId === undefined ? undefined : input.events?.[mainId])
-  const seats = childSeatsOf(kids, standing, named, waiting, rowIds, stock)
+  const seats = childSeatsOf(kids, standing, named, rowIds, stock)
   const drawn = seats.slice(-WINDOW_CAP)
-  const legs = legsOf(legIds, named, waiting, rowIds, ownMoving, stock)
+  const legs = legsOf(legIds, named, rowIds, ownMoving, delivered, undelivered, stock)
   /* The main's parented children, untruncated: the set the panel holds event windows open
       for. It is the raw admission universe — running seats, dead seats, ended children no seat
       keeps — deliberately wider than the drawn `children` (the five the cap kept), because each
       child's own log decides whether its seat stays and that log has to be open before the seat
-      exists. The snapshot's `byId` shape is read once, here, the model's own way; the ids come
-      out in the map's own key order, which the watch list reads as a set. */
-  const mainChildIds = mainId === undefined
-    ? []
-    : Object.keys(rows).filter((id) => parentOf(id, rows) === mainId)
+      exists. The parent links are read once where the reading opens its index; the ids come out in
+      the map's own key order, which the watch list reads as a set. */
+  const mainChildIds = mainId === undefined ? [] : [...(links.of.get(mainId) ?? [])]
   return {
     main: mainWindow,
     mainFrom: mainWindow === null || choice === undefined ? null : choice.from,

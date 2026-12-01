@@ -111,8 +111,13 @@ const BRIEF_HEAD = 160
  * A call's tool, as one category of work — DSH's own classification, quoted line for line from
  * `process-activity.ts`. A name outside it is a tool this classification does not know, and files
  * under the neutral `tools`, exactly as DSH files it.
+ *
+ * This is the model layer's **only** tool-name table: the full feed's row kind is a projection of
+ * these categories (`callKindOf` in `overview-fold.ts`), and the dispatch anchors recognise a
+ * dispatch by the `subagents` category here — so a tool added or renamed is named once, and the two
+ * drawings of the same conversation cannot file it differently.
  */
-function activityOf(name: string): BriefCategory {
+export function activityOf(name: string): BriefCategory {
   if (name === 'read') return 'read'
   if (name === 'read_image') return 'readImage'
   if (name === 'grep' || name === 'glob' || name.endsWith('_inspect')) return 'search'

@@ -8,44 +8,72 @@
  * pinned down here and nowhere else.
  */
 import type { SuperworkerReading, SuperworkerSourceState } from './records.ts'
-import type { CycleReading, CycleState, NodeBucket, NodeRank, NodeReading, ProjectReading } from './contract.ts'
+import type { CycleReading, NodeBucket, NodeRank, NodeReading, ProjectReading } from './contract.ts'
 
-export type { CycleState, NodeBucket, NodeRank }
+export type { NodeBucket, NodeRank }
 
 /** The keys of the detail's five groups: shelved, running, ready, not started, completed. */
 export type DetailGroupKey = 'shelved' | 'run' | 'ready' | 'wait' | 'done'
+
+/**
+ * Which column a card stands in, judged once for the whole layer: delivered, put out to wait, in
+ * somebody's hands, or not started — and, for the last, whether it may start now or still owes a
+ * prerequisite.
+ *
+ * The one judgment both boards read: the columns are this word listed out, and a card's bucket and
+ * rank are the same word seen through what it wears (the gate included). A second spelling of the
+ * order here is how one card's column and its mark once disagreed.
+ */
+export type NodeClass = 'completed' | 'shelved' | 'running' | 'ready' | 'blocked'
+
+/**
+ * The one classification of a card, in the record's own order of precedence: a delivered cell is
+ * delivered, a parked one is parked, a held one is in hand, and the rest is judged by whether it may
+ * start ({@link NodeReading.ready}, itself three criteria of the reading's).
+ *
+ * No gate is read here: a gate is what a card *wears*, not which column it stands in — a manual cell
+ * nobody has started is still the line's next work. {@link bucketOf} adds the gate on top.
+ */
+export function classify(node: NodeReading): NodeClass {
+  if (node.state === 'completed') return 'completed'
+  if (node.state === 'shelved') return 'shelved'
+  if (node.running) return 'running'
+  return node.ready ? 'ready' : 'blocked'
+}
 
 /**
  * The one bucket a card sits in: the per-node reading the boards' marks are all drawn from.
  *
  * The gate decides first — a cell that wants a person wants one whatever else it is also doing.
  * The shelved verdict is its own bucket (the mark for waiting); a manual or checkpoint gate is the
- * gate bucket. Then the line's hold, then the card's own state: `todo` and `done` never meet, so
- * their order judges nothing.
+ * gate bucket. Underneath, the card's {@link classify} answers: a held cell is `run`, a delivered one
+ * `done`, and the unstarted half `todo`.
  *
  * The criteria are the vocabulary's, judged here and nowhere else: which class a bucket wears on
  * each board is the drawing layer's own mapping.
  */
 export function bucketOf(node: NodeReading): NodeBucket {
   if (node.gate !== null) return node.gate.kind === 'shelved' ? 'shelved' : 'gate'
-  if (node.running) return 'run'
-  return node.state === 'completed' ? 'done' : 'todo'
+  const kind = classify(node)
+  if (kind === 'shelved') return 'shelved'
+  if (kind === 'running') return 'run'
+  return kind === 'completed' ? 'done' : 'todo'
 }
 
 /**
  * Where a card stands in the triage order: the bucket's own order, with the two halves of `todo`
  * kept apart — what may start outranks what still owes a prerequisite.
  *
- * The order is read off {@link bucketOf} rather than judged a second time, so the two readings of
- * one card cannot drift apart. It is an order and not a priority: a delivered card is not
- * unimportant, it is finished.
+ * The order is read off {@link bucketOf} and {@link classify} rather than judged a second time, so
+ * the two readings of one card cannot drift apart. It is an order and not a priority: a delivered
+ * card is not unimportant, it is finished.
  */
 export function rankOf(node: NodeReading): NodeRank {
   const bucket = bucketOf(node)
   if (bucket === 'gate' || bucket === 'shelved') return 0
   if (bucket === 'run') return 1
-  if (bucket === 'todo') return node.ready ? 2 : 3
-  return 4
+  if (bucket === 'done') return 4
+  return classify(node) === 'ready' ? 2 : 3
 }
 
 /**
@@ -87,15 +115,6 @@ export function belongsTo(node: NodeReading, cycleId: string): boolean {
 export function dispatchCycleOf(node: NodeReading): string | null {
   const owners = ownersOf(node)
   return owners[owners.length - 1] ?? null
-}
-
-/**
- * A line's own state, in one of the record's five words: `paused` (the explicit pause bit), `archived`
- * (its subgraph is fully delivered and nothing is held), `running` (holding nodes), `waiting` (stopped
- * at a human gate), or `idle`. Computed once on `CycleReading.state`.
- */
-export function lineStateOf(cycle: CycleReading): CycleState {
-  return cycle.state
 }
 
 /**

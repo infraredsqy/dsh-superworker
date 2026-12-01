@@ -106,8 +106,10 @@ export interface NodeReading {
   readonly title?: string
   readonly state: NodeState
   /**
-   * Running: at that moment some cycle holds it and it is not yet completed;
-   * the cycle records' holdings are the authority.
+   * Running: at that moment its state is `todo` and some cycle holds it; the cycle records' holdings
+   * are the authority for the hold, and the card's own state decides whether a hold is running at all.
+   * A `shelved` cell is parked waiting on a person even while a line still holds it — the parked
+   * verdict wins over the hold — and a delivered cell is never running.
    */
   readonly running: boolean
   /**
@@ -360,7 +362,7 @@ export interface InstructionReading {
 /** Each of the four columns on the word table, mutually exclusive: a node appears in exactly one. */
 export interface ColumnReadings {
   readonly completed: readonly NodeReading[]
-  /** Running: held by some cycle at that moment and not yet completed. */
+  /** Running: in somebody's hands at that moment — its state is `todo` and a cycle holds it (see {@link NodeReading.running}). */
   readonly running: readonly NodeReading[]
   /** Shelved: parked waiting for a person at that moment; when there are none, the column is an empty list — not drawn, and no 0 written. */
   readonly shelved: readonly NodeReading[]

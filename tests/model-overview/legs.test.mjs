@@ -244,16 +244,23 @@ test('a ticket in hand quiets both shapes; a completed turn without one breaks t
   assert.equal('alert' in seatDone.children[0], false, 'a worker that closed its own turn was drawn as a break')
 })
 
-test('a yield rescues before the formula: the bar waits for its worker\'s notice, the cut-short seat does not', () => {
-  /* The leg's own worker is still running — the notice that wakes the leg is crossing,
-     so the bar says nothing yet, whatever the last turn's word was. */
-  const leg = legScene(turnEnd(6, 'aborted', 'user'), { worker: true })
-  assert.equal('alert' in leg.legs[1], false, 'a leg yielding to its own worker was drawn as the break')
+test('a yield rescues a turn that closed itself, on the bar as on the seat; a cut-short turn it never rescues', () => {
+  /* A worker of this step's own is still running — the notice that wakes the step is crossing. That
+   * rescues a turn the step closed itself: it yielded to work of its own, and nothing is stuck. It does
+   * not rescue a turn the log cut short (aborted, errored, interrupted): a step killed mid-round died
+   * owing the work, and a worker coming home afterwards cannot wake it. One judgment, so the bar and
+   * the seat say the same thing. */
+  const legCut = legScene(turnEnd(6, 'aborted', 'user'), { worker: true })
+  assert.equal(legCut.legs[1].alert, true, 'a yield rescued a turn the log had cut short on the bar')
 
-  /* On a seat with a cell of its own the same yield rescues only a turn that closed
-     itself: a turn the log cut short is still the break the seat exists to show. */
   const seatCut = seatScene(turnEnd(6, 'aborted', 'user'), { worker: true })
-  assert.equal(seatCut.children[0].alert, true, 'a yield rescued a turn the log had cut short')
+  assert.equal(seatCut.children[0].alert, true, 'a yield rescued a turn the log had cut short on the seat')
+
+  const legDone = legScene(turnEnd(6, 'completed'), { worker: true })
+  assert.equal('alert' in legDone.legs[1], false, 'a step whose own worker is still on its way back was drawn as the break')
+
+  const seatDone = seatScene(turnEnd(6, 'completed'), { worker: true })
+  assert.equal('alert' in seatDone.children[0], false, 'a worker whose own child is still running was drawn as the break')
 })
 
 test('one session\'s events table is walked a bounded number of times, however many seats, bars and ghosts read it', () => {

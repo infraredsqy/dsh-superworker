@@ -5,33 +5,41 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { endingOf, readOverview } from '../../src/model/index.ts'
+import { readOverview } from '../../src/model/index.ts'
 import { MAIN, snapshot, mainRow, childRow, said, turnEnd, packetOf, mainAlone, oneChild, OWED_NODE } from './helpers.mjs'
 /* ---- how the last turn ended --------------------------------------------
  *
  * DSH's own `turn/end` reason, folded to its `kind` and — on a cancellation —
- * the `cause` under it. The fact is carried verbatim: this reading judges
- * nothing about it, the drawing words it. The last one in the log wins, since a
- * log holds every turn the conversation ran; a kind this reading has never seen
- * is still an ending and is never read as `completed`; and a log with no
- * `turn/end`, or one nothing can be read off, names no ending at all — which is
- * not the same as "it ended well".
+ * the `cause` under it, read off the window the reading draws. The fact is
+ * carried verbatim: this reading judges nothing about it, the drawing words it.
+ * The last one in the log wins, since a log holds every turn the conversation
+ * ran; a kind this reading has never seen is still an ending and is never read
+ * as `completed`; and a log with no `turn/end`, or one nothing can be read off,
+ * names no ending at all — which is not the same as "it ended well".
  */
 
+/** The ending the reading carries for one conversation's own log: the window's own field, no helper in between. */
+function endingIn(events) {
+  return readOverview({
+    sessions: snapshot([MAIN], { [MAIN]: mainRow(MAIN) }),
+    events: { [MAIN]: events },
+  }).main.ending
+}
+
 test('the last turn/end wins: the ending is what the conversation did last', () => {
-  assert.deepEqual(endingOf([turnEnd(1, 'completed'), turnEnd(2, 'aborted', 'user')]), { kind: 'aborted', cause: 'user' })
+  assert.deepEqual(endingIn([turnEnd(1, 'completed'), turnEnd(2, 'aborted', 'user')]), { kind: 'aborted', cause: 'user' })
   /* A turn that ended well after a cancelled one: the cancellation is history, not the ending. */
-  assert.deepEqual(endingOf([turnEnd(1, 'aborted', 'parent'), turnEnd(2, 'completed')]), { kind: 'completed' })
+  assert.deepEqual(endingIn([turnEnd(1, 'aborted', 'parent'), turnEnd(2, 'completed')]), { kind: 'completed' })
 })
 
 test('no turn/end, or one nothing can be read off: no ending at all, and nothing throws', () => {
-  assert.equal(endingOf([said(1, undefined, '一句话')]), undefined, 'a log with no turn/end named an ending')
-  assert.equal(endingOf([]), undefined)
-  assert.equal(endingOf(undefined), undefined)
-  assert.equal(endingOf([{ type: 'turn/end' }]), undefined, 'an ending with no data named a kind')
-  assert.equal(endingOf([{ type: 'turn/end', data: 'nonsense' }]), undefined)
-  assert.equal(endingOf([{ type: 'turn/end', data: { reason: 5 } }]), undefined)
-  assert.equal(endingOf([{ type: 'turn/end', data: { reason: {} } }]), undefined, 'an ending with no kind named one')
+  assert.equal(endingIn([said(1, undefined, '一句话')]), undefined, 'a log with no turn/end named an ending')
+  assert.equal(endingIn([]), undefined)
+  assert.equal(endingIn(undefined), undefined)
+  assert.equal(endingIn([{ type: 'turn/end' }]), undefined, 'an ending with no data named a kind')
+  assert.equal(endingIn([{ type: 'turn/end', data: 'nonsense' }]), undefined)
+  assert.equal(endingIn([{ type: 'turn/end', data: { reason: 5 } }]), undefined)
+  assert.equal(endingIn([{ type: 'turn/end', data: { reason: {} } }]), undefined, 'an ending with no kind named one')
 })
 
 /* ---- the main window's facts: settled, waiting, delivered, alert ----------
@@ -247,11 +255,20 @@ test('no alert on a turn whose own work has already come home: the notice is sti
   assert.equal(cut.children[0].alert, true, 'a subagent whose turn died was drawn quietly')
 })
 
-test('no alert on an unreadable ending: an unknown ending is never accused', () => {
-  /* The node is stranded, but the log carries no turn/end to read: there is nothing to go on, and a
-   * debt is not proved broken by a silence. */
-  const reading = factScene({ stranded: [OWED_NODE] })
-  assert.equal('alert' in reading.main, false, 'a window with no turn/end to read was accused')
+test('a silence accuses nobody by itself; the record\'s claim outliving its session is the one witness', () => {
+  /* No turn/end to read: the log says nothing, and a silence is not a debt being dropped. The node is
+   * still held by a line, so the work is owed, and the window stays quiet — no ending, no accusation. */
+  const held = factScene({ held: [MAIN] })
+  assert.equal('alert' in held.main, false, 'a window with no turn/end to read was accused')
+
+  /* The record's own claim — a claim on disk whose session is gone — is the one witness a silence
+   * leaves, and it is the same word the rail bar and a ghost seat wear: one judgment for one step. */
+  const stranded = factScene({ stranded: [OWED_NODE] })
+  assert.equal(stranded.main.alert, true, 'the record\'s claim outlived the session and the frame said nothing')
+
+  /* A delivery still wins over it: the record's word is the check, and a check is no break. */
+  const delivered = factScene({ delivered: [MAIN], stranded: [OWED_NODE] })
+  assert.equal('alert' in delivered.main, false, 'a delivered window was drawn as broken')
 })
 
 test('a running window never alerts: a debt is about work nobody is doing', () => {

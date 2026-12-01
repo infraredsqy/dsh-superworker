@@ -33,7 +33,7 @@ test('each row carries what it is, the one body, and the whole content', () => {
       'c-1': [
         said(1, '先看先例', '条目级合并要认出插件自己声明的域。覆盖和缺省分开存。'),
         call(2, 'call-1', 'read', { file_path: 'src/model/contract.ts' }),
-        call(3, 'call-2', 'str_replace_editor', { file_path: 'packages/superworker-core/merge.ts' }),
+        call(3, 'call-2', 'edit', { file_path: 'packages/superworker-core/merge.ts' }),
         call(4, 'call-3', 'subagent', { description: '同步 merge 一节', prompt: '…' }),
       ],
     },
@@ -46,6 +46,28 @@ test('each row carries what it is, the one body, and the whole content', () => {
   assert.equal(rows[2].text, 'src/model/contract.ts')
   assert.equal(rows[3].text, 'packages/superworker-core/merge.ts')
   assert.equal(rows[4].text, '同步 merge 一节')
+})
+
+test('one tool table: the feed files a name the way the concise drawing files it', () => {
+  /* The feed's row kind is a projection of DSH's own tool categories, so a name outside the row
+   * vocabulary the fold once spelled by hand stays in step with the concise line above it: a command
+   * DSH files under `commands` (or `code`) draws as a run, and a name DSH does not know — the retired
+   * `str_replace_editor` — draws as the neutral tool, named as itself rather than as a write. */
+  const reading = readOverview({
+    sessions: snapshot([MAIN, 'c-1'], { [MAIN]: mainRow(MAIN), 'c-1': childRow('c-1', MAIN) }),
+    events: {
+      'c-1': [
+        call(1, 'call-1', 'exec_command', { command: 'npx vitest run superworker-core' }),
+        call(2, 'call-2', 'run_code', { code: 'print(1)' }),
+        call(3, 'call-3', 'str_replace_editor', { file_path: 'packages/superworker-core/merge.ts' }),
+        call(4, 'call-4', 'grep', { pattern: 'merge' }),
+      ],
+    },
+  })
+  const rows = reading.children[0].rows
+  assert.deepEqual(rows.map((r) => r.kind), ['run', 'run', 'tool', 'tool'], `the feed filed ${rows.map((r) => r.kind)}`)
+  assert.equal(rows[0].text, 'npx vitest run superworker-core', 'a command DSH knows drew its command, not its tool name')
+  assert.equal(rows[2].text, 'str_replace_editor', 'a name DSH does not know was named as something else')
 })
 
 test("a run's output folds a second run row after the command; other tools' results fold to nothing", () => {

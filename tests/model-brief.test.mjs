@@ -128,8 +128,8 @@ test('the tools DSH groups together are grouped here too', () => {
     call('write', 'edit', 3),
     call('write', 'str_replace_editor', 4),
   ])
-  /* `str_replace_editor` is a write in this panel's own row vocabulary and an unknown tool in DSH's
-     classification, which files it under `tools`: the words follow DSH, and the row kind does not. */
+  /* `str_replace_editor` is a name DSH's classification does not know, so it files under `tools` —
+     and the full feed's row for it is the neutral `tool` too: one tool table, one answer. */
   assert.deepEqual(out[0].categories, ['search', 'readImage', 'edit', 'tools'])
 })
 

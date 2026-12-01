@@ -42,6 +42,12 @@ interface LineWork {
    * one's first walk over its whole life). `null` when not one of them carries a duration.
    */
   readonly seconds: number | null
+  /**
+   * How many of those cells carried a duration: the granularity {@link LineWork.seconds} was summed
+   * at, taken by the same walk that summed it — so "how long" and "over how many cells" cannot part
+   * ways.
+   */
+  readonly measuredCells: number
 }
 
 /** Which line each cell landed on, and the work every line that landed a cell stands for. */
@@ -105,41 +111,47 @@ function ownershipOf(project: ProjectReading, archived: readonly CycleReading[])
     /* A line that owns nothing has nothing to fold: drawing its card would put an empty box on the
      * page, and its name is not a reading of any cell. */
     if (nodeIds.length === 0) continue
-    work.push({ cycleId: cycle.id, nodeIds, seconds: measuredOf(nodeIds, project) })
+    work.push({ cycleId: cycle.id, nodeIds, ...measuredOf(nodeIds, project) })
   }
   return { work, ofCell }
 }
 
 /**
- * What these cells measured: their own duration readings summed.
+ * What these cells measured: their own duration readings summed, and how many of them carried one.
  *
  * Each cell contributes the reading `NodeReading.seconds` states for it — its first walk over the
  * record's whole life, whoever walked it — so a milestone never states a second figure for work the
  * board already put a number on. A cell the record wrote no duration for is skipped rather than
  * counted as no time, and a set of cells none of which carries a duration has no measurement at all
- * (`null`, never `0`).
+ * (`null`, never `0`). The count comes out of the same walk as the sum, because it is the same
+ * question asked of the same cells: how far the sum reaches.
  * @param nodeIds - The cells the sum is over, in reading order.
  * @param project - The reading at one moment; its cells are the whole input.
  */
-function measuredOf(nodeIds: readonly string[], project: ProjectReading): number | null {
+function measuredOf(nodeIds: readonly string[], project: ProjectReading): { seconds: number | null; measuredCells: number } {
   let total = 0
-  let measured = false
+  let measuredCells = 0
   for (const id of nodeIds) {
     const seconds = project.nodeById[id]?.seconds ?? null
     if (seconds === null) continue
     total += seconds
-    measured = true
+    measuredCells += 1
   }
-  return measured ? total : null
+  return { seconds: measuredCells === 0 ? null : total, measuredCells }
 }
 
 /**
  * Every archived line that still owns a cell, in record order.
  * @param project - The reading at one moment; its cycles, cells and edges are the whole input.
  */
-export function readMilestones(project: ProjectReading): readonly MilestoneReading[] {
+/**
+ * Every archived line that still owns a cell, in record order, together with the per-line work the
+ * totals are summed from — one fold, so a card and the plate over it read the same measurement.
+ * @param project - The reading at one moment; its cycles, cells and edges are the whole input.
+ */
+function foldOf(project: ProjectReading): { readonly milestones: readonly MilestoneReading[]; readonly work: readonly LineWork[] } {
   const archived = project.cycles.filter((cycle) => cycle.state === 'archived')
-  if (archived.length === 0) return []
+  if (archived.length === 0) return { milestones: [], work: [] }
   const { work, ofCell } = ownershipOf(project, archived)
   const byId = new Map(archived.map((cycle) => [cycle.id, cycle]))
 
@@ -159,11 +171,11 @@ export function readMilestones(project: ProjectReading): readonly MilestoneReadi
     if (owed !== undefined && owed !== waiting) add(down, owed, edge.to)
   }
 
-  const out: MilestoneReading[] = []
+  const milestones: MilestoneReading[] = []
   for (const line of work) {
     const cycle = byId.get(line.cycleId)
     if (cycle === undefined) continue
-    out.push({
+    milestones.push({
       cycleId: cycle.id,
       /* The line's own work kind, said once on the card: read off the cycle reading the card folds,
        * never judged again here. */
@@ -177,7 +189,15 @@ export function readMilestones(project: ProjectReading): readonly MilestoneReadi
       ...field('title', cycle.title),
     })
   }
-  return out
+  return { milestones, work }
+}
+
+/**
+ * Every archived line that still owns a cell, in record order.
+ * @param project - The reading at one moment; its cycles, cells and edges are the whole input.
+ */
+export function readMilestones(project: ProjectReading): readonly MilestoneReading[] {
+  return foldOf(project).milestones
 }
 
 /** The latest delivery among these cells; `null` when not one of them was delivered at a known moment. */
@@ -221,28 +241,27 @@ export function byDelivery(milestones: readonly MilestoneReading[]): readonly Mi
  * cells and not others: a record whose lines were partly unmeasured has a time that is the measured
  * cells' total and not the project's, and the plate has to be able to say which it is printing. The
  * line-level count ({@link AchievementsReading.measuredLines}) is stated beside it for the same
- * reason. Both are counts of the list this reading already carries, not second statistics.
+ * reason. Both are summed off the per-line measurement the fold already took, never off a second
+ * walk of the same cells.
  * @param project - The reading at one moment; its cycles, cells and their steps are the whole input.
  */
 export function readAchievements(project: ProjectReading): AchievementsReading {
-  const milestones = byDelivery(readMilestones(project))
+  const { milestones, work } = foldOf(project)
+  const ordered = byDelivery(milestones)
   let nodes = 0
   let measured = 0
   let measuredLines = 0
   let measuredCells = 0
-  for (const milestone of milestones) {
-    nodes += milestone.count
-    for (const id of milestone.nodeIds) {
-      if ((project.nodeById[id]?.seconds ?? null) === null) continue
-      measuredCells += 1
-    }
-    if (milestone.seconds === null) continue
-    measured += milestone.seconds
+  for (const line of work) {
+    nodes += line.nodeIds.length
+    measuredCells += line.measuredCells
+    if (line.seconds === null) continue
+    measured += line.seconds
     measuredLines += 1
   }
   return {
-    milestones,
-    achievements: milestones.length,
+    milestones: ordered,
+    achievements: ordered.length,
     nodes,
     seconds: measuredCells === 0 ? null : measured,
     measuredLines,

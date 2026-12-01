@@ -13,6 +13,7 @@
  * here, beside the only code that builds them.
  */
 import { asRecord, text } from './fields.ts'
+import { activityOf } from './brief.ts'
 
 /** One event of a session's own log, as far as the fold reads it. */
 export interface OverviewEvent {
@@ -68,18 +69,27 @@ export interface OverviewRow {
   readonly live?: boolean
 }
 
-/** The drawn row each tool name folds into. A name outside the four sets is a tool this fold does not know, and folds as the neutral `tool`. */
-const READ_TOOLS: ReadonlySet<string> = new Set(['read', 'read_image'])
-const WRITE_TOOLS: ReadonlySet<string> = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor'])
-const RUN_TOOLS: ReadonlySet<string> = new Set(['bash', 'pwsh'])
-const DISPATCH_TOOLS: ReadonlySet<string> = new Set(['subagent', 'subagent_fork', 'subagent_continue', 'ralph'])
-
+/** The drawn row each tool name folds into: the category the concise drawing files that name under, seen
+ *  as a row kind. The tool table is one table ({@link activityOf} in `brief.ts`, DSH's own classification
+ *  quoted): a name this layer read off a second list would fall in one category on the feed and another
+ *  on the concise line above it. A category with no row of its own — a search, a plan, a question — folds
+ *  as the neutral `tool`. */
 function callKindOf(name: string): OverviewRowKind {
-  if (READ_TOOLS.has(name)) return 'read'
-  if (WRITE_TOOLS.has(name)) return 'write'
-  if (RUN_TOOLS.has(name)) return 'run'
-  if (DISPATCH_TOOLS.has(name)) return 'dispatch'
-  return 'tool'
+  switch (activityOf(name)) {
+    case 'read':
+    case 'readImage':
+      return 'read'
+    case 'write':
+    case 'edit':
+      return 'write'
+    case 'commands':
+    case 'code':
+      return 'run'
+    case 'subagents':
+      return 'dispatch'
+    default:
+      return 'tool'
+  }
 }
 
 /**
@@ -401,7 +411,7 @@ export function dispatchAnchorsOf(events: readonly OverviewEvent[] | undefined):
     const data = asRecord(event.data)
     if (type === 'tool/call') {
       const name = text(data?.name)
-      if (name === undefined || !DISPATCH_TOOLS.has(name)) continue
+      if (name === undefined || activityOf(name) !== 'subagents') continue
       const callId = text(data?.callId)
       if (callId === undefined) continue
       dispatches.add(callId)

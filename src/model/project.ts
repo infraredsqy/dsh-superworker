@@ -5,9 +5,10 @@
  * What each entry looks like at that moment is stated by its own fields:
  * moments are cut by that moment, the record's own word counts only if it was
  * written before the record's own last-modified moment, and a moment absent
- * from the records stays empty — never filled with 0. Running is judged by
- * the cycle records' holdings: who is working a node is recorded on the cycle
- * side, and the card's own fields only answer "completed or not".
+ * from the records stays empty — never filled with 0. Running is judged by the
+ * cycle records' holdings read with the card's own state: a line holds a cell,
+ * but the cell is running only while it reads not started — a parked verdict
+ * wins over the hold, and the card's own fields answer "completed or not".
  *
  * Which line a cell belongs to is the record's explicit coloring (`nodes` of
  * the cycle) plus the claims it holds right now; the steps a cell walked are a
@@ -34,7 +35,7 @@ import { readGraph } from './graph.ts'
 import { readInstructions } from './instructions.ts'
 import { readPool } from './pool.ts'
 import { readSparks } from './spark.ts'
-import { belongsTo, ownersOf } from './reading.ts'
+import { belongsTo, classify, ownersOf } from './reading.ts'
 
 /** The two verdicts that mean not completed: on a card, the node is shelved. */
 const PARKED_RESULTS = new Set(['failed', 'stopped'])
@@ -536,6 +537,10 @@ function cycleUnfinished(
  * delivered and is shelved stops a line that does not say `when_shelved=continue`. The other stop the
  * engine has (`stop_after_nodes`) is a count, not a person, so it reads as `idle` here — the same word
  * the engine gives it.
+ *
+ * The checkpoint is asked of the node's own gate and nowhere else ({@link gateOf}): the delivery, the
+ * approval and whether a dependent's pickup has already released the line are one judgment, and a line
+ * that re-spelled them could stand at a gate its cell says is not there.
  */
 function cycleWaiting(
   cycle: CutCycle,
@@ -545,14 +550,7 @@ function cycleWaiting(
   if (last === null || last.node === undefined) return false
   const node = nodeById[last.node]
   if (node === undefined) return false
-  if (
-    last.result === 'completed' &&
-    node.state === 'completed' &&
-    node.mode === 'checkpoint' &&
-    !approvedDelivery(node.completedAt, node.approvedAt)
-  ) {
-    return true
-  }
+  if (node.gate?.kind === 'checkpoint') return true
   return last.result !== 'completed' && cycle.whenShelved !== 'continue' && node.state === 'shelved'
 }
 
@@ -574,7 +572,10 @@ function finishCycle(
   }
 }
 
-/** Each of the reading columns: mutually exclusive, a node appears in exactly one. */
+/**
+ * Each of the reading columns: mutually exclusive, a node appears in exactly one. The judgment is
+ * {@link classify}'s and only listed out here — the boards' buckets and ranks are that same word.
+ */
 function columnsOf(nodes: readonly NodeReading[]): ColumnReadings {
   const completed: NodeReading[] = []
   const running: NodeReading[] = []
@@ -583,13 +584,24 @@ function columnsOf(nodes: readonly NodeReading[]): ColumnReadings {
   const ready: NodeReading[] = []
   const blocked: NodeReading[] = []
   for (const node of nodes) {
-    if (node.state === 'completed') completed.push(node)
-    else if (node.state === 'shelved') shelved.push(node)
-    else if (node.running) running.push(node)
-    else {
-      todo.push(node)
-      if (node.ready) ready.push(node)
-      else blocked.push(node)
+    switch (classify(node)) {
+      case 'completed':
+        completed.push(node)
+        break
+      case 'shelved':
+        shelved.push(node)
+        break
+      case 'running':
+        running.push(node)
+        break
+      case 'ready':
+        todo.push(node)
+        ready.push(node)
+        break
+      case 'blocked':
+        todo.push(node)
+        blocked.push(node)
+        break
     }
   }
   return { completed, running, shelved, todo, ready, blocked }

@@ -31,6 +31,10 @@
  * the standing preset over the inherited route, so the pipeline's own choice rides in as a durable
  * selection, not as a hope.
  *
+ * Which round a review node walks, which session it forks from and whether the host compacts first
+ * are derived here from the records alone ({@link reviewForkPlan}): they are the opener's own plan
+ * and no panel reading, so they live where they are used rather than in the model layer.
+ *
  * Every other step is the ordinary open's: the launch prompt read out of the record store, the
  * session noted on the node, the watch point armed before the first instruction — the dispatch
  * answers "the session is out" and nothing further. A refusal here travels as an open refusal; the
@@ -46,10 +50,74 @@ import { RECORD_LAUNCH, RECORD_ROUTES, RECORD_SESSIONS, RECORD_SOURCES, HOST_CAP
 import { isAbsent, readWholeFile, type SuperworkerScope } from './records.ts'
 import { agentsOf, canonicalRootOf, compactionSeamOf, fullRouteOf, logLineOf, messageOf, sessionControllerOf } from './seams.ts'
 import { noteOpenedSession } from './session-note.ts'
-import { reviewForkPlan } from '../model/review.ts'
+import type { SuperworkerCycle, SuperworkerNode } from '../model/records.ts'
 
 /** The identity the shipped review plugin dedupes its rounds by: the node record's `inserted_by`. */
 export const REVIEW_INSERTED_BY = 'review'
+
+/** One review round's dispatch plan: which round, which node it follows, and whether to compact first. */
+export interface ReviewForkPlan {
+  /** Which round this node walks (1 = forked from the routing conversation's anchor). */
+  readonly round: number
+  /** The previous round's review node; `null` on round 1. */
+  readonly previous: string | null
+  /** Whether the host compacts the forked session before the round's task goes in (round 2 and on). */
+  readonly compact: boolean
+}
+
+/** The two fields of a node record this plan reads: the identity it was laid down by, and when that round closed. */
+type ReviewForkNode = Pick<SuperworkerNode, 'inserted_by' | 'completed_at'>
+
+/** Whether one cell of a record names the identity: a string that equals it. */
+function namesIdentity(node: ReviewForkNode | undefined, identity: string): boolean {
+  return node !== undefined && node.inserted_by === identity
+}
+
+/**
+ * The dispatch plan of one review node, `null` when the node in hand does not carry the identity —
+ * the opener's one gate before any record is parsed further.
+ *
+ * The round reading: at the drain the plugin counts the review nodes already in the line's subgraph
+ * and adds one; by dispatch time that count includes the node in hand, so the round is the count
+ * itself. The fork source for round 1 is the line's route-session anchor; from round 2 on it is the
+ * previous round's review session — the one whose completion moment is the latest, which is the
+ * round that just closed. The plugin's own round counting at the drain is the same arithmetic seen
+ * from one step earlier.
+ *
+ * @param cycle - The line's record, as the cycles table carries it.
+ * @param nodes - The node table, as the ideas record carries it.
+ * @param nodeId - The node being dispatched.
+ * @param identity - The plugin identity the node must carry (`inserted_by`).
+ */
+export function reviewForkPlan(
+  cycle: SuperworkerCycle,
+  nodes: Readonly<Record<string, ReviewForkNode>>,
+  nodeId: string,
+  identity: string,
+): ReviewForkPlan | null {
+  if (!namesIdentity(nodes[nodeId], identity)) return null
+  const subgraph = Array.isArray(cycle.nodes)
+    ? cycle.nodes.filter((id): id is string => typeof id === 'string' && id !== '')
+    : []
+  const rounds = subgraph.filter((id) => id !== nodeId && namesIdentity(nodes[id], identity))
+  // Round 1 when nothing review-shaped preceded this node on the line (an uncolored or hand-copied
+  // review node dispatches as the first round): the anchor decides, not the count.
+  const round = rounds.length + 1
+  // The previous round: the latest completion moment among the earlier rounds. The microsecond
+  // spelling sorts as text; a node that never completed (rewritten, or completed_at cleared) sorts
+  // lowest, and the subgraph's own order breaks what ties are left.
+  let previous: string | null = null
+  let at = ''
+  for (const id of rounds) {
+    const moment = nodes[id]?.completed_at
+    const key = typeof moment === 'string' ? moment : ''
+    if (previous === null || key >= at) {
+      previous = id
+      at = key
+    }
+  }
+  return { round, previous: round === 1 ? null : previous, compact: round >= 2 }
+}
 
 /** What one open brought back — the same shape the ordinary open answers with. */
 export type ReviewOpenOutcome =
@@ -135,20 +203,20 @@ export async function openReviewSession(
 
   // The plan, off the two records: which round, which node it follows. An unreadable record table
   // is a refusal naming the file — a fallback open would silently lose the fork chain.
-  let cycleRecord: { nodes?: unknown; path?: unknown } | undefined
-  let nodes: Record<string, { inserted_by?: unknown; completed_at?: unknown }> = {}
+  let cycleRecord: SuperworkerCycle | undefined
+  let nodes: Record<string, ReviewForkNode> = {}
   try {
     const state: unknown = JSON.parse(await readWholeFile(port, scope, RECORD_SOURCES.cycles, signal))
     const table = (state as { cycles?: unknown } | null)?.cycles
     if (Array.isArray(table)) {
       cycleRecord = table.find((row) => row !== null && typeof row === 'object' && (row as { id?: unknown }).id === cycle) as
-        | { nodes?: unknown; path?: unknown }
+        | SuperworkerCycle
         | undefined
     }
     const ideas: unknown = JSON.parse(await readWholeFile(port, scope, RECORD_SOURCES.nodes, signal))
     const held = (ideas as { nodes?: unknown } | null)?.nodes
     if (held !== null && typeof held === 'object' && !Array.isArray(held)) {
-      nodes = held as Record<string, { inserted_by?: unknown; completed_at?: unknown }>
+      nodes = held as Record<string, ReviewForkNode>
     }
   } catch (error) {
     if (isAbsent(error)) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node} (no records to plan from)` }

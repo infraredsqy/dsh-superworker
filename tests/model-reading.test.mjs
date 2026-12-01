@@ -1,7 +1,8 @@
 /* Two judgments the panel needs before it can put words on the screen: whether the five sources all
  * landed on the same outcome, and which nodes a cycle's detail section collects. Plus the readings
  * the drawing layer consumes instead of judging again: a card's bucket, its place in the triage
- * order, the one moment it speaks of, which line owns it, and a line's own state word.
+ * order, the one moment it speaks of, which line owns it, and a line's own state word — the cycle
+ * reading's `state` field, which no helper restates.
  *
  * What is locked are the criteria themselves — an empty set does not count as "all present", a line's
  * explicit `nodes` subgraph plus its claims is the whole ownership reading (the steps a cell walked
@@ -12,7 +13,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { belongsTo, bucketOf, dispatchCycleOf, everySourceIs, lineStateOf, nodesOf, ownersOf, rankOf, readProject } from '../src/model/index.ts'
+import { belongsTo, bucketOf, dispatchCycleOf, everySourceIs, nodesOf, ownersOf, rankOf, readProject } from '../src/model/index.ts'
 import { cycle, node, record } from './helpers/record-fixtures.mjs'
 
 function readingWithSources(sources) {
@@ -297,10 +298,10 @@ test('a cycle\'s state is the record\'s five words, in the record\'s own order: 
     ],
   }))
 
-  assert.equal(lineStateOf(reading.cycleById.c1), 'waiting', 'stopped on a shelved last step -> waiting')
-  assert.equal(lineStateOf(reading.cycleById.c2), 'running', 'holding a node -> running')
-  assert.equal(lineStateOf(reading.cycleById.c3), 'waiting', 'stopped on an unapproved checkpoint -> waiting')
-  assert.equal(lineStateOf(reading.cycleById.c4), 'idle', 'nothing colored, nothing held, nothing walked -> idle')
-  assert.equal(lineStateOf(reading.cycleById.c5), 'archived', 'a fully delivered subgraph with nothing held -> archived')
-  assert.equal(lineStateOf(reading.cycleById.c6), 'paused', 'the pause bit dominates running and waiting alike')
+  assert.equal(reading.cycleById.c1.state, 'waiting', 'stopped on a shelved last step -> waiting')
+  assert.equal(reading.cycleById.c2.state, 'running', 'holding a node -> running')
+  assert.equal(reading.cycleById.c3.state, 'waiting', 'stopped on an unapproved checkpoint -> waiting')
+  assert.equal(reading.cycleById.c4.state, 'idle', 'nothing colored, nothing held, nothing walked -> idle')
+  assert.equal(reading.cycleById.c5.state, 'archived', 'a fully delivered subgraph with nothing held -> archived')
+  assert.equal(reading.cycleById.c6.state, 'paused', 'the pause bit dominates running and waiting alike')
 })
