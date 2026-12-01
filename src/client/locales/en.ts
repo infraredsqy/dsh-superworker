@@ -148,14 +148,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'board.mode.detail': 'List',
   'board.row.go': 'Go to this session',
   /* The cells no line colors in: a gate over the band, its figure the record's own word for them and
-   * each press on the control it acts on. No prose explains the row. */
+   * a single button that hands classification to an agent consult session. No prose explains the row. */
   'board.unassigned.aria': 'Unassigned cells',
   'board.unassigned.word': ' unassigned',
-  'board.unassigned.line.aria': 'Which line to take them',
-  'board.unassigned.adopt': 'Adopt',
-  'board.unassigned.title.aria': 'The new line name',
-  'board.unassigned.title.placeholder': 'New line name',
-  'board.unassigned.create': 'Create',
+  'board.unassigned.hand': 'Classify with agent',
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': 'The whole drawing',

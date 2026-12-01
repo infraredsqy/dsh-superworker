@@ -176,15 +176,11 @@ export const zh = {
   /* The one thing a press on a row does, for a row that has no gate sentence to wear in its hover. */
   'board.row.go': '去这条会话',
   /* The cells no line colors in: a gate, so it stands over the band and sorts first. The figure is the
-   * record's own word for them, the pick and the title beside it are the two targets, and each press
-   * sits on the control it acts on — nothing here explains the row in prose. */
+   * record's own word for them, followed by a single button that hands classification to an agent
+   * consult session — nothing here explains the row in prose. */
   'board.unassigned.aria': '未归属节点',
   'board.unassigned.word': ' 个节点未归属',
-  'board.unassigned.line.aria': '归入哪条管线',
-  'board.unassigned.adopt': '归入',
-  'board.unassigned.title.aria': '新管线的名字',
-  'board.unassigned.title.placeholder': '新管线名字',
-  'board.unassigned.create': '新建',
+  'board.unassigned.hand': '由 Agent 归类',
 
   /* ── The map ──────────────────────────────────────────────────────────────────────────────── */
   'map.region.aria': '整张图',

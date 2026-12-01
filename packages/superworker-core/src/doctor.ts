@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { cycleHoldingIds, readStateLedger } from './cycles';
+import { cycleHoldingIds, cycleNodesOf, readStateLedger } from './cycles';
 import { isDirectoryThere, isFileThere, isOccupied } from './fs-helpers';
 import type { GitResult, GitRunner } from './git';
 import {
@@ -80,6 +80,11 @@ export async function recordChecks(
     for (const id of cycleHoldingIds(cycle)) {
       if (!ownsKey(snapshot.nodes, id)) {
         dangling.push(`cycle "${cycle.id}" holds ${id}, which is not on the graph`);
+      }
+    }
+    for (const id of cycleNodesOf(cycle)) {
+      if (!ownsKey(snapshot.nodes, id)) {
+        dangling.push(`cycle "${cycle.id}" colors ${id}, which is not on the graph`);
       }
     }
   }

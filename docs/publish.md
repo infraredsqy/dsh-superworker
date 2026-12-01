@@ -279,8 +279,7 @@ workspace with a live `.superworker/` record (this repository has one):
 - **Interactive actions**: pan and zoom the graph, switch the board's three drawings, switch the
   map's lens and pick a line in it, press through every view in the row and every view waiting
   under More, switch locale, add/archive/delete an instruction, modify a setting to confirm disk
-  persistence, and adopt the unassigned cells into a line—both a line the record already holds and
-  one named on the spot.
+  persistence, and trigger the unassigned-cells agent consult button when unassigned nodes exist.
 - **Overview Full / Compact toggle**: switching to Compact collapses each window to one row per step
   with active-step phrasing and a title no smaller than its step rows; the selection survives
   toggling back and reloading the page (persisted as `overviewMode`, not duplicated on the Settings

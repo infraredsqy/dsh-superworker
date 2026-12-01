@@ -667,6 +667,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     consult(() => port.consultConduct(sessionId ?? '', workspaceRoot))
   }, [consult, port, sessionId, workspaceRoot])
 
+  const consultUnassigned = React.useCallback(() => {
+    consult(() => port.consultUnassigned(sessionId ?? '', workspaceRoot))
+  }, [consult, port, sessionId, workspaceRoot])
+
   /* Whether the record still holds a node that could ever be worked: any cell not yet delivered and
    * not shelved out of the game. It is the line door's light, and nothing more — which line to
    * drive, or whether a second may run while one runs, is the session's own question to ask. */
@@ -948,9 +952,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               setOpeningNode(nodeId)
               void onWrite(() => port.openNodeSession(sessionId ?? '', workspaceRoot, cycle, nodeId)).finally(() => setOpeningNode(null))
             }}
-            onAdopt={(nodes, cycle, title) => (
-              onWrite(() => port.adoptNodes(sessionId ?? '', workspaceRoot, nodes, cycle, title))
-            )}
+            consulting={consulting}
+            onConsultUnassigned={consultUnassigned}
             onTopology={openTopology}
             jump={jump}
           />

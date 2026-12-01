@@ -44,6 +44,7 @@ const ENDPOINTS = [
   'consultMigration',
   'consultRoute',
   'consultConduct',
+  'consultUnassigned',
 ]
 
 const wired = await Promise.all([

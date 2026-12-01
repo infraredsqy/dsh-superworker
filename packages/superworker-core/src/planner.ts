@@ -15,6 +15,7 @@ import {
   cycleParallel,
   cyclePolicy,
   cycleNodesOf,
+  cycleEmptySubgraphReason,
   cyclePaused,
   cycleArchived,
   cycleScheduleBlock,
@@ -831,6 +832,9 @@ async function pickNext(cycle: CycleRecord, view: LedgerView, parallel: number):
     return stopAction(view.nodes, cycle, gate.reason, { nodeId: gate.nodeId });
   }
   const scope = cycleNodesOf(cycle);
+  if (scope.length === 0) {
+    return stopAction(view.nodes, cycle, cycleEmptySubgraphReason(cycle));
+  }
   const slots = parallel;
   const ready = rankedReady(view.nodes, view.cycles, { limit: slots, scope });
   if (ready.length > 0) return openAction(cycle, ready);

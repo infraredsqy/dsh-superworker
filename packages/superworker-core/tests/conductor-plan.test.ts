@@ -515,6 +515,40 @@ describe('planning: read only', () => {
     expect(rehearsal.cycle).toBe('c1');
     expect(hashDirectory(join(root, '.superworker'))).toBe(before);
   });
+
+  it('a cycle with an empty subgraph reports why it picks nothing instead of claiming the DAG has no ready node left', async () => {
+    const root = freshRoot();
+    const superworker = open(root);
+    await superworker.ledger.init();
+    await superworker.ledger.dag.add({ title: 'unassigned work' });
+    await superworker.ledger.cycles.create({ id: 'fresh-empty' });
+    const freshPlan = await open(root).conductor.next({ cycle: 'fresh-empty' });
+    expect(actionOf(freshPlan)).toBe('stop_pipeline');
+    if (freshPlan.action === 'stop_pipeline') {
+      expect(freshPlan.reason).toContain('cycle "fresh-empty" has no nodes in its subgraph');
+      expect(freshPlan.reason).not.toContain('the DAG has no ready node left');
+    }
+
+    // Legacy cycle: no `nodes` key, non-empty `path` with an unfinished step (so it is not archived).
+    const unfinished = await superworker.ledger.dag.add({ title: 'unfinished legacy step' });
+    const statePath = join(root, '.superworker', 'state.json');
+    const state = JSON.parse(readFileSync(statePath, 'utf8')) as { cycles: Array<Record<string, unknown>> };
+    state.cycles.push({
+      id: 'legacy-half',
+      title: 'legacy half',
+      holding: [],
+      path: [{ node: unfinished.id, outcome: 'failed', at: '2026-01-01T00:00:00Z' }],
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    });
+    writeFileSync(statePath, JSON.stringify(state, null, 2));
+    const legacyPlan = await open(root).conductor.next({ cycle: 'legacy-half' });
+    expect(actionOf(legacyPlan)).toBe('stop_pipeline');
+    if (legacyPlan.action === 'stop_pipeline') {
+      expect(legacyPlan.reason).toContain('cycle "legacy-half" walked 1 step(s) but colors no nodes into its subgraph');
+      expect(legacyPlan.reason).not.toContain('the DAG has no ready node left');
+    }
+  });
 });
 
 describe('corpus mechanism self-check: a corrupted plan expectation must go red', () => {

@@ -24,7 +24,7 @@ import {
 } from './instruction-lines.ts'
 import { readInstructionScopes } from './instruction-scopes.ts'
 import type { SuperworkerFrame, SuperworkerReading, SuperworkerReadOptions, SuperworkerRecords } from './contract.ts'
-import { openConsultSession, openConductSession, openRouteSession, type SessionOpenOutcome } from './executor.ts'
+import { openConsultSession, openConductSession, openRouteSession, openUnassignedSession, type SessionOpenOutcome } from './executor.ts'
 import type { RecordFailure, RecordOutcome, RecordRefusalCode } from './failure.ts'
 import { RecordsPump, stampOf } from './pump.ts'
 import { readPoolWeights, type PoolWeightsFolder } from './pool-weights.ts'
@@ -34,7 +34,7 @@ import { NEVER_ABORT, readReading } from './records.ts'
 import { aliveAgentIds, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
 import { sparkAddLine, sparkDropLine } from './spark-lines.ts'
-import { lineIdOf, runWords } from './write.ts'
+import { runWords } from './write.ts'
 
 /**
  * The word a panel scope is forwarded as: the vocabulary belongs to the instruction plugin
@@ -66,12 +66,12 @@ const REMOTE_METHODS: readonly string[] = [
   'unsetLineConfig',
   'readGlobalConfig',
   'setGlobalConfig',
-  'adoptNodes',
   'readSessions',
   'openNodeSession',
   'consultMigration',
   'consultRoute',
   'consultConduct',
+  'consultUnassigned',
   'watch',
 ]
 
@@ -570,45 +570,6 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   }
 
   /**
-   * Adopt the cells no line owns into a line: the one the caller named, or a new one opened under the
-   * words the reader typed.
-   *
-   * Both targets are the record's own words, so this door spells none of the ownership semantics: the
-   * existing line takes the batch with `cycle add <line> <node…>` (coloring is the one path to
-   * scheduling, and coloring unfinished work into an archived line un-archives it), while a new line is
-   * opened first with `cycle create <id> --title <words>` and the same batch is colored in after it —
-   * two writes, in the record's own order, and the second one only runs once the first landed. The id a
-   * new line gets is derived from the words ({@link lineIdOf}); the title is the words verbatim, because
-   * the panel never invents a name for the reader.
-   *
-   * A landed coloring takes the batch out of `unassigned` on the next frame, so this door stirs the
-   * channel the way every other write here does. Refusals are the words layer's own: an unknown line, a
-   * cell another line already colors in, or a delivered node all come back as `tool-refused` with that
-   * sentence as the detail.
-   *
-   * The root is narrowed once at the boundary ({@link rootArgumentOf}) and the write lands on the
-   * record-bearing tree ({@link recordRootOf}), the same record the reading takes.
-   *
-   * The parameter list stays on one line with no trailing comma, same reason as `read`.
-   * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
-   * @param nodes - The cells to color in, by node id.
-   * @param cycle - Which line to take them, by line id; an empty string means "open a new one".
-   * @param title - The user's own words for a new line; ignored when a line was named.
-   */
-  async adoptNodes(sessionId: SessionId, workspaceRoot: string, nodes: readonly string[], cycle: string, title: string): Promise<RecordOutcome> {
-    const wanted = Array.isArray(nodes) ? nodes.filter((id) => typeof id === 'string' && id !== '') : []
-    if (wanted.length === 0) return { ok: false, code: 'arg-not-allowed', detail: 'nodes' }
-    const into = typeof cycle === 'string' ? cycle : ''
-    if (into !== '') return this.#superworker(sessionId, workspaceRoot, ['cycle', 'add', into, ...wanted], recordRootOf)
-    const words = typeof title === 'string' ? title.trim() : ''
-    if (words === '') return { ok: false, code: 'arg-not-allowed', detail: 'title' }
-    const id = lineIdOf(words)
-    const created = await this.#superworker(sessionId, workspaceRoot, ['cycle', 'create', id, '--title', words], recordRootOf)
-    if (!created.ok) return created
-    return this.#superworker(sessionId, workspaceRoot, ['cycle', 'add', id, ...wanted], recordRootOf)
-  }
-
-  /**
    * Bring back the session side of the named workspace's layer, verbatim:
    * the per-node note files, the dispatch claims on disk (`started` markers
    * under the launch cells), and which sessions have a live agent in this
@@ -719,6 +680,12 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
     return openConductSession(this.ctx, sessionId, workspaceRoot)
+  }
+
+  async consultUnassigned(sessionId: SessionId, workspaceRoot: string): Promise<SessionOpenOutcome> {
+    const argument = rootArgumentOf(workspaceRoot)
+    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    return openUnassignedSession(this.ctx, sessionId, workspaceRoot)
   }
 
   /**

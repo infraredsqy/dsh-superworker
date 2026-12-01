@@ -138,4 +138,25 @@ describe('references do not dangle, nothing forms a cycle', () => {
     expect(cycles.detail).toContain('cycle "main" holds toString');
     expect(cycles.detail).toContain('not on the graph');
   });
+
+  it('a node in a cycle subgraph that is not on the graph: the cycles check names that cycle and that id', async () => {
+    await superworker.ledger.init();
+    write('.superworker/state.json', {
+      cycles: [
+        {
+          id: 'main',
+          title: 'one line',
+          nodes: ['77777777-7777-4777-8777-777777777777'],
+          holding: [],
+          path: [],
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ],
+    });
+    const cycles = (await superworker.conductor.doctor()).checks.find((check) => check.name === 'cycles')!;
+    expect(cycles.ok).toBe(false);
+    expect(cycles.detail).toContain('cycle "main" colors 77777777-7777-4777-8777-777777777777');
+    expect(cycles.detail).toContain('not on the graph');
+  });
 });

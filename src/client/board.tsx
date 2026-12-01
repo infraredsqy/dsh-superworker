@@ -15,8 +15,8 @@
  * its geometry: nothing beside it grows or shrinks when the drawing changes.
  *
  * Over the band stands the page's one gate: the cells no line colors in. It exists only while there
- * are such cells, and it carries the two targets the record's own words offer — a line already on the
- * record (`cycle add`), or a new one the reader names (`cycle create` + `cycle add`).
+ * are such cells, and hands the classification decision to an agent consult session rather than asking
+ * the reader to invent cycle ids or fill in a form.
  *
  * All three drawings stay mounted while the page stands: the map's camera, the list's folds and its
  * scroll, the chronicle's folded entries are the reader's place on the page, and a switch to another
@@ -27,7 +27,6 @@ import type { ProjectReading } from '../model/index.ts'
 import { nodesOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
-import { lineName } from './nodes.ts'
 import { NODE_MODES, type LensBase, type NodeMode } from './prefs.ts'
 import type { JumpTarget } from './spark-jump.ts'
 import { PaneFrame } from './widgets.tsx'
@@ -48,9 +47,9 @@ const MODE_WORDS: Readonly<Record<NodeMode, WordKey>> = {
  * themselves.
  * @param props - Visibility, whether the workspace has any cell at all, the reading, which drawing is
  *   in front (and where a pick is written back), where a cell's press goes, the stranded claims, the
- *   refresh, the open-session action with the cell whose write is in flight, the adoption write
- *   (which resolves to whether it landed), where an achievement's topology ask goes, and the jump
- *   request another pane raised.
+ *   refresh, the open-session action with the cell whose write is in flight, whether a consult
+ *   session open is in flight, the unassigned consult action, where an achievement's topology ask
+ *   goes, and the jump request another pane raised.
  */
 export function BoardPane(props: {
   readonly active: boolean
@@ -71,11 +70,10 @@ export function BoardPane(props: {
   readonly openingNode: string | null
   /** Open a session for a ready cell under the line the row resolved. */
   readonly onOpenNode: (nodeId: string, cycle: string) => void
-  /**
-   * Take the cells no line owns into a line: the one named by id, or a new one opened under these
-   * words. An empty `cycle` opens a new one, an empty `title` takes the named one.
-   */
-  readonly onAdopt: (nodes: readonly string[], cycle: string, title: string) => Promise<boolean>
+  /** Whether a consult session open is currently in flight. */
+  readonly consulting: boolean
+  /** Open a consult session to classify the unassigned cells. */
+  readonly onConsultUnassigned: () => void
   /** Read one delivered line's own topology on the map: its own id. */
   readonly onTopology: (cycleId: string) => void
   /**
@@ -125,28 +123,8 @@ export function BoardPane(props: {
     ? null
     : (project.cycles.some((cycle) => cycle.id === scope) ? scope : null)
   /* The cells no line colors in: the page's own gate, empty in the ordinary case and then not drawn
-   * at all. One list from the model, so the figure and the batch the presses hand over are one set. */
+   * at all. */
   const unassigned = project?.unassigned ?? []
-  /* The adoption targets. The pick starts on this page's own scope (a reader looking at one line is
-   * taking the cells there), falls back to the first line on the record, and a line the record no
-   * longer holds stops being the target instead of squatting in the state. */
-  const [into, setInto] = React.useState<string | null>(null)
-  const [title, setTitle] = React.useState('')
-  const [adopting, setAdopting] = React.useState(false)
-  const cycles = project?.cycles ?? []
-  const target = into !== null && cycles.some((one) => one.id === into) ? into : (live ?? cycles[0]?.id ?? '')
-  const adopt = React.useCallback((cycleId: string, words: string): void => {
-    if (adopting || unassigned.length === 0) return
-    setAdopting(true)
-    /* The words were taken in: only a landed call clears the box — a refused one keeps the reader's
-     * title for further editing, the same courtesy the note line's own box gets. */
-    void props
-      .onAdopt(unassigned.map((node) => node.id), cycleId, words)
-      .then((landed) => {
-        if (landed) setTitle('')
-      })
-      .finally(() => setAdopting(false))
-  }, [adopting, unassigned, props.onAdopt])
   /* What the workspace holds, in the one arithmetic the band says: the sections whose cells are in
    * hand, counted by the same `nodesOf` the list groups by, over the whole record — the count is a
    * reading of the workspace, not of the drawing in front, so a line the map is scoped to cannot
@@ -164,49 +142,13 @@ export function BoardPane(props: {
             <b className="superworker-num">{String(unassigned.length)}</b>
             {t('board.unassigned.word')}
           </span>
-          {/* Two targets, each press on its own control: a line the record already holds, or the
-              reader's words for a new one. A record with no line yet has no first target to draw —
-              nothing is drawn for what is not there — so only the words stand then. */}
-          {cycles.length === 0 ? null : (
-            <React.Fragment>
-              <span className="superworker-pick">
-                <select
-                  aria-label={t('board.unassigned.line.aria')}
-                  value={target}
-                  disabled={adopting}
-                  onChange={(event) => setInto(event.target.value)}
-                >
-                  {cycles.map((cycle) => <option key={cycle.id} value={cycle.id}>{lineName(cycle.title, cycle.id)}</option>)}
-                </select>
-              </span>
-              <button
-                type="button"
-                className="superworker-mini"
-                disabled={adopting || target === ''}
-                onClick={() => adopt(target, '')}
-              >
-                {t('board.unassigned.adopt')}
-              </button>
-            </React.Fragment>
-          )}
-          <span className="superworker-unassigned-new">
-            <input
-              type="text"
-              className="superworker-textin"
-              aria-label={t('board.unassigned.title.aria')}
-              placeholder={t('board.unassigned.title.placeholder')}
-              value={title}
-              disabled={adopting}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </span>
           <button
             type="button"
             className="superworker-mini"
-            disabled={adopting || title.trim() === ''}
-            onClick={() => adopt('', title.trim())}
+            disabled={props.consulting}
+            onClick={props.onConsultUnassigned}
           >
-            {t('board.unassigned.create')}
+            {t('board.unassigned.hand')}
           </button>
         </section>
       )}

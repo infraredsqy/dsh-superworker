@@ -362,6 +362,28 @@ export function cycleScheduleBlock(record: CycleRecord, nodes: NodeMap): string 
 }
 
 /**
+ * The honest stopping reason when a cycle's subgraph (`nodes`) is empty: either a legacy line
+ * written before cycles declared their subgraph (`path` non-empty, no `nodes` key), or a line
+ * whose subgraph has no nodes colored in yet. Kept separate from `cycleScheduleBlock` because
+ * dispatch and `pinSlots` share that gate.
+ */
+export function cycleEmptySubgraphReason(record: CycleRecord): string {
+  const id = String(record.id);
+  const path = Array.isArray(record.path) ? record.path : [];
+  if (!Array.isArray(record.nodes) && path.length > 0) {
+    return (
+      `cycle "${id}" walked ${path.length} step(s) but colors no nodes into its subgraph ` +
+      '(a line written before cycles declared their subgraph): it picks nothing until work is ' +
+      `colored in with \`cycle add ${id} <node…>\``
+    );
+  }
+  return (
+    `cycle "${id}" has no nodes in its subgraph: it picks nothing until work is colored in ` +
+    `with \`cycle add ${id} <node…>\` or \`dag add <title> --cycle ${id}\``
+  );
+}
+
+/**
  * Every node id some line has a claim on — colored into a subgraph or held right now. The one
  * membership reading of "assigned"; the judgement built on it (an unfinished node nobody claims) is
  * `unassignedNode` below, and that is what the read verbs ask.

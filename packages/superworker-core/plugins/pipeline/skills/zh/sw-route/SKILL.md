@@ -64,7 +64,7 @@ disable-model-invocation: true
 - **价值**：是否必要，能否带来目标体验。
 - **与已有节点的关系**：判断是否同属某特性、存在先后顺序、共享前置或完全独立；「独立」必须经过核查再下结论。
 - **依赖边**：基于图、文档与实际代码推断前后置。**改动同一批文件的两个节点必须连先后边**（并行节点各自开 worktree，缺边会导致合并冲突）。重叠判断以实现层实际文件集为准，不确定时派 subagent 查清，不凭 spec 印象猜。**分工原则**：文件冲突靠加边解决，不靠调低 `parallel` 规避；若多个节点两两冲突无法成无环图，说明应合并为一个节点。
-- **归线（cycle）**：归属是显式的——只有被线染进 `nodes` 子图的节点才会被调度，且一个未完成节点同一时刻只归属一条线。给出两个选项让用户选——收编进已有线（`cycle add <line> <node…>`；建节点时就入线用 `dag add <title> --cycle <line>`；`hold <node> --cycle <line>` 则染色加认领一步到位），或新开一条线（`cycle start <slug> --nodes <ids>`，见 [`docs/cycle-launch.md`](docs/cycle-launch.md)）。**是否复用旧线只能由用户决定**。
+- **归线（cycle）**：归属是显式的——只有被线染进 `nodes` 子图的节点才会被调度，且一个未完成节点同一时刻只归属一条线。给出两个选项让用户选——收编进已有线（`cycle add <line> <node…>`；建节点时就入线用 `dag add <title> --cycle <line>`；`hold <node> --cycle <line>` 则染色加认领一步到位），或新开一条线（`cycle start <slug> --nodes <ids>`，见 [`docs/cycle-launch.md`](docs/cycle-launch.md)）。**是否复用旧线只能由用户决定**。若第一步 `dag list` 中出现了带 `"unassigned": true` 的未归属节点，也一并摆到用户面前，请用户拍板归入已有线、新开线或废弃/搁置。
 - **接手已停泊的脑洞**：本轮要做的想法已经在脑洞池里（第一步 `spark list` 见过），节点落定后记下它变成了什么：归到具体节点的用 `spark promote <id> --node <node-id>`，整条线一起接手的用 `spark promote <id> --cycle <线名>`；一次规划接手多个脑洞，就逐个 promote，让每个脑洞都留下自己的来源。脑洞池只记这条关联，图本身仍然只由 `dag` / `cycle` 改。
 
 #### 为每项任务选路

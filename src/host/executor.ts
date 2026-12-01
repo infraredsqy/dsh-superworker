@@ -545,3 +545,25 @@ export function openConductSession(
 ): Promise<SessionOpenOutcome> {
   return openConsult(ctx, sessionId, workspaceRoot, CONDUCT_PROMPT)
 }
+
+/**
+ * Light-weight prompt for classifying unassigned nodes in the current workspace without pulling in
+ * the full `/sw-route` planning skill. The workspace already injects the `superworker` tool entry.
+ */
+const UNASSIGNED_PROMPT =
+  'Inspect the unassigned nodes in this workspace using the `superworker` tool (run `dag --help` / ' +
+  '`cycle --help` if needed, then `dag list` and `cycle list`). Review their titles, dependencies, ' +
+  'and existing cycles, and propose to the user how to handle each unassigned node — assign into an ' +
+  'existing cycle, open a new cycle, or shelve/remove it — and wait for user confirmation before ' +
+  'mutating the record.'
+
+/**
+ * Open a consult session to classify unassigned nodes in the named workspace.
+ */
+export function openUnassignedSession(
+  ctx: Context,
+  sessionId: SessionId,
+  workspaceRoot: string,
+): Promise<SessionOpenOutcome> {
+  return openConsult(ctx, sessionId, workspaceRoot, UNASSIGNED_PROMPT)
+}

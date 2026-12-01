@@ -18,7 +18,7 @@ import { createPanelPort } from '../src/client/data.ts'
 function fakeNamespace(answer = { ok: true, value: { workspaceRoot: 'C:\\ws' } }) {
   const calls = []
   const namespace = {}
-  for (const method of ['watch', 'read', 'readSessions', 'addInstruction', 'archiveInstruction', 'reviveInstruction', 'removeInstruction', 'readConfig', 'setConfig', 'openNodeSession', 'consultMigration', 'consultRoute', 'consultConduct']) {
+  for (const method of ['watch', 'read', 'readSessions', 'addInstruction', 'archiveInstruction', 'reviveInstruction', 'removeInstruction', 'readConfig', 'setConfig', 'openNodeSession', 'consultMigration', 'consultRoute', 'consultConduct', 'consultUnassigned']) {
     namespace[method] = async (...values) => {
       calls.push({ method, values })
       return answer
@@ -183,15 +183,18 @@ test('the standing corner seam: the endpoints are consultRoute/consultConduct(se
 
   const route = await port.consultRoute('s1', 'C:\\picked')
   const conduct = await port.consultConduct('s1', 'C:\\picked')
+  const unassigned = await port.consultUnassigned('s1', 'C:\\picked')
 
   /* Two things at once, and they are not the same thing: nothing to print (`text` is empty — the
    * session it opens is the whole effect), and where it opened, which the panel navigates by. The
    * id is an address, never a word shown to a reader. */
   assert.deepEqual(route, { ok: true, text: '', session: 'session-minted' }, 'a landed consult must print nothing and still say where it opened')
   assert.deepEqual(conduct, { ok: true, text: '', session: 'session-minted' })
+  assert.deepEqual(unassigned, { ok: true, text: '', session: 'session-minted' })
   assert.deepEqual(calls, [
     { method: 'consultRoute', values: ['s1', 'C:\\picked'] },
     { method: 'consultConduct', values: ['s1', 'C:\\picked'] },
+    { method: 'consultUnassigned', values: ['s1', 'C:\\picked'] },
   ])
 
   const refused = fakeNamespace({ ok: true, value: { ok: false, code: 'no-session-service', detail: 'agents' } })

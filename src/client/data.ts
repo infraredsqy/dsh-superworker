@@ -83,11 +83,6 @@ export interface PanelPort {
   readGlobalConfig(sessionId: string, workspaceRoot: string): Promise<SuperworkerConfigReading>
   /** Write one setting onto the machine layer. */
   setGlobalConfig(sessionId: string, workspaceRoot: string, key: string, value: string): Promise<Outcome>
-  /**
-   * Take cells no line owns into a line: the one named by id, or a new one opened under the words the
-   * reader typed. An empty `cycle` means "open a new one"; an empty `title` means "use the named one".
-   */
-  adoptNodes(sessionId: string, workspaceRoot: string, nodes: readonly string[], cycle: string, title: string): Promise<Outcome>
   /** Open, on the host, the session that works one node of one line: the plan's prompt goes in as the first instruction. */
   openNodeSession(sessionId: string, workspaceRoot: string, cycle: string, node: string): Promise<Outcome>
   /** Hand a legacy record directory's migration to an agent: the host opens the session that does it. */
@@ -96,6 +91,8 @@ export interface PanelPort {
   consultRoute(sessionId: string, workspaceRoot: string): Promise<Outcome>
   /** Open the standing corner's conduct door: one session whose first word is the bare `/sw-conduct`. */
   consultConduct(sessionId: string, workspaceRoot: string): Promise<Outcome>
+  /** Open a consult session to classify unassigned nodes in the current workspace. */
+  consultUnassigned(sessionId: string, workspaceRoot: string): Promise<Outcome>
 }
 
 /** What one endpoint call yields before the two branches are unfolded: the value, or why not. */
@@ -274,11 +271,11 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   unsetLineConfig: ['sessionId', 'workspaceRoot', 'cycle', 'key'],
   readGlobalConfig: ['sessionId', 'workspaceRoot'],
   setGlobalConfig: ['sessionId', 'workspaceRoot', 'key', 'value'],
-  adoptNodes: ['sessionId', 'workspaceRoot', 'nodes', 'cycle', 'title'],
   openNodeSession: ['sessionId', 'workspaceRoot', 'cycle', 'node'],
   consultMigration: ['sessionId', 'workspaceRoot'],
   consultRoute: ['sessionId', 'workspaceRoot'],
   consultConduct: ['sessionId', 'workspaceRoot'],
+  consultUnassigned: ['sessionId', 'workspaceRoot'],
 }
 
 /** The arguments this endpoint call receives: laid out per the parameter table; keys absent from it are dropped. */
@@ -445,13 +442,6 @@ const PANEL_FACE = {
     unfold: 'refuse',
     args: (sessionId: string, workspaceRoot: string, key: string, value: string) => ({ sessionId, workspaceRoot, key, value }),
   },
-  adoptNodes: {
-    endpoint: 'adoptNodes',
-    unfold: 'refuse',
-    /* The batch rides whole, in one call: the host colors it in in one write (or opens the line and
-     * colors it in), and only a refusal has a word for the note line. */
-    args: (sessionId: string, workspaceRoot: string, nodes: readonly string[], cycle: string, title: string) => ({ sessionId, workspaceRoot, nodes, cycle, title }),
-  },
   openNodeSession: {
     endpoint: 'openNodeSession',
     unfold: 'open',
@@ -480,6 +470,11 @@ const PANEL_FACE = {
     /* And the same silence: the door's session appears in DSH with the bare `/sw-conduct` as its
      * first word, which is the whole effect — what it is asked to do is that conversation's own
      * work, so a re-read could only repeat this corner's own state. */
+    args: (sessionId: string, workspaceRoot: string) => ({ sessionId, workspaceRoot }),
+  },
+  consultUnassigned: {
+    endpoint: 'consultUnassigned',
+    unfold: 'open',
     args: (sessionId: string, workspaceRoot: string) => ({ sessionId, workspaceRoot }),
   },
 } satisfies { readonly [M in PanelMethod]: FaceOf<M> }
