@@ -794,10 +794,15 @@
 
 /* ---- the reading card ------------------------------------------------------
  * The two reading pages — the instructions column and the ideas field — stand the same card: one
- * fill, one hairline, one corner, a sentence that leads, its note under it, and a foot that folds
+ * fill, one elevation, one corner, a sentence that leads, its note under it, and a foot that folds
  * the readings in beside the hands the record allows. The two sheets keep only what their own page
  * adds (a column's padding, the spark's weight, the annotation's indent, the different note inks),
  * so the card's shape and its hover courtesy are stated once here instead of twice over.
+ *
+ * The card carries no state, so nothing has to own the border, and it takes the theme's own card
+ * material — the elevation's stroke and soft shadow — instead of a bare hairline. A hairline reads
+ * only where the ground behind it is a step; the light palette paints every layer white, and a
+ * hairline on white fell below legibility there, so the material keeps the box drawn in both.
  *
  * The courtesy is the same on both: out of the ink until the pointer or the keyboard reaches the
  * card, and always standing on a page the reader cannot hover. */
@@ -807,7 +812,7 @@
   flex-direction: column;
   gap: 8px;
   background: var(--dsw-alias-bg-layer-1);
-  border: 0.5px solid var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-elevation-panel);
   border-radius: var(--dsw-radius-sm);
 }
 
