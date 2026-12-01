@@ -10,7 +10,7 @@ import type {
   PlanNodeEntry,
   StopPlan,
   WaitPlan,
-} from './conductor';
+} from './plan-types';
 import {
   cycleHoldingIds,
   cycleParallel,
@@ -19,6 +19,7 @@ import {
   cyclePaused,
   cycleArchived,
   cycleScheduleBlock,
+  cycleUnfinished,
   resolveDefaultCycle,
   deliveryApproved,
   readStateLedger,
@@ -688,6 +689,38 @@ function openAction(cycle: CycleRecord, chosen: readonly ReadyRow[]): OpenNodePl
 }
 
 /**
+ * The tail a wait sentence or a stop reason ends with when the line still has other nodes in hand:
+ * `closed` says whether those nodes' own closes are what will collect their notes (the ticket is on disk
+ * and the node is being closed) or whether their sessions simply keep running. One wording, one pair of
+ * brackets, one home.
+ */
+function holdingTail(others: readonly string[], closed: boolean): string {
+  if (others.length === 0) return '';
+  const state = closed ? 'their notes are collected as they arrive' : 'they keep running';
+  return ` (still holding ${others.map(short).join(', ')}, ${state})`;
+}
+
+/**
+ * The one sentence for "these nodes of the subgraph are ready, but another line holds them": one line per
+ * row, naming the line holding it. The plan's stop reason (`pickNext`) and the close's answer
+ * (`settleAnswers`) both read it, so one situation reads one way.
+ */
+function blockedByOtherCycles(rows: readonly ReadyRow[], holders: ReadonlyMap<string, string>): string {
+  const holdingLines = rows.map(
+    (row) =>
+      `  - ${row.title || '(untitled)'} (${row.id}): cycle ` +
+      `${holders.get(row.id) ?? '?'} is holding it`,
+  );
+  return (
+    'These nodes of this line\'s subgraph are ready, but another cycle already occupies ' +
+    'them, so this line cannot pick them:\n' +
+    holdingLines.join('\n') +
+    '\nTo get them, wait for that line to run them out (another line being ' +
+    'busy is not a fault of this line).'
+  );
+}
+
+/**
  * The node's work is handed back and the close has not run — that stable state.
  *
  * It always has to be a path with an exit: whoever lands here takes the closing command from `note` (and
@@ -699,11 +732,7 @@ function openAction(cycle: CycleRecord, chosen: readonly ReadyRow[]): OpenNodePl
 function ticketWait(cycle: CycleRecord, nodeId: string, holding: readonly string[]): WaitPlan {
   const settleCommand = `settle ${nodeId}`;
   const others = holding.filter((id) => id !== nodeId);
-  const tail =
-    others.length > 0
-      ? ` (still holding ${others.map(short).join(', ')}, their notes are collected as they ` +
-        'arrive)'
-      : '';
+  const tail = holdingTail(others, true);
   return {
     action: 'wait',
     cycle: String(cycle.id),
@@ -724,10 +753,7 @@ function ticketWait(cycle: CycleRecord, nodeId: string, holding: readonly string
 /** Every cell in hand already has its session open: there is nothing to dispatch, so wait for their tickets — never poll. */
 function sessionsWait(cycle: CycleRecord, nodeIds: readonly string[], holding: readonly string[]): WaitPlan {
   const others = holding.filter((id) => !nodeIds.includes(id));
-  const tail =
-    others.length > 0
-      ? ` (still holding ${others.map(short).join(', ')}, they keep running)`
-      : '';
+  const tail = holdingTail(others, false);
   const names = nodeIds.map(short).join(', ');
   return {
     action: 'wait',
@@ -743,10 +769,7 @@ function sessionsWait(cycle: CycleRecord, nodeIds: readonly string[], holding: r
 /** A ticket still `pending` is a blocker: wait, and name the commands that unwind it. */
 function retryWait(cycle: CycleRecord, nodeId: string, holding: readonly string[]): WaitPlan {
   const others = holding.filter((id) => id !== nodeId);
-  const tail =
-    others.length > 0
-      ? ` (still holding ${others.map(short).join(', ')}, they keep running)`
-      : '';
+  const tail = holdingTail(others, false);
   return {
     action: 'wait',
     cycle: String(cycle.id),
@@ -801,22 +824,9 @@ async function pickNext(cycle: CycleRecord, view: LedgerView, parallel: number):
   const holders = nodeHolders(view.cycles);
   const holding = holdingReady(view.nodes, view.cycles).filter((row) => scope.includes(row.id));
   if (holding.length > 0) {
-    const holdingLines = holding.map(
-      (row) =>
-        `  - ${row.title || '(untitled)'} (${row.id}): cycle ` +
-        `${holders.get(row.id) ?? '?'} is holding it`,
-    );
-    return stopAction(
-      view.nodes,
-      cycle,
-      'These nodes of this line\'s subgraph are ready, but another cycle already occupies ' +
-        'them, so this line cannot pick them:\n' +
-        holdingLines.join('\n') +
-        '\nTo get them, wait for that line to run them out (another line being ' +
-        'busy is not a fault of this line).',
-    );
+    return stopAction(view.nodes, cycle, blockedByOtherCycles(holding, holders));
   }
-  const unfinished = cycleUnfinishedOf(cycle, view.nodes).filter((id) => !holders.has(id));
+  const unfinished = cycleUnfinished(cycle, view.nodes).filter((id) => !holders.has(id));
   if (unfinished.length > 0) {
     return stopAction(
       view.nodes,
@@ -827,15 +837,6 @@ async function pickNext(cycle: CycleRecord, view: LedgerView, parallel: number):
     );
   }
   return stopAction(view.nodes, cycle, 'the DAG has no ready node left');
-}
-
-/** The unfinished (non-delivered) ids of one line's subgraph, minus the ones another line holds — the reading the "nothing ready" reason names. */
-function cycleUnfinishedOf(cycle: CycleRecord, nodes: NodeMap): string[] {
-  return cycleNodesOf(cycle).filter((id) => {
-    const node = nodes[id];
-    if (node === undefined) return false;
-    return (node.status ?? 'todo') !== 'completed';
-  });
 }
 
 /**
@@ -942,11 +943,7 @@ async function settleAnswers(
     : (String(signal.status ?? 'failed') as CloseSettlement['outcome']);
 
   if (decision === 'stop' || filled.length === 0) {
-    const openNotes =
-      decision === 'stop' && others.length > 0
-        ? ` (still holding ${others.map(short).join(', ')}, their notes are ` +
-          'collected as they arrive)'
-        : '';
+    const openNotes = decision === 'stop' ? holdingTail(others, true) : '';
     let reason: string;
     if (!delivered && !policyCarries) {
       const slipped = stringCellOf(signal.summary) || '(no reason written)';
@@ -972,25 +969,9 @@ async function settleAnswers(
           assumeCompleted: assumedForBlocked,
         }).filter((row) => scope.includes(row.id));
         if (holding.length > 0) {
-          const holders = nodeHolders(view.cycles);
-          const holdingLines = holding.map(
-            (row) =>
-              `  - ${row.title || '(untitled)'} (${row.id}): cycle ` +
-              `${holders.get(row.id) ?? '?'} is holding it`,
-          );
-          reason =
-            'These nodes of this line\'s subgraph are ready, but another cycle already occupies ' +
-              'them, so this line cannot pick them:\n' +
-            holdingLines.join('\n') +
-            '\nTo get them, wait for that line to run them out (another line being ' +
-            'busy is not a fault of this line).';
+          reason = blockedByOtherCycles(holding, nodeHolders(view.cycles));
         } else {
-          const unfinished = cycleNodesOf(cycle).filter((id) => {
-            if (id === nodeId && delivered) return false;
-            const node = nodes[id];
-            if (node === undefined) return false;
-            return (node.status ?? 'todo') !== 'completed';
-          });
+          const unfinished = cycleUnfinished(cycle, nodes, delivered ? nodeId : undefined);
           reason = unfinished.length > 0
             ? `this cycle's subgraph still has ${unfinished.length} unfinished node(s) waiting on ` +
               `their dependencies: ${unfinished.map(short).join(', ')}.`

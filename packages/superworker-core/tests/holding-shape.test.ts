@@ -99,6 +99,13 @@ describe('the line holding a node in the old bare-id shape', () => {
     expect(graph.status).toBe('completed');
   });
 
+  it('rename hands the line back in the canonical shape, like every other verb', async () => {
+    const { root, node } = await stage(['<the node>']);
+    const renamed = await open(root).ledger.cycles.rename('c1', 'renamed line');
+    expect(renamed.title).toBe('renamed line');
+    expect(renamed.holding).toEqual([{ id: node, since: null }]);
+  });
+
   it('doctor names a held node that is not on the graph, in the old shape too', async () => {
     const { root } = await stage(['deadbeef-not-on-the-graph']);
     const report = await open(root).conductor.doctor();

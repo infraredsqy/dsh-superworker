@@ -14,6 +14,7 @@ import {
   assignedNodeIds,
   colorNodesInto,
   cycleRecordOrRefuse,
+  dropNodeFromCycles,
   readStateLedger,
   splitColoringOf,
   swapColoredNode,
@@ -465,11 +466,10 @@ export function createDagNamespace(root: string): DagNamespace {
         }
 
         // The seam, read off the old record before it leaves the table: what it waited on and who
-        // waits on it. A dangling upstream is not inherited (an edge to nothing was no edge).
+        // waits on it (the graph layer's one reverse adjacency). A dangling upstream is not inherited
+        // (an edge to nothing was no edge).
         const upstream = [...(old.dependencies ?? [])].filter((dep) => ownsKey(nodes, dep));
-        const downstream = Object.entries(nodes)
-          .filter(([, node]) => (node.dependencies ?? []).includes(uid))
-          .map(([dependent]) => dependent);
+        const downstream = [...(reverseAdjacency(adjacency(nodes))[uid] ?? [])];
 
         // The batch's two ends: a row no other row names is an exit (a row without a `ref` can be named
         // by nobody, so it is an exit too), and a row waiting on no other row is an entry.
@@ -554,9 +554,9 @@ export function createDagNamespace(root: string): DagNamespace {
       return mutate(async (ledger) => {
         const { nodes } = ledger;
         const uid = resolveNodeId(id, nodes);
-        const dependents = Object.entries(nodes)
-          .filter(([, node]) => (node.dependencies ?? []).includes(uid))
-          .map(([nid, node]) => [nid, node.title ?? ''] as const);
+        const dependents = (reverseAdjacency(adjacency(nodes))[uid] ?? []).map(
+          (nid) => [nid, nodes[nid]?.title ?? ''] as const,
+        );
         if (dependents.length > 0 && options.force !== true) {
           const lines = dependents.map(([nid, title]) => `  ${nid}  ${title}`);
           throw new Error(
@@ -565,6 +565,10 @@ export function createDagNamespace(root: string): DagNamespace {
               'Use --force to remove anyway.',
           );
         }
+        // The lines are read under this same lock: the node leaving the table leaves the subgraph
+        // and the roster of every line that colored or held it, so no line keeps a reference to an
+        // id the graph no longer holds.
+        const state = await readStateLedger(paths);
         for (const node of Object.values(nodes)) {
           const deps = node.dependencies ?? [];
           const at = deps.indexOf(uid);
@@ -572,6 +576,10 @@ export function createDagNamespace(root: string): DagNamespace {
         }
         delete nodes[uid];
         await writeIdeas(ledger);
+        // The line account lands with the graph write, under the same lock: the id leaves every
+        // subgraph and roster that still names it (no line points at a node the table no longer holds).
+        const cycles = dropNodeFromCycles(state, uid);
+        if (cycles.length > 0) await writeStateLedger(paths, state);
         rmSync(nodeDir(paths, uid), { recursive: true, force: true });
         // The node's session file goes with the node: a record that is gone with a session still pointing at it left behind is a dead signpost.
         rmSync(sessionNotePath(paths, uid), { force: true });
@@ -753,11 +761,12 @@ export function createDagNamespace(root: string): DagNamespace {
         dependsOn.push(edge);
       }
 
-      // Downstream: every node on the graph whose record names this one, in table order. A dependent
-      // without a title / status word reads the empty string, not the dependency's (unknown) default.
+      // Downstream: every node on the graph whose record names this one, in table order — the graph
+      // layer's one reverse adjacency. A dependent without a title / status word reads the empty
+      // string, not the dependency's (unknown) default.
       const dependedBy: DagInfoEdge[] = [];
-      for (const [otherId, other] of Object.entries(nodes)) {
-        if (!(other.dependencies ?? []).includes(uid)) continue;
+      for (const otherId of reverseAdjacency(adjacency(nodes))[uid] ?? []) {
+        const other = nodes[otherId]!;
         const edge: DagInfoEdge = { id: otherId, title: other.title ?? '' };
         if (verbose) edge.status = other.status ?? '';
         dependedBy.push(edge);

@@ -283,6 +283,18 @@ describe('remove: taking a node away', () => {
     expect(existsSync(join(root, '.superworker', 'nodes', node.id))).toBe(false);
   });
 
+  it('the line account lets go of the removed id: no subgraph colors it and no roster holds it', async () => {
+    const node = await superworker.ledger.dag.add({ title: 'colored and held' });
+    await superworker.ledger.cycles.create({ id: 'line-rm', title: 'the line' });
+    await superworker.ledger.cycles.attach('line-rm', node.id);
+    await superworker.ledger.cycles.hold('line-rm', node.id);
+    await superworker.ledger.dag.remove(node.id);
+    const line = await superworker.ledger.cycles.show('line-rm');
+    // A line that colored nothing but this node keeps no `nodes` key at all: absent is the empty subgraph.
+    expect(line.nodes).toBeUndefined();
+    expect(line.holding).toEqual([]);
+  });
+
   it('a node that does not exist is rejected', async () => {
     await expect(superworker.ledger.dag.remove('ghost')).rejects.toThrow('node ghost not found');
   });

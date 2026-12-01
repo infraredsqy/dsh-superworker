@@ -1,5 +1,6 @@
 import { mkdir, open, readFile, rename } from 'node:fs/promises';
 import * as fsPromises from 'node:fs/promises';
+import { existsSync, readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { RecordError } from './errors.ts';
 import {
@@ -45,6 +46,16 @@ const encoder = new TextEncoder();
 
 /** Byte-strict UTF-8 decoding: a bad byte reports at once; a byte order mark stays in the text (and fails parsing just the same). */
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/**
+ * The bytes of a text product a person reads (the dispatch prompt, the run doc, the `started` marker):
+ * the text with its line endings normalized to the platform's (`EOL`), encoded as UTF-8 — the same
+ * convention the record writer follows, in one spelling. Every text face lands through here, so the
+ * newline rule has one home.
+ */
+export function textBytes(text: string): Uint8Array {
+  return encoder.encode(text.replace(/\n/g, EOL));
+}
 
 /** The options of `jsonBytes` / `atomicWriteJson`. */
 export interface JsonBytesOptions {
@@ -220,6 +231,71 @@ export async function atomicWriteJson(
   options: JsonBytesOptions = {},
 ): Promise<void> {
   await atomicWriteBytes(path, jsonBytes(value, options));
+}
+
+/** The participants of one record transaction: the record files it writes, and the directories whose listings tell what its body laid down. */
+export interface RecordTransactionOptions {
+  /** The record files the round writes: each one's bytes are taken before the body runs and put back by byte if it throws. */
+  readonly files: readonly string[];
+  /**
+   * The directories the round may add names to (a node directory, with the session note beside it): a
+   * name that appeared during the round is the round's own, and `discard` takes it away on rollback.
+   */
+  readonly dirs?: readonly string[];
+  /**
+   * The caller's own removal of one name the round added. The record files are restored by their
+   * snapshots; a directory and whatever hangs beside it are not records, so the caller that knows the
+   * shape of its own tree removes them.
+   */
+  readonly discard?: (name: string) => void;
+}
+
+/** The bytes of one file, or null when it is not there (nothing to put back). */
+async function snapshotBytes(path: string): Promise<Uint8Array | null> {
+  try {
+    return await readFile(path);
+  } catch {
+    return null;
+  }
+}
+
+/** The names in one directory; an absent directory reads as an empty listing. */
+function listingOf(dir: string): Set<string> {
+  if (!existsSync(dir)) return new Set();
+  return new Set(readdirSync(dir, { withFileTypes: true }).map((entry) => entry.name));
+}
+
+/**
+ * Run one round of record writes as a transaction: the named record files are snapshotted before the
+ * body runs, the named directories' listings are taken with them, and a body that throws puts the files
+ * back by byte and hands every name the body added to `discard` — no half record is left behind.
+ *
+ * The rollback list is the caller's declaration, not a hand-kept list inside the round: a round that
+ * grows another landing point names its files and directories in one place, and the restore covers them
+ * all without a second edit.
+ */
+export async function recordTransaction<T>(
+  options: RecordTransactionOptions,
+  body: () => Promise<T>,
+): Promise<T> {
+  const snapshots: Array<{ path: string; bytes: Uint8Array }> = [];
+  for (const path of options.files) {
+    const bytes = await snapshotBytes(path);
+    if (bytes !== null) snapshots.push({ path, bytes });
+  }
+  const listings = (options.dirs ?? []).map((dir) => ({ dir, names: listingOf(dir) }));
+  try {
+    return await body();
+  } catch (error) {
+    for (const snap of snapshots) await atomicWriteBytes(snap.path, snap.bytes);
+    for (const { dir, names } of listings) {
+      for (const name of listingOf(dir)) {
+        if (names.has(name)) continue;
+        options.discard?.(name);
+      }
+    }
+    throw error;
+  }
 }
 
 /**

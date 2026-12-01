@@ -29,6 +29,7 @@ import { CYCLE_KINDS } from './types';
 import {
   eisenhowerOrder,
   nodeReady,
+  normalizeTags,
   rankScores,
   readNodeTable,
   resolveNodeId,
@@ -94,28 +95,47 @@ type PolicySpec = { kind: PolicyKind; values?: readonly string[]; default: strin
 type PolicyTable = Record<string, PolicySpec>;
 
 let policyTableCell: PolicyTable | undefined;
+let cycleGateCell: PolicyTable | undefined;
 
+/**
+ * Build the folded-policy table off the settings list's one knob table: every engine knob that takes the
+ * cycle layer and rides in the `policies` slot, with the kind, vocabulary and factory default read from
+ * the knob cell. `wide` decides whether the knobs that also take a wide layer are in: the write gate
+ * opens them (the chain answers them, so a write to this line may set them), while the fold that reads
+ * the record's own effective set leaves them to the chain. The table is derived on first use rather than
+ * at import time: this module and `config.ts` import each other, so a module-scope read of the knob list
+ * would run before that cell exists.
+ */
+function buildPolicyTable(wide: boolean): PolicyTable {
+  const out: PolicyTable = {};
+  for (const [name, spec] of Object.entries(BUILTIN_KNOBS)) {
+    const layers = acceptedLayers(spec);
+    if (!layers.includes('cycle')) continue;
+    if (!wide && layers.some((layer) => layer === 'project' || layer === 'global')) continue;
+    // A knob that lands on a field of the record itself is no policy: its home is that field (see the
+    // table's own note), and this set reads and writes the `policies` slot alone.
+    if (spec.recordSlot !== undefined) continue;
+    // An engine cell's default is a literal or `null` (the worktree mode's per-project function takes
+    // wide layers, so it never reaches this fold).
+    out[name] = {
+      kind: spec.kind === 'integer' ? 'integer' : 'word',
+      ...(spec.values === undefined ? {} : { values: spec.values }),
+      default: spec.default as string | number | null,
+    };
+  }
+  return out;
+}
+
+/** The folded policies the record itself carries (the narrow table: no knob that also lands on a wide layer). */
 function policyTable(): PolicyTable {
-  policyTableCell ??= (() => {
-    const out: PolicyTable = {};
-    for (const [name, spec] of Object.entries(BUILTIN_KNOBS)) {
-      const layers = acceptedLayers(spec);
-      if (!layers.includes('cycle')) continue;
-      if (layers.some((layer) => layer === 'project' || layer === 'global')) continue;
-      // A knob that lands on a field of the record itself is no policy: its home is that field (see the
-      // table's own note), and this set reads and writes the `policies` slot alone.
-      if (spec.recordSlot !== undefined) continue;
-      // An engine cell's default is a literal or `null` (the worktree mode's per-project function takes
-      // wide layers, so it never reaches this fold).
-      out[name] = {
-        kind: spec.kind === 'integer' ? 'integer' : 'word',
-        ...(spec.values === undefined ? {} : { values: spec.values }),
-        default: spec.default as string | number | null,
-      };
-    }
-    return out;
-  })();
+  policyTableCell ??= buildPolicyTable(false);
   return policyTableCell;
+}
+
+/** The gate table of the line layer: every engine knob that takes the cycle layer and rides in the `policies` slot — the same builder, plus the wide-layer knobs the chain answers, so a write refuses exactly what a read would skip. A knob that owns a field of the record itself is left out: this gate opens `setPolicy`, which writes the slot, and that knob's one door is the settings chain. */
+function cycleGateTable(): PolicyTable {
+  cycleGateCell ??= buildPolicyTable(true);
+  return cycleGateCell;
 }
 
 /** The defaults of the always-present folded policies: they go underneath when reading the effective set. */
@@ -123,21 +143,6 @@ function policyDefaults(): Record<string, string | number> {
   const out: Record<string, string | number> = {};
   for (const [key, spec] of Object.entries(policyTable())) {
     if (spec.default !== null) out[key] = spec.default;
-  }
-  return out;
-}
-
-/** The gate table of the line layer: every engine knob that takes the cycle layer and rides in the `policies` slot, with the kind and vocabulary the write side judges by — the same cells the chain reads, so a write refuses exactly what a read would skip. A knob that owns a field of the record itself is left out: this gate opens `setPolicy`, which writes the slot, and that knob's one door is the settings chain. */
-function cycleGateTable(): PolicyTable {
-  const out: PolicyTable = {};
-  for (const [name, spec] of Object.entries(BUILTIN_KNOBS)) {
-    if (!acceptedLayers(spec).includes('cycle')) continue;
-    if (spec.recordSlot !== undefined) continue;
-    out[name] = {
-      kind: spec.kind === 'integer' ? 'integer' : 'word',
-      ...(spec.values === undefined ? {} : { values: spec.values }),
-      default: spec.default as string | number | null,
-    };
   }
   return out;
 }
@@ -257,21 +262,26 @@ export function resolveDefaultCycle(ledger: StateLedger): DefaultRunningCycle {
 /**
  * The subgraph one line colors in, canonical: a list of node ids, in the order they were colored,
  * duplicates dropped. A record without the key (an old line, or one nothing was colored into) reads
- * as an empty subgraph — the one exit of the read side.
+ * as an empty subgraph — the one exit of the read side. The list goes through the graph layer's one
+ * normalization of a string-list cell (`normalizeTags`), so an id spelled with spaces reads here
+ * exactly as it does on a dependency edge.
  */
 export function cycleNodesOf(record: CycleRecord): string[] {
   const nodes = record.nodes;
   if (!Array.isArray(nodes)) return [];
-  const out: string[] = [];
-  for (const item of nodes) {
-    if (typeof item === 'string' && item !== '' && !out.includes(item)) out.push(item);
-  }
-  return out;
+  return normalizeTags(nodes);
 }
 
-/** The ids of the nodes of one line's subgraph that are still unfinished (not `completed` on the graph); an id no longer on the graph reads as finished — a removed node cannot hold a line open. */
-export function cycleUnfinished(record: CycleRecord, nodes: NodeMap): string[] {
+/**
+ * The ids of the nodes of one line's subgraph that are still unfinished (not `completed` on the graph); an
+ * id no longer on the graph reads as finished — a removed node cannot hold a line open. The one reading of
+ * that rule: the archive and drain gates and the planner's stopping reasons all ask it. `exclude` is the
+ * closing reading's one exception — the node a close is about has not been written back to its status yet,
+ * and there it reads as delivered.
+ */
+export function cycleUnfinished(record: CycleRecord, nodes: NodeMap, exclude?: string): string[] {
   return cycleNodesOf(record).filter((id) => {
+    if (id === exclude) return false;
     const node = nodes[id];
     if (node === undefined) return false;
     return (node.status ?? 'todo') !== 'completed';
@@ -546,6 +556,33 @@ export function swapColoredNode(
 }
 
 /**
+ * Take one node id out of the line account: every subgraph that colored it loses it, and every roster
+ * holding it lays the claim down. The line side of "this node is gone" — the graph layer's `remove` calls
+ * it under the same lock as its own write, so no line is left coloring or holding an id the graph no
+ * longer has (the tidy-up `split` performs through `swapColoredNode`, for a node that has no replacement).
+ *
+ * Hands back the ids of the lines it changed. The document is not written here: the caller hands the
+ * ledger to `writeStateLedger` when the list is not empty.
+ */
+export function dropNodeFromCycles(ledger: StateLedger, nodeId: string): string[] {
+  const changed: string[] = [];
+  for (const record of ledger.cycles) {
+    const colored = cycleNodesOf(record);
+    const held = holdingOf(record);
+    const keptColored = colored.filter((id) => id !== nodeId);
+    const keptHeld = held.filter((item) => item.id !== nodeId);
+    const coloredChanged = keptColored.length !== colored.length;
+    const heldChanged = keptHeld.length !== held.length;
+    if (!coloredChanged && !heldChanged) continue;
+    if (coloredChanged) setNodes(record, keptColored);
+    if (heldChanged) setHolding(record, keptHeld);
+    record.updated_at = nowSeconds();
+    changed.push(String(record.id ?? ''));
+  }
+  return changed;
+}
+
+/**
  * Write state.json back: the whole document as it was, only the lines table changed, in construction
  * order (state is not sorted). The one spelling of that write — every line verb and the graph layer's
  * split (which changes the account under its own lock) come through here.
@@ -578,14 +615,12 @@ function setHolding(record: CycleRecord, items: CycleHolding[]): void {
 
 /**
  * Write the subgraph back onto this line: `nodes` lands only when there is something in it — a line
- * that colors nothing keeps today's shape (no key at all). The canonical shape (deduped, order kept)
- * is the only shape on disk.
+ * that colors nothing keeps today's shape (no key at all). The canonical shape (trimmed, deduped,
+ * order kept) comes from the same normalization the read side uses, so the write and the read of one
+ * spelling cannot part ways.
  */
 function setNodes(record: CycleRecord, ids: readonly string[]): void {
-  const colored: string[] = [];
-  for (const id of ids) {
-    if (typeof id === 'string' && id !== '' && !colored.includes(id)) colored.push(id);
-  }
+  const colored = normalizeTags(ids);
   if (colored.length === 0) delete record.nodes;
   else record.nodes = colored;
 }
@@ -881,7 +916,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
         record.title = title;
         record.updated_at = nowSeconds();
         await writeState(ledger);
-        return record;
+        return viewOf(record);
       });
     },
 

@@ -1,5 +1,4 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { existsSync, rmSync } from 'node:fs';
 import { createDagNamespace } from './dag';
 import { nowSeconds } from './clock';
 import { DOCTOR_GIT_TIMEOUT_MS, mergeDriverCheck, migrationChecks, recordChecks } from './doctor';
@@ -24,15 +23,16 @@ import { envModel, envSpawnDryRun } from './env';
 import { RecordError } from './errors';
 import type { GitRunner } from './git';
 import { messageOf } from './fs-helpers';
-import { atomicWriteBytes, atomicWriteJson, EOL, jsonOptionsForRecord, readJsonFile } from './jsonio';
+import { atomicWriteBytes, atomicWriteJson, jsonOptionsForRecord, readJsonFile, recordTransaction, textBytes } from './jsonio';
 import { assertLedgerInitialized } from './initledger';
 import { materialOf, pinSlots, planNext, promptTextOf, settleClose, settleGate, short } from './planner';
 import type { CellMaterial } from './planner';
 import { prepareDispatch, ticketReadings } from './prepare';
 import type { PreparedDispatch } from './prepare';
 import { launchPromptPath, nodeDir, recordPaths, sessionNotePath, signalPath, startedMarkerPath } from './paths';
-import type { CycleRecord, HandoffRecord, NodeMode, NodeRecord, NodeResult } from './types';
-import type { PluginCommandEntry, PluginContext, PluginFolder } from './plugins/types';
+import type { ConductorTarget, NextPlan, NextQuery } from './plan-types';
+import type { CycleRecord, HandoffRecord, NodeRecord, NodeResult } from './types';
+import type { NormalizedOffer, PluginCommandEntry, PluginContext, PluginFolder } from './plugins/types';
 import { withLedgerLock } from './ledgerlock';
 import {
   createCyclesNamespace,
@@ -66,11 +66,23 @@ export function warningsOf(result: object): readonly string[] {
   return warningsByResult.get(result) ?? [];
 }
 
-/** Which line and which node to answer about; by default the line currently in service is read. */
-export interface ConductorTarget {
-  cycle?: string;
-  node?: string;
-}
+/**
+ * The plan vocabulary is the planner's (see `plan-types.ts`): re-exported here so the namespace that
+ * answers a plan keeps handing those names out — the export surface does not move.
+ */
+export type {
+  AskPlan,
+  ConductorTarget,
+  DispatchPlan,
+  NextPlan,
+  NextQuery,
+  NoCyclePlan,
+  OpenNodePlan,
+  PlanAttention,
+  PlanNodeEntry,
+  StopPlan,
+  WaitPlan,
+} from './plan-types';
 
 /**
  * What one dispatch names on the call itself: the line, the node and the model route. The route
@@ -185,131 +197,6 @@ export interface SettlePreview {
   readonly seam: readonly SettlePreviewSeam[];
   readonly warnings: readonly string[];
   readonly plan: NextPlan;
-}
-
-/**
- * One query of `next`: which line, and the closing rehearsal.
- *
- * - `cycle` — the line to read; without a name the one active line is taken.
- * - `after` — the closing rehearsal: name the node whose work is already handed back (the ticket is on
- *   disk) and ask "settling on it, where would this line go". Nothing is written on this path: the
- *   rehearsal is a reading of the criteria the settle itself uses, and the settle is `conductor.settle`.
- *
- * There is no "execute it on the way" mode here: this action reads the records and hands back what the
- * next step is, and the action that carries a step out is `conductor.advance` (or `dispatch`).
- */
-export interface NextQuery extends ConductorTarget {
-  after?: string;
-}
-
-/**
- * The next step: a plan that can be read and explained and is not executed.
- *
- * The literals of the action bag and their key order are fixed (the output of `plan --json`), and
- * the byte-for-byte comparison rests on exactly that; the six actions each take one word:
- *
- * - `dispatch` — the node is pinned and the prompt's location is named too: hand this step to the executor.
- * - `open_node` — the line holds no node, and the one (or ones) the ranking picked should be pinned down.
- * - `stop_pipeline` — nothing left to do / someone called a stop / this line is not in service: close out and
- *   explain how it ended.
- * - `wait` — the time has not come yet: read `note` (and `close_with`), never poll.
- * - `ask_user` — the state cannot explain itself and a person has to be asked.
- * - `no_cycle` — there is no line yet: opening one is a person's intent.
- *
- * An action carries no command for the caller to run: mechanical steps belong to the write side
- * (`conductor.dispatch` / `conductor.close`), and the plan only calls the "not settled yet" of it `settling`.
- */
-export type NextPlan =
-  | DispatchPlan
-  | OpenNodePlan
-  | StopPlan
-  | WaitPlan
-  | AskPlan
-  | NoCyclePlan;
-
-/** One node's cell in one dispatch. */
-export interface PlanNodeEntry {
-  node_id: string;
-  node_title: string;
-  mode: NodeMode;
-  /** Where this node's prompt lands (`<record>/meta/launch/<line>/<node>/prompt.txt`). */
-  prompt: string;
-  /** The one line to write into that file. */
-  prompt_text: string;
-}
-
-/** Dispatch: the node and the prompt are both ready, hand it to the executor. */
-export interface DispatchPlan {
-  action: 'dispatch';
-  cycle: string;
-  node_id: string;
-  node_title: string;
-  nodes: PlanNodeEntry[];
-  mode: NodeMode;
-  prompt: string;
-  prompt_text: string;
-  steps: string[];
-}
-
-/** Pinning: claim the nodes the ranking picked (this step still carries mechanical steps, which is what `settling` speaks of). */
-export interface OpenNodePlan {
-  action: 'open_node';
-  cycle: string;
-  node_id: string;
-  node_title: string;
-  nodes?: string[];
-  note: string;
-  follow?: { action: 'dispatch'; cycle: string; node_id: string; node_title: string };
-  settling?: true;
-}
-
-/** One loose end handed to a person when it stops: which node was shelved, and how to put it back. */
-export interface PlanAttention {
-  kind: 'node_shelved';
-  cycle: string;
-  node_id: string;
-  node_title: string;
-  hint: string;
-}
-
-/** Stop: nothing left to do, or someone called a stop. The reason is in `reason`. */
-export interface StopPlan {
-  action: 'stop_pipeline';
-  cycle: string;
-  node_id: string | null;
-  reason: string;
-  note: string;
-  attention: PlanAttention[];
-  settling?: true;
-}
-
-/** Wait: the ticket has no verdict yet, the session is still running, the ticket is still pending — read `note`, do not poll. */
-export interface WaitPlan {
-  action: 'wait';
-  cycle: string;
-  node_id?: string;
-  /** The one command that settles this node (given when `wait` lands in the cell "the ticket is in, the node is not settled yet"). */
-  close_with?: string;
-  note: string;
-}
-
-/** Ask a person: the state cannot explain itself. */
-export interface AskPlan {
-  action: 'ask_user';
-  cycle: null;
-  question: string;
-  requested?: string;
-  candidates?: string[];
-  known_cycles?: string[];
-  hint?: string;
-}
-
-/** No line yet: opening one comes from a person's intent, and the plan does not invent one for them. */
-export interface NoCyclePlan {
-  action: 'no_cycle';
-  cycle: null;
-  note: string;
-  known_cycles: string[];
 }
 
 /** Write one handoff ticket: the verdict and a one-line account. */
@@ -605,10 +492,7 @@ export function createConductorNamespace(
   /** The claim of a dispatch that opened a session: this cell's `started` marker, so the plan no longer counts it as dispatchable. */
   async function writeStartedMarker(cycleId: string, nodeId: string): Promise<void> {
     const text = `${process.pid} started ${nowSeconds()}\n`;
-    await atomicWriteBytes(
-      startedMarkerPath(paths, cycleId, nodeId),
-      new TextEncoder().encode(text.replace(/\n/g, EOL)),
-    );
+    await atomicWriteBytes(startedMarkerPath(paths, cycleId, nodeId), textBytes(text));
   }
 
   /**
@@ -624,15 +508,6 @@ export function createConductorNamespace(
         'again would open a second session. Write the claim before anything else.',
       { cause: error },
     );
-  }
-
-  /** A byte snapshot of one record file (for rollback); a missing file is recorded as null and skipped on restore. */
-  async function snapshotRecord(path: string): Promise<{ path: string; bytes: Uint8Array } | null> {
-    try {
-      return { path, bytes: await readFile(path) };
-    } catch {
-      return null;
-    }
   }
 
   /**
@@ -748,6 +623,45 @@ export function createConductorNamespace(
   }
 
   /**
+   * Land every offer one seam collected, inside the settle's transaction: each insertion is applied with
+   * the seam's own anchors (the close seam's closed node and the node this close would have opened next,
+   * the drain seam's sinks), its node colors into this line's subgraph, and a landing that fails after the
+   * node was added is contained here — a landed node is this line's work, never left reading `unassigned`,
+   * and the failure folds to one WARNING line.
+   *
+   * `onInserted` is the caller's count: it is called the moment `dag.add` lands the node, because a node on
+   * the graph is an insertion even when the rest of that landing fails, so the drain gate must see it.
+   */
+  async function landOffers(
+    cycleId: string,
+    offers: readonly NormalizedOffer[],
+    anchors: { readonly closed: string | readonly string[] | null; readonly target: string | null },
+    warnings: string[],
+    onInserted: () => void,
+  ): Promise<void> {
+    for (const offer of offers) {
+      const landed: string[] = [];
+      try {
+        const applied = await applyInsertion(root, dag, offer, anchors.closed, anchors.target, {
+          onAdded: (id) => {
+            onInserted();
+            landed.push(id);
+          },
+        });
+        // The inserted node colors into this line's subgraph: it is this line's work now.
+        await cycles.attach(cycleId, applied.nodeId);
+      } catch (error) {
+        // The aftermath of a half-landed insertion: the node is on the graph but uncolored, so the catch
+        // colors it in anyway — a landed node belongs to the line, never to nobody (uncolored, the
+        // subgraph would read finished and the same round would read the milestone over work nobody owns).
+        // The plugin's failure itself still folds to a WARNING line.
+        for (const id of landed) await cycles.attach(cycleId, id);
+        warnings.push(warnLine(offer.plugin, 'failed', error));
+      }
+    }
+  }
+
+  /**
    * The settle: one node's end, recorded — and the whole close-time seam under the same lock.
    *
    * The gates first (the line must hold the node; the ticket must be on disk with a verdict), then one
@@ -784,115 +698,60 @@ export function createConductorNamespace(
       // on, the slot list its freed slots open, and whether it parks. The head of that list is the seam's target.
       const settle = await settleClose(root, line, nodeId, gate.ticket, { homeDir: options.homeDir });
       const target = settle.filled[0]?.id ?? null;
-      // Transactional: a snapshot is taken before the records move, and a mid-way failure puts them back by the
-      // snapshot — no half record is left. The node directories on disk are counted here too: the seams'
-      // `dag.add` sets directories (and session notes) up inside the transaction, and the two record
-      // snapshots do not carry them.
-      const before = [
-        await snapshotRecord(paths.stateJson),
-        await snapshotRecord(paths.ideasJson),
-      ];
-      const dirsBefore = new Set(
-        existsSync(paths.nodesDir)
-          ? readdirSync(paths.nodesDir, { withFileTypes: true }).map((entry) => entry.name)
-          : [],
-      );
-      try {
-        // ── step 1: the settle, and only the settle ──
-        await cycles.close(cycleId, { node: nodeId, result: settle.outcome });
-        await dag.setStatus(nodeId, settle.delivered ? 'completed' : 'shelved');
-        let warnings: string[] = [];
-        let inserted = 0;
-        let current = await cycles.show(cycleId);
-        // ── step 2: the node-level close seam, asked and landed inside this same lock ──
+      // Transactional: the two records the round writes are snapshotted before anything moves, and the node
+      // directories on disk are counted with them (the seams' `dag.add` sets directories and session notes up
+      // inside the transaction, and a byte snapshot does not carry them). A mid-way failure puts both back:
+      // `recordTransaction` restores the files and hands every name the round added to `discard`.
+      return recordTransaction(
         {
-          const seam = await pluginContext({ cycle: current, nodeId, sig: gate.ticket });
-          warnings = seam.warnings;
-          const offers = await collectOffers('close', seam.ctx, seam.folders, seam.warnings, false, seam.assembly);
-          for (const offer of offers) {
-            const landed: string[] = [];
-            try {
-              // The count lands the moment `dag.add` does: a node on the graph is an insertion even
-              // when the plugin's edges or spec write fail right after (that failure still folds to
-              // the WARNING below), and the drain gate must see it — a half-landed insertion
-              // re-opens the subgraph all the same, so step 3 must not run this round.
-              const applied = await applyInsertion(root, dag, offer, nodeId, target, {
-                onAdded: (id) => {
-                  inserted += 1;
-                  landed.push(id);
-                },
+          files: [paths.stateJson, paths.ideasJson],
+          dirs: [paths.nodesDir],
+          discard: (id) => {
+            rmSync(nodeDir(paths, id), { recursive: true, force: true });
+            rmSync(sessionNotePath(paths, id), { force: true });
+          },
+        },
+        async () => {
+          // ── step 1: the settle, and only the settle ──
+          await cycles.close(cycleId, { node: nodeId, result: settle.outcome });
+          await dag.setStatus(nodeId, settle.delivered ? 'completed' : 'shelved');
+          let warnings: string[] = [];
+          let inserted = 0;
+          let current = await cycles.show(cycleId);
+          // ── step 2: the node-level close seam, asked and landed inside this same lock ──
+          {
+            const seam = await pluginContext({ cycle: current, nodeId, sig: gate.ticket });
+            warnings = seam.warnings;
+            const offers = await collectOffers('close', seam.ctx, seam.folders, seam.warnings, false, seam.assembly);
+            await landOffers(cycleId, offers, { closed: nodeId, target }, warnings, () => {
+              inserted += 1;
+            });
+          }
+          current = await cycles.show(cycleId);
+          // An insertion re-opens the subgraph: the four steps end here, and the drain seam is not asked.
+          if (inserted === 0) {
+            // ── step 3: the drain seam — only a finished subgraph with an empty hand reaches it ──
+            const nodesNow = (await readGraphSnapshot(paths)).nodes;
+            if (cycleDrainReady(current, nodesNow)) {
+              // The drain has no "next node" to splice in front of: its insertions hang behind every sink
+              // of the subgraph instead, so a landed round is the delivered bundle's downstream — the line
+              // judged as one — and the map draws it off the line's ends rather than adrift.
+              const sinks = cycleSinkIds(current, nodesNow);
+              const drain = await pluginContext({ cycle: current, nodeId: null });
+              const drainOffers = await collectOffers('cycle_drain', drain.ctx, drain.folders, drain.warnings, false, drain.assembly);
+              warnings = [...warnings, ...drain.warnings];
+              await landOffers(cycleId, drainOffers, { closed: sinks, target: null }, warnings, () => {
+                inserted += 1;
               });
-              // The inserted node colors into this line's subgraph: it is this line's work now.
-              await cycles.attach(cycleId, applied.nodeId);
-            } catch (error) {
-              // The aftermath of a half-landed insertion: the node is on the graph but uncolored, so
-              // the catch colors it in anyway — a landed node is this line's work, never left reading
-              // `unassigned` (uncolored, the subgraph would read finished and this same round would
-              // read the milestone over work nobody owns). The plugin's failure itself still folds
-              // to the WARNING below.
-              for (const id of landed) await cycles.attach(cycleId, id);
-              warnings.push(warnLine(offer.plugin, 'failed', error));
+              current = await cycles.show(cycleId);
             }
           }
-        }
-        current = await cycles.show(cycleId);
-        // An insertion re-opens the subgraph: the four steps end here, and the drain seam is not asked.
-        if (inserted === 0) {
-          // ── step 3: the drain seam — only a finished subgraph with an empty hand reaches it ──
-          const nodesNow = (await readGraphSnapshot(paths)).nodes;
-          if (cycleDrainReady(current, nodesNow)) {
-            // The drain has no "next node" to splice in front of: its insertions hang behind every sink
-            // of the subgraph instead, so a landed round is the delivered bundle's downstream — the line
-            // judged as one — and the map draws it off the line's ends rather than adrift.
-            const sinks = cycleSinkIds(current, nodesNow);
-            const drain = await pluginContext({ cycle: current, nodeId: null });
-            const drainOffers = await collectOffers('cycle_drain', drain.ctx, drain.folders, drain.warnings, false, drain.assembly);
-            warnings = [...warnings, ...drain.warnings];
-            for (const offer of drainOffers) {
-              const landed: string[] = [];
-              try {
-                // Counted at the same moment as the close seam's insertions: a drain offer that
-                // lands its node and fails right after is still an insertion, and step 4's
-                // milestone reading must not fire over work the line does not own yet.
-                const applied = await applyInsertion(root, dag, offer, sinks, null, {
-                  onAdded: (id) => {
-                    inserted += 1;
-                    landed.push(id);
-                  },
-                });
-                await cycles.attach(cycleId, applied.nodeId);
-              } catch (error) {
-                // The same aftermath as the close seam: the landed node colors in anyway, so the
-                // line keeps the work and the archive reading stays off; the failure still folds
-                // to the WARNING below.
-                for (const id of landed) await cycles.attach(cycleId, id);
-                warnings.push(warnLine(offer.plugin, 'failed', error));
-              }
-            }
-            current = await cycles.show(cycleId);
-          }
-        }
-        // ── step 4: archive is a reading, not a byte — a drained line no drain plugin re-opened reads
-        // as archived (the milestone) from here on; every gate and listing derives it.
-        warningsByResult.set(current, warnings);
-        return current;
-      } catch (error) {
-        for (const snap of before) {
-          if (snap !== null) await atomicWriteBytes(snap.path, snap.bytes);
-        }
-        // The directories the seams laid down this round are not records the snapshots restore:
-        // the restore above took their graph rows back out of ideas.json, so the directories — and the
-        // session notes dag.add may have hung beside them — would stay behind naming nodes no record
-        // holds. They go with the rollback, the same pair dag.remove takes away.
-        for (const id of existsSync(paths.nodesDir)
-          ? readdirSync(paths.nodesDir, { withFileTypes: true }).map((entry) => entry.name)
-          : []) {
-          if (dirsBefore.has(id)) continue;
-          rmSync(nodeDir(paths, id), { recursive: true, force: true });
-          rmSync(sessionNotePath(paths, id), { force: true });
-        }
-        throw error;
-      }
+          // ── step 4: archive is a reading, not a byte — a drained line no drain plugin re-opened reads
+          // as archived (the milestone) from here on; every gate and listing derives it.
+          warningsByResult.set(current, warnings);
+          return current;
+        },
+      );
     });
   };
 
@@ -925,7 +784,6 @@ export function createConductorNamespace(
     cycleId: string,
     options: {
       openSessions: boolean;
-      model?: string;
       dispatch?: (nodeId: string) => Promise<DispatchReceipt>;
     },
   ): Promise<AdvanceReceipt> {
@@ -1327,7 +1185,6 @@ export function createConductorNamespace(
     };
     return applySteps(cycleId, {
       openSessions: input?.openSessions !== false,
-      ...shared,
       dispatch: (nodeId) => base.dispatch({ cycle: cycleId, node: nodeId, ...shared }),
     });
   };

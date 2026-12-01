@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { resolveConfig, withNodeLayer } from './config';
 import type { ConfigReading, ConfigValue } from './config';
-import type { ConductorTarget } from './conductor';
+import type { ConductorTarget } from './plan-types';
 import { createCyclesNamespace, cycleHoldingIds, cycleKindOf, cyclePolicy } from './cycles';
 import { createDagNamespace } from './dag';
 import { isExistingPath } from './fs-helpers';
 import { assertLedgerInitialized } from './initledger';
-import { atomicWriteBytes, exclusiveCreateBytes, EOL } from './jsonio';
+import { atomicWriteBytes, exclusiveCreateBytes, textBytes } from './jsonio';
 import { launchPromptPath, nodeRunDocPath, nodeSpecPath, recordPaths } from './paths';
 import type { RecordPaths } from './paths';
 import { planNext, promptTextOf, pyList, short } from './planner';
@@ -86,13 +86,6 @@ export interface PreparedNode {
 export interface PreparedDispatch {
   readonly cycle: string;
   readonly nodes: readonly PreparedNode[];
-}
-
-/** The bytes of a text product before landing: the line ending follows the platform (the same convention as the record writer). */
-const encoder = new TextEncoder();
-
-function textBytes(text: string): Uint8Array {
-  return encoder.encode(text.replace(/\n/g, EOL));
 }
 
 /** How one settings reading looks to a person: nobody set it, so it is written as null, honestly. */
