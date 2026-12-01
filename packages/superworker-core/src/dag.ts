@@ -12,6 +12,8 @@ import {
 import { assertLedgerInitialized } from './initledger';
 import {
   assignedNodeIds,
+  colorNodesInto,
+  cycleRecordOrRefuse,
   readStateLedger,
   splitColoringOf,
   swapColoredNode,
@@ -20,6 +22,7 @@ import {
 import type {
   AddedNode,
   DagAddInput,
+  DagAddManyOptions,
   DagAddManyRow,
   DagInfo,
   DagInfoEdge,
@@ -334,11 +337,24 @@ export function createDagNamespace(root: string): DagNamespace {
      * anything else is resolved against the graph), and only then are the node directories set up, the
      * whole document written once and the session notes appended. So a bad row, an unknown dependency or
      * a cycle leaves not one byte behind: the node directories are not even created.
+     *
+     * A batch may name the line it is born into (`options.cycle`): the whole batch then colors into that
+     * line's subgraph, in the same lock and after the graph write — the graph first, so nobody is ever
+     * pointed at a node that is not on the table. The line is resolved before the graph lands, so an
+     * unknown line id refuses the batch with not one byte written; the coloring is the same one
+     * `cycles.attach` performs, and the receipt's line is the caller's own.
      */
-    async addMany(rows: readonly DagAddManyRow[]): Promise<Array<AddedNode & { ref?: string }>> {
+    async addMany(
+      rows: readonly DagAddManyRow[],
+      options: DagAddManyOptions = {},
+    ): Promise<Array<AddedNode & { ref?: string }>> {
       return mutate(async (ledger) => {
         const { nodes } = ledger;
         const { prepared, byRef } = shapeBatchRows(nodes, rows, nowMicro(), 'todo');
+        // The line is read under this same lock and before anything lands: a batch born into a line that
+        // is not on the account is refused whole, and the graph is not touched.
+        const state = options.cycle === undefined ? null : await readStateLedger(paths);
+        if (state !== null) cycleRecordOrRefuse(paths, state, options.cycle!);
         for (const row of prepared) nodes[row.uid] = row.node;
 
         // Edges come after every row is a node, so a row may name a ref any later row carries; the batch's
@@ -352,6 +368,12 @@ export function createDagNamespace(root: string): DagNamespace {
         // Only now does anything land: one directory per node, one write of the whole document.
         for (const row of prepared) mkdirSync(nodeDir(paths, row.uid), { recursive: true });
         await writeIdeas(ledger);
+        // The line account's write, under this same lock and after the graph's: the batch colors into
+        // the line that was resolved above, in row order.
+        if (state !== null) {
+          colorNodesInto(paths, state, options.cycle!, prepared.map((row) => row.uid));
+          await writeStateLedger(paths, state);
+        }
         // The session these nodes were born in is noted per node, best effort: failing to write a note
         // must not undo nodes that already landed.
         const session = envSessionId();

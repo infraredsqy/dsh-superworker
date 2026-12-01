@@ -575,7 +575,9 @@ async function batchRowsFrom(
 /**
  * `dag add`: one node from a title, or a whole batch from a file. The file form is the same graph
  * write for every row: each row prints its id (and its `ref`, when it carried one) and the node
- * directory the requirements go in.
+ * directory the requirements go in. `--cycle` colors into a line: a single node at birth (two serial
+ * writes, a refused coloring leaving the node on the graph), or the whole batch (one lock, the graph
+ * first; a line that is not on the account refuses the batch with not one byte written).
  */
 export const dagAddVerb = run("dag add", async (call) => {
   const { values, positionals, superworker, root } = call;
@@ -588,8 +590,10 @@ export const dagAddVerb = run("dag add", async (call) => {
   }
   if (values.from_file !== undefined) {
     if (titleWords.length > 0) return refuse('give either a title or --from-file', 2);
-    // A batch carries the rows' own fields: a per-node option alongside it has nothing to shape.
-    const alongside = ['mode', 'weight', 'depends_on', 'cycle']
+    // A batch carries the rows' own fields: a per-node option alongside it has nothing to shape. The one
+    // exception is `--cycle`, which is not a row cell but the line the whole batch is born into — one
+    // batch names one line, exactly as one `add` names one line.
+    const alongside = ['mode', 'weight', 'depends_on']
       .filter((cell) => values[cell] !== undefined)
       .map((cell) => `--${cell.replace(/_/gu, '-')}`);
     if (alongside.length > 0) {
@@ -601,8 +605,14 @@ export const dagAddVerb = run("dag add", async (call) => {
     const file = resolve(root, String(values.from_file));
     const read = await batchRowsFrom(file);
     if ('refusal' in read) return read.refusal;
-    const added = await superworker.ledger.dag.addMany(read.rows);
+    const cycle =
+      values.cycle === undefined || values.cycle === '' ? undefined : String(values.cycle);
+    const added = await superworker.ledger.dag.addMany(
+      read.rows,
+      cycle === undefined ? {} : { cycle },
+    );
     const lines: string[] = [];
+    if (cycle !== undefined) lines.push(`Colored into cycle: ${cycle}  (${added.length} node(s))`);
     for (const node of added) {
       lines.push(
         node.ref === undefined

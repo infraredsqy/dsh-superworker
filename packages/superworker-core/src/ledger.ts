@@ -52,6 +52,16 @@ export interface DagAddManyRow {
 }
 
 /**
+ * What a batch registration takes beside its rows: the line the whole batch is born into. Coloring is
+ * not a row's cell — one batch names one line, the way one `add` names one line — so a batch cannot
+ * scatter itself across lines, and a single `dag add --from-file --cycle` call is not a per-row option.
+ */
+export interface DagAddManyOptions {
+  /** The line to color the whole batch into (its `nodes` subgraph), after the graph write lands. */
+  cycle?: string;
+}
+
+/**
  * What one split did, as the engine read it: the node that left the graph, the batch that took its
  * place, and the wiring across the seam — which rows are the subgraph's entries (they inherit the old
  * node's upstreams) and which are its exits (they take over its downstreams), plus the lines whose
@@ -231,9 +241,14 @@ export interface DagNamespace {
   add(input: DagAddInput): Promise<AddedNode>;
   /**
    * Register a batch of nodes as one graph write: the rows may name one another by `ref`, and a bad
-   * row, an unknown dependency or a cycle refuses the whole batch, writing not one byte.
+   * row, an unknown dependency or a cycle refuses the whole batch, writing not one byte. Naming a line
+   * (`options.cycle`) colors the whole batch into its subgraph, after the graph write, under the same
+   * lock; a line that is not on the account refuses the batch before anything lands.
    */
-  addMany(rows: readonly DagAddManyRow[]): Promise<Array<AddedNode & { ref?: string }>>;
+  addMany(
+    rows: readonly DagAddManyRow[],
+    options?: DagAddManyOptions,
+  ): Promise<Array<AddedNode & { ref?: string }>>;
   /**
    * Replace one node that has not started yet with a whole subgraph — the batch takes `addMany`'s rows
    * (the same cells, the same bad-row refusals, the same `ref` / `depends_on` vocabulary). The rows no

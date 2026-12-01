@@ -498,6 +498,28 @@ export function splitColoringOf(ledger: StateLedger, nodeId: string): SplitColor
 }
 
 /**
+ * Color a batch of freshly registered nodes into one line's subgraph — `dag add --from-file --cycle`'s
+ * second write, and the same coloring `cycle add` performs. The line is the call's operand and not a
+ * row's cell: one batch, one line, the way one `add` names one line.
+ *
+ * The caller holds the record lock across both documents (the graph write is its own), so this only
+ * touches the line account in memory and does not write it. An unknown line id refuses here — through
+ * the same `cycleRecordOrRefuse` every caller naming a line comes through — and the caller's graph write
+ * has not happened yet, so the whole batch is refused with not one byte written.
+ */
+export function colorNodesInto(
+  paths: RecordPaths,
+  ledger: StateLedger,
+  cycleId: string,
+  nodeIds: readonly string[],
+): CycleRecord {
+  const record = cycleRecordOrRefuse(paths, ledger, cycleId);
+  setNodes(record, [...cycleNodesOf(record), ...nodeIds]);
+  record.updated_at = nowSeconds();
+  return record;
+}
+
+/**
  * Swap one node id for the batch that replaced it, in the subgraph of every line that colored it in:
  * the batch lands where the old id stood (the order the line already had is kept), and nothing else
  * about the line moves. The graph write that puts the batch on the table is the caller's — the one

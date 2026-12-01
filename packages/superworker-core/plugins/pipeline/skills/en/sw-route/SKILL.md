@@ -109,7 +109,7 @@ Check the concurrency cap in [`shared/superworker/subagents.md`](shared/superwor
 1. **Self-describing titles**: clear without external context; avoid internal numbering like "Direction X" or "Part X."
 2. **Set attributes**: include the confirmed `mode` and `weight`; name the owning line (`--cycle`) when there is one.
 3. **Connect edges**: check both upstream prerequisites and downstream dependents; verify topology to avoid unintended orphans. Intra-batch edges go in `depends_on` via `ref`; edges to existing nodes use `dag depend <node> --on a,b,c`.
-4. **Batch create and write files**: create the batch with one `dag add --from-file` call to get node IDs and paths, then directly write `intention.md` and `spec.md` for each ID (do not read nonexistent files first; batch independent writes).
+4. **Batch create and write files**: create the batch with one `dag add --from-file` call to get node IDs and paths, then directly write `intention.md` and `spec.md` for each ID (do not read nonexistent files first; batch independent writes). When the whole batch belongs to one line, add `--cycle <line>`: the graph write and the coloring land together under one lock, and a line that is not on the account refuses the batch with not one byte written.
 5. **Origin session**: recorded automatically (`sessions.discussion` / `session show <node>`, meaningful on this machine only); do not write it manually.
 6. **Report topology**: report the new nodes and their upstream/downstream links to the user.
 

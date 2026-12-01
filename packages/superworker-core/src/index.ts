@@ -79,6 +79,7 @@ export type {
   CycleStartInput,
   CyclesNamespace,
   DagAddInput,
+  DagAddManyOptions,
   DagAddManyRow,
   DagInfo,
   DagInfoEdge,

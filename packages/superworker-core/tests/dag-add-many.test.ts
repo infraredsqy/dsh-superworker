@@ -257,4 +257,72 @@ describe('dag add / link at the words layer: one node and a batch', () => {
     expect(readdirSync(join(projectRoot, '.superworker', 'nodes')).sort()).toEqual(nodesBefore);
     expect(nodesBefore).toEqual([good]);
   });
+
+  it('--from-file with --cycle colors the whole batch into that line, in row order, once the graph has landed', async () => {
+    const { root: projectRoot, io } = project();
+    await call(io, ['init']);
+    await call(io, ['cycle', 'create', 'line-a']);
+
+    const file = join(projectRoot, 'batch.json');
+    writeFileSync(
+      file,
+      JSON.stringify([
+        { ref: 'a', title: 'first of the batch' },
+        { ref: 'b', title: 'second of the batch', depends_on: ['a'] },
+      ]),
+    );
+
+    const lines = (await call(io, ['dag', 'add', '--from-file', file, '--cycle', 'line-a']))
+      .trim()
+      .split('\n');
+    // The receipt names the line first, then the same two lines per node a plain batch prints.
+    expect(lines[0]).toBe('Colored into cycle: line-a  (2 node(s))');
+    expect(lines).toHaveLength(5);
+    const a = idOn(lines[1]!);
+    const b = idOn(lines[3]!);
+
+    const state = JSON.parse(readFileSync(join(projectRoot, '.superworker', 'state.json'), 'utf8'));
+    const line = state.cycles.find((record: { id: string }) => record.id === 'line-a');
+    expect(line.nodes).toEqual([a, b]);
+    // The batch's own edges are still the rows': coloring changed the line account, not the graph.
+    const nodes = JSON.parse(readFileSync(join(projectRoot, '.superworker', 'ideas.json'), 'utf8')).nodes;
+    expect(nodes[a].dependencies).toEqual([]);
+    expect(nodes[b].dependencies).toEqual([a]);
+    // A colored node is no longer unassigned.
+    const listing = await call(io, ['dag', 'list']);
+    expect(listing).not.toContain('unassigned');
+  });
+
+  it('--from-file with --cycle naming a line not on the account refuses the batch: the graph and the directories stay as they were', async () => {
+    const { root: projectRoot, io } = project();
+    await call(io, ['init']);
+    const existing = idOn(await call(io, ['dag', 'add', 'already on the graph']));
+    const record = join(projectRoot, '.superworker', 'ideas.json');
+    const before = readFileSync(record);
+    const nodesBefore = readdirSync(join(projectRoot, '.superworker', 'nodes')).sort();
+
+    const file = join(projectRoot, 'batch.json');
+    writeFileSync(file, JSON.stringify([{ ref: 'a', title: 'first of the batch' }]));
+
+    const refused = await answer(['dag', 'add', '--from-file', file, '--cycle', 'ghost'], io);
+    expect(refused.code).toBe(2);
+    expect(refused.stderr).toContain('cycle "ghost" not found');
+
+    expect(readFileSync(record).equals(before)).toBe(true);
+    expect(readdirSync(join(projectRoot, '.superworker', 'nodes')).sort()).toEqual(nodesBefore);
+    expect(nodesBefore).toEqual([existing]);
+  });
+
+  it('a row carrying a `cycle` cell is still an unknown field: the line is the call\'s, never a row\'s', async () => {
+    const { root: projectRoot, io } = project();
+    await call(io, ['init']);
+    await call(io, ['cycle', 'create', 'line-a']);
+    const file = join(projectRoot, 'batch.json');
+    writeFileSync(file, JSON.stringify([{ title: 'one row', cycle: 'line-a' }]));
+
+    const refused = await answer(['dag', 'add', '--from-file', file], io);
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain('row 1: unknown field "cycle"');
+    expect(existsSync(join(projectRoot, '.superworker', 'ideas.json'))).toBe(false);
+  });
 });

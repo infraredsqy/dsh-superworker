@@ -982,14 +982,14 @@ const GROUPS = {
               "--cycle"
             ],
             "metavar": "CYCLE",
-            "help": "Color the fresh node into this cycle's subgraph right at birth (its `nodes` set). Two serial writes: the graph first, then the coloring -- a refused coloring (an unknown cycle id, or the node already belonging to another line) leaves the node on the graph, reading `unassigned`, taken in later with `cycle add`. A node added without the flag stays `unassigned` too: visible in `dag list`, scheduled by nothing",
+            "help": "Color the fresh node into this cycle's subgraph right at birth (its `nodes` set). With a title: two serial writes, the graph first -- a refused coloring (an unknown cycle id, or the node already belonging to another line) leaves the node on the graph, reading `unassigned`, taken in later with `cycle add`. With `--from-file`: the whole batch, one lock, the graph first, and an unknown cycle id refuses the batch with not one byte written. A node added without the flag stays `unassigned` too: visible in `dag list`, scheduled by nothing",
           },
           {
             "flags": [
               "--from-file"
             ],
             "metavar": "FILE",
-            "help": "Register a batch from a JSON file instead of a title: one node per row. A row may carry a `ref` that this batch's own `depends_on` can name; the whole batch is one graph write, and any bad row, unknown dependency or cycle refuses all of it. Store temporary batch files under `.superworker/meta/batch/` and delete them after running",
+            "help": "Register a batch from a JSON file instead of a title: one node per row. A row may carry a `ref` that this batch's own `depends_on` can name; the whole batch is one graph write, and any bad row, unknown dependency or cycle refuses all of it. `--cycle` colors the whole batch into one line's subgraph (the line is the call's, never a row's cell). Store temporary batch files under `.superworker/meta/batch/` and delete them after running",
           }
         ],
         "group": "dag",
