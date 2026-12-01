@@ -123,14 +123,15 @@
   overflow: hidden;
   font-family: var(--dsw-font-family);
   text-align: left;
-  /* The state's colour lands on --edge; whether this card is the one being read lands on --edge-mix.
-     The two never overwrite each other. */
-  --edge: var(--dsw-alias-border-l2);
-  --edge-mix: 100%;
+  /* The state's colour lands on --state-edge and the frame inks with --edge, so a rank can bend the
+     state toward the hairline without overwriting what the state said. The default state is the
+     hairline itself: the frame stays the one place a card says its state. */
+  --state-edge: var(--dsw-alias-border-l2);
+  --edge: var(--state-edge);
   background: var(--dsw-alias-bg-layer-1);
   border-style: solid;
   border-width: clamp(calc(0.9px / var(--s, 1)), 1.6px, calc(2.4px / var(--s, 1)));
-  border-color: color-mix(in srgb, var(--edge) var(--edge-mix), var(--dsw-alias-bg-base));
+  border-color: var(--edge);
   border-radius: var(--dsw-radius-md);
   /* The anchor is the centre: when the scale changes, this card's centre does not move. */
   transform: translate(-50%, -50%);
@@ -139,24 +140,24 @@
 
 /* Delivered: a green frame. */
 .superworker-page .superworker-mnode.is-done {
-  --edge: var(--superworker-state-done);
+  --state-edge: var(--superworker-state-done);
 }
 
 /* In hand: the link colour, the one colour on this page that means "moving". */
 .superworker-page .superworker-mnode.is-run {
-  --edge: var(--superworker-state-run);
+  --state-edge: var(--superworker-state-run);
 }
 
 /* Waiting for a person (a checkpoint, a parked cell, a manual step): an amber frame, and the card a
    reader meets first on the page. */
 .superworker-page .superworker-mnode.is-gate {
-  --edge: var(--superworker-state-gate);
+  --state-edge: var(--superworker-state-gate);
 }
 
 /* A claim that outlived its session: the one failure a cell can wear, in the same red the stage's
    broken window wears. It outranks the card's own state because nothing is moving the cell. */
 .superworker-page .superworker-mnode.is-dead {
-  --edge: var(--superworker-state-fail);
+  --state-edge: var(--superworker-state-fail);
 }
 
 /* Adrift: a cell no line colors in and none holds, not yet delivered. The frame keeps its state's
@@ -166,14 +167,18 @@
   border-style: dashed;
 }
 
-/* Everything outside the focus: the frame keeps a third of its colour and the ground falls back to
- * the canvas's own layer. The title drops one tier too, but only as far as it still reads — secondary
- * is said with light and position; said with "invisible", it is simply not said.
+/* Everything outside the focus: the ground falls back to the canvas's own layer and the title drops
+ * one tier, but only as far as it still reads — secondary is said with light and position; said
+ * with "invisible", it is simply not said. The frame bends its state toward the hairline, the
+ * palette's quietest legible stroke, instead of toward the page ground: bending toward the ground
+ * read as recession only where the ground is a real step, and the light palette paints every layer
+ * white — a frame thinned there was not quiet but gone. The bend keeps the state's hue readable
+ * under the lit card's own frame on both palettes.
  *
  * The ground is opaque throughout: wires run beneath the cards, and a half-transparent card leaks a
  * wire across its face. */
 .superworker-page .superworker-mnode:not(.is-lit) {
-  --edge-mix: 32%;
+  --edge: color-mix(in srgb, var(--state-edge) 40%, var(--dsw-alias-border-l2));
   background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 55%, var(--dsw-alias-bg-base));
 }
 
@@ -196,21 +201,25 @@
 
 /* ---- One line picked ----------------------------------------------------
  *
- * Picking a line is the reader asking for that line, so only the line's own cards keep a frame: a
- * frame says what state a cell is in, and every line saying its state at once is the noise the rail
- * was pressed to silence. The ranks below it are carried by ground and ink:
+ * Picking a line is the reader asking for that line, so only the line's own cards keep a state
+ * frame: a coloured frame says what state a cell is in, and every line saying its state at once is
+ * the noise the rail was pressed to silence. The ranks below it still differ, by frame then ink:
  *
- *   in the line   the frame, the raised ground, the reading ink;
+ *   in the line   the state frame, the raised ground, the reading ink;
  *   no line yet   the future this line may lead to — the opaque layer-1 ground, secondary ink;
- *   another line  the plain page ground, tertiary ink — on the page, not speaking.
+ *   another line  the plain page ground, the bare hairline, tertiary ink — drawn, but carrying no
+ *                 state.
  *
- * In the light palette every layer is the same white, so the two lower ranks are carried by ink
- * alone; the frame still says which line is picked, which is the one thing that must not be lost.
+ * The frames of the two lower ranks sit no lower than the hairline, and the off-line card drops the
+ * state voice altogether: thinning a frame toward the page ground reads as recession only in the
+ * dark palette, where the ground is a real step — in the light palette every layer is the same
+ * white, so a thinned frame is not quiet but absent, and the box must stay drawn for the ink ranks
+ * to sit in.
  *
  * Wires keep the rule they have everywhere: in ink only when both of their ends are lit.
  */
 .superworker-page .superworker-field.is-scoped .superworker-mnode:not(.is-lit) {
-  --edge-mix: 0%;
+  --edge: var(--dsw-alias-border-l2);
 }
 
 .superworker-page .superworker-field.is-scoped .superworker-mnode.is-ahead {
