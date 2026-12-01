@@ -2,6 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { open, type Superworker } from '../../src/open';
+import { pluginBase } from '../../src/plugins/base';
+import { projectRootOf } from '../../src/paths';
+import type { PluginContext } from '../../src/plugins/types';
 
 /**
  * The stage for plugin tests: a project root (already initialised), a home walled into the root,
@@ -93,6 +96,48 @@ export function dispatchBlockDecl(overrides: Record<string, unknown> = {}): Reco
     knobs: {
       gate_on: { kind: 'switch', default: 'on', summary: 'whether the gate is armed' },
     },
+    ...overrides,
+  };
+}
+
+/**
+ * The plugin context one door is asked with, for the tests that call a door directly instead of
+ * going through a round: a scene with no line, no node, no ticket, no target and an empty graph, the
+ * engine's own `projectRootOf`, an empty knobs chain and no readings, and the record base the host
+ * hands in (`pluginBase()`).
+ *
+ * The stand-in is one spelling in one place: a door that starts reading a new cell of the context
+ * then does not turn every hand-built context red at once — the defaults answer, and a test names
+ * only the cells its judgement is about. `root` defaults to a directory that need not exist: a cell
+ * a test does not ask for is never touched.
+ */
+export function fakeContext(overrides: Partial<PluginContext> = {}): PluginContext {
+  const root = overrides.root ?? join(tmpdir(), 'superworker-fake-context');
+  return {
+    root,
+    projectRootOf,
+    cycle: {},
+    nodeId: null,
+    sig: null,
+    dag: { nodes: {} },
+    target: null,
+    async knob() {
+      return null;
+    },
+    async reading() {
+      return null;
+    },
+    nodesInsertedBy() {
+      return [];
+    },
+    async capture() {
+      return null;
+    },
+    async run() {
+      return false;
+    },
+    specPath: (nodeId: string) => join(root, '.superworker', 'nodes', nodeId, 'spec.md'),
+    base: pluginBase(),
     ...overrides,
   };
 }

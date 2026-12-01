@@ -406,6 +406,52 @@ function nonEmpty(value: unknown): string | undefined {
 }
 
 /**
+ * The verdict one root argument earns once, at the wire's boundary — before any resolver, and before
+ * any door asks the seam's "is this a name" question.
+ *
+ * The wire delivers whatever a caller handed over (`string` at compile time only), and this narrowing
+ * is what every door is spared: a `['x']`, a `{ length: 1 }`, a `42` or a `false` never reaches a
+ * read, a word or an open. It settles the value in one place instead:
+ *
+ * - a **string** passes verbatim, empty included (`''` stays the panel's "this session's own root");
+ * - a value that is **not there at all** — `undefined`, a missing key, `null` — rides on as it
+ *   arrived, so every door answers it exactly as it always has: the panel doors take their unnamed
+ *   fallback, the consult open keeps its refuse;
+ * - everything else — arrays, plain objects, numbers, booleans, boxed anything — is refused with the
+ *   one code (`root-not-string`), before a record is read, a word is run, or a session is minted.
+ *   Nothing about a name's criterion is decided here: a value that passes is the string it arrived
+ *   as, and every door asks the seam's one question about it.
+ *
+ * It lives here, below both callers, because two doors ask it: the gateway settles every endpoint's
+ * argument with it, and the consult open asks it before it reaches {@link workspaceRootOf} — so an
+ * **in-process** caller handing a non-string root is refused by exactly the same reading the panel's
+ * call meets, instead of falling back to the calling session's workspace (a session opened on a tree
+ * nobody named).
+ */
+export type RootArgument =
+  | { readonly verdict: 'string'; readonly root: string }
+  | { readonly verdict: 'absent' }
+  | { readonly verdict: 'refused'; readonly detail: string }
+
+export function rootArgumentOf(workspaceRoot: unknown): RootArgument {
+  if (workspaceRoot === undefined || workspaceRoot === null) return { verdict: 'absent' }
+  if (typeof workspaceRoot === 'string') return { verdict: 'string', root: workspaceRoot }
+  return { verdict: 'refused', detail: rootArgumentDetailOf(workspaceRoot) }
+}
+
+/** The offending argument, as the refusal's `detail` carries it: arrays and objects rendered whole, primitives as their own words. */
+function rootArgumentDetailOf(value: unknown): string {
+  if (value !== null && typeof value === 'object') {
+    try {
+      return JSON.stringify(value) ?? String(value)
+    } catch {
+      return String(value)
+    }
+  }
+  return String(value)
+}
+
+/**
  * What one question's `named` settled to.
  *
  * `handed` is the half a value cannot carry: a root a door was handed is kept verbatim and nothing

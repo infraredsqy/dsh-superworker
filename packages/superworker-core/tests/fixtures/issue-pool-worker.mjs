@@ -55,7 +55,7 @@ if (mode === 'crash') {
     await readPool(root, base);
     // The writer's temp naming shape, in the target's own directory: the residue a crash leaves
     // between the temp's fsync and the rename onto the pool.
-    const tmp = join(dirname(poolPath(root)), `.issues.json.crash-${process.pid}.tmp`);
+    const tmp = join(dirname(poolPath(root, base)), `.issues.json.crash-${process.pid}.tmp`);
     mkdirSync(dirname(tmp), { recursive: true });
     const handle = openSync(tmp, 'wx');
     try {

@@ -123,7 +123,7 @@
 }
 
 .superworker-page .superworker-gear[aria-pressed='true'] {
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--superworker-state-business);
   background: var(--dsw-alias-interactive-bg-active);
   border-color: var(--dsw-alias-border-l2);
 }
@@ -197,7 +197,7 @@
   bottom: 9px;
   width: 2px;
   border-radius: 1px;
-  background: var(--dsw-alias-state-business-primary);
+  background: var(--superworker-state-business);
 }
 
 .superworker-page .superworker-tabwrap.is-drop-before::before {
@@ -242,12 +242,12 @@
 
 .superworker-page .superworker-tab[aria-selected='true'],
 .superworker-page .superworker-more-trigger[data-current] {
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--superworker-state-business);
 }
 
 .superworker-page .superworker-tab[aria-selected='true']::after,
 .superworker-page .superworker-more-trigger[data-current]::after {
-  background: var(--dsw-alias-state-business-primary);
+  background: var(--superworker-state-business);
 }
 
 /* The fold mark beside a view the reader may put away. It is invisible until the row is hovered or
@@ -358,7 +358,7 @@
 /* The view already standing: the row is where the reader is, and the menu says so in the same ink
  * the row's own selected tab wears. */
 .superworker-page .superworker-more-pick[aria-current='page'] {
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--superworker-state-business);
   font-weight: 500;
 }
 
@@ -553,14 +553,14 @@
 }
 
 .superworker-page .superworker-btn.is-primary {
-  color: var(--dsw-alias-toast-label);
-  background: var(--dsw-alias-state-business-primary);
-  border: 1px solid var(--dsw-alias-state-business-primary);
+  color: var(--superworker-state-business-ink);
+  background: var(--superworker-state-business);
+  border: 1px solid var(--superworker-state-business);
 }
 
 .superworker-page .superworker-btn.is-primary:hover:not(:disabled) {
-  color: var(--dsw-alias-toast-label);
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 88%, var(--dsw-alias-label-primary));
+  color: var(--superworker-state-business-ink);
+  background: color-mix(in srgb, var(--superworker-state-business) 88%, var(--dsw-alias-label-primary));
 }
 
 .superworker-page .superworker-btn.is-primary:disabled {
@@ -575,9 +575,9 @@
   padding: 0;
   background-color: var(--dsw-alias-bg-layer-2);
   background-image:
-    radial-gradient(62% 44% at 50% 0%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent) 0%, transparent 100%),
-    radial-gradient(40% 34% at 14% 4%, color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent) 0%, transparent 100%),
-    radial-gradient(40% 34% at 86% 4%, color-mix(in srgb, var(--dsw-alias-state-warn-primary) 11%, transparent) 0%, transparent 100%);
+    radial-gradient(62% 44% at 50% 0%, color-mix(in srgb, var(--superworker-state-business) 16%, transparent) 0%, transparent 100%),
+    radial-gradient(40% 34% at 14% 4%, color-mix(in srgb, var(--superworker-state-done) 10%, transparent) 0%, transparent 100%),
+    radial-gradient(40% 34% at 86% 4%, color-mix(in srgb, var(--superworker-state-gate) 11%, transparent) 0%, transparent 100%);
 }
 
 .superworker-page .superworker-guide-hero {
@@ -598,9 +598,9 @@
   font-weight: 600;
   line-height: 14px;
   letter-spacing: 0.14em;
-  color: var(--dsw-alias-state-business-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 22%, transparent);
+  color: var(--superworker-state-business);
+  background: color-mix(in srgb, var(--superworker-state-business) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--superworker-state-business) 22%, transparent);
   border-radius: 99px;
   corner-shape: round;
 }
@@ -653,21 +653,22 @@
 }
 
 .superworker-page .superworker-guide-step.is-route .superworker-guide-num {
-  color: var(--dsw-alias-state-business-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 13%, transparent);
+  color: var(--superworker-state-business);
+  background: color-mix(in srgb, var(--superworker-state-business) 13%, transparent);
 }
 
-/* The number is a mark a reader resolves on its own, so both done and gate hues are stated as the
- * panel's inks (`tokens.css`), each read toward the reading ink: the theme's green and amber fall
- * under the 3:1 floor on the light palette, and the tint each one sits on takes more of it away. */
+/* The number is a mark a reader resolves on its own, so all three steps take the panel's own state
+ * tokens (`tokens.css`) — business, done and gate — with done and gate read toward the reading ink:
+ * the theme's green and amber fall under the 3:1 floor on the light palette, and the tint each one
+ * sits on takes more of it away. Which hue the planning step spends is the panel's to move now. */
 .superworker-page .superworker-guide-step.is-conduct .superworker-guide-num {
   color: var(--superworker-state-done-ink);
-  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 13%, transparent);
+  background: color-mix(in srgb, var(--superworker-state-done) 13%, transparent);
 }
 
 .superworker-page .superworker-guide-step.is-track .superworker-guide-num {
   color: var(--superworker-state-gate-ink);
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent);
+  background: color-mix(in srgb, var(--superworker-state-gate) 14%, transparent);
 }
 
 .superworker-page .superworker-guide-cmd {

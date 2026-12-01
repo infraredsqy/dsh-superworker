@@ -41,7 +41,7 @@ import { BoardPane } from './board.tsx'
 import type { NodeGo } from './map.tsx'
 import { ConfigPane } from './config.tsx'
 import { DeleteConfirm } from './delete-confirm.tsx'
-import { GuideDoor, GuideModal, takeLegacyGuideSeen } from './guide.tsx'
+import { GuideDoor, GuideModal, clearLegacyGuideSeen, readLegacyGuideSeen } from './guide.tsx'
 import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
 import { IssuePool } from './pool.tsx'
@@ -286,9 +286,35 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * asking to look at the guide again is not a fact to remember after the look. */
   const [guideSeen, setGuideSeen] = usePreference<boolean>(stored.guideSeen)
   const [guideDoor, setGuideDoor] = React.useState(false)
-  /* Whether the automatic open may happen at all. It waits for the document's own answer and for the
-   * one-time taking of the old memory (see the effect beside {@link guideOpen}), so neither the
-   * loading→ready commit nor the migration draws the modal for a frame and takes it back. */
+  /* What the settings document is to the automatic open, in one of three states. `pending`: no answer
+   * may be read yet — either a form is attached and still loading, or the settings assembly has not
+   * settled (a document may still be arriving). `answer`: a readable document states the answer, and
+   * `stored.guideSeen` is it. `default`: nothing readable will arrive on this seat — no prefs source
+   * was handed at all, or the settings assembly settled without a form — so the factory default is the
+   * whole answer: a first run, the way the quick start opened before its memory moved into the
+   * settings document.
+   *
+   * "Can this panel remember the answer" and "has the reader answered" are two questions, and even a
+   * document that states an answer cannot take a new one when it is read-only (`guideRemembers`, used
+   * by the two writes below). What cannot stand is silence: a seat with no document to read has heard
+   * nothing from the reader, so it reads as a first run rather than as "already seen" — the mistake
+   * that silenced the quick start on hosts without a settings service. An unsettled assembly is
+   * `pending` rather than `default` for the same reason `loading` is: a document that may still arrive
+   * is not the same fact as no document at all, and reading it as one would open the modal for a frame
+   * and take it back when the form attaches. */
+  const guideMemory: 'pending' | 'answer' | 'default' = preferences.status === 'loading'
+    ? 'pending'
+    : preferences.status === 'ready'
+      ? 'answer'
+      : preferences.settled || props.prefs === undefined ? 'default' : 'pending'
+  /* Whether an answer given on this screen can be written down: only a readable, writable document can
+   * take one. On any other seat the answer lives in memory alone, so the next mount has nowhere to
+   * read it and shows the quick start again — the accepted degradation of a host with no writable
+   * settings document. */
+  const guideRemembers = guideMemory === 'answer' && preferences.writable
+  /* Whether the automatic open may happen at all. It also waits for the one-time hand-over of the old
+   * memory (see the effect beside {@link guideOpen}), so neither the loading→ready commit nor the
+   * migration draws the modal for a frame and takes it back. */
   const [guideReady, setGuideReady] = React.useState(false)
   /* The cell whose open-session write is in flight: that cell's own action stands disabled until
    * the write settles, success or refusal alike — settling a round takes the model minutes, and a
@@ -673,36 +699,49 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   }, [keep])
 
   /* The quick start, on the same two hands as the switches above: the reader's answer closes the
-   * modal on the spot (`usePreference`'s own value leads), and the settings document is where the fact
-   * is remembered — the panel keeps no second store, so the settings page can see it and the document
-   * carries it to another machine.
+   * modal on the spot (`usePreference`'s own value leads), and a writable settings document is where
+   * the fact is remembered — the panel keeps no second store, so the settings page can see it and the
+   * document carries it to another machine.
    *
-   * It opens by itself only when the document itself says the reader has not seen it. The local mirror
-   * is never the answer to that question: before the document answers it stands on the factory default,
-   * and at the loading→ready commit it is still one effect behind the document — read as "not seen", it
-   * would draw the modal for that commit and take it back on the next. The mirror answers the opposite
-   * question instead: it leads the document from the reader's own press until the write lands, so a
-   * just-dismissed modal does not reopen in that window. */
-  const guideOpen = guideDoor || (guideReady && preferences.status === 'ready' && !stored.guideSeen && !guideSeen)
-  /* The one-time hand-over from the key an earlier build kept in `localStorage`: it is taken only once
-   * the document has answered, and the automatic open waits for it — the run that adopts the old flag
-   * must not draw the modal first and take it back after the write lands. */
+   * It opens by itself when a readable document says the reader has not seen it, and also when there
+   * is no readable document to ask (`guideMemory === 'default'`): such a seat has no memory to
+   * consult, so its factory default — not seen — is the answer, and the quick start opens the way it
+   * did before its memory moved into the settings document. The local mirror is never the answer to
+   * that question: before the document answers it stands on the factory default, and at the
+   * loading→ready commit it is still one effect behind the document — read as "not seen", it would
+   * draw the modal for that commit and take it back on the next, which is why `pending` waits
+   * instead. The mirror answers the opposite question: it leads the document from the reader's own
+   * press until the write lands, so a just-dismissed modal does not reopen in that window — and on a
+   * seat with no writable document it is the only place the answer lives at all. */
+  const guideOpen = guideDoor
+    || (guideReady && guideMemory !== 'pending' && (guideMemory === 'default' || !stored.guideSeen) && !guideSeen)
+  /* The one-time hand-over from the key an earlier build kept in `localStorage`: it is read once the
+   * document has answered — or once there is no document that could answer — and the automatic open
+   * waits for it, so the run that adopts the old flag must not draw the modal first and take it back
+   * after the write lands.
+   *
+   * The key is **not** taken on the read. It leaves only once the document itself says the guide was
+   * seen: either it already did (the stale key goes now), or the hand-over's write just landed. A
+   * write that is refused (a settings service that says no, or none at all) therefore leaves the old
+   * memory where it was, for the next mount to read again — instead of deleting it while the document
+   * still holds nothing, which lost the reader's answer on both sides at once. */
   React.useEffect(() => {
-    if (guideReady || preferences.status !== 'ready') return
-    const legacy = takeLegacyGuideSeen()
-    /* A document that already says the guide was seen keeps its answer; the old flag only fills in
-     * where the document states nothing. Either way the old key is gone after this run. */
-    if (legacy && !stored.guideSeen) {
+    if (stored.guideSeen) clearLegacyGuideSeen()
+    if (guideReady || guideMemory === 'pending') return
+    if (!stored.guideSeen && readLegacyGuideSeen()) {
       setGuideSeen(true)
-      keep(PANEL_PREF_FIELDS.guideSeen, true)
+      /* A seat with no writable document has nowhere to write: the old answer still leads this
+       * screen, and there is no document to tell (and no refusal to report either). */
+      if (guideRemembers) keep(PANEL_PREF_FIELDS.guideSeen, true)
     }
     setGuideReady(true)
-  }, [guideReady, preferences.status, stored.guideSeen, keep, setGuideSeen])
+  }, [guideReady, guideMemory, guideRemembers, stored.guideSeen, keep, setGuideSeen])
   const closeGuide = React.useCallback(() => {
     setGuideDoor(false)
     setGuideSeen(true)
-    keep(PANEL_PREF_FIELDS.guideSeen, true)
-  }, [keep, setGuideSeen])
+    /* Only a writable document remembers the answer; on any other seat it lives on this screen alone. */
+    if (guideRemembers) keep(PANEL_PREF_FIELDS.guideSeen, true)
+  }, [keep, setGuideSeen, guideRemembers])
 
   const startFromGuide = React.useCallback(() => {
     closeGuide()

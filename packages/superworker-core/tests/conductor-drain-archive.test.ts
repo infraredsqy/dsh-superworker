@@ -399,6 +399,43 @@ describe('the old ledger reads smooth: no nodes key, legacy status and tags', ()
     }
   });
 
+  it('taking the only walked node away clears the step and the milestone with it: "nothing left to archive", never "archived"', async () => {
+    /* `dag rm` keeps the account free of ids the graph no longer holds, and a path step is the account
+     * too: the line's one evidence of work goes with the node. So a nodes-less line whose whole walk was
+     * that node reads as a line with nothing finished to archive afterwards — the deliberate reading,
+     * pinned here rather than left to the coincidence of an empty path. */
+    const root = mkdtempOf();
+    try {
+      const superworker = open(root);
+      await superworker.ledger.init();
+      const node = (await superworker.ledger.dag.add({ title: 'the one walked node' })).id;
+      await superworker.ledger.dag.setStatus(node, 'completed');
+      const record = {
+        id: 'walked',
+        title: 'an old line with one step',
+        holding: [],
+        path: [{ node, started_at: '2020-01-01T00:00:00Z', ended_at: '2020-01-01T00:00:01Z', result: 'completed' }],
+        created_at: '2020-01-01T00:00:00Z',
+        updated_at: '2020-01-01T00:00:01Z',
+      };
+      writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
+      const archived = await superworker.conductor.next({ cycle: 'walked' });
+      expect(archived.action).toBe('stop_pipeline');
+      if (archived.action === 'stop_pipeline') expect(archived.reason).toContain('archived');
+
+      await superworker.ledger.dag.remove(node);
+      expect((await superworker.ledger.cycles.show('walked')).path).toEqual([]);
+      const cleared = await superworker.conductor.next({ cycle: 'walked' });
+      expect(cleared.action).toBe('stop_pipeline');
+      if (cleared.action === 'stop_pipeline') {
+        // Still a stop, but its own: the line no longer carries the milestone.
+        expect(cleared.reason).not.toContain('archived');
+      }
+    } finally {
+      rmSyncOf(root);
+    }
+  });
+
   it('a nodes-less line with an unfinished walk does not read as archived, and an empty fresh line reads idle', async () => {
     const root = mkdtempOf();
     try {

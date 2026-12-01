@@ -121,6 +121,25 @@
   --superworker-state-run: var(--dsw-alias-link);
   --superworker-state-gate: var(--dsw-alias-state-warn-primary);
   --superworker-state-fail: var(--dsw-alias-state-error-primary);
+  /* The planning hue, on the same footing as the four above: the guide's route step is the one mark
+   * that says "this is where a line is planned", and it has to be a panel token like every other mark
+   * — a sheet that reads the theme's business alias directly leaves the panel no way to move its own
+   * blue (or turn it into shape alone) without editing every drawing. The word is the theme's today;
+   * what matters is that it is spent through this file. */
+  --superworker-state-business: var(--dsw-alias-state-business-primary);
+}
+
+/* The word the business plate carries — the panel's one filled action. The plate is that hue at full
+ * strength, and the theme hands the two palettes a different brightness of it (its 500 step in light,
+ * its 400 in dark), so no one ink is a word on both: white rides the light plate at 4.23:1 and falls
+ * to 2.33:1 on the dark one, and the reading inks fail the other way round. What does flip with the
+ * plate is the page's own surface, so the word is stated as the surface the plate is cut out of —
+ * white on the deeper step, near-black on the brighter one — rather than a second blue of our own.
+ *
+ * The pair is a mark like any other: `node tools/css-check.mjs` reads the word against the plate it is
+ * painted on, in both palettes. */
+.superworker-page {
+  --superworker-state-business-ink: var(--dsw-alias-bg-layer-2);
 }
 
 /* The delivered hue where it has to stand as ink a reader resolves on its own — or as words: the
@@ -446,7 +465,6 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding-top: 4px;
   font: var(--dsw-font-xxs-12);
   color: var(--dsw-alias-label-caption);
 }
@@ -458,8 +476,8 @@
  * class of its own rather than with another copy of this box.
  *
  * The count is the band's right end: the band is a flex line, so the reading is pushed there with
- * `margin-left: auto`, and it takes no padding of its own (the 4px above belongs to a count standing
- * under a head, not to one standing on a rule). */
+ * `margin-left: auto`. Every count the panel draws stands on a band — three pages, three of them —
+ * so the count itself carries no padding of its own: the band's own rhythm is the whole spacing. */
 .superworker-page .superworker-band {
   flex: none;
   display: flex;
@@ -471,7 +489,6 @@
 
 .superworker-page .superworker-band .superworker-count {
   margin-left: auto;
-  padding-top: 0;
 }
 
 /* The node board's two ends sit closer: its band holds a three-segment switch and one reading. */

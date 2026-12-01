@@ -35,9 +35,12 @@ export function cutShortOf(ending: OverviewEnding | undefined): boolean {
  * - A delivery is a verdict about a piece of work that is over: while the conversation still runs,
  *   the record naming the node completed is the *previous* round's word, and stamping a moving
  *   window with a check would claim a run that has not ended.
- * - A debt is about work nobody is doing: the window must be at rest, and its own children must not
- *   be running. A *sibling* leg still working is not this window's business — whether another step
- *   of the line is busy says nothing about whether this one stopped owing its work.
+ * - A debt is about work nobody is doing: the window must be at rest, and — unless its own turn was
+ *   cut short — nothing of its own may still be running. A *sibling* leg still working is not this
+ *   window's business — whether another step of the line is busy says nothing about whether this one
+ *   stopped owing its work. A turn the log cut short is the one break that motion does not quench: it
+ *   is read before the children's motion (`verdictOf`'s own order), because a step killed mid-round
+ *   was not doing anybody's work when it died.
  * - `alert` is never read off the turn's own ending alone. DSH closes a turn with `completed`
  *   whether the step handed its work in or gave up before it — the word says the model stopped
  *   talking, never that the node was delivered — so the proof is the record's own: a **ticket**
@@ -77,15 +80,23 @@ export function verdictOf(input: {
 }): WindowVerdict {
   if (input.cell?.waiting === true && input.settled) return 'waiting'
   if (input.delivered && input.settled) return 'delivered'
-  if (!input.settled || input.moving || !input.owed) return null
+  if (!input.settled || !input.owed) return null
   const ending = input.ending
-  /* No readable ending: the record's own claim outliving its session is the only witness there is. */
-  if (ending === undefined) return input.cell?.stranded === true ? 'alert' : null
-  /* No cell at all: nobody is owed a delivery here, and the record's own silence about a cell is
-   * not a word about a ticket. Only the ending can prove a break. */
-  if (input.cell === undefined) return cutShortOf(ending) ? 'alert' : null
-  if (input.cell.handed) return null
+  /* No readable ending: the record's own claim outliving its session is the only witness there is —
+   * and a child of its own still running means work is being done, so the debt is nobody's break yet. */
+  if (ending === undefined) return input.moving ? null : input.cell?.stranded === true ? 'alert' : null
+  /* The ticket first, then the cut: a handoff ticket on disk says the work was handed in, and that
+   * outranks whatever the log's last word was. With no ticket in hand, a turn the log cut short is a
+   * break **wherever it stands** — a step killed mid-round is not excused by a worker of its own still
+   * running, exactly as it is never excused by one that came home afterwards — so this read stands
+   * ahead of the motion below. */
+  if (input.cell?.handed === true) return null
   if (cutShortOf(ending)) return 'alert'
+  /* A child of its own still running is work being done: the debt is nobody's break yet. */
+  if (input.moving) return null
+  /* No cell at all: nobody is owed a delivery here, and the record's own silence about a cell is
+   * not a word about a ticket. Only the ending can prove a break — and a cut-short one already did. */
+  if (input.cell === undefined) return null
   return input.yielding ? null : 'alert'
 }
 

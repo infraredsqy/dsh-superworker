@@ -4,10 +4,10 @@
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { bytesEqual, isDirectoryThere, isFileThere } from '../fs-helpers';
-import { atomicWriteBytes, utf8Bytes } from '../jsonio';
-import { withLedgerLock } from '../ledgerlock';
-import type { RecordPaths } from '../paths';
+import { bytesEqual, isDirectoryThere, isFileThere } from '../fs-helpers.ts';
+import { atomicWriteBytes, utf8Bytes } from '../jsonio.ts';
+import { withLedgerLock } from '../ledgerlock.ts';
+import type { RecordPaths } from '../paths.ts';
 
 /**
  * `.superworker/.gitignore`: where the three machine pieces go (dispatch, worktrees, a node's temp).

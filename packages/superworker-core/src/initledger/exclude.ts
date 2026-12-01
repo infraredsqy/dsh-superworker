@@ -4,11 +4,11 @@
  * of the flow's writers (`init`, `migrate`) go through.
  */
 import { readFile } from 'node:fs/promises';
-import type { GitRunner } from '../git';
-import { isMissingPath, messageOf, toPosixSlashes } from '../fs-helpers';
-import { atomicWriteBytes, utf8Bytes, utf8Text } from '../jsonio';
-import { RECORD_DIR_NAME } from '../paths';
-import { gitPathOf, type CheckoutProbe } from './git-facts';
+import type { GitRunner } from '../git.ts';
+import { isMissingPath, messageOf, toPosixSlashes } from '../fs-helpers.ts';
+import { atomicWriteBytes, utf8Bytes, utf8Text } from '../jsonio.ts';
+import { RECORD_DIR_NAME } from '../paths.ts';
+import { gitPathOf, type CheckoutProbe } from './git-facts.ts';
 
 /**
  * How the project repository's `info/exclude` line reads this time. A reading only ever says what

@@ -6,8 +6,15 @@
  * any other, held in the settings document (`guideSeen`), so the panel keeps one memory — a second
  * store beside it would be invisible to the settings page and would not travel with the document.
  * What does stand here is the one-time hand-over of the key an earlier build left behind
- * ({@link takeLegacyGuideSeen}): it is read, written into the document, and removed, so no second
- * channel stays behind after the upgrade.
+ * ({@link readLegacyGuideSeen} / {@link clearLegacyGuideSeen}): it is read, written into the
+ * document, and — only once the document says "seen" — removed, so no second channel stays behind
+ * after the upgrade while a refused write cannot lose the memory on both sides at once.
+ *
+ * A seat the panel cannot write a settings document for — handed no preferences source at all, or a
+ * host whose settings service never attached a form — has no memory to consult. Such a seat reads as
+ * a first run (the factory default), so the quick start opens by itself, and an answer given there
+ * lives on that screen alone: the next mount shows it again. That is the accepted degradation, and
+ * it is why this file keeps no second memory of its own to paper over it.
  */
 import * as React from 'react'
 import { useT } from './locale.ts'
@@ -17,25 +24,42 @@ import { ModalShell } from './widgets.tsx'
 const LEGACY_SEEN_KEY = 'dsh-superworker.guide.seen'
 
 /**
- * Take the old memory once, from `localStorage`, and leave nothing behind: `true` when that version had
- * recorded the guide as seen.
+ * What the old key says, **without touching it**: `true` when that build had recorded the guide as
+ * seen, and the key stays where it is until the settings document states the answer
+ * ({@link clearLegacyGuideSeen}).
  *
  * An earlier build remembered the reader's answer in `localStorage` alone (a value of `'1'`), and the
  * document has no such field to read it from. A reader who dismissed the guide under that build would
- * be shown it again on their next visit, so the old flag is read here, once, and the key is removed as
- * it is read: the settings document is the one memory from now on, and no second channel stands beside
- * it afterwards. Storage that cannot be read (a restricted page, no store at all) simply reports "not
- * seen" — the document still answers.
+ * be shown it again on their next visit, so the old flag is read here, once, and written into the
+ * document by the panel. Removing it on the read was wrong: when the write is refused (a settings
+ * service that says no, or none at all), the document holds nothing and the old key would be gone
+ * too — the memory lost on both sides, and the first-run modal back on the next visit with nothing
+ * left to recover it from. The key therefore leaves only when the document itself says the guide was
+ * seen. Storage that cannot be read (a restricted page, no store at all) simply reports "not seen" —
+ * the document still answers.
  */
-export function takeLegacyGuideSeen(): boolean {
+export function readLegacyGuideSeen(): boolean {
   try {
     const storage = globalThis.localStorage
     if (storage === undefined || storage === null) return false
-    const seen = storage.getItem(LEGACY_SEEN_KEY) === '1'
-    storage.removeItem(LEGACY_SEEN_KEY)
-    return seen
+    return storage.getItem(LEGACY_SEEN_KEY) === '1'
   } catch {
     return false
+  }
+}
+
+/**
+ * Drop the old key: the settings document holds the answer now, and no second channel stands beside
+ * it afterwards. Called only once that document says `guideSeen` — so a failed hand-over leaves the
+ * old memory where the next mount can still read it.
+ */
+export function clearLegacyGuideSeen(): void {
+  try {
+    const storage = globalThis.localStorage
+    if (storage === undefined || storage === null) return
+    storage.removeItem(LEGACY_SEEN_KEY)
+  } catch {
+    /* A store that cannot be written is no memory either: the document is the one that answers. */
   }
 }
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { open } from '../src/open';
 import { jsonOptionsForRecord } from '../src/jsonio';
-import { nodeReady } from '../src/graph';
+import { nodeReady, graphTables, rankScores } from '../src/graph';
 
 /**
  * Graph invariants: whole-graph validation (cycles / dangling / duplicate edges), the upstream
@@ -405,3 +405,28 @@ function nodeOf(title: string, dependencies: string[]): Record<string, unknown> 
     updated_at: '2026-01-01T00:00:00.000000Z',
   };
 }
+
+describe('rankScores: the pair a caller hands in has to describe the table in hand', () => {
+  /** A three-step chain: the leaf is the urgent end, the base the important one. */
+  const chain = (): Record<string, Record<string, unknown>> => ({
+    base: nodeOf('the base', ['middle']),
+    middle: nodeOf('the middle', ['leaf']),
+    leaf: nodeOf('the leaf', []),
+  });
+
+  it('a pair from another graph is not trusted: the ranking is rebuilt from the nodes given, and says so', () => {
+    const tables = graphTables(chain() as never);
+    // A different graph, sharing none of the ids: trusting its edges would order this one by
+    // another table's shape, silently.
+    const foreign = graphTables({ only: nodeOf('a stranger', []) } as never);
+    const honest = rankScores(chain() as never);
+    const borrowed = rankScores(chain() as never, foreign);
+    expect(borrowed.tablesFrom).toBe('rebuilt');
+    expect(borrowed.urgency).toEqual(honest.urgency);
+    expect(borrowed.importance).toEqual(honest.importance);
+    // The rebuilt reading is the chain's own: the leaf waits on nothing and is the urgent end.
+    expect(honest.urgency.leaf!).toBeGreaterThan(honest.urgency.base!);
+    // The pair in hand (built from this very table) is taken as given.
+    expect(rankScores(chain() as never, tables).tablesFrom).toBe('given');
+  });
+});

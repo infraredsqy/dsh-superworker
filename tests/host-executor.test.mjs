@@ -188,6 +188,20 @@ test('The standing corner: one session per door under this workspace, attached t
   )
 })
 
+test('the standing corner refuses an in-process caller\'s non-string root instead of opening at the calling session\'s workspace', async () => {
+  /* The panel's call is refused at the wire before any open (`gateway.ts`); an in-process caller hands
+   * its value straight to this door. Reading "not a string" as "not a name" let the order fall through
+   * to the calling session's own workspace — a session minted, and attached, on a tree nobody named. The
+   * door now asks the boundary's own narrowing first, so both callers meet one answer. */
+  const rigging = rig()
+  const outcome = await bounded(openConsultSession(rigging.ctx, 's1', { length: 1 }), 'the consult door answers')
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.code, 'open-failed')
+  assert.match(outcome.detail, /not a string/)
+  assert.match(outcome.detail, /length/)
+  assert.equal(rigging.agents.created.length, 0, 'a session was minted on a tree nobody named')
+})
+
 test('Probe: the standing corner asks the same question first, refusing by the same code when there is no agent registry', async () => {
   const agents = fakeAgents()
   const { ctx } = context({ files: {}, agents })

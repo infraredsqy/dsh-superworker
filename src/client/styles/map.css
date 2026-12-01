@@ -436,7 +436,7 @@
 /* The line the page is reading is where the reader is: the same ink the row of the view they are on
  * wears, not a colour of this page's own. */
 .superworker-page .superworker-lens-item[aria-pressed='true'] {
-  color: var(--dsw-alias-state-business-primary);
+  color: var(--superworker-state-business);
 }
 
 .superworker-page .superworker-lens-name {

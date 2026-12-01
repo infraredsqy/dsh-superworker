@@ -1,12 +1,12 @@
-import { createCyclesNamespace } from './cycles';
-import { createDagNamespace } from './dag';
-import { initLedger, registerLedger } from './initledger';
-import type { InitReport, LedgerInitOptions, LedgerRegisterOptions } from './initledger';
-import { migrateLedger } from './migrate';
-import type { LedgerMigrateOptions, MigrationReport } from './migrate';
-import { recordPaths } from './paths';
-import { cleanTemp } from './tempclean';
-import type { CleanTempOptions, CleanTempReport } from './tempclean';
+import { createCyclesNamespace } from './cycles.ts';
+import { createDagNamespace } from './dag.ts';
+import { initLedger, registerLedger } from './initledger.ts';
+import type { InitReport, LedgerInitOptions, LedgerRegisterOptions } from './initledger.ts';
+import { migrateLedger } from './migrate.ts';
+import type { LedgerMigrateOptions, MigrationReport } from './migrate.ts';
+import { recordPaths } from './paths.ts';
+import { cleanTemp } from './tempclean.ts';
+import type { CleanTempOptions, CleanTempReport } from './tempclean.ts';
 import type {
   CycleKind,
   CycleRecord,
@@ -18,7 +18,7 @@ import type {
   NodeWeight,
   SecondsTimestamp,
   SessionNoteEntry,
-} from './types';
+} from './types.ts';
 
 // ── dag: the graph ───────────────────────────────────────────────────────────
 
@@ -405,13 +405,13 @@ export type {
   LedgerRegisterOptions,
   MergeDriverReading,
   OwnRepoReading,
-} from './initledger';
+} from './initledger.ts';
 
 export type {
   KnownGeneration,
   LedgerMigrateOptions,
   MigrationReport,
-} from './migrate';
+} from './migrate.ts';
 
 /** The record directory (`.superworker/`) namespace: init, register, migrate, and the graph and cycles sub-spaces. */
 export interface LedgerNamespace {

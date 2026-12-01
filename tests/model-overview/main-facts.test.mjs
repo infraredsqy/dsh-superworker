@@ -618,6 +618,21 @@ test('precedence: a gate beats a delivery beats a debt — gated, delivered and 
   assert.equal('alert' in delivered.main, false, 'a delivered window also read as broken')
 })
 
+test('a turn the log cut short is a break even while a child of the main window still runs', () => {
+  /* The main window's own motion is its children's: a child still running is work being done, and it
+   * quiets a **debt**. It does not excuse a turn the log cut short — a conversation killed mid-round
+   * was not doing that work when it died — so the cut is read ahead of the motion (`verdictOf`,
+   * `state.ts`): the same answer the ghost seat already gave, and the one the rail's bar now gives. */
+  const scene = readOverview({
+    sessions: snapshot([MAIN, 'c-1'], { [MAIN]: mainRow(MAIN), 'c-1': childRow('c-1', MAIN, true) }),
+    events: { [MAIN]: [turnEnd(5, 'aborted', 'user')] },
+    pipelineSessions: [MAIN],
+    ownSession: MAIN,
+    judgement: packetOf({ nodeOf: { [MAIN]: OWED_NODE }, heldSessions: [MAIN] }),
+  })
+  assert.equal(scene.main.alert, true, 'a main window the log cut short went quiet because a child of its own was still running')
+})
+
 test('a snapshot nothing can be read off: an empty reading, and no throw', () => {
   assert.deepEqual(readOverview({ sessions: {} }), { main: null, mainFrom: null, mainChildIds: [], children: [], legs: [], hiddenChildren: 0 })
   assert.deepEqual(readOverview({ sessions: { ids: 'nonsense', byId: 5 } }), { main: null, mainFrom: null, mainChildIds: [], children: [], legs: [], hiddenChildren: 0 })

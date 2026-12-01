@@ -184,9 +184,11 @@ export function childSeatsOf(
   /* The dead children stand after the moving seats. What one says is the thing the reader has to act
       on: the line stands here. Its standing is the one judgment the frame and the rail bar read too
       ({@link verdictOf}) — a person's gate as the breath, a debt nobody is working as the break — and a
-      seat exists only because the record owes the work, so it is owed by admission. A step resting
-      between rounds keeps its window quietly, which is the truth about it; a **subagent** that closed
-      its own turn is a hand-back, never a break (see the judgment's own words). */
+      seat exists only because the record owes the work, so it is owed by admission. The gate is worn
+      here exactly as the main window wears it: the same word for the same fact, which is why the
+      window's `waiting` names both while the delivery stays the main's alone. A step resting between
+      rounds keeps its window quietly, which is the truth about it; a **subagent** that closed its own
+      turn is a hand-back, never a break (see the judgment's own words). */
   for (const id of standing) {
     if (isLegOf(id, named)) continue
     const window = windowFor(id, stock)
@@ -215,7 +217,6 @@ export function legsOf(
   legIds: readonly string[],
   named: ReadonlySet<string> | undefined,
   rowIds: readonly string[],
-  ownMoving: boolean,
   delivered: ReadonlySet<string>,
   undelivered: ReadonlySet<string>,
   stock: WindowContext,
@@ -235,14 +236,20 @@ export function legsOf(
         a debt nobody is working in the break's. Both are the one judgment the window's own frame reads
         ({@link verdictOf}) — the ruler and the page cannot give one step two words — and the inputs are
         this bar's own: the list's running bit (a step being worked is at rest in nobody's sense), the
-        delivery the record names, the work the record still owes the step, and what its own children
-        are doing. */
+        delivery the record names, the work the record still owes the step, and what **its own**
+        children are doing. That last input is read off the link index for this leg, the way the main
+        window's is read off its own: a subagent another step dispatched is that step's business, and
+        reading the main's children here silenced a parallel leg's bar for the main's motion (what a
+        debt's motion means is `ownMovingOf`'s). */
+    const mine = stock.links.of.get(id)
+    const moving = mine !== undefined
+      && [...mine].some((child) => !isLegOf(child, named) && stock.rows[child]?.running === true)
     const verdict = verdictOf({
       cell: cellOf(stock.judgement, id),
       settled: stock.rows[id]?.running !== true,
       delivered: delivered.has(id),
       owed: undelivered.has(id),
-      moving: ownMoving,
+      moving,
       yielding: yieldingOf(id, rowIds, stock.rows, stock.links, named, stock.derived),
       ending: derivedIn(stock.derived, id).ending,
     })

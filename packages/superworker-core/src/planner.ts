@@ -721,6 +721,19 @@ function blockedByOtherCycles(rows: readonly ReadyRow[], holders: ReadonlyMap<st
 }
 
 /**
+ * The one sentence for "these nodes of the subgraph are still waiting on their dependencies": the
+ * count and the ids, and then whatever tail the caller's own situation adds — the plan names what
+ * unblocks the pick (`pickNext`), the close just stops at the sentence (`settleAnswers`). One body,
+ * one home: the plan's stop reason and the close's answer cannot drift into two wordings.
+ */
+function unfinishedReason(ids: readonly string[], tail = ''): string {
+  const body =
+    `this cycle's subgraph still has ${ids.length} unfinished node(s) waiting on their ` +
+    `dependencies: ${ids.map(short).join(', ')}.`;
+  return tail === '' ? body : `${body} ${tail}`;
+}
+
+/**
  * The node's work is handed back and the close has not run — that stable state.
  *
  * It always has to be a path with an exit: whoever lands here takes the closing command from `note` (and
@@ -831,9 +844,10 @@ async function pickNext(cycle: CycleRecord, view: LedgerView, parallel: number):
     return stopAction(
       view.nodes,
       cycle,
-      `this cycle's subgraph still has ${unfinished.length} unfinished node(s) waiting on their ` +
-        `dependencies: ${unfinished.map(short).join(', ')}. Deliver the blockers (on this line or ` +
-        'another) and it picks again.',
+      unfinishedReason(
+        unfinished,
+        'Deliver the blockers (on this line or another) and it picks again.',
+      ),
     );
   }
   return stopAction(view.nodes, cycle, 'the DAG has no ready node left');
@@ -973,8 +987,7 @@ async function settleAnswers(
         } else {
           const unfinished = cycleUnfinished(cycle, nodes, delivered ? nodeId : undefined);
           reason = unfinished.length > 0
-            ? `this cycle's subgraph still has ${unfinished.length} unfinished node(s) waiting on ` +
-              `their dependencies: ${unfinished.map(short).join(', ')}.`
+            ? unfinishedReason(unfinished)
             : 'the graph has no ready node left';
         }
       }

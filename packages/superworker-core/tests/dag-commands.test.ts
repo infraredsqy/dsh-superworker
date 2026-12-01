@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -293,6 +293,41 @@ describe('remove: taking a node away', () => {
     // A line that colored nothing but this node keeps no `nodes` key at all: absent is the empty subgraph.
     expect(line.nodes).toBeUndefined();
     expect(line.holding).toEqual([]);
+  });
+
+  it('the walked history lets go too: no path step keeps naming the removed node', async () => {
+    const walked = await superworker.ledger.dag.add({ title: 'walked and then taken away' });
+    await superworker.ledger.cycles.create({ id: 'line-path', title: 'the line' });
+    await superworker.ledger.cycles.hold('line-path', walked.id);
+    await superworker.ledger.cycles.close('line-path', { node: walked.id, result: 'completed' });
+    expect((await superworker.ledger.cycles.show('line-path')).path).toHaveLength(1);
+
+    await superworker.ledger.dag.remove(walked.id);
+    const line = await superworker.ledger.cycles.show('line-path');
+    // The history is history, but a step naming a node the graph no longer holds is a reference to
+    // nothing: it goes with the node, and the record on disk does not cite the id any more.
+    expect(line.path).toEqual([]);
+    expect(readFileSync(join(root, '.superworker', 'state.json'), 'utf8')).not.toContain(walked.id);
+  });
+
+  it('a record that cannot be read refuses the whole call: the node stays, and the line account is not rewritten', async () => {
+    // Taking the id out of the subgraphs and rosters is part of taking the node away, so a line
+    // account that cannot be read refuses the call before a byte moves (the refusal is stated in
+    // `docs/api.md`). A node removed with its lines still naming it is the dangling record `doctor`
+    // goes on reporting.
+    const node = await superworker.ledger.dag.add({ title: 'kept because the lines cannot be read' });
+    await superworker.ledger.cycles.create({ id: 'line-broken', title: 'the line' });
+    await superworker.ledger.cycles.attach('line-broken', node.id);
+    const ideasPath = join(root, '.superworker', 'ideas.json');
+    const statePath = join(root, '.superworker', 'state.json');
+    const ideasBefore = readFileSync(ideasPath, 'utf8');
+    const stateBefore = readFileSync(statePath, 'utf8');
+    writeFileSync(statePath, '{ this line account does not parse', 'utf8');
+
+    await expect(superworker.ledger.dag.remove(node.id)).rejects.toThrow(/parse failure/u);
+    expect(readFileSync(ideasPath, 'utf8')).toBe(ideasBefore);
+    expect(readFileSync(statePath, 'utf8')).toBe('{ this line account does not parse');
+    expect(await superworker.ledger.dag.get(node.id)).not.toBeNull();
   });
 
   it('a node that does not exist is rejected', async () => {

@@ -116,8 +116,8 @@ export interface JudgementInput {
   readonly handed?: Readonly<Record<string, string>> | undefined
   /**
    * The sessions a caller knows to owe work that no cell of the record can say on its
-   * behalf — a site with no record side, or a step whose cell the record has already let go
-   * of. Each one is carried into {@link OverviewJudgement.owed} as it comes; the
+   * behalf — a site with no record side, or a step whose cell the record has already let
+   * go of. Each one is carried into {@link OverviewJudgement.owed} as it comes; the
    * judgements about cells are not touched, because a session with no cell has no cell
    * verdict to touch.
    */

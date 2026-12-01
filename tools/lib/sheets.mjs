@@ -1,9 +1,10 @@
 /**
  * The sheets that ship, in cascade order, each with the one layer class its selectors must lead
  * with. One list for every reader of the panel's styles: `build-client.mjs` joins it into the
- * artifact, `css-check.mjs` asks its questions over exactly these files in exactly this order —
- * a sheet not on this list does not ship, and a check run over any other set would answer
- * questions about a page that is never built.
+ * artifact (the `standalone` ones excepted — those ship under their own module and go nowhere else),
+ * `css-check.mjs` asks its questions over exactly these files in exactly this order — a sheet not on
+ * this list does not ship, and a check run over any other set would answer questions about a page
+ * that is never built.
  *
  * Order is load-bearing. The embedded sheet is a standalone document where it was drawn, and inside
  * the panel it competes with the main panel's sheets for the same element names (`.superworker-row` in the
@@ -24,8 +25,9 @@ export const SHEETS = [
   { sheet: 'register.css', root: '.superworker-issue' },
   { sheet: 'settings.css', root: '.superworker-page' },
   /* The panel's section inside DSH's settings is a page root of its own: it is drawn outside the
-   * panel tree, so its rules lead with its own class. `standalone` marks the sheet the build also
-   * hands out under its own module — that slot injects it without the panel's page around it. */
+   * panel tree, so its rules lead with its own class. `standalone` marks a sheet whose module a slot
+   * mounts by itself: it ships under that module and is **not** joined into the panel's product, so
+   * the two can never put the same rules on one document. */
   { sheet: 'settings-section.css', root: '.superworker-settings-page', standalone: true },
 ]
 

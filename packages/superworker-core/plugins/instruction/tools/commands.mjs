@@ -50,7 +50,6 @@ import {
   STATE_MARKS,
   VALID_SCOPES,
   VALID_TARGETS,
-  readCycles,
   readInstructions,
   short,
   withInstructionsLock,
@@ -244,16 +243,13 @@ function locate(data, id) {
   return [null, null];
 }
 
-/** The roster one line holds, accepting both on-disk shapes (the canonical `{id, since}` and a bare id string). */
-function holdingIds(record) {
-  const holding = record.holding;
-  if (!Array.isArray(holding)) return [];
-  const out = [];
-  for (const item of holding) {
-    if (item !== null && typeof item === 'object' && typeof item.id === 'string' && item.id !== '') out.push(item.id);
-    else if (typeof item === 'string' && item !== '') out.push(item);
-  }
-  return out;
+/**
+ * The roster one line holds, as ids: the seam hands every line with its roster in the canonical
+ * `[{id, since}]` shape (`base.readCycles` — the engine's one reading of both on-disk shapes), so this
+ * file only takes the ids out of it and never judges a claim's shape.
+ */
+function heldIds(record) {
+  return record.holding.map((item) => item.id);
 }
 
 /**
@@ -264,7 +260,7 @@ function holdingIds(record) {
  */
 function positionOf(cycles, namedNode) {
   if (namedNode === null) return { cycle: null, node: null };
-  const hits = cycles.filter((record) => holdingIds(record).includes(namedNode));
+  const hits = cycles.filter((record) => heldIds(record).includes(namedNode));
   if (hits.length !== 1) return { cycle: null, node: null };
   const cycleId = typeof hits[0].id === 'string' ? hits[0].id : null;
   if (cycleId === null) return { cycle: null, node: null };
@@ -273,7 +269,7 @@ function positionOf(cycles, namedNode) {
 
 /** The binding of a new entry: named first (and checked), then the single running line and the node it holds. */
 function bindingOf(options, cycles) {
-  const running = cycles.filter((record) => holdingIds(record).length > 0);
+  const running = cycles.filter((record) => heldIds(record).length > 0);
   const known = cycles.map((record) => record.id).filter((id) => typeof id === 'string' && id !== '');
   let cycleId = null;
   if (options.cycle !== undefined) {
@@ -294,7 +290,7 @@ function bindingOf(options, cycles) {
   let nodeId = null;
   if (cycleId !== null) {
     const record = cycles.find((entry) => entry.id === cycleId);
-    const holding = record === undefined ? [] : holdingIds(record);
+    const holding = record === undefined ? [] : heldIds(record);
     nodeId = holding.length > 0 ? holding[0] : null;
   }
 
@@ -435,7 +431,7 @@ async function cmdAdd(args, ctx) {
   // The wording was checked before this run took the lock (`checkAddLine`, declared on the surface):
   // what this verb does is read the account, build the entry, and land it.
   const data = await readInstructions(ctx.root, ctx.base);
-  const cycles = await readCycles(ctx.root, ctx.base);
+  const cycles = await ctx.base.readCycles(ctx.root);
   const binding = bindingOf({ ...args.options, scope, target }, cycles);
   const entry = {
     id: nextInstructionId(data),
@@ -480,7 +476,7 @@ async function cmdList(args, ctx) {
   const accountView = all === true || live === true || scope !== undefined;
 
   if (!accountView) {
-    const cycles = await readCycles(ctx.root, ctx.base);
+    const cycles = await ctx.base.readCycles(ctx.root);
     const position = positionOf(cycles, node ?? null);
     const visible = rows
       .filter((entry) => isLive(entry))

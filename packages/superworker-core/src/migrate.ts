@@ -1,7 +1,7 @@
 import { readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { GitRunner } from './git';
-import { isExistingPath, isFileThere, messageOf } from './fs-helpers';
+import type { GitRunner } from './git.ts';
+import { isExistingPath, isFileThere, messageOf } from './fs-helpers.ts';
 import {
   mergeDriverCommand,
   probeCheckout,
@@ -9,13 +9,13 @@ import {
   updateExcludeFile,
   withExcludeLine,
   writeMergeDriverKeys,
-} from './initledger';
-import { exclusiveCreateBytes } from './jsonio';
-import { withLedgerLock } from './ledgerlock';
-import { LEGACY_DIR_NAME, legacyRecordDir, migrationPreconditions, migrationRefusalSentence } from './legacy';
-import type { MigrationRefusal } from './legacy';
-import { RECORD_DIR_NAME, configIn, globalConfigPath, globalHomeDir, recordPaths } from './paths';
-import type { RecordPaths } from './paths';
+} from './initledger.ts';
+import { exclusiveCreateBytes } from './jsonio.ts';
+import { withLedgerLock } from './ledgerlock.ts';
+import { LEGACY_DIR_NAME, legacyRecordDir, migrationPreconditions, migrationRefusalSentence } from './legacy.ts';
+import type { MigrationRefusal } from './legacy.ts';
+import { RECORD_DIR_NAME, configIn, globalConfigPath, globalHomeDir, recordPaths } from './paths.ts';
+import type { RecordPaths } from './paths.ts';
 
 /**
  * `migrate`: the one act that moves a workspace's records from the old record directory to

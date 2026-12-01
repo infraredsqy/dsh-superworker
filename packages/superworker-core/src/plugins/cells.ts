@@ -1,6 +1,6 @@
-import { CHAIN_LAYERS, parseConfigValue, type ConfigKind, type ConfigLayerName } from '../config';
-import type { PluginAction, PluginDeclaration, PluginFolder, PluginTiming } from './types';
-import { CORE_READING_SOURCES } from './types';
+import { CHAIN_LAYERS, parseConfigValue, type ConfigKind, type ConfigLayerName } from '../config.ts';
+import type { PluginAction, PluginDeclaration, PluginFolder, PluginTiming } from './types.ts';
+import { CORE_READING_SOURCES } from './types.ts';
 
 /**
  * The small pieces every reader of a declaration shares: the folder ordering, the cell readers (one name

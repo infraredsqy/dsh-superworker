@@ -17,8 +17,9 @@ import { specOf, rowFor, groupFor } from './spec';
 import { CORE_COMMAND_WORDS, CORE_HELP_WORDS, CORE_SELF_VERBS } from './core-words';
 import { helpText, listingBlock, parse, senseColumnOf, usageError, wrap } from './argparse';
 import type { ListingGeometry } from './argparse';
-import { handleOf, projectRootOf, refuse } from './out';
+import { handleOf, messageOf, projectRootOf, refuse } from './out';
 import type { VerbHandler } from './out';
+import { commandEntryOf } from '../plugins/commands';
 import { pluginAssemblyOf } from '../plugins/assembly';
 import type { PluginCommandAnswer } from '../conductor';
 import type { PluginCommandEntry } from '../plugins/types';
@@ -181,6 +182,11 @@ export function describe(): WordsIndex {
 export async function topHelp(io: WordsIO, installed?: readonly PluginCommandEntry[]): Promise<string> {
   const index = describe();
   const groupRows = index.groups.map(([word, sense]) => [`${word} <verb>`, sense] as const);
+  // The routing table this call is handed has already had the core's own words taken off it (the
+  // assembly subtracts them when it builds the table). The filter stays for the other face of this
+  // exported function: a caller that hands its own listing in — the package exit is public — must
+  // still never see a word the core answers printed under "plugins", because a word printed here is
+  // a word the reader will try on this layer's own routing.
   const plugins = (installed ?? (await pluginCommands(io))).filter((entry) => !CORE_COMMAND_WORDS.has(entry.name));
   let text =
     USAGE_SHAPE +
@@ -212,7 +218,7 @@ export async function topHelp(io: WordsIO, installed?: readonly PluginCommandEnt
 // ── the router ──────────────────────────────────────────────────────────────
 
 /** Run one parsed line: the help word, a refusal, or the handler's answer. */
-async function runRow(spec: WordSpec, parsed: any, io: WordsIO, knobs?: readonly string[]) {
+async function runRow(spec: WordSpec, parsed: any, io: WordsIO) {
   if (parsed.help === true) return { stdout: helpText(spec) };
   if (parsed.error !== undefined) {
     return { code: 2, stderr: usageError(spec, parsed.error) };
@@ -230,7 +236,6 @@ async function runRow(spec: WordSpec, parsed: any, io: WordsIO, knobs?: readonly
     specOf,
     groupFor,
     io,
-    ...(knobs === undefined ? {} : { configKnobs: knobs }),
   };
   return handler(call);
 }
@@ -359,7 +364,7 @@ export async function answer(argv: readonly string[], io: WordsIO): Promise<{ co
       // A group: the sub-command's own row is what prints and what runs.
       return normalize(await runRow(parsed.subcommand!, parsed, io));
     }
-    return normalize(await runRow(specOf(row, knobs), parsed, io, knobs));
+    return normalize(await runRow(specOf(row, knobs), parsed, io));
   }
   const group = groupFor(verb);
   if (group !== undefined) {
@@ -382,14 +387,34 @@ export async function answer(argv: readonly string[], io: WordsIO): Promise<{ co
     // The plugin folder cannot be read: as far as this line can tell, nothing is installed.
     installed = [];
   }
-  if (installed.some((entry) => entry.name === verb)) {
+  const claimed = commandEntryOf(installed, verb);
+  if (claimed !== undefined) {
     // A claimed word runs exactly as it always did, its own failures included, through the same scan.
-    const routed: PluginCommandAnswer = await superworker.conductor.pluginCommand({
-      word: verb,
-      argv: [...rest],
-      assembly,
-    });
-    if (routed.plugin !== null) return normalize(pluginAnswer(routed.plugin, verb, routed));
+    //
+    // The engine's record read happens inside that run (the plugin's command gets a context built on
+    // this project's graph), so a record that cannot be read arrives here as a throw. It is answered
+    // as a diagnosable refusal instead: the word is a plugin's, this layer is what answers for it, and
+    // both callers that await a line — the agent tool (`src/host/tool.ts`) and the panel's write path
+    // (`src/host/write.ts`) — carry this answer to their reader rather than being left with a throw
+    // and no sentence. Nothing of it is swallowed: the reason, the record, and what to run next all
+    // land in the one sentence.
+    try {
+      const routed: PluginCommandAnswer = await superworker.conductor.pluginCommand({
+        word: verb,
+        argv: [...rest],
+        assembly,
+      });
+      if (routed.plugin !== null) return normalize(pluginAnswer(routed.plugin, verb, routed));
+    } catch (error) {
+      return normalize(
+        refuse(
+          `plugin ${JSON.stringify(claimed.plugin)}: the command \`${verb}\` reads this project's ` +
+            `records before it runs, and they could not be read (${messageOf(error)}). Nothing was ` +
+            'run; `doctor` reads out what is wrong with the record tree.',
+          2,
+        ),
+      );
+    }
   }
   return normalize({
     code: 2,

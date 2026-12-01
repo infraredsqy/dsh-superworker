@@ -1,4 +1,4 @@
-import type { MicroTimestamp, SecondsTimestamp } from './types';
+import type { MicroTimestamp, SecondsTimestamp } from './types.ts';
 
 /**
  * The record timestamp "now": the microsecond shape the graph (node records) uses,

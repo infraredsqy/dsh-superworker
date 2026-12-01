@@ -1,5 +1,5 @@
 import type { KnobSpec } from '../config';
-import { declaredKnobSpecs, readingsOf } from './tables';
+import { declaredKnobSpecs, declaredReadingKeys, readingsOf } from './tables';
 import { usable } from './declare';
 import { requiredCoreWords, routableCommands, type CoreWords } from './commands';
 import { loadPlugins, pluginsDirOf, type PluginScan } from './scan';
@@ -32,6 +32,14 @@ export interface PluginAssembly {
   knobs(): Promise<Record<string, KnobSpec>>;
   /** The merged reading table of this round (a declared reading whose source nobody serves is taken off). */
   readings(): Promise<PluginReadingEntry[]>;
+  /**
+   * The names the declarations state, whether or not their source is served: the raw side of
+   * `readings()`. A context reading the ticket fallback needs both sides of the same scan — a name
+   * nobody declared is the ticket's own, a name declared and taken off the registry is no number at
+   * all — so this is computed here, beside the merged table, from the very folders that table came
+   * from. One assembly, one scan, no second folder set.
+   */
+  declaredReadings(): Promise<Set<string>>;
   /** The routing table of this round: the words the plugins claim that no core word keeps. */
   routable(): Promise<PluginCommandEntry[]>;
   /** The plugins that may act this round: the usable set, worked out once (one disk ask per folder, not per door). */
@@ -65,6 +73,7 @@ export function pluginAssemblyOf(
     },
     knobs: memo((folders) => declaredKnobSpecs(folders)),
     readings: memo((folders) => readingsOf(folders)),
+    declaredReadings: memo((folders) => declaredReadingKeys(folders)),
     // The routing table is the one cell that subtracts the core's words, so it is where an omission
     // shows up: a caller that never handed the set in gets a nameable failure instead of a table in
     // which every plugin word is routable.

@@ -433,11 +433,67 @@ const MARKS = [
   { what: 'issue pool mark · open', where: '.superworker-cell.is-open', property: 'box-shadow', ink: 'var(--superworker-state-gate)', ground: '--dsw-alias-bg-base', tier: null },
   /* The guide's numbered steps: each is a mark a reader resolves on its own, in its own hue, on the
    * same hue's 13–14% tint laid over the dialog's surface. One row per place, because the three
-   * steps state three inks; the route step keeps the theme's business hue, which clears the floor on
-   * its tint, and the other two take the panel's inks (`tokens.css`) for the reason stated there. */
-  { what: 'guide step number · the route', where: '.superworker-guide-step.is-route .superworker-guide-num', property: 'color', ink: 'var(--dsw-alias-state-business-primary)', ground: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 13%, transparent)', under: 'var(--dsw-alias-bg-layer-2)', tier: 'A' },
-  { what: 'guide step number · the conduct', where: '.superworker-guide-step.is-conduct .superworker-guide-num', property: 'color', ink: 'var(--superworker-state-done-ink)', ground: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 13%, transparent)', under: 'var(--dsw-alias-bg-layer-2)', tier: 'A' },
-  { what: 'guide step number · the track', where: '.superworker-guide-step.is-track .superworker-guide-num', property: 'color', ink: 'var(--superworker-state-gate-ink)', ground: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 14%, transparent)', under: 'var(--dsw-alias-bg-layer-2)', tier: 'A' },
+   * steps state three inks — all three are the panel's own state tokens (`tokens.css`: business,
+   * done, gate), the planning step included, so no mark here reads a theme state alias directly. */
+  { what: 'guide step number · the route', where: '.superworker-guide-step.is-route .superworker-guide-num', property: 'color', ink: 'var(--superworker-state-business)', ground: 'color-mix(in srgb, var(--superworker-state-business) 13%, transparent)', under: 'var(--dsw-alias-bg-layer-2)', tier: 'A' },
+  { what: 'guide step number · the conduct', where: '.superworker-guide-step.is-conduct .superworker-guide-num', property: 'color', ink: 'var(--superworker-state-done-ink)', ground: 'color-mix(in srgb, var(--superworker-state-done) 13%, transparent)', under: 'var(--dsw-alias-bg-layer-2)', tier: 'A' },
+  { what: 'guide step number · the track', where: '.superworker-guide-step.is-track .superworker-guide-num', property: 'color', ink: 'var(--superworker-state-gate-ink)', ground: 'color-mix(in srgb, var(--superworker-state-gate) 14%, transparent)', under: 'var(--dsw-alias-bg-layer-2)', tier: 'A' },
+  /* The quick start's eyebrow: the one badge above the dialog's title, a small solid thing in the
+   * panel's business hue on the same hue's 10% tint over the dialog's surface. It used to read the
+   * theme's state alias directly; the panel owns that hue now, so the row states the ink the page
+   * paints and the ground it is composed on, exactly as the guide step numbers below do. */
+  { what: 'guide eyebrow · the quick start\'s own label', where: '.superworker-guide-eyebrow', property: 'color', ink: 'var(--superworker-state-business)', ground: 'color-mix(in srgb, var(--superworker-state-business) 10%, transparent)', under: 'var(--dsw-alias-bg-layer-2)', tier: 'A' },
+  /* Where the reader is, in the panel's own hue: the tab the screen is on, and the menu row naming
+   * the page already standing. Both are readings the reader resolves one at a time — the row's own
+   * selection mark — so both answer the A floor rather than riding the theme's alias unread. The tab
+   * row paints no ground of its own (the page's base shows through); the menu row stands on the
+   * menu's own surface. */
+  { what: 'view tab · the view the reader is on', where: '.superworker-tab[aria-selected=\'true\']', property: 'color', ink: 'var(--superworker-state-business)', ground: '--dsw-alias-bg-base', tier: 'A' },
+  { what: 'view menu row · the view the reader is on', where: '.superworker-more-pick[aria-current=\'page\']', property: 'color', ink: 'var(--superworker-state-business)', ground: '--dsw-specific-menu', tier: 'A' },
+  { what: 'map lens row · the lens the page is reading', where: '.superworker-lens-item[aria-pressed=\'true\']', property: 'color', ink: 'var(--superworker-state-business)', ground: '--dsw-specific-menu', tier: 'A' },
+  /* The chrome the business hue reached when the panel took that hue over from the theme's state alias.
+   * A control that reads a panel token is as much a reading as a card's state ring: the settings door
+   * lit on the page it opened, the rail under the view the reader is on, the insertion line a drag
+   * draws, the primary action's plate. Each is a mark the reader resolves one at a time, so each
+   * answers the A floor — and each is *watched* here rather than spending a token the table cannot see,
+   * because "the sheet moved its ink and no line moved" is the drift this table exists for.
+   *
+   * The rail is drawn twice from one declaration (the row's own stop, and the menu door's when the view
+   * the reader is on waits behind it) and the insertion line is drawn on either side of the stop the
+   * pointer is over: one row per place, the way the two state rings above are read on their own grounds.
+   * None of them owes an `above` relation: four of the five spend the same ink on the same ground as
+   * the row above that already states where the reader is (the door alone sits on another surface), so
+   * there is no pair to order — and the surfaces that do differ (the door's pressed fill, a dialog's
+   * wash) are not marks read against each other. */
+  { what: 'settings door · the page it opened', where: '.superworker-gear[aria-pressed=\'true\']', property: 'color', ink: 'var(--superworker-state-business)', ground: '--dsw-alias-interactive-bg-active', tier: 'A' },
+  { what: 'view tab · the rail under the view the reader is on', where: '.superworker-tab[aria-selected=\'true\']::after', property: 'background', ink: 'var(--superworker-state-business)', ground: '--dsw-alias-bg-base', tier: 'A' },
+  { what: 'view menu door · the rail when the view waits behind it', where: '.superworker-more-trigger[data-current]::after', property: 'background', ink: 'var(--superworker-state-business)', ground: '--dsw-alias-bg-base', tier: 'A' },
+  { what: 'view row · where a dragged view lands, its left edge', where: '.superworker-tabwrap.is-drop-before::before', property: 'background', ink: 'var(--superworker-state-business)', ground: '--dsw-alias-bg-base', tier: 'A' },
+  { what: 'view row · where a dragged view lands, its right edge', where: '.superworker-tabwrap.is-drop-after::after', property: 'background', ink: 'var(--superworker-state-business)', ground: '--dsw-alias-bg-base', tier: 'A' },
+  /* The primary action: a plate of the panel's own hue, its edge stated in the same ink, a shade darker
+   * under the pointer, and the word the reader presses on it. Every one of the five is read against the
+   * layer the control stands on, and each answers the A floor — a plate is a control's own surface, not
+   * composition, so "a fill has no ratio to clear" does not apply here (the same table already floors
+   * the register mark, the chronicle dot and the rail bar). The word can answer it because the panel
+   * states that pair itself (`tokens.css`): the plate is the theme's hue, whose brightness flips from
+   * one palette to the other, so the word flips with it instead of being white on both.
+   *
+   * Two rows state the word, one per place, because the pointer changes the plate under it — and the
+   * second owes the relation as well as its floor: an action under the pointer may not read worse than
+   * the same action at rest, so the one is stated `notBelow` the other. */
+  { what: 'primary action · the plate the reader presses', where: '.superworker-btn.is-primary', property: 'background', ink: 'var(--superworker-state-business)', ground: '--dsw-alias-bg-layer-2', tier: 'A' },
+  { what: 'primary action · the plate\'s edge', where: '.superworker-btn.is-primary', property: 'border', ink: 'var(--superworker-state-business)', ground: '--dsw-alias-bg-layer-2', tier: 'A' },
+  { what: 'primary action · the word on the plate', where: '.superworker-btn.is-primary', property: 'color', ink: 'var(--superworker-state-business-ink)', ground: { patchOf: '.superworker-btn.is-primary' }, groundLabel: 'the primary action\'s plate', tier: 'A' },
+  { what: 'primary action · the plate under the pointer', where: '.superworker-btn.is-primary:hover', property: 'background', ink: 'color-mix(in srgb, var(--superworker-state-business) 88%, var(--dsw-alias-label-primary))', ground: '--dsw-alias-bg-layer-2', tier: 'A' },
+  { what: 'primary action · the word on the plate under the pointer', where: '.superworker-btn.is-primary:hover', property: 'color', ink: 'var(--superworker-state-business-ink)', ground: { patchOf: '.superworker-btn.is-primary:hover' }, groundLabel: 'the primary action\'s plate under the pointer', tier: 'A', notBelow: 'primary action · the word on the plate' },
+  /* The quick start dialog's top: three washes laid over the dialog's own fill, one per hue the guide
+   * spends below them. They are composition, not ink a reader resolves on its own — a 16%-alpha wash
+   * has no ratio to clear — so each is recorded with no floor, and what the table watches is the hue
+   * *and* the weight it is laid at (`16%` moved to `24%` is a different surface). Read the three as one
+   * surface treatment stated three times, which is why they carry no `above`/`notBelow` relation. */
+  { what: 'guide dialog · the business wash over its fill', where: '.superworker-modal-panel.is-guide', property: 'background-image', ink: 'color-mix(in srgb, var(--superworker-state-business) 16%, transparent)', ground: '--dsw-alias-bg-layer-2', tier: null },
+  { what: 'guide dialog · the delivered wash over its fill', where: '.superworker-modal-panel.is-guide', property: 'background-image', ink: 'color-mix(in srgb, var(--superworker-state-done) 10%, transparent)', ground: '--dsw-alias-bg-layer-2', tier: null },
+  { what: 'guide dialog · the gate wash over its fill', where: '.superworker-modal-panel.is-guide', property: 'background-image', ink: 'color-mix(in srgb, var(--superworker-state-gate) 11%, transparent)', ground: '--dsw-alias-bg-layer-2', tier: null },
   /* The delete dialog's alert zone: the bar is the mark, and the ground it is drawn on is the zone
    * itself — the panel's shared gate ground, the 8% warm wash `tokens.css` states. Reading the ground
    * off the token (rather than naming the layer the dialog stands on) is what keeps this row honest if

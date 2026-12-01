@@ -7,6 +7,7 @@
  */
 import { RecordError } from '../errors';
 import type { RecordErrorCode } from '../errors';
+import { messageOf, toPosixSlashes } from '../fs-helpers';
 import { utf8Bytes } from '../jsonio';
 import { open } from '../open';
 import type { Superworker } from '../open';
@@ -29,8 +30,12 @@ export { projectRootOf };
  */
 export const short = (id: unknown): string => shortOf(String(id));
 
-/** A path the way the listings spell it: forward slashes, on every platform. */
-export const posix = (path: unknown): string => String(path).split('\\').join('/');
+/**
+ * A path the way the listings spell it: forward slashes, on every platform. The folding itself is the
+ * record-IO foundation's one spelling (`fs-helpers.toPosixSlashes`), cited here rather than written a
+ * second time; a cell that is not a string yet is spelled first, which is all this wrapper adds.
+ */
+export const posix = (path: unknown): string => toPosixSlashes(String(path));
 
 /** The list spelling: `['coding', 'writing']`. */
 export function pyList(words: readonly string[]): string {
@@ -67,10 +72,12 @@ export function refuse(message: string, code = 1): { code: number; stderr: strin
   return { code, stderr: `Error: ${message}` };
 }
 
-/** The exact words of one refusal: the engine's own sentence when it carries one. */
-export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+/**
+ * The exact words of one refusal: the engine's own sentence when it carries one. The spelling is the
+ * record-IO foundation's one (`fs-helpers.messageOf`), cited here rather than written a second time —
+ * a refusal of one throw cannot read two ways whichever layer answers it.
+ */
+export { messageOf };
 
 // ── the exit codes ──────────────────────────────────────────────────────────
 //
@@ -196,9 +203,13 @@ export function handleOf(root: string, io: WordsIO): Superworker {
   });
 }
 
-/** The tag list of one filter cell: comma-separated, empty words dropped. */
-export function splitTags(text: unknown): string[] {
-  return String(text).split(',').map((tag) => tag.trim()).filter((tag) => tag !== '');
+/**
+ * The word list of one cell that carries several words in one (`--on`, `--depends-on`, a batch row's
+ * ids): comma-separated, empty words dropped. The name says what the cell is — the `tags` vocabulary
+ * is retired, and nothing here filters by tag.
+ */
+export function splitWords(text: unknown): string[] {
+  return String(text).split(',').map((word) => word.trim()).filter((word) => word !== '');
 }
 
 /**

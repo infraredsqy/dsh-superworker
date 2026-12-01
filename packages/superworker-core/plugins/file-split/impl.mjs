@@ -50,9 +50,10 @@
  * unreadable value reads as its factory default, never as an error: a typo in a hand-edited list
  * must not stop a close.
  *
- * The record directory the memory and the worktrees live under is the layout's own
- * (`ctx.base.recordDir`): this folder spells no `.superworker` of its own, so a record tree that
- * moves is one answer rather than four.
+ * The record directory the memory lives under is the layout's own (`ctx.base.recordDir`), and so is
+ * each node's worktree area (`ctx.base.worktreeDir`): this folder spells no `.superworker` of its own
+ * and no record-internal directory of the engine's, so a record tree that moves is one answer rather
+ * than four.
  *
  * This file spawns `git` (never a shell, `windowsHide`, a fixed identity like the repo's own git
  * runner) because the changed-file facts live in the working tree, not in the records. Every call
@@ -60,9 +61,9 @@
  * as a close without this plugin.
  */
 
-import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { execFile } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 /** The dedupe identity: the method name this plugin's nodes carry (their `inserted_by` cell). */
 export const IDENTITY = 'sw-split';
@@ -108,7 +109,12 @@ export const DEFAULT_REGROW_RATIO = 0.3;
 
 // ── Small pure pieces ────────────────────────────────────────────────────────
 
-/** The line count of one text buffer: what `wc -l` would answer (a trailing newline closes the last line, an empty file has none). */
+/**
+ * The line count of one text buffer, in the plugin's own slicing reading: the lines a splitter would
+ * hand out, so a last line without a trailing newline still counts as a line and an empty file has
+ * none. This is deliberately not `wc -l` (that counts newline characters, so it answers one less for
+ * a file whose last line carries no newline).
+ */
 export function countLines(text) {
   if (text === '') return 0;
   const lines = text.split(/\r?\n/);
@@ -199,11 +205,16 @@ export function fineValues(settings) {
   return out;
 }
 
-/** Where the git questions are asked: this node's own worktree when one stands, the project root otherwise. The worktree area is the record layout's (`base.recordDir`). */
+/**
+ * Where the git questions are asked: this node's own worktree when one stands, the project root
+ * otherwise. The worktree area — and the short spelling a node's area is named by — is the record
+ * layout's, so its landing comes from the base (`base.worktreeDir(root, nodeId)`, which cuts the id
+ * itself and answers `null` when no id is in hand): this folder slices no id and spells no
+ * record-internal directory of the engine's.
+ */
 export function worktreeOf(root, nodeId, base) {
-  const short = typeof nodeId === 'string' && nodeId.length >= 8 ? nodeId.slice(0, 8) : '';
-  if (short !== '') {
-    const worktree = join(base.recordDir(root), 'worktrees', short);
+  const worktree = base.worktreeDir(root, nodeId);
+  if (worktree !== null) {
     try {
       if (statSync(worktree).isDirectory()) return worktree;
     } catch {
@@ -339,9 +350,10 @@ export async function writeVetos(root, base, upsert, remove) {
     if (remove !== null) delete held[remove];
     const clean = {};
     for (const [file, cell] of Object.entries(held).sort()) clean[file] = { lines: cell.lines, at: cell.at, node: cell.node };
-    const path = vetoPath(root, base);
-    mkdirSync(dirname(path), { recursive: true });
-    await base.writeJson(path, { version: 1, vetoed: clean }, { sortKeys: true });
+    // The directory this file lives in is set up by the write itself (`base.writeJson` lands through
+    // the engine's `landTemp`, whose first step is the mkdir): a second mkdir here would be a second
+    // reading of "what a write sets up", and the one that survives is the foundation's.
+    await base.writeJson(vetoPath(root, base), { version: 1, vetoed: clean }, { sortKeys: true });
   });
 }
 

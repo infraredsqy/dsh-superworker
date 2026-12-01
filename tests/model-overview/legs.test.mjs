@@ -163,6 +163,40 @@ test('a record-named leg the list stopped is a leg while the record still owes i
   assert.equal(stopped.legs[1].alert, undefined, 'a step whose debt nothing proves was drawn as the break')
 })
 
+test('a parallel leg\'s bar reads its own children\'s motion, not the main window\'s', () => {
+  /* The bar's `moving` input is "a child of **its own** is still running" — the motion that keeps a
+   * debt from being drawn. Reading the main window's children for every leg meant one of the main's
+   * workers silenced a parallel step's bar: the step's own debt was nobody's break on the rail for as
+   * long as something else of the line ran. */
+  const scene = (ending, { mainWorker = false, ownWorker = false } = {}) => {
+    const byId = { [MAIN]: mainRow(MAIN), [LEG]: childRow(LEG, MAIN, false) }
+    if (mainWorker) byId['session-main-worker'] = childRow('session-main-worker', MAIN, true)
+    if (ownWorker) byId['session-leg-worker'] = childRow('session-leg-worker', LEG, true)
+    return readOverview({
+      sessions: snapshot([MAIN, LEG], byId),
+      pipelineSessions: [MAIN, LEG],
+      ownSession: MAIN,
+      events: { [LEG]: [ending] },
+      judgement: packetOf({ nodeOf: { [LEG]: OWED_NODE }, undeliveredSessions: [LEG] }),
+    })
+  }
+
+  /* A step that closed its own turn with the work owed is a quit: nobody of its own is on the way
+   * back. The main window's own worker is still running beside it, and it is no excuse. */
+  const quiet = scene(turnEnd(6, 'completed'), { mainWorker: true })
+  assert.deepEqual(quiet.legs.map((one) => one.id), [MAIN, LEG], 'the stopped leg was not on the rail')
+  assert.equal(quiet.legs[1].alert, true, 'the main window\'s own worker silenced a parallel leg\'s bar')
+
+  /* A worker of the leg's **own** still running is the case the input is for: the notice crossing is
+   * not a break, and the bar stays quiet. */
+  const yielded = scene(turnEnd(6, 'completed'), { ownWorker: true })
+  assert.equal('alert' in yielded.legs[1], false, 'a leg whose own worker is still running was drawn as the break')
+
+  /* A cut-short turn is not excused by any motion, its own included: the step was killed mid-round. */
+  const cut = scene(turnEnd(6, 'aborted', 'user'), { ownWorker: true })
+  assert.equal(cut.legs[1].alert, true, 'a worker still running rescued a turn the log had cut short')
+})
+
 /* ---- the one debt formula -------------------------------------------------
  *
  * The ghost seat and the rail bar read "owes work nobody is doing" off one

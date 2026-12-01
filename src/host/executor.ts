@@ -77,6 +77,7 @@ import {
   messageOf,
   modelSelectionOf,
   presetPortOf,
+  rootArgumentOf,
   skillHostOf,
   workspaceRegistryOf,
   workspaceRootOf,
@@ -439,6 +440,16 @@ async function openConsult(
   workspaceRoot: string,
   prompt: string,
 ): Promise<SessionOpenOutcome> {
+  /* The boundary's own narrowing, asked here too (`rootArgumentOf`, `seams.ts`): a root that is not a
+   * string is refused before the seam is entered, so an **in-process** caller meets exactly the answer
+   * the panel's call meets — a refusal naming the value — instead of the order falling through to the
+   * calling session's workspace and opening a session on a tree nobody named. Reading it off the
+   * value's own type is what that fall-through was: `.length` on an object is a length, not a name. */
+  const argument = rootArgumentOf(workspaceRoot)
+  if (argument.verdict === 'refused') {
+    return openFailure(`the workspace root handed to this open is ${argument.detail}: not a string, so no directory can be read from it`)
+  }
+
   const side = sessionSideOf(ctx)
   if ('code' in side) return side
 
@@ -453,9 +464,9 @@ async function openConsult(
    * calling session's workspace, because that fallback is a session opened on a tree nobody named.
    *
    * Everything else is the seam's one criterion — a name is a non-empty string. A value that is not
-   * a string at all never reaches this door through the panel (`gateway.ts` refuses one before any
-   * open), and an in-process caller that hands one over is answered the way every door answers it:
-   * not a name, so the order moves on to the calling session's own workspace. */
+   * a string at all was refused above, by the boundary's own narrowing: the panel's call is refused
+   * one layer earlier (`gateway.ts`), and an in-process caller gets the same answer here rather than
+   * a session opened at the calling session's workspace. */
   let root: string
   try {
     root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, absentNamed: 'refuse' })).canonicalRoot()

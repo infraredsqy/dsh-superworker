@@ -130,7 +130,7 @@ describe.skipIf(!SLOW)('two processes writing one pool', () => {
     // A loss here would be silent: both commands report success either way, the pool is the witness.
     expect(pooledIds()).toEqual(['fast', 'slow']);
     // The lock is released when the last writer is done, not left behind for the next run.
-    expect(existsSync(poolLockPath(root))).toBe(false);
+    expect(existsSync(poolLockPath(root, pluginBase()))).toBe(false);
   }, 20_000);
 
   it('two processes each adding one issue at the same time: both land', async () => {
@@ -147,7 +147,7 @@ describe.skipIf(!SLOW)('two processes writing one pool', () => {
     expect(two.code).toBe(0);
     // Neither side is told about a loss; the pool is the only witness.
     expect(pooledIds()).toEqual(['first', 'second']);
-    expect(existsSync(poolLockPath(root))).toBe(false);
+    expect(existsSync(poolLockPath(root, pluginBase()))).toBe(false);
   }, 20_000);
 });
 
@@ -161,13 +161,13 @@ describe.skipIf(!SLOW)('a holder that died mid-write: the residue is recoverable
     // What a holder that died mid-write leaves: its temporary file, its lock file — and the pool
     // itself as it was (the temp was never renamed onto it, so there is no pool file yet).
     expect(tempResidues()).toHaveLength(1);
-    expect(existsSync(poolLockPath(root))).toBe(true);
+    expect(existsSync(poolLockPath(root, pluginBase()))).toBe(true);
     expect(existsSync(POOL())).toBe(false);
 
     // The one recovery step the lock error's sentence describes: a person, sure nobody is writing,
     // deletes the lock path. The residue temp stays where it is — clearing it is nobody's urgent
     // business, and the next write must not need it gone.
-    unlinkSync(poolLockPath(root));
+    unlinkSync(poolLockPath(root, pluginBase()));
 
     // The next process writes normally: the residue does not disturb read or write.
     const adder = startWorker(['add', root, 'recovered']);
@@ -183,9 +183,9 @@ describe("the pool's lock is its own file", () => {
     const ledgerLock = join(root, '.superworker', 'meta', 'ledger.lock');
     const seen: boolean[] = [];
     await withPoolLock(root, async () => {
-      seen.push(existsSync(poolLockPath(root)), existsSync(ledgerLock));
+      seen.push(existsSync(poolLockPath(root, pluginBase())), existsSync(ledgerLock));
     }, pluginBase());
     expect(seen).toEqual([true, false]);
-    expect(existsSync(poolLockPath(root))).toBe(false);
+    expect(existsSync(poolLockPath(root, pluginBase()))).toBe(false);
   });
 });

@@ -1,17 +1,17 @@
 import { readdirSync } from 'node:fs';
-import { nowSeconds } from './clock';
-import { readNodeTable, resolveNodeId } from './graph';
-import { isMissingPath } from './fs-helpers';
-import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
-import { withLedgerLock } from './ledgerlock';
-import { recordPaths, routeSessionPath, sessionNotePath, type RecordPaths } from './paths';
+import { nowSeconds } from './clock.ts';
+import { readNodeTable, resolveNodeId } from './graph.ts';
+import { isMissingPath } from './fs-helpers.ts';
+import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio.ts';
+import { withLedgerLock } from './ledgerlock.ts';
+import { recordPaths, routeSessionPath, sessionNotePath, type RecordPaths } from './paths.ts';
 import type {
   NodeRecord,
   SessionHost,
   SessionNoteEntry,
   SessionNoteRecord,
   SecondsTimestamp,
-} from './types';
+} from './types.ts';
 
 /** One row of the session file listing: the node, its title on the graph, and the note this machine holds. */
 export interface SessionNoteSummary {

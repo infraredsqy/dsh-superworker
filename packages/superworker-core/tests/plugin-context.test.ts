@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createContext } from '../src/plugins/context';
+import { pluginAssemblyOf } from '../src/plugins/assembly';
 import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { readGraphSnapshot, readNodeTable } from '../src/graph';
 import { loadPlugins } from '../src/plugins/registry';
@@ -71,6 +72,71 @@ describe('readings: one path through the ticket, one through the claimed source'
       expect(await ctx.reading('absent')).toBeNull();
       expect(await ctx.reading('')).toBeNull();
       expect(warnings).toEqual([]);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a key a declaration names but whose source is not served reads as unknown, never as the ticket number beside it', async () => {
+    // The ticket's own number is the answer only for a key no declaration names at all. A declared key
+    // the registry took off (its source is one the plugins do not serve — the claim doctor reports as
+    // unserved) reads as absent here too, so no shape gate can judge on a number the registry has
+    // already refused to serve. The declaration below is the hand-edited shape that produces it: the
+    // plugin itself never runs a round in this state (a broken declaration makes it unusable), which is
+    // why the rule is pinned here, on the context that both readers of the table share.
+    const lab = makeLab('superworker-plugin-ctx-');
+    try {
+      await lab.superworker.ledger.init();
+      lab.plugin('probe', {
+        summary: 'a reading whose source nobody serves',
+        knobs: {},
+        readings: { pool_size: { source: 'rumor' } },
+      }, { 'impl.mjs': 'export function offer() { return null; }\n' });
+      const folders = (await loadPlugins(join(lab.root, 'plugins'))).folders;
+      const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
+        root: lab.root,
+        folders,
+        homeDir: lab.home,
+        warnings: [],
+        sig: { outputs: { reading: { pool_size: 12, measured: 3 } } },
+        dag: { nodes: {} },
+      });
+      expect(await ctx.reading('pool_size')).toBeNull();
+      // A key nobody declares is still the ticket's own number, and an absent key is still absent.
+      expect(await ctx.reading('measured')).toBe(3);
+      expect(await ctx.reading('absent')).toBeNull();
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('the declaration side is the assembly\'s own scan: a context whose folders differ still judges by the table it reads', async () => {
+    /* The usable reading table comes from the round's assembly; the names the declarations state have
+     * to come from the same scan, or the two sides of one question answer about different folders — a
+     * key the assembly declares but took off could read as "nobody declared it" and fall back to the
+     * ticket's number beside it. The context here is handed no folders at all, so only the assembly can
+     * say what was declared. */
+    const lab = makeLab('superworker-plugin-ctx-');
+    try {
+      await lab.superworker.ledger.init();
+      lab.plugin('probe', {
+        summary: 'a reading whose source nobody serves',
+        knobs: {},
+        readings: { pool_size: { source: 'rumor' } },
+      }, { 'impl.mjs': 'export function offer() { return null; }\n' });
+      const assembly = pluginAssemblyOf(lab.root, join(lab.root, 'plugins'), CORE_COMMAND_WORDS);
+      const ctx = createContext({
+        root: lab.root,
+        folders: [],
+        assembly,
+        homeDir: lab.home,
+        warnings: [],
+        sig: { outputs: { reading: { pool_size: 12, measured: 3 } } },
+        dag: { nodes: {} },
+      });
+      expect(await ctx.reading('pool_size')).toBeNull();
+      expect(await ctx.reading('measured')).toBe(3);
     } finally {
       lab.cleanup();
     }

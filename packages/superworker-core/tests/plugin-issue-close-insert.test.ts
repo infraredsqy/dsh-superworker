@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import { open, type Superworker } from '../src/open';
 import { recordPaths } from '../src/paths';
-import { pluginBase } from '../src/plugins/base';
 import { offer } from '../plugins/issue/impl.mjs';
+import { fakeContext } from './helpers/plugin-lab';
 
 /**
  * The issue-pool plugin's close-time insert: it inserts only past the line, and right on the line
@@ -257,7 +257,7 @@ describe("the issue pool's close-time insert", () => {
 
   it("the switch is the host's gate alone: this door hands its offer back even when the switch reads off, and asks no knob for the switch at all", async () => {
     const asked: string[] = [];
-    const shown = await (offer as (ctx: unknown) => Promise<Record<string, unknown> | null>)({
+    const shown = await (offer as (ctx: unknown) => Promise<Record<string, unknown> | null>)(fakeContext({
       cycle: { id: 'c1', kind: 'code' },
       nodeId: 'n-1',
       target: { id: 't-1', title: 'the target' },
@@ -269,11 +269,7 @@ describe("the issue pool's close-time insert", () => {
       async reading() {
         return 6;
       },
-      nodesInsertedBy: () => [],
-      specPath: (id: string) => `/tmp/${id}/spec.md`,
-      // The record base the host hands in: the title's number spelling is the engine's one copy.
-      base: pluginBase(),
-    });
+    }));
     // The gate lives in `enabled()` (`src/plugins/host.ts`, walked by this file's switch test above):
     // a plugin asking again would be a second implementation of one rule, with its own tolerance.
     expect(shown).not.toBeNull();

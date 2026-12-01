@@ -9,13 +9,14 @@
  *
  *     await ctx.knob(name)      the effective value of one knob down the whole chain
  *     ctx.nodesInsertedBy(id)   the ids of nodes still open (todo) that one dedupe identity inserted
- *     ctx.base.readJson(path)   the engine's own record reader (the anchor files this judgement reads)
+ *     await ctx.base.declaration(import.meta.url)   this folder's own declaration, parsed by the engine
+ *     await ctx.base.hostCapability(ctx.root)       the host's fork statement and where it lives
+ *     await ctx.base.readRouteSession(ctx.root, id) this line's route-session anchor, through the seam
  *     ctx.root / ctx.cycle / ctx.dag / ctx.specPath
  *
- * The pair at the head of this file — the declaration reader and its `objectOf` shape test — is one
- * spelling in three plugin folders (`plugins/issue/impl.mjs`, `plugins/test-audit/impl.mjs` and this
- * one), byte for byte: a plugin folder is installed on its own, so a shared module is not an option,
- * and the convergence point is a `ctx` seam (the host handing each plugin its own parsed declaration).
+ * The declaration this file works from is read through that one seam (`base.declaration`): the engine
+ * owns "where a plugin's declaration is and what shape it must have", so this folder carries no reader
+ * of its own — the same cell the sibling plugin folders take their own declarations from.
  *
  * **The timing is the drain.** The core asks `offer(ctx)` only when a line's subgraph is delivered,
  * nothing is held, and no close-time plugin inserted anything this round — the moment the line would
@@ -30,41 +31,19 @@
  *    the same way — the cap round itself was the last, and it was asked to pass or to shelve;
  * 4. the fork grounds: the acceptance rounds are dispatched by the host half from a live routing
  *    conversation (Fork, and from the second round a Compact first). Without a host that stated it
- *    can fork (`meta/host.json`) and without the line's route-session anchor
- *    (`meta/routes/<line>.json`), there is no ground to insert on: the plugin **lets the line
- *    archive** and raises — the raise is the one user-visible WARNING channel a plugin door has
- *    (`WARNING: plugin review failed: …`), so the skip is never silent;
+ *    can fork (its capability file) and without the line's route-session anchor, there is no ground
+ *    to insert on: the plugin **lets the line archive** and raises — the raise is the one
+ *    user-visible WARNING channel a plugin door has (`WARNING: plugin review failed: …`), so the skip
+ *    is never silent. Both files are machine-local like the session files, both are read through the
+ *    base (`hostCapability` / `readRouteSession`), and this folder spells neither `meta` nor a file
+ *    name of its own: a landing that moves is one answer in the engine, not a silent loss here;
  * 5. otherwise one `mode: auto` review node is offered, deduped by this plugin's own name: while one
  *    review node is still open the subgraph cannot drain, so rounds run strictly one after another.
  *
- * The host's capability and anchor files are machine-local, like the session files; this plugin only
- * reads them. `offer_preview` is the same function: the whole judgement reads, and never writes.
+ * `offer_preview` is the same function: the whole judgement reads, and never writes.
  */
 
-import { readFileSync } from 'node:fs';
-
 // ── The declaration beside it ────────────────────────────────────────────────
-
-const DECLARATION = new URL('./plugin.json', import.meta.url);
-
-let readOnce = false;
-let declarationValue = null;
-
-/** This plugin's declaration, read once per process; `null` when it cannot be read (or is not an object). */
-function declaration() {
-  if (!readOnce) {
-    readOnce = true;
-    try {
-      const parsed = JSON.parse(readFileSync(DECLARATION, 'utf8'));
-      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        declarationValue = parsed;
-      }
-    } catch {
-      declarationValue = null;
-    }
-  }
-  return declarationValue;
-}
 
 /** The object shape of one declared entry; an entry that does not fit counts as an empty table (declaration problems are doctor's to report, this file only has to not throw). */
 function objectOf(value) {
@@ -73,14 +52,10 @@ function objectOf(value) {
     : {};
 }
 
-// ── The record-tree spellings this judgement reads ───────────────────────────
-// The two machine-local files the fork grounds live in, under the record directory the engine owns.
-// The host half writes them (its capability, and the route anchor the creating words note); this
-// plugin only reads. A line id becomes a file name here, so it passes the same guard a record
-// directory can hold: one segment, no self or parent, no separator.
-
-const HOST_FILE = '.superworker/meta/host.json';
-const ROUTES_DIR = '.superworker/meta/routes';
+// ── The one guard this judgement takes on its own line id ────────────────────
+// The route-session anchor of a line is one file inside the record tree, so the id the seam is asked
+// about has to be one file name. This is not a spelling of any landing (`base.readRouteSession` owns
+// that): it is the plugin's own "does this id address anything at all".
 
 /** A line id is one file name inside the record tree; anything else addresses nothing. */
 function safeSegment(value) {
@@ -93,31 +68,19 @@ function safeSegment(value) {
 /**
  * The fork grounds of one line, or the reason there are none: the host must have stated it can fork
  * (`fork: true`), and the line must carry a route-session anchor with a session id in it. `null`
- * when both hold; the reason sentence names the piece that is missing.
+ * when both hold; the reason sentence names the piece that is missing (and where it was looked for,
+ * as the base hands both locations back).
  */
 async function forkGrounds(ctx, cycleId) {
-  let host = null;
-  try {
-    const read = await ctx.base.readJson(`${ctx.root}/${HOST_FILE}`, 'host capability');
-    if (read.kind === 'present') host = objectOf(read.value);
-  } catch {
-    host = null;
-  }
-  if (host === null || host.fork !== true) {
+  const host = await ctx.base.hostCapability(ctx.root);
+  if (!host.fork) {
     return 'no host on this machine stated it can fork a review session from the routing ' +
-      `conversation (${HOST_FILE} is absent or carries fork:false), so the review round has no ` +
+      `conversation (${host.path} is absent or carries fork:false), so the review round has no ` +
       'ground to stand on';
   }
-  let anchor = null;
-  try {
-    const read = await ctx.base.readJson(`${ctx.root}/${ROUTES_DIR}/${cycleId}.json`, 'route-session anchor');
-    if (read.kind === 'present') anchor = objectOf(read.value);
-  } catch {
-    anchor = null;
-  }
-  const session = anchor === null ? null : anchor.session;
-  if (typeof session !== 'string' || session === '') {
-    return `no route-session anchor is on record for this line (${ROUTES_DIR}/${cycleId}.json), so ` +
+  const anchor = await ctx.base.readRouteSession(ctx.root, cycleId);
+  if (anchor.session === null) {
+    return `no route-session anchor is on record for this line (${anchor.path}), so ` +
       'the first review round has no routing conversation to fork from';
   }
   return null;
@@ -127,7 +90,7 @@ async function forkGrounds(ctx, cycleId) {
 
 /** The insertion wanted right now, or `null`. */
 export async function offer(ctx) {
-  const decl = declaration();
+  const decl = await ctx.base.declaration(import.meta.url);
   if (decl === null) return null;
   const identity = typeof decl.name === 'string' && decl.name !== '' ? decl.name : 'review';
 

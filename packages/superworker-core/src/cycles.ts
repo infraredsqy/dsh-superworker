@@ -1,9 +1,9 @@
-import { acceptedLayers, BUILTIN_KNOBS, parseConfigValue, resolveConfig } from './config';
-import { nowSeconds } from './clock';
-import { RecordError } from './errors';
-import { unlinkWithRetry } from './fs-helpers';
-import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
-import { assertLedgerInitialized } from './initledger';
+import { acceptedLayers, BUILTIN_KNOBS, parseConfigValue, resolveConfig } from './config.ts';
+import { nowSeconds } from './clock.ts';
+import { RecordError } from './errors.ts';
+import { unlinkWithRetry } from './fs-helpers.ts';
+import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio.ts';
+import { assertLedgerInitialized } from './initledger.ts';
 import type {
   CycleCloseInput,
   CycleCreateInput,
@@ -13,9 +13,9 @@ import type {
   CycleStanding,
   CycleStartInput,
   CyclesNamespace,
-} from './ledger';
-import { withLedgerLock } from './ledgerlock';
-import { recordPaths, signalPath, startedMarkerPath, type RecordPaths } from './paths';
+} from './ledger.ts';
+import { withLedgerLock } from './ledgerlock.ts';
+import { recordPaths, signalPath, startedMarkerPath, type RecordPaths } from './paths.ts';
 import type {
   CycleHolding,
   CycleKind,
@@ -24,18 +24,18 @@ import type {
   NodeRecord,
   NodeResult,
   SecondsTimestamp,
-} from './types';
-import { CYCLE_KINDS } from './types';
+} from './types.ts';
+import { CYCLE_KINDS } from './types.ts';
 import {
   eisenhowerOrder,
   nodeReady,
-  normalizeTags,
+  normalizeWordList,
   rankScores,
   readNodeTable,
   resolveNodeId,
   short,
   type NodeMap,
-} from './graph';
+} from './graph.ts';
 
 /**
  * The real implementation of the cycles namespace: set up a line, start it, rename it, color nodes
@@ -263,13 +263,13 @@ export function resolveDefaultCycle(ledger: StateLedger): DefaultRunningCycle {
  * The subgraph one line colors in, canonical: a list of node ids, in the order they were colored,
  * duplicates dropped. A record without the key (an old line, or one nothing was colored into) reads
  * as an empty subgraph — the one exit of the read side. The list goes through the graph layer's one
- * normalization of a string-list cell (`normalizeTags`), so an id spelled with spaces reads here
+ * normalization of a string-list cell (`normalizeWordList`), so an id spelled with spaces reads here
  * exactly as it does on a dependency edge.
  */
 export function cycleNodesOf(record: CycleRecord): string[] {
   const nodes = record.nodes;
   if (!Array.isArray(nodes)) return [];
-  return normalizeTags(nodes);
+  return normalizeWordList(nodes);
 }
 
 /**
@@ -294,6 +294,10 @@ export function cycleUnfinished(record: CycleRecord, nodes: NodeMap, exclude?: s
  * key is archived when nothing is held and every node it walked is delivered (the smooth reading of a
  * pre-coloring account). A line that never colored anything and never walked anything is not archived:
  * there is nothing finished to have archived.
+ *
+ * A step naming a node the graph no longer holds reads as delivered: `dag rm` takes such steps out of
+ * the account (`dropNodeFromCycles`), so what reaches this fallback is a record written before that
+ * tidy-up or one edited by hand — a step with nothing behind it cannot hold a line open.
  */
 export function cycleArchived(record: CycleRecord, nodes: NodeMap): boolean {
   if (cycleHoldingIds(record).length > 0) return false;
@@ -359,7 +363,8 @@ export function cycleScheduleBlock(record: CycleRecord, nodes: NodeMap): string 
 
 /**
  * Every node id some line has a claim on — colored into a subgraph or held right now. The one
- * membership reading of "assigned": a node outside this set and not delivered is `unassigned`.
+ * membership reading of "assigned"; the judgement built on it (an unfinished node nobody claims) is
+ * `unassignedNode` below, and that is what the read verbs ask.
  */
 export function assignedNodeIds(ledger: StateLedger): Set<string> {
   const out = new Set<string>();
@@ -368,6 +373,20 @@ export function assignedNodeIds(ledger: StateLedger): Set<string> {
     for (const id of holdingIds(record)) out.add(id);
   }
   return out;
+}
+
+/**
+ * The one ownership judgement of one node: an unfinished node no line colors in and no line holds
+ * has nobody waiting on it and is `unassigned`. `dag info` and `dag list` both ask this, so the one
+ * node cannot read two ways through the two verbs; the status cell is normalized here exactly as the
+ * read side always reads it (an absent status is `todo`).
+ */
+export function unassignedNode(
+  id: string,
+  node: Pick<NodeRecord, 'status'>,
+  assigned: ReadonlySet<string>,
+): boolean {
+  return (node.status ?? 'todo') !== 'completed' && !assigned.has(id);
 }
 
 /** The gate of a kind word on the write side: absent reads as the default `code`; anything else outside the vocabulary is refused with the words it could have been. */
@@ -460,8 +479,13 @@ function policyValueForRecord(key: string, value: CyclePolicyValue): string | nu
   return parsed;
 }
 
-/** The roster a line holds, canonical shape: `[{id, since}]`; the old on-disk shape (a bare id string) reads as since null. */
-function holdingOf(record: CycleRecord): CycleHolding[] {
+/**
+ * The roster a line holds, canonical shape: `[{id, since}]`; the old on-disk shape (a bare id string)
+ * reads as since null. **The one reading of "what a claim looks like on disk"** — the line verbs read it
+ * through `holdingIds`, and the plugin seam's `readCycles` cell hands a plugin's storage the table with
+ * every roster already turned through this, so a plugin never judges the two shapes a second time.
+ */
+export function cycleHoldingOf(record: CycleRecord): CycleHolding[] {
   const holding = record.holding;
   if (!Array.isArray(holding)) return [];
   const out: CycleHolding[] = [];
@@ -476,7 +500,16 @@ function holdingOf(record: CycleRecord): CycleHolding[] {
 }
 
 function holdingIds(record: CycleRecord): string[] {
-  return holdingOf(record).map((item) => item.id);
+  return cycleHoldingOf(record).map((item) => item.id);
+}
+
+/**
+ * One line record with its roster turned into the canonical shape (`cycleHoldingOf`): what the plugin
+ * seam's `readCycles` cell hands a plugin's storage. The roster rules stay in this file — a plugin reads
+ * `holding` as `[{id, since}]` and never judges the two on-disk shapes itself.
+ */
+export function canonicalCycleRecord(record: CycleRecord): CycleRecord {
+  return { ...record, holding: cycleHoldingOf(record) };
 }
 
 /** The ids of the nodes one line holds right now, accepting both on-disk shapes — the canonical one and a bare id string (the single exit of the read side). */
@@ -556,10 +589,16 @@ export function swapColoredNode(
 }
 
 /**
- * Take one node id out of the line account: every subgraph that colored it loses it, and every roster
- * holding it lays the claim down. The line side of "this node is gone" — the graph layer's `remove` calls
- * it under the same lock as its own write, so no line is left coloring or holding an id the graph no
- * longer has (the tidy-up `split` performs through `swapColoredNode`, for a node that has no replacement).
+ * Take one node id out of the line account: every subgraph that colored it loses it, every roster
+ * holding it lays the claim down, and every `path` step naming it is dropped — the line side of
+ * "this node is gone". The graph layer's `remove` calls it under the same lock as its own write, so
+ * no line is left coloring, holding or citing an id the graph no longer has (the tidy-up `split`
+ * performs through `swapColoredNode`, for a node that has no replacement).
+ *
+ * A path step is history, and a history entry that names a node the graph no longer holds is a
+ * reference to nothing: it is dropped with the rest. A line whose only evidence of work was such a
+ * step therefore reads as "nothing finished to archive" rather than as archived — what is gone is
+ * gone from the account too.
  *
  * Hands back the ids of the lines it changed. The document is not written here: the caller hands the
  * ledger to `writeStateLedger` when the list is not empty.
@@ -568,14 +607,18 @@ export function dropNodeFromCycles(ledger: StateLedger, nodeId: string): string[
   const changed: string[] = [];
   for (const record of ledger.cycles) {
     const colored = cycleNodesOf(record);
-    const held = holdingOf(record);
+    const held = cycleHoldingOf(record);
+    const path = Array.isArray(record.path) ? record.path : [];
     const keptColored = colored.filter((id) => id !== nodeId);
     const keptHeld = held.filter((item) => item.id !== nodeId);
+    const keptPath = path.filter((step) => (step as { node?: unknown }).node !== nodeId);
     const coloredChanged = keptColored.length !== colored.length;
     const heldChanged = keptHeld.length !== held.length;
-    if (!coloredChanged && !heldChanged) continue;
+    const pathChanged = keptPath.length !== path.length;
+    if (!coloredChanged && !heldChanged && !pathChanged) continue;
     if (coloredChanged) setNodes(record, keptColored);
     if (heldChanged) setHolding(record, keptHeld);
+    if (pathChanged) record.path = keptPath;
     record.updated_at = nowSeconds();
     changed.push(String(record.id ?? ''));
   }
@@ -620,7 +663,7 @@ function setHolding(record: CycleRecord, items: CycleHolding[]): void {
  * spelling cannot part ways.
  */
 function setNodes(record: CycleRecord, ids: readonly string[]): void {
-  const colored = normalizeTags(ids);
+  const colored = normalizeWordList(ids);
   if (colored.length === 0) delete record.nodes;
   else record.nodes = colored;
 }
@@ -631,7 +674,7 @@ function setNodes(record: CycleRecord, ids: readonly string[]): void {
  * has none). The on-disk bytes are not touched by a read.
  */
 function viewOf(record: CycleRecord): CycleRecord {
-  const view: CycleRecord = { ...record, holding: holdingOf(record) };
+  const view: CycleRecord = { ...record, holding: cycleHoldingOf(record) };
   if (Array.isArray(record.nodes)) view.nodes = cycleNodesOf(record);
   return view;
 }
@@ -966,7 +1009,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
     async holder(node: string): Promise<CycleHolder> {
       const { cycles } = await readState();
       const lines = cycles.map((record) => viewOf(record));
-      const holders = lines.filter((line) => holdingOf(line).some((item) => item.id === node));
+      const holders = lines.filter((line) => cycleHoldingOf(line).some((item) => item.id === node));
       const closedOn = lines.filter((line) =>
         ((line.path ?? []) as readonly { node?: unknown }[]).some((step) => step.node === node),
       );
@@ -993,7 +1036,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
       const ledger = await readState();
       const record = cycleRecordOrRefuse(paths, ledger, id);
       const standing: CycleStanding = { cycle: id, node, standing: 'nothing', signal: null };
-      const held = holdingOf(record).find((item) => item.id === node);
+      const held = cycleHoldingOf(record).find((item) => item.id === node);
       if (held !== undefined) {
         standing.standing = 'holding';
         standing.since = held.since ?? null;
@@ -1035,7 +1078,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
       }
       return mutate(async (ledger) => {
         const record = cycleRecordOrRefuse(paths, ledger, id);
-        const holding = holdingOf(record);
+        const holding = cycleHoldingOf(record);
         const colored = cycleNodesOf(record);
         const now = nowSeconds();
         // The claim is a claim on work: the node has to be on the graph, and not delivered — a
@@ -1074,7 +1117,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
             `result must be one of ${JSON.stringify([...VALID_NODE_RESULTS].sort())}`,
           );
         }
-        const holding = holdingOf(record);
+        const holding = cycleHoldingOf(record);
         const item = holding.find((entry) => entry.id === input.node);
         if (item === undefined) {
           // The same coded refusal the settle gate and the ticket gate throw (`notHoldingError`): one absence, one error face.

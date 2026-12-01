@@ -1095,7 +1095,7 @@ export function createConductorNamespace(
         return answer;
       }
       // The context is the same one a timing's door gets, through the one factory: the knobs' chain,
-      // the readings, the tag lookup, the graph snapshot and the node layout. A plugin word run from
+      // the readings, the graph snapshot and the node layout. A plugin word run from
       // outside the pipeline stands on no node and no line, so the scene hands both cells empty. A
       // caller that already assembled the round hands it over (`input.assembly`), and the routing
       // table this word is looked up in is that scan's own: nothing is read twice for one line.

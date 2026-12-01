@@ -265,11 +265,32 @@ test('the settings service has not arrived: the factory values, and the write do
   assert.deepEqual(source.getSnapshot(), {
     prefs: DEFAULT_PREFS,
     status: 'unavailable',
+    /* Nothing has looked for a form yet: the assembly has not settled, so "no document" is not a
+     * fact a caller may act on (the quick start waits for it). */
+    settled: false,
     revision: undefined,
     writable: false,
     refused: false,
   })
   assert.equal(await source.write(PANEL_PREF_FIELDS.lastTab, 'nodes'), false)
+})
+
+test('the assembly settled with no form: the silence becomes a fact, and stays one', () => {
+  const source = createPrefsSource()
+  source.settle()
+  assert.equal(source.getSnapshot().settled, true, 'the wiring looked and found nothing: no document is coming')
+  assert.equal(source.getSnapshot().status, 'unavailable', 'and it is still a seat with no document to read')
+  /* Settling a second time is not a second change: the reading is the same object. */
+  const held = source.getSnapshot()
+  source.settle()
+  assert.equal(source.getSnapshot(), held)
+})
+
+test('a form that attaches settles the port, whatever its own word is', () => {
+  const source = createPrefsSource()
+  source.attach(fakeForm({}))
+  assert.equal(source.getSnapshot().settled, true, 'a form is attached, so nothing is still on its way')
+  assert.equal(source.getSnapshot().status, 'ready')
 })
 
 test('once the form is attached the reading is that section, revision and all', () => {

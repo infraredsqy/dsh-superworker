@@ -107,8 +107,21 @@ export async function loadSpecOnly() {
  * re-renders the mounted panel with the same props, so a case that holds a mutable snapshot can move
  * it and redraw. `openView` opens one view by whichever road it stands on — a tab in the row or an
  * item under the menu — so a case that wants a pane need not also assert where the reader left it.
+ * `withPrefs: false` mounts the way a seat with no settings service does — the panel is handed no
+ * prefs source at all (`props.prefs === undefined`), which is the one host the panel cannot ask a
+ * document anything of.
+ * `withConfigForms: false` mounts the shape the product really has when the settings service is
+ * missing: the panel is still handed its prefs store (the mount point always does), but `configForms`
+ * is never served, so no form ever attaches and the store's reading stays `unavailable` forever. A case
+ * measuring that host asks for this, not `withPrefs: false`. Because the stand-in says what Cordis says
+ * — an injection callback runs only once every name it declares is served, so the settings assembly
+ * never even hears back from its own wait — this is also the shape that proves the assembly settles on
+ * its round completing rather than on a callback that may never come.
+ * `lateConfigForms: true` mounts the same store, but the settings service is not served yet: the panel
+ * draws first and `deliverConfigForms()` puts the service in place and fires the injections it
+ * completed. That is the shape a settings document that arrives a beat after the first screen has.
  */
-export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true }) {
+export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false }) {
   const window = bootPage()
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -195,13 +208,22 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
   const services = {
     'remote.superworker': remoteFace,
     slots,
-    configForms: { get: () => form },
+    ...(withConfigForms && !lateConfigForms ? { configForms: { get: () => form } } : {}),
     uiWorkspace: { openSession: () => undefined },
   }
   if (sessionsService !== undefined) services.sessions = sessionsService
+  /* Injections waiting on a name nothing serves yet. Cordis runs the callback only once *every* name
+   * the call declares is available, so a service nobody serves is a callback that never comes — and
+   * the stand-in says the same thing instead of firing every callback regardless. `deliverConfigForms`
+   * is what puts the settings service in place and fires what it completed. */
+  const waiting = []
+  const serves = (names) => names.every((name) => services[name] !== undefined)
   const ctx = {
     get: (name) => services[name],
-    inject: (_names, callback) => callback(ctx),
+    inject: (names, callback) => {
+      if (serves(names)) callback(ctx)
+      else waiting.push({ names, callback })
+    },
     effect: (run, name) => {
       const off = run()
       const dispose = () => { if (typeof off === 'function') off() }
@@ -244,13 +266,30 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
   await act(async () => {
     /* `windows` is the panel api's own forwarding face over the context's `sessions` service — the
      * same object the slot's inject hands the real panel. */
-    reactRoot.render(React.createElement(panel.Panel, { port, sessionId, prefs: panel.prefs, useSessions, workspaces, windows: panel.windows, openSession }))
+    reactRoot.render(React.createElement(panel.Panel, { port, sessionId, prefs: withPrefs ? panel.prefs : undefined, useSessions, workspaces, windows: panel.windows, openSession }))
   })
   await settle()
 
   const rerender = async () => {
     await act(async () => {
-      reactRoot.render(React.createElement(panel.Panel, { port, sessionId, prefs: panel.prefs, useSessions, workspaces, windows: panel.windows, openSession }))
+      reactRoot.render(React.createElement(panel.Panel, { port, sessionId, prefs: withPrefs ? panel.prefs : undefined, useSessions, workspaces, windows: panel.windows, openSession }))
+    })
+    await settle()
+  }
+
+  /* The held-back settings service arrives now: put it in place, then let every injection it
+   * completed run — the form attaches and the store reads the document, a beat after first draw. */
+  const deliverConfigForms = async () => {
+    services.configForms = { get: () => form }
+    await act(async () => {
+      for (let round = 0; round < 8; round += 1) {
+        const ready = waiting.filter((one) => serves(one.names))
+        if (ready.length === 0) return
+        for (const one of ready) {
+          waiting.splice(waiting.indexOf(one), 1)
+          one.callback(ctx)
+        }
+      }
     })
     await settle()
   }
@@ -279,6 +318,7 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
     port,
     settle,
     rerender,
+    deliverConfigForms,
     unmount,
     tabs: () => [...container.querySelectorAll('.superworker-tab')],
     /* Open one view, by whichever road it stands on at this moment.

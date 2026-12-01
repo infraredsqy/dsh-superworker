@@ -1,11 +1,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { jsonBytes } from '../src/jsonio';
 import { withLedgerLock } from '../src/ledgerlock';
 import { recordPaths } from '../src/paths';
 import { isRecordError } from '../src/errors';
+import { recordRouteSession } from '../src/sessions';
 import { pluginBase } from '../src/plugins/base';
 
 /**
@@ -110,6 +112,119 @@ describe('the two output pieces a command surface prints from', () => {
     expect(await base.projectSettings(root)).toBeNull();
     writeFileSync(recordPaths(root).configJson, '[]', 'utf8');
     expect(await base.projectSettings(root)).toBeNull();
+  });
+
+  it('worktreeDir takes the node id and cuts the short spelling itself: a plugin takes the landing, not the width', () => {
+    const base = pluginBase();
+    const nodeId = '0123456789abcdef';
+    // The id goes in whole: the eight-character width is the engine's one definition (`graph.short`),
+    // so a plugin never slices an id to reach its own worktree.
+    expect(base.worktreeDir(root, nodeId)).toBe(join(recordPaths(root).worktreesDir, '01234567'));
+    expect(base.worktreeDir(root, nodeId)).toBe(base.worktreeDir(root, nodeId.slice(0, 8)));
+    // No id in hand names no area — answering the worktrees directory itself would make the record
+    // tree look like one node's worktree.
+    expect(base.worktreeDir(root, null)).toBeNull();
+    expect(base.worktreeDir(root, '')).toBeNull();
+    // The record directory and the worktrees area come from one table: moving the record directory
+    // moves both, and a plugin never spells `worktrees` itself.
+    expect(base.worktreeDir(root, '01234567')!.startsWith(base.recordDir(root))).toBe(true);
+  });
+
+  it('readCycles is the engine\u2019s one line reading: the table normalized, every roster in the canonical shape', async () => {
+    const base = pluginBase();
+    // No state.json at all: an empty table, not a throw — the same absence the engine's reader answers.
+    expect(await base.readCycles(root)).toEqual([]);
+    mkdirSync(recordPaths(root).recordDir, { recursive: true });
+    writeFileSync(
+      recordPaths(root).stateJson,
+      JSON.stringify({
+        current: 'c1',
+        cycles: [
+          // Both on-disk roster shapes in one line, plus the cells a claim can be and still hold nothing.
+          { id: 'c1', title: 'one', holding: [{ id: 'n1', since: '2020-01-01T00:00:00Z' }, 'n2', '', null, { since: 'x' }, { id: '' }] },
+          { id: 'c2', title: 'two' }, // no holding key
+          'not a line record',
+          ['neither is this'],
+        ],
+      }),
+      'utf8',
+    );
+    const cycles = await base.readCycles(root);
+    // Entries that are not line records are dropped by the one reader; the two lines come back.
+    expect(cycles.map((record) => record.id)).toEqual(['c1', 'c2']);
+    // The canonical shape, both disk shapes folded: `{id, since}` with the old bare id reading as null,
+    // and the empty / shapeless cells dropped exactly as `cycles.cycleHoldingOf` drops them.
+    expect(cycles[0]!.holding).toEqual([
+      { id: 'n1', since: '2020-01-01T00:00:00Z' },
+      { id: 'n2', since: null },
+    ]);
+    expect(cycles[1]!.holding).toEqual([]);
+    // The table is handed over as the engine reads it, not a second reading: a top level that is not an
+    // object is the one shape refused (it would read as "nothing is held" otherwise).
+    writeFileSync(recordPaths(root).stateJson, '[]', 'utf8');
+    await expect(base.readCycles(root)).rejects.toSatisfy((error: unknown) => isRecordError(error, 'parse_failure'));
+  });
+
+  it('hostCapability reads the host\u2019s own statement tolerantly and hands its location back', async () => {
+    const base = pluginBase();
+    const path = join(recordPaths(root).recordDir, 'meta', 'host.json');
+    // Absent: no host on this machine said anything.
+    expect(await base.hostCapability(root)).toEqual({ path, fork: false });
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify({ v: 1, host: 'dsh', fork: true }), 'utf8');
+    expect(await base.hostCapability(root)).toEqual({ path, fork: true });
+    // `fork` has to be the boolean true: a word, a 1 or a missing cell is a host that did not state it.
+    writeFileSync(path, JSON.stringify({ fork: 'yes' }), 'utf8');
+    expect((await base.hostCapability(root)).fork).toBe(false);
+    writeFileSync(path, JSON.stringify({ fork: 1 }), 'utf8');
+    expect((await base.hostCapability(root)).fork).toBe(false);
+    // Hand-edited bytes must not stop a close: unparsable and non-object both read as "nothing stated".
+    writeFileSync(path, '{not json', 'utf8');
+    expect((await base.hostCapability(root)).fork).toBe(false);
+    writeFileSync(path, '[]', 'utf8');
+    expect((await base.hostCapability(root)).fork).toBe(false);
+  });
+
+  it('readRouteSession hands the anchor\u2019s location and the session id through the sessions layer\u2019s one reader', async () => {
+    const base = pluginBase();
+    const anchor = recordRouteSession(root, 'c1', 'session-route');
+    expect(await anchor).toBe(true);
+    const reading = await base.readRouteSession(root, 'c1');
+    expect(reading.path).toBe(join(recordPaths(root).recordDir, 'meta', 'routes', 'c1.json'));
+    expect(reading.session).toBe('session-route');
+    // A line this machine never routed, and one whose file says nothing usable, are the same absence.
+    expect(await base.readRouteSession(root, 'c2')).toEqual({
+      path: join(recordPaths(root).recordDir, 'meta', 'routes', 'c2.json'),
+      session: null,
+    });
+    writeFileSync(reading.path, JSON.stringify({ v: 1, session: '' }), 'utf8');
+    expect((await base.readRouteSession(root, 'c1')).session).toBeNull();
+    writeFileSync(reading.path, '{not json', 'utf8');
+    expect((await base.readRouteSession(root, 'c1')).session).toBeNull();
+  });
+
+  it('declaration hands a plugin its own plugin.json, read once per process, and null for every unreadable shape', async () => {
+    const base = pluginBase();
+    const folder = join(root, 'plugins', 'greeter');
+    mkdirSync(folder, { recursive: true });
+    const moduleUrl = pathToFileURL(join(folder, 'impl.mjs')).href;
+    const declFile = join(folder, 'plugin.json');
+    // Absent: null, never a throw (a declaration problem is doctor's to report).
+    expect(await base.declaration(moduleUrl)).toBeNull();
+    writeFileSync(declFile, JSON.stringify({ name: 'greeter', commands: { greet: { summary: 'say hi' } } }), 'utf8');
+    expect(await base.declaration(moduleUrl)).toEqual({ name: 'greeter', commands: { greet: { summary: 'say hi' } } });
+    // Read once per process: the file is a static fact of the folder, so a later edit is not re-read...
+    writeFileSync(declFile, JSON.stringify({ name: 'changed' }), 'utf8');
+    expect((await base.declaration(moduleUrl))!.name).toBe('greeter');
+    // ...and a second folder is its own reading, whatever shape it lands in.
+    const other = join(root, 'plugins', 'mute');
+    mkdirSync(other, { recursive: true });
+    const otherUrl = pathToFileURL(join(other, 'impl.mjs')).href;
+    expect(await base.declaration(otherUrl)).toBeNull();
+    writeFileSync(join(other, 'plugin.json'), '[]', 'utf8');
+    expect(await base.declaration(otherUrl)).toBeNull();
+    // A string that is not a module URL names nothing either.
+    expect(await base.declaration('not-a-url')).toBeNull();
   });
 });
 

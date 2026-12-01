@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { GitResult, GitRunner } from './git';
-import { messageOf } from './fs-helpers';
-import { RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths';
-import { syncExclude, type ExcludeReading } from './initledger/exclude';
-import { probeCheckout, saysTracked, trackedDirArgs } from './initledger/git-facts';
-import { writeLayoutFiles } from './initledger/layout';
-import { writeMergeDriver, type MergeDriverReading } from './initledger/merge-driver';
+import type { GitResult, GitRunner } from './git.ts';
+import { messageOf } from './fs-helpers.ts';
+import { RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths.ts';
+import { syncExclude, type ExcludeReading } from './initledger/exclude.ts';
+import { probeCheckout, saysTracked, trackedDirArgs } from './initledger/git-facts.ts';
+import { writeLayoutFiles } from './initledger/layout.ts';
+import { writeMergeDriver, type MergeDriverReading } from './initledger/merge-driver.ts';
 
 /**
  * `init` and `register`: the one-shot setup action that lays down `.superworker/`, and the two keys that
@@ -62,7 +62,7 @@ export {
   carriesInitMarks,
   isLedgerInitialized,
   repairLayoutFile,
-} from './initledger/layout';
+} from './initledger/layout.ts';
 export {
   CHECKOUT_PROBE_ARGS,
   configKeyArgs,
@@ -73,7 +73,7 @@ export {
   saysTracked,
   trackedDirArgs,
   type CheckoutProbe,
-} from './initledger/git-facts';
+} from './initledger/git-facts.ts';
 export {
   excludeLineFor,
   splitExcludeLines,
@@ -84,7 +84,7 @@ export {
   type ExcludeReading,
   type ExcludeUpdateOptions,
   type ExcludeWording,
-} from './initledger/exclude';
+} from './initledger/exclude.ts';
 export {
   driverRunsHere,
   mergeDriverCommand,
@@ -92,7 +92,7 @@ export {
   writeMergeDriverKeys,
   type AbsoluteFormReading,
   type MergeDriverReading,
-} from './initledger/merge-driver';
+} from './initledger/merge-driver.ts';
 
 // ── the choices ──────────────────────────────────────────────────────────────
 
@@ -159,6 +159,14 @@ interface OwnRepoOutcome {
  * otherwise only report what is there. The whole look is one presence question — `existsSync`
  * answers `false` on any error instead of throwing — so the reading has no "unknown" state; the one
  * `git init` goes through the injected runner, never a process of the engine's own.
+ *
+ * This probe deliberately does not go through `isOccupied` (`fs-helpers.ts`), even though the
+ * question is the same one: that reading throws on a permission or handle error, which would turn
+ * "this directory's repository cannot be looked at" into a failed `init` over a step whose whole
+ * job is a best-effort attachment. The two readings answer different questions — "is the records'
+ * own repository there" tolerates an unreadable answer as "not there", which the caller states
+ * with its own sentence and advice — and they stay apart until a single three-state reading
+ * (absent / occupied / unreadable) can be handed to both.
  */
 async function settleOwnRepo(
   paths: RecordPaths,

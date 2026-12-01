@@ -80,3 +80,16 @@ export function commandClashes(folders: readonly PluginFolder[], coreWords: Core
 export function routableCommands(folders: readonly PluginFolder[], coreWords: CoreWords): PluginCommandEntry[] {
   return commandTable(folders).filter((entry) => !coreWords.has(entry.name));
 }
+
+/**
+ * The entry one word routes to: the routing table's one lookup. "Is this word a plugin's at all" (the
+ * router's question, which decides between running the word and answering the listing) and "which
+ * plugin answers it" (`context.routeCommand`, inside the run) are the same question asked of the same
+ * table, so the table answers it here once and both readers take that answer.
+ */
+export function commandEntryOf(
+  routable: readonly PluginCommandEntry[],
+  word: string,
+): PluginCommandEntry | undefined {
+  return routable.find((entry) => entry.name === word);
+}

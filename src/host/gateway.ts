@@ -31,7 +31,7 @@ import { readPoolWeights, type PoolWeightsFolder } from './pool-weights.ts'
 import { declaredKnobs, parseConfigList, withDeclaredKnobs, type SuperworkerConfigReading } from './project-config.ts'
 import { dispatchCell } from './relay.ts'
 import { NEVER_ABORT, readReading } from './records.ts'
-import { aliveAgentIds, recordRootOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf } from './seams.ts'
+import { aliveAgentIds, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
 import { sparkAddLine, sparkDropLine } from './spark-lines.ts'
 import { lineIdOf, runWords } from './write.ts'
@@ -40,8 +40,14 @@ import { lineIdOf, runWords } from './write.ts'
  * The word a panel scope is forwarded as: the vocabulary belongs to the instruction plugin
  * (`VALID_SCOPES`, read at the call through `instruction-scopes.ts`), and this side spells no list of
  * its own — a word the plugin adds is legal here the moment the plugin declares it.
+ *
+ * The **type** face is not hand-written either: it is generated from that same constant
+ * (`instruction-scopes.generated.ts`, by `tools/gen-instruction-scope-types.mjs`, regenerated with
+ * `npm run types`), so a misspelt scope is a compile error at the call site while the run-time
+ * vocabulary still decides what a write may carry. One home, two readers.
  */
-export type InstructionScope = string
+export type { InstructionScope } from './instruction-scopes.generated.ts'
+import type { InstructionScope } from './instruction-scopes.generated.ts'
 
 
 /** Endpoint table: each method listed here gets an endpoint of the same name; a method on the class missing from this table fails construction on the spot. */
@@ -76,49 +82,9 @@ const REMOTE_METHODS: readonly string[] = [
 const STREAM_METHODS: ReadonlySet<string> = new Set(['watch'])
 
 /**
- * The verdict a root argument earns once, at this boundary — before any resolver, and before any
- * of the doors below asks the seam's "is this a name" question.
- *
- * The wire delivers whatever a caller handed over (`SuperworkerRecordsGateway`'s parameters are
- * `string` at compile time only), and this narrowing is what every door below is spared: a `['x']`,
- * a `{ length: 1 }`, a `42` or a `false` never reaches a read, a word or an open. The boundary
- * settles it in one place instead:
- *
- * - a **string** passes verbatim, empty included (`''` stays the panel's "this session's own root");
- * - a value that is **not there at all** — `undefined`, a missing key, `null` — rides on as it
- *   arrived, so every door answers it exactly as it always has: the panel doors take their unnamed
- *   fallback, the consult open keeps its refuse;
- * - everything else — arrays, plain objects, numbers, booleans, boxed anything — is refused with
- *   the one code (`root-not-string`), before a record is read, a word is run, or a session is
- *   minted. Nothing about a name's criterion is decided here: a value that passes is the string it
- *   arrived as, and every door asks the seam's one question about it.
- */
-type RootArgument =
-  | { readonly verdict: 'string'; readonly root: string }
-  | { readonly verdict: 'absent' }
-  | { readonly verdict: 'refused'; readonly detail: string }
-
-function rootArgumentOf(workspaceRoot: unknown): RootArgument {
-  if (workspaceRoot === undefined || workspaceRoot === null) return { verdict: 'absent' }
-  if (typeof workspaceRoot === 'string') return { verdict: 'string', root: workspaceRoot }
-  return { verdict: 'refused', detail: rootArgumentDetailOf(workspaceRoot) }
-}
-
-/** The offending argument, as the refusal's `detail` carries it: arrays and objects rendered whole, primitives as their own words. */
-function rootArgumentDetailOf(value: unknown): string {
-  if (value !== null && typeof value === 'object') {
-    try {
-      return JSON.stringify(value) ?? String(value)
-    } catch {
-      return String(value)
-    }
-  }
-  return String(value)
-}
-
-/**
- * The refusal a write or an open answers with: the boundary's one code, the offending value as
- * the detail, and nothing performed — no record moved, no session minted.
+ * The refusal a write or an open answers with: the boundary's one code — settled once by
+ * `rootArgumentOf` in `seams.ts`, which both this boundary and the consult open ask — the offending
+ * value as the detail, and nothing performed: no record moved, no session minted.
  */
 function rootArgumentRefusal(detail: string): RecordFailure {
   return { ok: false, code: 'root-not-string', detail }

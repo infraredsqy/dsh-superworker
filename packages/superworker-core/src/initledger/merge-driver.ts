@@ -5,9 +5,9 @@
  */
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { GitRunner } from '../git';
-import { isFileThere, messageOf } from '../fs-helpers';
-import { configKeyArgs, configValueOf, type CheckoutProbe } from './git-facts';
+import type { GitRunner } from '../git.ts';
+import { isFileThere, messageOf } from '../fs-helpers.ts';
+import { configKeyArgs, configValueOf, type CheckoutProbe } from './git-facts.ts';
 
 /** How the merge driver's two keys read this time. */
 export type MergeDriverReading =

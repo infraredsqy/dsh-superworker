@@ -140,8 +140,8 @@ export interface WordsIO {
   readonly callerSession?: string;
 }
 
-import type { Executor } from '../executor';
-import type { GitRunner } from '../git';
+import type { Executor } from '../executor.ts';
+import type { GitRunner } from '../git.ts';
 
 /** What one verb answers with: the two streams and the exit code. */
 export interface VerbAnswer {
@@ -159,10 +159,4 @@ export interface VerbCall {
   readonly specOf: (row: WordRow, knobs?: readonly string[]) => WordSpec;
   readonly groupFor: (word: string) => WordRow | undefined;
   readonly io: WordsIO;
-  /**
-   * The knob names in force for this call, read once from the engine before any settings page is
-   * built: the settings verbs print and refuse against this list. Passed in with the call, never kept
-   * in a module-level cell — one long-lived process answers for several projects.
-   */
-  readonly configKnobs?: readonly string[];
 }

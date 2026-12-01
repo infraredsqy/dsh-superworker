@@ -506,19 +506,27 @@ describe('mark / search / export_plan: the three helpers for closing out', () =>
     expect(await err(['export_plan'])).toContain('positional argument(s)');
   });
 
-  it('export_plan: a record stating no module prints `unknown` (the cell fallback every read shares), while one stating the empty string still prints nothing', async () => {
-    // The two shapes are not the same reading: an absent cell falls back to the registry's `unknown`,
-    // a cell stated as `''` is a value and prints as it stands. A call site that hand-defaults to '?'
-    // prints '?' for the first one, so the fallback is asserted by its own spelling here.
+  it('export_plan: an absent module cell prints the registry fallback (whichever value it holds), while the empty string still prints nothing', async () => {
+    // The two shapes are not the same reading: an absent cell falls back to the registry's value, a
+    // cell stated as `''` is a value and prints as it stands. The shipped fallback happens to be the
+    // very word a hand-written `issue.module ?? 'unknown'` would print, which could not tell the two
+    // readings apart — so the probe moves the registry's value and the printed row has to follow it
+    // (a call site that still hand-defaults keeps printing `unknown`).
     seed({
       noModule: row({ id: 'noModule', module: undefined }),
       emptyModule: row({ id: 'emptyModule', module: '' }),
     });
-    const text = await out(['export_plan', 'noModule', 'emptyModule']);
-    const printed = text.split(/\r?\n/);
-    expect(printed).toContain('Module: unknown');
-    expect(printed).toContain('Module: ');
-    expect(text).not.toContain('Module: ?');
+    const keep = CELL_FALLBACK.module;
+    CELL_FALLBACK.module = 'mod-absent';
+    try {
+      const text = await out(['export_plan', 'noModule', 'emptyModule']);
+      const printed = text.split(/\r?\n/);
+      expect(printed).toContain('Module: mod-absent');
+      expect(printed).toContain('Module: ');
+      expect(text).not.toContain('Module: unknown');
+    } finally {
+      CELL_FALLBACK.module = keep;
+    }
   });
 });
 

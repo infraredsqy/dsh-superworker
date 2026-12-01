@@ -286,6 +286,19 @@ export function routeSessionPath(paths: RecordPaths, cycleId: string): string {
 }
 
 /**
+ * The host capability file of one record tree: `<record>/meta/host.json` — the one place this
+ * machine's host half states what it can do for the acceptance-review dispatch (a session fork is
+ * reachable, the compaction seam is present). The host package spells the name for its own side from
+ * one constant (`src/host/contract.ts`), and the layout keeps the landing here, beside the route
+ * anchors: it lives inside the record directory the engine owns, so no reader of it spells `meta` or
+ * `host.json` itself. Machine-local like the session files: absent on a tree that never met a
+ * session-carrying host, and that absence is a reading, never an error.
+ */
+export function hostCapabilityPath(paths: RecordPaths): string {
+  return join(paths.metaDir, 'host.json');
+}
+
+/**
  * The record tree's own locations as one read: the directory spellings, plus the two file builders a
  * caller prints (a refusal naming the ticket it expected, a dispatch naming the prompt it wrote). A
  * caller that has to print a location asks here instead of spelling `.superworker` itself — the layout stays in

@@ -318,7 +318,19 @@ async function snapshotBytes(path: string): Promise<Uint8Array | null> {
   }
 }
 
-/** The names in one directory; an absent directory reads as an empty listing. */
+/**
+ * The names in one directory, for the rollback readings of `recordTransaction`: an absent directory
+ * reads as an empty listing (the round added nothing there, because there was nothing there to add
+ * to), and a location that is not a directory at all — a plain file where a directory is expected —
+ * fails loudly through `readdirSync` (`ENOTDIR`) instead of quietly reading as "no names".
+ *
+ * The probe before `readdirSync` is `existsSync`, deliberately not `isOccupied` or
+ * `isDirectoryThere` (`fs-helpers.ts`): routing this through `isOccupied` would turn a permission
+ * error into a throw where the rollback only needs "did names appear", and `isDirectoryThere` would
+ * read a file at that location as an empty listing — the ENOTDIR a rollback should never hide. The
+ * two readings stay apart until one three-state reading (absent / occupied / unreadable) can be
+ * handed to both.
+ */
 function listingOf(dir: string): Set<string> {
   if (!existsSync(dir)) return new Set();
   return new Set(readdirSync(dir, { withFileTypes: true }).map((entry) => entry.name));

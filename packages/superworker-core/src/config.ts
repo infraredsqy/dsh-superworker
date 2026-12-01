@@ -1,15 +1,15 @@
 import { join, resolve } from 'node:path';
-import { nowSeconds } from './clock';
-import { cycleRecordOrRefuse, holdingCycles, readStateLedger, type StateLedger } from './cycles';
-import { RecordError } from './errors';
-import { isDirectoryThere, isOccupied } from './fs-helpers';
-import { readNodeTable } from './graph';
-import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
-import { assertLedgerInitialized } from './initledger';
-import { withLedgerLock } from './ledgerlock';
-import { globalConfigPath, globalHomeDir, nodeConfigPath, RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths';
-import { CYCLE_KINDS } from './types';
-import type { CyclePolicies, CycleRecord } from './types';
+import { nowSeconds } from './clock.ts';
+import { cycleRecordOrRefuse, holdingCycles, readStateLedger, type StateLedger } from './cycles.ts';
+import { RecordError } from './errors.ts';
+import { isDirectoryThere, isOccupied } from './fs-helpers.ts';
+import { readNodeTable } from './graph.ts';
+import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio.ts';
+import { assertLedgerInitialized } from './initledger.ts';
+import { withLedgerLock } from './ledgerlock.ts';
+import { globalConfigPath, globalHomeDir, nodeConfigPath, RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths.ts';
+import { CYCLE_KINDS } from './types.ts';
+import type { CyclePolicies, CycleRecord } from './types.ts';
 
 /**
  * Settings: reading and writing along one resolution chain — the same set of knobs is written on the

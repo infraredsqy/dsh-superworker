@@ -39,7 +39,7 @@ import {
   refuse,
   run,
   short,
-  splitTags,
+  splitWords,
 } from './out';
 import type { Superworker } from '../open';
 import type { WordsIO } from './types';
@@ -409,7 +409,7 @@ export const cycleStartVerb = run("cycle start", async (call) => {
     id,
     ...(values.title === undefined ? {} : { title: values.title }),
     ...(values.kind === undefined ? {} : { kind: values.kind }),
-    nodes: values.nodes === undefined ? [] : splitTags(values.nodes),
+    nodes: values.nodes === undefined ? [] : splitWords(values.nodes),
     ...(parallel === undefined ? {} : { parallel: parallel as number }),
   });
   await noteRouteSession(call, String(record.id));
@@ -703,7 +703,7 @@ export const dagAddVerb = run("dag add", async (call) => {
     title,
     ...(values.mode === undefined ? {} : { mode: values.mode }),
     ...(values.weight === undefined ? {} : { weight: values.weight }),
-    ...(values.depends_on === undefined ? {} : { depends_on: splitTags(values.depends_on) }),
+    ...(values.depends_on === undefined ? {} : { depends_on: splitWords(values.depends_on) }),
   });
   // `--cycle` colors the fresh node into a line's subgraph right at birth: explicit ownership from
   // the first byte. The two writes are the graph's and the line's, in that order — a coloring that
@@ -799,7 +799,7 @@ export const dagUpdateVerb = run("dag update", async (call) => {
 export const dagDependVerb = run("dag depend", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
-  const deps = splitTags(values.on);
+  const deps = splitWords(values.on);
   if (deps.length === 0) {
     return refuse('dag depend needs --on with at least one dependency id: `--on a,b,c`', EXIT.refused);
   }

@@ -139,6 +139,10 @@ argv 与退出码的搬运，一条合并规则都不在它里面。
 新旧两个目录名交给池子的写者（`LedgerMigrateOptions.poolPlanPaths`，词面从插件目录里那道
 `plan_paths_moved` 门取），它在自己那把 `issues.lock` 下数一遍、改一遍，交回「还有几条指着旧目录」
 与「改了几条」，报告照这两格说；没交写者时报告留一句 WARNING 点名这一步没做，而不是绕过主人去读。
+插件目录是调用方的事：嵌入方（直接把 `answer` / `open` 接进自己进程的那一层）要连同随包的插件目录一起递
+（`WordsIO.pluginsDir`，宿主半端的 `answerHandleOf` 递的就是 `shippedPluginsDir()`）；不递时引擎按
+`pluginsDirOf` 只看 `<root>/plugins` 与环境开关，**不会**回落到包内那份 `plugins/`——一份工作区里装了什么
+是那个部署的事实，引擎不替它假装装过，这一步就只剩上面那句 WARNING。
 任何一条拒绝命中就整份不动，报告与 `init` 同构：做了什么、跳了什么、为什么。
 
 ## superworker.ledger
@@ -211,7 +215,7 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 | `ledger.dag.add` | `add(input)` | 登记一个节点：标题必填，依赖、模式、重量可选（`inserted_by` 是插件落插入件时带的身份格，人写的 add 不写它） |
 | `ledger.dag.addMany` | `addMany(rows, options?)` | 一批登记为一次图的写：行可带 `ref`，坏行 / 悬空依赖 / 成环拒整批，一个字节不落；`options.cycle` 把整批染进一条线 |
 | `ledger.dag.split` | `split(id, rows)` | 把一个还没开始的节点换成整张子图：行的形状与 `addMany` 同形，入口行继承原节点的上游、出口行接管它的下游，落盘时继承原节点状态；已经开始（已交付 / 被线握着 / 已出过 path 步）的节点拒整批（`node_started`），一个字节不落；旧节点的目录与其 `spec.md` 一并移除（`dag rm` 口径） |
-| `ledger.dag.remove` | `remove(id, options?)` | 把节点取下图：该 id 同时从各线 `nodes` 子图与 `holding` 里摘除（同一把锁、一次图写与一次线写），它的会话档一并删掉；还有依赖者时拒绝，除非 `force` |
+| `ledger.dag.remove` | `remove(id, options?)` | 把节点取下图：该 id 同时从各线 `nodes` 子图、`holding` 与 `path` 步里摘除（两本记录一次事务，见下），它的目录与会话档一并删掉；还有依赖者时拒绝，除非 `force` |
 | `ledger.dag.update` | `update(id, patch)` | 改节点的标题 / 模式 / 重量 |
 | `ledger.dag.link` | `link(id, dependsOn \| dependsOn[])` | 加依赖边；自查环，成环即拒绝；交数组时是一批、一次写入，全部落或一条都不落 |
 | `ledger.dag.unlink` | `unlink(id, dependency)` | 摘一条依赖边 |
@@ -262,14 +266,21 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
   点名每一个出口）。行自己写的 `depends_on` 照常先点本文件的 `ref`、再点图上的 id，但**不许点正在被换掉的
   节点**（那条上游关系是入口行的继承，落不到一条可写下来的边上）。整条缝在内存里接完才查环——边级查环判不了
   一张接了一半的图，所以这里对整个表跑一次环检测，成环即拒。
-- **落盘。** 先校验全量、再落：一次节点目录、一次 `ideas.json` 整份写；原节点的目录与会话档随它走（和
-  `dag rm` 一样）。图上那一写落了之后，才写 `state.json`：把原节点染进 `nodes` 子图的线（按排他闸最多一条）
-  在**原地**换成这批新节点（保持原来的次序），线的 `updated_at` 跟着动。两处书面在同一把记录锁内完成，不引入
-  跨文件事务。
+- **落盘。** 先校验全量、再落：一次节点目录、`ideas.json` 与 `state.json` 两本记录一次事务
+  （`jsonio.recordTransaction`；回滚、撤目录与摘除的次序见下面「`dag rm` 与 `dag split` 是两本记录的一次
+  事务」）。线册那一半是把原节点（按排他闸最多一条）在 `nodes` 子图里**原地**换成这批新节点（保持原来的
+  次序），线的 `updated_at` 跟着动。
 - **N=1 与单条一致**：一行时它既是入口又是出口，上游下游都过它，落下的形状与「原地换了一个同签名的节点」
   逐字节同形（生成的 id 当然是新的）。
 - 会话档照 `addMany` 的样子给每个新节点尽力记一笔；`dag split` 的 `--from-file` 与本方法读的 `ref` /
   `depends_on` 语法、坏行口径完全同源。
+
+**`dag rm` 与 `dag split` 是两本记录的一次事务。** 两个动词都同时改 `ideas.json` 与 `state.json`，所以它们
+在**同一把记录锁**内把两本写包成一次事务：先按字节快照两本（`split` 连同 `nodes/` 的清单一起），图先落、
+线册随后；第二本写失败时两本按字节放回，`split` 这一轮立起来的节点目录与其会话档一并撤掉，节点自己的目录
+与会话档只在两本都落定之后才删——任何时刻都不会出现「图上有、线册还指着旧节点」的半份记录。两本里后写的
+线册那一步读不出来（`state.json` 不解析）就**整份拒绝**、一个字节不动：把 id 从各线子图、认领与 `path` 步里
+摘掉是摘除的一部分，只摘一半会留下 `doctor` 一直报的悬空记录。
 
 **`info(id, options?)` 是节点详情。** `get` 原样交回记录；`info` 多给只有图能回答的那几格。它的选项是 `DagInfoOptions { verbose?: boolean }`，交回 `DagInfo`，键序固定：
 
@@ -317,6 +328,9 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 `paused` 位）、完结与归档态全部派生：一条线的 `nodes` 子图全部交付且手里空着即归档
 （旧记录里没有 `nodes` 的线，手里空着且 path 内节点已全部完成，读侧直接视为已归档）；
 归档线拒绝派发，直到 `cycle add` / `dag add --cycle` 把未完成的工作显式染回去。
+`dag rm` 把那个 id 也从每条线的 `path` 步里摘掉（历史里不留下指着图上没有的节点的步）：**摘掉即视为没走过**，
+那一步的完工不留在编年史里——一条线若只走过被删的那一个节点，它此后读作「没有可归档的完工」而不是已归档；
+`path` 步指向图上没有的节点这一档只留给手改的或早于这一步的记录，那种步读作已交付。
 线记录里残留 `status` / `tags` 这类旧键（别的实现或旧版本写下的）当未知键跳过：不抛、
 不拒读整条线，也不参与任何读法。
 
@@ -543,6 +557,9 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 `pluginCommand`（`input.assembly` 把同一份装配递进去，不再扫第二遍）；没人认领答 `code: 2` 加顶层
 清单。插件目录读不出来时按「什么都没装」处理——与顶层清单同一份容忍，拼错的词因此照旧答那句可诊断
 的拒绝，而不是从词面层抛出。
+认领了的词也有一档这样的答复：插件命令的上下文带着本项目的图快照，记录读不出来（`ideas.json` 坏档）
+时引擎答 `code: 2` 加一句点名插件、那个词与那条记录的拒绝（`Nothing was run`，并指向 `doctor`），
+不把异常抛给宿主——工具面与面板写入口都只 await 这一句话，没有第二处 catch。
 
 ### 只读规划（`conductor.next`）
 
@@ -626,14 +643,22 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
   内置设置名、插件命令撞核心动词，都是核心赢并报告。
 - **宿主上下文**：插件在一个时机看到的是调用方已读好的现场（线记录、手里的节点、交接单、
   图快照）加几样能力：按名字取旋钮（走 `superworker.config` 的整条解析链，插件声明的旋钮并入同一张
-  清单）、取读数、按去重身份取还开着的插入节点、在本进程内跑一个插件命令（交回它是否真的跑起来了：词没人
+  清单）、取读数（`ctx.reading(key)`：声明里 `source: ticket` 的格子从交接单的 `outputs.reading` 取；没有
+  任何声明点过这个 key 时也读交接单的同名数（调用方点的是那个名字）；**有声明点过、但那个来源没人服务**
+  （`doctor` 报的那条未服务声明）时读 `null`——注册表不肯供的数，判断也不该拿到）、按去重身份取还开着的
+  插入节点、在本进程内跑一个插件命令（交回它是否真的跑起来了：词没人
   认领、实现没有入口、命令抛错都是没跑起来；跑完而没答文本仍算跑起来了）、节点 spec.md
   的落点、把命令行上一个目录换成「它落在哪个项目根上」（`ctx.projectRootOf(named, start)`：运行期与
   doctor 替身两处装配递进去的都是引擎那一个 `projectRootOf`，插件问到的就是引擎自己的词答的那一个
   答案；linked worktree 的 checkout 根回溯到主树，其余原样——插件的命令面因此只认这一格，识别规则
   只在 `src/paths.ts` 一处），以及记录底座 `ctx.base`——插件自己的记录层从这一格取机制：记录在
   盘上的字节格式、读、原子落盘、跨进程记录锁（带进程内排队）、两种时刻拼写、平台行尾、记录目录的
-  落点（`recordDir(root)`，插件自己的记录挂在它下面）、项目设置原文的读（`projectSettings(root)`：
+  落点（`recordDir(root)`，插件自己的记录挂在它下面；插件文件夹不再自己拼 `.superworker`）、节点自己
+  工作树的落点（`worktreeDir(root, nodeId)`：`<record>/worktrees/<短 id>`，并行档那一段是引擎布局的；
+  短 id 的宽度归引擎（`graph.short`），插件交完整节点 id、不自己截，手里没有 id 时答 `null`）、
+  自己那份声明的读（`declaration(moduleUrl)`：交自己的 `import.meta.url`，答旁边 `plugin.json` 的解析
+  结果，每进程只读一次；缺席、读不出、顶层不是对象一律答 `null`）、
+  项目设置原文的读（`projectSettings(root)`：
   `.superworker/config.json` 解析成一个对象，缺席、读不出、顶层不是对象一律答 `null`——手改的设置
   文件里一个笔误不该叫停一次收尾）、命令面向人打印的两件（`jsonText(value, indent?)` 一行 JSON 加本
   平台行尾、`numberText(value)` 六位有效数字的拼写；进位落进定点写法，999999.7 印成 `1000000`）与
@@ -641,9 +666,16 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
   （一段文本的字节拼写不在这一格：记录永远是 LF，引擎自己那一份从 `src/jsonio.ts` 取，插件要落自己
   的文本时按它自己记录的口径自己编码）；
   记录的落点、锁路径、词汇与命令词归插件自报，底座本体引擎只有一份（`src/plugins/base.ts`），插件
-  不经这一格够不到它，不读这一格的插件照常工作。读图也从这一格取表：`readGraph` 是图那张表
-  唯一的读（就是 `src/graph.ts` 的 `readNodeTable`），插件不自己读 `ideas.json`、也不自带
-  第二套容错。命令面骨架吃的是插件自己那张表，另有几格
+  不经这一格够不到它，不读这一格的插件照常工作。读图与读线册也从这一格取表：`readGraph` 是图那张表
+  唯一的读（就是 `src/graph.ts` 的 `readNodeTable`），`readCycles(root)` 是线册那张表唯一的读
+  （`src/cycles.ts` 的 `readStateLedger`：`cycles` 表缺席或不是表读空、不是线记录的那格丢掉，每条线
+  的 `holding` 已归一成规范形状 `[{id, since}]`——两种盘上形状与空串规则都归引擎），插件不自己读
+  `ideas.json` / `state.json`、也不自带第二套容错。验收那道判断还从这一格取两个机内落点：
+  `hostCapability(root)`（宿主的能力声明 `<record>/meta/host.json`，落点由 `src/paths.ts` 的
+  `hostCapabilityPath` 认领：交回落点与 `fork` 读出，缺席、读不出或不是 `fork: true` 一律读 `false`）与
+  `readRouteSession(root, cycleId)`（一条线的路由锚点 `<record>/meta/routes/<线>.json`，落点是
+  `paths.routeSessionPath`、读法是 `sessions.readRouteSession`：交回落点与那一个会话 id，没有锚点读
+  `null`）——插件里不再出现 `meta` / `routes` 字面量。命令面骨架吃的是插件自己那张表，另有几格
   按词声明：`eol`（这个词的文本用哪个行尾）、`refusalHead`（拒绝只答句子，还是把用法页的头
   一行带在它前面）、`emptyArgv`（一行没点动词算求助还是算拒绝）、`lineChecks`（写动词的行在
   拿锁之前先过哪道自检，被它拒掉的一行在盘上不留一个字节）、`contextOf`（一行能点名别的项目

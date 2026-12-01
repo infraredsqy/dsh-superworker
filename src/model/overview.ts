@@ -65,8 +65,7 @@
  * running bit is not true — the rows will not move again), `delivered` (the
  * record says the work is handed in), `waiting` (the record names this session
  * as one whose node stands at a person's gate) and `alert` (work is owed,
- * nobody is doing it, and the line has stopped). See
- * {@link OverviewWindow}.
+ * nobody is doing it, and the line has stopped). See `OverviewWindow`.
  *
  * The snapshot's and the log's field spellings are DSH's own (`running`,
  * `parentId`, `updatedAt`, `tool/call`, …), read defensively: a field that is
@@ -141,7 +140,7 @@ const WINDOW_CAP = 5
  * out are counted, not drawn: `hiddenChildren` is how many window seats the cap
  * folded away, the dead seats standing after the live ones included.
  *
- * The legs are the rail's entries and no windows at all ({@link OverviewLeg}): the
+ * The legs are the rail's entries and no windows at all (`OverviewLeg`): the
  * record-named steps the list still calls running, the ones that stopped while the
  * record still owes their work, the ones at a person's gate, and the main window's
  * own leg among them. They are the set a switch chooses from, so a reader can move
@@ -149,10 +148,11 @@ const WINDOW_CAP = 5
  * one it is replacing. A **child** is never one of them, however it is drawn: a
  * seat on the stage is a conversation to read, not a step to switch to.
  *
- * The window's state is one judgment, read here and nowhere else ({@link verdictOf}): the frame, the
+ * The window's state is one judgment, read here and nowhere else (`verdictOf` in
+ * `overview/state.ts`): the frame, the
  * rail bar and a ghost seat all carry that same answer, so one step can never wear two words on one
  * page. Every answer that is a word about a cell is read off the judgement packet the record
- * assembled ({@link OverviewJudgement}): `waiting` is the record naming this session's cell as one
+ * assembled (`OverviewJudgement`): `waiting` is the record naming this session's cell as one
  * owing a person a word **and the window being at rest** — a gate is a stop, and a conversation still
  * running is being worked — `delivered` is that cell's entry saying the record calls the work
  * completed, and `alert` is a debt nobody is working: the record still owes the work, no ticket
@@ -242,7 +242,7 @@ export function readOverview(input: OverviewInput): OverviewReading {
   const anchors = dispatchAnchorsOf(mainId === undefined ? undefined : input.events?.[mainId])
   const seats = childSeatsOf(kids, standing, named, rowIds, stock)
   const drawn = seats.slice(-WINDOW_CAP)
-  const legs = legsOf(legIds, named, rowIds, ownMoving, delivered, undelivered, stock)
+  const legs = legsOf(legIds, named, rowIds, delivered, undelivered, stock)
   /* The main's parented children, untruncated: the set the panel holds event windows open
       for. It is the raw admission universe — running seats, dead seats, ended children no seat
       keeps — deliberately wider than the drawn `children` (the five the cap kept), because each

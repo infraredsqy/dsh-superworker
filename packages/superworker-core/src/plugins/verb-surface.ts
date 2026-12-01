@@ -1,4 +1,5 @@
 import { EOL } from '../jsonio.ts';
+import { looksLikeFlag, tokenOf } from '../words/argparse.ts';
 
 /**
  * The one copy of a plugin command surface's **mechanics**: split a line into flags and positional
@@ -8,6 +9,13 @@ import { EOL } from '../jsonio.ts';
  * and verbs exist, what each verb does, which lock is the record's own — stay with the plugin that
  * owns the record; the plugin hands its tables to `createVerbSurface` and runs the surface's `main`
  * as its command entry point.
+ *
+ * The reading of the tokens themselves — where a line's flags stop (`--`), what a flag spelling is
+ * (`--limit=5` → `--limit`, the value inline), and that a negative number is a value — is the core
+ * parser's own, imported from `words/argparse.ts` rather than written a second time, so a plugin's
+ * line and the core's line cannot disagree about what one token is. What is this layer's own is the
+ * shape built on that reading: the short-spelling fold (`-n5` / `-n=5`), the closed flag table, the
+ * positional count.
  *
  * A refusal about how the line was written (an unknown verb, a flag the verb does not take, the
  * wrong positional count, a required flag the line left out, a value outside a closed set) is a
@@ -298,24 +306,16 @@ export function createVerbSurface<C>(tables: VerbSurfaceTables<C>): VerbSurface<
     return null;
   }
 
-  /** Whether this token counts as a flag (a negative number like `-1` is a value, not a flag). */
-  function looksLikeFlag(token: string): boolean {
-    return token.startsWith('-') && token.length > 1 && !/^-\d/.test(token);
-  }
-
-  /** Which known flag this token lands on; `null` when it is none. */
-  function flagNameOf(token: string, spec: VerbSpec): string | null {
-    if (!token.startsWith('--')) return null;
-    const name = token.includes('=') ? token.slice(0, token.indexOf('=')) : token;
+  /**
+   * Which known flag one flag spelling lands on; `null` when it is none. The spelling's own reading
+   * (`--limit=5` → `--limit`) is the core parser's (`words/argparse.ts`), so this only looks it up.
+   */
+  function flagNameOf(spelling: string, spec: VerbSpec): string | null {
+    if (!spelling.startsWith('--')) return null;
     for (const key of spec.options) {
-      if (flags[key]!.long === name) return key;
+      if (flags[key]!.long === spelling) return key;
     }
     return null;
-  }
-
-  function inlineValueOf(token: string): string | undefined {
-    const at = token.indexOf('=');
-    return at < 0 ? undefined : token.slice(at + 1);
   }
 
   function positionalWanted(spec: VerbSpec): string {
@@ -328,23 +328,23 @@ export function createVerbSurface<C>(tables: VerbSurfaceTables<C>): VerbSurface<
     const options: Record<string, unknown> = {};
     const positional: string[] = [];
     for (let index = 0; index < argv.length; index += 1) {
-      const token = argv[index]!;
-      if (token === '--') {
+      const token = tokenOf(argv[index]!);
+      if (token.kind === 'end') {
         positional.push(...argv.slice(index + 1));
         break;
       }
-      const name = flagNameOf(token, spec);
-      if (name === null) {
-        if (looksLikeFlag(token)) {
-          throw usageErrorOf(
-            `unrecognized argument: ${token} (run \`${tables.name} help\` for the flags this verb takes)`,
-          );
-        }
-        positional.push(token);
+      if (token.kind === 'value') {
+        positional.push(token.word);
         continue;
       }
+      const name = flagNameOf(token.flag, spec);
+      if (name === null) {
+        throw usageErrorOf(
+          `unrecognized argument: ${argv[index]!} (run \`${tables.name} help\` for the flags this verb takes)`,
+        );
+      }
       const cell = flags[name]!;
-      const inline = inlineValueOf(token);
+      const inline = token.inline;
       if (cell.kind === 'flag') {
         if (inline !== undefined) throw usageErrorOf(`argument ${cell.long}: takes no value`);
         options[name] = true;

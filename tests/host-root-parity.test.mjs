@@ -852,11 +852,18 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
  *   value unconditionally and the engine or the prompt read refused it, so they are the same answer for
  *   a value of any type;
  * - `openConsultSession` is the one door with a fallback of its own, and its column therefore has
- *   three kinds of answer: a real string is a name and the session opens there; `''`, a number, a
- *   boolean, `NaN` and a non-string carrying a length are **not** names (a non-empty string is the
- *   criterion) and follow the calling session's own workspace; and `undefined`/`null` are
- *   `open-failed`, because that door refuses a root that is not there at all rather than opening a
- *   session on a tree nobody named.
+ *   two kinds of answer: a **string** is a name (a real one opens at it, and `''` is that door's own
+ *   "this session's own workspace"), while **every non-string** — a number, a boolean, `NaN`, an
+ *   array, a boxed string, anything carrying a `.length` — is refused `open-failed` by the same
+ *   narrowing the gateway applies at the wire (`rootArgumentOf` in `seams.ts`), minting nothing;
+ *   `undefined`/`null` are `open-failed` too, because that door refuses a root that is not there at
+ *   all rather than opening a session on a tree nobody named.
+ *
+ * The consult column's non-string cells are the one answer this table saw change after the seam: the
+ * door used to read "not a string" as "not a name" and open at the calling session's own workspace
+ * (the pre-seam door read `.length` off the value and refused only when that read threw). Landing a
+ * session on a tree the caller never named is the accident the parity table exists to catch, so the
+ * door now asks the boundary's own question before it enters the seam and the cells pin the refusal.
  */
 test('Every root shape, at every handing door: one table, and each cell is the door\'s own answer', async () => {
   /**
@@ -928,73 +935,73 @@ test('Every root shape, at every handing door: one table, and each cell is the d
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
+      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     /* A length-carrying non-string: `.length` is not a name test anywhere in this half, so every door
-     * answers it as it answers a value that names nothing — the three handing doors refuse it, and the
-     * consult open follows the calling session's own workspace. */
+     * answers it as it answers a value that names nothing — and the consult open, which used to fall
+     * back to the calling session's workspace on exactly this shape, now refuses it with the rest. */
     'array-1': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
+      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     'array-2': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
+      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     /* The control: a length of zero is no name either, and it answers exactly as the two above do. */
     'array-0': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
+      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     'boxed-string': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
+      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     'length-1': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
+      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     uint8: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
+      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
-    /* The primitives: values that are there, are not names, and answer the same as `''` at the one
-     * door with a fallback of its own. */
+    /* The primitives: values that are there, are not names, and are refused at every door — the
+     * consult open included, whatever their truthiness or their `.length`. */
     nan: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
+      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     zero: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
+      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     false: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
+      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     true: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
+      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     whitespace: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },

@@ -28,11 +28,9 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-// The record directory's name is spelled here because a plugin's tool file cannot import the engine's constant.
-const RECORD_DIR_NAME = '.superworker';
-
-export function poolPath(root) {
-  return join(root, RECORD_DIR_NAME, 'issues', 'issues.json');
+/** The pool's landing: the record directory comes from the base (`recordDir`), this folder names what follows it. */
+export function poolPath(root, base) {
+  return join(base.recordDir(root), 'issues', 'issues.json');
 }
 
 /**
@@ -45,8 +43,8 @@ export function poolPath(root) {
  * leaves the file behind and it is not swept: cleaning it up has a race of its own, the same
  * reason the engine gives.
  */
-export function poolLockPath(root) {
-  return join(root, RECORD_DIR_NAME, 'meta', 'issues.lock');
+export function poolLockPath(root, base) {
+  return join(base.recordDir(root), 'meta', 'issues.lock');
 }
 
 /** Issue status: `open` -> `acknowledged` -> `resolving` -> `resolved`, or `rejected` for one left unfixed. */
@@ -70,7 +68,7 @@ export const SEVERITY_WEIGHTS = Object.freeze({ P0: 8, P1: 4, P2: 2, P3: 1 });
  * reports here: this shape is the pool's own.
  */
 export async function readPool(root, base) {
-  const path = poolPath(root);
+  const path = poolPath(root, base);
   const reading = await base.readJson(path, 'issues.json');
   if (reading.kind === 'missing') return { version: 1, issues: {} };
   const data = reading.value;
@@ -87,7 +85,7 @@ export async function readPool(root, base) {
 
 /** Write the whole pool: the base's atomic landing, the pool's own byte habit (deeply sorted keys). */
 export async function writePool(root, data, base) {
-  await base.writeJson(poolPath(root), data, { sortKeys: true });
+  await base.writeJson(poolPath(root, base), data, { sortKeys: true });
 }
 
 // ═══ One read-modify-write at a time, in this process and across processes ═══
@@ -106,7 +104,7 @@ export async function writePool(root, data, base) {
  * lands atomically, so a read never needs it and must not wait behind a write.
  */
 export function withPoolLock(root, body, base) {
-  return base.withLock(poolLockPath(root), body, { label: 'issue pool' });
+  return base.withLock(poolLockPath(root, base), body, { label: 'issue pool' });
 }
 
 // ═══ The records a directory move carries ═══════════════════════════════════

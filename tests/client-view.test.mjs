@@ -699,6 +699,52 @@ test('the first-run modal does not stand on the commit the settings document ans
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
+test('a settings service that is never served still settles the assembly, and the first run opens the guide', { skip: bundleSkip }, async () => {
+  /* Cordis runs an injection callback only once every name the call declares is served, so an assembly
+   * that *waited* for `configForms` never heard back on a host that serves no settings service — and a
+   * seat with no document then read as "a document is still on its way" forever, which silenced the
+   * automatic open for good. The fact the port settles on is the round's own completion: the assembly
+   * asks for `slots`, the round runs, and the form it does not find is a form this host does not serve
+   * rather than one still coming. This is the case that measures it — the stand-in fires an injection
+   * only when its names are served, so the old wiring leaves `settled` false here and the guide shut. */
+  const mounted = await mountBuiltPanel({ record: record(), withConfigForms: false })
+  try {
+    assert.equal(mounted.panel.prefs.getSnapshot().settled, true,
+      'the assembly never settled: it is waiting for a callback that a service nobody serves never fires')
+    assert.equal(mounted.panel.prefs.getSnapshot().status, 'unavailable', 'and the seat has no document to read')
+    assert.notEqual(mounted.container.querySelector('.superworker-modal'), null,
+      'a first run on a host with no settings service was never shown the guide')
+  } finally {
+    await mounted.unmount()
+  }
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+})
+
+test('a settings form that arrives after the assembly settled takes the quick start back', { skip: bundleSkip }, async () => {
+  /* The other side of the rule above, and the trade it makes: the round's completion is the settle
+   * signal, so a document that was not on the host for that round is read as "no document" — the
+   * factory default opens the guide on the first screen — and the document that lands afterwards states
+   * its own answer and takes the guide back. The alternative was waiting for a callback that a
+   * settingsless host never fires, which left the guide shut there. What the arriving form must still
+   * do is be *read*: the panel's reading moves onto it, so the answer it holds is the answer the seat
+   * keeps from then on. */
+  const form = fakeSettingsForm({ guideSeen: true }, { writeLog: true })
+  const mounted = await mountBuiltPanel({ record: record(), settingsForm: form, lateConfigForms: true })
+  const { container } = mounted
+  try {
+    assert.equal(mounted.panel.prefs.getSnapshot().settled, true, 'the round completed: the assembly has looked and settled')
+    assert.notEqual(container.querySelector('.superworker-modal'), null,
+      'the first screen opened the guide on the factory default it settled on')
+    await mounted.deliverConfigForms()
+    await mounted.settle()
+    assert.equal(container.querySelector('.superworker-modal'), null, 'the arriving document takes the guide back')
+    assert.equal(form.document().guideSeen, true, 'the document still says the guide was seen')
+  } finally {
+    await mounted.unmount()
+  }
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+})
+
 test('a reader who dismissed the guide under the old build is not shown it again: the old key is taken into the document once and removed', { skip: bundleSkip }, async () => {
   /* The previous build remembered the answer in `localStorage` under its own key; the document has no
    * field to read it from, so every upgrade would show the first-run modal once more. The key is read
@@ -754,6 +800,83 @@ test('a reader who dismissed the guide under the old build is not shown it again
     await freshMounted.unmount()
   }
   assert.deepEqual(freshMounted.consoleErrors, [], 'there is an error in the console')
+})
+
+test('a refused hand-over keeps the old key: the memory is never lost on both sides at once', { skip: bundleSkip }, async () => {
+  /* The upgraded reader's answer lives in the old key, and the document refuses every write. Taking
+   * the key on the read would leave the document holding nothing and the old memory gone — the next
+   * visit shows the first-run modal again with nothing left to recover the answer from. So the key
+   * leaves only once the document says the guide was seen, and a refusal leaves it where it is.
+   *
+   * The document answers late on purpose: the key has to be there when the hand-over runs, and on a
+   * real host that is a beat after the panel is already drawing. */
+  const { form, answer } = lateSettingsForm({})
+  form.refuse(true)
+  const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
+  try {
+    mounted.window.localStorage.setItem('dsh-superworker.guide.seen', '1')
+    await mounted.act(async () => {
+      answer()
+      await flush()
+    })
+    await mounted.settle()
+    assert.equal(mounted.container.querySelector('.superworker-modal') === null, true, 'the old answer still keeps the modal shut')
+    assert.equal(mounted.window.localStorage.getItem('dsh-superworker.guide.seen'), '1',
+      'a refused write deleted the only copy of the reader\'s answer')
+    assert.equal(form.writes.some((write) => write.ops[0]?.value === true), true, 'the hand-over never asked the document to remember it')
+  } finally {
+    await mounted.unmount()
+  }
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+})
+
+test('a seat with no settings service still opens the quick start on its first run', { skip: bundleSkip }, async () => {
+  /* A seat that mounts the panel without a prefs source (`props.prefs === undefined`) has no document
+   * to ask, and its status never leaves `unavailable` — gating the automatic open on `ready` alone
+   * meant such a host never showed the guide by itself, though the `?` door still worked. The factory
+   * default is its whole answer: not seen, so the first run opens it. */
+  const mounted = await mountBuiltPanel({ record: record(), withPrefs: false })
+  try {
+    assert.notEqual(mounted.container.querySelector('.superworker-modal'), null,
+      'a host with no settings service was never shown the guide')
+    const [skipBtn] = [...mounted.container.querySelectorAll('.superworker-modal-acts .superworker-btn')]
+    await mounted.act(async () => { skipBtn.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+    assert.equal(mounted.container.querySelector('.superworker-modal'), null, 'Skip still closes it on such a host')
+  } finally {
+    await mounted.unmount()
+  }
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+})
+
+test('a host that hands a prefs store but never a settings form still opens the quick start on its first run', { skip: bundleSkip }, async () => {
+  /* This is the shape a settingsless host really has in the product: the mount point always hands the
+   * panel its prefs store (`src/client/mount.ts`), and what such a host does not have is the form —
+   * `configForms` never arrives, so `store.attach` never runs and the reading stays `unavailable`.
+   * Gating the automatic open on a store being absent therefore missed exactly this host.
+   *
+   * With no writable document the reader has answered nothing: the factory default applies and the
+   * quick start opens by itself. The answer given here lives on this screen only, so a fresh mount
+   * shows the guide again — the accepted degradation, not a memory that silently disappeared. */
+  const mounted = await mountBuiltPanel({ record: record(), withConfigForms: false })
+  try {
+    assert.notEqual(mounted.container.querySelector('.superworker-modal'), null,
+      'a host with a settings store but no form was never shown the guide')
+    const [skipBtn] = [...mounted.container.querySelectorAll('.superworker-modal-acts .superworker-btn')]
+    await mounted.act(async () => { skipBtn.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+    assert.equal(mounted.container.querySelector('.superworker-modal'), null, 'Skip closes it on such a host')
+  } finally {
+    await mounted.unmount()
+  }
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+
+  const again = await mountBuiltPanel({ record: record(), withConfigForms: false })
+  try {
+    assert.notEqual(again.container.querySelector('.superworker-modal'), null,
+      'with no document to remember it, the next mount is a first run again')
+  } finally {
+    await again.unmount()
+  }
+  assert.deepEqual(again.consoleErrors, [], 'there is an error in the console')
 })
 
 test('noRecord empty state offers a Quick Start /sw-route button and the standing + launcher', { skip: bundleSkip }, async () => {

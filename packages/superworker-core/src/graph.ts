@@ -85,15 +85,16 @@ export async function readGraphSnapshot(paths: RecordPaths): Promise<{ readonly 
 
 // ── word-list cells ──────────────────────────────────────────────────────────
 // The one normalisation of a string-list cell (a node's dependencies, a line's subgraph): trim each
-// word, drop the empty ones, keep the given order, drop duplicates. Node-level tags are retired —
-// the graph record carries no filter vocabulary, and ownership is the line's explicit subgraph.
+// word, drop the empty ones, keep the given order, drop duplicates. The name says what the cell is —
+// a word list; node-level tags are retired, the graph record carries no filter vocabulary, and
+// ownership is the line's explicit subgraph.
 
 /** Normalise a list of words: trim each word, drop the empty ones, keep the given order, drop duplicates. */
-export function normalizeTags(raw: Iterable<unknown>): string[] {
+export function normalizeWordList(raw: Iterable<unknown>): string[] {
   const out: string[] = [];
   for (const item of raw) {
-    const tag = typeof item === 'string' ? item.trim() : '';
-    if (tag && !out.includes(tag)) out.push(tag);
+    const word = typeof item === 'string' ? item.trim() : '';
+    if (word && !out.includes(word)) out.push(word);
   }
   return out;
 }
@@ -169,6 +170,61 @@ export function reverseAdjacency(adj: Adjacency): Adjacency {
   return rev;
 }
 
+/**
+ * The adjacency of one node table together with its reverse: the pair every reading that needs both
+ * asks for once. `dag.info` reads a node's dependents off the reverse table and hands the same pair
+ * to the ranking, so one graph is turned inside out once instead of once per question.
+ */
+export interface GraphTables {
+  /** {node: [the nodes it depends on, ...]}. */
+  readonly adj: Adjacency;
+  /** {node: [the nodes that depend on it, ...]}: the same edges read the other way. */
+  readonly rev: Adjacency;
+  /**
+   * The node ids the pair was built from. A pair is only good for the table it was read off; the
+   * ranking asks this mark before it trusts a caller's tables, so a pair from another graph cannot
+   * silently order this one (`rankScores`).
+   */
+  readonly nodeIds: ReadonlySet<string>;
+}
+
+/** The pair above, built once from one node table. */
+export function graphTables(nodes: NodeMap): GraphTables {
+  const adj = adjacency(nodes);
+  return { adj, rev: reverseAdjacency(adj), nodeIds: new Set(Object.keys(nodes)) };
+}
+
+/** Whether the pair above was built from exactly this node table: the same ids, none missing, none extra. */
+function tablesDescribe(tables: GraphTables, nodes: NodeMap): boolean {
+  const ids = Object.keys(nodes);
+  if (ids.length !== tables.nodeIds.size) return false;
+  return ids.every((uid) => tables.nodeIds.has(uid));
+}
+
+/**
+ * The same pair kept to the nodes still in play: a completed node is not ranked, and an edge to one
+ * is an edge out of the subgraph. Dropping those keys and those ends in one pass over the whole
+ * graph's pair gives what `adjacency` / `reverseAdjacency` would build from that subgraph alone — the
+ * order of the dependents included, which is the order they were read in.
+ */
+function unfinishedTables(tables: GraphTables, nodes: NodeMap): GraphTables {
+  const playing = (uid: string): boolean => {
+    const node = nodes[uid];
+    return node !== undefined && (node.status ?? 'todo') !== 'completed';
+  };
+  const adj: Adjacency = Object.create(null) as Adjacency;
+  for (const [uid, deps] of Object.entries(tables.adj)) {
+    if (!playing(uid)) continue;
+    adj[uid] = deps.filter((dep) => playing(dep));
+  }
+  const rev: Adjacency = Object.create(null) as Adjacency;
+  for (const [uid, dependents] of Object.entries(tables.rev)) {
+    if (!playing(uid)) continue;
+    rev[uid] = dependents.filter((dependent) => playing(dependent));
+  }
+  return { adj, rev, nodeIds: tables.nodeIds };
+}
+
 /** Whether start can reach target along dependency edges; if so the path comes back with it (both ends are in the path). */
 export function canReach(
   adj: Adjacency,
@@ -187,9 +243,8 @@ export function canReach(
   return [false, []];
 }
 
-/** Kahn topological order: dependencies first, dependents after; nodes left on a cycle are appended at the end in their original order. */
-export function topologicalOrder(adj: Adjacency): string[] {
-  const rev = reverseAdjacency(adj);
+/** Kahn topological order: dependencies first, dependents after; nodes left on a cycle are appended at the end in their original order. The reverse table is the caller's when it already holds one (`GraphTables.rev`). */
+export function topologicalOrder(adj: Adjacency, rev: Adjacency = reverseAdjacency(adj)): string[] {
   const inDegree: Record<string, number> = Object.create(null) as Record<string, number>;
   for (const [uid, deps] of Object.entries(adj)) {
     let count = 0;
@@ -221,8 +276,8 @@ export function topologicalOrder(adj: Adjacency): string[] {
  * Normalised by the size of the transitive dependency set, so the least urgent node on the graph
  * gets 0.
  */
-export function urgencyScores(adj: Adjacency): Record<string, number> {
-  const topo = topologicalOrder(adj);
+export function urgencyScores(adj: Adjacency, rev: Adjacency = reverseAdjacency(adj)): Record<string, number> {
+  const topo = topologicalOrder(adj, rev);
   const depSet: Record<string, Set<string>> = Object.create(null) as Record<string, Set<string>>;
   for (const uid of topo) {
     const set = new Set<string>([uid]);
@@ -245,9 +300,8 @@ export function urgencyScores(adj: Adjacency): Record<string, number> {
 }
 
 /** The importance score: count the transitive dependents (itself excluded); the more nodes depend on it, the more important it is. */
-export function importanceScores(adj: Adjacency): Record<string, number> {
-  const topo = topologicalOrder(adj);
-  const rev = reverseAdjacency(adj);
+export function importanceScores(adj: Adjacency, rev: Adjacency = reverseAdjacency(adj)): Record<string, number> {
+  const topo = topologicalOrder(adj, rev);
   const dependentSet: Record<string, Set<string>> = Object.create(null) as Record<string, Set<string>>;
   for (const uid of [...topo].reverse()) {
     const set = new Set<string>([uid]);
@@ -269,16 +323,32 @@ export function importanceScores(adj: Adjacency): Record<string, number> {
 export interface RankScores {
   readonly urgency: Record<string, number>;
   readonly importance: Record<string, number>;
+  /**
+   * Where the tables came from: `given` when the caller's pair described the table in hand, `rebuilt`
+   * when it did not and the pair was built from `nodes` instead. The named reading of "the tables
+   * handed in were not this graph's".
+   */
+  readonly tablesFrom: 'given' | 'rebuilt';
 }
 
-/** Read urgency and importance off the unfinished subgraph: the one place either score is computed. */
-export function rankScores(nodes: NodeMap): RankScores {
-  const notCompleted: NodeMap = Object.create(null) as NodeMap;
-  for (const [uid, node] of Object.entries(nodes)) {
-    if (node.status !== 'completed') notCompleted[uid] = node;
-  }
-  const adj = adjacency(notCompleted);
-  return { urgency: urgencyScores(adj), importance: importanceScores(adj) };
+/**
+ * Read urgency and importance off the unfinished subgraph: the one place either score is computed.
+ * `tables` is the graph's own pair when the caller already read it (`dag.info` reads one node's
+ * dependents off the same tables); left out, the pair is built from the table in hand.
+ *
+ * A pair carries the ids it was built from (`GraphTables.nodeIds`), and a pair describing another
+ * table is refused rather than trusted: ranking this graph by another graph's edges would order it
+ * silently wrong. The ranking falls back to a pair built from `nodes` and says so through
+ * `tablesFrom`.
+ */
+export function rankScores(nodes: NodeMap, tables: GraphTables = graphTables(nodes)): RankScores {
+  const fromGiven = tablesDescribe(tables, nodes);
+  const { adj, rev } = unfinishedTables(fromGiven ? tables : graphTables(nodes), nodes);
+  return {
+    urgency: urgencyScores(adj, rev),
+    importance: importanceScores(adj, rev),
+    tablesFrom: fromGiven ? 'given' : 'rebuilt',
+  };
 }
 
 /**
@@ -287,7 +357,7 @@ export function rankScores(nodes: NodeMap): RankScores {
  * in — `Array.prototype.sort` is stable. The one ordering rule of the graph layer: `dag.list`,
  * `dag.info` and a line's ranking all read from here.
  */
-export function eisenhowerOrder(ids: readonly string[], scores: RankScores): string[] {
+export function eisenhowerOrder(ids: readonly string[], scores: Pick<RankScores, 'urgency' | 'importance'>): string[] {
   const order = [...ids];
   order.sort(
     (a, b) =>

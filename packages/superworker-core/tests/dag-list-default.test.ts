@@ -183,6 +183,16 @@ describe('the escape hatches: --all, -a, and an explicit --status', () => {
 
     // An empty `=` value is no status either.
     expect((await answer(['dag', 'list', '--status='], io())).code).toBe(2);
+
+    // The `=` spelling binds exactly the value it carries: the word after it is the line's own
+    // positional, not a second value of the option. Only the spaced spelling collects the words that
+    // follow (`--status todo shelved` above), the same way a single-value option's two spellings take
+    // the same one word.
+    const bound = await answer(['dag', 'list', '--status=todo', 'shelved'], io());
+    expect(bound.code).toBe(2);
+    expect(bound.stderr).toContain('unrecognized arguments: shelved');
+    const spaced = await listing(['dag', 'list', '--status', 'todo', 'shelved']);
+    expect(spaced.ids).toEqual([nodes.open, nodes.openTagged, nodes.parked].sort());
   });
 
   it('an explicit --status outranks --all: the named statuses are what is listed', async () => {

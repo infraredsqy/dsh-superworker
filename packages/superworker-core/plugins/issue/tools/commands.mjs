@@ -21,6 +21,7 @@
  * folded into that same text.
  */
 import { existsSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import {
   SEVERITY_WEIGHTS,
   VALID_DECISIONS,
@@ -37,9 +38,6 @@ import {
 
 /** The head of the usage page, and of every usage error's sentence. */
 const USAGE_HEAD = 'usage: issue <verb> [options]';
-
-// The record directory's name is spelled here because a plugin's tool file cannot import the engine's constant.
-const RECORD_DIR_NAME = '.superworker';
 
 // ═══ The command surface, assembled from the engine's one copy ════════════════
 
@@ -65,11 +63,14 @@ function baseOf(ctx) {
 
 function surfaceOf(ctx) {
   if (surface === null) {
+    // The record directory's name in the usage page is the base's own layout (this folder spells no
+    // `.superworker` of its own anywhere): <root>/<that last segment>/issues/issues.json.
+    const recordName = basename(baseOf(ctx).recordDir(ctx.root));
     surface = baseOf(ctx).verbSurface({
       name: 'issue',
       head: USAGE_HEAD,
       blurb: [
-        `the issue pool: one file per project, \`<root>/${RECORD_DIR_NAME}/issues/issues.json\`.`,
+        `the issue pool: one file per project, \`<root>/${recordName}/issues/issues.json\`.`,
         'A settled row stays in the pool: it is how a later scan knows the debt was already found. So `list` opens on',
         'what is still owed -- `--all` puts every row back, `--status resolved` reads one state of it.',
         'For a count ask `status` (it counts, it prints no rows); for the head of the work ask `top`; for how the owed',

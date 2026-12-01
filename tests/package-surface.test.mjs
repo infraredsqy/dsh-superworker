@@ -14,8 +14,9 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { covered, filesUnder } from './helpers/npm-files.mjs'
 
@@ -150,6 +151,56 @@ test('package face: every SKILL.md a plugin hands out is on disk and has a place
   for (const relative of skills) {
     const full = `packages/superworker-core/plugins/${relative}`
     assert.ok(files.some((pattern) => covered(pattern, full)), `${full} is not in the package`)
+  }
+})
+
+/*
+ * The types directory is a type face, not a runtime one: `tsc` has no per-file emit switch, so a module
+ * that exports only types (`src/host/instruction-scopes.generated.ts`) lands there as an empty `export
+ * {};` shell beside its `.d.ts`. `files` ships only the `.d.ts` files under `lib/types`, so the shell
+ * never reaches a reader — but it is re-emitted on every build, and a types directory holding modules
+ * with no code in them says something the package does not mean. The types step therefore ends with the
+ * prune, and the prune reads a shell the way `tsc` writes one.
+ */
+test('package face: the types step takes the empty type-only emits out, and the prune reads a shell as tsc writes it', async () => {
+  assert.match(
+    manifest.scripts?.types ?? '',
+    /node tools\/prune-type-only-emits\.mjs/u,
+    `the types step leaves the empty emits behind: types=${JSON.stringify(manifest.scripts?.types)}`,
+  )
+  const { isEmptyEmit, pruneTypeOnlyEmits } = await import('../tools/prune-type-only-emits.mjs')
+  assert.equal(isEmptyEmit('export {};\n//# sourceMappingURL=x.js.map\n'), true)
+  assert.equal(isEmptyEmit('export {};\n'), true)
+  assert.equal(isEmptyEmit(''), true)
+  assert.equal(isEmptyEmit('export const VALID_SCOPES = [];\n'), false)
+  assert.equal(isEmptyEmit('export {};\nconsole.log(1)\n'), false)
+
+  const root = mkdtempSync(join(tmpdir(), 'sw-type-face-'))
+  const typesDir = join(root, 'lib', 'types')
+  const put = (rel, text) => {
+    const path = join(typesDir, rel)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, text, 'utf8')
+    writeFileSync(`${path}.map`, '{}', 'utf8')
+  }
+  try {
+    put(join('host', 'instruction-scopes.generated.js'), 'export {};\n//# sourceMappingURL=instruction-scopes.generated.js.map\n')
+    put(join('host', 'index.js'), 'export const x = 1;\n')
+    put(join('host', 'skills', 'view.js'), 'export {};\n')
+    const removed = pruneTypeOnlyEmits(typesDir)
+    assert.deepEqual(removed, ['host/instruction-scopes.generated.js', 'host/skills/view.js'])
+    assert.equal(existsSync(join(typesDir, 'host', 'instruction-scopes.generated.js')), false)
+    assert.equal(existsSync(join(typesDir, 'host', 'instruction-scopes.generated.js.map')), false)
+    // The face itself stays: the `.d.ts` is the product, and a module with code keeps its emit.
+    put(join('host', 'instruction-scopes.generated.d.ts'), 'export type InstructionScope = string;\n')
+    assert.equal(existsSync(join(typesDir, 'host', 'instruction-scopes.generated.d.ts')), true)
+    assert.equal(existsSync(join(typesDir, 'host', 'index.js')), true)
+    assert.equal(existsSync(join(typesDir, 'host', 'index.js.map')), true)
+    // Running it again is a no-op: the cleanup is safe on every build.
+    assert.deepEqual(pruneTypeOnlyEmits(typesDir), [])
+    assert.deepEqual(pruneTypeOnlyEmits(join(root, 'not-built')), [])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })
 

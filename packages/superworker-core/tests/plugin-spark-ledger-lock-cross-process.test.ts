@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // The surface under test is the plugin folder's own implementation (the very files the host loads
-// by path), plus the worker fixture that runs it in a second process.
+// by path), plus the worker fixture that runs it in a second process. The record base the plugin
+// takes its mechanics from is handed in the way the host hands it in.
+import { pluginBase } from '../src/plugins/base';
 import { sparksLockPath } from '../plugins/spark/tools/storage.mjs';
 import { SLOW } from './helpers/slow';
 
@@ -33,6 +35,7 @@ const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
 const workerLoadsTs = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 6);
 
 let root: string;
+let base: ReturnType<typeof pluginBase>;
 
 const POOL = (): string => join(root, '.superworker', 'sparks.json');
 
@@ -110,6 +113,7 @@ function startWorker(args: string[]): RunningWorker {
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'superworker-spark-xproc-'));
+  base = pluginBase();
 });
 
 afterEach(() => {
@@ -127,7 +131,7 @@ describe.skipIf(!SLOW)('two processes writing one pool', () => {
     // A loss here would be silent: both commands report success either way, the pool is the witness.
     expect(parkedTitles()).toEqual(['fast', 'slow']);
     // The lock is released when the last writer is done, not left behind for the next run.
-    expect(existsSync(sparksLockPath(root))).toBe(false);
+    expect(existsSync(sparksLockPath(root, base))).toBe(false);
   }, 20_000);
 
   it('two processes each parking one spark at the same time: both land', async () => {
@@ -139,7 +143,7 @@ describe.skipIf(!SLOW)('two processes writing one pool', () => {
     expect(two.code).toBe(0);
     // Neither side is told about a loss; the pool is the only witness.
     expect(parkedTitles()).toEqual(['first', 'second']);
-    expect(existsSync(sparksLockPath(root))).toBe(false);
+    expect(existsSync(sparksLockPath(root, base))).toBe(false);
   }, 20_000);
 });
 
@@ -149,12 +153,12 @@ describe.skipIf(!SLOW)('a holder that died mid-write: the residue is recoverable
     const crashed = await crasher.done;
     expect(crashed.code).toBe(1);
     expect(tempResidues()).toHaveLength(1);
-    expect(existsSync(sparksLockPath(root))).toBe(true);
+    expect(existsSync(sparksLockPath(root, base))).toBe(true);
     expect(existsSync(POOL())).toBe(false);
 
     // The one recovery step the lock error's sentence describes: a person, sure nobody is writing,
     // deletes the lock path.
-    unlinkSync(sparksLockPath(root));
+    unlinkSync(sparksLockPath(root, base));
 
     // The next process writes normally: the residue does not disturb read or write.
     const adder = startWorker(['add', root, 'recovered']);
@@ -166,7 +170,7 @@ describe.skipIf(!SLOW)('a holder that died mid-write: the residue is recoverable
 
 describe("the pool's lock is its own file", () => {
   it('the pool lock lands beside the other records\' locks under `meta/` and shares a path with none of them', () => {
-    const mine = sparksLockPath(root);
+    const mine = sparksLockPath(root, base);
     expect(mine).toBe(join(root, '.superworker', 'meta', 'sparks.lock'));
     const others = ['ledger.lock', 'issues.lock', 'instructions.lock']
       .map((name) => join(root, '.superworker', 'meta', name));

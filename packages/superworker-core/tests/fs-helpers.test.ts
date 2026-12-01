@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { bytesEqual, messageOf, RETRY_ATTEMPTS, unlinkWithRetry } from '../src/fs-helpers.ts';
+import { bytesEqual, messageOf, RETRY_ATTEMPTS, rmDirWithRetry, unlinkWithRetry } from '../src/fs-helpers.ts';
 
 /**
  * The shared exit for unlinking: an absent file counts as already unlinked; a hold backs off on
@@ -14,6 +14,7 @@ import { bytesEqual, messageOf, RETRY_ATTEMPTS, unlinkWithRetry } from '../src/f
  */
 
 const unlinkProbe = vi.hoisted(() => ({ failRemaining: 0, calls: 0, busyCode: 'EPERM' }));
+const rmProbe = vi.hoisted(() => ({ failRemaining: 0, calls: 0, busyCode: 'EPERM' }));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -29,6 +30,16 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       }
       return actual.unlink(path as string);
     },
+    rm: async (path: unknown, options: unknown) => {
+      rmProbe.calls += 1;
+      if (rmProbe.failRemaining > 0) {
+        rmProbe.failRemaining -= 1;
+        const error = new Error('rm held (test double)') as { code?: string };
+        error.code = rmProbe.busyCode;
+        throw error;
+      }
+      return actual.rm(path as string, options as Parameters<typeof actual.rm>[1]);
+    },
   };
 });
 
@@ -39,6 +50,9 @@ beforeEach(() => {
   unlinkProbe.failRemaining = 0;
   unlinkProbe.calls = 0;
   unlinkProbe.busyCode = 'EPERM';
+  rmProbe.failRemaining = 0;
+  rmProbe.calls = 0;
+  rmProbe.busyCode = 'EPERM';
 });
 
 afterEach(() => {
@@ -49,6 +63,14 @@ afterEach(() => {
 function ticket(): string {
   const path = join(dir, 'ticket.json');
   writeFileSync(path, '{}', 'utf8');
+  return path;
+}
+
+/** One node directory as the record lays it down: a folder with a file in it. */
+function nodeDirOf(): string {
+  const path = join(dir, 'nodes', 'node-one');
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, 'spec.md'), 'a requirement', 'utf8');
   return path;
 }
 
@@ -87,6 +109,44 @@ describe('unlinkWithRetry: unlinking a record file', () => {
     await expect(unlinkWithRetry(target)).rejects.toMatchObject({ code: 'EPERM' });
     expect(unlinkProbe.calls).toBe(RETRY_ATTEMPTS);
     expect(existsSync(target)).toBe(true);
+  });
+});
+
+describe('rmDirWithRetry: taking a node directory away after its records have landed', () => {
+  it('an absent directory counts as removed: the path returns on the first try, no retry needed', async () => {
+    await expect(rmDirWithRetry(join(dir, 'no-such-folder'))).resolves.toBeUndefined();
+    expect(rmProbe.calls).toBe(1);
+  });
+
+  it('a directory tree that is there goes with everything inside it', async () => {
+    const target = nodeDirOf();
+    await expect(rmDirWithRetry(target)).resolves.toBeUndefined();
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it('a hold that lets go on the first try: removes after backing off (EPERM spelling)', async () => {
+    const target = nodeDirOf();
+    rmProbe.failRemaining = 1;
+    await expect(rmDirWithRetry(target)).resolves.toBeUndefined();
+    expect(rmProbe.calls).toBe(2);
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it('a hold that lets go on the first try: removes after backing off (EBUSY, the Node spelling on Windows)', async () => {
+    const target = nodeDirOf();
+    rmProbe.busyCode = 'EBUSY';
+    rmProbe.failRemaining = 1;
+    await expect(rmDirWithRetry(target)).resolves.toBeUndefined();
+    expect(rmProbe.calls).toBe(2);
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it('a hold that never lets go: the error is handed out unchanged after exactly the rhythm limit of tries', async () => {
+    const target = nodeDirOf();
+    rmProbe.failRemaining = 99;
+    await expect(rmDirWithRetry(target)).rejects.toMatchObject({ code: 'EPERM' });
+    expect(rmProbe.calls).toBe(RETRY_ATTEMPTS);
+    expect(existsSync(join(target, 'spec.md'))).toBe(true);
   });
 });
 

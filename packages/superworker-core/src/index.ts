@@ -189,8 +189,9 @@ export type {
 
 /* The record base a plugin's own layer takes its mechanics from, handed over on the host context
    (`ctx.base`): the byte format, the atomic landing, the reader, the record lock, the timestamps,
-   and the command-surface mechanics — the engine's one foundation, reached only through the seam. */
-export type { PluginBase } from './plugins/base';
+   the plugin's own declaration, the two machine-local files a review round stands on, and the
+   command-surface mechanics — the engine's one foundation, reached only through the seam. */
+export type { HostCapability, PluginBase, RouteSessionReading } from './plugins/base';
 export type {
   ParsedVerbArgs,
   UsageError,

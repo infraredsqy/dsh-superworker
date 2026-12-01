@@ -283,11 +283,21 @@ function AnswerRow(props: { readonly port?: PanelPort | undefined }): React.Reac
  * unreachable, the first still attaches and is still withdrawn.
  *
  * Services are awaited with dynamic `ctx.inject` (`ctx.get` comes up empty in this deployment, and
- * silently); when `slots` / `configForms` cannot be fetched, quietly do nothing. The section is
+ * silently); when `slots` cannot be fetched, quietly do nothing. The section is
  * deliberately not hung on the `configForms.whileServed`
  * gate: that gate omits the registration entirely when the host does not serve this namespace, and
  * the omission is reported nowhere — the settings simply lack this page. A page that stands there
  * and states what it cannot do beats a page that silently never appears.
+ *
+ * `configForms` is deliberately **not** one of the awaited names. It is looked for on the owner the
+ * `slots` round hands back (below), because the two questions it answers are not the same question:
+ * "is the settings service here" is asked and answered by that look, while "is it still coming" has
+ * no answer at all — Cordis runs an injection callback once every name it declares is served, so a
+ * dependency nobody serves is a callback that never comes. Waiting on it therefore could not tell a
+ * host with no settings service from one whose form is a beat late, and it settled on neither: the
+ * assembly stayed unsettled forever, the panel read that as "a document may still arrive", and a
+ * first run stopped opening the quick start by itself. The round's own completion is the fact this
+ * layer settles on instead (see the `settle` at the end of the callback).
  *
  * The registration must especially never repeat: `slots.register` throws when the same id is
  * already registered, and that throw lands inside the slot registry's notification — React's own
@@ -299,59 +309,94 @@ function AnswerRow(props: { readonly port?: PanelPort | undefined }): React.Reac
  * @param port - The panel's record port, handed to the page for the machine-layer row.
  */
 export function registerSettingsSection(ctx: unknown, store: PrefsStore, locale: LocaleSource, port?: PanelPort): void {
-  injectAt(ctx, ['slots', 'configForms'], 'the settings page did not attach', (owner) => {
-    /* The returned withdrawer hangs on its own `effect`: the settings form belongs to ui-settings'
-     * service, which outlives this plugin — every attached subscriber must be given back, or each
-     * reload leaves one more behind on it. */
-    const attachForm = (): (() => void) => {
-      const forms = serviceAt(owner, 'configForms')
+  /* A context with no injection capability can never reach the settings service: the assembly has
+   * looked and found nothing to attach, and the port says so rather than leaving the panel waiting. */
+  const holder = ctx as { inject?: unknown } | null | undefined
+  if (holder === null || holder === undefined || typeof holder.inject !== 'function') store.settle();
+  injectAt(ctx, ['slots'], 'the settings page did not attach', (owner) => {
+    /* The form the page reads and the panel's prefs stand on, taken from whatever this owner serves
+     * at this moment. The returned withdrawer hangs on its own `effect`: the settings form belongs to
+     * ui-settings' service, which outlives this plugin — every attached subscriber must be given
+     * back, or each reload leaves one more behind on it. */
+    const takeForm = (from: unknown): (() => void) => {
+      const forms = serviceAt(from, 'configForms')
       const getForm = forms?.get
-      if (typeof getForm !== 'function') return () => undefined
+      if (typeof getForm !== 'function') {
+        /* The assembly looked and there is no settings form on this owner: nothing is coming, and
+         * the panel may read the silence as a seat with no document to consult. */
+        store.settle()
+        return () => undefined
+      }
       try {
-        return store.attach((getForm as (namespace: string) => PrefsForm).call(forms, SETTINGS_NAMESPACE))
+        const form = (getForm as (namespace: string) => PrefsForm | null | undefined).call(forms, SETTINGS_NAMESPACE)
+        const withdraw = store.attach(form ?? null)
+        /* A form is attached — even one still loading — so the assembly has settled: its word is the
+         * document's from here on, and the panel may trust "no document" when it says so. */
+        store.settle()
+        return withdraw
       } catch (error) {
         report('the settings form did not attach; the panel draws the factory rows', error)
+        /* The wiring reached the service and could not use it: settled either way. */
+        store.settle()
         return () => undefined
       }
     }
-    serveOn(owner, attachForm, 'dsh-superworker: settings form')
+    /** Whether the look above found a settings form to attach — read before the look installs anything. */
+    const servesForm = typeof (serviceAt(owner, 'configForms') as { get?: unknown } | undefined)?.get === 'function'
+    serveOn(owner, () => takeForm(owner), 'dsh-superworker: settings form')
 
     const slots = serviceAt(owner, 'slots') as SlotsService | undefined
-    if (slots === undefined || typeof slots.inject !== 'function' || typeof slots.register !== 'function') return
-
-    let registration: unknown = null
-    const contribute = (): void => {
-      if (registration !== null) return
-      try {
-        registration = slots.inject?.(SECTION_SLOT, () => slots.register?.({
-          name: SECTION_SLOT,
-          id: SETTINGS_NAMESPACE,
-          order: SECTION_ORDER,
-          /* Marked with the dictionary this outlet speaks, and the word is looked up per frame, so
-           * a language switch redraws the row. */
-          locale: LOCALE_NS,
-          label: () => localeOf(locale).t(SECTION_WORD),
-          /* The reading binds only when the slot actually renders: this layer does not read it early on the slot's behalf. */
-          inject: () => ({ source: store, locale, port }),
-        }, SettingsSection))
-      } catch (error) {
+    if (slots !== undefined && typeof slots.inject === 'function' && typeof slots.register === 'function') {
+      let registration: unknown = null
+      const contribute = (): void => {
+        if (registration !== null) return
+        try {
+          registration = slots.inject?.(SECTION_SLOT, () => slots.register?.({
+            name: SECTION_SLOT,
+            id: SETTINGS_NAMESPACE,
+            order: SECTION_ORDER,
+            /* Marked with the dictionary this outlet speaks, and the word is looked up per frame, so
+             * a language switch redraws the row. */
+            locale: LOCALE_NS,
+            label: () => localeOf(locale).t(SECTION_WORD),
+            /* The reading binds only when the slot actually renders: this layer does not read it early on the slot's behalf. */
+            inject: () => ({ source: store, locale, port }),
+          }, SettingsSection))
+        } catch (error) {
+          registration = null
+          report('the settings page did not register', error)
+        }
+      }
+      const withdraw = (): void => {
+        if (registration === null) return
+        const dispose = registration
         registration = null
-        report('the settings page did not register', error)
+        try {
+          if (typeof dispose === 'function') dispose()
+        } catch (error) {
+          report('the settings page did not withdraw', error)
+        }
       }
+      serveOn(owner, () => {
+        contribute()
+        return withdraw
+      }, 'dsh-superworker: settings page')
     }
-    const withdraw = (): void => {
-      if (registration === null) return
-      const dispose = registration
-      registration = null
-      try {
-        if (typeof dispose === 'function') dispose()
-      } catch (error) {
-        report('the settings page did not withdraw', error)
-      }
+    /* The round is over: `slots` arrived and the form wiring has had its one look. Whichever way that
+     * look went, the assembly has said its say, so a host that serves no settings service settles
+     * here — the port reads "no document", and a first run opens the quick start on the factory
+     * default. This is the fact the panel's automatic open waits for (`PrefsSnapshot.settled`), and
+     * it is a fact about the wiring rather than about time: no timer, no timeout. */
+    store.settle()
+    /* A settings service that was not on the host for this round but arrives later still takes the
+     * page: the reading moves from "no document" to the document's own word when it lands. The quick
+     * start may already have opened on the factory default by then — that is the trade this rule
+     * makes, and it is the direction the panel prefers: a guide shown once more rather than a first
+     * run that never opens it. */
+    if (!servesForm) {
+      injectAt(ctx, ['configForms'], 'the settings form arrived after the round', (later) => {
+        serveOn(later, () => takeForm(later), 'dsh-superworker: settings form, late')
+      })
     }
-    serveOn(owner, () => {
-      contribute()
-      return withdraw
-    }, 'dsh-superworker: settings page')
   })
 }

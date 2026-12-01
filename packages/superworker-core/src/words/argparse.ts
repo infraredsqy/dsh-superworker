@@ -8,7 +8,7 @@
  * senses wrapped in what is left. The rules are written once, in `usageBlock` / `sectionBlock`, so the
  * parser's usage, the printed help and the router's words cannot come apart.
  */
-import type { ParsedLine, SpecAction, WordSpec } from './types';
+import type { ParsedLine, SpecAction, WordSpec } from './types.ts';
 
 /** The printed body's width: listings wrap here with no terminal to ask. */
 export const WIDTH = 78;
@@ -286,6 +286,49 @@ export function helpText(spec: WordSpec): string {
 
 const LONG_FLAG = /^--[^=]+/u;
 
+/**
+ * Whether one token is a flag spelling rather than a value: `--name`, a `-x` short spelling — and a
+ * negative number (`-1`, `-.5`) is a value, as it is everywhere in this engine's lines. The one
+ * reading behind the core's own parser (`parse` below) and a plugin command surface's
+ * (`plugins/verb-surface.ts`), cited from there rather than written a second time.
+ */
+export function looksLikeFlag(token: string): boolean {
+  return LONG_FLAG.test(token) || (/^-[A-Za-z]/u.test(token) && !/^-\d/u.test(token));
+}
+
+/** The flag spelling of one token: `--limit=5` → `--limit`; a short spelling is handed back as it stands (folding it is a surface's own step). */
+export function flagSpellingOf(token: string): string {
+  if (!token.startsWith('--')) return token;
+  const at = token.indexOf('=');
+  return at < 0 ? token : token.slice(0, at);
+}
+
+/** The text a token carries inline after its first `=` (`--limit=5` → `5`), or undefined when it carries none. */
+export function inlineValueOf(token: string): string | undefined {
+  const at = token.indexOf('=');
+  return at < 0 ? undefined : token.slice(at + 1);
+}
+
+/** One token of a line, as both parsers read it: the `--` terminator, a flag spelling (with its inline value), or a value word. */
+export type LineToken =
+  | { readonly kind: 'end' }
+  | { readonly kind: 'flag'; readonly flag: string; readonly inline: string | undefined }
+  | { readonly kind: 'value'; readonly word: string };
+
+/**
+ * The one reading of one token of a line: `--` ends the flags (every word after it is a value), a
+ * negative number is a value and not a flag, and a value glued to a flag by `=` travels inline. Both
+ * parsers in this engine start here — the core's own (`parse` below) and a plugin command surface's
+ * (`plugins/verb-surface.ts`) — so the two cannot disagree about where a line's flags stop or what a
+ * token is. The shapes built on this reading — subparsers and positional counts on one side, the
+ * short-spelling fold on the other — stay each caller's own.
+ */
+export function tokenOf(word: string): LineToken {
+  if (word === '--') return { kind: 'end' };
+  if (!looksLikeFlag(word)) return { kind: 'value', word };
+  return { kind: 'flag', flag: flagSpellingOf(word), inline: inlineValueOf(word) };
+}
+
 /** One option's value cell: how many words it takes (`null` is "all the rest"). */
 function valueCells(option: SpecAction): number | null {
   if (option.nargs === '*' || option.nargs === '+') return null;
@@ -334,14 +377,14 @@ export function parse(spec: WordSpec, argv: readonly string[]): ParsedLine {
   let help = false;
   while (i < argv.length) {
     const word = argv[i]!;
-    if (word === '--') {
+    const token = tokenOf(word);
+    if (token.kind === 'end') {
       positionalWords.push(...argv.slice(i + 1));
       break;
     }
-    const flagMatch = LONG_FLAG.exec(word);
-    if (LONG_FLAG.test(word) || (/^-[A-Za-z]/u.test(word) && !/^-\d/u.test(word))) {
-      const flag = flagMatch === null ? word : flagMatch[0];
-      const inline = word.includes('=') ? word.slice(word.indexOf('=') + 1) : undefined;
+    if (token.kind === 'flag') {
+      const flag = token.flag;
+      const inline = token.inline;
       const action = byFlag.get(flag);
       if (action === undefined) return { error: `unrecognized arguments: ${word}` };
       if (action.flags!.includes('-h') || action.flags!.includes('--help')) {
@@ -359,15 +402,23 @@ export function parse(spec: WordSpec, argv: readonly string[]): ParsedLine {
       }
       const cells = valueCells(action);
       if (cells === null) {
-        // The inline spelling (`--status=todo`) is this occurrence's first value, and it goes through
-        // the same list and the same check as the space spelling: a repeatable option declares its
-        // choices once, and dropping the `=` value here left `--status=bogus` silently accepted while
-        // `--status bogus` was refused — with the empty list that followed listing the whole table.
-        const collected: string[] = inline === undefined ? [] : [inline];
+        // The two spellings of a repeatable option do not collect the same words. The spaced spelling
+        // (`--status todo shelved`) takes every word after it until the next flag; the inline one
+        // (`--status=todo shelved`) binds exactly the one value it carries, and whatever follows it is
+        // the line's own positional — the same single word a single-value option's `=` spelling takes.
+        //
+        // The inline value still goes through the same list and the same check as the spaced spelling:
+        // a repeatable option declares its choices once, and dropping the `=` value here left
+        // `--status=bogus` silently accepted while `--status bogus` was refused.
+        const collected: string[] = [];
         let j = i + 1;
-        while (j < argv.length && !argv[j]!.startsWith('-')) {
-          collected.push(argv[j]!);
-          j += 1;
+        if (inline !== undefined) {
+          collected.push(inline);
+        } else {
+          while (j < argv.length && !argv[j]!.startsWith('-')) {
+            collected.push(argv[j]!);
+            j += 1;
+          }
         }
         // A repeatable option declares its choices once, so every word it collected is checked the
         // same way a single value is: an illegal word is refused here, with the usage line above it,

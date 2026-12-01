@@ -10,9 +10,8 @@ import { atomicWriteBytes, exclusiveCreateBytes, textBytes } from './jsonio';
 import { launchPromptPath, nodeRunDocPath, nodeSpecPath, recordPaths } from './paths';
 import type { RecordPaths } from './paths';
 import { planNext, promptTextOf, pyList, short } from './planner';
-import { loadPlugins, pluginsDirOf } from './plugins/scan';
+import { pluginAssemblyOf, type PluginAssembly } from './plugins/assembly';
 import { declaredKnobSpecs, readingsOf } from './plugins/tables';
-import type { PluginAssembly } from './plugins/assembly';
 import type { PluginFolder } from './plugins/types';
 import type { CycleRecord, NodeRecord } from './types';
 
@@ -259,10 +258,11 @@ export async function prepareDispatch(
   options: PrepareOptions = {},
 ): Promise<PreparedDispatch> {
   const paths: RecordPaths = recordPaths(root);
-  // The template's reading cells come from the plugin declarations (the `source: ticket` ones); with no plugins installed this cell never appears.
-  const folders = options.assembly === undefined
-    ? (await loadPlugins(pluginsDirOf(root, options.pluginsDir))).folders
-    : await options.assembly.folders();
+  // The template's reading cells come from the plugin declarations (the `source: ticket` ones); with no
+  // plugins installed this cell never appears. The folder set is the one factory's (`pluginAssemblyOf`,
+  // the single scan-and-memo entry the other doors read through), so a caller that hands no assembly in
+  // still reads the folder the way every other caller does instead of loading it a second way.
+  const folders = await (options.assembly ?? pluginAssemblyOf(root, options.pluginsDir)).folders();
   // One reading of the whole settings chain for the whole preparation: the plan's width, the run doc's
   // three settings readings and the knobs the ticket readings gate on are the same chain, and the layers
   // every slot shares (machine, project, this line's own) are read once here instead of once per slot — a

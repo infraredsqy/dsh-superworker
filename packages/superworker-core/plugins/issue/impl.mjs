@@ -3,16 +3,16 @@
  * point.
  *
  * **The machinery in this file is a copy, and it is declared as one.** Seven pieces are accounted for
- * below: five of them are still written out again in the sibling plugin that watches test wall clock
- * (`plugins/test-audit/impl.mjs`) and two are gone, because each plugin folder is installed and
- * removed on its own and nothing is shared between two of them — not a module, not a template. Each
- * piece has a named destination, so a person can see which of them still has to move and which ones
- * are meant to stay copies:
+ * below: four of them are still written out again in the sibling plugin that watches test wall clock
+ * (`plugins/test-audit/impl.mjs`), one is the engine's own (the declaration reading), and two are gone,
+ * because each plugin folder is installed and removed on its own and nothing is shared between two of
+ * them — not a module, not a template. Each piece has a named destination, so a person can see which of
+ * them still has to move and which ones are meant to stay copies:
  *
- *   1. reading the declaration (`plugin.json` beside the entry) plus the `objectOf` shape test — **one
- *      spelling in three folders**: this file, `plugins/test-audit/impl.mjs` and
- *      `plugins/review/impl.mjs` carry the same pair byte for byte, and the convergence point is a
- *      `ctx` seam: the engine could hand each plugin its own parsed declaration;
+ *   1. reading the declaration — **one spelling, the engine's**: `await ctx.base.declaration(import.meta.url)`
+ *      hands this folder its own parsed `plugin.json` (`src/plugins/base.ts` reads it, once per process), so
+ *      no folder carries a reader of its own and there is no copy to keep in step. The `objectOf` shape
+ *      test below is this file's own reading of the tables it takes out of that declaration;
  *   2. pairing it with the prose (the summary, the unit) — each side carries its own, held by the
  *      pairing test: the prose is the plugin's own words;
  *   3. the kind reading — gone: the host gate reads the declaration's `applies_to` against the
@@ -25,9 +25,9 @@
  *   7. the generated spec template — into a `ctx` seam: the landing path and the sections are the
  *      engine's layout, not a plugin's.
  *
- * The convergence point for 1, 4 and 7 is those `ctx` seams; none of them exists yet, and the
+ * The convergence point for 4 and 7 is those `ctx` seams; neither of them exists yet, and the
  * convergence is never one plugin importing the other's file. The two copies are held to the same
- * shapes by review; 2 and 5 stay copies by design.
+ * shapes by review; 2 and 5 stay copies by design, and 1 is already the engine's one reading.
  *
  * The host loads this file by path (the `plugin.json` beside it is its declaration), so it imports
  * nothing from the engine: everything it touches is brought by the `ctx` handed in —
@@ -63,41 +63,17 @@
  * and the engine does not have to know. A number that cannot be read counts as "not known this pass",
  * never as 0: reading it as 0 would make a real debt look paid off.
  */
-import { readFileSync } from 'node:fs';
 import { main as runCommand, poolWeight } from './tools/commands.mjs';
 import { repointPlanPaths } from './tools/storage.mjs';
 
 // ── The declaration beside this file ─────────────────────────────────────────
 // The names (which reading, which line, which method) live in `plugin.json`; they are not
-// written a second time here. A declaration that cannot be read leaves this plugin without any
-// judgement for the pass — the same treatment as throwing inside `offer`.
-//
-// This pair — the reader and the shape test — is the same pair the two sibling plugins carry
-// (`plugins/test-audit/impl.mjs`, `plugins/review/impl.mjs`), byte for byte: a plugin folder is
-// installed on its own, so the copy is the price of independence. The convergence point is a `ctx`
-// seam (the host handing each plugin its own parsed declaration); until that exists, the three stay
-// one spelling and one of them is not silently a third variant.
-
-const DECLARATION = new URL('./plugin.json', import.meta.url);
-
-let readOnce = false;
-let declarationValue = null;
-
-/** This plugin's declaration, read once per process; `null` when it cannot be read (or is not an object). */
-function declaration() {
-  if (!readOnce) {
-    readOnce = true;
-    try {
-      const parsed = JSON.parse(readFileSync(DECLARATION, 'utf8'));
-      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        declarationValue = parsed;
-      }
-    } catch {
-      declarationValue = null;
-    }
-  }
-  return declarationValue;
-}
+// written a second time here. It is read through the engine's one seam
+// (`ctx.base.declaration(import.meta.url)`, see `src/plugins/base.ts`): the folder asks with its own
+// module URL and the engine answers the parsed declaration, so no plugin folder carries a reader of
+// its own and the three that need one cannot drift apart. A declaration that cannot be read (`null`)
+// leaves this plugin without any judgement for the pass — the same treatment as throwing inside
+// `offer`.
 
 /**
  * What this one reading measures, in the words shown to whoever reads it. The declaration carries the
@@ -194,7 +170,7 @@ function wired(metric, values, lines) {
  * Asking the pool late is deliberate: a line with nothing drawn on it does not read the pool at all.
  */
 export async function offer(ctx) {
-  const decl = declaration();
+  const decl = await ctx.base.declaration(import.meta.url);
   if (!decl) return null;
   const cycle = ctx.cycle || {};
   const declared = metricsOf(decl);

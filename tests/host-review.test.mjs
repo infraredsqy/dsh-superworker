@@ -302,6 +302,25 @@ test('a cycles table with one ill-shaped row is a refusal naming the file, not a
   }
 })
 
+test('a readable cycles table that does not name this line is a refusal naming the cycle, not a silent round 1', async () => {
+  const scene = rig({ rounds: 1 })
+  /* The table is readable and holds another line: this line was deleted elsewhere, or the node was
+   * reached through a record this tree no longer keeps. Planning from its absence answered round 1 —
+   * fork from a routing anchor that went with the line, no compact — which is the same silent
+   * degradation a lost fork chain gives, so the refusal names the cycle instead. */
+  scene.dict['.superworker/state.json'] = JSON.stringify({ cycles: [{ id: 'c-other', nodes: ['n-work', 'n1'] }] })
+  try {
+    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.code, 'open-failed')
+    assert.match(outcome.detail, /c1/)
+    assert.equal(scene.calls.fork.length, 0)
+    assert.equal(scene.calls.prompt.length, 0)
+  } finally {
+    scene.cleanup()
+  }
+})
+
 test('a cell with no launch prompt refuses as prompt-missing, and forks nothing', async () => {
   const scene = rig({ prompt: null })
   try {

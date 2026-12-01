@@ -210,8 +210,8 @@ export async function openReviewSession(
   // The plan, off the two records: which round, which node it follows. The reads go through the
   // record-reading path (`readCollection` in `records.ts`) — the same shape judge every other reader
   // of these files uses — so a record whose shape changes cannot leave this plan behind. An
-  // unreadable record table is a refusal naming the file: a fallback open would silently lose the
-  // fork chain.
+  // unreadable record table is a refusal naming the file, and a readable table that does not name
+  // this line is one too: a fallback open would silently lose the fork chain either way.
   let cycleRecord: SuperworkerCycle | undefined
   let nodes: Record<string, ReviewForkNode> = {}
   try {
@@ -223,12 +223,19 @@ export async function openReviewSession(
       return { ok: false, code: 'open-failed', detail: `${RECORD_SOURCES.cycles} carries no readable cycles table` }
     }
     cycleRecord = cycles.find((row) => row.id === cycle)
+    /* The table answered and does not hold this line: a line deleted elsewhere, or a node reached
+     * through a record this tree no longer keeps. Planning from that absence would answer round 1
+     * (fork from a routing anchor that is gone with the line, no compact) and give the same silent
+     * degradation a lost fork chain gives, so the refusal names the cycle instead. */
+    if (cycleRecord === undefined) {
+      return { ok: false, code: 'open-failed', detail: `${RECORD_SOURCES.cycles} holds no cycle ${cycle}: the round has no line to plan from` }
+    }
     nodes = (await readCollection(port, scope, 'nodes', signal)) ?? {}
   } catch (error) {
     if (isAbsent(error)) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node} (no records to plan from)` }
     return { ok: false, code: 'open-failed', detail: messageOf(error) }
   }
-  const plan = reviewForkPlan(cycleRecord ?? {}, nodes, node, REVIEW_INSERTED_BY)
+  const plan = reviewForkPlan(cycleRecord, nodes, node, REVIEW_INSERTED_BY)
   if (plan === null) {
     return { ok: false, code: 'open-failed', detail: `node ${node} carries no ${REVIEW_INSERTED_BY} identity` }
   }

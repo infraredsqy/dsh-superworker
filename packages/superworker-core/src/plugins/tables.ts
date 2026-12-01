@@ -182,6 +182,22 @@ export function pluginListing(
   return out;
 }
 
+/**
+ * Every reading key some declaration names, whether or not the source it names is served: the raw side
+ * of `readingsOf`, which keeps only the usable ones. The context's ticket fallback needs both sides —
+ * a key nobody declares is the ticket's own number (the caller asked for that name), while a key a
+ * declaration names with a source nobody serves is no number at all (`doctor` reports the claim).
+ */
+export function declaredReadingKeys(folders: readonly PluginFolder[]): Set<string> {
+  const out = new Set<string>();
+  for (const folder of folders) {
+    const decl = declOf(folder);
+    if (decl === null) continue;
+    for (const key of Object.keys(group(decl, 'readings'))) out.add(key);
+  }
+  return out;
+}
+
 /** The merged reading table: declaration order, folder order; a reading whose source is neither the core's nor one it claims is taken off (doctor reports it). */
 export function readingsOf(folders: readonly PluginFolder[]): PluginReadingEntry[] {
   const out: PluginReadingEntry[] = [];

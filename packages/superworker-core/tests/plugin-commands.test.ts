@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { pluginAssemblyOf } from '../src/plugins/assembly';
@@ -221,16 +221,27 @@ describe('a word nobody claims: the probe into the plugin directory is not a sec
     }
   });
 
-  it('a claimed word still runs through the plugin contract, and a broken record still fails it', async () => {
-    // The trade-off is deliberate and unchanged: a word somebody claims is a plugin round, records
-    // included, so a node table that will not parse still fails it the way it always did.
+  it('a claimed word runs through the plugin contract, and a broken record is answered with a diagnosable code-2 refusal', async () => {
+    // A word somebody claims is a plugin round, records included — so a node table that will not
+    // parse does stop it. What it stops with is the line's own answer: the words layer names the
+    // plugin, the record's failure and where to look next, and both callers that await a line (the
+    // host tool and the panel's write path) carry that sentence instead of being handed a throw.
     const lab = makeLab('superworker-plugin-cmd-');
     try {
       await lab.superworker.ledger.init();
       lab.plugin('talker', commandsOnlyDecl({ talk: 'a word of its own' }), { 'impl.mjs': TALKER_IMPL });
       expect((await answer(['talk', 'a'], { root: lab.root, homeDir: lab.home })).stdout).toBe('said:talk|a\n');
       writeFileSync(join(lab.root, '.superworker', 'ideas.json'), '{ not json', 'utf8');
-      await expect(answer(['talk', 'a'], { root: lab.root, homeDir: lab.home })).rejects.toThrow(/ideas\.json/u);
+      const answered = await answer(['talk', 'a'], { root: lab.root, homeDir: lab.home });
+      expect(answered.code).toBe(2);
+      expect(answered.stdout).toBe('');
+      expect(answered.stderr).toContain('plugin "talker"');
+      expect(answered.stderr).toContain('`talk`');
+      expect(answered.stderr).toContain('ideas.json');
+      expect(answered.stderr).toContain('Nothing was');
+      expect(answered.stderr).toContain('doctor');
+      // The broken record is still the broken record: the word wrote not one byte of it.
+      expect(readFileSync(join(lab.root, '.superworker', 'ideas.json'), 'utf8')).toBe('{ not json');
     } finally {
       lab.cleanup();
     }

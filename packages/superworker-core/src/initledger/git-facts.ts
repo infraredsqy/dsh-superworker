@@ -4,8 +4,8 @@
  * and one answer reading per fact.
  */
 import { resolve } from 'node:path';
-import type { GitResult, GitRunner } from '../git';
-import { messageOf } from '../fs-helpers';
+import type { GitResult, GitRunner } from '../git.ts';
+import { messageOf } from '../fs-helpers.ts';
 
 /**
  * The three questions the engine puts to git, as argv, and how each answer is read — one spelling per

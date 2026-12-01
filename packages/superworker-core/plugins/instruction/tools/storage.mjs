@@ -4,7 +4,8 @@
  *
  * The account lives with the rest of this project's records, at
  * `<project root>/.superworker/instructions.json` — the same file, byte for byte, the engine wrote
- * before this folder owned it:
+ * before this folder owned it (the record directory's own spelling is the base's `recordDir`, so this
+ * folder spells no `.superworker` of its own):
  *
  * - the whole document is written back as it was read: only the cells a verb changed differ, every
  *   other top-level key (a foreign section another tool keeps in the same file) comes back in its
@@ -26,6 +27,11 @@
  * The moments a record carries (`at` / `resolved_at`) are the engine's SecondsTimestamp, taken
  * from the seam's `nowSeconds` — this layer keeps no clock of its own.
  *
+ * The line account this account binds to (`state.json`'s `cycles` table) is not read here: it is the
+ * engine's record, and `base.readCycles(root)` hands it over as the engine reads it (the table
+ * normalized, every roster in the canonical `[{id, since}]` shape). This layer reads no `state.json`
+ * byte and judges neither the table's shape nor a claim's two on-disk shapes a second time.
+ *
  * The runtime hands in the base of a relative path as well: always resolved from the project root
  * `root` the host hands in (a plugin is given no working directory).
  *
@@ -34,15 +40,9 @@
  */
 import { join } from 'node:path';
 
-// The record directory's name is spelled here because a plugin's tool file cannot import the engine's constant.
-const RECORD_DIR_NAME = '.superworker';
-
-export function recordDir(root) {
-  return join(root, RECORD_DIR_NAME);
-}
-
-export function instructionsPath(root) {
-  return join(recordDir(root), 'instructions.json');
+/** The account's landing: the record directory comes from the base (`recordDir`), this folder names what follows it. */
+export function instructionsPath(root, base) {
+  return join(base.recordDir(root), 'instructions.json');
 }
 
 /**
@@ -51,8 +51,8 @@ export function instructionsPath(root) {
  * Deliberately not the engine's `ledger.lock` nor the issue pool's `issues.lock`: one record, one
  * lock; no operation of this folder holds another record's lock.
  */
-export function instructionsLockPath(root) {
-  return join(recordDir(root), 'meta', 'instructions.lock');
+export function instructionsLockPath(root, base) {
+  return join(base.recordDir(root), 'meta', 'instructions.lock');
 }
 
 /**
@@ -104,20 +104,14 @@ export const EOL = '\n';
  * read it — the same "read, or empty" shape `readJsonRecord` gives every record this folder reads.
  */
 export async function readInstructions(root, base) {
-  const data = await readJsonRecord(instructionsPath(root), 'instructions.json', base);
+  const data = await readJsonRecord(instructionsPath(root, base), 'instructions.json', base);
   if (!Array.isArray(data.instructions)) data.instructions = [];
   return data;
 }
 
 /** Write the whole document: the base's atomic landing, this record's own key habit (construction order, never sorted). */
 export async function writeInstructions(root, data, base) {
-  await base.writeJson(instructionsPath(root), data);
-}
-
-/** The line account: `state.json`'s `cycles` table, read as records. */
-export async function readCycles(root, base) {
-  const data = await readJsonRecord(join(recordDir(root), 'state.json'), 'state.json', base);
-  return Array.isArray(data.cycles) ? data.cycles.filter(isRecord) : [];
+  await base.writeJson(instructionsPath(root, base), data);
 }
 
 function isRecord(value) {
@@ -146,7 +140,7 @@ async function readJsonRecord(path, label, base) {
  * the path) is the base's, not this layer's; the path is this record's own.
  */
 export function withInstructionsLock(root, body, base) {
-  return base.withLock(instructionsLockPath(root), body, { label: 'instruction account' });
+  return base.withLock(instructionsLockPath(root, base), body, { label: 'instruction account' });
 }
 
 // ═══ Small pieces ════════════════════════════════════════════════════════════

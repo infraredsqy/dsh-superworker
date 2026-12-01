@@ -1,10 +1,12 @@
 import { resolveConfig, type ConfigValue, type KnobSpec } from '../config';
+import { messageOf } from '../fs-helpers';
 import { nodeSpecPath, projectRootOf, recordPaths } from '../paths';
 import { pluginBase } from './base';
 import type { PluginAssembly } from './assembly';
 import { implOf, PLUGIN_IMPL_NAME } from './scan';
-import { routableCommands, requiredCoreWords } from './commands';
-import { declaredKnobSpecs, readingsOf } from './tables';
+import { warnLine } from './doors';
+import { commandEntryOf, routableCommands, requiredCoreWords } from './commands';
+import { declaredKnobSpecs, declaredReadingKeys, readingsOf } from './tables';
 import type {
   PluginCommandEntry,
   PluginContext,
@@ -41,11 +43,14 @@ const BASE = pluginBase();
  * read that one answer, so neither of them has to explain "it did not run" or "it ran without a word".
  */
 
-/** The one spelling of the WARNING line on the tolerant path: `WARNING: plugin <name> <what went wrong>: <detail>`. */
-export function warnLine(name: string, what: string, detail: unknown): string {
-  const message = detail instanceof Error ? detail.message : String(detail);
-  return `WARNING: plugin ${name} ${what}: ${message}`;
-}
+/**
+ * The one spelling of the WARNING line on the tolerant path: `WARNING: plugin <name> <what went wrong>: <detail>`.
+ * The line itself is the door module's (`doors.warnLine`), cited here rather than written a second
+ * time — the timing door's failure line and this layer's are the same line, so a door and the context
+ * around it cannot describe the same fault two ways. Exported from here because the readers of this
+ * layer are where they already look for it.
+ */
+export { warnLine };
 
 /** Turn a reading into a number: a number is a number — a boolean is a decision JSON spells out, and strings are not guessed at. */
 function asNumber(value: unknown): number | null {
@@ -113,7 +118,9 @@ export async function routeCommand(
   const neverRan: CommandRoute = { plugin: null, ran: false, text: null, code: null, error: null };
   if (argv.length === 0 || typeof argv[0] !== 'string') return neverRan;
   const word = argv[0];
-  const entry = routable.find((candidate) => candidate.name === word);
+  // Which plugin owns the word: the routing table's one lookup (the same one the router asks before
+  // it decides to run a word at all), never a second matching here.
+  const entry = commandEntryOf(routable, word);
   if (entry === undefined) return neverRan;
   const folder = folders.find((f) => f.name === entry.plugin);
   const impl = folder === undefined ? null : await implOf(folder);
@@ -143,7 +150,7 @@ export async function routeCommand(
       ran: false,
       text: null,
       code: refusalCodeOf(error),
-      error: error instanceof Error ? error.message : String(error),
+      error: messageOf(error),
     };
   }
 }
@@ -186,18 +193,21 @@ export interface ContextOptions {
 async function tablesOf(options: ContextOptions): Promise<{
   knobs: Record<string, KnobSpec>;
   readings: readonly PluginReadingEntry[];
+  declared: ReadonlySet<string>;
   routable: readonly PluginCommandEntry[];
 }> {
   if (options.assembly !== undefined) {
     return {
       knobs: await options.assembly.knobs(),
       readings: await options.assembly.readings(),
+      declared: await options.assembly.declaredReadings(),
       routable: await options.assembly.routable(),
     };
   }
   return {
     knobs: declaredKnobSpecs(options.folders),
     readings: readingsOf(options.folders),
+    declared: declaredReadingKeys(options.folders),
     routable: routableCommands(options.folders, requiredCoreWords('createContext', options.coreWords)),
   };
 }
@@ -216,6 +226,12 @@ export function createContext(options: ContextOptions): PluginContext {
   // that table, which is what narrows the type).
   if (options.assembly === undefined) requiredCoreWords('createContext', options.coreWords);
   const tables = tablesOf(options);
+
+  // The names the declarations state, usable or not, come off the same table read above: the merged
+  // reading table has already dropped the ones whose source nobody serves, and `reading` has to tell a
+  // key nobody declared apart from one declared but unserved. One scan of one folder set — the
+  // assembly's when the round handed one in, the folders in hand otherwise — so the two sides cannot
+  // disagree about which folders answered.
 
   // Knobs: the whole chain is read once and cached for this round (a value should not shift within one timing).
   let chain: Promise<Record<string, ConfigValue | null>> | null = null;
@@ -306,7 +322,15 @@ export function createContext(options: ContextOptions): PluginContext {
     async reading(key: string) {
       if (key === '') return null;
       const cell = await cellFor(key);
-      if (cell === undefined || cell.source === 'ticket') return fromSig(options.sig ?? null, key);
+      // The ticket's own number is the answer for a key no declaration names at all: the caller is
+      // asking for the number the handoff carried under that name. A key a declaration does name but
+      // the registry took off (its `source` is not one the plugins serve) reads as unknown instead —
+      // the same reading `doctor` reports, so a shape gate cannot judge on a number doctor calls
+      // unserved. A ticket-sourced cell is the ticket's number by declaration.
+      if (cell === undefined) {
+        return (await tables).declared.has(key) ? null : fromSig(options.sig ?? null, key);
+      }
+      if (cell.source === 'ticket') return fromSig(options.sig ?? null, key);
       return computedValue(key);
     },
 

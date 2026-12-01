@@ -56,7 +56,7 @@ if (mode === 'crash') {
     await readSparks(root, base);
     // The writer's temp naming shape, in the target's own directory: the residue a crash leaves
     // between the temp's fsync and the rename onto the pool.
-    const tmp = join(dirname(sparksPath(root)), `.sparks.json.crash-${process.pid}.tmp`);
+    const tmp = join(dirname(sparksPath(root, base)), `.sparks.json.crash-${process.pid}.tmp`);
     mkdirSync(dirname(tmp), { recursive: true });
     const handle = openSync(tmp, 'wx');
     try {

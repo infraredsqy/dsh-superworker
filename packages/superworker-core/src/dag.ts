@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { nowMicro } from './clock';
-import { envSessionId } from './env';
-import { RecordError } from './errors';
-import { messageOf } from './fs-helpers';
+import { nowMicro } from './clock.ts';
+import { envSessionId } from './env.ts';
+import { RecordError } from './errors.ts';
+import { messageOf, rmDirWithRetry, unlinkWithRetry } from './fs-helpers.ts';
 import {
   atomicWriteJson,
   jsonOptionsForRecord,
-} from './jsonio';
-import { assertLedgerInitialized } from './initledger';
+  recordTransaction,
+} from './jsonio.ts';
+import { assertLedgerInitialized } from './initledger.ts';
 import {
   assignedNodeIds,
   colorNodesInto,
@@ -18,8 +19,9 @@ import {
   readStateLedger,
   splitColoringOf,
   swapColoredNode,
+  unassignedNode,
   writeStateLedger,
-} from './cycles';
+} from './cycles.ts';
 import type {
   AddedNode,
   DagAddInput,
@@ -39,18 +41,19 @@ import type {
   NodeContext,
   NodeContextEntry,
   NodeSummary,
-} from './ledger';
-import { withLedgerLock } from './ledgerlock';
-import { appendSessionNote, readSessionNote } from './sessions';
-import { nodeDir, nodeSpecPath, recordPaths, sessionNotePath, type RecordPaths } from './paths';
-import type { MicroTimestamp, NodeMode, NodeRecord, NodeStatus, NodeWeight } from './types';
+} from './ledger.ts';
+import { withLedgerLock } from './ledgerlock.ts';
+import { appendSessionNote, readSessionNote } from './sessions.ts';
+import { nodeDir, nodeSpecPath, recordPaths, sessionNotePath, type RecordPaths } from './paths.ts';
+import type { MicroTimestamp, NodeMode, NodeRecord, NodeStatus, NodeWeight } from './types.ts';
 import {
   adjacency,
   canReach,
   detectCycle,
   eisenhowerOrder,
+  graphTables,
   nodeReady,
-  normalizeTags,
+  normalizeWordList,
   ownsKey,
   rankScores,
   readNodeTable,
@@ -60,7 +63,7 @@ import {
   type NodeMap,
   type NodeTable,
   type RankScores,
-} from './graph';
+} from './graph.ts';
 
 /**
  * The real implementation of the graph namespace: the whole command surface for nodes and edges, the three
@@ -86,6 +89,10 @@ import {
  * - the node directory `<record>/nodes/<id>/` is set up by add and holds no artifact yet; add lays down no
  *   spec.md, so the file being absent is how "the requirements are not written yet" is expressed. rm takes
  *   the directory away as a whole.
+ * - the verbs that change the graph and the line account at once — a batch born into a line
+ *   (`addMany` with `cycle`), rm and split — land both records as one transaction
+ *   (`jsonio.recordTransaction`): a second write that fails puts both back by byte, so no node is
+ *   ever removed from one record and left standing in the other.
  * - split is the one verb that moves more than one node's edges: the batch lands with the old node's
  *   status, entries inherit its upstreams, exits take over its downstreams, the whole seam is checked for
  *   cycles before anything lands, and the graph and the line account's subgraph are written back under
@@ -301,7 +308,7 @@ export function createDagNamespace(root: string): DagNamespace {
         // missing file says "nothing written yet" and an empty one never has to stand in for it.
         mkdirSync(nodeDir(paths, uid), { recursive: true });
 
-        for (const dep of normalizeTags(input.depends_on ?? [])) {
+        for (const dep of normalizeWordList(input.depends_on ?? [])) {
           if (!ownsKey(nodes, dep)) {
             // The dependency does not exist: the node just set up is withdrawn as a whole — wiped from the record
             // (write back atomically) and its directory taken away.
@@ -343,7 +350,9 @@ export function createDagNamespace(root: string): DagNamespace {
      * line's subgraph, in the same lock and after the graph write — the graph first, so nobody is ever
      * pointed at a node that is not on the table. The line is resolved before the graph lands, so an
      * unknown line id refuses the batch with not one byte written; the coloring is the same one
-     * `cycles.attach` performs, and the receipt's line is the caller's own.
+     * `cycles.attach` performs, and the receipt's line is the caller's own. The graph and the line
+     * account land together or not at all (`recordTransaction`), the same transaction `dag rm` and
+     * `dag split` land through.
      */
     async addMany(
       rows: readonly DagAddManyRow[],
@@ -361,20 +370,37 @@ export function createDagNamespace(root: string): DagNamespace {
         // Edges come after every row is a node, so a row may name a ref any later row carries; the batch's
         // own ref table is consulted first, and the graph's prefix resolution after it.
         for (const row of prepared) {
-          for (const dep of normalizeTags(row.dependsOn)) {
+          for (const dep of normalizeWordList(row.dependsOn)) {
             tryAddDependency(nodes, row.uid, byRef.get(dep) ?? resolveNodeId(dep, nodes));
           }
         }
 
-        // Only now does anything land: one directory per node, one write of the whole document.
-        for (const row of prepared) mkdirSync(nodeDir(paths, row.uid), { recursive: true });
-        await writeIdeas(ledger);
-        // The line account's write, under this same lock and after the graph's: the batch colors into
-        // the line that was resolved above, in row order.
-        if (state !== null) {
-          colorNodesInto(paths, state, options.cycle!, prepared.map((row) => row.uid));
-          await writeStateLedger(paths, state);
-        }
+        // Only now does anything land: one directory per node, one write of the whole document, then
+        // — when the batch named a line — that line account's own write. The two records land as one
+        // transaction (`jsonio.recordTransaction`, the same guarantee `dag rm` and `dag split` give):
+        // a second write that fails puts the graph back by byte and takes the directories this round
+        // set up away with it, so a batch is never on the graph while its line still reads
+        // `unassigned`. The session notes come after, best effort, as they always have.
+        await recordTransaction(
+          {
+            files: [paths.ideasJson, paths.stateJson],
+            dirs: [paths.nodesDir],
+            discard: (id) => {
+              rmSync(nodeDir(paths, id), { recursive: true, force: true });
+              rmSync(sessionNotePath(paths, id), { force: true });
+            },
+          },
+          async () => {
+            for (const row of prepared) mkdirSync(nodeDir(paths, row.uid), { recursive: true });
+            await writeIdeas(ledger);
+            // The line account's write, under this same lock and after the graph's: the batch colors
+            // into the line that was resolved above, in row order.
+            if (state !== null) {
+              colorNodesInto(paths, state, options.cycle!, prepared.map((row) => row.uid));
+              await writeStateLedger(paths, state);
+            }
+          },
+        );
         // The session these nodes were born in is noted per node, best effort: failing to write a note
         // must not undo nodes that already landed.
         const session = envSessionId();
@@ -454,7 +480,7 @@ export function createDagNamespace(root: string): DagNamespace {
         // A row may name the graph's own ids as dependencies, but not the node that is leaving: that
         // node's upstreams are the entries' inheritance, not a dependency anybody may write down.
         for (const row of prepared) {
-          for (const dep of normalizeTags(row.dependsOn)) {
+          for (const dep of normalizeWordList(row.dependsOn)) {
             if (byRef.has(dep)) continue;
             if (resolveNodeKey(dep, nodes) === uid) {
               throw new Error(
@@ -475,13 +501,13 @@ export function createDagNamespace(root: string): DagNamespace {
         // by nobody, so it is an exit too), and a row waiting on no other row is an entry.
         const namedByOther = new Set<string>();
         for (const row of prepared) {
-          for (const dep of normalizeTags(row.dependsOn)) {
+          for (const dep of normalizeWordList(row.dependsOn)) {
             const named = byRef.get(dep);
             if (named !== undefined) namedByOther.add(named);
           }
         }
         const entries = prepared.filter((row) =>
-          normalizeTags(row.dependsOn).every((dep) => !byRef.has(dep)),
+          normalizeWordList(row.dependsOn).every((dep) => !byRef.has(dep)),
         );
         const exits = prepared.filter((row) => !namedByOther.has(row.uid));
 
@@ -500,7 +526,7 @@ export function createDagNamespace(root: string): DagNamespace {
           for (const dep of upstream) linkOnce(nodes, entry.uid, dep);
         }
         for (const row of prepared) {
-          for (const dep of normalizeTags(row.dependsOn)) {
+          for (const dep of normalizeWordList(row.dependsOn)) {
             linkOnce(nodes, row.uid, byRef.get(dep) ?? resolveNodeId(dep, nodes));
           }
         }
@@ -510,17 +536,32 @@ export function createDagNamespace(root: string): DagNamespace {
         const [hasCycle, cyclePath] = detectCycle(adjacency(nodes));
         if (hasCycle) throw new Error(`cycle detected: ${cyclePath.join(' → ')}`);
 
-        // Only now does anything land: the batch's directories, one write of the graph, then the old
-        // node's directory and session file taken with it — the same departure `dag rm` gives a node.
-        for (const row of prepared) mkdirSync(nodeDir(paths, row.uid), { recursive: true });
-        await writeIdeas(ledger);
-        rmSync(nodeDir(paths, uid), { recursive: true, force: true });
-        rmSync(sessionNotePath(paths, uid), { force: true });
-        // The second record's write, under this same lock: the lines that colored the old node in color
-        // the batch in instead (in place, keeping the order they had). The graph landed first, so nobody
-        // is ever pointed at a node that is not on the table.
-        const cycles = swapColoredNode(state, uid, prepared.map((row) => row.uid));
-        if (cycles.length > 0) await writeStateLedger(paths, state);
+        // Only now does anything land: the batch's directories, then the two records as one transaction —
+        // the graph write, then the lines that colored the old node in color the batch in instead (in
+        // place, keeping the order they had). The graph lands first, so nobody is ever pointed at a node
+        // that is not on the table; a second write that fails puts both records back by byte and takes the
+        // directories this round set up away with it (the round's directory listing is taken before its
+        // body runs). The old node's directory and session file go only once both records are on disk —
+        // the same departure `dag rm` gives a node.
+        let cycles: string[] = [];
+        await recordTransaction(
+          {
+            files: [paths.ideasJson, paths.stateJson],
+            dirs: [paths.nodesDir],
+            discard: (id) => {
+              rmSync(nodeDir(paths, id), { recursive: true, force: true });
+              rmSync(sessionNotePath(paths, id), { force: true });
+            },
+          },
+          async () => {
+            for (const row of prepared) mkdirSync(nodeDir(paths, row.uid), { recursive: true });
+            await writeIdeas(ledger);
+            cycles = swapColoredNode(state, uid, prepared.map((row) => row.uid));
+            if (cycles.length > 0) await writeStateLedger(paths, state);
+          },
+        );
+        await rmDirWithRetry(nodeDir(paths, uid));
+        await unlinkWithRetry(sessionNotePath(paths, uid));
         // The session this batch was born in is noted per node, best effort (as `addMany` does).
         const session = envSessionId();
         if (session !== undefined) {
@@ -565,10 +606,12 @@ export function createDagNamespace(root: string): DagNamespace {
               'Use --force to remove anyway.',
           );
         }
-        // The lines are read under this same lock: the node leaving the table leaves the subgraph
-        // and the roster of every line that colored or held it. A line's `path` may still name the
-        // removed id — that step is history, and `cycleArchived` reads such a step as delivered
-        // (the same fallback a dangling colored id gets).
+        // The lines are read under this same lock: the node leaving the table leaves the subgraph and the
+        // roster of every line that colored or held it, and the `path` steps that named it go with them —
+        // a step pointing at a node the graph no longer has is a reference to nothing. A record that cannot
+        // be read refuses the whole call here, before a byte moves: taking it out of the subgraphs is part
+        // of taking the node away, and a node removed with its lines still naming it is a dangling record
+        // `doctor` would go on reporting.
         const state = await readStateLedger(paths);
         for (const node of Object.values(nodes)) {
           const deps = node.dependencies ?? [];
@@ -576,15 +619,21 @@ export function createDagNamespace(root: string): DagNamespace {
           if (at >= 0) deps.splice(at, 1);
         }
         delete nodes[uid];
-        await writeIdeas(ledger);
-        // The line account lands with the graph write, under the same lock: the id leaves every
-        // subgraph and roster that still names it (the subgraph and the roster hold no id the table
-        // no longer does; a `path` step is history and keeps its own).
-        const cycles = dropNodeFromCycles(state, uid);
-        if (cycles.length > 0) await writeStateLedger(paths, state);
-        rmSync(nodeDir(paths, uid), { recursive: true, force: true });
+        // The two records land as one transaction, under the same lock: the graph first, then the line
+        // account (the ids out of every subgraph, roster and path). A second write that fails puts both
+        // back by byte, so the node is never removed from one record and left standing in the other. The
+        // node's own directory and session file are not records — they go only once both writes are done.
+        await recordTransaction(
+          { files: [paths.ideasJson, paths.stateJson] },
+          async () => {
+            await writeIdeas(ledger);
+            const cycles = dropNodeFromCycles(state, uid);
+            if (cycles.length > 0) await writeStateLedger(paths, state);
+          },
+        );
+        await rmDirWithRetry(nodeDir(paths, uid));
         // The node's session file goes with the node: a record that is gone with a session still pointing at it left behind is a dead signpost.
-        rmSync(sessionNotePath(paths, uid), { force: true });
+        await unlinkWithRetry(sessionNotePath(paths, uid));
       });
     },
 
@@ -764,10 +813,12 @@ export function createDagNamespace(root: string): DagNamespace {
       }
 
       // Downstream: every node on the graph whose record names this one, in table order — the graph
-      // layer's one reverse adjacency. A dependent without a title / status word reads the empty
-      // string, not the dependency's (unknown) default.
+      // layer's one reverse adjacency, taken once here and handed to the ranking below as well: the
+      // two readings are built from the same pair of tables instead of turning the graph inside out
+      // twice.
+      const tables = graphTables(nodes);
       const dependedBy: DagInfoEdge[] = [];
-      for (const otherId of reverseAdjacency(adjacency(nodes))[uid] ?? []) {
+      for (const otherId of tables.rev[uid] ?? []) {
         const other = nodes[otherId]!;
         const edge: DagInfoEdge = { id: otherId, title: other.title ?? '' };
         if (verbose) edge.status = other.status ?? '';
@@ -776,7 +827,7 @@ export function createDagNamespace(root: string): DagNamespace {
 
       // Both readings come off the graph layer's one ranking (the unfinished subgraph), exactly as
       // `list` computes them; a shelved node is not ranked, so both read 0.
-      const scores = rankScores(nodes);
+      const scores = rankScores(nodes, tables);
       // A shelved node is out of play: it is not ranked and both readings are 0.
       const blocked = (node.status ?? 'todo') === 'shelved';
 
@@ -808,9 +859,10 @@ export function createDagNamespace(root: string): DagNamespace {
       }
       if (node.completed_at !== undefined) info.completed_at = node.completed_at;
       if (node.approved_at !== undefined) info.approved_at = node.approved_at;
-      // The ownership reading: an unfinished node no line colors in and no line holds waits to be
-      // taken in — named here so a query says it as plainly as the listing does.
-      if ((node.status ?? 'todo') !== 'completed' && !assigned.has(uid)) info.unassigned = true;
+      // The ownership reading: the line layer's one judgement (`cycles.unassignedNode`: unfinished,
+      // and no line colors it in or holds it) — the same one `list` asks, named here so a query says
+      // it as plainly as the listing does.
+      if (unassignedNode(uid, node, assigned)) info.unassigned = true;
       return info;
     },
 
@@ -935,7 +987,10 @@ export function createDagNamespace(root: string): DagNamespace {
           mode: node.mode ?? DEFAULT_MODE,
           ready: nodeReady(uid, nodes),
         };
-        if (status !== 'completed' && !assigned.has(uid)) entry.unassigned = true;
+        // The same ownership judgement `info` asks (the line layer's one reading): unfinished and
+        // claimed by no line. `status` above stays the raw cell the row prints; the judgement
+        // normalizes an absent one to `todo` itself.
+        if (unassignedNode(uid, node, assigned)) entry.unassigned = true;
         if (weightOf(node) === 'light') entry.weight = 'light';
         if (status !== 'completed' && !blocked) {
           entry.urgency_level = scores.urgency[uid] ?? 0;
@@ -950,7 +1005,7 @@ export function createDagNamespace(root: string): DagNamespace {
       // The Eisenhower reading: importance first, urgency after; the ones with no score (completed
       // and shelved) sink. The ordering itself is the graph layer's own; the cells it orders by are the
       // ones the rows carry, so a row that emits no score ties at 0 like it always did.
-      const orderScores: RankScores = {
+      const orderScores: Pick<RankScores, 'urgency' | 'importance'> = {
         urgency: Object.create(null) as Record<string, number>,
         importance: Object.create(null) as Record<string, number>,
       };

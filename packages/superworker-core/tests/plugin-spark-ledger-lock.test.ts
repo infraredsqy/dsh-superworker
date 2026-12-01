@@ -145,10 +145,10 @@ describe("the pool's lock is its own file", () => {
     const issuesLock = join(root, '.superworker', 'meta', 'issues.lock');
     const seen: boolean[] = [];
     return withSparksLock(root, async () => {
-      seen.push(existsSync(sparksLockPath(root)), existsSync(ledgerLock), existsSync(issuesLock));
+      seen.push(existsSync(sparksLockPath(root, base)), existsSync(ledgerLock), existsSync(issuesLock));
     }, base).then(() => {
       expect(seen).toEqual([true, false, false]);
-      expect(existsSync(sparksLockPath(root))).toBe(false);
+      expect(existsSync(sparksLockPath(root, base))).toBe(false);
     });
   });
 });

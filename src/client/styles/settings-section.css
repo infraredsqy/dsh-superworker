@@ -1,9 +1,9 @@
 /* dsh-superworker · the panel's section inside DSH's own settings — one row per switch, and the
  * machine-layer row that borrows the current session's workspace. The section is drawn in DSH's
  * settings panel, a tree of its own, so its rules lead with the section's own root
- * (`.superworker-settings-page`) rather than the main page's class; the build hands the sheet out on
- * its own for that slot as well as joining it into the product, so this file is the page's one
- * source either way.
+ * (`.superworker-settings-page`) rather than the main page's class; the build hands this sheet out
+ * as a module of its own for that slot and does **not** join it into the product's sheet, so this
+ * file is the page's one source.
  *
  * The row shape is DSH's own: the name with one description line under it, the control at the right
  * end — 16px 0 padding, 24px gap, a 14/20 name and a 12/18 caption — so the page reads as a

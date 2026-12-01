@@ -253,6 +253,36 @@ describe('planning: when to stop', () => {
     expect(plan.node_id).toBe(next.id);
   });
 
+  it('the plan and the close say the same sentence when the subgraph waits on a dependency, each with its own tail', async () => {
+    // One body, one home: the closing answer is the sentence alone, and the plan's stop reason is that
+    // same sentence plus what unblocks the pick. A second copy would let the two drift apart.
+    const root = freshRoot();
+    const superworker = open(root);
+    await superworker.ledger.init();
+    const blocker = await superworker.ledger.dag.add({ title: 'the shelved blocker' });
+    await superworker.ledger.dag.setStatus(blocker.id, 'shelved');
+    const waiting = await superworker.ledger.dag.add({ title: 'waits on it', depends_on: [blocker.id] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [blocker.id, waiting.id]);
+    const planned = await open(root).conductor.next({ cycle: 'c1' });
+    expect(actionOf(planned)).toBe('stop_pipeline');
+    if (planned.action !== 'stop_pipeline') return;
+    const body =
+      `this cycle's subgraph still has 2 unfinished node(s) waiting on their dependencies: ` +
+      `${blocker.id.slice(0, 8)}, ${waiting.id.slice(0, 8)}.`;
+    expect(planned.reason).toBe(`${body} Deliver the blockers (on this line or another) and it picks again.`);
+
+    // The same blocked subgraph read from a close: the node in hand is delivered, nothing is ready
+    // behind it, and nothing else is held — the closing answer is the same body, with no tail of its own.
+    const closed = await superworker.ledger.dag.add({ title: 'the node being closed' });
+    await superworker.ledger.cycles.hold('c1', closed.id);
+    putSignal(root, 'c1', closed.id, 'completed');
+    const settled = await open(root).conductor.next({ after: closed.id });
+    expect(actionOf(settled)).toBe('stop_pipeline');
+    if (settled.action !== 'stop_pipeline') return;
+    expect(settled.reason).toBe(body);
+  });
+
   it('the stop point reads the node mode: checkpoint stops at its close, manual closes and opens the next one', async () => {
     const root = freshRoot();
     const superworker = open(root);

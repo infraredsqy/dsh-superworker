@@ -12,15 +12,14 @@
  *     ctx.specPath(nodeId)      where one node's spec.md lands (this tree's own layout, not a guess here)
  *     ctx.cycle / ctx.nodeId / ctx.sig / ctx.dag / ctx.target
  *
- * **This file is this plugin's own.** Reading the declaration, pairing it with the prose table below,
+ * **This file is this plugin's own.** Pairing the declaration with the prose table below,
  * comparing the number against the line, assembling the offer, writing the node's title and body — all
  * of it is here; the other one in the same batch of plugins (the one watching the issue pool) carries
  * its own copy of the same machinery: this thing is not shared between plugins, and it is not lifted
- * into the core either. The declaration reading and its `objectOf` shape test are one spelling in
- * **three** folders — here, `plugins/issue/impl.mjs` and `plugins/review/impl.mjs`, byte for byte: a
- * plugin folder is installed on its own, so the copy is the price of independence, and the
- * convergence point is a `ctx` seam (the host handing each plugin its own parsed declaration). The
- * core merges names, looks for collisions, and turns an offer into a node in
+ * into the core either. The one piece that *is* shared is the declaration reading: it is the engine's
+ * (`await ctx.base.declaration(import.meta.url)`, see `src/plugins/base.ts`), so this folder keeps no
+ * reader of its own and the object shape test below only reads the tables it takes out of that
+ * declaration. The core merges names, looks for collisions, and turns an offer into a node in
  * `src/plugins/insertion.ts`. Whether this plugin is asked at all is the host's two gates (`enable_knob`,
  * and the declaration's `applies_to` against the line's `kind`) — no judgement of that lives here.
  *
@@ -36,34 +35,12 @@
  * missing number as 0 would make a real debt look paid off, so it reads as absent.
  */
 
-import { readFileSync } from 'node:fs';
-
 // ── The declaration beside it ────────────────────────────────────────────────
 // The names (which reading is taken, which line it is compared against, what the dedupe method is
-// called) live in `plugin.json` and are never copied a second time here; this is where it is read. A
-// declaration that cannot be read equals no judgement this round for this plugin (the same path as
+// called) live in `plugin.json` and are never copied a second time here; the engine reads it
+// (`ctx.base.declaration(import.meta.url)`) and this file only pairs the answer with the prose below.
+// A declaration that cannot be read equals no judgement this round for this plugin (the same path as
 // blowing up inside `offer`).
-
-const DECLARATION = new URL('./plugin.json', import.meta.url);
-
-let readOnce = false;
-let declarationValue = null;
-
-/** This plugin's declaration, read once per process; `null` when it cannot be read (or is not an object). */
-function declaration() {
-  if (!readOnce) {
-    readOnce = true;
-    try {
-      const parsed = JSON.parse(readFileSync(DECLARATION, 'utf8'));
-      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        declarationValue = parsed;
-      }
-    } catch {
-      declarationValue = null;
-    }
-  }
-  return declarationValue;
-}
 
 /** The object shape of one declared entry; an entry that does not fit counts as an empty table (declaration problems are doctor's to report, this file only has to not throw). */
 function objectOf(value) {
@@ -152,7 +129,7 @@ function wired(metric, values, lines) {
 
 /** The insertion wanted right now, or `null`. */
 export async function offer(ctx) {
-  const decl = declaration();
+  const decl = await ctx.base.declaration(import.meta.url);
   if (decl === null) return null;
   const declared = metrics(decl);
   if (declared.length === 0) return null;

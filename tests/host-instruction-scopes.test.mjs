@@ -33,6 +33,23 @@ test('the vocabulary is the plugin\'s own: the same two constants its storage la
   assert.equal(scopes.retired.includes('node'), true, 'the retired list is the plugin\'s word, read off its own file')
 })
 
+test('the compile-time type face is generated from that same constant, and is in step with it', async () => {
+  /* The one thing the host half may not keep is a second hand-written word list, in either form: this
+   * half's scope type is generated out of the plugin's own `VALID_SCOPES` by
+   * `tools/gen-instruction-scope-types.mjs` (`npm run types` runs it). This case is what fails when the
+   * plugin's table moves and the generated file was left behind — a stale union would make a legal new
+   * word a compile error, or a retired one still type-check. */
+  const { scopeTypeFace } = await import('../tools/gen-instruction-scope-types.mjs')
+  const generated = readFileSync(fileURLToPath(new URL('../src/host/instruction-scopes.generated.ts', import.meta.url)), 'utf8')
+  assert.equal(
+    generated,
+    scopeTypeFace([...VALID_SCOPES]),
+    'the generated type face drifted from the plugin\'s own table — run node tools/gen-instruction-scope-types.mjs',
+  )
+  /* And the words it states are the issued ones, one per line, in the plugin's own order. */
+  assert.deepEqual([...generated.matchAll(/^  \| '([^']+)'$/gmu)].map(([, word]) => word), [...VALID_SCOPES])
+})
+
 test('a folder with no instruction plugin in it: no vocabulary, and no invented list', async () => {
   const empty = mkdtempSync(join(tmpdir(), 'sw-scopes-'))
   try {

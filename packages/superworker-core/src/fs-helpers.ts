@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import { unlink } from 'node:fs/promises';
+import { rm, unlink } from 'node:fs/promises';
 
 /**
  * Small helpers for disk and waiting: the retry cadence, and telling Node error codes apart.
@@ -151,6 +151,31 @@ export async function unlinkWithRetry(path: string): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
       await unlink(path);
+      return;
+    } catch (error) {
+      if (isMissingPath(error)) return;
+      if (!isBusyRemoval(error) || attempt >= RETRY_ATTEMPTS) throw error;
+      await sleep(RETRY_BASE_MS * attempt);
+    }
+  }
+}
+
+/**
+ * Remove a whole directory tree, on the same reading as the file removal above: absent counts as
+ * removed already; a standoff (another process still holding a file inside the tree, or the
+ * directory itself) backs off at the step's own cadence and is retried, and if it is still there
+ * once the limit is reached the error is handed out as it is.
+ *
+ * A record's directory is not a record — it goes only after the records that named it have landed
+ * — but on Windows a directory that is still held throws `EPERM` / `EBUSY` rather than disappearing,
+ * and a caller reading that as "nothing happened" would be wrong about the record that already
+ * moved. So the deletion reads the standoff the way every other removal here does, instead of
+ * trusting `force` (which only swallows `ENOENT`).
+ */
+export async function rmDirWithRetry(path: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await rm(path, { recursive: true, force: true });
       return;
     } catch (error) {
       if (isMissingPath(error)) return;

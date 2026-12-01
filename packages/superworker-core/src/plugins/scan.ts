@@ -1,11 +1,11 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { envPluginsDir } from '../env';
-import { isMissingPath } from '../fs-helpers';
-import { readJsonFile } from '../jsonio';
-import { byName } from './cells';
-import type { PluginDeclaration, PluginFolder, PluginImplModule } from './types';
+import { envPluginsDir } from '../env.ts';
+import { isMissingPath, messageOf } from '../fs-helpers.ts';
+import { readJsonFile } from '../jsonio.ts';
+import { byName } from './cells.ts';
+import type { PluginDeclaration, PluginFolder, PluginImplModule } from './types.ts';
 
 /**
  * The load scan: reading the plugin directory, and loading an implementation entry into this process.
@@ -95,7 +95,7 @@ export async function loadPlugins(dir: string): Promise<PluginScan> {
       }
     } catch (error) {
       problems.push(`plugin ${JSON.stringify(name)}: ${PLUGIN_DECLARATION_NAME} could not be read: ` +
-        `${error instanceof Error ? error.message : String(error)}`);
+        `${messageOf(error)}`);
     }
     folders.push({ name, folder, decl, problems });
   }
@@ -103,7 +103,7 @@ export async function loadPlugins(dir: string): Promise<PluginScan> {
 }
 
 function scanSentence(dir: string, error: unknown): string {
-  return `${dir} cannot be scanned: ${error instanceof Error ? error.message : String(error)}`;
+  return `${dir} cannot be scanned: ${messageOf(error)}`;
 }
 
 /** The sentence of a runtime load failure, recorded by the implementation entry's absolute path; cleared once loading succeeds. */
@@ -142,8 +142,7 @@ export async function implOf(folder: PluginFolder): Promise<PluginImplModule | n
     implCache.delete(path);
     runtimeProblems.set(
       path,
-      `plugin ${JSON.stringify(folder.name)}: ${PLUGIN_IMPL_NAME} failed to load: ` +
-        `${error instanceof Error ? error.message : String(error)}`,
+      `plugin ${JSON.stringify(folder.name)}: ${PLUGIN_IMPL_NAME} failed to load: ${messageOf(error)}`,
     );
     return null;
   }

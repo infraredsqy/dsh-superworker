@@ -26,6 +26,7 @@
  * sentence, so a caller that has to follow up with an id does not parse prose.
  */
 import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
 import {
   VALID_STATUSES,
   missingSpark,
@@ -36,9 +37,6 @@ import {
 
 /** The head of the usage page, and of every usage error's sentence. */
 const USAGE_HEAD = 'usage: spark <verb> [options]';
-
-// The record directory's name is spelled here because a plugin's tool file cannot import the engine's constant.
-const RECORD_DIR_NAME = '.superworker';
 
 // ═══ The command surface, assembled from the engine's one copy ════════════════
 
@@ -63,11 +61,14 @@ function baseOf(ctx) {
 
 function surfaceOf(ctx) {
   if (surface === null) {
+    // The record directory's name in the usage page is the base's own layout (this folder spells no
+    // `.superworker` of its own anywhere): <root>/<that last segment>/sparks.json.
+    const recordName = basename(baseOf(ctx).recordDir(ctx.root));
     surface = baseOf(ctx).verbSurface({
       name: 'spark',
       head: USAGE_HEAD,
       blurb: [
-        `the spark pool: ideas parked outside the graph, at \`<root>/${RECORD_DIR_NAME}/sparks.json\`.`,
+        `the spark pool: ideas parked outside the graph, at \`<root>/${recordName}/sparks.json\`.`,
         'A spark carries no dependencies and never schedules. `promote` records what it turned into (a node id or a',
         'cycle name) without touching the graph; `drop` sets it aside; `list` reads the pool, open sparks first.',
       ],

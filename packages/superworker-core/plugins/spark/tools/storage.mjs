@@ -34,11 +34,9 @@
  */
 import { join } from 'node:path';
 
-// The record directory's name is spelled here because a plugin's tool file cannot import the engine's constant.
-const RECORD_DIR_NAME = '.superworker';
-
-export function sparksPath(root) {
-  return join(root, RECORD_DIR_NAME, 'sparks.json');
+/** The pool's landing: the record directory comes from the base (`recordDir`), this folder names what follows it. */
+export function sparksPath(root, base) {
+  return join(base.recordDir(root), 'sparks.json');
 }
 
 /**
@@ -49,8 +47,8 @@ export function sparksPath(root) {
  * record lock, taken through the seam's `withLock` (exclusive creation, a 50 ms probe, a 10 s limit,
  * a decidable `lock_timeout` naming the path).
  */
-export function sparksLockPath(root) {
-  return join(root, RECORD_DIR_NAME, 'meta', 'sparks.lock');
+export function sparksLockPath(root, base) {
+  return join(base.recordDir(root), 'meta', 'sparks.lock');
 }
 
 /**
@@ -69,7 +67,7 @@ export const VALID_STATUSES = Object.freeze(['open', 'promoted', 'dropped']);
  * automatically. A file that parses but is not one pool reports here: this shape is the pool's own.
  */
 export async function readSparks(root, base) {
-  const path = sparksPath(root);
+  const path = sparksPath(root, base);
   const reading = await base.readJson(path, 'sparks.json');
   if (reading.kind === 'missing') return { version: 1, sparks: {} };
   const data = reading.value;
@@ -86,7 +84,7 @@ export async function readSparks(root, base) {
 
 /** Write the whole pool: the base's atomic landing, the pool's own byte habit (deeply sorted keys). */
 export async function writeSparks(root, data, base) {
-  await base.writeJson(sparksPath(root), data, { sortKeys: true });
+  await base.writeJson(sparksPath(root, base), data, { sortKeys: true });
 }
 
 // ═══ One read-modify-write at a time, in this process and across processes ═══
@@ -102,7 +100,7 @@ export async function writeSparks(root, data, base) {
  * atomically, so a read never needs it and must not wait behind a write.
  */
 export function withSparksLock(root, body, base) {
-  return base.withLock(sparksLockPath(root), body, { label: 'spark pool' });
+  return base.withLock(sparksLockPath(root, base), body, { label: 'spark pool' });
 }
 
 // ═══ Small pieces ════════════════════════════════════════════════════════════

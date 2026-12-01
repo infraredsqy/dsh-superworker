@@ -2,8 +2,12 @@
  * The overview reading's own shapes: what it is handed, what a window and a leg
  * are, and what comes out.
  *
- * The only place these are spelled. The window builder, the seats, the state's
- * judgment and the assembly all read them from here, and the model's entry
+ * The reading's own shapes are spelled here — the window, the leg, the row, the
+ * ending, the input and the reading. The judgement packet's shapes are not: they
+ * ride with the packet that assembles them (`judgement.ts`: the cell's verdicts,
+ * the packet itself and what it is assembled from), because they are stated
+ * where the record is read, and this file only reads the packet. The window
+ * builder, the seats and the assembly read all of them, and the model's entry
  * re-exports them unchanged — so the fields below are the reading's contract
  * with the drawing: a field added here is a field every reader sees.
  */
@@ -118,13 +122,22 @@ export interface OverviewWindow {
    */
   readonly delivered?: boolean
   /**
-   * Whether this window owes work that nobody is doing: the record still owes the work, no ticket
-   * stands behind it, and nothing of the window itself is still on its way. The conversation is at
-   * rest, none of its own children is running, and a turn that closed itself is not a yield — a
-   * child that came home after the conversation's last word is the notice still crossing, while a
-   * turn the log cut short is a break whether a worker came home afterwards or not. The record's own
-   * claim outliving its session can accuse a conversation whose log says nothing at all; one with no
-   * cell of its own owes nobody a delivery, so only a cut-short turn is its break.
+   * Whether this window owes work nobody is doing: the record still owes the work, no ticket stands
+   * behind it, and the conversation is at rest. What motion excuses is read last, and the ending
+   * decides it:
+   *
+   * - A turn the log cut short (aborted, errored, interrupted) is a break **wherever it stands**, and
+   *   that read comes before any child of its own still running: a step killed mid-round was doing
+   *   nobody's work when it died, and a worker of its own still running afterwards does not quench it.
+   * - A turn that closed itself is no break while a child of its own still runs, nor while one came
+   *   home after the conversation's last word — that child is the notice still crossing, a yield
+   *   rather than a quit.
+   *
+   * So a window may carry `alert` while the stage draws a child of its own still running, and that is
+   * not a contradiction: the break is about this window's own cut-off turn, not about who is busy
+   * under it. The record's own claim outliving its session can accuse a conversation whose log says
+   * nothing at all; one with no cell of its own owes nobody a delivery, so only a cut-short turn is
+   * its break.
    *
    * This is the same judgment the rail's bar and a ghost seat read ({@link verdictOf}), carried as
    * the window's own word.
@@ -144,9 +157,15 @@ export interface OverviewWindow {
    * still running is being worked, so it is waiting on nobody. That judgment is
    * the record's own (`readProject`'s node gate), read into the packet's cell
    * verdicts; this module carries the fact the packet states and never re-reads
-   * the record for it. Only the main window carries it, and the drawing reads it
-   * before anything else: a window at the gate is drawn as waiting, never as
-   * finished and never as broken.
+   * the record for it. The drawing reads it before anything else: a window at the
+   * gate is drawn as waiting, never as finished and never as broken.
+   *
+   * Two kinds of window can carry it: the **main window**, and a **standing ghost
+   * seat** — a child that stopped while the record still owes its work, which keeps
+   * its window so the debt has somewhere to be read (see `seats.ts`'s
+   * `childSeatsOf`). A window that is still moving never carries it: a gate is a
+   * stop. The rail's bar carries the same judgment as its own word
+   * ({@link OverviewLeg.waiting}), read off the same one verdict.
    */
   readonly waiting?: boolean
 }
@@ -183,7 +202,7 @@ export interface OverviewLeg {
   readonly readable: boolean
   /** Whether it stands at a person's gate: the bar's amber ink, the record's own reading carried as it is — worn only at rest, because a step still running is being worked and not waiting on anybody. */
   readonly waiting?: boolean
-  /** Whether it owes work nobody is doing: the bar's break ink, carried the same way. */
+  /** Whether it owes work nobody is doing: the bar's break ink, carried off the same verdict as {@link OverviewWindow.alert}. */
   readonly alert?: boolean
 }
 
@@ -195,9 +214,9 @@ export interface OverviewReading {
    * record has not delivered it, else a step of the line still being worked, else a
    * named one still running, else the named one that moved last. Absent when the
    * record names none of the list's sessions: the stage stays empty rather than
-   * showing a conversation the pipeline never mentioned. It is the only window that
-   * can carry {@link OverviewWindow.waiting}, and the only one the gate and the
-   * delivery are read for.
+   * showing a conversation the pipeline never mentioned. It is the one window the
+   * gate and the delivery are read for; the gate is also read on a standing ghost
+   * seat ({@link OverviewWindow.waiting} says how), never the delivery.
    */
   readonly main: OverviewWindow | null
   /**

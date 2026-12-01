@@ -1,6 +1,6 @@
-import type { ConfigKind, ConfigValue } from '../config';
-import type { NodeRecord } from '../types';
-import type { PluginBase } from './base';
+import type { ConfigKind, ConfigValue } from '../config.ts';
+import type { NodeRecord } from '../types.ts';
+import type { PluginBase } from './base.ts';
 
 /**
  * The declaration surface and the runtime contract of plugins: the kinds, the timings, the actions, the closed
@@ -259,7 +259,12 @@ export interface PluginContext {
   readonly target: PluginInsertTarget | null;
   /** The chain-wide effective value of one knob; null when nobody on the chain says anything and there is no factory value. */
   knob(name: string): Promise<ConfigValue | null>;
-  /** One reading's number: the one the ticket reports, or the one computed by a claimed source; null when there is none. */
+  /**
+   * One reading's number: the one the ticket reports, or the one computed by a claimed source; null
+   * when there is none. A key no declaration names is read off the ticket (the caller asked for that
+   * name); a key a declaration names but whose source the plugins do not serve reads null — the claim
+   * `doctor` reports as unserved is not a number here either.
+   */
   reading(key: string): Promise<number | null>;
   /** The ids of the nodes still open (todo) that one plugin identity inserted (the `inserted_by` cell), handed back sorted. */
   nodesInsertedBy(identity: string): string[];

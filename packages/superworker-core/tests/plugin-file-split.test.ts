@@ -341,7 +341,7 @@ describe('the veto memory: its own record, its own lock, bad bytes mean forgetti
 // ── The pure facts readers ───────────────────────────────────────────────────
 
 describe('the scene readers: the node worktree when one stands, the root otherwise; the spec names the target', () => {
-  it('the worktree question asks the node short id and answers the root when no worktree stands there', () => {
+  it('the worktree question takes the node id whole and lets the engine cut the short spelling', () => {
     const root = makeLab('sw-file-split-wt-').root;
     try {
       const id = '0123456789abcdef';
@@ -349,7 +349,10 @@ describe('the scene readers: the node worktree when one stands, the root otherwi
       expect(worktreeOf(root, id, base)).toBe(root);
       mkdirSync(join(root, '.superworker', 'worktrees', id.slice(0, 8)), { recursive: true });
       expect(worktreeOf(root, id, base)).toBe(join(root, '.superworker', 'worktrees', id.slice(0, 8)));
+      // No worktree under this id, and no id at all: the root is the tree in both cases (the base
+      // answers null for "no id in hand", so the worktrees directory itself is never taken for one).
       expect(worktreeOf(root, 'short', base)).toBe(root);
+      expect(worktreeOf(root, null, base)).toBe(root);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

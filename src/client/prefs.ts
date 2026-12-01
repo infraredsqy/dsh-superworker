@@ -188,8 +188,40 @@ export interface PrefsForm {
  */
 export interface PrefsSnapshot {
   readonly prefs: PanelPrefs
+  /**
+   * The settings form's own word, with one reading the panel depends on: `loading` is the only state
+   * that promises an answer is still on its way, `ready` is a document that states one, and
+   * `unavailable` is a port with no document to read at all — no form was ever attached (the host has
+   * no settings service), or the form that did attach is not readable.
+   *
+   * That distinction is what the quick start asks: a `loading` document is waited for, while an
+   * `unavailable` one is a seat with nothing to consult — its silence may not be read as an answer.
+   * "A form has not arrived yet" is a phase of its own and rides beside this word (`settled`): the
+   * status alone cannot tell a form that is late from one that will never come, so the assembly says
+   * which it is. */
   readonly status: 'loading' | 'ready' | 'unavailable'
+  /**
+   * Whether the settings assembly has settled: either a form is attached (its own word is the
+   * document's, whatever that word is) or the wiring has taken its one look and found no settings
+   * service to attach. An unsettled port is a seat where a document may still be on its way — not the
+   * same fact as one that will never arrive, which is what `default` used to read both as. A caller that acts
+   * on "there is no document" (the quick start's automatic open) waits for this fact, so a form that
+   * arrives a beat after the first screen cannot make the answer flip under it.
+   *
+   * "The wiring took its look" is one round of service waiting, not a wait with no end: the section
+   * asks `ctx.inject` for the services the page itself stands on, and once that round runs it looks
+   * for the settings form on the owner it was handed. A form that is not there then is not a form this
+   * host serves, so the port settles on "no document" rather than staying "a document may still
+   * arrive" forever — a dependency nobody serves is a callback that never comes, and an assembly that
+   * waited for one would leave a settingsless host's first run never opening the quick start.
+   */
+  readonly settled: boolean
   readonly revision: number | undefined
+  /**
+   * Whether the settings form accepts a change. It is the panel's answer to "can this seat remember
+   * anything": a document that states an answer but refuses a new one keeps the reader's answer on
+   * the screen alone.
+   */
   readonly writable: boolean
   /**
    * Whether the last write this panel made was refused and did not land; back to `false` after a
@@ -217,11 +249,17 @@ export interface PrefsSource {
 export interface PrefsStore extends PrefsSource {
   /** Attach (or swap out) the settings form; `null` means this one is taken away. */
   attach(form: PrefsForm | null): () => void
+  /**
+   * Say that the settings assembly has settled: the form is attached, or the wiring found nothing it
+   * could attach. Before this call the port is "a document may still arrive" — see `settled`.
+   */
+  settle(): void
 }
 
 const UNAVAILABLE: PrefsSnapshot = Object.freeze({
   prefs: DEFAULT_PREFS,
   status: 'unavailable',
+  settled: false,
   revision: undefined,
   writable: false,
   refused: false,
@@ -230,6 +268,7 @@ const UNAVAILABLE: PrefsSnapshot = Object.freeze({
 /** Whether two readings say the same thing: values compared item by item, the rest as-is. */
 function sameSnapshot(left: PrefsSnapshot, right: PrefsSnapshot): boolean {
   return left.status === right.status
+    && left.settled === right.settled
     && left.revision === right.revision
     && left.writable === right.writable
     && left.refused === right.refused
@@ -268,6 +307,8 @@ export function createPrefsSource(): PrefsStore {
   const store = createStore<PrefsSnapshot>(UNAVAILABLE, sameSnapshot)
   const binding = upstreamBinding()
   let form: PrefsForm | null = null
+  /** Whether the settings assembly has said its say (see `PrefsSnapshot.settled`). */
+  let settled = false
 
   /** Mark whether the last write landed; a successful write or a form swap takes it back. */
   const setRefused = (refused: boolean): void => {
@@ -277,21 +318,28 @@ export function createPrefsSource(): PrefsStore {
 
   /** Fold the form's current reading into this port's reading; leave subscribers alone when nothing changed. */
   const derive = (): void => {
-    let next = UNAVAILABLE
+    let next: PrefsSnapshot = UNAVAILABLE
     if (form !== null) {
       try {
         const held = form.getSnapshot()
         next = {
           prefs: prefsFromSection(held.value),
           status: held.status === 'ready' ? 'ready' : held.status === 'loading' ? 'loading' : 'unavailable',
+          /* A form is attached: the assembly has settled by definition, whatever its word is. */
+          settled: true,
           revision: typeof held.revision === 'number' ? held.revision : undefined,
           writable: held.writable === true,
           /* This fold reads the document itself, so "the last write did not land" stays until a write truly succeeds. */
           refused: store.getSnapshot().refused,
         }
       } catch (error) {
-        next = UNAVAILABLE
+        /* The form is attached but cannot be read: a document that answers nothing, not a document
+         * that may still arrive — the assembly has settled all the same. */
+        next = { ...UNAVAILABLE, settled: true }
       }
+    } else if (settled) {
+      /* No form, and the wiring says none is coming: the factory reading, now with the settled fact. */
+      next = { ...UNAVAILABLE, settled: true }
     }
     store.put(next)
   }
@@ -305,6 +353,11 @@ export function createPrefsSource(): PrefsStore {
   return {
     getSnapshot: store.getSnapshot,
     subscribe: store.subscribe,
+    settle() {
+      if (settled) return
+      settled = true
+      derive()
+    },
     attach(next) {
       detach()
       if (next === null) {

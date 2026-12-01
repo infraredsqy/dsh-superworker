@@ -1,3 +1,4 @@
+import { messageOf } from '../fs-helpers';
 import type { PluginAction } from './types';
 
 /**
@@ -88,7 +89,7 @@ export function noDoor(door: string, action: PluginAction, preview: boolean, plu
 
 /** A door that raises: doctor asks it on a stand-in project, the timing asks it on the real scene. */
 export function raisedDoor(door: string, error: unknown): DoorFailure {
-  const detail = error instanceof Error ? error.message : String(error);
+  const detail = messageOf(error);
   return {
     what: `${door}() raised on a stand-in project`,
     detail,
@@ -107,7 +108,18 @@ export function wrongAnswer(door: string, answer: unknown): DoorFailure {
   };
 }
 
+/**
+ * The one spelling of the WARNING line on the tolerant path: `WARNING: plugin <name> <what went wrong>: <detail>`.
+ * It lives here, beside the failure renderings, because a door's line and the context's line are the
+ * same line — `doorWarningLine` below is this function, not a second construction of it, so the real
+ * timing and the rehearsal cannot leave two formats for the same fault. `context.ts` re-exports it for
+ * the readers that already look for the line on that layer.
+ */
+export function warnLine(name: string, what: string, detail: unknown): string {
+  return `WARNING: plugin ${name} ${what}: ${messageOf(detail)}`;
+}
+
 /** The one line the tolerant path leaves for one failure (data, not stderr). */
 export function doorWarningLine(plugin: string, failure: DoorFailure): string {
-  return `WARNING: plugin ${plugin} ${failure.what}: ${failure.detail}`;
+  return warnLine(plugin, failure.what, failure.detail);
 }
