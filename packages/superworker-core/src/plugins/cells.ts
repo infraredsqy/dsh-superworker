@@ -60,9 +60,9 @@ export function servedSources(decl: PluginDeclaration): string[] {
   return [...CORE_READING_SOURCES, ...Object.keys(sourceCells(decl))];
 }
 
-/** Whether one knob cell's kind is among the four the core knows. */
+/** Whether one knob cell's kind is among the five the core knows. */
 export function isKnownKind(kind: unknown): kind is ConfigKind {
-  return kind === 'number' || kind === 'integer' || kind === 'word' || kind === 'switch';
+  return kind === 'number' || kind === 'integer' || kind === 'count' || kind === 'word' || kind === 'switch';
 }
 
 /** The three timings the seam serves, in the order the vocabulary states them. */

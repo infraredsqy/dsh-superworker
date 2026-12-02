@@ -17,8 +17,17 @@
  * is — the client spells none of it, so an engine edit moves the panel
  * without a client change. A key whose declaration states no vocabulary
  * carries no candidates, and the row drawn for it falls back to a text box.
+ *
+ * The declaration read carries two more plugin-owned cells beside the
+ * vocabulary, laid onto entries the same way: a knob's `recommended` value
+ * (display metadata the plugin states for its knob; the pane offers it, and
+ * nothing here reads it as a value in force) and the declaring plugin's
+ * `applies_to` line kinds. Both belong to the plugin's declaration, so they
+ * are bridged, never spelled here — the engine edit and the plugin edit move
+ * the reading without a host or client change.
  */
-import { acceptedLayers, declaredKnobSpecs, knobSpecs, loadPlugins } from 'superworker-core'
+import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs, loadPlugins } from 'superworker-core'
+import type { PluginFolder } from 'superworker-core'
 import { shippedPluginsDir } from './skill-paths.ts'
 import type { RecordRefusal } from './failure.ts'
 import type { ModelRoute } from './seams.ts'
@@ -83,6 +92,18 @@ export interface ConfigEntry {
    * layers only".
    */
   readonly layers?: readonly string[]
+  /**
+   * The value the declaring plugin recommends for this knob, as its declaration states it. Present
+   * only for a plugin knob whose declaration states one (a number/word as the knob's kind takes it);
+   * a built-in setting carries none, and the pane offers it without this half reading it as a value.
+   */
+  readonly recommended?: string | number | boolean
+  /**
+   * The line kinds the plugin that declares this key subscribes to, as its declaration's
+   * `applies_to` spells them (`code` / `art` / `doc`). Present only for a plugin-declared key whose
+   * declaration states the cell; a built-in setting subscribes to no plugin.
+   */
+  readonly applies_to?: readonly string[]
 }
 
 /**
@@ -152,30 +173,91 @@ export function parseConfigList(text: string): Record<string, ConfigEntry> {
  * lines were answered from. A key absent from this table is one the tool never declared here; the row
  * drawn for it invents nothing. The table is a plain copy, so no caller can reach back into the
  * engine's cells through it.
+ *
+ * Two plugin-owned cells ride beside the vocabulary: the knob's `recommended` value (off the same
+ * merged spec, which only folds one the knob could actually take) and the declaring plugin's
+ * `applies_to` kinds — the plugin a key belongs to being the folder the merge itself folds for it
+ * (`knobOwnersOf`, below), so the cells describe the declaration the value in force came from.
  */
 export async function declaredKnobs(disabledPlugins?: readonly string[]): Promise<Record<string, DeclaredKnob>> {
   const scan = await loadPlugins(shippedPluginsDir(), disabledPlugins)
+  const specs = knobSpecs(declaredKnobSpecs(scan.folders))
+  const owners = knobOwnersOf(scan.folders)
   const out: Record<string, DeclaredKnob> = {}
-  for (const [key, spec] of Object.entries(knobSpecs(declaredKnobSpecs(scan.folders)))) {
+  for (const [key, spec] of Object.entries(specs)) {
     const cell: DeclaredKnob = { layers: [...acceptedLayers(spec)] }
-    out[key] = spec.values !== undefined && spec.values.length > 0 ? { ...cell, options: [...spec.values] } : cell
+    const withWords = spec.values !== undefined && spec.values.length > 0 ? { ...cell, options: [...spec.values] } : cell
+    const owner = owners.get(key)
+    out[key] = owner === undefined
+      ? withWords
+      : {
+          ...withWords,
+          ...(spec.recommended !== undefined ? { recommended: spec.recommended } : {}),
+          ...(owner.applies.length > 0 ? { applies_to: [...owner.applies] } : {}),
+        }
   }
   return out
 }
 
-/** One knob's declaration cells as the reading carries them: the candidate words and the layers it takes. */
+/**
+ * Which plugin each declared knob belongs to, keyed by knob name: the folder the merged table itself
+ * folds for that name, read off the engine's own cell gate one folder at a time —
+ * `declaredKnobSpecs([folder])` is exactly the set of cells that folder really contributes, so a cell
+ * the gate turns away claims no name and the name passes to the next folder that can take it. That is
+ * the same first-claim rule `declaredKnobSpecs` folds by, which is why one reading can never pair a
+ * knob's spec with another plugin's line kinds.
+ *
+ * A name the engine's own list already holds belongs to no plugin: `knobSpecs` keeps the built-in cell
+ * when a folder declares the same name, so no plugin's `applies_to` may be laid on such a setting — a
+ * built-in subscribes to no plugin.
+ */
+export function knobOwnersOf(folders: readonly PluginFolder[]): Map<string, KnobOwner> {
+  const out = new Map<string, KnobOwner>()
+  for (const folder of folders) {
+    const decl = folder.decl
+    if (decl === null) continue
+    for (const key of Object.keys(declaredKnobSpecs([folder]))) {
+      if (Object.hasOwn(BUILTIN_KNOBS, key)) continue
+      if (out.has(key)) continue
+      out.set(key, { plugin: folder.name, applies: appliesToOf(decl) ?? [] })
+    }
+  }
+  return out
+}
+
+/** One knob cell as the reading carries it: the candidate words, the layers it takes, and the two plugin-owned cells. */
 export interface DeclaredKnob {
   /** The words the declaration accepts, in the engine's order; absent when it states no vocabulary. */
   readonly options?: readonly string[]
   /** The layers the declaration takes, in the engine's chain order. */
   readonly layers: readonly string[]
+  /** The value the declaring plugin recommends; absent when its declaration states none. */
+  readonly recommended?: string | number | boolean
+  /** The line kinds the declaring plugin subscribes to; absent for a built-in and for a declaration without the cell. */
+  readonly applies_to?: readonly string[]
+}
+
+/** The plugin one knob's reading belongs to: which folder claims it, and the line kinds that folder states. */
+export interface KnobOwner {
+  /** The folder name of the plugin the merged table folded this knob from. */
+  readonly plugin: string
+  /** The line kinds that folder's `applies_to` names; empty when its declaration does not state the cell. */
+  readonly applies: readonly string[]
+}
+
+/** The line kinds one declaration subscribes to, as the words it names; `undefined` when the cell is not that (the engine's own gate judges the shape; this half only bridges it). */
+function appliesToOf(decl: { readonly applies_to?: unknown }): readonly string[] | undefined {
+  const applies = decl.applies_to
+  if (!Array.isArray(applies)) return undefined
+  const words = applies.filter((word): word is string => typeof word === 'string')
+  return words.length > 0 ? words : undefined
 }
 
 /**
  * Lay the declaration's cells onto the parsed entries: an entry keeps whatever its key declares,
  * and a key the declaration says nothing about — or one the tool never printed — is left untouched,
- * since candidates and layers ride on readings and are never fabricated for a key the reading does
- * not hold.
+ * since candidates, layers and the plugin's own cells ride on readings and are never fabricated for
+ * a key the reading does not hold.
  *
  * The cells are handed in, not defaulted: a default would fall back to a partial declaration
  * without a word said, which is exactly how the plugin vocabularies went missing once — the caller
@@ -188,7 +270,15 @@ export function withDeclaredKnobs(
   const out: Record<string, ConfigEntry> = {}
   for (const [key, entry] of Object.entries(entries)) {
     const declared = knobs[key]
-    out[key] = declared === undefined ? entry : { ...entry, ...(declared.options === undefined ? {} : { options: declared.options }), layers: declared.layers }
+    out[key] = declared === undefined
+      ? entry
+      : {
+          ...entry,
+          ...(declared.options === undefined ? {} : { options: declared.options }),
+          ...(declared.recommended === undefined ? {} : { recommended: declared.recommended }),
+          ...(declared.applies_to === undefined ? {} : { applies_to: declared.applies_to }),
+          layers: declared.layers,
+        }
   }
   return out
 }

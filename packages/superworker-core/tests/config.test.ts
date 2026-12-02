@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
   acceptedLayers,
@@ -61,12 +62,16 @@ vi.mock('../src/ledgerlock', async (importOriginal) => {
  * (a plugin cell may state none)".
  */
 
-/** A stand-in for a plugin declaration: one number on the whole chain, one narrowed to the project layer, one switch, one with no factory value at all. */
+/** The shipped plugin set (this package's own `plugins/`), scanned in place: the three knob names the completion check lists are declared there. */
+const SHIPPED = fileURLToPath(new URL('../plugins', import.meta.url));
+
+/** A stand-in for a plugin declaration: one number on the whole chain, one narrowed to the project layer, one switch, one with no factory value at all, one count (0 = never, unlimited = no bound). */
 const DECLARED: Record<string, KnobSpec> = {
   proj_depth: { kind: 'number', default: 6, summary: 'declared knob that walks the whole chain' },
   narrow_limit: { kind: 'number', layers: ['project'], default: 1, summary: 'declared knob narrowed to the project layer' },
   sandbox_on: { kind: 'switch', default: 'on', summary: 'declared switch knob' },
   sandbox_number: { kind: 'number', default: null, summary: 'declared number with no factory value (the plugin door)' },
+  cap_rounds: { kind: 'count', default: 1, summary: 'declared count knob: a whole number 0 and up, or the word unlimited' },
 };
 
 interface Project {
@@ -510,6 +515,116 @@ describe('kinds and refusals', () => {
       // the whole layer file being given up on.
       seedProjectConfig(root, '{\n  "proj_depth": 4,\n  "narrow_limit": 0\n}');
       expect(await config.get('proj_depth')).toEqual({ value: 4, source: 'project' });
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  it('count bounds: 0 and the exact word unlimited are values in force, while negatives, decimals and other words are refused', async () => {
+    const { root, config } = await makeProject(DECLARED);
+    try {
+      // 0 is a stated value ("this many, and that is none"), not the alias of an absence: the write
+      // lands and the reading names the layer it came from.
+      await config.set('cap_rounds', 0, { project: true });
+      expect(await config.get('cap_rounds')).toEqual({ value: 0, source: 'project' });
+      expect(projectConfigText(root)).toBe('{\n  "cap_rounds": 0\n}');
+      // The explicit "no bound at all" spelling travels whole, and only that word is taken.
+      await config.set('cap_rounds', 'unlimited', { project: true });
+      expect(await config.get('cap_rounds')).toEqual({ value: 'unlimited', source: 'project' });
+      // A numeric string lands as the number, the way an integer's does.
+      await config.set('cap_rounds', '3', { project: true });
+      expect(await config.get('cap_rounds')).toEqual({ value: 3, source: 'project' });
+      for (const bad of [-1, 1.5, '-1', '1.5', true, 'none', 'off', 'unbounded', '']) {
+        const refusal = await refusalOf(() => config.set('cap_rounds', bad as number, { project: true }));
+        expect(refusal.code, String(bad)).toBe('invalid_value');
+        expect(refusal.message, String(bad)).toContain('cap_rounds');
+      }
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  it('a count knob unset falls to its default, and a hand-written illegal value on disk is skipped by the same gate', async () => {
+    const { root, config } = await makeProject(DECLARED);
+    try {
+      await config.set('cap_rounds', 5, { project: true });
+      await config.unset('cap_rounds', { project: true });
+      // Unset means "this layer says nothing": the declaration's default answers, its source says so.
+      expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
+      // The read side keeps the count kind's own boundary: a layer file carrying -1 or a decimal
+      // states nothing (never a value in force), and the factory cell answers instead.
+      seedProjectConfig(root, '{\n  "cap_rounds": -1\n}');
+      expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
+      seedProjectConfig(root, '{\n  "cap_rounds": 2.5\n}');
+      expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
+      seedProjectConfig(root, '{\n  "cap_rounds": 4.0\n}');
+      expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
+      // The one word the kind takes on disk is the unlimited spelling, exactly as a write stores it.
+      seedProjectConfig(root, '{\n  "cap_rounds": "unlimited"\n}');
+      expect(await config.get('cap_rounds')).toEqual({ value: 'unlimited', source: 'project' });
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  it('a count declaration is gated like any kind: a default of the wrong kind is a broken cell, 0 and unlimited fit', () => {
+    const enters = (stated: unknown): boolean =>
+      Object.hasOwn(
+        knobSpecs({ cap: { kind: 'count', default: stated, summary: 's' } as unknown as KnobSpec }),
+        'cap',
+      );
+    expect(enters(0)).toBe(true);
+    expect(enters(4)).toBe(true);
+    expect(enters('unlimited')).toBe(true);
+    expect(enters(-1)).toBe(false);
+    expect(enters(1.5)).toBe(false);
+    expect(enters('three')).toBe(false);
+  });
+
+  it('the other numeric knobs keep their positivity: parallel and the declared number knobs refuse 0 and negatives', async () => {
+    // The count kind is the one exception; every number/integer knob — a built-in like max_agents
+    // (locked above) or parallel, a plugin-declared one like a pool weight or a seconds line —
+    // still reads 0 as nothing it could honour, on the write side and on the layer file alike.
+    const { root, config } = await makeProject(DECLARED);
+    try {
+      seedCycle(root, 'c1');
+      for (const bad of [0, -2]) {
+        expect((await refusalOf(() => config.set('parallel', bad, { cycle: 'c1' }))).code, `parallel ${bad}`)
+          .toBe('invalid_value');
+        expect((await refusalOf(() => config.set('proj_depth', bad, { project: true }))).code, `proj_depth ${bad}`)
+          .toBe('invalid_value');
+        expect((await refusalOf(() => config.set('narrow_limit', bad, { project: true }))).code, `narrow_limit ${bad}`)
+          .toBe('invalid_value');
+      }
+      seedProjectConfig(root, '{\n  "proj_depth": 0\n}');
+      expect(await config.get('proj_depth')).toEqual({ value: 6, source: 'builtin' });
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  it('the shipped numeric knobs by name: the pool weight, the seconds line and the split threshold refuse 0 and negatives', async () => {
+    // The completion check names these three beside the built-ins, and each is a plugin-declared cell two
+    // folders away from the engine's own table: they are asked of a handle naming the shipped folder, so
+    // the gate is the one the tool really answers from rather than a stand-in declaration here.
+    const root = mkdtempSync(join(tmpdir(), 'superworker-config-shipped-'));
+    const home = join(root, '_home');
+    mkdirSync(home, { recursive: true });
+    try {
+      await open(root).ledger.init();
+      const superworker = open(root, { homeDir: home, pluginsDir: SHIPPED });
+      const keys = await superworker.config.keys();
+      for (const name of ['issue_pool_weight_limit', 'test_seconds_limit', 'split_line_threshold']) {
+        expect(keys, name).toContain(name);
+        for (const bad of [0, -1]) {
+          const refusal = await refusalOf(() => superworker.config.set(name, bad, { project: true }));
+          expect(refusal.code, `${name} ${bad}`).toBe('invalid_value');
+          expect(refusal.message).toContain(name);
+        }
+        // The same cell still takes a positive value: the refusal is the kind's boundary, not a dead name.
+        await superworker.config.set(name, 5, { project: true });
+        expect(await superworker.config.get(name)).toEqual({ value: 5, source: 'project' });
+      }
     } finally {
       cleanup(root);
     }

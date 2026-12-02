@@ -29,6 +29,7 @@
     "issue_pool_weight_limit": {
       "kind": "number",
       "default": null,
+      "recommended": 40,
       "summary": "the issue pool's weighted sum the next close must read below"
     }
   },

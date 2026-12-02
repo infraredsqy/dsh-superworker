@@ -194,7 +194,8 @@ describe('the drain inserts an acceptance round', () => {
   });
 
   it('a later round follows the rounds the line already had, and names the previous one', async () => {
-    const { lab, work, reviewIds } = await seeded('sw-review-r2-', { rounds: 1 });
+    // Explicit `unlimited`: the scene is about round numbering, not about the ceiling.
+    const { lab, work, reviewIds } = await seeded('sw-review-r2-', { rounds: 1, projectKnobs: { max_review_rounds: 'unlimited' } });
     try {
       await closer(lab).close({ cycle: 'c1', node: work });
       const rows = await insertedRows(lab, reviewIds);
@@ -206,7 +207,7 @@ describe('the drain inserts an acceptance round', () => {
   });
 
   it('round 2 and on compact before the task: the spec says the fork chains from the previous round', async () => {
-    const { lab, work, reviewIds } = await seeded('sw-review-compact-', { rounds: 2 });
+    const { lab, work, reviewIds } = await seeded('sw-review-compact-', { rounds: 2, projectKnobs: { max_review_rounds: 'unlimited' } });
     try {
       await closer(lab).close({ cycle: 'c1', node: work });
       const rows = await insertedRows(lab, reviewIds);
@@ -293,8 +294,9 @@ describe('the ceiling', () => {
     }
   });
 
-  it('no ceiling (unset) keeps inserting past any number of rounds', async () => {
-    const { lab, work, reviewIds } = await seeded('sw-review-nocap-', { rounds: 3 });
+  it('explicit unlimited keeps inserting past any number of rounds', async () => {
+    // The stated "no bound at all": the drain never reads a ceiling off the chain.
+    const { lab, work, reviewIds } = await seeded('sw-review-unlimited-', { rounds: 3, projectKnobs: { max_review_rounds: 'unlimited' } });
     try {
       await closer(lab).close({ cycle: 'c1', node: work });
       const rows = await insertedRows(lab, reviewIds);
@@ -305,13 +307,53 @@ describe('the ceiling', () => {
     }
   });
 
-  it('a stored zero reads as no ceiling, like unset', async () => {
-    // The chain's integer gate stores at least 1, so zero reaches the read side only hand-written
-    // on the layer file; the read side treats it as the no-ceiling spelling it is meant to be.
+  it('a stored zero means the line never runs a review round', async () => {
+    // 0 is a stated value ("this many, and that is none"), never the alias of unset: the write gate
+    // stores it (a count takes 0 and up), and the drain reads it as "no round at all" — a silent
+    // archive, like any ceiling past, so no fork grounds are asked and no warning is raised.
     const { lab, work, reviewIds } = await seeded('sw-review-zero-', { rounds: 2, projectKnobs: { max_review_rounds: 0 } });
     try {
-      await closer(lab).close({ cycle: 'c1', node: work });
-      expect(await insertedRows(lab, reviewIds)).toHaveLength(1);
+      const line = await closer(lab).close({ cycle: 'c1', node: work });
+      expect(await insertedRows(lab, reviewIds)).toHaveLength(0);
+      expect(warningsOf(line)).toEqual([]);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('unset falls through to the factory 1: a line that has had its one round archives', async () => {
+    // Nobody states the knob anywhere: the declaration's default 1 is in force — the fail-safe cap.
+    const { lab, work, reviewIds } = await seeded('sw-review-fallback-', { rounds: 1 });
+    try {
+      const line = await closer(lab).close({ cycle: 'c1', node: work });
+      expect(await insertedRows(lab, reviewIds)).toHaveLength(0);
+      expect(warningsOf(line)).toEqual([]);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('the chain carries the count contract: factory 1, write 0 and unlimited succeed, negatives and decimals are refused', async () => {
+    const lab = makeLab('sw-review-chain-');
+    try {
+      await lab.superworker.ledger.init();
+      installShipped(lab);
+      // The factory default reads off the chain with its source saying nobody stated it.
+      expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
+      // 0 and the explicit unlimited are both values in force, each read back as itself.
+      await lab.superworker.config.set('max_review_rounds', 0, { project: true });
+      expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 0, source: 'project' });
+      await lab.superworker.config.set('max_review_rounds', 'unlimited', { project: true });
+      expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 'unlimited', source: 'project' });
+      // Unset is the way back: the project layer's entry goes, the factory 1 shows.
+      await lab.superworker.config.unset('max_review_rounds', { project: true });
+      expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
+      // Negative and fractional ceilings are refused by name, nothing written.
+      for (const bad of [-1, 1.5]) {
+        await expect(lab.superworker.config.set('max_review_rounds', bad, { project: true }))
+          .rejects.toThrow(/max_review_rounds/);
+      }
+      expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
     } finally {
       lab.cleanup();
     }

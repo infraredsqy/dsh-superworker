@@ -1,4 +1,4 @@
-import { BUILTIN_KNOBS, type KnobSpec, type ConfigLayerName } from '../config';
+import { BUILTIN_KNOBS, parseConfigValue, type ConfigValue, type KnobSpec, type ConfigLayerName } from '../config';
 import { cellOf, declOf, defaultFits, group, isKnownKind, isOneWord, layerCell, servedSources, sourceCells, wordsCell } from './cells';
 import type { PluginDeclaration, PluginFolder, PluginReadingEntry } from './types';
 
@@ -53,12 +53,20 @@ function knobSpecOf(raw: unknown): KnobSpec | null {
   // A default that is not of its own kind cannot be honoured: the cell stays out of the list, so no
   // settings verb and no dispatch ever runs into it (doctor reports it in `declarationProblems`).
   if (!defaultFits(kind, cell.default, values)) return null;
+  // The recommended cell rides the same gate as everything else a cell states: only a value of the
+  // knob's own kind is folded into the spec the host bridge hands on, so no caller ever sees a
+  // recommendation the knob could not take (a broken one is `declarationProblems`' to name, and a
+  // plugin carrying one takes no part until it is fixed).
+  const recommended = cell.recommended;
+  const recommendedFits = recommended !== undefined && recommended !== null &&
+    parseConfigValue(kind, recommended, values) !== null;
   const spec: KnobSpec & { values?: readonly string[]; layers?: readonly ConfigLayerName[] } = {
     kind,
     // Every cell states its default (an absent one is a declaration problem, so such a cell never
     // gets here); `null` is the plugin door's "no factory value at all": the setting is only in
     // force once some layer states it (see the defaults rule of `src/config.ts`).
     default: cell.default as KnobSpec['default'],    summary: typeof cell.summary === 'string' ? cell.summary : '',
+    ...(recommendedFits ? { recommended: recommended as ConfigValue } : {}),
   };
   if (values !== undefined) spec.values = values;
   const layers = layerCell(cell.layers);

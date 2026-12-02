@@ -32,7 +32,7 @@ import {
   TIMING_ACTION_CELLS,
 } from './types';
 import { MERGE_STRATEGIES } from '../ledgermerge/generic';
-import { CHAIN_LAYERS } from '../config';
+import { CHAIN_LAYERS, parseConfigValue } from '../config';
 import { CYCLE_KINDS } from '../types';
 
 /**
@@ -178,7 +178,7 @@ export function declarationProblems(folder: PluginFolder): string[] {
     }
     if (!isKnownKind(kind)) {
       out.push(`plugin ${JSON.stringify(name)}: knob ${JSON.stringify(key)} has kind ` +
-        `${JSON.stringify(kind ?? null)}, which is not one of [number, integer, word, switch]`);
+        `${JSON.stringify(kind ?? null)}, which is not one of [number, integer, count, word, switch]`);
     } else if (cell.default !== undefined && !defaultFits(kind, cell.default, wordsCell(cell.values))) {
       // The cell cannot be honoured. It is a declaration problem like a bad `kind` / `values` cell, so it
       // is not only the knob that falls away: `folderProblems` carries it into `usable`, and a plugin that
@@ -202,6 +202,18 @@ export function declarationProblems(folder: PluginFolder): string[] {
     if (layers !== undefined && layers !== null && layerCell(layers) === null) {
       out.push(`plugin ${JSON.stringify(name)}: knob ${JSON.stringify(key)} takes \`layers\` as a non-empty ` +
         `list of layer names (${CHAIN_LAYERS.join(', ')})`);
+    }
+    // The recommended cell: display metadata the host bridges to the settings pane, never a value the
+    // engine reads. Optional (`null` reads as absent, like `layers`), but a stated one has to be a
+    // value this knob could take — the same kind gate a default goes through — so the pane is never
+    // offered a recommendation the knob would refuse. A bad one is a declaration problem like a bad
+    // default: the whole plugin takes no part until the cell is fixed.
+    const recommended = cell.recommended;
+    if (recommended !== undefined && recommended !== null && isKnownKind(kind) &&
+        parseConfigValue(kind, recommended, wordsCell(cell.values)) === null) {
+      out.push(`plugin ${JSON.stringify(name)}: knob ${JSON.stringify(key)} has a recommended that is not a ` +
+        `${kind}: ${JSON.stringify(recommended)} -- the recommended cell is display metadata, but it still ` +
+        'has to be a value the knob could take; state one of its own kind, or drop the cell');
     }
   }
 

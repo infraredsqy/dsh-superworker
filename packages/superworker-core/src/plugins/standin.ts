@@ -8,7 +8,7 @@ import type { PluginContext, PluginDeclaration, PluginInsertTarget } from './typ
 /**
  * doctor's stand-in context: the scene used when the implementation a declaration names is really asked once — a
  * temporary project, a stand-in line of the default kind, an empty graph. A knob the declaration configured takes the
- * first usable value of its kind (number / integer take 1, word takes its first word, switch takes on); a declared
+ * first usable value of its kind (number / integer / count take 1, word takes its first word, switch takes on); a declared
  * reading whose source the core or the declaration itself can supply is given 1; every other reading honestly
  * answers "none this round".
  *
@@ -76,7 +76,7 @@ export function standInContext(decl: PluginDeclaration, project: string): Plugin
 function cellValue(cell: Record<string, unknown>): ConfigValue {
   const kind = cell.kind;
   if (!isKnownKind(kind)) return 'on';
-  if (kind === 'number' || kind === 'integer') return 1;
+  if (kind === 'number' || kind === 'integer' || kind === 'count') return 1;
   if (kind === 'word') {
     const words = wordsCell(cell.values);
     if (words !== undefined) return words[0]!;

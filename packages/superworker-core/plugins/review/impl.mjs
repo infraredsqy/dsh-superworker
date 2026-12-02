@@ -27,7 +27,9 @@
  * 2. the just-ended step (the last entry of the line's walked path): when it is one of this plugin's
  *    own review nodes, the work was judged and passed — the drain without a new insert **is** the
  *    archive, and the round ends here in silence;
- * 3. the ceiling (`max_review_rounds`): a line that has already had its last allowed round archives
+ * 3. the ceiling (`max_review_rounds`): `unlimited` states no ceiling at all, `0` states that this
+ *    line never runs a review round, and a layer that says nothing falls through to the factory 1 —
+ *    the fail-safe cap. A line that has already had its last allowed round archives
  *    the same way — the cap round itself was the last, and it was asked to pass or to shelve;
  * 4. the fork grounds: the acceptance rounds are dispatched by the host half from a live routing
  *    conversation (Fork, and from the second round a Compact first). Without a host that stated it
@@ -123,9 +125,15 @@ export async function offer(ctx) {
   });
   if (ctx.nodesInsertedBy(identity).length > 0) return null;
 
-  // The ceiling: unset or 0 = none. Past it the line archives — the cap round was the last.
+  // The ceiling (`max_review_rounds`, a count): `unlimited` = none; `0` = the line never runs a
+  // review round (the stated value "none of them", not an absence); anything the chain does not
+  // state falls to the factory 1 — the fail-safe cap. Past the ceiling the line archives — the cap
+  // round was the last. The count gate on the write side and the layer reading stores exactly these
+  // spellings, so the three never alias one another.
   const cap = await ctx.knob('max_review_rounds');
-  const ceiling = typeof cap === 'number' && cap > 0 ? cap : null;
+  const ceiling = cap === 'unlimited'
+    ? null
+    : typeof cap === 'number' && Number.isInteger(cap) && cap >= 0 ? cap : 1;
   if (ceiling !== null && rounds.length + 1 > ceiling) return null;
 
   // The fork grounds: without them the line archives, and the skip says so out loud (the raise is
@@ -143,7 +151,7 @@ export async function offer(ctx) {
   const round = rounds.length + 1;
   const atCap = ceiling !== null && round >= ceiling;
   const previous = rounds[rounds.length - 1] ?? null;
-  const hit = { round, atCap, previous, cycleId };
+  const hit = { round, atCap, capped: ceiling !== null, previous, cycleId };
   hit.title = title(hit, ctx.cycle);
   // What comes back is a function: the node's uuid decides where its body lands, and the uuid only
   // exists once the node does.
@@ -222,10 +230,13 @@ function spec(hit, specPath) {
     (hit.round >= 2 ? ', compacting first so the round starts from the routing intent and the ' +
       'conclusions so far' : '') +
     '. That dispatch is the host half\'s job; nothing in this spec asks you to fork anything.\n' +
-    (hit.atCap
-      ? `- the ceiling is in force: **${hit.round} of ${hit.round}** — this is the **last allowed round**.\n`
-      : '- a ceiling may be in force (`max_review_rounds`); when this round is the last allowed ' +
-        'one, the rule below forbids adding nodes.\n') +
+    (hit.capped === false
+      ? '- no ceiling is in force (`max_review_rounds` is `unlimited`): review rounds repeat until ' +
+        'the work passes, and every round may add follow-up nodes.\n'
+      : hit.atCap
+        ? `- the ceiling is in force: **${hit.round} of ${hit.round}** — this is the **last allowed round**.\n`
+        : '- a ceiling may be in force (`max_review_rounds`); when this round is the last allowed ' +
+          'one, the rule below forbids adding nodes.\n') +
     '\n' +
     '## Scope\n' +
     '\n' +

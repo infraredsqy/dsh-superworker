@@ -15,9 +15,9 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { acceptedLayers, knobSpecs } from 'superworker-core'
+import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs } from 'superworker-core'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
-import { declaredKnobs, parseConfigList, withDeclaredKnobs } from '../src/host/project-config.ts'
+import { declaredKnobs, knobOwnersOf, parseConfigList, withDeclaredKnobs } from '../src/host/project-config.ts'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
@@ -120,6 +120,76 @@ test('A plugin-declared word knob\'s vocabulary rides the same read: the pipelin
    * (`declaredKnobSpecs` folded into `knobSpecs`): the values are the shipped declaration's, in its
    * order — a second spelling here would drift from the plugin the engine answers from. */
   assert.deepEqual(knobs['answer']?.options, ['technical', 'plain'], 'the plugin\'s word knob is read off the shipped declaration, not dropped')
+})
+
+test('A plugin knob\'s recommended value and its plugin\'s applies_to ride the same declaration read', async () => {
+  const knobs = await declaredKnobs()
+
+  /* The shipped declarations own these cells — the issue pool recommends a weighted-sum line of 40,
+   * test-audit recommends 10 seconds, and both plugins subscribe to code lines. The host reads them
+   * off the declaration the engine answers from; it spells no copy of either number. */
+  assert.equal(knobs['issue_pool_weight_limit']?.recommended, 40, 'the issue pool\'s recommended weighted-sum line')
+  assert.deepEqual(knobs['issue_pool_weight_limit']?.applies_to, ['code'], 'the issue pool subscribes to code lines')
+  assert.equal(knobs['test_seconds_limit']?.recommended, 10, 'the test-audit\'s recommended seconds line')
+  assert.deepEqual(knobs['test_seconds_limit']?.applies_to, ['code'], 'the test-audit subscribes to code lines')
+
+  /* A built-in setting states neither: no recommendation, no plugin subscription — for every engine knob,
+   * not just the one this case happens to contrast. */
+  for (const key of Object.keys(BUILTIN_KNOBS)) {
+    assert.equal(knobs[key]?.recommended, undefined, `${key}: a built-in setting states no recommendation`)
+    assert.equal(knobs[key]?.applies_to, undefined, `${key}: a built-in setting subscribes to no plugin`)
+  }
+})
+
+test('Two plugins sharing a name: the kinds follow the folder the merge folds, so a broken first cell claims nothing', async () => {
+  /* A folder whose cell the engine's gate turns away (an integer stating a word) names the key but cannot
+   * hold it; the next folder that can take the cell keeps the name. This is the same first-claim rule the
+   * merged table folds by — read here through the host's own ownership table, on folders laid out by hand
+   * so the case does not depend on any shipped declaration drifting into a collision. */
+  const folders = [
+    {
+      name: 'aaa-broken', folder: '/plugins/aaa-broken', problems: [],
+      decl: { applies_to: ['code'], knobs: { shared_knob: { kind: 'integer', default: 'not-a-number', summary: 's' } } },
+    },
+    {
+      name: 'zzz-sound', folder: '/plugins/zzz-sound', problems: [],
+      decl: { applies_to: ['art'], knobs: { shared_knob: { kind: 'integer', default: 7, summary: 's' } } },
+    },
+  ]
+  const owners = knobOwnersOf(folders)
+  assert.equal(owners.size, 1, 'only the key the merge really folds is owned')
+  assert.equal(owners.get('shared_knob')?.plugin, 'zzz-sound', 'the cell the gate turns away claims no name: the sound folder owns it')
+  assert.deepEqual(owners.get('shared_knob')?.applies, ['art'], 'the line kinds are the owning folder\'s, not the first folder that named the key')
+
+  /* The spec and the ownership are one read: the merged cell is that same folder's. */
+  assert.equal(knobSpecs(declaredKnobSpecs(folders))['shared_knob']?.default, 7, 'the spec comes from the folder the ownership names')
+})
+
+test('A plugin naming a built-in setting owns no knob: the plugin\'s kinds never land on the engine\'s own cell', async () => {
+  const folders = [{
+    name: 'shadowing', folder: '/plugins/shadowing', problems: [],
+    decl: { applies_to: ['code'], knobs: { max_agents: { kind: 'integer', default: 9, recommended: 9, summary: 's' } } },
+  }]
+
+  assert.equal(knobOwnersOf(folders).has('max_agents'), false, 'a name the engine\'s own list holds belongs to no plugin')
+  /* And the merge keeps the built-in cell, so there is no plugin spec for those kinds to describe either. */
+  assert.equal(knobSpecs(declaredKnobSpecs(folders))['max_agents']?.default, 3, 'the built-in cell stays in force')
+})
+
+test('The recommended and applies_to cells lay onto printed entries only, like options and layers', async () => {
+  const knobs = await declaredKnobs()
+  const entries = withDeclaredKnobs(
+    parseConfigList('issue_pool_weight_limit = 40（项目 .superworker/config.json）'),
+    knobs,
+  )
+  const declared = knobs['issue_pool_weight_limit']
+  assert.deepEqual(entries['issue_pool_weight_limit'], {
+    value: '40', layer: 'project',
+    layers: declared.layers, recommended: 40, applies_to: ['code'],
+  }, 'the plugin\'s own cells ride the entry the reading holds')
+
+  /* Cells ride on readings and never stand alone: a key the tool did not print gets no entry. */
+  assert.deepEqual(withDeclaredKnobs({}, knobs), {})
 })
 
 test('Cells are laid onto the parsed entries: only keys the declaration knows, nothing fabricated for the rest', async () => {

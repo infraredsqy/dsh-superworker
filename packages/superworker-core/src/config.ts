@@ -49,12 +49,17 @@ import type { CyclePolicies, CycleRecord } from './types.ts';
  *   repository), so the agent there is told the directory is not a superworker project instead of being handed
  *   the main tree's settings. A relative path is resolved against the process's current directory.
  *
- * There are only four kinds: `number` (a positive numeric value), `integer` (a positive integer), `word` (a
+ * There are only five kinds: `number` (a positive numeric value), `integer` (a positive integer), `count`
+ * (a non-negative whole number, or the single word `unlimited` for "no bound at all"), `word` (a
  * word from a vocabulary), `switch` (on / off). The read side and the write side go through the same
  * `parseConfigValue` — a JSON value read from disk and a string handed in by a word pass the
  * same gate, so the boundary of a kind is written once, positivity included: number / integer take
  * positive values only (0 would put every reading over the bound), and a layer file carrying 0 or a
- * negative number is skipped on the read side exactly as `set` refuses it. The write side has one extra
+ * negative number is skipped on the read side exactly as `set` refuses it. `count` is the one kind
+ * that takes 0: there the stated 0 is "this many, and that is none" — a value in force, never the
+ * alias of an absence — and `unlimited` states a bound that is not there at all, while `unset` still
+ * means "this layer says nothing" and falls through to the layer below or the factory default. The
+ * write side has one extra
  * rule: `off` is a value for a switch, and for a non-switch kind writing `off` is refused just like
  * writing any other word outside the vocabulary — taking a layer off is the job of `unset`.
  *
@@ -148,8 +153,8 @@ export interface ConfigNamespace {
 
 // ── the knob list: kind, layers, default ─────────────────────────────────────
 
-/** The kind of a value: numeric / integer / word / switch, four and no others. */
-export type ConfigKind = 'number' | 'integer' | 'word' | 'switch';
+/** The kind of a value: numeric / integer / count / word / switch, five and no others. */
+export type ConfigKind = 'number' | 'integer' | 'count' | 'word' | 'switch';
 
 /** The layer names on the resolution chain, narrowest first. */
 export type ConfigLayerName = 'node' | 'cycle' | 'project' | 'global';
@@ -186,6 +191,15 @@ export interface KnobSpec {
    * disk. Absent means the value rides in `policies`, like every other line-layer knob.
    */
   readonly recordSlot?: 'kind';
+  /**
+   * The value a plugin recommends for its knob, stated beside the factory default as display
+   * metadata: the host bridges it to the settings pane, and nothing in the engine reads it as a
+   * value in force. Only a value of the knob's own kind is folded into the cell (`tables.ts`
+   * `knobSpecOf`), and a stated one that cannot be honoured is a declaration problem
+   * (`declare.ts`), so no caller ever sees a recommendation the knob could not take. Absent on the
+   * engine's own cells: a built-in setting states no recommendation.
+   */
+  readonly recommended?: ConfigValue;
   readonly summary: string;
 }
 
@@ -363,7 +377,10 @@ function knobOf(
  * A numeric kind takes positive values only — `integer` at least 1, `number` above 0 — and that boundary
  * is written here, once: the write gate and the layer-file reading both come through this function, so a
  * hand-written `-1` on disk is skipped exactly as `set` refuses it instead of being read as a value in
- * force.
+ * force. `count` is the one exception, and a spelled-out one: it takes a whole number 0 and up — the
+ * stated 0 means "this many, and that is none" — plus the exact word `unlimited` for a bound that is
+ * not there at all; `unset` stays outside this gate as the way a layer says nothing at all, so a count
+ * knob's 0, `unlimited` and unset are three different answers.
  */
 export function parseConfigValue(
   kind: ConfigKind,
@@ -381,6 +398,23 @@ export function parseConfigValue(
     if (typeof value === 'number') {
       if (literal !== undefined && !/^-?\d+$/.test(literal)) return null;
       return Number.isInteger(value) && value >= 1 ? value : null;
+    }
+    return null;
+  }
+  if (kind === 'count') {
+    // The word is exact: `unlimited` is the one spelling of "no bound at all", and every other
+    // word is refused just as it is for the word kinds. A numeric string parses like an integer's,
+    // down to the on-disk literal rule — `2.5` or `4.0` written into a count cell is not taken.
+    if (typeof value === 'boolean') return null;
+    if (typeof value === 'string') {
+      const text = value.trim();
+      if (text === 'unlimited') return 'unlimited';
+      if (!/^[+-]?\d+(?:_\d+)*$/.test(text)) return null;
+      value = Number(text.replace(/_/g, ''));
+    }
+    if (typeof value === 'number') {
+      if (literal !== undefined && !/^-?\d+$/.test(literal)) return null;
+      return Number.isInteger(value) && value >= 0 ? value : null;
     }
     return null;
   }
@@ -419,6 +453,7 @@ function refuseMessage(key: string, spec: KnobSpec, value: unknown): string {
   const read = JSON.stringify(value) ?? String(value);
   if (spec.kind === 'number') return `${key} wants a positive number, but read ${read}`;
   if (spec.kind === 'integer') return `${key} wants a positive integer, but read ${read}`;
+  if (spec.kind === 'count') return `${key} wants a count (a whole number 0 or up, or unlimited), but read ${read}`;
   if (spec.kind === 'switch') return `${key} wants on or off, but read ${read}`;
   if (spec.values !== undefined) {
     return `${key} wants one of ${JSON.stringify(spec.values)}, but read ${read}`;

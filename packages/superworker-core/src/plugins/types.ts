@@ -7,8 +7,11 @@ import type { PluginBase } from './base.ts';
  * sets of declaration keys, the shape of an offer / gate / command, and the context the host hands to an
  * implementation. The closed sets and vocabularies are fixed cell by cell:
  *
- * - **four kinds and no others** (number / integer / word / switch): a declared kind cell may only use these
- *   four, and a fifth would be a change to the core that must not come in with a plugin.
+ * - **five kinds and no others** (number / integer / count / word / switch): a declared kind cell may only use these
+ *   five, and a sixth would be a change to the core that must not come in with a plugin. `count` is the
+ *   grammar of a ceiling a plugin can lift: a whole number 0 and up (0 = "never", a value in force) or
+ *   the exact word `unlimited` (no bound), with `unset` — the key off the layer — left as the way a
+ *   layer says nothing and the factory default answers.
  * - **three timings** (close / dispatch / cycle_drain) and **two actions** (insert / block), the two axes making
  *   one cell: the cells the core really serves are (close, insert), (cycle_drain, insert) and (dispatch, block).
  *   A declaration outside that table is refused as a declaration problem, so every cell the vocabulary accepts
@@ -61,8 +64,8 @@ export const DECLARATION_KEYS: readonly string[] = [
   'merge',
 ];
 
-/** The closed set of keys of a knob cell (an unknown key is refused). `default` is on the list and is always stated: `null` is the one spelling for "no factory value". */
-export const KNOB_CELL_KEYS: readonly string[] = ['kind', 'default', 'values', 'layers', 'summary'];
+/** The closed set of keys of a knob cell (an unknown key is refused). `default` is on the list and is always stated: `null` is the one spelling for "no factory value". `recommended` is the optional display metadata the host bridges to the settings pane. */
+export const KNOB_CELL_KEYS: readonly string[] = ['kind', 'default', 'values', 'layers', 'recommended', 'summary'];
 
 /** The closed set of keys of a reading cell. */
 export const READING_CELL_KEYS: readonly string[] = ['source', 'ask', 'when_knob'];
@@ -96,6 +99,13 @@ export interface PluginKnobCell {
   readonly default: unknown;
   readonly values?: unknown;
   readonly layers?: unknown;
+  /**
+   * The recommended value of this knob, display metadata only: the host bridge lays it on the
+   * settings reading and the pane offers it, while the engine itself never reads it as a value in
+   * force. Optional (`null` reads as absent, like `layers`), and when stated it has to be a value
+   * of the knob's own kind — a recommendation the knob could not take is a declaration problem.
+   */
+  readonly recommended?: unknown;
   readonly summary?: unknown;
 }
 
@@ -130,6 +140,7 @@ export interface PluginDeclaration {
   readonly enable_knob?: unknown;
   readonly timing?: unknown;
   readonly action?: unknown;
+  readonly applies_to?: unknown;
   readonly commands?: unknown;
   readonly sources?: unknown;
   readonly files?: unknown;

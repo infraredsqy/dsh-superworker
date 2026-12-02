@@ -77,7 +77,24 @@ const CASES: readonly Case[] = [
     decl: closeInsertDecl({
       knobs: { plugin_on: { kind: 'boolean', default: 'on', summary: 's' } },
     }),
-    expect: 'which is not one of [number, integer, word, switch]',
+    expect: 'which is not one of [number, integer, count, word, switch]',
+  },
+  {
+    name: 'a recommended that is not of its kind',
+    decl: closeInsertDecl({
+      knobs: { plugin_on: { kind: 'switch', default: 'on', recommended: 'maybe', summary: 's' } },
+    }),
+    expect: 'has a recommended that is not a switch',
+  },
+  {
+    name: 'a recommended outside a word knob\'s vocabulary',
+    decl: closeInsertDecl({
+      knobs: {
+        plugin_on: { kind: 'switch', default: 'on', summary: 's' },
+        plugin_word: { kind: 'word', values: ['a', 'b'], default: 'a', recommended: 'z', summary: 's' },
+      },
+    }),
+    expect: 'has a recommended that is not a word',
   },
   {
     name: 'a combination outside the cell table (stopped at the close)',
@@ -330,6 +347,42 @@ describe('closed-set declaration checks: each class turns red', () => {
       expect(sentence).toContain('no default');
       expect(usable(folder)).toBe(false);
       expect(Object.hasOwn(declaredKnobSpecs([folder]), 'plugin_on')).toBe(false);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a knob may state a recommended value: it rides the merged spec, and only a value of its own kind folds', async () => {
+    const lab = makeLab('superworker-plugin-declare-');
+    try {
+      const decl = closeInsertDecl({
+        knobs: {
+          plugin_on: { kind: 'switch', default: 'on', recommended: 'off', summary: 's' },
+          plugin_count: { kind: 'count', default: 1, recommended: 3, summary: 's' },
+          plugin_plain: { kind: 'number', default: null, summary: 'no recommendation stated' },
+        },
+      });
+      const folder = await folderOf(lab, 'probe', decl, {}, false);
+      expect(declarationProblems(folder)).toEqual([]);
+      expect(usable(folder)).toBe(true);
+      const specs = declaredKnobSpecs([folder]);
+      expect(specs['plugin_on']?.recommended).toBe('off');
+      expect(specs['plugin_count']?.recommended).toBe(3);
+      expect(specs['plugin_plain']?.recommended).toBeUndefined();
+
+      // The recommended cell is metadata, never a value in force: a stated one the knob could not
+      // take is a declaration problem (the whole plugin takes no part until it is fixed), while the
+      // knob itself keeps out of no list — only the broken recommendation is not carried.
+      const broken = closeInsertDecl({
+        knobs: { plugin_on: { kind: 'switch', default: 'on', recommended: 1, summary: 's' } },
+      });
+      const badFolder = await folderOf(lab, 'probe2', broken, {}, false);
+      const sentence = declarationProblems(badFolder).join('\n');
+      expect(sentence).toContain('plugin "probe2"');
+      expect(sentence).toContain('knob "plugin_on"');
+      expect(sentence).toContain('has a recommended that is not a switch');
+      expect(usable(badFolder)).toBe(false);
+      expect(declaredKnobSpecs([badFolder])['plugin_on']?.recommended).toBeUndefined();
     } finally {
       lab.cleanup();
     }
