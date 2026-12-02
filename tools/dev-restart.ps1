@@ -3,7 +3,7 @@
 #
 #   # from a LIVE SESSION, launch detached (WMI) - do NOT run this script directly in-session:
 #   pwsh -NoProfile -Command "Invoke-CimMethod -ClassName Win32_Process -MethodName Create `
-#     -Arguments 'pwsh -NoProfile -File <repo>\tools\dev-restart.ps1 -GraceSeconds 20'"
+#     -Arguments @{ CommandLine = 'pwsh -NoProfile -File <repo>\tools\dev-restart.ps1 -GraceSeconds 20' }"
 #
 # Log hygiene: at every start the log is trimmed to its last -LogKeepLines lines (default 100),
 # and the verify step appends only the plugin line it matched - never the full profile dump.
