@@ -78,11 +78,14 @@ function Compare-AreaFingerprint {
   param([Parameter(Mandatory=$true)]$Before, [Parameter(Mandatory=$true)]$After)
   $changed = New-Object System.Collections.Generic.List[string]
   foreach ($rel in $After.entries.Keys) {
-    if (-not $Before.entries.ContainsKey($rel)) { $changed.Add("+$rel") ; continue }
+    # .Contains (not .ContainsKey): entries may be a plain Hashtable or an [ordered]@{} (the
+    # fingerprint action's -CompareWith deserializes the snapshot into ordered dictionaries), and
+    # this host's method binding does not expose ContainsKey on OrderedDictionary.
+    if (-not $Before.entries.Contains($rel)) { $changed.Add("+$rel") ; continue }
     if ($Before.entries[$rel] -ne $After.entries[$rel]) { $changed.Add("~$rel") }
   }
   foreach ($rel in $Before.entries.Keys) {
-    if (-not $After.entries.ContainsKey($rel)) { $changed.Add("-$rel") }
+    if (-not $After.entries.Contains($rel)) { $changed.Add("-$rel") }
   }
   return @($changed | Sort-Object)
 }
@@ -134,11 +137,14 @@ function Get-TouchedPathsBetweenScans {
   param([Parameter(Mandatory=$true)]$Before, [Parameter(Mandatory=$true)]$After)
   $touched = New-Object System.Collections.Generic.List[string]
   foreach ($rel in $After.entries.Keys) {
-    if (-not $Before.entries.ContainsKey($rel)) { $touched.Add([string]$rel) ; continue }
+    # .Contains, not .ContainsKey: entries may be a plain Hashtable or an [ordered]@{}, and this
+    # host's method binding does not expose ContainsKey on OrderedDictionary. Contains means the
+    # same thing (key lookup) on both.
+    if (-not $Before.entries.Contains($rel)) { $touched.Add([string]$rel) ; continue }
     if ([string]$Before.entries[$rel] -ne [string]$After.entries[$rel]) { $touched.Add([string]$rel) }
   }
   foreach ($rel in $Before.entries.Keys) {
-    if (-not $After.entries.ContainsKey($rel)) { $touched.Add([string]$rel) }
+    if (-not $After.entries.Contains($rel)) { $touched.Add([string]$rel) }
   }
   return @($touched | Sort-Object -Unique)
 }
@@ -391,7 +397,8 @@ function Get-MainHomeFingerprint {
 }
 
 # Lightweight scan for the witness set: takes only "relative path -> length|mtime", never reads
-# content (same shape as the full fingerprint's readings; the criteria read the full one).
+# content. Same entry shape as the full fingerprint's readings minus content; the gate's criteria
+# compare these scans directly — the full-content fingerprint lives only in the manual action.
 function Get-MainHomeMetaScan {
   param([Parameter(Mandatory = $true)][string]$MainHome)
   $areas = [ordered]@{}
@@ -484,8 +491,8 @@ function Get-MainHomeCriterion {
     if (-not $verdict.passed) { $passed = $false }
   }
   $lines.Add("live-write witness (paths that changed during an observation window opened while no testbed instance was running): $(@($LiveWitness).Count)")
-  $lines.Add("  window 1 before the run (lightweight scan -> full fingerprint): $(@($WindowBeforeRun.Values | ForEach-Object { $_.Count } | Measure-Object -Sum).Sum) path(s)")
-  $lines.Add("  window 2 after the run (lightweight scan -> full fingerprint, instance already stopped): $(@($WindowAfterRun.Values | ForEach-Object { $_.Count } | Measure-Object -Sum).Sum) path(s)")
+  $lines.Add("  window 1 before the run (lightweight scan -> lightweight scan, dwell between): $(@($WindowBeforeRun.Values | ForEach-Object { $_.Count } | Measure-Object -Sum).Sum) path(s)")
+  $lines.Add("  window 2 after the run (lightweight scan -> lightweight scan, dwell between, instance already stopped): $(@($WindowAfterRun.Values | ForEach-Object { $_.Count } | Measure-Object -Sum).Sum) path(s)")
   foreach ($item in (@($LiveWitness) | Sort-Object)) { $lines.Add("live witness -> $item") }
   # After the final stop there must be no listener or process of this testbed left: this check is
   # what makes the "foreign changes" claim above hold.
