@@ -146,8 +146,9 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.plugin.test-audit.name': 'Test duration audit',
   'settings.plugin.test-audit.desc': 'Insert an optimization node when full test suite duration crosses the limit. Off by default; turn it on in Advanced.',
   'settings.plugin.test-audit.scope': '1 skill',
-  /* The one mark that is not a word of the reader's language: the drawer names the two inspections
-   * that are still being changed in the trade's own term, in both locales. */
+  /* The mark on an inspection whose shape is still moving: a word of the reader's language, so each
+   * table names the state for itself. It says how settled the feature is, never whether it starts
+   * installed. */
   'settings.plugin.experimental': 'experimental',
 
   /* ── Words shared across the panes ────────────────────────────────────────────────────────── */
@@ -278,6 +279,7 @@ export const en: Readonly<Record<WordKey, string>> = {
 
   /* ── Project settings ─────────────────────────────────────────────────────────────────────── */
   'config.scope.aria': 'Settings scope',
+  'config.grip.aria': 'Width of the settings column',
   'config.scope.project': 'Project defaults',
   'config.scope.line': 'One pipeline',
   'config.section.common': 'Common',

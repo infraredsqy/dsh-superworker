@@ -171,9 +171,10 @@ export const zh = {
   'settings.plugin.test-audit.name': '测试耗时度量',
   'settings.plugin.test-audit.desc': '全量测试耗时越线时，自动插入优化节点。默认关闭，在高级设置里开启。',
   'settings.plugin.test-audit.scope': '1 项技能',
-  /* The one mark that is not a word of the reader's language: the drawer names the two inspections
-   * that are still being changed in the trade's own term, in both locales. */
-  'settings.plugin.experimental': 'experimental',
+  /* The mark on an inspection whose shape is still moving: a word of the reader's language, so each
+   * table names the state for itself. It says how settled the feature is, never whether it starts
+   * installed. */
+  'settings.plugin.experimental': '实验性',
 
   /* ── Words shared across the panes ────────────────────────────────────────────────────────── */
   'common.settings': '设置',
@@ -308,6 +309,7 @@ export const zh = {
    * what a reader changes week to week from what a project sets once. The folded block's caption is
    * the only place the page says what is inside it — the head cannot name three kinds of row. */
   'config.scope.aria': '设置作用域',
+  'config.grip.aria': '设置列的宽度',
   'config.scope.project': '项目默认',
   'config.scope.line': '单条管线',
   'config.section.common': '常用',

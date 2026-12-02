@@ -300,10 +300,11 @@ function PluginToggleRow(props: {
     <div className="superworker-settings-plugin-row">
       <div className="superworker-settings-text">
         <div className="superworker-settings-plugin-meta">
-          <span className="superworker-settings-label">{name}</span>
+          {/* The mark leads the name it qualifies: it is read before the word, not after it. */}
           {props.item.experimental === true
             ? <span className="superworker-settings-plugin-tag">{t('settings.plugin.experimental')}</span>
             : null}
+          <span className="superworker-settings-label">{name}</span>
           <span className="superworker-settings-plugin-id">{props.item.id}</span>
           <span className="superworker-settings-plugin-scope">{t(props.item.scope)}</span>
         </div>

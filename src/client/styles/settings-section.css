@@ -250,14 +250,30 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.superworker-settings-page .superworker-settings-plugin-scope,
-.superworker-settings-page .superworker-settings-plugin-tag {
+.superworker-settings-page .superworker-settings-plugin-scope {
   font-size: 11px;
   line-height: 16px;
   color: var(--dsw-alias-label-secondary);
   background: var(--dsw-alias-bg-layer-2);
   padding: 1px 7px;
   border-radius: var(--dsw-radius-xs);
+}
+
+/* The mark on an inspection whose shape is still moving: the section's one "in play" blue, framed
+ * so it is met before the name it qualifies. The word is that blue read toward the reading ink —
+ * the theme's link step alone is a 4.2:1 word on the light palette, and this one is 11px — and the
+ * frame is the same ink as the word, so the box and its word are one colour rather than two. The
+ * frame is 1px because a hue-carrying edge is never a hairline, and the ground is that blue at a
+ * twelfth, enough to fill the frame and not enough to shout. */
+.superworker-settings-page .superworker-settings-plugin-tag {
+  font-size: 11px;
+  line-height: 16px;
+  color: color-mix(in srgb, var(--dsw-alias-link) 78%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-link) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-link) 78%, var(--dsw-alias-label-primary));
+  padding: 0 6px;
+  border-radius: var(--dsw-radius-xs);
+  white-space: nowrap;
 }
 
 .superworker-settings-page .superworker-settings-adv-footer {

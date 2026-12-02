@@ -218,8 +218,8 @@ workspace with a live `.superworker/` record (this repository has one):
   acceptance review, the file split and the test audit — start uninstalled, so the folded block's
   head counts `已启用 3 / 6` on a fresh machine and one press there installs one of them everywhere
   at once (the panel's disabled list is the machine's, not a workspace's); the two still being
-  changed carry the mark `experimental` beside their name, which says how settled the feature is
-  and never whether it starts installed. A value set on the scope in hand wears the override ink on
+  changed lead their own name with a framed blue `实验性` mark (`experimental` in English), which says
+  how settled the feature is and never whether it starts installed. A value set on the scope in hand wears the override ink on
   its label and leaves the way off this layer as plain text beside the control — reset on the
   project, inherit again on a line — and the folded block wears that ink on its own head while a
   value inside was set here. The four inspections state their own thresholds (1500 lines, 1 review

@@ -576,11 +576,12 @@ test('the row\'s own words exist in both languages, and both tables carry the sa
   /* The key sets are compile-checked identical; this is the same claim at runtime, so a table edited
    * in one language alone fails here rather than at the next build. */
   assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
-  /* The one mark that stays in the trade's own word in both languages: the drawer names the two
-   * inspections still being changed `experimental`. A translation would invent a word for a state
-   * the reader has no name for, and the two sheets would then draw two different states. */
-  assert.equal(zh['settings.plugin.experimental'], 'experimental')
+  /* The mark the drawer puts on an inspection whose shape is still moving is a word of the reader's
+   * language, so each table names the state for itself: what is pinned here is that the two are two
+   * words, not the English term drawn twice. */
   assert.equal(en['settings.plugin.experimental'], 'experimental')
+  assert.notEqual(zh['settings.plugin.experimental'], en['settings.plugin.experimental'])
+  assert.match(zh['settings.plugin.experimental'], /^[\u4e00-\u9fff]+$/, 'the Chinese table says the mark in Chinese')
 })
 
 test('prefs no longer carries POLICY_KEYS: no second policy-key list on the panel side', async () => {
