@@ -15,8 +15,11 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs } from 'superworker-core'
+import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs, loadPlugins } from 'superworker-core'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
+import { PANEL_PREF_DEFAULTS } from '../src/host/settings-fields.ts'
+import { disabledPluginsOf } from '../src/host/seams.ts'
+import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { declaredKnobs, knobOwnersOf, parseConfigList, withDeclaredKnobs } from '../src/host/project-config.ts'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
@@ -122,23 +125,74 @@ test('A plugin-declared word knob\'s vocabulary rides the same read: the pipelin
   assert.deepEqual(knobs['answer']?.options, ['technical', 'plain'], 'the plugin\'s word knob is read off the shipped declaration, not dropped')
 })
 
-test('A plugin knob\'s recommended value and its plugin\'s applies_to ride the same declaration read', async () => {
+test('The four inspections state a factory number in their own declaration, and no recommended copy beside it', async () => {
+  /* The number a line is judged against has one home: the declaration's `default`, the last layer of
+   * the chain every workspace and every pipeline reads. The settings page writes the project and the
+   * line layers only, so a declaration that stated no number would leave every fresh project on a
+   * warning triangle. Read through the engine's own merge, over the folders this package ships. */
+  const scan = await loadPlugins(shippedPluginsDir())
+  const specs = knobSpecs(declaredKnobSpecs(scan.folders))
+  const factory = {
+    split_line_threshold: 1500,
+    max_review_rounds: 1,
+    issue_pool_weight_limit: 40,
+    test_seconds_limit: 60,
+  }
+  for (const [key, value] of Object.entries(factory)) {
+    assert.equal(specs[key]?.default, value, `${key}: the declaration carries its factory number`)
+    assert.equal(specs[key]?.recommended, undefined, `${key}: one number, one home — no recommended copy beside the factory number`)
+  }
+
+  /* The rest of the four inspections' shape is the same shape: each names a switch and its line, each
+   * subscribes to code lines, and the switch stays on so installing the plugin is the consent. */
+  const subscribed = ['issue_pool', 'issue_pool_weight_limit', 'test_audit', 'test_seconds_limit', 'file_split', 'split_line_threshold']
+  for (const key of subscribed) {
+    assert.ok(key in specs, `${key}: declared by a shipped inspection`)
+  }
   const knobs = await declaredKnobs()
-
-  /* The shipped declarations own these cells — the issue pool recommends a weighted-sum line of 40,
-   * test-audit recommends 10 seconds, and both plugins subscribe to code lines. The host reads them
-   * off the declaration the engine answers from; it spells no copy of either number. */
-  assert.equal(knobs['issue_pool_weight_limit']?.recommended, 40, 'the issue pool\'s recommended weighted-sum line')
-  assert.deepEqual(knobs['issue_pool_weight_limit']?.applies_to, ['code'], 'the issue pool subscribes to code lines')
-  assert.equal(knobs['test_seconds_limit']?.recommended, 10, 'the test-audit\'s recommended seconds line')
-  assert.deepEqual(knobs['test_seconds_limit']?.applies_to, ['code'], 'the test-audit subscribes to code lines')
-
-  /* A built-in setting states neither: no recommendation, no plugin subscription — for every engine knob,
-   * not just the one this case happens to contrast. */
+  for (const key of ['issue_pool_weight_limit', 'test_seconds_limit']) {
+    assert.deepEqual(knobs[key]?.applies_to, ['code'], `${key}: the inspection subscribes to code lines`)
+  }
   for (const key of Object.keys(BUILTIN_KNOBS)) {
     assert.equal(knobs[key]?.recommended, undefined, `${key}: a built-in setting states no recommendation`)
     assert.equal(knobs[key]?.applies_to, undefined, `${key}: a built-in setting subscribes to no plugin`)
   }
+})
+
+test('Installing an inspection enables it everywhere: its knobs arrive already switched on and already numbered', async () => {
+  /* The panel's disabled list is machine-wide, and the settings page is its one writer. Reading the
+   * table with that list is what the project page does: a disabled plugin contributes no knobs at all,
+   * so its rows do not exist. Taking one name off the list is the whole install, and the declaration's
+   * own cells are what the reader then sees in force — no workspace, no second switch. */
+  const shipped = PANEL_PREF_DEFAULTS.disabledPlugins
+  const off = await declaredKnobs([...shipped])
+  for (const key of ['review_auto', 'max_review_rounds', 'file_split', 'split_line_threshold']) {
+    assert.equal(off[key], undefined, `${key}: an uninstalled inspection contributes no row`)
+  }
+
+  const installed = await declaredKnobs(shipped.filter((id) => id !== 'review'))
+  for (const key of ['review_auto', 'max_review_rounds']) {
+    assert.ok(key in installed, `${key}: installing the plugin is the one act that makes the row appear`)
+  }
+  assert.equal(installed['review_auto'] !== undefined, true)
+  const scan = await loadPlugins(shippedPluginsDir())
+  const specs = knobSpecs(declaredKnobSpecs(scan.folders))
+  assert.equal(specs['review_auto']?.default, 'on', 'the switch is already on: the drawer toggle is not a second switch to flip')
+  assert.equal(specs['max_review_rounds']?.default, 1, 'the line is already numbered: the review round happens at once')
+})
+
+test('The host reads the same factory list the panel does: no recorded list means the factory one, an empty one means everything installed', () => {
+  /* The panel's factory and the host's answer have to be one answer, or a machine with the settings
+   * document still unread would install the three inspections on the way in. */
+  assert.deepEqual([...disabledPluginsOf(null)], [...PANEL_PREF_DEFAULTS.disabledPlugins])
+  assert.deepEqual([...disabledPluginsOf({})], [...PANEL_PREF_DEFAULTS.disabledPlugins])
+  /* A recorded empty list is the reader's own answer: everything installed. */
+  assert.deepEqual([...disabledPluginsOf({ disabledPlugins: [] })], [])
+  /* Unwrapped from the volatile reference the host hands around, and kept in the panel's own order. */
+  assert.deepEqual(
+    [...disabledPluginsOf({ disabledPlugins: { get: () => ['test-audit', 'nope', 'review', 42] } })],
+    ['review', 'test-audit'],
+  )
 })
 
 test('Two plugins sharing a name: the kinds follow the folder the merge folds, so a broken first cell claims nothing', async () => {
@@ -177,12 +231,19 @@ test('A plugin naming a built-in setting owns no knob: the plugin\'s kinds never
 })
 
 test('The recommended and applies_to cells lay onto printed entries only, like options and layers', async () => {
+  /* The lay-on is what this case holds: a cell the table carries rides the entry the reading printed.
+   * The four shipped inspections state factory numbers now, so none of them states a recommendation —
+   * a hand-made table stands in for the third-party plugin that does. */
   const knobs = await declaredKnobs()
+  const table = {
+    ...knobs,
+    issue_pool_weight_limit: { ...knobs['issue_pool_weight_limit'], recommended: 40 },
+  }
   const entries = withDeclaredKnobs(
     parseConfigList('issue_pool_weight_limit = 40（项目 .superworker/config.json）'),
-    knobs,
+    table,
   )
-  const declared = knobs['issue_pool_weight_limit']
+  const declared = table['issue_pool_weight_limit']
   assert.deepEqual(entries['issue_pool_weight_limit'], {
     value: '40', layer: 'project',
     layers: declared.layers, recommended: 40, applies_to: ['code'],

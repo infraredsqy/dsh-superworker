@@ -28,9 +28,10 @@
  *    own review nodes, the work was judged and passed — the drain without a new insert **is** the
  *    archive, and the round ends here in silence;
  * 3. the ceiling (`max_review_rounds`): `unlimited` states no ceiling at all, `0` states that this
- *    line never runs a review round, and a layer that says nothing falls through to the factory 1 —
- *    the fail-safe cap. A line that has already had its last allowed round archives
- *    the same way — the cap round itself was the last, and it was asked to pass or to shelve;
+ *    line never runs a review round, and a chain that states no readable count is no line at all,
+ *    so the drain stays silent — the same answer a `0` gives. A line that has already had its last
+ *    allowed round archives the same way — the cap round itself was the last, and it was asked to
+ *    pass or to shelve;
  * 4. the fork grounds: the acceptance rounds are dispatched by the host half from a live routing
  *    conversation (Fork, and from the second round a Compact first). Without a host that stated it
  *    can fork (its capability file) and without the line's route-session anchor, there is no ground
@@ -126,14 +127,14 @@ export async function offer(ctx) {
   if (ctx.nodesInsertedBy(identity).length > 0) return null;
 
   // The ceiling (`max_review_rounds`, a count): `unlimited` = none; `0` = the line never runs a
-  // review round (the stated value "none of them", not an absence); anything the chain does not
-  // state falls to the factory 1 — the fail-safe cap. Past the ceiling the line archives — the cap
-  // round was the last. The count gate on the write side and the layer reading stores exactly these
-  // spellings, so the three never alias one another.
+  // review round (the stated value "none of them", not an absence). A chain that states no readable
+  // count is no line at all, and the answer is the `0` answer: the drain stays silent, exactly as
+  // the other inspections stay silent when their line is unstated. Past the ceiling the line
+  // archives — the cap round was the last. The count gate on the write side and the layer reading
+  // stores exactly these spellings, so the three never alias one another.
   const cap = await ctx.knob('max_review_rounds');
-  const ceiling = cap === 'unlimited'
-    ? null
-    : typeof cap === 'number' && Number.isInteger(cap) && cap >= 0 ? cap : 1;
+  if (cap !== 'unlimited' && !(typeof cap === 'number' && Number.isInteger(cap) && cap >= 0)) return null;
+  const ceiling = cap === 'unlimited' ? null : cap;
   if (ceiling !== null && rounds.length + 1 > ceiling) return null;
 
   // The fork grounds: without them the line archives, and the skip says so out loud (the raise is

@@ -250,7 +250,8 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.superworker-settings-page .superworker-settings-plugin-scope {
+.superworker-settings-page .superworker-settings-plugin-scope,
+.superworker-settings-page .superworker-settings-plugin-tag {
   font-size: 11px;
   line-height: 16px;
   color: var(--dsw-alias-label-secondary);

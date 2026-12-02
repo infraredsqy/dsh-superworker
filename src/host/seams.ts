@@ -31,6 +31,7 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type { AgentOptions, AgentRegistry } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
+  PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
   PLUGGABLE_PLUGIN_IDS,
   type PluggablePluginId,
@@ -961,14 +962,19 @@ export function panelSwitchOn(config: unknown, field: keyof typeof PANEL_PREF_FI
 /**
  * Normalize the list of disabled pluggable plugins off the line's resolved settings.
  * Unwraps a volatile reference when present and keeps only recognized plugin ids in canonical order.
+ *
+ * A settings object that records no list, or no settings object at all, answers the factory list: the
+ * three inspections that spend the reader's tokens start uninstalled, and a host that has not read the
+ * document yet must not install them by answering an empty list. A recorded empty list is the reader's
+ * own answer (everything installed) and reads back as itself.
  */
 export function disabledPluginsOf(config: unknown): readonly PluggablePluginId[] {
-  if (config === null || typeof config !== 'object') return []
+  if (config === null || typeof config !== 'object') return [...PANEL_PREF_DEFAULTS.disabledPlugins]
   const held = (config as Record<string, unknown>)[PANEL_PREF_FIELDS.disabledPlugins]
   const value = held !== null && typeof held === 'object' && typeof (held as { get?: unknown }).get === 'function'
     ? (held as { get: () => unknown }).get()
     : held
-  if (!Array.isArray(value) || value.length === 0) return []
+  if (!Array.isArray(value)) return [...PANEL_PREF_DEFAULTS.disabledPlugins]
   const set = new Set<string>(value.filter((entry): entry is string => typeof entry === 'string'))
   return PLUGGABLE_PLUGIN_IDS.filter((id) => set.has(id))
 }

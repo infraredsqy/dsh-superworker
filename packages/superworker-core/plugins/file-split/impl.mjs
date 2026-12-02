@@ -69,9 +69,6 @@ import { join } from 'node:path';
 /** The dedupe identity: the method name this plugin's nodes carry (their `inserted_by` cell). */
 export const IDENTITY = 'sw-split';
 
-/** The line-count line when nobody states one (the declaration's factory default, spelled here for the guard rails). */
-export const DEFAULT_THRESHOLD = 1500;
-
 /** How many bytes of the head decide binary or not — the same idea git uses. */
 const SNIFF_BYTES = 8000;
 
@@ -469,12 +466,20 @@ function targetLines(root, nodeId, file, base) {
   return countProjectFile(worktreeOf(root, nodeId, base), file);
 }
 
-/** The line-count line in force, as the knob chain states it: an unreadable value reads as the factory line. */
+/**
+ * The line-count line in force, as the knob chain states it, or `null` when no readable line stands
+ * anywhere on the chain.
+ *
+ * The declaration's own `default` is the last layer of that chain, so a project that states nothing
+ * still reads the factory line here -- this file spells no line of its own. A chain that states
+ * something unreadable (a word where a count belongs) is the same answer as a chain that states
+ * nothing: no line, no judgement, the close reads as it did before this plugin was installed.
+ */
 async function effectiveThreshold(ctx) {
   const knobThreshold = await ctx.knob('split_line_threshold');
   return typeof knobThreshold === 'number' && Number.isFinite(knobThreshold) && knobThreshold >= 1
     ? knobThreshold
-    : DEFAULT_THRESHOLD;
+    : null;
 }
 
 /**
@@ -547,6 +552,7 @@ export async function offer(ctx) {
     if (file === null) return null;
     if (closed.status === 'completed') {
       const threshold = await effectiveThreshold(ctx);
+      if (threshold === null) return null;
       const lines = targetLines(ctx.root, ctx.nodeId, file, ctx.base);
       if (lines !== null && lines >= threshold) {
         await writeVetos(ctx.root, ctx.base, { file, lines, node: ctx.nodeId }, null);
@@ -570,6 +576,7 @@ export async function offer(ctx) {
   if (liveInCycle.length > 0) return null;
 
   const threshold = await effectiveThreshold(ctx);
+  if (threshold === null) return null;
   const fine = fineValues(await ctx.base.projectSettings(ctx.root));
   const memory = await readVetos(ctx.root, ctx.base);
 

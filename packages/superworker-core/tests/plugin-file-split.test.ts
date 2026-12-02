@@ -12,7 +12,6 @@ import {
   DEFAULT_EXCLUDE_EXTS,
   DEFAULT_REGROW_LINES,
   DEFAULT_REGROW_RATIO,
-  DEFAULT_THRESHOLD,
   IDENTITY,
   binaryFile,
   countLines,
@@ -134,7 +133,6 @@ function memoryRaw(root: string): Record<string, { lines: number; at?: string; n
 
 describe('the filter: binary files, excluded directories and data suffixes never become candidates', () => {
   it('the factory lists carry the usual build, dependency and record directories plus the data suffixes', () => {
-    expect(DEFAULT_THRESHOLD).toBe(1500);
     for (const dir of ['node_modules', 'dist', 'build', '.git', '.superworker', 'vendor', 'target']) {
       expect(DEFAULT_EXCLUDE_DIRS, dir).toContain(dir);
     }
@@ -181,7 +179,7 @@ describe('the pick: at the line, past the veto, heaviest first, capped per close
   it('the factory line is 1500 and the cap is one: a file at 1499 lines waits, at 1500 it counts', () => {
     const changed = ['src/short.ts', 'src/exact.ts', 'src/long.ts'];
     expect(pickCandidates(changed, {
-      threshold: DEFAULT_THRESHOLD, fine, memory: {},
+      threshold: 1500, fine, memory: {},
       countOf: counts({ 'src/short.ts': 1499, 'src/exact.ts': 1500, 'src/long.ts': 1501 }),
     })).toEqual([{ file: 'src/long.ts', lines: 1501 }]);
   });

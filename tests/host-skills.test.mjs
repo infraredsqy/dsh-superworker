@@ -36,6 +36,7 @@ import { join } from 'node:path'
 import { loadPlugins, skillFolders } from 'superworker-core'
 import { apply } from '../src/host/index.ts'
 import { DEFAULT_LANGUAGE, SKILL_ROOT_RANK, manifestPathOf, shippedPluginsDir, skillRootOf } from '../src/host/skill-paths.ts'
+import { PANEL_PREF_DEFAULTS } from '../src/host/settings-fields.ts'
 import { readSkillFile } from '../src/host/skills/frontmatter.ts'
 import { manifestBackupPathOf, placedSkills } from '../src/host/skills/manifest.ts'
 import { installPluginSkills, installSkillsWhenReady } from '../src/host/skills/place.ts'
@@ -53,6 +54,18 @@ async function shippedPlugins() {
 async function declaredMethods() {
   const methods = new Set()
   for (const folder of await shippedPlugins()) for (const skill of skillFolders(folder)) methods.add(skill.method)
+  return [...methods].sort()
+}
+
+/**
+ * The methods a fresh machine installs: the three inspections that start uninstalled contribute no
+ * skill, so the placed set is the declared set minus theirs. Read off the same factory list the panel
+ * states, so an install and the settings page cannot disagree about what a new machine holds.
+ */
+async function factoryMethods() {
+  const scan = await loadPlugins(shippedPluginsDir(), [...PANEL_PREF_DEFAULTS.disabledPlugins])
+  const methods = new Set()
+  for (const folder of scan.folders) for (const skill of skillFolders(folder)) methods.add(skill.method)
   return [...methods].sort()
 }
 
@@ -566,7 +579,7 @@ test('The install path (m1): every install leaves one line — what was placed, 
     assert.equal(lines.length, 1, `one install should report one line: ${lines.join(' / ')}`)
     assert.match(lines[0], /^info: plugin skills placed/u)
     assert.match(lines[0], /manifest/u, 'the line does not leave the manifest location')
-    assert.match(lines[0], new RegExp(`${(await declaredMethods()).length} skill`, 'u'), 'the line does not say how many skills were placed')
+    assert.match(lines[0], new RegExp(`${(await factoryMethods()).length} skill`, 'u'), 'the line does not say how many skills were placed')
     dispose()
     assert.equal(existsSync(manifestPathOf(h.dsh)), false)
   } finally {
@@ -629,7 +642,7 @@ test('apply: the skill install hangs on this line\'s own fiber, on disk once ins
     assert.equal(reported.length, 1, `a finished install should leave one line: ${reported.join(' / ')}`)
     assert.deepEqual(
       placedSkills(h.dsh).manifest.skills.map((one) => one.name).sort(),
-      (await declaredMethods()).sort(),
+      (await factoryMethods()).sort(),
     )
     dispose()
     assert.equal(existsSync(manifestPathOf(h.dsh)), false)

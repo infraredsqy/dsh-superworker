@@ -125,9 +125,14 @@ export function prefsFromSection(section: unknown): PanelPrefs {
   const lens = held[PANEL_PREF_FIELDS.mapLens]
   const inject = held[PANEL_PREF_FIELDS.injectInstructions]
   const rawDisabled = held[PANEL_PREF_FIELDS.disabledPlugins]
-  const disabledSet = new Set<string>(
-    Array.isArray(rawDisabled) ? rawDisabled.filter((entry): entry is string => typeof entry === 'string') : [],
-  )
+  /* A document that records a list is read as that list, an empty one included (the reader installed
+   * everything). A document with nothing recorded there falls back to the factory list, the way every
+   * other field falls back to its factory value: the three inspections that spend the reader's tokens
+   * start uninstalled, and a panel must not install them by reading a document that says nothing. */
+  const recordedDisabled: readonly string[] = Array.isArray(rawDisabled)
+    ? rawDisabled.filter((entry): entry is string => typeof entry === 'string')
+    : DEFAULT_PREFS.disabledPlugins
+  const disabledSet = new Set<string>(recordedDisabled)
   const disabledPlugins = PLUGGABLE_PLUGIN_IDS.filter((id) => disabledSet.has(id))
   const drawn = NODE_MODES.includes(mode as NodeMode) ? (mode as NodeMode) : null
   return {

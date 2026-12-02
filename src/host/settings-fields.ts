@@ -190,7 +190,13 @@ export const PANEL_PREF_DEFAULTS = {
    * the pool opens on what still waits on a decision, and the history is the reader's ask. */
   showClosedSparks: false,
   injectInstructions: true,
-  disabledPlugins: [] as readonly PluggablePluginId[],
+  /* The three inspections that spend the reader's own tokens -- the acceptance review, the file
+   * split and the test audit -- start uninstalled. Installing one is a machine-wide act (this
+   * document is one document for every workspace), so the one click in the advanced drawer is the
+   * consent, and no workspace has to be opened to give it again. The switches inside the
+   * declarations stay on: a plugin that is installed is a plugin that acts, and a second switch
+   * left off would make the drawer's toggle do nothing. */
+  disabledPlugins: ['review', 'file-split', 'test-audit'] as readonly PluggablePluginId[],
   /* The quick start has not been shown yet: the panel opens it once, and the reader's first answer
    * (Skip or Start) records it here — the panel's one memory, visible to the settings document like
    * every other value it keeps, and carried to another machine with it. */

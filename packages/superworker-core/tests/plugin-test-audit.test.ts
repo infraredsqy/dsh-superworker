@@ -180,9 +180,15 @@ describe('insertion at close: only over the line, one live node per cycle', () =
     }
   });
 
-  it('the cycle knob was never configured: nothing judged and nothing asked, the close goes on (a project that never configured the line is not touched by this plugin)', async () => {
+  it('no line stated anywhere: nothing judged and nothing asked, the close goes on (a third-party declaration that states no factory number is not touched by this plugin)', async () => {
     const { lab, nodeId } = await seeded('sw-test-audit-', { reading: { test_seconds: 900 }, line: 'unset' });
     try {
+      /* The shipped declaration states 60 seconds, so "unstated" is laid down by taking that cell
+       * out of the copied folder: the number a plugin judges against has its one home there. */
+      const path = join(lab.root, 'plugins', 'test-audit', 'plugin.json');
+      const decl = JSON.parse(readFileSync(path, 'utf8')) as { knobs: Record<string, { default: unknown }> };
+      decl.knobs.test_seconds_limit.default = null;
+      writeFileSync(path, JSON.stringify(decl, null, 2), 'utf8');
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toEqual([]);
     } finally {

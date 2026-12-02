@@ -14,7 +14,7 @@
  */
 import * as React from 'react'
 import settingsSheet from 'virtual:superworker-settings-section'
-import { DEFAULT_SOURCE, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS } from './prefs.ts'
+import { DEFAULT_SOURCE, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS } from './prefs.ts'
 import type { PluggablePluginId, PrefField, PrefsForm, PrefsSource, PrefsStore } from './prefs.ts'
 import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
@@ -271,6 +271,10 @@ interface PluginItemSpec {
   readonly name: WordKey
   readonly desc: WordKey
   readonly scope: WordKey
+  /* A mark for an inspection still being changed under the reader's feet. It says how settled the
+   * feature is; whether it starts installed is a separate question, answered by the panel's own
+   * defaults. The two never stand in for each other. */
+  readonly experimental?: true
 }
 
 const WORKSPACE_PLUGINS: readonly PluginItemSpec[] = [
@@ -280,8 +284,8 @@ const WORKSPACE_PLUGINS: readonly PluginItemSpec[] = [
 ]
 
 const HOOK_PLUGINS: readonly PluginItemSpec[] = [
-  { id: 'review', name: 'settings.plugin.review.name', desc: 'settings.plugin.review.desc', scope: 'settings.plugin.review.scope' },
-  { id: 'file-split', name: 'settings.plugin.file-split.name', desc: 'settings.plugin.file-split.desc', scope: 'settings.plugin.file-split.scope' },
+  { id: 'review', name: 'settings.plugin.review.name', desc: 'settings.plugin.review.desc', scope: 'settings.plugin.review.scope', experimental: true },
+  { id: 'file-split', name: 'settings.plugin.file-split.name', desc: 'settings.plugin.file-split.desc', scope: 'settings.plugin.file-split.scope', experimental: true },
   { id: 'test-audit', name: 'settings.plugin.test-audit.name', desc: 'settings.plugin.test-audit.desc', scope: 'settings.plugin.test-audit.scope' },
 ]
 
@@ -297,6 +301,9 @@ function PluginToggleRow(props: {
       <div className="superworker-settings-text">
         <div className="superworker-settings-plugin-meta">
           <span className="superworker-settings-label">{name}</span>
+          {props.item.experimental === true
+            ? <span className="superworker-settings-plugin-tag">{t('settings.plugin.experimental')}</span>
+            : null}
           <span className="superworker-settings-plugin-id">{props.item.id}</span>
           <span className="superworker-settings-plugin-scope">{t(props.item.scope)}</span>
         </div>
@@ -329,6 +336,10 @@ function AdvancedSection(props: {
   const disabledSet = React.useMemo(() => new Set<PluggablePluginId>(props.disabledPlugins), [props.disabledPlugins])
   const total = PLUGGABLE_PLUGIN_IDS.length
   const enabledCount = total - disabledSet.size
+  /* The factory list, in the order the panel states: the one answer `Reset defaults` gives back, so
+   * the button and a fresh document can never disagree about where a machine starts. */
+  const factory = PANEL_PREF_DEFAULTS.disabledPlugins
+  const atFactory = factory.length === disabledSet.size && factory.every((id) => disabledSet.has(id))
 
   const togglePlugin = (id: PluggablePluginId): void => {
     const next = new Set(disabledSet)
@@ -341,8 +352,8 @@ function AdvancedSection(props: {
   }
 
   const resetDefaults = (): void => {
-    if (disabledSet.size === 0) return
-    props.write(PANEL_PREF_FIELDS.disabledPlugins, [])
+    if (atFactory) return
+    props.write(PANEL_PREF_FIELDS.disabledPlugins, [...factory])
   }
 
   return (
@@ -404,7 +415,7 @@ function AdvancedSection(props: {
             <button
               type="button"
               className="superworker-settings-reset"
-              disabled={disabledSet.size === 0}
+              disabled={atFactory}
               onClick={resetDefaults}
             >
               {t('settings.advanced.reset')}

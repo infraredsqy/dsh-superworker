@@ -10,11 +10,14 @@ import { fakeContext } from './helpers/plugin-lab';
 
 /**
  * The issue-pool plugin's close-time insert: it inserts only past the line, and right on the line
- * too (the comparison is >=); one live node per metric; with no line configured, below the line,
+ * too (the comparison is >=); one live node per metric; with no line stated, below the line,
  * or on a line that is not about code it stays quiet for the round (it does not even ask the
  * pool's command); with the switch off the whole round gives way; a pool that cannot be read is
  * never read as 0 (one WARNING, and the main path carries on). Engine work always happens in a
  * temp dir; the repo's plugin is copied into the temp project as it is.
+ *
+ * The declaration ships with the switch off and a weighted-sum line of 40 (the settings page's
+ * factory), so a case that wants the round to happen states the switch on and its own line.
  */
 
 const REPO_PLUGIN = new URL('../plugins/issue', import.meta.url);
@@ -78,6 +81,19 @@ function setConfig(values: Record<string, unknown>): void {
   writeFileSync(join(root, '.superworker', 'config.json'), JSON.stringify(values, null, 2), 'utf8');
 }
 
+/**
+ * Take the factory number out of the copied declaration, the one state in which a line can be
+ * unstated: the shipped four all carry a factory number, so "no line anywhere" is reachable only
+ * through a declaration that states none (what a third-party plugin may do). The scan is not cached,
+ * so the next close reads the edited folder.
+ */
+function unstateLine(key: string): void {
+  const path = join(root, 'plugins', 'issue', 'plugin.json');
+  const decl = JSON.parse(readFileSync(path, 'utf8')) as { knobs: Record<string, { default: unknown }> };
+  decl.knobs[key].default = null;
+  writeFileSync(path, JSON.stringify(decl, null, 2), 'utf8');
+}
+
 async function addHeldNode(title: string): Promise<string> {
   return (await superworker.ledger.dag.add({ title })).id;
 }
@@ -128,7 +144,7 @@ describe("the issue pool's close-time insert", () => {
     stageCycle('c1', [closed], 'code');
     putSignal('c1', closed);
     seedPool({ p1: row('p1', { severity: 'P1' }), p2: row('p2', { severity: 'P2' }) });
-    setConfig({ issue_pool_weight_limit: 4 });
+    setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
 
     const returned = await superworker.conductor.close({ cycle: 'c1', node: closed });
     expect(warningsOf(returned as object)).toEqual([]);
@@ -158,7 +174,7 @@ describe("the issue pool's close-time insert", () => {
     stageCycle('c1', [closed], 'code');
     putSignal('c1', closed);
     seedPool({ a: row('a', { severity: 'P2' }), b: row('b', { severity: 'P2' }) });
-    setConfig({ issue_pool_weight_limit: 4 });
+    setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
 
     await superworker.conductor.close({ cycle: 'c1', node: closed });
     expect((await graph()).some((rowNode) => rowNode.title === "Maintenance: the issue pool's weighted sum = 4, over the line 4")).toBe(true);
@@ -170,17 +186,20 @@ describe("the issue pool's close-time insert", () => {
     stageCycle('c1', [below], 'code');
     putSignal('c1', below);
     seedPool({ p2: row('p2', { severity: 'P2' }) });
-    setConfig({ issue_pool_weight_limit: 4 });
+    setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
     const returnedBelow = await superworker.conductor.close({ cycle: 'c1', node: below });
     expect((await graph()).some((rowNode) => String(rowNode.title).startsWith('Maintenance:'))).toBe(false);
     expect(warningsOf(returnedBelow as object)).toEqual([]);
 
-    // No line configured: not even one pool command starts — and with the pool left as unreadable bytes it says nothing either.
+    // No line stated anywhere: not even one pool command starts — and with the pool left as
+    // unreadable bytes it says nothing either. The factory number goes first, so this is really the
+    // unstated line.
     const unlined = await addHeldNode('no line configured');
     stageCycle('c2', [unlined], 'code');
     putSignal('c2', unlined);
     breakPool();
-    setConfig({});
+    unstateLine('issue_pool_weight_limit');
+    setConfig({ issue_pool: 'on' });
     const returnedUnlined = await superworker.conductor.close({ cycle: 'c2', node: unlined });
     expect(warningsOf(returnedUnlined as object)).toEqual([]);
     expect((await graph()).some((rowNode) => String(rowNode.title).startsWith('Maintenance:'))).toBe(false);
@@ -202,7 +221,7 @@ describe("the issue pool's close-time insert", () => {
     putSignal('c1', first);
     putSignal('c2', second);
     seedPool({ p1: row('p1', { severity: 'P1' }), p2: row('p2', { severity: 'P2' }) });
-    setConfig({ issue_pool_weight_limit: 4 });
+    setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
 
     await superworker.conductor.close({ cycle: 'c1', node: first });
     await superworker.conductor.close({ cycle: 'c2', node: second });
@@ -230,7 +249,7 @@ describe("the issue pool's close-time insert", () => {
     stageCycle('c1', [closed], 'code');
     putSignal('c1', closed);
     breakPool();
-    setConfig({ issue_pool_weight_limit: 4 });
+    setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
 
     const returned = await superworker.conductor.close({ cycle: 'c1', node: closed });
     const warnings = warningsOf(returned as object);
@@ -248,7 +267,7 @@ describe("the issue pool's close-time insert", () => {
     const closed = await addHeldNode('the closed node');
     stageCycle('c1', [closed], 'code');
     putSignal('c1', closed);
-    setConfig({ issue_pool_weight_limit: 4 });
+    setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
 
     const returned = await superworker.conductor.close({ cycle: 'c1', node: closed });
     expect(warningsOf(returned as object)).toEqual([]);

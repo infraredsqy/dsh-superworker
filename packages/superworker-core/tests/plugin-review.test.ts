@@ -322,7 +322,8 @@ describe('the ceiling', () => {
   });
 
   it('unset falls through to the factory 1: a line that has had its one round archives', async () => {
-    // Nobody states the knob anywhere: the declaration's default 1 is in force — the fail-safe cap.
+    // Nobody states the knob anywhere: the declaration's default 1 is the last layer of the chain, so
+    // it is the line in force — the one round happened, and the drain that follows is the archive.
     const { lab, work, reviewIds } = await seeded('sw-review-fallback-', { rounds: 1 });
     try {
       const line = await closer(lab).close({ cycle: 'c1', node: work });

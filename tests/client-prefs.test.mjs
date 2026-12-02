@@ -47,6 +47,26 @@ import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
  * reads the write log (and notify / bump) the option adds. */
 const fakeForm = (initial) => fakeSettingsForm(initial, { writeLog: true })
 
+test('the three token-spending inspections start uninstalled, and the factory list names plugins that exist', () => {
+  /* The acceptance review, the file split and the test audit each insert nodes on their own at a
+   * close or a drain — work the reader pays for without asking. They start off, and the one place
+   * that says so is this document, which every workspace shares: switching one on in the drawer
+   * installs it everywhere at once. The three workspace plugins stay installed, the issue pool among
+   * them (its view and its command are read-only, and the repair insertion has a switch of its own). */
+  assert.deepEqual([...PANEL_PREF_DEFAULTS.disabledPlugins], ['review', 'file-split', 'test-audit'])
+  for (const id of PANEL_PREF_DEFAULTS.disabledPlugins) {
+    assert.ok(PLUGGABLE_PLUGIN_IDS.includes(id), `${id}: the factory states a plugin the panel really has`)
+  }
+  /* The other direction, so a new pluggable module cannot arrive installed by omission: every id
+   * outside the three is the factory set. */
+  assert.deepEqual(
+    PLUGGABLE_PLUGIN_IDS.filter((id) => !PANEL_PREF_DEFAULTS.disabledPlugins.includes(id)),
+    ['issue', 'instruction', 'spark'],
+  )
+  /* The browser half reads this table rather than a copy of it. */
+  assert.deepEqual([...DEFAULT_PREFS.disabledPlugins], [...PANEL_PREF_DEFAULTS.disabledPlugins])
+})
+
 test('the field table is exactly those keys, and the factory defaults line up item by item with the browser side', () => {
   assert.deepEqual(Object.keys(PANEL_PREF_DEFAULTS).sort(), Object.values(PANEL_PREF_FIELDS).sort())
   /* The words printed on the settings page and the panel: one entry per view. The table holds
@@ -89,7 +109,7 @@ test('a fully written settings document reads as those panel values', () => {
     otherStates: true,
     closedSparks: true,
     injectInstructions: false,
-    disabledPlugins: [],
+    disabledPlugins: DEFAULT_PREFS.disabledPlugins,
     guideSeen: true,
   })
 })
@@ -119,7 +139,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: [], guideSeen: false },
+    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false },
   )
   /* The spark filter is off unless the document says exactly `true`: an older document never named
    * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
@@ -300,7 +320,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: [], guideSeen: false })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)
@@ -556,6 +576,11 @@ test('the row\'s own words exist in both languages, and both tables carry the sa
   /* The key sets are compile-checked identical; this is the same claim at runtime, so a table edited
    * in one language alone fails here rather than at the next build. */
   assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
+  /* The one mark that stays in the trade's own word in both languages: the drawer names the two
+   * inspections still being changed `experimental`. A translation would invent a word for a state
+   * the reader has no name for, and the two sheets would then draw two different states. */
+  assert.equal(zh['settings.plugin.experimental'], 'experimental')
+  assert.equal(en['settings.plugin.experimental'], 'experimental')
 })
 
 test('prefs no longer carries POLICY_KEYS: no second policy-key list on the panel side', async () => {
