@@ -3,9 +3,11 @@
 #
 #   # from a LIVE SESSION, launch detached (WMI) - do NOT run this script directly in-session:
 #   pwsh -NoProfile -Command "Invoke-CimMethod -ClassName Win32_Process -MethodName Create `
-#     -Arguments 'pwsh -NoProfile -File <repo>\tools\dev-restart.ps1 -GraceSeconds 20'"
+#     -Arguments @{ CommandLine = 'pwsh -NoProfile -File <repo>\tools\dev-restart.ps1 -GraceSeconds 20' }"
 #
-# ============================================================================
+# Log hygiene: at every start the log is trimmed to its last -LogKeepLines lines (default 100),
+# and the verify step appends only the plugin line it matched - never the full profile dump.
+## ============================================================================
 # SAFETY - READ BEFORE TOUCHING THIS SCRIPT
 # ============================================================================
 # 1. Killing the listener on the web port KILLS the DSH instance that may be hosting an
@@ -32,7 +34,8 @@ param(
   [int]$GraceSeconds = 20,        # let the dying session flush its final report
   [string]$RepoRoot = '',         # default: repo containing this script
   [string]$LauncherPath = '',     # default: %USERPROFILE%\.dsh\launch-web.cmd
-  [string]$LogPath = ''           # default: <RepoRoot>\.tmp\dev-restart.log
+  [string]$LogPath = '',          # default: <RepoRoot>\.tmp\dev-restart.log
+  [int]$LogKeepLines = 100        # trim the log to its last N lines before this run appends
 )
 $ErrorActionPreference = 'Continue'
 if ($RepoRoot -eq '') { $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path }
@@ -44,7 +47,20 @@ function Log($m) {
   try { Add-Content -LiteralPath $LogPath -Value ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) } catch {}
 }
 
-Log ("dev-restart start pid=" + $PID + " dry=" + [bool]$Dry + " port=" + $Port + " grace=" + $GraceSeconds)
+# 0. Trim stale history before this run appends anything: the log used to grow by the full
+#    profile dump (about 1800 lines) on every run. Keep only the last -LogKeepLines lines.
+$trimNote = ''
+if ($LogKeepLines -gt 0 -and (Test-Path -LiteralPath $LogPath)) {
+  try {
+    $prev = @(Get-Content -LiteralPath $LogPath)
+    if ($prev.Count -gt $LogKeepLines) {
+      $prev | Select-Object -Last $LogKeepLines | Set-Content -LiteralPath $LogPath
+      $trimNote = " logTrim=" + $prev.Count + "->" + $LogKeepLines
+    }
+  } catch {}
+}
+
+Log ("dev-restart start pid=" + $PID + " dry=" + [bool]$Dry + " port=" + $Port + " grace=" + $GraceSeconds + $trimNote)
 Write-Output ("dev-restart: log at " + $LogPath)
 
 # 1. Grace period: the session that triggered us may still be writing its final report.
@@ -123,7 +139,9 @@ if (-not $SkipReinstall) {
 if (-not $SkipVerify -and -not $Dry) {
   try {
     $dump = (& dsh --profile $Profile --dump-config 2>&1) | Out-String
-    $dump | Add-Content -LiteralPath $LogPath
+    # Append only the plugin line as proof - the full dump is ~1800 lines of profile noise.
+    @($dump -split "`r?`n") | Where-Object { $_ -match [regex]::Escape($PluginName) } |
+      Add-Content -LiteralPath $LogPath
     if ($dump -match [regex]::Escape($PluginName)) { Log ("verify: " + $PluginName + " line present") }
     else { Log ("verify FAILED: " + $PluginName + " line MISSING from dump-config") }
   } catch { Log ("verify failed: " + $_.ToString()) }
