@@ -31,8 +31,7 @@
  *   left. The judgement is the same one for both, so a plan that says `wait`
  *   is never overridden and a second notice for a session already judged
  *   cannot open a second time: the claim the first pass wrote is what the
- *   re-read sees. The switch (`autoRelay`, default on) turns the trigger off;
- *   the button keeps working whatever the switch says.
+ *   re-read sees.
  *
  * The relay never throws into the event bus: a refused trigger logs one line
  * and the panel's button reports its own refusal to the reader.
@@ -43,8 +42,7 @@ import { open, type Executor } from 'superworker-core'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { executorOf, type SessionOpenOutcome } from './executor.ts'
 import type { RecordRefusalCode } from './failure.ts'
-import { busOf, logLineOf, messageOf, panelSwitchOn, workspaceRootOf } from './seams.ts'
-import { PANEL_PREF_FIELDS } from './settings-fields.ts'
+import { busOf, logLineOf, messageOf, workspaceRootOf } from './seams.ts'
 import { shippedPluginsDir } from './skill-paths.ts'
 
 /** The engine handle one dispatch-side call reads: `open`'s own answer, read off the open itself so this file carries no second name for it. */
@@ -91,26 +89,6 @@ function remember(session: string | undefined, workspaceRoot: string, cycle: str
  * refusal in front does not poison the line — the next call runs anyway.
  */
 let inFlight: Promise<unknown> = Promise.resolve()
-
-/**
- * The line's resolved settings, captured when the line loaded: the switch is
- * read off this object. The plugin context itself is not asked — on the real
- * host reading an undeclared property off the context proxy throws, and the
- * listener that reads it dies unseen, inside the event bus's per-listener
- * containment.
- */
-let lineConfig: unknown = undefined
-
-/**
- * Whether the switch says the relay may fire: absent surface or absent field
- * both read as on. The switch is a volatile settings field, read at the call
- * through the one reading this half spells (`panelSwitchOn` in `seams.ts`) —
- * the same reading the injection switch asks, so a flip lands on the next turn
- * end without a reload, on both switches alike.
- */
-function relayOn(): boolean {
-  return panelSwitchOn(lineConfig, PANEL_PREF_FIELDS.autoRelay)
-}
 
 /**
  * The executor seam one dispatch runs through: the native opener, with every
@@ -270,8 +248,7 @@ async function carryLine(
  * asks for it (`dispatch` / `open_node` to open or claim the next cell, `stop_pipeline` to park a line
  * that has nothing left). A plan that says `wait` is never overridden — the ticket owed, or the
  * session already out, is the caller's business — so a dead cell cannot be driven through, and the
- * two notices cannot double-dispatch: the first pass writes the claim the second one reads. The switch
- * is read on the spot — turning it off stops the next round, not a step already in flight. A refusal
+ * two notices cannot double-dispatch: the first pass writes the claim the second one reads. A refusal
  * is a log line, never a throw into the event bus: the plan's own note (or the panel's button) is
  * where a person acts.
  *
@@ -286,7 +263,6 @@ async function carryLine(
  * the one place in this file where an empty name would be read as "not named".
  */
 async function judge(ctx: Context, sessionId: SessionId, workspaceRoot: string, cycle: string): Promise<void> {
-  if (!relayOn()) return
   const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
   const plan = await dispatchHandleOf(ctx, sessionId, root).conductor.next({ cycle })
   if (plan.action !== 'dispatch' && plan.action !== 'open_node') return
@@ -311,8 +287,7 @@ async function judge(ctx: Context, sessionId: SessionId, workspaceRoot: string, 
  * works, only the automatic relay is absent. The returned disposer takes the
  * listeners back.
  */
-export function installRelay(ctx: Context, config?: unknown): () => void {
-  lineConfig = config
+export function installRelay(ctx: Context): () => void {
   const bus = busOf(ctx)
   if (bus === undefined) return () => undefined
   const offs: (() => void)[] = []

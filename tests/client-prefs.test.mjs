@@ -75,7 +75,6 @@ test('a fully written settings document reads as those panel values', () => {
     showArchived: true,
     showOtherStates: true,
     showClosedSparks: true,
-    autoRelay: false,
     injectInstructions: false,
   })
   assert.deepEqual(prefs, {
@@ -87,7 +86,6 @@ test('a fully written settings document reads as those panel values', () => {
     archived: true,
     otherStates: true,
     closedSparks: true,
-    autoRelay: false,
     injectInstructions: false,
     guideSeen: true,
   })
@@ -118,7 +116,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true, guideSeen: false },
+    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, guideSeen: false },
   )
   /* The spark filter is off unless the document says exactly `true`: an older document never named
    * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
@@ -126,10 +124,11 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.equal(prefsFromSection({ showClosedSparks: true }).closedSparks, true)
   assert.equal(prefsFromSection({ showClosedSparks: 'yes' }).closedSparks, false)
   assert.equal(prefsFromSection({ showClosedSparks: 1 }).closedSparks, false)
-  /* The relay switch reads `false` when the document says false; a value that is not a boolean
-     (an older document, a hand edit) falls back to the factory default, which is on. */
-  assert.deepEqual(prefsFromSection({ autoRelay: true }).autoRelay, true)
-  assert.deepEqual(prefsFromSection({ autoRelay: 'no' }).autoRelay, true)
+  /* The relay switch was retired with the trigger it governed (`autoRelay`, the relay's own row):
+   * it is dead weight in an old document now, a stored `false` included — the relay is the line's
+   * own work, and no old value may stall it. */
+  assert.deepEqual(prefsFromSection({ autoRelay: false }), DEFAULT_PREFS)
+  assert.deepEqual(prefsFromSection({ autoRelay: true }), DEFAULT_PREFS)
   /* The injection switch has the same shape and the same default: an older document that never
      named it keeps carrying the instructions, and a value nobody can read reads as on. */
   assert.deepEqual(prefsFromSection({ injectInstructions: false }).injectInstructions, false)
@@ -298,7 +297,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, autoRelay: true, injectInstructions: true, guideSeen: false })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, guideSeen: false })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)
@@ -515,13 +514,10 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
    * field, so no row can reappear for it and a document that still names it is read as a word this
    * version does not know. */
   assert.equal(dict.showMilestones, undefined, 'the retired switch is no field of this schema')
-  /* The relay switch defaults to on: an untouched row must not silently turn the relay off. */
-  assert.deepEqual(read(PANEL_PREF_FIELDS.autoRelay), {
-    kind: 'boolean',
-    defaults: [PANEL_PREF_DEFAULTS.autoRelay],
-    extra: {},
-  })
-  assert.equal(PANEL_PREF_DEFAULTS.autoRelay, true)
+  /* The relay switch was retired with the trigger it governed: the schema carries no such field, so
+   * no row can reappear for it and a document that still names it — `false` included — is a word
+   * this version does not know. */
+  assert.equal(dict.autoRelay, undefined, 'the retired relay switch is no field of this schema')
   /* The injection switch is the second one that defaults to on, for the same reason: nobody has to
    * visit the settings page before a workspace's standing constraints start being carried. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.injectInstructions), {

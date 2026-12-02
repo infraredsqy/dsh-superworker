@@ -5,7 +5,7 @@
  * cannot wear the sheets scoped to the panel's page root — it has a sheet of its own
  * (`styles/settings-section.css`), built and handed to this slot beside the product, class names
  * all use the `superworker-settings-` prefix, and colors use only DSH's theme tokens. The page holds
- * the panel's five switches -- archived, other states, the promoted-and-dropped sparks, auto relay, and the
+ * the panel's four switches -- archived, other states, the promoted-and-dropped sparks, and the
  * injection of the instructions in force -- and one machine-layer knob, the terminology level, which travels with
  * the person: its read and write borrow the current session's workspace through the port, the one
  * road the engine answers settings verbs on. It reads the same settings form as the panel, so
@@ -104,7 +104,7 @@ function Row(props: {
 
 /**
  * One row whose control is the switch: the row's words and the settings-document field are the
- * caller's, and the switch drawing itself stands once here — a fifth switch is one more row, not
+ * caller's, and the switch drawing itself stands once here — one more switch is one more row, not
  * one more copy.
  */
 function SwitchRow(props: {
@@ -181,13 +181,6 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         desc={t('settings.closed-sparks.desc')}
         field={PANEL_PREF_FIELDS.showClosedSparks}
         value={prefs.closedSparks}
-        write={write}
-      />
-      <SwitchRow
-        label={t('settings.auto-relay.label')}
-        desc={t('settings.auto-relay.desc')}
-        field={PANEL_PREF_FIELDS.autoRelay}
-        value={prefs.autoRelay}
         write={write}
       />
       <SwitchRow

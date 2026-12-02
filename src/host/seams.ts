@@ -943,8 +943,7 @@ export function weightsFolderOf(ctx: unknown): string | null | undefined {
  * that lack `.volatile()`) reads as it is, and an absent surface or an absent field reads as on —
  * the factory default, which every switch in this section carries.
  *
- * This is the one spelling of that read: the relay trigger and the injection switch both ask it,
- * so a change to the reading semantics cannot leave one switch behind.
+ * This is the one spelling of that read: the injection switch is its one reader.
  */
 export function panelSwitchOn(config: unknown, field: keyof typeof PANEL_PREF_FIELDS): boolean {
   if (config === null || typeof config !== 'object') return true

@@ -8,7 +8,7 @@
 **两种触发方式均由宿主自身执行，走同一条代码路径：**
 
 - **面板手动派发**：`dispatchCell`（`relay.ts`）在单次调用内完成三步——引擎 `conductor.dispatch` 按需落盘派发材料（仅在 prompt 尚未落盘时）、调用执行器接缝启动会话、确认会话成功创建后再写入 `started` 认领标记。
-- **自动接力**：由 `turn/end` 事件触发，同样调用 `dispatchCell`。接力仅监听**本宿主自身创建的会话**（`dispatch` 返回时记入 `tracked` 表）。每轮结束后，宿主自动执行 `advance`：计划为 `dispatch` 时启动下一批会话，计划为 `wait` 时严格停止、不越权推进。`autoRelay` 开关（默认开启）仅控制自动触发，关闭后不影响面板按钮手动派发。
+- **自动接力**：由 `turn/end` 事件触发，同样调用 `dispatchCell`。接力仅监听**本宿主自身创建的会话**（`dispatch` 返回时记入 `tracked` 表）。每轮结束后，宿主自动执行 `advance`：计划为 `dispatch` 时启动下一批会话，计划为 `wait` 时严格停止、不越权推进。
 
 **唯一接缝是 `Executor`**：引擎只调用 `dispatch(request)`，自身从不直接创建会话。宿主将 `openNodeSession`（`executor.ts`）挂载到该接缝上，单次启动分五步：
 1. 检测宿主是否提供 `agents` 服务（缺失则报错拒绝，明确指出缺失组件）。

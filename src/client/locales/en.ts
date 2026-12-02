@@ -120,8 +120,6 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.other-states.desc': 'Include acknowledged, rejected, and resolved issues in the Issues panel.',
   'settings.closed-sparks.label': 'Show promoted and dropped sparks',
   'settings.closed-sparks.desc': 'Include promoted and dropped sparks in the Sparks panel.',
-  'settings.auto-relay.label': 'Auto-dispatch next node',
-  'settings.auto-relay.desc': 'Automatically open the next node’s session when the current one settles and is ready; when off, wait for manual dispatch.',
   'settings.inject.label': 'Inject active instructions into session context',
   'settings.inject.desc': 'Include the workspace’s active instructions in every session turn; when off, nothing is injected.',
   'settings.unavailable': 'DSH does not expose {ns} as a settings namespace yet, so changes here are not saved.',

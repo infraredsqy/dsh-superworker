@@ -8,7 +8,7 @@
 **Both triggers run inside the host through the same code path:**
 
 - **Panel dispatch**: `dispatchCell` (`relay.ts`) completes three steps in one call—`conductor.dispatch` writes dispatch material if the prompt is not yet on disk, invokes the executor seam to open a session, and writes the `started` claim only after the session is actually created.
-- **Automatic relay**: Triggered by `turn/end`, invoking the same `dispatchCell`. The relay tracks only **sessions opened by this host** (recorded in `tracked` when `dispatch` returns). After each turn ends, the host runs `advance`: if the plan says `dispatch`, it opens the next sessions; if the plan says `wait`, it stops and never overrides the gate. Disabling `autoRelay` (enabled by default) turns off automatic triggering only; manual panel dispatch continues to work.
+- **Automatic relay**: Triggered by `turn/end`, invoking the same `dispatchCell`. The relay tracks only **sessions opened by this host** (recorded in `tracked` when `dispatch` returns). After each turn ends, the host runs `advance`: if the plan says `dispatch`, it opens the next sessions; if the plan says `wait`, it stops and never overrides the gate.
 
 **`Executor` is the sole seam**: the engine calls `dispatch(request)` and never opens sessions directly. The host binds `openNodeSession` (`executor.ts`), which performs five steps:
 1. Verify the host exposes an `agents` service (fail with a specific error if missing).

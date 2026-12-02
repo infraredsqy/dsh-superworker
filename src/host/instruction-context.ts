@@ -227,8 +227,8 @@ export async function instructionContextTextOf(root: string, sessionId?: string)
 
 /**
  * Whether the switch is on: absent surface or absent field both read as on — the factory default is
- * "carry them". The reading itself is the one this half spells (`panelSwitchOn` in `seams.ts`, the
- * same one the relay switch asks), so the two volatile switches cannot drift apart.
+ * "carry them". The reading itself is the one spelling this half states (`panelSwitchOn` in
+ * `seams.ts`).
  */
 function switchedOn(config: unknown): boolean {
   return panelSwitchOn(config, PANEL_PREF_FIELDS.injectInstructions)

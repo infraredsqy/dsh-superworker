@@ -24,11 +24,11 @@ settle <node> --json
 
 ## 二、推进与 `advance` 动作（收尾第 9 步）
 
-完成第 7 步提交与第 8 步 push 后，执行 `advance --cycle <cycle> --json`（若宿主开启自动接力，宿主会在会话结束时自动运行它）。按返回的 `action` 处理：
+完成第 7 步提交与第 8 步 push 后，执行 `advance --cycle <cycle> --json`（宿主会在会话结束时自动运行它）。按返回的 `action` 处理：
 
 | `action` / 情形 | 处理方式 |
 |---|---|
-| `dispatch` | **交票即止**：交接单已落盘、节点已 `settle`，下一棒由宿主自动接力开出，本会话直接结束，不再跑派发命令。仅当接力关闭或下一棒未开出时，才由人补跑 `advance --cycle <cycle>` |
+| `dispatch` | **交票即止**：交接单已落盘、节点已 `settle`，下一棒由宿主自动接力开出，本会话直接结束，不再跑派发命令。仅当下一棒未开出时，才由人补跑 `advance --cycle <cycle>` |
 | 插入了维护节点 | `settle` 返回新插入的维护节点及 spec 路径（挂在下一待跑节点之前，不占当前持有，且**可能不止一个**）。照常提交推送后跑 `advance --cycle <cycle> --json`，它们会按正常排名被挑出派发。每个维护节点 spec 自带 `method:` 行，接手会话按该技能执行并严守 spec 范围 |
 | `stop_pipeline` | 原样向用户转述 `reason`（若有 `attention` 一并念出）并停手。停点由节点与履历实时推算，不写状态位：检查点停手用 `dag approve <node>`、搁置停手用 `dag revive <node>`，然后 `advance --cycle <cycle>` 即可继续 |
 | `wait` | 按返回的 `note` / `close_with` 执行（收格命令即 `settle <node>`），**绝不轮询** |

@@ -9,8 +9,8 @@
  * lands with the dispatch, two concurrent dispatches for one cell open one
  * session, a session is remembered at its mint — before any turn of its can
  * end — a tracked session's turn end fires the relay only when the plan
- * says `dispatch`, the switch turns the trigger off and is read live, and the
- * gateway's button endpoint leaves the same marks as the relay.
+ * says `dispatch`, and the gateway's button endpoint leaves the same marks as
+ * the relay.
  *
  *   node --test tests/
  */
@@ -25,7 +25,6 @@ import { join } from 'node:path'
 import { open } from 'superworker-core'
 import { dispatchCell, installRelay, trackedExecutorOf } from '../src/host/relay.ts'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
-import { PANEL_PREF_FIELDS } from '../src/host/settings-fields.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { pinHome } from './helpers/env.mjs'
@@ -377,42 +376,6 @@ test('Registered at the mint: a turn/end that arrives before this leg has answer
   } finally {
     installOff()
     clearPlacement(pinned.home)
-    rmSync(root, { recursive: true, force: true })
-  }
-})
-
-test('Switch off: a turn/end opens no next leg; switched on, the same event opens it, and the button path is not under the switch', async () => {
-  const root = rigRecordRoot(['n-1'])
-  const agents = fakeAgents()
-  /* The line's resolved config rides apply's second argument; the volatile
-   * field arrives as a stable reference whose get() answers the snapshot —
-   * the shape the real host hands over, pinned here. */
-  let snapshot = false
-  const config = { [PANEL_PREF_FIELDS.autoRelay]: { get: () => snapshot } }
-  const { ctx, events, warnings } = context({ root, agents })
-  const installOff = installRelay(ctx, config)
-  try {
-    /* The button path is not under the switch: the first leg opens as usual and the session enters the tracking table. */
-    const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
-    assert.equal(first.ok, true, JSON.stringify(first))
-    assert.equal(agents.created.length, 1)
-
-    /* The close lands: the plan would say dispatch now — but the switch is off. */
-    await settleClose(root, 'n-1', 'n-2')
-    events.emit('session/event', { id: first.session }, { type: 'turn/end' })
-    await drain()
-    assert.equal(agents.created.length, 1, 'switch off, the trigger opens no session')
-
-    /* The switch snapshot flips on: the next turn end relays as usual — it reads the snapshot of the moment, no reload. */
-    snapshot = true
-    events.emit('session/event', { id: first.session }, { type: 'turn/end' })
-    await until(
-      () => agents.created.length >= 2 && existsSync(claimPath(root, 'c-1', 'n-2')),
-      'the next leg opened once the switch is on and its claim',
-      warnings,
-    )
-  } finally {
-    installOff()
     rmSync(root, { recursive: true, force: true })
   }
 })

@@ -144,8 +144,6 @@ export const zh = {
   'settings.other-states.desc': '开启后，除未解决问题外，一并显示已承认、已驳回与已解决的问题。',
   'settings.closed-sparks.label': '灵感面板显示已转化/已放弃的灵感',
   'settings.closed-sparks.desc': '开启后，除未转化的灵感外，一并显示已转化与已放弃的灵感。',
-  'settings.auto-relay.label': '节点完成后自动启动下一节点',
-  'settings.auto-relay.desc': '开启后，当前节点完成并满足派发条件时自动开启下一节点会话；关闭则暂停等待手动启动。',
   'settings.inject.label': '向会话上下文注入生效指令',
   'settings.inject.desc': '开启后，每轮对话自动附带当前工作区生效中的用户指令；关闭则不注入。',
   'settings.unavailable': 'DSH 还没把 {ns} 暴露成设置命名空间，这里的改动不会保存。',

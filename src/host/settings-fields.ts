@@ -64,7 +64,6 @@ export const PANEL_PREF_FIELDS = {
   showArchived: 'showArchived',
   showOtherStates: 'showOtherStates',
   showClosedSparks: 'showClosedSparks',
-  autoRelay: 'autoRelay',
   injectInstructions: 'injectInstructions',
   guideSeen: 'guideSeen',
 } as const
@@ -127,9 +126,7 @@ export const AUX_VIEW_IDS: readonly ViewId[] = TAB_VIEW_IDS.filter((id) => !ANCH
  * quick start has already been shown is an answer the reader gave once, not a
  * switch to offer back.
  *
- * The relay switch defaults to on: whether a round is opened by hand or by
- * the relay should not depend on a row nobody has touched. The injection
- * switch defaults to on for the same reason — a workspace that holds standing
+ * The injection switch defaults to on: a workspace that holds standing
  * constraints carries them without anyone visiting the settings page first,
  * and the row is there for the one who wants silence.
  */
@@ -154,7 +151,6 @@ export const PANEL_PREF_DEFAULTS = {
   /* A spark that was turned into graph work or set aside is no longer a candidate for the next plan:
    * the pool opens on what still waits on a decision, and the history is the reader's ask. */
   showClosedSparks: false,
-  autoRelay: true,
   injectInstructions: true,
   /* The quick start has not been shown yet: the panel opens it once, and the reader's first answer
    * (Skip or Start) records it here — the panel's one memory, visible to the settings document like

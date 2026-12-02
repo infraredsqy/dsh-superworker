@@ -24,11 +24,11 @@ settle <node> --json
 
 ## 2. Advancing the Pipeline (Close Step 9)
 
-After Close Step 7 (commit) and Step 8 (push) succeed, run `advance --cycle <cycle> --json` (when host auto-relay is enabled, the host runs this automatically at turn end). Handle the returned `action`:
+After Close Step 7 (commit) and Step 8 (push) succeed, run `advance --cycle <cycle> --json` (the host runs this automatically at turn end). Handle the returned `action`:
 
 | `action` / Case | Handling |
 |---|---|
-| `dispatch` | **Hand off and stop**: the slip is written and settled, and the host opens the next session automatically. End this session without running extra dispatch commands. Only if auto-relay is off or the next session never opens should someone run `advance --cycle <cycle>` manually |
+| `dispatch` | **Hand off and stop**: the slip is written and settled, and the host opens the next session automatically. End this session without running extra dispatch commands. Only if the next session never opens should someone run `advance --cycle <cycle>` manually |
 | Maintenance nodes inserted | `settle` lists newly inserted maintenance nodes and their spec paths (placed ahead of the next queued node, without changing current holdings; **may insert more than one**). Commit and push as usual, then run `advance --cycle <cycle> --json` so normal ranking dispatches them. Each carries a `method:` line—the next session runs that skill strictly within the inserted spec's scope |
 | `stop_pipeline` | Report `reason` verbatim to the user (plus `attention` if non-empty) and stop. Stop gates are derived from node/path facts (no persisted status bit): clear a checkpoint with `dag approve <node>` or a shelved stop with `dag revive <node>`, then run `advance --cycle <cycle>` |
 | `wait` | Follow `note` / `close_with` (closing command is `settle <node>`); **never poll** |

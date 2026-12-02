@@ -90,10 +90,8 @@ export function apply(ctx: Context, config?: unknown): unknown {
   /* The dispatch relay's listeners live as long as this line does: the
    * disposer goes into a fiber effect, so an unload (or a reload) takes them
    * back instead of leaving a second trigger behind. A stand-in context
-   * without `effect` keeps the listeners unowned — they die with it. The
-   * line's own resolved config rides along: that object is where the relay's
-   * switch is read (the context proxy itself refuses undeclared reads). */
-  const relayOff = installRelay(ctx, config)
+   * without `effect` keeps the listeners unowned — they die with it. */
+  const relayOff = installRelay(ctx)
   /* The tool's wake is armed with the opener seam this line tracks its own
    * sessions with, so a session opened from a tool call is as real to the
    * trigger as one the panel's button opened. */

@@ -86,8 +86,6 @@ export interface PanelPrefs {
   readonly closedSparks: boolean
   /** Whether the host carries the constraints in force into every session step as runtime context. */
   readonly injectInstructions: boolean
-  /** Whether the host opens the next round itself after a session settles and the plan says dispatch. */
-  readonly autoRelay: boolean
   /** Whether the reader has already been shown the quick start: the first-run modal opens on this, and the reader's first answer records it here. */
   readonly guideSeen: boolean
 }
@@ -101,7 +99,6 @@ export const DEFAULT_PREFS: PanelPrefs = {
   archived: PANEL_PREF_DEFAULTS.showArchived,
   otherStates: PANEL_PREF_DEFAULTS.showOtherStates,
   closedSparks: PANEL_PREF_DEFAULTS.showClosedSparks,
-  autoRelay: PANEL_PREF_DEFAULTS.autoRelay,
   injectInstructions: PANEL_PREF_DEFAULTS.injectInstructions,
   guideSeen: PANEL_PREF_DEFAULTS.guideSeen,
 }
@@ -121,7 +118,6 @@ export function prefsFromSection(section: unknown): PanelPrefs {
   const mode = held[PANEL_PREF_FIELDS.nodeMode]
   const draw = held[PANEL_PREF_FIELDS.overviewMode]
   const lens = held[PANEL_PREF_FIELDS.mapLens]
-  const relay = held[PANEL_PREF_FIELDS.autoRelay]
   const inject = held[PANEL_PREF_FIELDS.injectInstructions]
   const drawn = NODE_MODES.includes(mode as NodeMode) ? (mode as NodeMode) : null
   return {
@@ -135,7 +131,6 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     archived: held[PANEL_PREF_FIELDS.showArchived] === true,
     otherStates: held[PANEL_PREF_FIELDS.showOtherStates] === true,
     closedSparks: held[PANEL_PREF_FIELDS.showClosedSparks] === true,
-    autoRelay: typeof relay === 'boolean' ? relay : DEFAULT_PREFS.autoRelay,
     /* The one field whose default is "on": a workspace that holds standing constraints carries them
      * without anyone visiting this page first, so an unreadable value reads as on. */
     injectInstructions: typeof inject === 'boolean' ? inject : DEFAULT_PREFS.injectInstructions,
