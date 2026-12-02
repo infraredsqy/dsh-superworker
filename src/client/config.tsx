@@ -22,10 +22,16 @@
  * values are valid. No optimistic updates on the page: controls always show the most recently
  * read-back reading; a change is written, then read again, and when the tool refuses, the control
  * returns to its place on its own.
+ *
+ * The page stands as one centered column the reader sizes: a grip on each edge, one edge moving Δ
+ * changing the width by 2Δ with the center fixed, and the dragged width remembered in the settings
+ * document like every other place-the-reader-was value. The column caps at the stage it stands in,
+ * so a narrow pane simply reads the column full width.
  */
 import * as React from 'react'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
 import type { ModelRoute } from '../host/seams.ts'
+import { CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../host/settings-fields.ts'
 import type { CycleState } from '../model/contract.ts'
 import {
   configPageOf,
@@ -49,13 +55,18 @@ import type { WordKey } from './locales/index.ts'
 import { lineHover, lineName } from './nodes.ts'
 import type { Load as LoadOf, Note } from './outcome.ts'
 import { writeToNote } from './outcome.ts'
-import { CommitNumberInput, LensControl, PaneFrame } from './widgets.tsx'
+import { clampConfigWidth } from './prefs.ts'
+import { CommitNumberInput, Grip, LensControl, PaneFrame } from './widgets.tsx'
 
 /** The two words of the on / off control, as keys; the pressed one states the value the tool holds. */
 const SIDES: readonly (readonly [WordKey, boolean])[] = [['config.toggle.on', true], ['config.toggle.off', false]]
 
 /** The two scopes, in the order the band offers them: the project's defaults, then one line. */
 const SCOPES: readonly ConfigScope[] = ['project', 'line']
+
+/** How far one keyboard step of the column's edge travels, and the big one under Shift. */
+const CFG_WIDTH_STEP = 24
+const CFG_WIDTH_BIG = 48
 
 /**
  * What the line picker's head says about the picked line: the record's own five state words, one key
@@ -97,10 +108,16 @@ export interface ConfigPaneProps {
    * note this pane left — a word another pane left in between is not this pane's to take back.
    */
   readonly onNote: React.Dispatch<React.SetStateAction<Note | null>>
+  /** The column's width in px: where the reader last dragged its edge, read from the document. */
+  readonly width: number
+  /** The width while the edge is under the pointer: the column follows it live. */
+  readonly onWidth: (px: number) => void
+  /** The width the reader settled on: the one value that is written back to the document. */
+  readonly onWidthCommit: (px: number) => void
 }
 
 export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
-  const { port, sessionId, workspaceRoot, noNodes, active, cycles } = props
+  const { port, sessionId, workspaceRoot, noNodes, active, cycles, width, onWidth, onWidthCommit } = props
   /* Every word this pane prints comes from here; the translator reads the active language at call
    * time, so a redraw after a language switch says the new one. */
   const t = useT()
@@ -254,84 +271,120 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   return (
     <PaneFrame id="config" active={active} noNodes={noNodes} fill ariaLabel={t('common.settings')}>
       {reading === null ? null : (
-        <div className="superworker-cfg">
-          <div className="superworker-cfgband">
-            {cycles.length === 0
-              ? <span className="superworker-cfgscope">{t(SCOPE_WORDS.project)}</span>
-              : (
-                <div className="superworker-seg" role="group" aria-label={t('config.scope.aria')}>
-                  {SCOPES.map((one) => (
-                    <button
-                      key={one}
-                      type="button"
-                      className="superworker-segbtn"
-                      aria-pressed={scopeNow === one}
-                      onClick={() => setScope(one)}
-                    >
-                      {t(SCOPE_WORDS[one])}
-                    </button>
-                  ))}
-                </div>
+        <div className="superworker-cfgstage">
+          <ConfigGrip side="left" width={width} onWidth={onWidth} onWidthCommit={onWidthCommit} />
+          <div className="superworker-cfg" style={{ ['--superworker-cfg-w' as string]: `${String(width)}px` }}>
+            <div className="superworker-cfgband">
+              {cycles.length === 0
+                ? <span className="superworker-cfgscope">{t(SCOPE_WORDS.project)}</span>
+                : (
+                  <div className="superworker-seg" role="group" aria-label={t('config.scope.aria')}>
+                    {SCOPES.map((one) => (
+                      <button
+                        key={one}
+                        type="button"
+                        className="superworker-segbtn"
+                        aria-pressed={scopeNow === one}
+                        onClick={() => setScope(one)}
+                      >
+                        {t(SCOPE_WORDS[one])}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              {scopeNow === 'line' && held !== null ? <LinePicker cycles={cycles} line={line} onPick={setPicked} /> : null}
+              <code className="superworker-cfgband-path">
+                {scopeNow === 'line' ? 'state.json · policies' : '.superworker/config.json'}
+              </code>
+            </div>
+            <div
+              className="superworker-cfgpage"
+              role="region"
+              aria-label={t('common.settings')}
+              tabIndex={0}
+            >
+              {page === null ? null : (
+              <React.Fragment>
+                {page.common.length > 0 ? (
+                  <Section
+                    block="common"
+                    title={t(scopeNow === 'line' ? 'config.section.line.common' : 'config.section.common')}
+                    rows={page.common}
+                    entries={entries}
+                    routes={routes}
+                    revision={tick}
+                    scope={scopeNow}
+                    write={write}
+                  />
+                ) : null}
+                {page.plugins.length > 0 ? (
+                  <Section
+                    block="plugin"
+                    title={t('config.section.auto')}
+                    rows={page.plugins}
+                    entries={entries}
+                    routes={routes}
+                    revision={tick}
+                    scope={scopeNow}
+                    write={write}
+                  />
+                ) : null}
+                <Advanced
+                  block={scopeNow === 'line' ? 'line-auto' : 'advanced'}
+                  title={t(scopeNow === 'line' ? 'config.section.line.advanced' : 'config.section.advanced')}
+                  caption={t(scopeNow === 'line' ? 'config.section.line.advanced.caption' : 'config.section.advanced.caption')}
+                  heading={scopeNow === 'line' ? null : t('config.section.project-settings')}
+                  thresholdsHeading={t(scopeNow === 'line' ? 'config.section.line.thresholds' : 'config.section.thresholds')}
+                  advanced={page.advanced}
+                  warning={page.warning}
+                  entries={entries}
+                  routes={routes}
+                  revision={tick}
+                  scope={scopeNow}
+                  open={open[scopeNow]}
+                  onToggle={() => setOpen((folded) => ({ ...folded, [scopeNow]: !folded[scopeNow] }))}
+                  write={write}
+                />
+              </React.Fragment>
               )}
-            {scopeNow === 'line' && held !== null ? <LinePicker cycles={cycles} line={line} onPick={setPicked} /> : null}
-            <code className="superworker-cfgband-path">
-              {scopeNow === 'line' ? 'state.json · policies' : '.superworker/config.json'}
-            </code>
+            </div>
           </div>
-          <div
-            className="superworker-cfgpage"
-            role="region"
-            aria-label={t('common.settings')}
-            tabIndex={0}
-          >
-            {page === null ? null : (
-            <React.Fragment>
-              {page.common.length > 0 ? (
-                <Section
-                  block="common"
-                  title={t(scopeNow === 'line' ? 'config.section.line.common' : 'config.section.common')}
-                  rows={page.common}
-                  entries={entries}
-                  routes={routes}
-                  revision={tick}
-                  scope={scopeNow}
-                  write={write}
-                />
-              ) : null}
-              {page.plugins.length > 0 ? (
-                <Section
-                  block="plugin"
-                  title={t('config.section.auto')}
-                  rows={page.plugins}
-                  entries={entries}
-                  routes={routes}
-                  revision={tick}
-                  scope={scopeNow}
-                  write={write}
-                />
-              ) : null}
-              <Advanced
-                block={scopeNow === 'line' ? 'line-auto' : 'advanced'}
-                title={t(scopeNow === 'line' ? 'config.section.line.advanced' : 'config.section.advanced')}
-                caption={t(scopeNow === 'line' ? 'config.section.line.advanced.caption' : 'config.section.advanced.caption')}
-                heading={scopeNow === 'line' ? null : t('config.section.project-settings')}
-                thresholdsHeading={t(scopeNow === 'line' ? 'config.section.line.thresholds' : 'config.section.thresholds')}
-                advanced={page.advanced}
-                warning={page.warning}
-                entries={entries}
-                routes={routes}
-                revision={tick}
-                scope={scopeNow}
-                open={open[scopeNow]}
-                onToggle={() => setOpen((folded) => ({ ...folded, [scopeNow]: !folded[scopeNow] }))}
-                write={write}
-              />
-            </React.Fragment>
-            )}
-          </div>
+          <ConfigGrip side="right" width={width} onWidth={onWidth} onWidthCommit={onWidthCommit} />
         </div>
       )}
     </PaneFrame>
+  )
+}
+
+/**
+ * One edge of the column: drag, keyboard, double-click and aria all live on the shared Grip; this
+ * only states how the pair is measured — one edge moving Δ changes the width by 2Δ with the center
+ * fixed, so the pointer stays caught on the edge it grabs (outward = wider). The left grip's
+ * `keyGain` is −1: the arrow keys move that side's edge, so pressing right narrows.
+ */
+function ConfigGrip(props: {
+  readonly side: 'left' | 'right'
+  readonly width: number
+  readonly onWidth: (px: number) => void
+  readonly onWidthCommit: (px: number) => void
+}): React.ReactElement {
+  const t = useT()
+  const out = props.side === 'left' ? -1 : 1
+  return (
+    <Grip
+      label={t('config.grip.aria')}
+      value={props.width}
+      min={CONFIG_WIDTH_MIN}
+      max={CONFIG_WIDTH_MAX}
+      clamp={clampConfigWidth}
+      dragGain={out * 2}
+      keyGain={out}
+      step={CFG_WIDTH_STEP}
+      bigStep={CFG_WIDTH_BIG}
+      onChange={props.onWidth}
+      onCommit={props.onWidthCommit}
+      resetTo={CONFIG_WIDTH_DEFAULT}
+    />
   )
 }
 

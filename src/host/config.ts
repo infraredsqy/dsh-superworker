@@ -91,6 +91,14 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.guideSeen]: live(
       z.boolean().default(PANEL_PREF_DEFAULTS.guideSeen),
     ),
+    /* The settings column's dragged width. No range here on purpose: the number a hand-edited
+     * document names has to load — the browser reads it back into the bounds (`clampConfigWidth` in
+     * `src/client/prefs.ts`), and a schema that judged the value would take the whole line down
+     * before that reader ran, the same rule `lastTab` above is read under. Writes arrive pre-clamped:
+     * the drag stops at the bounds before the value reaches the road. */
+    [PANEL_PREF_FIELDS.configWidth]: live(
+      z.number().default(PANEL_PREF_DEFAULTS.configWidth),
+    ),
   })
 }
 

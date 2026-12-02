@@ -12,15 +12,43 @@
  *
  * The page is read in two columns while it can hold them, and one full-width column when it cannot:
  * the breaking point is the page's own width (a container query), not the window's, so every row
- * measures against the space it actually has.
+ * measures against the space it actually has. The column itself is the reader's: a Grip pair on its
+ * edges sizes it, the value is remembered, and the two columns come back of themselves once the
+ * dragged width clears the same breaking point.
  */
 
-/* ---- the pane: a band that does not move, a page that scrolls under it --------------------- */
-.superworker-page .superworker-cfg {
+/* ---- the pane: a stage that centers the column, a band that does not move, a page that
+ *       scrolls under it --------------------------------------------------------------------------
+ * The stage is the pane's own width; the column inside it is the reader's — the dragged width
+ * (`--superworker-cfg-w`, the Grip pair's value), centered, and capped at the stage, so a pane too
+ * narrow to differ from its own width reads the column full width. */
+.superworker-page .superworker-cfgstage {
   flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  /* The stage is also the width ruler the two edges read: when it cannot give the column room to
+   * differ from its own width, they stand down (the query below). */
+  container-type: inline-size;
+}
+
+.superworker-page .superworker-cfg {
+  flex: 0 1 auto;
+  width: min(var(--superworker-cfg-w, 920px), 100%);
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* Below the column's floor the two edges are dead controls standing at the pane's own sides, so
+ * they stand down: the column is then the pane, and the page inside it reads exactly as it did
+ * before there were edges. The floor is the drag's own `CONFIG_WIDTH_MIN`. */
+@container (max-width: 480px) {
+  .superworker-page .superworker-cfgstage .superworker-grip {
+    display: none;
+  }
 }
 
 /* The scope band: one card holding the scope switch, the line picker and the file this scope

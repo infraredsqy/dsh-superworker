@@ -83,6 +83,15 @@ export type MapLens = 'recent' | 'all'
 export const MAP_LENS_BASES: readonly MapLens[] = ['recent', 'all']
 
 /**
+ * The settings column's three widths: where a fresh column starts, the floor and the ceiling the
+ * drag stops at. Both sides read this file, so the schema's bounds and the browser's clamp are the
+ * same three numbers written once.
+ */
+export const CONFIG_WIDTH_MIN = 480
+export const CONFIG_WIDTH_MAX = 1200
+export const CONFIG_WIDTH_DEFAULT = 920
+
+/**
  * The names of the fields in this section: the host schema's keys, the paths
  * of the write-back `set` calls, and the keys the browser half reads back are
  * all the same string, so it is written only here.
@@ -99,6 +108,7 @@ export const PANEL_PREF_FIELDS = {
   injectInstructions: 'injectInstructions',
   disabledPlugins: 'disabledPlugins',
   guideSeen: 'guideSeen',
+  configWidth: 'configWidth',
 } as const
 
 /** The six views, ordered as the row of tabs. */
@@ -201,4 +211,7 @@ export const PANEL_PREF_DEFAULTS = {
    * (Skip or Start) records it here — the panel's one memory, visible to the settings document like
    * every other value it keeps, and carried to another machine with it. */
   guideSeen: false,
+  /* The settings column starts at a calm reading width: the rows stand one per line, and a full
+   * pane keeps air on both sides. The width the reader drags the column to is remembered here. */
+  configWidth: CONFIG_WIDTH_DEFAULT,
 } as const

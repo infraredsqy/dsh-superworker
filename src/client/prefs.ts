@@ -11,6 +11,8 @@ import type { WordKey } from './locales/index.ts'
 import { createStore, sameList, upstreamBinding } from './store.ts'
 import { pinnedOrder } from './tabs.ts'
 import {
+  CONFIG_WIDTH_MAX,
+  CONFIG_WIDTH_MIN,
   MAP_LENS_BASES,
   NODE_MODES,
   OVERVIEW_MODES,
@@ -26,9 +28,18 @@ import type { MapLens, NodeMode, OverviewMode, PluggablePluginId, ViewId } from 
 export type LensBase = MapLens
 export type { NodeMode, OverviewMode, PluggablePluginId, ViewId }
 export { NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, VIEW_IDS, disabledViewsOf }
-export { AUX_VIEW_IDS, TAB_VIEW_IDS } from '../host/settings-fields.ts'
+export { AUX_VIEW_IDS, TAB_VIEW_IDS, CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../host/settings-fields.ts'
 /** Which settings-document field the panel writes back to; the names are the document's keys. */
 export type PrefField = (typeof PANEL_PREF_FIELDS)[keyof typeof PANEL_PREF_FIELDS]
+
+/**
+ * The settings column's width, read into its bounds: the one clamp both readers of the dragged
+ * width share. A hand-edited document may name any number — rounding and the two ends land here,
+ * so the column never draws wider than the schema's own word.
+ */
+export function clampConfigWidth(px: number): number {
+  return Math.round(Math.min(CONFIG_WIDTH_MAX, Math.max(CONFIG_WIDTH_MIN, px)))
+}
 
 /** What each of the six views is called, as a key rather than as a word: the tab row renders it
  * through the translator when it draws, so the word can change language without the row knowing. */
@@ -92,6 +103,8 @@ export interface PanelPrefs {
   readonly disabledPlugins: readonly PluggablePluginId[]
   /** Whether the reader has already been shown the quick start: the first-run modal opens on this, and the reader's first answer records it here. */
   readonly guideSeen: boolean
+  /** The settings column's width in px: where the reader last dragged its edge. */
+  readonly configWidth: number
 }
 
 export const DEFAULT_PREFS: PanelPrefs = {
@@ -106,6 +119,7 @@ export const DEFAULT_PREFS: PanelPrefs = {
   injectInstructions: PANEL_PREF_DEFAULTS.injectInstructions,
   disabledPlugins: PANEL_PREF_DEFAULTS.disabledPlugins,
   guideSeen: PANEL_PREF_DEFAULTS.guideSeen,
+  configWidth: PANEL_PREF_DEFAULTS.configWidth,
 }
 
 /**
@@ -153,6 +167,12 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     /* Read strictly: only a recorded `true` says the reader has been shown the quick start, so an
      * unreadable document opens it rather than swallowing it. */
     guideSeen: held[PANEL_PREF_FIELDS.guideSeen] === true,
+    /* The schema carries any number through on purpose, so the bounds land here: a hand-edited
+     * document that names a value off the column's floor or ceiling reads as the nearest end. */
+    configWidth: typeof held[PANEL_PREF_FIELDS.configWidth] === 'number'
+      && Number.isFinite(held[PANEL_PREF_FIELDS.configWidth])
+      ? clampConfigWidth(held[PANEL_PREF_FIELDS.configWidth] as number)
+      : DEFAULT_PREFS.configWidth,
   }
 }
 

@@ -246,6 +246,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   /* The instruction book's filter, on the same two hands as the two above: the pane's band leads,
    * the document remembers — none of the three has a row on the settings page any more. */
   const [archived, setArchived] = usePreference<boolean>(stored.archived)
+  /* The settings column's width: the drag leads on the pane, and the release writes the value the
+   * document remembers — the same two hands the dragged widths before it used. */
+  const [cfgWidth, setCfgWidth] = usePreference<number>(stored.configWidth)
   const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
   const [notes, setNotes] = React.useState<Readonly<Record<string, string>>>(NO_NOTES)
   /* Where each node was born: the conversation that created it. A different question from `notes`,
@@ -1044,6 +1047,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             active={effectiveTab === 'config'}
             cycles={project?.cycles ?? []}
             onNote={setNote}
+            width={cfgWidth}
+            onWidth={setCfgWidth}
+            onWidthCommit={(px) => keep(PANEL_PREF_FIELDS.configWidth, px)}
           />
         </div>
       </div>

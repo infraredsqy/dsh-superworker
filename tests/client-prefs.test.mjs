@@ -98,6 +98,7 @@ test('a fully written settings document reads as those panel values', () => {
     showOtherStates: true,
     showClosedSparks: true,
     injectInstructions: false,
+    configWidth: 1024,
   })
   assert.deepEqual(prefs, {
     tab: 'nodes',
@@ -111,6 +112,7 @@ test('a fully written settings document reads as those panel values', () => {
     injectInstructions: false,
     disabledPlugins: DEFAULT_PREFS.disabledPlugins,
     guideSeen: true,
+    configWidth: 1024,
   })
 })
 
@@ -139,7 +141,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false },
+    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, configWidth: DEFAULT_PREFS.configWidth },
   )
   /* The spark filter is off unless the document says exactly `true`: an older document never named
    * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
@@ -161,6 +163,18 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
    * nothing rather than as a bad value. */
   assert.deepEqual(prefsFromSection({ infoLevel: 'lean' }), DEFAULT_PREFS)
   assert.deepEqual(prefsFromSection({ showMilestones: true }), DEFAULT_PREFS)
+})
+
+test('the settings column\'s width reads back into its bounds, and junk reads as the factory width', () => {
+  /* The schema carries any number through on purpose, so the bounds land at this read: a hand-edited
+   * document that names a value off either end reads as the nearest end, and a value nobody can
+   * read falls to the factory width rather than pinning the column where it cannot stand. */
+  assert.equal(prefsFromSection({ configWidth: 720 }).configWidth, 720)
+  assert.equal(prefsFromSection({ configWidth: 100 }).configWidth, 480)
+  assert.equal(prefsFromSection({ configWidth: 5000 }).configWidth, 1200)
+  assert.equal(prefsFromSection({ configWidth: 902.4 }).configWidth, 902)
+  assert.equal(prefsFromSection({ configWidth: 'wide' }).configWidth, DEFAULT_PREFS.configWidth)
+  assert.equal(prefsFromSection({ configWidth: Number.NaN }).configWidth, DEFAULT_PREFS.configWidth)
 })
 
 test('the two views that became one page, and the page that became its second drawing: an old document still lands where the reader left off', () => {
@@ -320,7 +334,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, configWidth: DEFAULT_PREFS.configWidth })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)
