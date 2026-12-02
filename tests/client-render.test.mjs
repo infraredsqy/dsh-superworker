@@ -459,6 +459,11 @@ test('SettingsSection forwards port to AnswerRow and reads/writes global answer 
   })
   await settle()
 
+  /* The panel's list filters carry no row here: each pane's own band is the one control over its
+   * filter, and this page holds the injection switch alone. */
+  assert.equal(holder.querySelectorAll('.superworker-settings-switch').length, 1,
+    'one switch stands on the page — the injection of the instructions in force')
+
   const select = holder.querySelector('.superworker-settings-pick select')
   assert.notEqual(select, null, 'AnswerRow renders a select dropdown when port is connected')
   assert.equal(select.value, 'plain')

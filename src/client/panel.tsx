@@ -220,15 +220,17 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const preferences = React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const stored = preferences.prefs
   /* The view is the one preference that is this screen's own: the document seeds it, the picker
-   * leads it, and a write echo never moves it back (`useView`). The three below mirror settings
-   * rows the settings page also flips, so the document leads those. */
+   * leads it, and a write echo never moves it back (`useView`). The reading preferences below take
+   * the document as the lead instead — nothing but the pane's own control writes one, and that
+   * control writes it back at once, so a document that states a fresh answer is never behind. */
   const [tab, setTab] = useView(stored.tab)
   /* The tab row's own arrangement. It takes the view's road (`useView`), not the switches' — the
    * document is where it is remembered, and this screen is where it is decided: a write echo that
    * lands after a pin or a drag has to be silence, not an arrangement the reader just replaced. */
   const [pinned, setRow] = useRowOrder(stored.pinned)
-  /* The node page's three drawings: the settings document leads, like the two switches below, because
-   * nothing but the pane's own control writes it and that control writes it back at once. */
+  /* The node page's three drawings: the settings document leads, like the reading preferences
+   * below, because nothing but the pane's own control writes it and that control writes it back at
+   * once. */
   const [nodeMode, setNodeMode] = usePreference<NodeMode>(stored.nodeMode)
   /* The overview's two drawings, on the same road as the node page's: the document leads, and the
    * pane's own corner control writes it back at once. */
@@ -236,14 +238,11 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   /* The map's base lens: the document leads, the map's own corner control writes it back at once. */
   const [mapLens, setMapLens] = usePreference<LensBase>(stored.mapLens)
   const [otherStates, setOtherStates] = usePreference<boolean>(stored.otherStates)
-  /* The spark pool's own filter: the pane's corner control flips it, and the settings page's row
-   * moves with it — the same two hands as the issues filter below it. */
+  /* The spark pool's own filter: the pane's band flips it, and the document remembers the answer. */
   const [closedSparks, setClosedSparks] = usePreference<boolean>(stored.closedSparks)
-  /* This screen only reads the archived flag — the settings page is where it is flipped — but it
-   * takes the same road as the three above: one hook is what every preference this pane reads goes
-   * through, so the next field that becomes writable here does not have to be re-plumbed onto a
-   * second pipe (a direct store read that quietly disagrees with the local copy). */
-  const [archived] = usePreference<boolean>(stored.archived)
+  /* The instruction book's filter, on the same two hands as the two above: the pane's band leads,
+   * the document remembers — none of the three has a row on the settings page any more. */
+  const [archived, setArchived] = usePreference<boolean>(stored.archived)
   const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
   const [notes, setNotes] = React.useState<Readonly<Record<string, string>>>(NO_NOTES)
   /* Where each node was born: the conversation that created it. A different question from `notes`,
@@ -678,7 +677,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const runnable = project !== null && project.nodes.some((node) => node.state === 'todo')
 
   /* The change made on the panel: the changed value leads, then it is written back to the settings
-   * document — both sides read the same form, so the settings page's row moves on the spot too.
+   * document — every reading the panel shows reads that same form, so the settings page and a second
+   * panel see the new answer on the spot.
    * When the write cannot land, the control does not silently snap back: the sentence in the port's
    * reading lands on the note line below, and when the service has not arrived there is its own
    * sentence for that too. */
@@ -796,16 +796,22 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     keep(PANEL_PREF_FIELDS.showOtherStates, on)
   }, [keep])
 
-  /* The spark pool's filter, on the same two hands as the issues one above: the pane's own control
-   * leads, the settings page's row follows. */
+  /* The spark pool's filter, on the same two hands as the issues one above: the pane's own band
+   * leads, the document remembers. */
   const pickClosedSparks = React.useCallback((on: boolean) => {
     setClosedSparks(on)
     keep(PANEL_PREF_FIELDS.showClosedSparks, on)
   }, [keep])
 
+  /* The instruction book's filter, on the same two hands again. */
+  const pickArchived = React.useCallback((on: boolean) => {
+    setArchived(on)
+    keep(PANEL_PREF_FIELDS.showArchived, on)
+  }, [keep])
+
   /* The node page's drawing: the same two hands as the tab's pick — the screen leads, the document
-   * remembers — because it is the same kind of fact (where the reader was), not a switch the
-   * settings page flips. */
+   * remembers — because it is the same kind of fact (where the reader was), and no settings row
+   * states it. */
   const pickNodeMode = React.useCallback((mode: NodeMode) => {
     setNodeMode(mode)
     keep(PANEL_PREF_FIELDS.nodeMode, mode)
@@ -989,6 +995,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             noNodes={noNodes}
             project={project}
             showArchived={archived}
+            onShowArchived={pickArchived}
             onAdd={(text, scope, cycle) => (
               onWrite(() => port.say(sessionId ?? '', workspaceRoot, text, scope, cycle))
             )}

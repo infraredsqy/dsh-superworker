@@ -7,7 +7,8 @@
  * corner back, a refused one keeps the reader's words with the corner standing. The cards open with
  * their sentences (never clamped), keep the ledger's own order — counting sentences first within a
  * scope, globals before a line's — and fold scope, state and day into the foot beside the archive
- * and delete hands; the archived join only with the settings switch.
+ * and delete hands; the archived join only when the band's own full segment is pressed, and only
+ * while there is history for the band to stand over.
  *
  * Needs `lib/client.js`; `npm test` builds it first.
  *
@@ -181,7 +182,7 @@ test('a write through the corner lands with the scope the picker holds, not the 
   }
 })
 
-test('the cards keep the ledger\'s own order, and the archived join only with the switch', { skip: bundleSkip }, async () => {
+test('the cards keep the ledger\'s own order, and the archived join only with the band', { skip: bundleSkip }, async () => {
   const sentences = (mounted) => [...pane(mounted).querySelectorAll('.superworker-ins-text')].map((one) => one.textContent)
   const mounted = await notesPane()
   try {
@@ -202,7 +203,7 @@ test('the cards keep the ledger\'s own order, and the archived join only with th
   const withHistory = await notesPane({ settingsForm: fakeSettingsForm({ showArchived: true }) })
   try {
     assert.deepEqual(sentences(withHistory), ['the standing sentence', 'the archived sentence', 'the line-bound sentence'],
-      'with the switch on the archived joins its scope\'s bucket, counting first')
+      'with the filter on the archived joins its scope\'s bucket, counting first')
     const archived = [...pane(withHistory).querySelectorAll('.superworker-ins')]
       .find((card) => card.textContent.includes('the archived sentence'))
     assert.equal(archived.classList.contains('is-out'), true, 'the archived card reads as out')
@@ -210,6 +211,59 @@ test('the cards keep the ledger\'s own order, and the archived join only with th
     assert.notEqual(words, null, 'the archived card still carries a hand')
   } finally {
     await withHistory.unmount()
+  }
+})
+
+test('the band over the column is the page\'s one filter: the full segment brings the history in, and the answer is written back', { skip: bundleSkip }, async () => {
+  const form = fakeSettingsForm({}, { writeLog: true })
+  const mounted = await notesPane({ settingsForm: form })
+  try {
+    const segments = [...pane(mounted).querySelectorAll('.superworker-band .superworker-segbtn')]
+    assert.equal(segments.length, 2, 'two levels, both named')
+    assert.equal(segments[0].getAttribute('aria-pressed'), 'true', 'the page opens on what is still in force')
+    assert.equal(pane(mounted).querySelector('.superworker-ins.is-out'), null, 'the archived sentence is held back')
+    /* The band counts the same two buckets in either level: what is in force, and what is archived. */
+    assert.deepEqual(
+      [...pane(mounted).querySelectorAll('.superworker-band .superworker-pill')].map((pill) => pill.title),
+      ['生效', '已归档'],
+      'the band counts the two buckets the filter separates',
+    )
+
+    await press(mounted, segments[1])
+    assert.equal(segments[1].getAttribute('aria-pressed'), 'true', 'the press puts the filter in the other level')
+    assert.notEqual(pane(mounted).querySelector('.superworker-ins.is-out'), null, 'the archived sentence joins the column')
+    assert.ok(form.writes.some((write) => write.ops.some((op) => op.path[0] === 'showArchived' && op.value === true)),
+      'the same change is written back to the settings document')
+
+    await press(mounted, segments[0])
+    assert.equal(pane(mounted).querySelector('.superworker-ins.is-out'), null, 'the history is held back again')
+    assert.ok(form.writes.some((write) => write.ops.some((op) => op.path[0] === 'showArchived' && op.value === false)),
+      'and the filter back is written back too')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+/** The same record with every sentence still in force: no archived history for the band to stand over. */
+const noHistoryRecord = () => {
+  const full = paneRecord()
+  full['.superworker/instructions.json'] = json({
+    instructions: [
+      { id: 'i-live-global', text: 'the standing sentence', scope: 'global', state: 'live', cycle: null, at: '2026-01-01T00:00:00.000Z' },
+    ],
+  })
+  return full
+}
+
+test('no archived history, no band: the column opens without a lean/full pair it cannot offer', { skip: bundleSkip }, async () => {
+  const mounted = await notesPane({ record: noHistoryRecord() })
+  try {
+    assert.equal(pane(mounted).querySelector('.superworker-band'), null, 'no history, no lean/full pair and no count row')
+    assert.notEqual(pane(mounted).querySelector('.superworker-ins-stack .superworker-ins'), null, 'the sentences in force are on the page')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
   }
 })
 

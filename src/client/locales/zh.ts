@@ -133,17 +133,12 @@ export const zh = {
   'tabs.unpin.aria': '把{view}收进更多',
 
   /* ── The settings section ─────────────────────────────────────────────────────────────────── */
-  /* Every switch over what the panel draws, each with the one line DSH's own settings rows carry
-   * under their name. Which view the panel opens on is deliberately not here: the panel remembers
-   * the tab it was left on and writes it back, so a row for it would be a knob the reader keeps
-   * overwriting. Neither is how much of the past the board's map draws: the achievements drawing
-   * beside it is where the past is read, so there is no second switch to say it. */
-  'settings.archived.label': '指令面板显示已归档指令',
-  'settings.archived.desc': '开启后，指令列表中同时显示已归档的历史指令。',
-  'settings.other-states.label': '问题面板显示全部状态的问题',
-  'settings.other-states.desc': '开启后，除未解决问题外，一并显示已承认、已驳回与已解决的问题。',
-  'settings.closed-sparks.label': '灵感面板显示已转化/已放弃的灵感',
-  'settings.closed-sparks.desc': '开启后，除未转化的灵感外，一并显示已转化与已放弃的灵感。',
+  /* The one switch with no control on the panel itself, with the one line DSH's own settings rows
+   * carry under their name. What each pane puts back on its page is that pane's band's business.
+   * Which view the panel opens on is deliberately not here: the panel remembers the tab it was left
+   * on and writes it back, so a row for it would be a knob the reader keeps overwriting. Neither is
+   * how much of the past the board's map draws: the achievements drawing beside it is where the past
+   * is read, so there is no second switch to say it. */
   'settings.inject.label': '向会话上下文注入生效指令',
   'settings.inject.desc': '开启后，每轮对话自动附带当前工作区生效中的用户指令；关闭则不注入。',
   'settings.unavailable': 'DSH 还没把 {ns} 暴露成设置命名空间，这里的改动不会保存。',
@@ -239,7 +234,10 @@ export const zh = {
 
   /* ── The instruction ledger ───────────────────────────────────────────────────────────────── */
   /* One card per sentence: the record-one form lives in the pane's own corner disc, and the card's
-   * foot carries the state word (counting / out of scope / archived) beside the scope and the day. */
+   * foot carries the state word (counting / out of scope / archived) beside the scope and the day.
+   * The band's two segments are the shared lean/full pair the list pages open with. */
+  'notes.detail-level.aria': '指令的详略',
+  'notes.count.tip': '{state} {count} 条',
   'notes.launch.pin': '记一条指令',
   'notes.scroll.aria': '用户指令',
   'notes.scope.aria': '这句话管到哪儿',

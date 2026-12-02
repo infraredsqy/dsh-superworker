@@ -3,11 +3,11 @@
  * as work.
  *
  * One page answers one question: what is still parked and waiting on a decision. So it opens on the
- * `open` sparks and leaves the cards that were turned into work or set aside to the platform switch
- * (`showClosedSparks`) — the same road the issues pane takes with its own history. The band counts
- * what the page holds, and it stands only while there is closed history to switch in: with nothing
- * promoted and nothing set aside, a lean/full pair and a census would be drawing a choice the pool
- * does not offer.
+ * `open` sparks and leaves the cards that were turned into work or set aside to the band's own
+ * `full` segment (`showClosedSparks`) — the same road the issues pane takes with its own history.
+ * The band counts what the page holds, and it stands only while there is closed history to switch
+ * in: with nothing promoted and nothing set aside, a lean/full pair and a census would be drawing a
+ * choice the pool does not offer.
  *
  * The cards flow as a two-column grid once a second idea joins, and a lone idea — or none — stands
  * as one centred card: a sparse pool reads as a pool waiting to fill, not as a stretched row.
@@ -162,9 +162,9 @@ function SparkCard(props: {
 
 export function SparkPool(props: {
   readonly project: ProjectReading
-  /** Whether the platform switch puts the promoted and dropped sparks back on the page. */
+  /** Whether the band's `full` segment puts the promoted and dropped sparks back on the page. */
   readonly showClosed: boolean
-  /** Flip the platform switch from this pane, the way the issues pane flips its own. */
+  /** Flip that filter from this pane, the way the issues pane flips its own. */
   readonly onShowClosed: (on: boolean) => void
   /** Park one idea: resolved to whether it landed (only a landed one clears the form). */
   readonly onAdd: (title: string, note: string) => Promise<boolean>

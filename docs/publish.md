@@ -199,8 +199,10 @@ workspace with a live `.superworker/` record (this repository has one):
   first), Issue Pool readings, Spark Pool cards (a lone idea stands as one centred card; promoted
   and dropped sparks return to the grid only with the spark pane's own lean/full switch, which
   stands only while the pool holds closed history), and Instruction cards (one sentence per card in
-  a centred column; recording happens from the pane's corner disc, whose scope picker offers global
-  and per-line only — no per-node option).
+  a centred column; the archived sentences return to the column only with the instruction pane's own
+  lean/full switch, which stands only while the record holds archived sentences; recording happens
+  from the pane's corner disc, whose scope picker offers global and per-line only — no per-node
+  option). None of the three list filters carries a row on the Settings view.
 - **Header and the settings door**: the header stands in two rows — the brand mark and the workspace
   selector above, the row of views below — with the gear at the header's right end, outside that
   row. The gear opens the Settings view, and a second press returns to the view it was pressed from
@@ -275,7 +277,8 @@ workspace with a live `.superworker/` record (this repository has one):
   action, a promoted card carries what the record says the idea became, and a dropped card carries
   none; a promoted spark's association is a press that lands the board on its map — scoped to its
   line, or focused on its cell, whatever the line's state; a word this record cannot seat stays
-  plain text; the pane's lean/full switch and the settings page's row stay in step.
+  plain text; the pane's lean/full switch is the only control for the pool's filter — it holds no row
+  on the Settings view, and the answer survives a reload.
 - **Interactive actions**: pan and zoom the graph, switch the board's three drawings, switch the
   map's lens and pick a line in it, press through every view in the row and every view waiting
   under More, switch locale, add/archive/delete an instruction, modify a setting to confirm disk

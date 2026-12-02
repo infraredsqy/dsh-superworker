@@ -4,6 +4,10 @@
  * into the foot beside the actions. The record-one form has moved into the pane's own corner: the
  * round `+` on the bottom-right edge, the same object the `当前` page hangs its standing doors on.
  *
+ * The band over the column is this page's detail switch: what still counts opens the page, and the
+ * archived sentences join only when the reader asks — the same lean/full pair the issues and spark
+ * pages carry, on the same band.
+ *
  * The write side lives in the shell: adding, archiving, and reviving all go up through the
  * callbacks here, and whether the write landed is said by the callback's return value; delete only
  * hands the entry back to the shell — the confirm modal belongs to the shell. This pane never
@@ -18,7 +22,7 @@ import type { Translate } from './locale.ts'
 import { useT } from './locale.ts'
 import { lineName } from './nodes.ts'
 import { dayLabel, instructionScopeWord, timeOf } from './words.ts'
-import { PaneFrame, useCornerForm } from './widgets.tsx'
+import { PaneFrame, Pill, useCornerForm } from './widgets.tsx'
 
 /** The global entry's own scope value: first on the scope table, and where the picker starts. */
 const GLOBAL_VALUE = 'global'
@@ -52,14 +56,16 @@ function scopeChoices(t: Translate, cycles: readonly CycleReading[]): readonly S
 /**
  * The full layout of the notes pane: the reading column plus the record-one corner.
  * @param props - Visibility, whether to collapse to one sentence, the reading at this moment with
- *   the record's lines, the settings value for "show archived too", and where the add, archive,
+ *   the record's lines, whether the archived history joins the column, and where the add, archive,
  *   revive, and delete actions go.
  */
 export function NotesPane(props: {
   readonly active: boolean
   readonly noNodes: boolean
   readonly project: ProjectReading | null
+  /** Whether the archived entries join the column, and the press that flips it — the pane's own control, the way the issues and spark pages carry theirs. */
   readonly showArchived: boolean
+  readonly onShowArchived: (on: boolean) => void
   readonly onAdd: (text: string, scope: InstructionScope, cycle: string) => Promise<boolean>
   readonly onArchive: (id: string) => void
   readonly onRevive: (id: string) => void
@@ -69,18 +75,57 @@ export function NotesPane(props: {
   /* The record's lines come from the reading itself, not from a second prop carrying the same
    * state: the scope picker cannot list a line the ledger beside it was not read with. */
   const cycles = props.project?.cycles ?? []
+  const instructions = props.project?.instructions ?? []
+  const live = instructions.filter((entry) => entry.standing).length
+  const archived = instructions.length - live
   return (
     <PaneFrame id="notes" active={props.active} noNodes={props.noNodes} fill className="superworker-notes superworker-corner-host">
       {props.project === null ? null : (
-        <div className="superworker-scroll" id="notes-scroll" role="region" aria-label={t('notes.scroll.aria')} tabIndex={0}>
-          <InstructionBook
-            project={props.project}
-            showArchived={props.showArchived}
-            onArchive={props.onArchive}
-            onRevive={props.onRevive}
-            onDelete={props.onDelete}
-          />
-        </div>
+        <React.Fragment>
+          {/* The band stands only while there is archived history to switch in: over a record whose
+           * sentences are all in force, the lean/full pair would draw a choice the page does not
+           * offer — the same rule the spark page's band follows. */}
+          {archived === 0 ? null : (
+            <section className="superworker-band">
+              <div className="superworker-seg" role="group" aria-label={t('notes.detail-level.aria')}>
+                <button
+                  type="button"
+                  className="superworker-segbtn"
+                  aria-pressed={!props.showArchived}
+                  title={t('notes.count.tip', { state: t('notes.state.live'), count: live })}
+                  onClick={() => props.onShowArchived(false)}
+                >
+                  {t('pool.lean')}
+                </button>
+                <button
+                  type="button"
+                  className="superworker-segbtn"
+                  aria-pressed={props.showArchived}
+                  title={t('notes.count.tip', { state: t('notes.archived-mark'), count: archived })}
+                  onClick={() => props.onShowArchived(true)}
+                >
+                  {t('pool.full')}
+                </button>
+              </div>
+              {/* The two readings the band counts are the two buckets the filter separates, so they
+               * read the same whether the history is on the page or held back — what the pressed
+               * segment says is which of them the column is holding. */}
+              <div className="superworker-count">
+                {live === 0 ? null : <Pill cls="is-open" n={live} label={t('notes.state.live')} />}
+                <Pill cls="" n={archived} label={t('notes.archived-mark')} />
+              </div>
+            </section>
+          )}
+          <div className="superworker-scroll" id="notes-scroll" role="region" aria-label={t('notes.scroll.aria')} tabIndex={0}>
+            <InstructionBook
+              project={props.project}
+              showArchived={props.showArchived}
+              onArchive={props.onArchive}
+              onRevive={props.onRevive}
+              onDelete={props.onDelete}
+            />
+          </div>
+        </React.Fragment>
       )}
       {props.project === null ? null : (
         <LaunchCorner pinLabel={t('notes.launch.pin')}>
@@ -174,7 +219,7 @@ function InstructionBook(props: {
   const { project } = props
 
   /* Archived entries are held back by default: what still counts now is what a screen shows first.
-   * Once the settings row is turned on, they return to the column, their actions still usable. */
+   * The band's own segment puts them back into the column, their actions still usable. */
   const visible = props.showArchived
     ? project.instructions
     : project.instructions.filter((entry) => entry.standing)

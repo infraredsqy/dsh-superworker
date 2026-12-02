@@ -305,7 +305,7 @@ test('an association the record cannot seat stays text: no press, no false way o
   }
 })
 
-test('the pane\'s own switch leads the filter, and the settings row follows it', { skip: bundleSkip }, async () => {
+test('the pane\'s own switch leads the filter, and the answer is written back', { skip: bundleSkip }, async () => {
   const form = fakeSettingsForm({}, { watchCount: true, writeLog: true })
   const mounted = await sparkPane({ settingsForm: form })
   try {

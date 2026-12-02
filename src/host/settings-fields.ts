@@ -117,14 +117,19 @@ export const AUX_VIEW_IDS: readonly ViewId[] = TAB_VIEW_IDS.filter((id) => !ANCH
 /**
  * The shape before anything has been recorded.
  *
- * Two fields have no row in the settings page. `lastTab` is the view the panel
- * was last left on, which the panel writes back on every switch — it is the
- * panel's memory of where it was, not a choice to offer (a row for it would be
- * overwritten by the next click anyway), and `nodeMode` is the same memory for
- * the node page's two drawings. Both still live in this document, so both still
- * get a factory default here. `guideSeen` is the third of that kind: whether the
- * quick start has already been shown is an answer the reader gave once, not a
- * switch to offer back.
+ * Six fields have no row in the settings page, for two reasons. `lastTab` is the
+ * view the panel was last left on, which the panel writes back on every switch —
+ * it is the panel's memory of where it was, not a choice to offer (a row for it
+ * would be overwritten by the next click anyway), and `nodeMode` is the same
+ * memory for the node page's two drawings; `guideSeen` is that kind of field
+ * too: whether the quick start has already been shown is an answer the reader
+ * gave once, not a switch to offer back. The three list filters -- `showArchived`,
+ * `showOtherStates`, `showClosedSparks` -- are read and written by each pane's
+ * own band, the one control that shows what the filter does; a settings row beside
+ * it would be a second hand on the same fact, with the pane's control standing
+ * right where the effect is read. All six still live in this document, so all six
+ * still get a factory default here and the answer survives a reload, exactly as
+ * the map's lens does.
  *
  * The injection switch defaults to on: a workspace that holds standing
  * constraints carries them without anyone visiting the settings page first,

@@ -78,11 +78,11 @@ export interface PanelPrefs {
   readonly mapLens: LensBase
   /** How the overview's stage is drawn: the feed whole, or one line per step. */
   readonly overviewMode: OverviewMode
-  /** Whether the instructions view folds archived entries back into their sections. */
+  /** Whether the instructions view folds archived entries back into their sections: the pane's band writes it. */
   readonly archived: boolean
-  /** Whether the issues view also puts the three handled states back on the page. */
+  /** Whether the issues view also puts the three handled states back on the page: the pane's band writes it. */
   readonly otherStates: boolean
-  /** Whether the spark view also puts the sparks that were turned into work or set aside back on the page. */
+  /** Whether the spark view also puts the sparks that were turned into work or set aside back on the page: the pane's band writes it. */
   readonly closedSparks: boolean
   /** Whether the host carries the constraints in force into every session step as runtime context. */
   readonly injectInstructions: boolean

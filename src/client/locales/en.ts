@@ -114,12 +114,6 @@ export const en: Readonly<Record<WordKey, string>> = {
   'tabs.unpin.aria': 'Fold {view} into More',
 
   /* ── The settings section ─────────────────────────────────────────────────────────────────── */
-  'settings.archived.label': 'Show archived instructions',
-  'settings.archived.desc': 'Include archived instructions in the Instructions panel.',
-  'settings.other-states.label': 'Show all issue states',
-  'settings.other-states.desc': 'Include acknowledged, rejected, and resolved issues in the Issues panel.',
-  'settings.closed-sparks.label': 'Show promoted and dropped sparks',
-  'settings.closed-sparks.desc': 'Include promoted and dropped sparks in the Sparks panel.',
   'settings.inject.label': 'Inject active instructions into session context',
   'settings.inject.desc': 'Include the workspace’s active instructions in every session turn; when off, nothing is injected.',
   'settings.unavailable': 'DSH does not expose {ns} as a settings namespace yet, so changes here are not saved.',
@@ -213,7 +207,10 @@ export const en: Readonly<Record<WordKey, string>> = {
 
   /* ── The instruction ledger ───────────────────────────────────────────────────────────────── */
   /* One card per sentence: the record-one form lives in the pane's own corner disc, and the card's
-   * foot carries the state word (counting / out of scope / archived) beside the scope and the day. */
+   * foot carries the state word (counting / out of scope / archived) beside the scope and the day.
+   * The band's two segments are the shared lean/full pair the list pages open with. */
+  'notes.detail-level.aria': 'Instruction detail',
+  'notes.count.tip': '{state} × {count}',
   'notes.launch.pin': 'Record an instruction',
   'notes.scroll.aria': 'User instructions',
   'notes.scope.aria': 'What this sentence governs',

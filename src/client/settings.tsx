@@ -5,11 +5,12 @@
  * cannot wear the sheets scoped to the panel's page root — it has a sheet of its own
  * (`styles/settings-section.css`), built and handed to this slot beside the product, class names
  * all use the `superworker-settings-` prefix, and colors use only DSH's theme tokens. The page holds
- * the panel's four switches -- archived, other states, the promoted-and-dropped sparks, and the
- * injection of the instructions in force -- and one machine-layer knob, the terminology level, which travels with
- * the person: its read and write borrow the current session's workspace through the port, the one
- * road the engine answers settings verbs on. It reads the same settings form as the panel, so
- * flipping a switch changes the panel (or that injection) on the spot.
+ * the one switch that has no control on the panel itself -- the injection of the instructions in
+ * force -- and one machine-layer knob, the terminology level, which travels with the person: its
+ * read and write borrow the current session's workspace through the port, the one road the engine
+ * answers settings verbs on. It reads the same settings form as the panel, so flipping the switch
+ * changes that injection on the spot. A pane's own filter (which history a list page puts back) is
+ * the pane's band's business and takes no row here.
  */
 import * as React from 'react'
 import settingsSheet from 'virtual:superworker-settings-section'
@@ -162,27 +163,6 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
 
   return (
     <div className="superworker-settings-page">
-      <SwitchRow
-        label={t('settings.archived.label')}
-        desc={t('settings.archived.desc')}
-        field={PANEL_PREF_FIELDS.showArchived}
-        value={prefs.archived}
-        write={write}
-      />
-      <SwitchRow
-        label={t('settings.other-states.label')}
-        desc={t('settings.other-states.desc')}
-        field={PANEL_PREF_FIELDS.showOtherStates}
-        value={prefs.otherStates}
-        write={write}
-      />
-      <SwitchRow
-        label={t('settings.closed-sparks.label')}
-        desc={t('settings.closed-sparks.desc')}
-        field={PANEL_PREF_FIELDS.showClosedSparks}
-        value={prefs.closedSparks}
-        write={write}
-      />
       <SwitchRow
         label={t('settings.inject.label')}
         desc={t('settings.inject.desc')}
