@@ -217,11 +217,13 @@
   gap: 36px;
 }
 
-/* Where the row itself stands: the grid column it spans, the stacking above the header's own rule,
- * and the space a DSH heading row leaves under itself. None of these is shared with the strip. */
+/* Where the row itself stands: the grid column it spans, the stacking one step above the panes'
+ * pinned heads (the settings page's sticky section head carries z-index 1 and stands later in the
+ * tree, so an equal tier would let it slice the folded-views menu open across itself), and the
+ * space a DSH heading row leaves under itself. None of these is shared with the strip. */
 .superworker-page .superworker-tabs {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   grid-column: 1 / -1;
   margin-top: 10px;
 }
