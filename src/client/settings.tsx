@@ -14,10 +14,10 @@
  */
 import * as React from 'react'
 import settingsSheet from 'virtual:superworker-settings-section'
-import { DEFAULT_SOURCE, PANEL_PREF_FIELDS } from './prefs.ts'
-import type { PrefField, PrefsForm, PrefsSource, PrefsStore } from './prefs.ts'
+import { DEFAULT_SOURCE, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS } from './prefs.ts'
+import type { PluggablePluginId, PrefField, PrefsForm, PrefsSource, PrefsStore } from './prefs.ts'
 import type { PanelPort } from './data.ts'
-import { currentSessionOf, sessionsSnapshotOf } from './sessions-view.ts'
+import { currentSessionOf } from './sessions-view.ts'
 import { bridgedSessions } from './session-bridge.ts'
 import type { SuperworkerConfigReading } from '../host/project-config.ts'
 import { failureOf } from './failure.ts'
@@ -86,16 +86,23 @@ export interface SettingsSectionProps {
   readonly port?: PanelPort | undefined
 }
 
-/** One row: the name, the line that says what the switch does, and the switch itself. */
+/** One row: the name, optional inline tag, the line that says what the switch does, and the switch itself. */
 function Row(props: {
   readonly label: string
   readonly desc: string
   readonly control: React.ReactNode
+  readonly disabled?: boolean | undefined
+  readonly tag?: string | undefined
 }): React.ReactElement {
   return (
-    <div className="superworker-settings-row">
+    <div className={`superworker-settings-row${props.disabled ? ' is-disabled' : ''}`}>
       <div className="superworker-settings-text">
-        <span className="superworker-settings-label">{props.label}</span>
+        <div className="superworker-settings-title-line">
+          <span className="superworker-settings-label">{props.label}</span>
+          {props.tag !== undefined && props.tag.length > 0
+            ? <span className="superworker-settings-tag">{props.tag}</span>
+            : null}
+        </div>
         <span className="superworker-settings-desc">{props.desc}</span>
       </div>
       {props.control}
@@ -114,12 +121,16 @@ function SwitchRow(props: {
   /** Which settings-document field this switch writes. */
   readonly field: PrefField
   readonly value: boolean
+  readonly disabled?: boolean | undefined
+  readonly tag?: string | undefined
   readonly write: (field: PrefField, value: unknown) => void
 }): React.ReactElement {
   return (
     <Row
       label={props.label}
       desc={props.desc}
+      disabled={props.disabled}
+      tag={props.tag}
       control={(
         <button
           type="button"
@@ -127,6 +138,7 @@ function SwitchRow(props: {
           role="switch"
           aria-checked={props.value}
           aria-label={props.label}
+          disabled={props.disabled}
           onClick={() => props.write(props.field, !props.value)}
         >
           <span className="superworker-settings-swthumb" />
@@ -161,16 +173,21 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
     void source.write(field, value)
   }
 
+  const instructionDisabled = prefs.disabledPlugins.includes('instruction')
+
   return (
     <div className="superworker-settings-page">
       <SwitchRow
         label={t('settings.inject.label')}
         desc={t('settings.inject.desc')}
         field={PANEL_PREF_FIELDS.injectInstructions}
-        value={prefs.injectInstructions}
+        value={instructionDisabled ? false : prefs.injectInstructions}
+        disabled={instructionDisabled}
+        tag={instructionDisabled ? t('settings.inject.disabled-tag') : undefined}
         write={write}
       />
       <AnswerRow port={props.port} />
+      <AdvancedSection disabledPlugins={prefs.disabledPlugins} write={write} />
       {snapshot.status === 'unavailable'
         ? (
           <p className="superworker-settings-msg">
@@ -202,10 +219,11 @@ function AnswerRow(props: { readonly port?: PanelPort | undefined }): React.Reac
   const t = useT()
   const port = props.port
   const connected = port !== undefined && port.source !== 'none'
-  const sessionId = React.useMemo(() => {
-    const snapshot = sessionsSnapshotOf(bridgedSessions())
-    return currentSessionOf(snapshot) ?? ''
-  }, [])
+  /* The bridge carries the seat's latest session snapshot (bridged during the panel's own render,
+   * where the hook legally runs); reading it here is a plain module read. Invoking the bridged hook
+   * from inside a render callback threaded foreign hook slots into this component's chain mid-body,
+   * and the first update render walked them as its own — the blank settings section (#311). */
+  const sessionId = currentSessionOf(bridgedSessions()) ?? ''
   const [load, setLoad] = React.useState<LoadOf<SuperworkerConfigReading> | null>(null)
   const [tick, setTick] = React.useState(0)
   React.useEffect(() => {
@@ -246,6 +264,156 @@ function AnswerRow(props: { readonly port?: PanelPort | undefined }): React.Reac
           </span>
         )
   return <Row label={t('settings.answer.label')} desc={t('settings.answer.desc')} control={control} />
+}
+
+interface PluginItemSpec {
+  readonly id: PluggablePluginId
+  readonly name: WordKey
+  readonly desc: WordKey
+  readonly scope: WordKey
+}
+
+const WORKSPACE_PLUGINS: readonly PluginItemSpec[] = [
+  { id: 'issue', name: 'settings.plugin.issue.name', desc: 'settings.plugin.issue.desc', scope: 'settings.plugin.issue.scope' },
+  { id: 'instruction', name: 'settings.plugin.instruction.name', desc: 'settings.plugin.instruction.desc', scope: 'settings.plugin.instruction.scope' },
+  { id: 'spark', name: 'settings.plugin.spark.name', desc: 'settings.plugin.spark.desc', scope: 'settings.plugin.spark.scope' },
+]
+
+const HOOK_PLUGINS: readonly PluginItemSpec[] = [
+  { id: 'review', name: 'settings.plugin.review.name', desc: 'settings.plugin.review.desc', scope: 'settings.plugin.review.scope' },
+  { id: 'file-split', name: 'settings.plugin.file-split.name', desc: 'settings.plugin.file-split.desc', scope: 'settings.plugin.file-split.scope' },
+  { id: 'test-audit', name: 'settings.plugin.test-audit.name', desc: 'settings.plugin.test-audit.desc', scope: 'settings.plugin.test-audit.scope' },
+]
+
+function PluginToggleRow(props: {
+  readonly item: PluginItemSpec
+  readonly enabled: boolean
+  readonly onToggle: (id: PluggablePluginId) => void
+}): React.ReactElement {
+  const t = useT()
+  const name = t(props.item.name)
+  return (
+    <div className="superworker-settings-plugin-row">
+      <div className="superworker-settings-text">
+        <div className="superworker-settings-plugin-meta">
+          <span className="superworker-settings-label">{name}</span>
+          <span className="superworker-settings-plugin-id">{props.item.id}</span>
+          <span className="superworker-settings-plugin-scope">{t(props.item.scope)}</span>
+        </div>
+        <span className="superworker-settings-desc">{t(props.item.desc)}</span>
+      </div>
+      <button
+        type="button"
+        className="superworker-settings-switch"
+        role="switch"
+        aria-checked={props.enabled}
+        aria-label={name}
+        onClick={() => props.onToggle(props.item.id)}
+      >
+        <span className="superworker-settings-swthumb" />
+      </button>
+    </div>
+  )
+}
+
+/**
+ * Collapsible advanced section: per-plugin enable/disable toggles for the six pluggable modules.
+ * Collapsed by default so the top-level settings page stays clean; expands in place without shifting chrome.
+ */
+function AdvancedSection(props: {
+  readonly disabledPlugins: readonly PluggablePluginId[]
+  readonly write: (field: PrefField, value: unknown) => void
+}): React.ReactElement {
+  const t = useT()
+  const [expanded, setExpanded] = React.useState(false)
+  const disabledSet = React.useMemo(() => new Set<PluggablePluginId>(props.disabledPlugins), [props.disabledPlugins])
+  const total = PLUGGABLE_PLUGIN_IDS.length
+  const enabledCount = total - disabledSet.size
+
+  const togglePlugin = (id: PluggablePluginId): void => {
+    const next = new Set(disabledSet)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    props.write(
+      PANEL_PREF_FIELDS.disabledPlugins,
+      PLUGGABLE_PLUGIN_IDS.filter((candidate) => next.has(candidate)),
+    )
+  }
+
+  const resetDefaults = (): void => {
+    if (disabledSet.size === 0) return
+    props.write(PANEL_PREF_FIELDS.disabledPlugins, [])
+  }
+
+  return (
+    <div className="superworker-settings-adv">
+      <button
+        type="button"
+        className="superworker-settings-adv-trigger"
+        aria-expanded={expanded}
+        aria-controls="superworker-settings-adv-drawer"
+        onClick={() => setExpanded((open) => !open)}
+      >
+        <div className="superworker-settings-text">
+          <span className="superworker-settings-label">{t('settings.advanced.label')}</span>
+          <span className="superworker-settings-desc">{t('settings.advanced.desc')}</span>
+        </div>
+        <div className="superworker-settings-adv-right">
+          <span className="superworker-settings-adv-summary">
+            {t('settings.advanced.summary', { enabled: String(enabledCount), total: String(total) })}
+          </span>
+          <svg
+            className="superworker-settings-adv-chevron"
+            viewBox="0 0 16 16"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 6l4 4 4-4" />
+          </svg>
+        </div>
+      </button>
+
+      {expanded ? (
+        <div className="superworker-settings-adv-drawer" id="superworker-settings-adv-drawer">
+          <div className="superworker-settings-adv-group">{t('settings.advanced.group.workspace')}</div>
+          {WORKSPACE_PLUGINS.map((item) => (
+            <PluginToggleRow
+              key={item.id}
+              item={item}
+              enabled={!disabledSet.has(item.id)}
+              onToggle={togglePlugin}
+            />
+          ))}
+          <div className="superworker-settings-adv-group">{t('settings.advanced.group.hooks')}</div>
+          {HOOK_PLUGINS.map((item) => (
+            <PluginToggleRow
+              key={item.id}
+              item={item}
+              enabled={!disabledSet.has(item.id)}
+              onToggle={togglePlugin}
+            />
+          ))}
+          <div className="superworker-settings-adv-footer">
+            <span className="superworker-settings-adv-note">{t('settings.advanced.footer')}</span>
+            <button
+              type="button"
+              className="superworker-settings-reset"
+              disabled={disabledSet.size === 0}
+              onClick={resetDefaults}
+            >
+              {t('settings.advanced.reset')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
 }
 
 /**

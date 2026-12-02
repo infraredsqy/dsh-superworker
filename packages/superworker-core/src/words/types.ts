@@ -117,6 +117,8 @@ export interface WordsIO {
   readonly homeDir?: string;
   /** The plugin folder the handles scan; the engine's default (`<root>/plugins`) when absent. */
   readonly pluginsDir?: string;
+  /** Plugin folder names disabled by the caller. */
+  readonly disabledPlugins?: readonly string[];
   /** Whether this call may really open a session (`dispatch` and `advance` answer honestly without one). */
   readonly openerAvailable?: boolean;
   /**

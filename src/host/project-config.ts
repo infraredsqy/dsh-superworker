@@ -153,8 +153,8 @@ export function parseConfigList(text: string): Record<string, ConfigEntry> {
  * drawn for it invents nothing. The table is a plain copy, so no caller can reach back into the
  * engine's cells through it.
  */
-export async function declaredKnobs(): Promise<Record<string, DeclaredKnob>> {
-  const scan = await loadPlugins(shippedPluginsDir())
+export async function declaredKnobs(disabledPlugins?: readonly string[]): Promise<Record<string, DeclaredKnob>> {
+  const scan = await loadPlugins(shippedPluginsDir(), disabledPlugins)
   const out: Record<string, DeclaredKnob> = {}
   for (const [key, spec] of Object.entries(knobSpecs(declaredKnobSpecs(scan.folders)))) {
     const cell: DeclaredKnob = { layers: [...acceptedLayers(spec)] }

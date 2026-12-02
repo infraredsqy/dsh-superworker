@@ -30,7 +30,11 @@ import { projectRootOf } from 'superworker-core'
 import type {} from '@deepseek-ai/dsh-agent'
 import type { AgentOptions, AgentRegistry } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { PANEL_PREF_FIELDS } from './settings-fields.ts'
+import {
+  PANEL_PREF_FIELDS,
+  PLUGGABLE_PLUGIN_IDS,
+  type PluggablePluginId,
+} from './settings-fields.ts'
 
 /** The three levels this half writes at. */
 export type LogLevel = 'info' | 'warn' | 'error'
@@ -952,6 +956,39 @@ export function panelSwitchOn(config: unknown, field: keyof typeof PANEL_PREF_FI
     ? (held as { get: () => unknown }).get()
     : held
   return value !== false
+}
+
+/**
+ * Normalize the list of disabled pluggable plugins off the line's resolved settings.
+ * Unwraps a volatile reference when present and keeps only recognized plugin ids in canonical order.
+ */
+export function disabledPluginsOf(config: unknown): readonly PluggablePluginId[] {
+  if (config === null || typeof config !== 'object') return []
+  const held = (config as Record<string, unknown>)[PANEL_PREF_FIELDS.disabledPlugins]
+  const value = held !== null && typeof held === 'object' && typeof (held as { get?: unknown }).get === 'function'
+    ? (held as { get: () => unknown }).get()
+    : held
+  if (!Array.isArray(value) || value.length === 0) return []
+  const set = new Set<string>(value.filter((entry): entry is string => typeof entry === 'string'))
+  return PLUGGABLE_PLUGIN_IDS.filter((id) => set.has(id))
+}
+
+/**
+ * Subscribe to changes on a volatile settings field when the host wraps it with `.subscribe(...)`.
+ * Returns `undefined` when the field is not subscribable.
+ */
+export function subscribeVolatile(
+  config: unknown,
+  field: keyof typeof PANEL_PREF_FIELDS,
+  listener: () => void,
+): (() => void) | undefined {
+  if (config === null || typeof config !== 'object') return undefined
+  const held = (config as Record<string, unknown>)[PANEL_PREF_FIELDS[field]]
+  if (held === null || typeof held !== 'object') return undefined
+  const subscribe = (held as { subscribe?: unknown }).subscribe
+  if (typeof subscribe !== 'function') return undefined
+  const off = (subscribe as (fn: () => void) => unknown).call(held, listener)
+  return typeof off === 'function' ? (off as () => void) : undefined
 }
 
 /** The event surface, when this host carries one; a stand-in without `on` takes no listeners and the callers answer as if unsubscribed. */

@@ -82,6 +82,9 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.injectInstructions]: live(
       z.boolean().default(PANEL_PREF_DEFAULTS.injectInstructions),
     ),
+    [PANEL_PREF_FIELDS.disabledPlugins]: live(
+      z.array(z.any()).loose().default([...PANEL_PREF_DEFAULTS.disabledPlugins]),
+    ),
     /* A memory, like the two above: whether the reader has already been shown the quick start. It is
      * a default rather than a refused value when unreadable — a document that cannot say reads as
      * "not shown yet", so the page is what an unreadable hint falls back on. */

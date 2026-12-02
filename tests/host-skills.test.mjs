@@ -638,3 +638,21 @@ test('apply: the skill install hangs on this line\'s own fiber, on disk once ins
     h.clean()
   }
 })
+
+test('installPluginSkills omits disabled plugins and removes their skills on re-install', async () => {
+  const h = homes()
+  try {
+    const first = await installPluginSkills({}, { dshHome: h.dsh })
+    assert.equal(first.outcome.ok, true)
+    assert.ok(first.outcome.names.includes('sw-review'))
+
+    const second = await installPluginSkills({}, { dshHome: h.dsh, disabledPlugins: ['review'] })
+    assert.equal(second.outcome.ok, true)
+    assert.equal(second.outcome.names.includes('sw-review'), false)
+    assert.equal(existsSync(join(skillRootOf(h.dsh), 'sw-review', 'SKILL.md')), false)
+    assert.ok(existsSync(join(skillRootOf(h.dsh), 'sw-conduct', 'SKILL.md')))
+    second.dispose()
+  } finally {
+    h.clean()
+  }
+})

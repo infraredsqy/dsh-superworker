@@ -30,7 +30,7 @@ import { SuperworkerRecordsGateway } from './gateway.ts'
 import { installInstructionContext } from './instruction-context.ts'
 import { installSkillsWhenReady } from './skills/place.ts'
 import { installRelay, trackedExecutorOf } from './relay.ts'
-import { effectOf } from './seams.ts'
+import { disabledPluginsOf, effectOf } from './seams.ts'
 import { installToolWake } from './wake.ts'
 import type { SuperworkerRecords } from './contract.ts'
 
@@ -86,18 +86,19 @@ export { SuperworkerRecordsGateway }
  * can wait for the attempt to settle.
  */
 export function apply(ctx: Context, config?: unknown): unknown {
-  ctx.provide('superworker', new SuperworkerRecordsGateway(ctx))
+  ctx.provide('superworker', new SuperworkerRecordsGateway(ctx, 'superworker', config))
   /* The dispatch relay's listeners live as long as this line does: the
    * disposer goes into a fiber effect, so an unload (or a reload) takes them
    * back instead of leaving a second trigger behind. A stand-in context
    * without `effect` keeps the listeners unowned — they die with it. */
-  const relayOff = installRelay(ctx)
+  const relayOff = installRelay(ctx, config)
   /* The tool's wake is armed with the opener seam this line tracks its own
    * sessions with, so a session opened from a tool call is as real to the
    * trigger as one the panel's button opened. */
   const wakeOff = installToolWake({
     ctx,
     executorOf: (sessionId, root) => trackedExecutorOf(ctx, sessionId, root),
+    disabledPluginsOf: () => disabledPluginsOf(config),
   })
   const own = effectOf(ctx)
   own?.(() => relayOff, 'dsh-superworker: dispatch relay')
@@ -107,5 +108,5 @@ export function apply(ctx: Context, config?: unknown): unknown {
    * it registers nothing, and the switch in this line's settings can silence it entirely. */
   const contextOff = installInstructionContext(ctx, config)
   own?.(() => contextOff, 'dsh-superworker: instruction context')
-  return installSkillsWhenReady(ctx)
+  return installSkillsWhenReady(ctx, {}, config)
 }

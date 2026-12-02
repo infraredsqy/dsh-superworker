@@ -16,14 +16,16 @@ import {
   OVERVIEW_MODES,
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
+  PLUGGABLE_PLUGIN_IDS,
   VIEW_IDS,
+  disabledViewsOf,
 } from '../host/settings-fields.ts'
-import type { MapLens, NodeMode, OverviewMode, ViewId } from '../host/settings-fields.ts'
+import type { MapLens, NodeMode, OverviewMode, PluggablePluginId, ViewId } from '../host/settings-fields.ts'
 
 /** The map's base lens, under the name the drawing half reads it by. */
 export type LensBase = MapLens
-export type { NodeMode, OverviewMode, ViewId }
-export { NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, VIEW_IDS }
+export type { NodeMode, OverviewMode, PluggablePluginId, ViewId }
+export { NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, VIEW_IDS, disabledViewsOf }
 export { AUX_VIEW_IDS, TAB_VIEW_IDS } from '../host/settings-fields.ts'
 /** Which settings-document field the panel writes back to; the names are the document's keys. */
 export type PrefField = (typeof PANEL_PREF_FIELDS)[keyof typeof PANEL_PREF_FIELDS]
@@ -86,6 +88,8 @@ export interface PanelPrefs {
   readonly closedSparks: boolean
   /** Whether the host carries the constraints in force into every session step as runtime context. */
   readonly injectInstructions: boolean
+  /** Pluggable superworker plugins disabled by the user. */
+  readonly disabledPlugins: readonly PluggablePluginId[]
   /** Whether the reader has already been shown the quick start: the first-run modal opens on this, and the reader's first answer records it here. */
   readonly guideSeen: boolean
 }
@@ -100,6 +104,7 @@ export const DEFAULT_PREFS: PanelPrefs = {
   otherStates: PANEL_PREF_DEFAULTS.showOtherStates,
   closedSparks: PANEL_PREF_DEFAULTS.showClosedSparks,
   injectInstructions: PANEL_PREF_DEFAULTS.injectInstructions,
+  disabledPlugins: PANEL_PREF_DEFAULTS.disabledPlugins,
   guideSeen: PANEL_PREF_DEFAULTS.guideSeen,
 }
 
@@ -119,6 +124,11 @@ export function prefsFromSection(section: unknown): PanelPrefs {
   const draw = held[PANEL_PREF_FIELDS.overviewMode]
   const lens = held[PANEL_PREF_FIELDS.mapLens]
   const inject = held[PANEL_PREF_FIELDS.injectInstructions]
+  const rawDisabled = held[PANEL_PREF_FIELDS.disabledPlugins]
+  const disabledSet = new Set<string>(
+    Array.isArray(rawDisabled) ? rawDisabled.filter((entry): entry is string => typeof entry === 'string') : [],
+  )
+  const disabledPlugins = PLUGGABLE_PLUGIN_IDS.filter((id) => disabledSet.has(id))
   const drawn = NODE_MODES.includes(mode as NodeMode) ? (mode as NodeMode) : null
   return {
     tab: VIEW_IDS.includes(rawTab as ViewId) ? (rawTab as ViewId) : (legacy?.tab ?? DEFAULT_PREFS.tab),
@@ -134,6 +144,7 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     /* The one field whose default is "on": a workspace that holds standing constraints carries them
      * without anyone visiting this page first, so an unreadable value reads as on. */
     injectInstructions: typeof inject === 'boolean' ? inject : DEFAULT_PREFS.injectInstructions,
+    disabledPlugins,
     /* Read strictly: only a recorded `true` says the reader has been shown the quick start, so an
      * unreadable document opens it rather than swallowing it. */
     guideSeen: held[PANEL_PREF_FIELDS.guideSeen] === true,

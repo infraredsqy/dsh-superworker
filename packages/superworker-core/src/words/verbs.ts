@@ -196,7 +196,7 @@ async function poolPlanPathsOf(
   readonly pending: number;
   readonly rewritten: number;
 }>) | undefined> {
-  const folders = await pluginAssemblyOf(root, io.pluginsDir).folders();
+  const folders = await pluginAssemblyOf(root, io.pluginsDir, undefined, io.disabledPlugins).folders();
   const doors: Array<(change: { readonly from: string; readonly to: string }, ctx: PluginContext) => unknown> = [];
   for (const folder of folders) {
     if (!usable(folder)) continue;

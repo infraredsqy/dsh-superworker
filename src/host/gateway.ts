@@ -31,7 +31,7 @@ import { readPoolWeights, type PoolWeightsFolder } from './pool-weights.ts'
 import { declaredKnobs, parseConfigList, withDeclaredKnobs, type SuperworkerConfigReading } from './project-config.ts'
 import { dispatchCell } from './relay.ts'
 import { NEVER_ABORT, readReading } from './records.ts'
-import { aliveAgentIds, modelRoutesOf, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
+import { aliveAgentIds, disabledPluginsOf, modelRoutesOf, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
 import { sparkAddLine, sparkDropLine } from './spark-lines.ts'
 import { runWords } from './write.ts'
@@ -152,12 +152,16 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * package ships.
    */
   readonly #weightsFolder: PoolWeightsFolder
+  /** The line's resolved settings, read at call time for disabled plugins. */
+  readonly #config: unknown
 
   /**
    * @param serviceKey - The service key, i.e. the remote namespace; normally omitted.
+   * @param config - The line's resolved settings, when mounted by the host.
    */
-  constructor(ctx: Context, serviceKey = 'superworker') {
+  constructor(ctx: Context, serviceKey = 'superworker', config?: unknown) {
     this.ctx = ctx
+    this.#config = config
     /* Where the shipped plugin declarations are read from: the folder this package ships, unless this
      * host names another one (`weightsFolderOf` makes that call — this half never spells a `ctx as …`
      * itself). A host that names `null` reads no declaration at all, which is the same reading as a
@@ -577,7 +581,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
     const root = await this.#globalRoot(sessionId, argument)
-    const outcome = await runWords(root, ['config', 'set', key, value, '--global'])
+    const outcome = await runWords(root, ['config', 'set', key, value, '--global'], disabledPluginsOf(this.#config))
     this.#pump.stir(root)
     return outcome
   }
@@ -738,7 +742,8 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * a third copy of this assembly.
    */
   async #configReadingOf(root: string, argv: readonly string[]): Promise<SuperworkerConfigReading> {
-    const outcome = await runWords(root, argv)
+    const disabled = disabledPluginsOf(this.#config)
+    const outcome = await runWords(root, argv, disabled)
     if (!outcome.ok) {
       return {
         workspaceRoot: root,
@@ -753,7 +758,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
       ok: true,
       text: outcome.text,
       refusal: null,
-      entries: withDeclaredKnobs(parseConfigList(outcome.text), await declaredKnobs()),
+      entries: withDeclaredKnobs(parseConfigList(outcome.text), await declaredKnobs(disabled)),
       /* The live registry, not a declaration: the one knob that names a route offers what this host can
        * really open. Read here so all three settings doors carry it, the way they all carry `entries`. */
       routes: await modelRoutesOf(this.ctx),
@@ -774,7 +779,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
     const root = atRecords(await this.#rootOf(sessionId, argument))
-    const outcome = await runWords(root, args)
+    const outcome = await runWords(root, args, disabledPluginsOf(this.#config))
     /* The write landed on disk a moment ago: the panel's channel is told now rather than waiting for
        its own file change to come back around through the directory watch. */
     this.#pump.stir(root)

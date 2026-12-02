@@ -200,6 +200,7 @@ export function handleOf(root: string, io: WordsIO): Superworker {
     executor: io.executor,
     ...(io.homeDir === undefined ? {} : { homeDir: io.homeDir }),
     ...(io.pluginsDir === undefined ? {} : { pluginsDir: io.pluginsDir }),
+    ...(io.disabledPlugins === undefined ? {} : { disabledPlugins: io.disabledPlugins }),
   });
 }
 

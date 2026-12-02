@@ -12,6 +12,38 @@
 export type ViewId = 'overview' | 'nodes' | 'notes' | 'issue' | 'spark' | 'config'
 
 /**
+ * The six shipped superworker plugins that users may toggle on or off.
+ * `pipeline` is the workshop core itself and stays always on.
+ */
+export const PLUGGABLE_PLUGIN_IDS = [
+  'issue',
+  'instruction',
+  'spark',
+  'review',
+  'file-split',
+  'test-audit',
+] as const
+
+export type PluggablePluginId = (typeof PLUGGABLE_PLUGIN_IDS)[number]
+
+/** Which panel view each toggleable plugin owns, when it owns one. */
+export const PLUGIN_VIEW_MAP: Readonly<Partial<Record<PluggablePluginId, ViewId>>> = {
+  issue: 'issue',
+  instruction: 'notes',
+  spark: 'spark',
+}
+
+/** Views hidden because their owning plugin is disabled. */
+export function disabledViewsOf(disabledPlugins: readonly string[]): ReadonlySet<ViewId> {
+  const hidden = new Set<ViewId>()
+  for (const id of disabledPlugins) {
+    const view = PLUGIN_VIEW_MAP[id as PluggablePluginId]
+    if (view !== undefined) hidden.add(view)
+  }
+  return hidden
+}
+
+/**
  * The three drawings of the overview: the map, the delivered past, and the list.
  *
  * One page, three projections of one reading — which cells are in scope — and the reader picks the
@@ -65,6 +97,7 @@ export const PANEL_PREF_FIELDS = {
   showOtherStates: 'showOtherStates',
   showClosedSparks: 'showClosedSparks',
   injectInstructions: 'injectInstructions',
+  disabledPlugins: 'disabledPlugins',
   guideSeen: 'guideSeen',
 } as const
 
@@ -157,6 +190,7 @@ export const PANEL_PREF_DEFAULTS = {
    * the pool opens on what still waits on a decision, and the history is the reader's ask. */
   showClosedSparks: false,
   injectInstructions: true,
+  disabledPlugins: [] as readonly PluggablePluginId[],
   /* The quick start has not been shown yet: the panel opens it once, and the reader's first answer
    * (Skip or Start) records it here — the panel's one memory, visible to the settings document like
    * every other value it keeps, and carried to another machine with it. */

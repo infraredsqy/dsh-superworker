@@ -137,3 +137,24 @@ describe('the copy-the-plugins shape keeps working beside the option', () => {
     expect(keys).not.toContain('issue_pool_weight_limit');
   });
 });
+
+describe('disabledPlugins filters plugins from scan, commands, and knobs', () => {
+  it('omits disabled plugins from pluginCommands and config.keys while keeping the rest', async () => {
+    await handle(false).ledger.init();
+    const superworker = open(root, {
+      homeDir: home,
+      pluginsDir: SHIPPED,
+      disabledPlugins: ['issue', 'review'],
+    });
+    const commands = await superworker.conductor.pluginCommands();
+    expect(commands.map((entry) => entry.name)).not.toContain('issue');
+    expect(commands.map((entry) => entry.name)).toContain('spark');
+
+    const keys = await superworker.config.keys();
+    expect(keys).not.toContain('issue_pool');
+    expect(keys).not.toContain('review_auto');
+    expect(keys).toContain('test_audit');
+    expect(keys).toContain('file_split');
+    expect(keys).toContain('answer');
+  });
+});

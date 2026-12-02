@@ -534,3 +534,25 @@ test('the plugin rewords its listing: the injection still carries — judged by 
     rmSync(reworded, { recursive: true, force: true })
   }
 })
+
+test('disabling the instruction plugin silences instruction context injection even when injectInstructions is true', async () => {
+  const stage = await throwaway('superworker-instruction-context-')
+  try {
+    await say(stage, 'a constraint that stays silent when instruction plugin is disabled')
+    markSuperworkerVerbRun('s1')
+    const { ctx, registered, assemble } = contextWithPrompt(stage.root)
+    const off = installInstructionContext(ctx, {
+      [PANEL_PREF_FIELDS.injectInstructions]: true,
+      [PANEL_PREF_FIELDS.disabledPlugins]: ['instruction'],
+    })
+    try {
+      const patched = await assemble(freshAssembly())
+      assert.equal(patched.contexts[0].text, '')
+      assert.equal(registered[0].text({ agent: { id: 's1' } }), '')
+    } finally {
+      off()
+    }
+  } finally {
+    stage.done()
+  }
+})

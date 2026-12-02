@@ -29,6 +29,8 @@ export interface RecordOpenOptions {
    * nothing changes nothing.
    */
   readonly pluginsDir?: string;
+  /** Plugin folder names disabled by the caller; omitted from scanning, hooks, commands, and knobs. */
+  readonly disabledPlugins?: readonly string[];
 }
 
 /** The superworker handle: the project root plus four namespaces and where the record tree lives. */
@@ -72,11 +74,13 @@ export function open(root: string, options: RecordOpenOptions = {}): Superworker
     conductor: createConductorNamespace(root, options.executor, {
       homeDir: options.homeDir,
       pluginsDir: options.pluginsDir,
+      disabledPlugins: options.disabledPlugins,
     }),
     // Each call makes its own assembly: the folder on disk is the answer every time.
     config: createConfigNamespace(root, {
       homeDir: options.homeDir,
-      declaredKnobsOf: (dir) => pluginAssemblyOf(dir, options.pluginsDir).knobs(),
+      declaredKnobsOf: (dir) =>
+        pluginAssemblyOf(dir, options.pluginsDir, undefined, options.disabledPlugins).knobs(),
     }),
     sessions: createSessionsNamespace(root),
     locations: recordLocations(root),

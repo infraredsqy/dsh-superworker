@@ -65,7 +65,7 @@ import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { answerHandleOf } from './write.ts'
 import { recordPresentAt } from './records.ts'
 import { PANEL_PREF_FIELDS } from './settings-fields.ts'
-import { agentIdOf, busOf, panelSwitchOn, promptContextPortOf, recordRootOf, workspaceRootOf } from './seams.ts'
+import { agentIdOf, busOf, disabledPluginsOf, panelSwitchOn, promptContextPortOf, recordRootOf, workspaceRootOf } from './seams.ts'
 
 /** The contribution's name: unique among the runtime contexts this host assembles. */
 export const INSTRUCTION_CONTEXT_NAME = 'superworker:instructions'
@@ -215,23 +215,28 @@ async function nodeOfSession(accountRoot: string, sessionId: string): Promise<st
  *   all. Naming nothing keeps the position rule in the plugin's one place instead of guessing it
  *   here; the gate keeps even the globals out of a session that has never walked in.
  */
-export async function instructionContextTextOf(root: string, sessionId?: string): Promise<string> {
+export async function instructionContextTextOf(
+  root: string,
+  sessionId?: string,
+  disabledPlugins?: readonly string[],
+): Promise<string> {
   const node = sessionId === undefined ? undefined : await nodeOfSession(recordRootOf(root), sessionId)
   if (node === undefined && !verbRunBy(sessionId)) return ''
-  const mark = await answer(instructionListMarkArgv(root, node), answerHandleOf(root))
+  const mark = await answer(instructionListMarkArgv(root, node), answerHandleOf(root, undefined, disabledPlugins))
   if (!instructionListingHeldBy(mark)) return ''
-  const view = await answer(instructionListArgv(root, node), answerHandleOf(root))
-  const recheck = await answer(instructionListMarkArgv(root, node), answerHandleOf(root))
+  const view = await answer(instructionListArgv(root, node), answerHandleOf(root, undefined, disabledPlugins))
+  const recheck = await answer(instructionListMarkArgv(root, node), answerHandleOf(root, undefined, disabledPlugins))
   return instructionTextViewOf(view, mark, recheck)
 }
 
 /**
  * Whether the switch is on: absent surface or absent field both read as on — the factory default is
  * "carry them". The reading itself is the one spelling this half states (`panelSwitchOn` in
- * `seams.ts`).
+ * `seams.ts`). Also silences injection when the `instruction` plugin itself is disabled.
  */
 function switchedOn(config: unknown): boolean {
   return panelSwitchOn(config, PANEL_PREF_FIELDS.injectInstructions)
+    && !disabledPluginsOf(config).includes('instruction')
 }
 
 /** The session a step is asked for, as both the provider and the assembly listener read it: the agent's id, and the workspace root it lives in. */
@@ -340,7 +345,7 @@ export function installInstructionContext(ctx: Context, config?: unknown): () =>
         return settled.then(async (result) => {
           let text = ''
           try {
-            text = await instructionContextTextOf(holder.root, holder.id)
+            text = await instructionContextTextOf(holder.root, holder.id, disabledPluginsOf(config))
           } catch {
             /* The word threw (an unreadable account, a broken argv): carry nothing this step rather
              * than break somebody else's request. */

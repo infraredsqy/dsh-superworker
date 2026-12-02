@@ -51,10 +51,11 @@ export function pluginAssemblyOf(
   root: string,
   pluginsDir?: string,
   coreWords?: CoreWords,
+  disabledPlugins?: readonly string[] | ReadonlySet<string>,
 ): PluginAssembly {
   let scan: Promise<PluginScan> | null = null;
   const scanned = (): Promise<PluginScan> => {
-    if (scan === null) scan = loadPlugins(pluginsDirOf(root, pluginsDir));
+    if (scan === null) scan = loadPlugins(pluginsDirOf(root, pluginsDir), disabledPlugins);
     return scan;
   };
   const memo = <T>(read: (folders: PluginFolder[]) => T): (() => Promise<T>) => {

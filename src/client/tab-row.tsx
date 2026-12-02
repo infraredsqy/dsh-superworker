@@ -25,6 +25,8 @@ export type DropSide = 'before' | 'after'
 export interface TabRowProps {
   /** The views standing in the row, in the reader's order. */
   readonly order: readonly ViewId[]
+  /** Views hidden because their owning plugin is disabled. */
+  readonly disabled?: ReadonlySet<ViewId> | undefined
   /** The view the panel is showing; the trigger speaks for it when it waits in the menu. */
   readonly active: ViewId
   readonly onPick: (id: ViewId) => void
@@ -115,7 +117,7 @@ export function TabRow(props: TabRowProps): React.ReactElement {
    * focused item off the page with them, read once the menu is gone. */
   const handBack = React.useRef(false)
 
-  const waiting = unpinnedViews(props.order)
+  const waiting = unpinnedViews(props.order, props.disabled)
   /** The view the reader is on, when it waits under the trigger rather than standing in the row. */
   const waitingHere = waiting.includes(props.active) ? props.active : null
 

@@ -379,7 +379,7 @@ export async function answer(argv: readonly string[], io: WordsIO): Promise<{ co
   // the listing has, so the refusal below still answers instead of a throw leaving this layer: a
   // project whose own records are unreadable must not turn every misspelled word into a crash.
   const { root, superworker } = sceneOf(io);
-  const assembly = pluginAssemblyOf(root, io.pluginsDir, CORE_COMMAND_WORDS);
+  const assembly = pluginAssemblyOf(root, io.pluginsDir, CORE_COMMAND_WORDS, io.disabledPlugins);
   let installed: readonly PluginCommandEntry[] = [];
   try {
     installed = await assembly.routable();

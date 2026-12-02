@@ -54,7 +54,10 @@ function sortedNames(dir: string): string[] {
  * declaration). One bad folder does not affect its neighbours; a directory starting with a dot or with `__` does
  * not count as a plugin (build output and odds and ends).
  */
-export async function loadPlugins(dir: string): Promise<PluginScan> {
+export async function loadPlugins(
+  dir: string,
+  disabledPlugins?: readonly string[] | ReadonlySet<string>,
+): Promise<PluginScan> {
   let stat: ReturnType<typeof statSync>;
   try {
     stat = statSync(dir);
@@ -76,8 +79,14 @@ export async function loadPlugins(dir: string): Promise<PluginScan> {
   } catch (error) {
     return { folders: [], problems: [scanSentence(dir, error)] };
   }
+  const disabled = disabledPlugins instanceof Set
+    ? disabledPlugins
+    : Array.isArray(disabledPlugins) && disabledPlugins.length > 0
+      ? new Set(disabledPlugins)
+      : null;
   const folders: PluginFolder[] = [];
   for (const name of names) {
+    if (disabled !== null && disabled.has(name)) continue;
     const folder = join(dir, name);
     const declarationPath = join(folder, PLUGIN_DECLARATION_NAME);
     let decl: PluginDeclaration | null = null;

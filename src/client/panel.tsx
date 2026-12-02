@@ -22,8 +22,8 @@ import type { SuperworkerReading } from '../host/contract.ts'
 import type { InstructionReading, OverviewReading, OverviewSnapshot } from '../model/index.ts'
 import { everySourceIs, owedSessions, readBirthplaces, readJudgement, readOverview, readProject, readSessions, strandedCycleOf } from '../model/index.ts'
 import type { LensBase, NodeMode, OverviewMode, PrefField, PrefsSource, ViewId } from './prefs.ts'
-import { DEFAULT_PREFS, DEFAULT_SOURCE, PANEL_PREF_FIELDS } from './prefs.ts'
-import { moveView, pinView, unpinView } from './tabs.ts'
+import { DEFAULT_PREFS, DEFAULT_SOURCE, PANEL_PREF_FIELDS, disabledViewsOf } from './prefs.ts'
+import { moveView, pinView, pinnedOrder, unpinView } from './tabs.ts'
 import { SettingsDoor, TabRow, type DropSide } from './tab-row.tsx'
 import { useT } from './locale.ts'
 import { failureWord, legacyNoticeWords, overviewEmptySaid, type OverviewEmpty } from './words.ts'
@@ -224,10 +224,13 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * the document as the lead instead — nothing but the pane's own control writes one, and that
    * control writes it back at once, so a document that states a fresh answer is never behind. */
   const [tab, setTab] = useView(stored.tab)
+  const disabledViews = React.useMemo(() => disabledViewsOf(stored.disabledPlugins), [stored.disabledPlugins])
+  const effectiveTab: ViewId = disabledViews.has(tab) ? 'overview' : tab
   /* The tab row's own arrangement. It takes the view's road (`useView`), not the switches' — the
    * document is where it is remembered, and this screen is where it is decided: a write echo that
    * lands after a pin or a drag has to be silence, not an arrangement the reader just replaced. */
   const [pinned, setRow] = useRowOrder(stored.pinned)
+  const visiblePinned = React.useMemo(() => pinnedOrder(pinned, disabledViews), [pinned, disabledViews])
   /* The node page's three drawings: the settings document leads, like the reading preferences
    * below, because nothing but the pane's own control writes it and that control writes it back at
    * once. */
@@ -931,13 +934,14 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
         <div className="superworker-head-right">
           <GuideDoor active={guideOpen} onPress={() => setGuideDoor((open) => !open)} />
           {(nothing === null || noRecord) && legacy === null ? (
-            <SettingsDoor active={tab === 'config'} onPress={pressSettings} />
+            <SettingsDoor active={effectiveTab === 'config'} onPress={pressSettings} />
           ) : null}
         </div>
         {(nothing === null || noRecord) && legacy === null ? (
           <TabRow
-            order={pinned}
-            active={tab}
+            order={visiblePinned}
+            disabled={disabledViews}
+            active={effectiveTab}
             onPick={pickView}
             onPin={pinTab}
             onUnpin={unpinTab}
@@ -958,7 +962,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               window to draw is an empty stage with its own sentence, never a stand-in window: the
               law is "draw nothing that is not there". The standing corner hangs on the pane's own
               edge in every state — doors first, then the stage's sentence. */}
-          <PaneFrame id="overview" active={tab === 'overview'} noNodes={false} fill className="superworker-ohost superworker-corner-host">
+          <PaneFrame id="overview" active={effectiveTab === 'overview'} noNodes={false} fill className="superworker-ohost superworker-corner-host">
             {overview === null
               ? null
               : emptySaid === null
@@ -968,7 +972,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           </PaneFrame>
 
           <BoardPane
-            active={tab === 'nodes'}
+            active={effectiveTab === 'nodes'}
             noNodes={noNodes}
             project={project}
             mode={nodeMode}
@@ -991,7 +995,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           />
 
           <NotesPane
-            active={tab === 'notes'}
+            active={effectiveTab === 'notes'}
             noNodes={noNodes}
             project={project}
             showArchived={archived}
@@ -1007,7 +1011,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           {/* This pane acts as its own page root: the `is-embed` yield marker hangs on it together
               with the page marker (`superworker-issue`), and the build gateway folds that sheet by its own
               page marker. */}
-          <PaneFrame id="issue" active={tab === 'issue'} noNodes={false} className="is-frame is-embed superworker-issue" fill>
+          <PaneFrame id="issue" active={effectiveTab === 'issue'} noNodes={false} className="is-frame is-embed superworker-issue" fill>
             {project === null ? null : (
               <IssuePool project={project} showOtherStates={otherStates} onShowOtherStates={pickOtherStates} />
             )}
@@ -1017,7 +1021,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               pane's own switch decides whether the closed history joins the parked rows, and the
               write hands — park one, set one aside, and the way over to what a promotion became —
               go through the shell like every other write here. */}
-          <PaneFrame id="spark" active={tab === 'spark'} noNodes={false} className="is-frame superworker-spark superworker-corner-host" fill>
+          <PaneFrame id="spark" active={effectiveTab === 'spark'} noNodes={false} className="is-frame superworker-spark superworker-corner-host" fill>
             {project === null ? null : (
               <SparkPool
                 project={project}
@@ -1037,7 +1041,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             sessionId={sessionId ?? ''}
             workspaceRoot={workspaceRoot}
             noNodes={noNodes}
-            active={tab === 'config'}
+            active={effectiveTab === 'config'}
             cycles={project?.cycles ?? []}
             onNote={setNote}
           />

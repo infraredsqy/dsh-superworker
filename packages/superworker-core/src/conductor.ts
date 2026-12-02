@@ -273,6 +273,8 @@ export interface ConductorNamespaceOptions {
   readonly homeDir?: string;
   /** The location of the plugin directory; `<root>/plugins` by default, one folder per plugin. */
   readonly pluginsDir?: string;
+  /** Plugin folder names disabled by the caller. */
+  readonly disabledPlugins?: readonly string[];
   /**
    * The bound on one git question the check-up asks (milliseconds); `DOCTOR_GIT_TIMEOUT_MS` by default.
    * A caller that cannot wait out the default -- a test standing in a git that never answers -- hands in
@@ -610,7 +612,7 @@ export function createConductorNamespace(
    */
   async function pluginContext(
     scene: PluginScene,
-    assembly: PluginAssembly = pluginAssemblyOf(root, options.pluginsDir, CORE_COMMAND_WORDS),
+    assembly: PluginAssembly = pluginAssemblyOf(root, options.pluginsDir, CORE_COMMAND_WORDS, options.disabledPlugins),
   ): Promise<{ assembly: PluginAssembly; folders: PluginFolder[]; ctx: PluginContext; warnings: string[] }> {
     const warnings: string[] = [];
     const folders = await assembly.folders();
@@ -833,7 +835,7 @@ export function createConductorNamespace(
       return prepareDispatch(
         root,
         { cycle: cycleId, ...(input?.node === undefined || input.node === '' ? {} : { node: input.node }) },
-        { homeDir: options.homeDir, pluginsDir: options.pluginsDir },
+        { homeDir: options.homeDir, pluginsDir: options.pluginsDir, disabledPlugins: options.disabledPlugins },
       );
     },
 
@@ -1117,13 +1119,13 @@ export function createConductorNamespace(
       return answer;
     },
 
-    pluginCommands: async () => await pluginAssemblyOf(root, options.pluginsDir, CORE_COMMAND_WORDS).routable(),
+    pluginCommands: async () => await pluginAssemblyOf(root, options.pluginsDir, CORE_COMMAND_WORDS, options.disabledPlugins).routable(),
 
     handoffForm: async (input) => {
       const cycle = await resolveCycle(input?.cycle);
       const cycleId = String(cycle.id ?? '');
       const nodeId = input?.node === undefined || input.node === '' ? undefined : String(input.node);
-      const folders = await pluginAssemblyOf(root, options.pluginsDir).folders();
+      const folders = await pluginAssemblyOf(root, options.pluginsDir, undefined, options.disabledPlugins).folders();
       // The reading slots are the ones this line asks for, resolved on the same chain the close judges with:
       // with a node named, that node's own layer counts too.
       const readings = await ticketReadings(root, folders, {
@@ -1135,7 +1137,7 @@ export function createConductorNamespace(
     },
 
     doctor: async (input) => {
-      const assembly = pluginAssemblyOf(root, options.pluginsDir);
+      const assembly = pluginAssemblyOf(root, options.pluginsDir, undefined, options.disabledPlugins);
       const folders: PluginFolder[] = await assembly.folders();
       const problems = [...(await assembly.scanProblems()), ...(await verifyPlugins(folders))];
       const shadows = shadowedKnobs(folders);

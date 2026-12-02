@@ -124,6 +124,7 @@ export interface SuperworkerToolValue {
 export interface SuperworkerToolHost {
   readonly ctx: Context
   executorOf(sessionId: SessionId, workspaceRoot: string): Executor
+  readonly disabledPluginsOf?: () => readonly string[]
 }
 
 /** The tool itself: every call goes through the words layer's one `answer()`. */
@@ -176,7 +177,7 @@ export function defineSuperworkerTool(host: SuperworkerToolHost): SuperworkerToo
       // refuse the line — an attempt is arriving all the same.
       if (runsAVerb(args, argv)) markSuperworkerVerbRun(sessionId)
       const outcome = await answer(argv, {
-        ...answerHandleOf(root, { executor: host.executorOf(sessionId, root) }),
+        ...answerHandleOf(root, { executor: host.executorOf(sessionId, root) }, host.disabledPluginsOf?.()),
         // The caller's session identity: the words that create or first bind a line note it as the
         // line's route-session anchor, which the acceptance-review rounds fork from. A CLI caller
         // hands none in and records nothing.

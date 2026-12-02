@@ -32,19 +32,21 @@ function isTabView(value: unknown): value is ViewId {
  * where they put it, and the page they need is still reachable in one press.
  * @param value - The field as the document holds it; its shape is not guaranteed.
  */
-export function pinnedOrder(value: unknown): readonly ViewId[] {
+export function pinnedOrder(value: unknown, disabled?: ReadonlySet<ViewId>): readonly ViewId[] {
   const kept: ViewId[] = []
   for (const entry of Array.isArray(value) ? value : []) {
-    if (!isTabView(entry) || kept.includes(entry)) continue
+    if (!isTabView(entry) || kept.includes(entry) || disabled?.has(entry) === true) continue
     kept.push(entry)
   }
-  for (const anchor of ANCHOR_VIEW_IDS) if (!kept.includes(anchor)) kept.push(anchor)
+  for (const anchor of ANCHOR_VIEW_IDS) {
+    if (!kept.includes(anchor) && disabled?.has(anchor) !== true) kept.push(anchor)
+  }
   return kept
 }
 
 /** The views waiting under 更多, in the row's own order: what is pinned nowhere, and can be. */
-export function unpinnedViews(order: readonly ViewId[]): readonly ViewId[] {
-  return TAB_VIEW_IDS.filter((id) => !order.includes(id))
+export function unpinnedViews(order: readonly ViewId[], disabled?: ReadonlySet<ViewId>): readonly ViewId[] {
+  return TAB_VIEW_IDS.filter((id) => !order.includes(id) && disabled?.has(id) !== true)
 }
 
 /**

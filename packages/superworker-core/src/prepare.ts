@@ -59,6 +59,8 @@ export interface PrepareOptions {
   readonly homeDir?: string;
   /** The location of the plugin directory; `<root>/plugins` by default, one folder per plugin (the template's reading cell comes from here). */
   readonly pluginsDir?: string;
+  /** Plugin folder names disabled by the caller. */
+  readonly disabledPlugins?: readonly string[];
   /**
    * The plugin directory already assembled by the caller (the dispatch reads it for its gate before it gets
    * here): handed in, the same copy answers here and the folder is not read a second time in one dispatch.
@@ -270,7 +272,9 @@ export async function prepareDispatch(
   // plugins installed this cell never appears. The folder set is the one factory's (`pluginAssemblyOf`,
   // the single scan-and-memo entry the other doors read through), so a caller that hands no assembly in
   // still reads the folder the way every other caller does instead of loading it a second way.
-  const folders = await (options.assembly ?? pluginAssemblyOf(root, options.pluginsDir)).folders();
+  const folders = await (
+    options.assembly ?? pluginAssemblyOf(root, options.pluginsDir, undefined, options.disabledPlugins)
+  ).folders();
   // One reading of the whole settings chain for the whole preparation: the plan's width, the run doc's
   // three settings readings and the knobs the ticket readings gate on are the same chain, and the layers
   // every slot shares (machine, project, this line's own) are read once here instead of once per slot — a

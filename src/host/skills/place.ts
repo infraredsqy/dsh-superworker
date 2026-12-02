@@ -36,7 +36,16 @@ import { dirname, join } from 'node:path'
 import { PLUGIN_SKILL_FILE, loadPlugins, skillFolders, skillProblems } from 'superworker-core'
 import type { PluginFolder } from 'superworker-core'
 import type { SkillsOutcome } from '../failure.ts'
-import { effectOf, logLineOf, messageOf, type SkillHostContext } from '../seams.ts'
+import {
+  busOf,
+  disabledPluginsOf,
+  effectOf,
+  logLineOf,
+  messageOf,
+  subscribeVolatile,
+  type SkillHostContext,
+} from '../seams.ts'
+import { PANEL_PREF_FIELDS } from '../settings-fields.ts'
 import { DEFAULT_LANGUAGE, MANIFEST_DIR, dshHomeOf, shippedPluginsDir, skillRootOf } from '../skill-paths.ts'
 import { SKILL_NAME, readSkillFile, skillNameOfFile } from './frontmatter.ts'
 import { absent, placedSkills, refused, writeManifest, type PlacedSkill } from './manifest.ts'
@@ -56,6 +65,8 @@ export interface SkillsInstallOptions {
   readonly language?: string
   /** The DSH home to place under (tests pin it); {@link dshHomeOf} otherwise. */
   readonly dshHome?: string
+  /** Plugin folder names disabled by the user; their skills are omitted and any prior copies removed. */
+  readonly disabledPlugins?: readonly string[]
 }
 
 /** One skill folder chosen for placement, with the file list the placement needs beside it. */
@@ -253,7 +264,7 @@ async function place(
 ): Promise<SkillsInstall> {
   const skillRoot = skillRootOf(home)
   const pluginsDir = which.pluginsDir ?? shippedPluginsDir()
-  const scan = await loadPlugins(pluginsDir)
+  const scan = await loadPlugins(pluginsDir, which.disabledPlugins)
   if (scan.folders.length === 0) {
     return {
       outcome: refused('skills-missing', [`${pluginsDir} holds no plugin folder`, ...scan.problems].join('; ')),
@@ -453,12 +464,55 @@ export function reportPlacement(host: SkillHostContext, outcome: SkillsOutcome):
 export function installSkillsWhenReady(
   ctx: unknown,
   options: SkillsInstallOptions = {},
+  config?: unknown,
 ): unknown {
   const host = ctx as SkillHostContext
-  const start = async (): Promise<() => void> => {
-    const install = await installPluginSkills(host, options)
+  const disabledNow = (): readonly string[] => options.disabledPlugins ?? disabledPluginsOf(config)
+  let currentDispose: () => void = () => undefined
+  let lastKey = disabledNow().join(',')
+  let closed = false
+
+  const runInstall = async (disabledPlugins: readonly string[]): Promise<void> => {
+    if (closed) return
+    const install = await installPluginSkills(host, { ...options, disabledPlugins })
     reportPlacement(host, install.outcome)
-    return install.dispose
+    if (closed) {
+      install.dispose()
+      return
+    }
+    currentDispose = install.dispose
+  }
+
+  let chain: Promise<void> = Promise.resolve()
+  const enqueue = (disabledPlugins: readonly string[]): Promise<void> => {
+    chain = chain.then(() => runInstall(disabledPlugins), () => runInstall(disabledPlugins))
+    return chain
+  }
+
+  const start = async (): Promise<() => void> => {
+    const initial = disabledNow()
+    lastKey = initial.join(',')
+    await enqueue(initial)
+
+    const onConfigChange = (): void => {
+      if (closed) return
+      const next = disabledNow()
+      const nextKey = next.join(',')
+      if (nextKey === lastKey) return
+      lastKey = nextKey
+      void enqueue(next)
+    }
+
+    const offVolatile = subscribeVolatile(config, PANEL_PREF_FIELDS.disabledPlugins, onConfigChange)
+    const bus = busOf(host as never)
+    const offBus = bus?.on('config/update', onConfigChange as never)
+
+    return (): void => {
+      closed = true
+      if (typeof offVolatile === 'function') offVolatile()
+      if (typeof offBus === 'function') offBus()
+      currentDispose()
+    }
   }
   const effect = effectOf(host)
   if (effect !== undefined) return effect(start, 'superworker: plugin skills')

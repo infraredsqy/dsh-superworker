@@ -26,8 +26,10 @@ import {
   NODE_MODES,
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
+  PLUGGABLE_PLUGIN_IDS,
   TAB_VIEW_IDS,
   VIEW_IDS,
+  disabledViewsOf,
 } from '../src/host/settings-fields.ts'
 import {
   createPrefsSource,
@@ -87,6 +89,7 @@ test('a fully written settings document reads as those panel values', () => {
     otherStates: true,
     closedSparks: true,
     injectInstructions: false,
+    disabledPlugins: [],
     guideSeen: true,
   })
 })
@@ -116,7 +119,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, guideSeen: false },
+    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: [], guideSeen: false },
   )
   /* The spark filter is off unless the document says exactly `true`: an older document never named
    * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
@@ -297,7 +300,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, guideSeen: false })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: [], guideSeen: false })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)
@@ -648,4 +651,19 @@ test('a stored row the schema let through reads back as a row that is anchored, 
       assert.equal(prefs.nodeMode, landing[1], `${label}: the retired word lands on its own drawing`)
     }
   }
+})
+
+test('disabledPlugins parses, deduplicates, filters unknown entries, and hides corresponding views', () => {
+  const parsed = prefsFromSection({
+    disabledPlugins: ['spark', 'unknown-plugin', 'issue', 'spark', 42],
+  })
+  assert.deepEqual(parsed.disabledPlugins, ['issue', 'spark'])
+  assert.ok(PLUGGABLE_PLUGIN_IDS.includes('instruction'))
+
+  const hidden = disabledViewsOf(['issue', 'instruction', 'review'])
+  assert.equal(hidden.has('issue'), true)
+  assert.equal(hidden.has('notes'), true)
+  assert.equal(hidden.has('spark'), false)
+  assert.deepEqual(pinnedOrder(['overview', 'nodes', 'issue', 'notes'], hidden), ['overview', 'nodes'])
+  assert.deepEqual(unpinnedViews(['overview', 'nodes'], hidden), ['spark'])
 })

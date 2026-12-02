@@ -29,7 +29,11 @@ import { shippedPackageRoot, shippedPluginsDir } from './skill-paths.ts'
  * honestly and no more. That is the whole difference between the panel's write
  * path and the agent-facing tool, and it is stated here once.
  */
-export function answerHandleOf(root: string, opener?: { readonly executor: Executor }): WordsIO {
+export function answerHandleOf(
+  root: string,
+  opener?: { readonly executor: Executor },
+  disabledPlugins?: readonly string[],
+): WordsIO {
   return {
     root,
     pluginsDir: shippedPluginsDir(),
@@ -37,6 +41,7 @@ export function answerHandleOf(root: string, opener?: { readonly executor: Execu
     packageRoot: shippedPackageRoot(),
     git: hostGitRunner(),
     ...(opener === undefined ? {} : { executor: opener.executor, openerAvailable: true }),
+    ...(disabledPlugins !== undefined && disabledPlugins.length > 0 ? { disabledPlugins } : {}),
   }
 }
 
@@ -45,8 +50,12 @@ export function answerHandleOf(root: string, opener?: { readonly executor: Execu
  * @param workspaceRoot - The project root the words answer at.
  * @param args - The word line, as the words layer spells it.
  */
-export async function runWords(workspaceRoot: string, args: readonly string[]): Promise<RecordOutcome> {
-  const settled = await answer(args, answerHandleOf(workspaceRoot))
+export async function runWords(
+  workspaceRoot: string,
+  args: readonly string[],
+  disabledPlugins?: readonly string[],
+): Promise<RecordOutcome> {
+  const settled = await answer(args, answerHandleOf(workspaceRoot, undefined, disabledPlugins))
   if (settled.code === 0) return { ok: true, text: settled.stdout.trim() }
   /* A non-zero answer is not this plugin's sentence to write: the words layer said its own
    * reason on one of the two streams, and that reason travels as `detail`, verbatim. */

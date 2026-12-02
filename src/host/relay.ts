@@ -42,7 +42,7 @@ import { open, type Executor } from 'superworker-core'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { executorOf, type SessionOpenOutcome } from './executor.ts'
 import type { RecordRefusalCode } from './failure.ts'
-import { busOf, logLineOf, messageOf, workspaceRootOf } from './seams.ts'
+import { busOf, disabledPluginsOf, logLineOf, messageOf, workspaceRootOf } from './seams.ts'
 import { shippedPluginsDir } from './skill-paths.ts'
 
 /** The engine handle one dispatch-side call reads: `open`'s own answer, read off the open itself so this file carries no second name for it. */
@@ -116,10 +116,14 @@ export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceR
  * opened. Every dispatch-side call — `dispatch`, `advance`, the read-only
  * `next` — builds its handle here, so the option set has one spelling.
  */
+const relayConfigs = new WeakMap<Context, unknown>()
+
 function dispatchHandleOf(ctx: Context, sessionId: SessionId, workspaceRoot: string): EngineHandle {
+  const disabledPlugins = disabledPluginsOf(relayConfigs.get(ctx))
   return open(workspaceRoot, {
     executor: trackedExecutorOf(ctx, sessionId, workspaceRoot),
     pluginsDir: shippedPluginsDir(),
+    ...(disabledPlugins.length > 0 ? { disabledPlugins } : {}),
   })
 }
 
@@ -287,7 +291,8 @@ async function judge(ctx: Context, sessionId: SessionId, workspaceRoot: string, 
  * works, only the automatic relay is absent. The returned disposer takes the
  * listeners back.
  */
-export function installRelay(ctx: Context): () => void {
+export function installRelay(ctx: Context, config?: unknown): () => void {
+  relayConfigs.set(ctx, config)
   const bus = busOf(ctx)
   if (bus === undefined) return () => undefined
   const offs: (() => void)[] = []
