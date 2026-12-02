@@ -401,19 +401,26 @@ export function ModalShell(props: {
  * on the commit beat is routine), and handing over unaccepted characters as empty would make the
  * write side replace a just-recorded entry with "not set". Only when the reading's value changes
  * (written then read back, or changed elsewhere) does the box swap to the reading's copy. The commit
- * rule is supplied by the caller: this file only hands over the trimmed text — whether to write,
- * and what, is its call.
+ * rule is supplied by the caller: this file only hands over the trimmed text and reads back whether
+ * it was taken — a refused one puts the reading's copy back on the spot, so an invalid number never
+ * squats in the box while nothing was written.
  *
  * The "unset" placeholder — worn when the reading holds no value — is spelled from the dictionary
- * like every other word here (`common.unset`).
+ * like every other word here (`common.unset`), unless the caller states one of its own: a box whose
+ * empty state is a value the engine carries says that value's word instead.
  */
 export function CommitNumberInput(props: {
   /** How the reading's value prints; the box starts from it and returns to it. */
   readonly held: string
   /** The reading has no such value: the box wears is-unset and the placeholder says "unset". */
   readonly unset: boolean
-  /** `number` (with the count floor) unless the caller says otherwise; the settings page's text rows say `text`. */
+  /** `number` (with the row's floor) unless the caller says otherwise; the settings page's text rows say `text`. */
   readonly type?: 'number' | 'text'
+  /**
+   * The smallest whole number the native box takes, when the row's floor is not the count's 1 (the
+   * review round cap's 0 is a real value: no round at all). Absent means 1; a text box takes none.
+   */
+  readonly min?: number | undefined
   /** Handed to the input as-is; the text rows turn the browser's spellcheck off. */
   readonly spellCheck?: boolean
   readonly label: string
@@ -421,7 +428,12 @@ export function CommitNumberInput(props: {
   /** The reading's marker: once it flips, the box swaps to the reading's copy. Without it the box follows `held` only. */
   readonly revision?: number
   readonly title?: string
-  readonly onCommit: (text: string) => void
+  /** The placeholder an unset box wears, when the caller has a more precise word than `common.unset`. */
+  readonly placeholder?: string | undefined
+  /** Further classes this box's own sheet selects on, e.g. a text row that needs more room than a number. */
+  readonly className?: string | undefined
+  /** Hands the trimmed text over; `true` when it was taken, `false` to put the reading's copy back. */
+  readonly onCommit: (text: string) => boolean
 }): React.ReactElement {
   const t = useT()
   /* What the box holds while nobody is typing: the reading's text — except on a reading that has no
@@ -432,17 +444,18 @@ export function CommitNumberInput(props: {
   const [text, setText] = React.useState(resting)
   React.useEffect(() => { setText(resting) }, [resting, props.revision])
   const commit = (): void => {
-    props.onCommit(text.trim())
+    if (props.onCommit(text.trim())) return
+    setText(resting)
   }
   return (
     <input
-      className={`superworker-numin${props.unset ? ' is-unset' : ''}`}
+      className={`superworker-numin${props.unset ? ' is-unset' : ''}${props.className === undefined ? '' : ` ${props.className}`}`}
       type={props.type ?? 'number'}
-      min={props.type === 'text' ? undefined : 1}
+      min={props.type === 'text' ? undefined : props.min ?? 1}
       spellCheck={props.spellCheck}
       aria-label={props.label}
       aria-describedby={props.describedBy}
-      placeholder={props.unset ? t('common.unset') : ''}
+      placeholder={props.unset ? props.placeholder ?? t('common.unset') : ''}
       value={text}
       title={props.title}
       onChange={(event) => setText(event.target.value)}

@@ -301,15 +301,34 @@ export const zh = {
   'pool.case.plan': '方案',
 
   /* ── Project settings ─────────────────────────────────────────────────────────────────────── */
-  'config.categories.aria': '设置分组',
-  'config.file.project.term': '项目层',
-  'config.file.line.term': '管线层',
-  'config.group.general': '常规',
-  'config.group.issue': '问题',
-  'config.group.test': '测试',
-  'config.group.review': '验收',
-  'config.group.split': '拆分',
-  'config.group.line': '管线',
+  /* Two scopes, three blocks: the band says which layer is being edited, and the blocks separate
+   * what a reader changes week to week from what a project sets once. The folded block's caption is
+   * the only place the page says what is inside it — the head cannot name three kinds of row. */
+  'config.scope.aria': '设置作用域',
+  'config.scope.project': '项目默认',
+  'config.scope.line': '单条管线',
+  'config.section.common': '常用',
+  'config.section.auto': '自动巡检',
+  'config.section.line.common': '管线常用',
+  'config.section.advanced': '高级设置',
+  'config.section.advanced.caption': '初始化设定与已启用巡检插件的数值阈值',
+  'config.section.line.advanced': '自动巡检覆盖',
+  'config.section.line.advanced.caption': '仅当需要为当前管线单独调整巡检开关或阈值时展开',
+  'config.section.project-settings': '项目设定',
+  'config.section.thresholds': '巡检触发阈值',
+  'config.section.line.thresholds': '巡检阈值覆盖（留空即继承项目）',
+  /* The mark's sentence is a hover title, never a second line under the switch: the row keeps one
+   * height whether or not the plugin it shows is warning. */
+  'config.warning.unset-threshold': '未设阈值，暂不触发',
+  'config.advanced.warning': '有启用项未设阈值',
+  'config.action.use-recommended': '使用推荐值（{value}）',
+  'config.action.reset': '重置',
+  'config.action.inherit': '恢复继承',
+  'config.line.only-applies': '（仅 {kinds} 生效）',
+  /* The review round cap's empty box: the engine's own "no bound" word, said in the reader's. */
+  'config.unlimited': '不限制',
+  /* A line's limit rows read the chain, so their empty box names the layer the value comes from. */
+  'config.threshold.inherit': '继承项目',
   'config.line.pick.aria': '选择要设置的管线',
   'config.line.group.open': '在办',
   'config.line.group.archived': '已归档',
@@ -321,9 +340,6 @@ export const zh = {
   'config.toggle.on': '开',
   'config.toggle.off': '关',
   'config.unregistered-caption': '暂无说明，输入值由引擎校验',
-  'config.layer.default': '默认',
-  'config.layer.cycle': '管线',
-  'config.layer.project': '本项目',
   'config.row.answer.name': '术语解释级别',
   'config.row.answer.caption': 'plain 附带通俗解释，technical 仅使用专业术语',
   'config.row.worktree_mode.name': 'Worktree 隔离模式',

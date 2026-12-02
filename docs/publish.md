@@ -208,6 +208,22 @@ workspace with a live `.superworker/` record (this repository has one):
   row. The gear opens the Settings view, and a second press returns to the view it was pressed from
   (the row's own first stop when the screen has not been anywhere yet). No word for the settings
   page stands in the row itself.
+- **Settings page**: the band over the rows carries the scope switch — project defaults and one
+  pipeline, standing only while the record holds a line, with the picked line's pill and its state
+  word beside it in the line scope — and the file each scope writes at the band's right end. The
+  rows stand in three blocks: the frequent ones, then the four automatic-inspection plugins'
+  switches together (a line folds its own into the last block), then the advanced block folded
+  until asked — what a project sets once, then the enabled plugins' thresholds, a switch that is
+  off hiding its limit row. A value set on the scope in hand wears the override ink on its label
+  and leaves the way off this layer as plain text beside the control — reset on the project,
+  inherit again on a line — and the folded block wears that ink on its own head while a value
+  inside was set here. An enabled plugin that names no threshold anywhere in the chain wears the
+  warning ink and a triangle whose hover sentence says so, and its rows offer the declaration's
+  recommended value as a one-press fill; the folded block's head carries the warning word while
+  one stands, a line page asks only the plugins its kind subscribes to, and a switch the kind does
+  not name says where it applies. A number box takes whole numbers only, at the row's own floor,
+  and puts the reading back on a refusal; the review round cap's emptied box writes the engine's
+  own "unlimited" word on the project, a line's emptied limit hands back to the project's value.
 - **Tab row and the More menu**: the row opens on its three anchors (Now / Board / Issues), and the
   remaining views wait under More — a door beside the row rather than one of its stops. Pinning a
   waiting view stands it at the row's end; a fold mark on a pinned view sends it back to the menu,

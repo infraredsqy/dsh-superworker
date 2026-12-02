@@ -77,9 +77,9 @@ ignored. The version policy and the third route (installing from git) live in
   sessions — or the list of details), instructions, the issue pool, and the spark pool — plus the
   panel's own settings. The tab row opens on three of them (now / board / issues) and keeps the rest
   under **More**, where a view can be pinned into the row, folded back, or dragged into place; a
-  gear at the header's right end opens the settings, whose pane carries the project's knobs and a
-  **Pipelines** section: pick one line and read, write, and clear that line's own policies, its
-  kind, and its line-layer overrides
+  gear at the header's right end opens the settings, whose pane switches between the project's
+  defaults and one pipeline: pick a line and read, write, and clear its own policies, its kind, and
+  its line-layer overrides
 - a **Superworker settings** section in the DSH settings: whether archived instructions show,
   whether closed issues show, whether promoted and dropped sparks show, whether a settled line
   opens its next round by itself, whether the instructions in force are carried into the session

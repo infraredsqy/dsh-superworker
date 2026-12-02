@@ -1,45 +1,49 @@
 /**
  * The sixth pane of the main panel: this workspace's own project settings.
  *
- * Two objects, side by side: an index down the left edge naming one category per line (with how many
- * rows each holds), and the page the rows stand on. A row is the key's name over its one sentence,
- * the value at the right, and a small tag saying which layer the value lives on. The page is read in
- * two columns while it can hold them and one full-width column when it cannot — the width decides
- * that, not the window, so a narrow panel is not left with a stranded column.
+ * The page is read in one of two scopes, switched at the top: the project's own defaults, or the
+ * chain one line can see. The frequent settings stand first; the four automatic-inspection plugins
+ * stand together as switches; and the settings a project touches once — plus the limits of the
+ * plugins that are on — fold into an advanced block that starts closed. Nothing narrates the page:
+ * a row is the key's name over its one sentence and its control, and the state a reader has to know
+ * is carried by the row itself.
+ *
+ * Three states are drawn on the row and nowhere else. A value set on the scope's own layer takes the
+ * override ink and a plain text button that drops it (重置 on the project, 恢复继承 on a line). A
+ * plugin that is on, asked on this page, and states no limit takes the warning ink, a triangle beside
+ * its name, and a one-press button that fills the limit the declaration recommends. The folded
+ * advanced head says the same two things about what is inside it, so a closed block never hides a
+ * warning.
  *
  * Both reading and writing go through the tool: which keys exist, the valid values, and "which
  * layer a value comes from" all come off the reading (the values are the engine's own declaration,
- * handed along by the host); row order and category follow this side's
- * table, and writes land on this project's layer. This layer makes no second set of judgments — the
- * tool says whether keys and values are valid. No optimistic
- * updates on the page: controls always
- * show the most recently read-back reading; a change is written, then read again, and when the tool
- * refuses, the control returns to its place on its own.
- *
- * One category is the pane's own: 管线. The project pane's rows live on the wide layers, which no
- * line can state; a line's own settings live behind a line id, so this category stands a picker at
- * its head — one line at a time, its rows read off `config list --cycle` and written back to that
- * one line's layer, never a page that grows with every line the record holds.
+ * handed along by the host); row order and grouping follow this side's table, and writes land on
+ * the scope's layer. This layer makes no second set of judgments — the tool says whether keys and
+ * values are valid. No optimistic updates on the page: controls always show the most recently
+ * read-back reading; a change is written, then read again, and when the tool refuses, the control
+ * returns to its place on its own.
  */
 import * as React from 'react'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
 import type { ModelRoute } from '../host/seams.ts'
 import type { CycleState } from '../model/contract.ts'
 import {
-  configSectionsOf,
-  GROUP_WORDS,
-  LAYER_WORDS,
-  lineRowsOf,
+  configPageOf,
+  overriddenOn,
   pickState,
   routeGroupsOf,
   routeState,
   rowWords,
-  type ConfigGroup,
+  SCOPE_WORDS,
+  UNLIMITED_VALUE,
+  type ConfigAdvanced,
+  type ConfigPage,
   type ConfigRow,
-  type ConfigSection,
+  type ConfigScope,
 } from './config-rows.ts'
 import type { PanelPort } from './data.ts'
 import { failureOf } from './failure.ts'
+import type { Outcome } from './failure.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 import { lineHover, lineName } from './nodes.ts'
@@ -50,12 +54,8 @@ import { CommitNumberInput, LensControl, PaneFrame } from './widgets.tsx'
 /** The two words of the on / off control, as keys; the pressed one states the value the tool holds. */
 const SIDES: readonly (readonly [WordKey, boolean])[] = [['config.toggle.on', true], ['config.toggle.off', false]]
 
-/**
- * What one row's control hands back on a commit: the word to write, or `null` — "take the entry off
- * this layer", the door only a line's own layer has. Which of the two an empty commit means is the
- * row's layer's business, carried to the control as `clears`; the control never decides it.
- */
-type Commit = (value: string | null) => void
+/** The two scopes, in the order the band offers them: the project's defaults, then one line. */
+const SCOPES: readonly ConfigScope[] = ['project', 'line']
 
 /**
  * What the line picker's head says about the picked line: the record's own five state words, one key
@@ -74,21 +74,10 @@ const LINE_STATE_WORDS: Readonly<Record<CycleState, WordKey>> = {
 type Load = LoadOf<SuperworkerConfigReading>
 
 /**
- * How tall the page's own content stands, the tail left out: the last section's bottom measured in
- * the page's own coordinates, plus the page's bottom padding. The tail's own child is skipped, so
- * the answer stays the same however much room a jump has already asked for.
- *
- * `scrollHeight` cannot answer this while the rows are shorter than the scrollport — it stops at the
- * scrollport's own height, which is the very case the tail exists for.
+ * One write's road: a value onto the scope's layer, or `null` to take the entry off it. The scope
+ * hands its own door in, so a row never learns there are two.
  */
-function contentHeight(box: HTMLDivElement): number {
-  const standing = Array.from(box.children).filter((node) => !node.classList.contains('superworker-cfgtail'))
-  const last = standing[standing.length - 1]
-  if (last === undefined) return 0
-  const bottom = last.getBoundingClientRect().bottom - box.getBoundingClientRect().top + box.scrollTop
-  const padding = Number.parseFloat(getComputedStyle(box).paddingBottom)
-  return bottom + (Number.isNaN(padding) ? 0 : padding)
-}
+type Write = (key: string, value: string | null) => void
 
 export interface ConfigPaneProps {
   readonly port: PanelPort
@@ -116,10 +105,14 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
    * time, so a redraw after a language switch says the new one. */
   const t = useT()
   const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
+  const [scope, setScope] = React.useState<ConfigScope>('project')
   const [tick, setTick] = React.useState(0)
-  /* The line the line category's picker is on: the reader's own pick. Derived beside the reading, not
-   * stored as truth: the in-service line wins until the reader picks, and a line the record no longer
-   * has falls back to the reading's own order instead of a stale id squatting in the state. */
+  /* The advanced block starts closed on either scope, and each scope keeps its own fold: switching
+   * scope to read the other page must not unfold a block the reader left closed there. */
+  const [open, setOpen] = React.useState<Readonly<Record<ConfigScope, boolean>>>({ project: false, line: false })
+  /* The line the line page reads: the reader's own pick. Derived beside the reading, not stored as
+   * truth: the in-service line wins until the reader picks, and a line the record no longer has
+   * falls back to the reading's own order instead of a stale id squatting in the state. */
   const [picked, setPicked] = React.useState<string | null>(null)
   const line = picked !== null && cycles.some((one) => one.id === picked)
     ? picked
@@ -128,25 +121,9 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
       ?? cycles.find((one) => one.state === 'waiting')
       ?? cycles[cycles.length - 1]
     )?.id ?? null
-  /* Which category the index is pointing at. `null` until the reader picks one or scrolls: the
-     first category is the answer then, so a reading arriving later does not have to be written to
-     this state from an effect. */
-  const [at, setAt] = React.useState<ConfigGroup | null>(null)
-  const page = React.useRef<HTMLDivElement>(null)
-  /* The page's own tail, in pixels: the room a jump needs past the range the rows already leave.
-     Rows that leave no range at all are the ordinary case here (three short categories all on
-     screen), and the browser would clamp the jump back to nothing; the page grows this much tail
-     on demand. It draws nothing and reads as nothing — the scroll range is all it carries. */
-  const [tail, setTail] = React.useState(0)
-  /* The scroll a jump owes: filled by the click, spent once the room above has landed in the layout. */
-  const owed = React.useRef<number | null>(null)
-  /* Jumps are counted, so two clicks that need the very same room still move the page: writing an
-     equal number into the state is passed over, and the owed scroll would never leave. */
-  const [jumps, setJumps] = React.useState(0)
-  /* A jump moves the page itself, and the browser reports that move as a scroll like any other. This
-     flag swallows that one report so the index does not wander back to the category the reader just
-     left; the line they clicked keeps the light. */
-  const jumped = React.useRef(false)
+  /* The scope in force: a record with no lines has no line page to offer, so the project page stands
+   * even when the reader left the band on the other choice. */
+  const scopeNow: ConfigScope = cycles.length > 0 ? scope : 'project'
   /* This pane's own last word on the note line, kept as the exact note object it handed over: a
    * successful read takes back only what this pane said, and only while the line still holds that
    * object — a note another pane left in between stays where it is. (The shell's `keep` writes the
@@ -159,8 +136,10 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   }, [])
 
   /* The picked line's own reading, beside the wide one: two loads, because the two pages are read
-   * for different targets and a refusal of one is not a refusal of the other. */
-  const [lineLoad, setLineLoad] = React.useState<Load>({ phase: 'loading' })
+   * for different targets and a refusal of one is not a refusal of the other. The reading carries the
+   * line it was read for, so a pick made a moment ago never draws the previous line's values under
+   * the new line's name while its own read is in flight. */
+  const [lineLoad, setLineLoad] = React.useState<{ readonly line: string; readonly load: Load } | null>(null)
 
   /* One read body for both targets this pane reads — the project's own page and the picked line's
    * page differ only in which door they ask and which load they land in. Reading is skipped while the
@@ -203,21 +182,24 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     return readInto(() => port.readConfig(sessionId, workspaceRoot), setLoad)
   }, [noNodes, active, sessionId, workspaceRoot, port, tick, readInto])
 
-  /* The picked line's page, on the same visibility discipline and one road per picked line — the
-   * reading exists for the line in hand, and a record with no line is not read at all. Kept a second
+  /* The picked line's page, read only while the line scope is the one in hand — the project page
+   * costs one read, and a reader who never opens a line should not pay for its chain. Kept a second
    * effect rather than folded into the first so picking another line reads that line alone. */
   React.useEffect(() => {
-    if (noNodes || !active || sessionId.length === 0 || line === null) return undefined
-    return readInto(() => port.readLineConfig(sessionId, workspaceRoot, line), setLineLoad)
-  }, [noNodes, active, sessionId, workspaceRoot, port, line, tick, readInto])
+    if (noNodes || !active || sessionId.length === 0 || scopeNow !== 'line' || line === null) return undefined
+    return readInto(
+      () => port.readLineConfig(sessionId, workspaceRoot, line),
+      (next) => setLineLoad({ line, load: next }),
+    )
+  }, [noNodes, active, sessionId, workspaceRoot, port, scopeNow, line, tick, readInto])
 
   /* One write: the tool's word is final, then read again — what controls show always follows the
      re-read copy. No key filtering: unregistered keys are passed through as well, and when the
      tool does not recognize one, its refusal lands on the note line. The loop is the shell's own
      (`writeToNote`); what is this pane's is who owns the note and that a re-read follows either
-     way. The two doors share the one note loop: the wide rows write the project layer, the line
-     category's rows write the picked line's layer — a `null` value meaning "take the entry off",
-     which only the line door can do. */
+     way. The two doors share the one note loop: the project rows write the project layer, the line
+     rows write the picked line's layer — a `null` value meaning "take the entry off", a door both
+     layers have. */
   const afterWrite = React.useCallback((left: Note | null): void => {
     /* A silent success takes the pane's own last word back — and only while the line still
      * holds it, the same compare the read retraction makes. A word that arrived in the meantime
@@ -232,189 +214,147 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     note(left)
   }, [note])
 
-  const send = React.useCallback((key: string, next: string | null): void => {
-    /* The project layer's two roads: a value lands on it, and `null` takes the entry off it so the wider
-     * layer (or the host's own default) shows through. Only a row whose absence is a real reading asks
-     * for the second — the model route — and the engine judges both the same way. */
-    void writeToNote(
-      () => next === null
-        ? port.unsetConfig(sessionId, workspaceRoot, key)
-        : port.setConfig(sessionId, workspaceRoot, key, next),
-      {
-        note: afterWrite,
-        after: () => { setTick((round) => round + 1) },
-      },
-    )
-  }, [port, sessionId, workspaceRoot, afterWrite])
+  const send = React.useCallback((write: () => Promise<Outcome>): void => {
+    void writeToNote(write, {
+      note: afterWrite,
+      after: () => { setTick((round) => round + 1) },
+    })
+  }, [afterWrite])
 
-  const sendLine = React.useCallback((key: string, value: string | null): void => {
+  const writeProject = React.useCallback<Write>((key, next): void => {
+    send(() => next === null
+      ? port.unsetConfig(sessionId, workspaceRoot, key)
+      : port.setConfig(sessionId, workspaceRoot, key, next))
+  }, [port, sessionId, workspaceRoot, send])
+
+  const writeLine = React.useCallback<Write>((key, value): void => {
     if (line === null) return
-    void writeToNote(
-      () => value === null
-        ? port.unsetLineConfig(sessionId, workspaceRoot, line, key)
-        : port.setLineConfig(sessionId, workspaceRoot, line, key, value),
-      {
-        note: afterWrite,
-        after: () => { setTick((round) => round + 1) },
-      },
-    )
-  }, [port, sessionId, workspaceRoot, line, afterWrite])
+    send(() => value === null
+      ? port.unsetLineConfig(sessionId, workspaceRoot, line, key)
+      : port.setLineConfig(sessionId, workspaceRoot, line, key, value))
+  }, [port, sessionId, workspaceRoot, line, send])
 
-  const reading = load.phase === 'ok' ? load.reading : null
-  const sections = reading === null ? [] : configSectionsOf(reading.entries)
-  const lineReading = lineLoad.phase === 'ok' ? lineLoad.reading : null
-  const lineEntries: Readonly<Record<string, ConfigEntry>> = lineReading !== null && lineReading.ok ? lineReading.entries : {}
-  const lineRows = lineRowsOf(lineEntries)
-  /* The index: the wide categories off the wide reading, then the line category when the record
-   * holds a line at all — a category with nothing in it is no line in the index. */
-  const navItems: readonly { readonly group: ConfigGroup; readonly count: number }[] = [
-    ...sections.map((section) => ({ group: section.group, count: section.rows.length })),
-    ...(cycles.length > 0 ? [{ group: 'line' as ConfigGroup, count: lineRows.length }] : []),
-  ]
-  /* The index points at the picked category while it still has rows; otherwise at the first one. */
-  const pointed = at === null ? navItems[0]?.group : navItems.find((item) => item.group === at)?.group
-
-  /* A line in the index: bring that category's head to the page's own top — the height the first
-     head rests on with the page unscrolled — so the first category asks for nothing and the reader
-     who has come back up can always come home. Measured off the two rectangles rather than
-     `offsetTop`, so the pane's own padding cannot put the head under the page's edge, and measured
-     afresh on every click: a resize between two clicks changes nothing but the numbers.
-     Rows shorter than the scrollport are the ordinary case here (three short categories all on
-     screen), and a page with nothing to scroll has no range for the write at all. A jump needs a
-     whole scrollport standing below its head, so the tail is what that misses from the content the
-     page already has; the scroll itself leaves from the effect below, on the layout that carries it. */
-  const jump = React.useCallback((group: ConfigGroup): void => {
-    const box = page.current
-    const head = box?.querySelector<HTMLElement>(`.superworker-cfgsec[data-cat="${group}"]`) ?? null
-    const first = box?.querySelector<HTMLElement>('.superworker-cfgsec') ?? null
-    if (box === null || head === null || first === null) return
-    const to = Math.max(0, head.getBoundingClientRect().top - first.getBoundingClientRect().top)
-    owed.current = to
-    setTail(to === 0 ? 0 : Math.max(0, to + box.clientHeight - contentHeight(box)))
-    setJumps((count) => count + 1)
-  }, [])
-
-  /* The room rides in with the render that carries it, so the scroll is written here, once the page
-     has it — written in the click itself it would be clamped back to the range the page had then. */
-  React.useLayoutEffect(() => {
-    const box = page.current
-    const to = owed.current
-    if (box === null || to === null) return
-    owed.current = null
-    const from = box.scrollTop
-    box.scrollTop = to
-    if (box.scrollTop !== from) jumped.current = true
-  }, [tail, jumps])
-
-  /* Scrolling the page by hand moves the index to the category whose head is the last one above the
-     page's top edge. At the very top of the page no head has crossed that edge yet — the first
-     section is the answer then, not "the category before this one". */
-  const track = React.useCallback((): void => {
-    if (jumped.current) {
-      jumped.current = false
-      return
-    }
-    const box = page.current
-    if (box === null) return
-    const edge = box.getBoundingClientRect().top + 4
-    let seen: ConfigGroup | null = null
-    for (const head of box.querySelectorAll<HTMLElement>('.superworker-cfgsec')) {
-      const group = head.getAttribute('data-cat') as ConfigGroup | null
-      if (group === null) continue
-      if (seen === null || head.getBoundingClientRect().top <= edge) seen = group
-    }
-    if (seen !== null) setAt(seen)
-  }, [])
+  /* The two readings, each drawn only once it really arrived: a failed read is a sentence on the
+   * note line, never a page over values nobody read. */
+  const reading = load.phase === 'ok' && load.reading.ok ? load.reading : null
+  const lineReading = lineLoad !== null && lineLoad.line === line
+    && lineLoad.load.phase === 'ok' && lineLoad.load.reading.ok
+    ? lineLoad.load.reading
+    : null
+  const page: ConfigPage | null = scopeNow === 'line'
+    ? (lineReading === null ? null : configPageOf('line', lineReading.entries))
+    : (reading === null ? null : configPageOf('project', reading.entries))
+  const entries: Readonly<Record<string, ConfigEntry>> = scopeNow === 'line'
+    ? (lineReading?.entries ?? {})
+    : (reading?.entries ?? {})
+  const routes: readonly ModelRoute[] = scopeNow === 'line' ? (lineReading?.routes ?? []) : (reading?.routes ?? [])
+  const write: Write = scopeNow === 'line' ? writeLine : writeProject
+  const held = cycles.find((one) => one.id === line) ?? null
 
   return (
     <PaneFrame id="config" active={active} noNodes={noNodes} fill ariaLabel={t('common.settings')}>
-      {reading === null || sections.length === 0 ? null : (
-      <div className="superworker-cfg">
-        <nav className="superworker-cfgnav" aria-label={t('config.categories.aria')}>
-          <div className="superworker-cfglist">
-            {navItems.map((item) => (
-              <button
-                key={item.group}
-                type="button"
-                className="superworker-cfgitem"
-                data-cat={item.group}
-                aria-current={pointed === item.group}
-                onClick={() => { jump(item.group); setAt(item.group) }}
-              >
-                <span className="superworker-cfgitem-name">{t(GROUP_WORDS[item.group])}</span>
-                <span className="superworker-cfgitem-count">{item.count}</span>
-              </button>
-            ))}
+      {reading === null ? null : (
+        <div className="superworker-cfg">
+          <div className="superworker-cfgband">
+            {cycles.length === 0
+              ? <span className="superworker-cfgscope">{t(SCOPE_WORDS.project)}</span>
+              : (
+                <div className="superworker-seg" role="group" aria-label={t('config.scope.aria')}>
+                  {SCOPES.map((one) => (
+                    <button
+                      key={one}
+                      type="button"
+                      className="superworker-segbtn"
+                      aria-pressed={scopeNow === one}
+                      onClick={() => setScope(one)}
+                    >
+                      {t(SCOPE_WORDS[one])}
+                    </button>
+                  ))}
+                </div>
+              )}
+            {scopeNow === 'line' && held !== null ? <LinePicker cycles={cycles} line={line} onPick={setPicked} /> : null}
+            <code className="superworker-cfgband-path">
+              {scopeNow === 'line' ? 'state.json · policies' : '.superworker/config.json'}
+            </code>
           </div>
-          <div className="superworker-cfgnavfoot">
-            <span className="superworker-cfgnavfoot-term">{t('config.file.project.term')}</span>
-            <code className="superworker-cfgnavfoot-path">.superworker/config.json</code>
-            {cycles.length > 0 ? (
-              <React.Fragment>
-                <span className="superworker-cfgnavfoot-term">{t('config.file.line.term')}</span>
-                <code className="superworker-cfgnavfoot-path">state.json · policies</code>
-              </React.Fragment>
-            ) : null}
+          <div
+            className="superworker-cfgpage"
+            role="region"
+            aria-label={t('common.settings')}
+            tabIndex={0}
+          >
+            {page === null ? null : (
+            <React.Fragment>
+              {page.common.length > 0 ? (
+                <Section
+                  block="common"
+                  title={t(scopeNow === 'line' ? 'config.section.line.common' : 'config.section.common')}
+                  rows={page.common}
+                  entries={entries}
+                  routes={routes}
+                  revision={tick}
+                  scope={scopeNow}
+                  write={write}
+                />
+              ) : null}
+              {page.plugins.length > 0 ? (
+                <Section
+                  block="plugin"
+                  title={t('config.section.auto')}
+                  rows={page.plugins}
+                  entries={entries}
+                  routes={routes}
+                  revision={tick}
+                  scope={scopeNow}
+                  write={write}
+                />
+              ) : null}
+              <Advanced
+                block={scopeNow === 'line' ? 'line-auto' : 'advanced'}
+                title={t(scopeNow === 'line' ? 'config.section.line.advanced' : 'config.section.advanced')}
+                caption={t(scopeNow === 'line' ? 'config.section.line.advanced.caption' : 'config.section.advanced.caption')}
+                heading={scopeNow === 'line' ? null : t('config.section.project-settings')}
+                thresholdsHeading={t(scopeNow === 'line' ? 'config.section.line.thresholds' : 'config.section.thresholds')}
+                advanced={page.advanced}
+                warning={page.warning}
+                entries={entries}
+                routes={routes}
+                revision={tick}
+                scope={scopeNow}
+                open={open[scopeNow]}
+                onToggle={() => setOpen((folded) => ({ ...folded, [scopeNow]: !folded[scopeNow] }))}
+                write={write}
+              />
+            </React.Fragment>
+            )}
           </div>
-        </nav>
-        <div
-          className="superworker-cfgpage"
-          ref={page}
-          role="region"
-          aria-label={t('common.settings')}
-          tabIndex={0}
-          onScroll={track}
-        >
-          {sections.map((section) => (
-            <Section
-              key={section.group}
-              section={section}
-              entries={reading.entries}
-              routes={reading.routes ?? []}
-              revision={tick}
-              onWrite={send}
-            />
-          ))}
-          {cycles.length > 0 ? (
-            <LineSection
-              cycles={cycles}
-              line={line}
-              onPick={setPicked}
-              rows={lineRows}
-              entries={lineEntries}
-              routes={lineReading !== null && lineReading.ok ? (lineReading.routes ?? []) : []}
-              revision={tick}
-              onWrite={sendLine}
-            />
-          ) : null}
-          {tail > 0 ? (
-            <div className="superworker-cfgtail" aria-hidden="true" style={{ ['--superworker-cfgtail' as string]: `${String(tail)}px` }} />
-          ) : null}
         </div>
-      </div>
       )}
     </PaneFrame>
   )
 }
 
+/** One named run of rows: its head, then the two-column grid the rows stand in. */
 function Section(props: {
-  readonly section: ConfigSection
+  /** Which block this is, as the page's own name for it: tests and probes read it, and the sheet keys nothing off it. */
+  readonly block: string
+  readonly title: string
+  readonly rows: readonly ConfigRow[]
   readonly entries: Readonly<Record<string, ConfigEntry>>
-  /** The routes this host can open a session on, for the one row whose value names one. */
   readonly routes: readonly ModelRoute[]
   readonly revision: number
-  readonly onWrite: (key: string, value: string | null) => void
+  readonly scope: ConfigScope
+  readonly write: Write
 }): React.ReactElement {
-  const t = useT()
-  const { section } = props
   return (
-    <section className="superworker-cfgsec" data-cat={section.group}>
+    <section className="superworker-cfgsec" data-block={props.block}>
       <header className="superworker-cfgsechead">
-        <h2 className="superworker-cfgsecname">{t(GROUP_WORDS[section.group])}</h2>
+        <h2 className="superworker-cfgsecname">{props.title}</h2>
         <span className="superworker-cfgserule" aria-hidden="true" />
       </header>
       <div className="superworker-cfgrows">
-        {section.rows.map((row) => (
+        {props.rows.map((row) => (
           <Row
             key={row.key}
             row={row}
@@ -422,12 +362,8 @@ function Section(props: {
             routes={props.routes}
             revision={props.revision}
             idPrefix="cfg-note"
-            scope="project"
-            /* An empty commit is no change on a row that always has a factory value to fall back to;
-             * the model route is the one row here whose absence IS a reading (the host's own default),
-             * so it is the one row this page can take off. */
-            clears={row.kind === 'model'}
-            commit={(value) => props.onWrite(row.key, value)}
+            scope={props.scope}
+            write={props.write}
           />
         ))}
       </div>
@@ -436,9 +372,133 @@ function Section(props: {
 }
 
 /**
- * One settings row: the key's name over its one sentence, its control at the right, and the layer tag
- * at the end. The project's page and a line's draw through this one shell — what differs between them
- * is the entry's own layer and what an empty commit means, and both arrive as props rather than as a
+ * The folded block: a head that names what is inside, says in the warning ink when a limit is
+ * missing, says in the override ink when a value inside was set on this scope, and unfolds the rows
+ * in place. The head is a control, the rows are its body, and the fold moves nothing above it.
+ */
+function Advanced(props: {
+  readonly block: string
+  readonly title: string
+  readonly caption: string
+  /** The sub-head over the ordinary rows; `null` where they need no name of their own. */
+  readonly heading: string | null
+  readonly thresholdsHeading: string
+  readonly advanced: ConfigAdvanced
+  readonly warning: boolean
+  readonly entries: Readonly<Record<string, ConfigEntry>>
+  readonly routes: readonly ModelRoute[]
+  readonly revision: number
+  readonly scope: ConfigScope
+  readonly open: boolean
+  readonly onToggle: () => void
+  readonly write: Write
+}): React.ReactElement | null {
+  const t = useT()
+  const bodyId = React.useId()
+  if (props.advanced.rows.length === 0 && props.advanced.thresholds.length === 0) return null
+  const nameClass = props.warning ? ' is-warning' : props.advanced.touched ? ' is-override' : ''
+  return (
+    <section className="superworker-cfgsec is-advanced" data-block={props.block}>
+      <button
+        type="button"
+        className="superworker-cfgadvhead"
+        aria-expanded={props.open}
+        aria-controls={bodyId}
+        onClick={props.onToggle}
+      >
+        <span className="superworker-cfgadvtext">
+          <span className={`superworker-cfgadvname${nameClass}`}>{props.title}</span>
+          <span className="superworker-cfgadvcaption">{props.caption}</span>
+        </span>
+        <span className="superworker-cfgadvend">
+          {props.warning ? <span className="superworker-cfgadvwarn">{t('config.advanced.warning')}</span> : null}
+          <svg
+            className={`superworker-cfgchev${props.open ? ' is-open' : ''}`}
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+          >
+            <path d="M4 6l4 4 4-4" />
+          </svg>
+        </span>
+      </button>
+      {props.open ? (
+        <div className="superworker-cfgadvbody" id={bodyId}>
+          {props.advanced.rows.length === 0 ? null : (
+            <React.Fragment>
+              {props.heading === null ? null : <div className="superworker-cfgsubhead">{props.heading}</div>}
+              <div className="superworker-cfgrows">
+                {props.advanced.rows.map((row) => (
+                  <Row
+                    key={row.key}
+                    row={row}
+                    entry={props.entries[row.key]}
+                    routes={props.routes}
+                    revision={props.revision}
+                    idPrefix="cfg-note"
+                    scope={props.scope}
+                    write={props.write}
+                  />
+                ))}
+              </div>
+            </React.Fragment>
+          )}
+          {props.advanced.thresholds.length === 0 ? null : (
+            <React.Fragment>
+              <div className="superworker-cfgsubhead">{props.thresholdsHeading}</div>
+              <div className="superworker-cfgrows">
+                {props.advanced.thresholds.map((row) => (
+                  <Row
+                    key={row.key}
+                    row={row}
+                    entry={props.entries[row.key]}
+                    routes={props.routes}
+                    revision={props.revision}
+                    idPrefix="cfg-note"
+                    scope={props.scope}
+                    write={props.write}
+                  />
+                ))}
+              </div>
+            </React.Fragment>
+          )}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+/** The warning triangle beside a name: the row's own mark, its sentence carried as the hover title. */
+function WarningMark(props: { readonly title: string }): React.ReactElement {
+  return (
+    <svg className="superworker-cfgwarn" viewBox="0 0 16 16" role="img" aria-label={props.title}>
+      <title>{props.title}</title>
+      <path d="M8 2.2L14.2 13.2H1.8L8 2.2Z" strokeLinejoin="round" />
+      <path d="M8 6.2v3.3" strokeLinecap="round" />
+      <circle cx="8" cy="11.4" r="0.65" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+/**
+ * The one-press fill a plugin's rows offer: the limit the declaration recommends, written on this
+ * scope's layer. Offered only where the chain states no limit at all and the declaration states one,
+ * so a value the reader already set is never written over.
+ *
+ * The switch row offers it only while the row warns (a limit missing on a plugin that is on); the
+ * limit row offers it whenever the chain has none, muted when the plugin is not asked on this line.
+ */
+function presetOf(row: ConfigRow): string | null {
+  const plug = row.plug
+  if (plug === undefined || plug.recommended === null || !plug.limitUnset) return null
+  if (row.kind === 'toggle') return plug.warning ? plug.recommended : null
+  return plug.recommended
+}
+
+/**
+ * One settings row: the key's name over its one sentence, the plugin's warning mark and the
+ * applicability word beside the name, the control at the right, and the way off this layer after it.
+ * The project's page and a line's draw through this one shell — what differs between them is the
+ * entry's own layer and what an empty commit means, and both arrive from the scope rather than as a
  * second copy of the row.
  */
 function Row(props: {
@@ -447,43 +507,65 @@ function Row(props: {
   /** The host's live route list; empty on a host with no model registry, which types the route instead. */
   readonly routes: readonly ModelRoute[]
   readonly revision: number
-  /** The prefix the control's description id wears: the two pages name their rows separately. */
+  /** The prefix the control's description id wears: the two scopes name their rows separately. */
   readonly idPrefix: string
-  /** Which page this row stands on: it decides what the route control's empty choice says. */
-  readonly scope: 'project' | 'line'
-  /**
-   * What an empty commit means on this row's layer: `false` for a row that always has a factory value
-   * beneath it (nothing to fall back to, so nothing to announce), `true` for a line's own layer (the
-   * entry goes and the layer below shows through).
-   */
-  readonly clears: boolean
-  readonly commit: Commit
+  readonly scope: ConfigScope
+  readonly write: Write
 }): React.ReactElement {
   const t = useT()
-  const { row, entry } = props
+  const { row, entry, scope } = props
   const noteId = `${props.idPrefix}-${row.key}`
   const words = rowWords(t, row)
+  const overridden = overriddenOn(entry, scope)
+  const plug = row.plug
+  const preset = presetOf(row)
+  const nameClass = plug?.warning ? ' is-warning' : overridden ? ' is-override' : ''
   return (
-    <div className="superworker-cfgrow" data-key={row.key}>
+    <div className="superworker-cfgrow" data-key={row.key} data-override={overridden ? '' : undefined}>
       <div className="superworker-cfgrowname">
         {/* The key itself rides along as the hint: the name is the reader's word, the record's word is what the tool takes. */}
-        <span className="superworker-setlabel" title={row.name === null ? undefined : row.key}>{words.name}</span>
+        <span className="superworker-cfgrowlabel">
+          <span className={`superworker-setlabel${nameClass}`} title={row.name === null ? undefined : row.key}>{words.name}</span>
+          {plug?.warning ? <WarningMark title={t('config.warning.unset-threshold')} /> : null}
+          {/* The applicability word stands on the switch only: the limit right under it is the
+            * same plugin's, and saying it twice is the second sentence the row has no room for. */}
+          {plug !== undefined && row.kind === 'toggle' && !plug.asked && plug.kinds.length > 0
+            ? <span className="superworker-cfgrownote">{t('config.line.only-applies', { kinds: plug.kinds.join(' / ') })}</span>
+            : null}
+        </span>
         <span className="superworker-setcaption" id={noteId}>{words.caption}</span>
       </div>
-      {row.kind === 'pick'
-        ? <Pick row={row} entry={entry} noteId={noteId} onWrite={(value) => props.commit(value)} />
-        : row.kind === 'num'
-          ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} clears={props.clears} commit={props.commit} />
-          : row.kind === 'toggle'
-            ? <Toggle row={row} entry={entry} noteId={noteId} clears={props.clears} commit={props.commit} />
-            : row.kind === 'model' && props.routes.length > 0
-              /* A host that can name routes offers them; one that cannot keeps the text box below, so
-               * the route is never unreachable — a control with nothing in it is not drawn. */
-              ? <ModelPick row={row} entry={entry} routes={props.routes} noteId={noteId} scope={props.scope} clears={props.clears} commit={props.commit} />
-              : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} clears={props.clears} commit={props.commit} />}
-      {entry === undefined || entry.layer === null
-        ? null
-        : <span className="superworker-tag superworker-vlayer" data-layer={entry.layer}>{t(LAYER_WORDS[entry.layer])}</span>}
+      <div className="superworker-cfgrowvalue">
+        {preset === null ? null : (
+          <button
+            type="button"
+            className={`superworker-cfgpreset${plug?.warning === true ? ' is-warning' : ''}`}
+            onClick={() => props.write(plug?.limitKey ?? row.key, preset)}
+          >
+            {t('config.action.use-recommended', { value: preset })}
+          </button>
+        )}
+        {row.kind === 'pick'
+          ? <Pick row={row} entry={entry} noteId={noteId} write={props.write} />
+          : row.kind === 'num'
+            ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} scope={scope} overridden={overridden} write={props.write} />
+            : row.kind === 'toggle'
+              ? <Toggle row={row} entry={entry} noteId={noteId} overridden={overridden} write={props.write} />
+              : row.kind === 'model' && props.routes.length > 0
+                /* A host that can name routes offers them; one that cannot keeps the text box below, so
+                 * the route is never unreachable — a control with nothing in it is not drawn. */
+                ? <ModelPick row={row} entry={entry} routes={props.routes} noteId={noteId} scope={scope} overridden={overridden} write={props.write} />
+                : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} write={props.write} />}
+      </div>
+      {overridden ? (
+        <button
+          type="button"
+          className="superworker-cfgreset"
+          onClick={() => props.write(row.key, null)}
+        >
+          {t(scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -492,7 +574,7 @@ function Pick(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly noteId: string
-  readonly onWrite: (value: string) => void
+  readonly write: Write
 }): React.ReactElement {
   const t = useT()
   const pick = pickState(props.entry, props.row.options ?? [])
@@ -502,7 +584,10 @@ function Pick(props: {
         aria-label={rowWords(t, props.row).name}
         aria-describedby={props.noteId}
         value={pick.value}
-        onChange={(event) => props.onWrite(event.target.value)}
+        onChange={(event) => {
+          if (event.target.value === pick.value) return
+          props.write(props.row.key, event.target.value)
+        }}
       >
         {/* No value: leave an empty slot for it to land on, so the browser does not pick the first option; this option is not offered for picking. */}
         {pick.value === '' ? <option value="" hidden /> : null}
@@ -533,10 +618,10 @@ function ModelPick(props: {
   readonly routes: readonly ModelRoute[]
   readonly noteId: string
   /** Which page this row stands on: the empty choice means the layer below a line, and the host's own default on a project. */
-  readonly scope: 'project' | 'line'
-  /** Whether an empty commit takes the entry off this layer. A layer that cannot clear offers no such choice. */
-  readonly clears: boolean
-  readonly commit: Commit
+  readonly scope: ConfigScope
+  /** Whether the value in force lives on the page's own layer: only then is the empty choice a write. */
+  readonly overridden: boolean
+  readonly write: Write
 }): React.ReactElement {
   const t = useT()
   const held = routeState(props.entry, props.routes)
@@ -549,14 +634,14 @@ function ModelPick(props: {
         value={held.value}
         onChange={(event) => {
           const next = event.target.value
-          /* The empty choice is the only one that takes an entry off; a layer that cannot clear has no
-           * business offering it, and `clears` is what says what this row's layer can do. */
+          /* The empty choice is the way off this layer: offered always, spent only when there is
+           * something on this layer to take off. */
           if (next === '') {
-            if (props.clears && !held.unset) props.commit(null)
+            if (props.overridden) props.write(props.row.key, null)
             return
           }
           if (next === held.value) return
-          props.commit(next)
+          props.write(props.row.key, next)
         }}
       >
         <option value="">{t(props.scope === 'line' ? 'config.model.inherit' : 'config.model.host-default')}</option>
@@ -577,40 +662,65 @@ function ModelPick(props: {
  * The number control: writes only on commit (Enter or blur); keystrokes in between live only in the box.
  *
  * `revision` flips on every write, and on each flip the box swaps to the re-read copy — a refused
- * number does not squat in the box.
+ * number does not squat in the box. The caller's commit rule hands back whether it was taken at all,
+ * and a refused one puts the reading's copy back on the spot.
  *
- * The tool marks a limit nobody has filled in with its own word (a dash); a number box cannot hold
- * that, and showing an empty box without saying so would read as "the value is zero". Such a row
- * draws as unset instead — the reading says no number stands there, and the box says the same.
+ * The box takes whole numbers only, at the row's own floor: a limit that is not a whole number is a
+ * refusal on this page rather than a word the tool has to reject. A row whose empty box is a real
+ * answer (`blankUnlimited`, the review round cap) states the engine's own word for "no bound" when
+ * the project's layer is the one being edited; on a line, an empty box stays the way off that line's
+ * layer, the same door every other line row has.
  *
- * An empty commit is the row's layer's answer: a line's own layer takes the entry off (`clears`), the
- * project's has no such door and writes nothing.
+ * A number box cannot hold the tool's dash: such a row draws as unset instead — the reading says no
+ * number stands there, and the box says the same.
  */
 function NumberBox(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly noteId: string
   readonly revision: number
-  readonly clears: boolean
-  readonly commit: Commit
+  readonly scope: ConfigScope
+  readonly overridden: boolean
+  readonly write: Write
 }): React.ReactElement {
   const t = useT()
   const held = props.entry?.value ?? ''
+  const unlimited = held === UNLIMITED_VALUE
   const numeric = held.length > 0 && Number.isFinite(Number(held))
+  const floor = props.row.min ?? 1
+  /* The limit rows of a line read the chain: an empty box there says whose value it inherits, the
+   * same word the prototype puts in it. An ordinary line number row (the width) keeps the
+   * dictionary's "unset" — the prototype does the same and it is not this row's fact. */
+  const inherits = props.scope === 'line' && props.row.plug !== undefined
   return (
     <CommitNumberInput
       held={held}
       unset={!numeric}
+      min={floor}
+      placeholder={inherits ? t('config.threshold.inherit') : unlimited ? t('config.unlimited') : undefined}
       label={rowWords(t, props.row).name}
       describedBy={props.noteId}
       revision={props.revision}
       onCommit={(typed) => {
         if (typed.length === 0) {
-          if (props.clears && numeric) props.commit(null)
-          return
+          /* The empty box: a value the engine carries on the project's own layer, or the way off
+           * whichever layer this is. Nothing stands on this layer to take off, so nothing is written. */
+          if (props.row.blankUnlimited === true && props.scope === 'project') {
+            if (unlimited) return true
+            props.write(props.row.key, UNLIMITED_VALUE)
+            return true
+          }
+          if (!props.overridden) return false
+          props.write(props.row.key, null)
+          return true
         }
-        if (typed === held) return
-        props.commit(typed)
+        if (!/^\d+$/u.test(typed)) return false
+        const whole = Number(typed)
+        if (!Number.isSafeInteger(whole) || whole < floor) return false
+        const value = String(whole)
+        if (value === held) return true
+        props.write(props.row.key, value)
+        return true
       }}
     />
   )
@@ -618,28 +728,29 @@ function NumberBox(props: {
 
 /**
  * The text control: the number control's commit rules on the shared input — writes only on commit
- * (Enter or blur), keystrokes in between live only in the box, and it yields only when a reading
- * arrives, so a refused word does not squat in the box.
+ * (Enter or blur), keystrokes in between live only in the box, and a refused commit puts the reading
+ * back.
  *
- * The tool marks an empty entry with its own word (a dash). A line's row can take the entry off, so
- * such a row reads as blank and an empty commit is the unset; the project's page has no door there, so
- * it shows the reading as it stands and an empty commit is no change.
+ * The tool marks an empty entry with its own word (a dash). A row whose value lives on this page's
+ * layer can take the entry off, so such a row reads as blank and an empty commit is that door; a row
+ * inherited from below shows the reading as it stands and an empty commit is no change.
  */
 function TextBox(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly noteId: string
   readonly revision: number
-  readonly clears: boolean
-  readonly commit: Commit
+  readonly overridden: boolean
+  readonly write: Write
 }): React.ReactElement {
   const t = useT()
   const held = props.entry?.value ?? ''
-  const unset = props.clears && (held.length === 0 || held === '-')
+  const unset = held.length === 0 || held === '-'
   return (
     <CommitNumberInput
       type="text"
       spellCheck={false}
+      className="superworker-cfgtext"
       held={unset ? '' : held}
       unset={unset}
       label={rowWords(t, props.row).name}
@@ -647,42 +758,34 @@ function TextBox(props: {
       revision={props.revision}
       onCommit={(typed) => {
         if (typed.length === 0) {
-          if (unset) return
-          if (props.clears) props.commit(null)
-          return
+          if (unset || !props.overridden) return false
+          props.write(props.row.key, null)
+          return true
         }
-        if (typed === held) return
-        props.commit(typed)
+        if (typed === held) return true
+        props.write(props.row.key, typed)
+        return true
       }}
     />
   )
 }
 
 /**
- * The on / off control: two buttons, the pressed one being the current value. The project's layer has
- * a value or none (neither side lit when the record does not carry the key); a line's own layer has a
- * third state, so a value it states neither way lights nothing and the tag at the row's end says which
- * layer the value in force came from. Pressing the lit side of a line's row takes that line's entry
- * off; pressing the other writes it.
+ * The on / off control: two buttons, the pressed one being the current value. A value the record
+ * does not carry lights neither side; a line's own layer has a third state, so a value it inherits
+ * lights the side it names while the row wears no override ink. Pressing the lit side takes this
+ * page's entry off; pressing the other writes it.
  */
 function Toggle(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly noteId: string
-  readonly clears: boolean
-  readonly commit: Commit
+  readonly overridden: boolean
+  readonly write: Write
 }): React.ReactElement {
   const t = useT()
   const value = props.entry?.value
-  const on = props.clears
-    ? value === 'on'
-      ? true
-      : value === 'off'
-        ? false
-        : null
-    : props.entry === undefined
-      ? null
-      : value === 'on'
+  const on = value === 'on' ? true : value === 'off' ? false : null
   return (
     <div className="superworker-seg" role="group" aria-label={rowWords(t, props.row).name}>
       {SIDES.map(([word, flag]) => (
@@ -692,7 +795,13 @@ function Toggle(props: {
           className="superworker-segbtn"
           aria-pressed={on === flag}
           aria-describedby={props.noteId}
-          onClick={() => props.commit(props.clears && on === flag ? null : flag ? 'on' : 'off')}
+          onClick={() => {
+            if (on === flag) {
+              if (props.overridden) props.write(props.row.key, null)
+              return
+            }
+            props.write(props.row.key, flag ? 'on' : 'off')
+          }}
         >
           {t(word)}
         </button>
@@ -702,25 +811,17 @@ function Toggle(props: {
 }
 
 /**
- * The line category's section: one line picked at the head, and only that line's rows under it —
- * the page's length is the picked line's, never the record's. The picker is the lens control every
- * view answers "which line am I reading" through: the pill names the picked line the record's way
- * (its title, or its id when none was written), and the list stands the record's lines in two
- * labelled groups — the work still in play, then the delivered ones — every line a row, whether or
- * not it holds a cell yet (a line just opened is exactly the one that needs its knobs set). The
- * list is pinned to the pill's viewport box, since the page scrolls under it. The state word beside
- * the pill says which line is in hand and whether it is in service.
+ * The line picker in the scope band: the pill every view answers "which line am I reading" through.
+ * The pill names the picked line the record's way (its title, or its id when none was written), the
+ * list stands the record's lines in two labelled groups — the work still in play, then the delivered
+ * ones — every line a row, whether or not it holds a cell yet (a line just opened is exactly the one
+ * that needs its knobs set). The state word beside the pill says whether that line is in service.
+ * The list is pinned to the pill's viewport box, since the page scrolls under it.
  */
-function LineSection(props: {
+function LinePicker(props: {
   readonly cycles: readonly { readonly id: string; readonly title?: string; readonly state: CycleState }[]
   readonly line: string | null
   readonly onPick: (id: string) => void
-  readonly rows: readonly ConfigRow[]
-  readonly entries: Readonly<Record<string, ConfigEntry>>
-  /** The host's live route list, for the one row whose value names a route. */
-  readonly routes: readonly ModelRoute[]
-  readonly revision: number
-  readonly onWrite: (key: string, value: string | null) => void
 }): React.ReactElement {
   const t = useT()
   const [open, setOpen] = React.useState(false)
@@ -750,49 +851,28 @@ function LineSection(props: {
     ...rowsOf(delivered, labelled ? t('config.line.group.archived') : undefined),
   ]
   return (
-    <section className="superworker-cfgsec" data-cat="line">
-      <header className="superworker-cfgsechead">
-        <h2 className="superworker-cfgsecname">{t(GROUP_WORDS.line)}</h2>
-        <LensControl
-          pillAria={t('config.line.pick.aria')}
-          popAria={t('config.line.pick.aria')}
-          label={held === null ? '' : lineName(held.title, held.id)}
-          hover={held === null ? undefined : lineHover(held.title, held.id)}
-          open={open}
-          onToggle={() => setOpen((value) => !value)}
-          anchor="fixed"
-          markTitle={t('state.running')}
-          picked={props.line}
-          rows={rows}
-          onPick={(id) => {
-            props.onPick(id)
-            setOpen(false)
-          }}
-        />
-        {held === null ? null : (
-          <span className={`superworker-linehead-state${stateClass}`}>
-            {t(LINE_STATE_WORDS[held.state])}
-          </span>
-        )}
-        <span className="superworker-cfgserule" aria-hidden="true" />
-      </header>
-      <div className="superworker-cfgrows">
-        {props.rows.map((row) => (
-          <Row
-            key={row.key}
-            row={row}
-            entry={props.entries[row.key]}
-            routes={props.routes}
-            revision={props.revision}
-            idPrefix="cfg-line"
-            scope="line"
-            /* The line's own layer is the one layer whose empty commit takes the entry off: the next
-             * layer of the chain then shows through instead of the row pretending nothing happened. */
-            clears
-            commit={(value) => props.onWrite(row.key, value)}
-          />
-        ))}
-      </div>
-    </section>
+    <span className="superworker-cfgline">
+      <LensControl
+        pillAria={t('config.line.pick.aria')}
+        popAria={t('config.line.pick.aria')}
+        label={held === null ? '' : lineName(held.title, held.id)}
+        hover={held === null ? undefined : lineHover(held.title, held.id)}
+        open={open}
+        onToggle={() => setOpen((value) => !value)}
+        anchor="fixed"
+        markTitle={t('state.running')}
+        picked={props.line}
+        rows={rows}
+        onPick={(id) => {
+          props.onPick(id)
+          setOpen(false)
+        }}
+      />
+      {held === null ? null : (
+        <span className={`superworker-linehead-state${stateClass}`}>
+          {t(LINE_STATE_WORDS[held.state])}
+        </span>
+      )}
+    </span>
   )
 }
