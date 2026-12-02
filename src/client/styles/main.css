@@ -99,6 +99,62 @@
   gap: 8px;
 }
 
+/* ---- The phone's first line: the band the shell keeps for its drawer opener ----
+ * While the sidebar is a drawer, DSH holds a band above a global panel for the button that opens it
+ * (`AppFrame` pads the global main panel by that band's height in drawer mode). The band carries
+ * nothing but the opener, so this panel's first line — the nameplate row — lands under it, and on a
+ * phone that is a whole line of the screen spent on an empty band. The page wears `data-shell-band`
+ * while the frame says both halves of that are true — the sidebar is a drawer and this cell is the
+ * global panel — so the header rides in the band exactly when the band is there, and no width is
+ * guessed: the page takes the band's height back for itself (its own box moves up, and it grows by
+ * the same amount, so the stage and the modal still cover the footprint), the nameplate row takes
+ * the band as its height so the word stands level with the opener, and the header steps past the
+ * lane the opener claims — the nameplate and the row of words below it keep one left edge, as they
+ * do everywhere else. What moved up is the panel's chrome; the panes keep the page's own padding.
+ *
+ * The band is the shell's measurement, not this panel's: a phone is where it shows, and a frame
+ * without a drawer has no band to ride in. */
+.superworker-page[data-shell-band] {
+  margin-top: calc(-1 * var(--superworker-drawer-band));
+  height: calc(100% + var(--superworker-drawer-band));
+  padding-top: 0;
+}
+
+.superworker-page[data-shell-band] .superworker-head {
+  column-gap: 8px;
+  padding-left: max(0px, calc(var(--superworker-drawer-band) - var(--superworker-pad)));
+}
+
+.superworker-page[data-shell-band] .superworker-head-left {
+  justify-content: center;
+  min-height: var(--superworker-drawer-band);
+}
+
+.superworker-page[data-shell-band] .superworker-head-right {
+  min-height: var(--superworker-drawer-band);
+}
+
+/* The row four words wide: the nameplate keeps its tracking, so the gap beside it gives way rather
+ * than the word. */
+.superworker-page[data-shell-band] .superworker-head-top {
+  gap: 10px;
+}
+
+/* The workspace control is the one elastic part of that row, and it gives way on its own reading
+ * rather than on a number invented here: it takes whatever the nameplate and the doors leave. A
+ * name too long for that room is cut inside the closed field, and the open list still prints every
+ * workspace in full, so the reader never loses a name — only the tail of the field they are not
+ * reading. */
+.superworker-page[data-shell-band] .superworker-head-top .superworker-pick {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.superworker-page[data-shell-band] .superworker-head-top .superworker-pick select {
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* ---- The configuration door ------------------------------------------------
  * A gear standing where DSH's own header puts its quiet icons: 28×28, R4, no fill until the pointer
  * arrives, and the pressed state taking the hover fill plus the second border tier — so an open

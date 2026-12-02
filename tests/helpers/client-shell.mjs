@@ -66,7 +66,7 @@ function bootPage() {
     url: 'http://127.0.0.1/',
     pretendToBeVisual: true,
   })
-  const globals = ['window', 'document', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'localStorage', 'SVGElement', 'requestAnimationFrame', 'cancelAnimationFrame']
+  const globals = ['window', 'document', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'localStorage', 'SVGElement', 'requestAnimationFrame', 'cancelAnimationFrame', 'MutationObserver']
   for (const name of globals) Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true, writable: true })
   /* `navigator` is a getter-only property on Node, so its descriptor is written separately. */
   Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true, writable: true })

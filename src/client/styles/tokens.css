@@ -33,6 +33,10 @@
   /* The inset every control standing on a corner of the stage keeps: one distance from the two
    * edges it hangs on, so the corners of two pages line up. */
   --superworker-corner: 12px;
+  /* The band DSH holds above a global panel while the sidebar is a drawer: one number for both the
+   * height it reserves and the lane its opener claims on the left (a 12px seat offset, a 28px
+   * opener, an 8px gap). The header reads it as the band it may ride in. */
+  --superworker-drawer-band: 48px;
 }
 
 /* Reduced motion: the timing is spent here once for the whole panel, and only a motion's *form* is a

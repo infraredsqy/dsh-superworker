@@ -876,8 +876,33 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * come from `words.ts`, judged from the reading; `null` means this reading is not one of those. */
   const legacy = reading !== null ? legacyNoticeWords(t, reading) : null
 
+  /* The band the shell keeps above a global panel while the sidebar is a drawer is the frame's own
+   * state, so the page asks the frame instead of guessing a width: both attributes stand on
+   * ancestors when the band is there, and only the page itself can tell the stylesheet (a rule of
+   * ours may not lead with a selector of the host's). The reading follows the attributes rather than
+   * a resize: the frame decides drawer mode from the viewport, so a resize is what *causes* the
+   * change, and it lands in the DOM a commit later — a listener on the resize would read the state
+   * that is on its way out and never look again. */
+  const pageBox = React.useRef<HTMLDivElement | null>(null)
+  React.useLayoutEffect(() => {
+    const el = pageBox.current
+    if (el === null) return undefined
+    const readBand = (): void => {
+      const banded = el.closest('[data-sidebar-drawer]') !== null && el.closest('[data-global-panel]') !== null
+      if (banded) el.setAttribute('data-shell-band', '')
+      else el.removeAttribute('data-shell-band')
+    }
+    readBand()
+    /* A host without a mutation observer still draws the panel; what it cannot do is hear the frame
+     * change its mind, so the ride stays at whatever the first look found. */
+    if (typeof MutationObserver === 'undefined') return undefined
+    const watcher = new MutationObserver(readBand)
+    watcher.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-sidebar-drawer', 'data-global-panel'] })
+    return () => watcher.disconnect()
+  }, [])
+
   return (
-    <div className="superworker-page">
+    <div className="superworker-page" ref={pageBox}>
       <header className="superworker-head">
         <div className="superworker-head-left">
           <div className="superworker-head-top">
