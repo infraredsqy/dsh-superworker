@@ -31,15 +31,27 @@ export interface Store<T> {
 export function createStore<T>(initial: T, same: (left: T, right: T) => boolean = Object.is): Store<T> {
   const listeners = new Set<() => void>()
   let snapshot = initial
+  /** Whether a deferred announce is already queued, so a burst of puts wakes everyone exactly once. */
+  let scheduled = false
 
   const announce = (): void => {
-    for (const listener of [...listeners]) {
-      try {
-        listener()
-      } catch (error) {
-        /* One subscriber failing must not take the others down with it. */
+    /* The kick lands on a microtask, never synchronously inside the caller's frame. A listener is
+     * React's useSyncExternalStore, and a forced re-render issued while React is already rendering
+     * is the road to the replayed-render hook walk (#310/#311): the settings page's blank section
+     * with the panel mounted traced back to exactly this. One queued kick per burst; a listener
+     * that joins late reads the latest snapshot whenever its re-render lands, so nothing is lost. */
+    if (scheduled) return
+    scheduled = true
+    queueMicrotask(() => {
+      scheduled = false
+      for (const listener of [...listeners]) {
+        try {
+          listener()
+        } catch (error) {
+          /* One subscriber failing must not take the others down with it. */
+        }
       }
-    }
+    })
   }
 
   return {

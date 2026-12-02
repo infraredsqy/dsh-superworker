@@ -166,12 +166,13 @@ export function apply(ctx: unknown): void {
  */
 function Entry(props: PanelArgs & { readonly useSessions?: unknown }): React.ReactElement {
   ensureStyle()
-  /* The seat's session hook is bridged here for the settings page: that page is drawn in DSH's
-   * settings tree, where no slot hands a hook over, and the machine-layer row borrows the current
-   * session's workspace through it (see `session-bridge.ts`). */
-  bridgeSessions(props.useSessions)
   /* `useSessions` is a real hook: the snapshot is fetched unconditionally; only picking the session falls to `??`. */
   const snapshot = sessionsSnapshotOf(props.useSessions)
+  /* The seat's session snapshot is bridged here for the settings page: that page is drawn in DSH's
+   * settings tree, where no slot hands a hook over. The snapshot — not the hook — crosses the
+   * bridge, so the page reads plain data instead of running a hook mid-render there (see
+   * `session-bridge.ts`). */
+  bridgeSessions(snapshot)
   const sessionId = props.sessionId ?? currentSessionOf(snapshot)
   const knownSessions = React.useMemo(() => knownSessionsOf(snapshot), [snapshot])
   /* The provider sits at this root rather than in `apply`: the language has to be readable while a

@@ -35,6 +35,10 @@ import { fakeLocaleService, fakeSlotRoster } from './helpers/dsh-standins.mjs'
 
 const PANEL_ID = 'superworker'
 
+/** Let one queued store announce land before asserting on what subscribers heard: the store kicks
+ * its listeners on a microtask so a notification is never issued from inside a React render. */
+const drain = () => new Promise((resolve) => queueMicrotask(resolve))
+
 /**
  * A stand-in context: `slots`, `effect`, and `inject` all present, shaped like a real deployment;
  * with `effect: false` the `effect` slot is removed to exercise the "context without effect" path.
@@ -162,7 +166,7 @@ test('the center-column seat also hands out the workspace list: the selector on 
   assert.deepEqual(given.workspaces.getSnapshot().items, items)
 })
 
-test('the workspace-list service has not arrived: the empty list is handed out, and subscribers are told once it shows up', () => {
+test('the workspace-list service has not arrived: the empty list is handed out, and subscribers are told once it shows up', async () => {
   const listeners = []
   const items = [{ workspaceId: 'w-1', path: 'C:\\ws', title: 'a workspace', sessionIds: ['s-1'] }]
   let registered
@@ -181,6 +185,7 @@ test('the workspace-list service has not arrived: the empty list is handed out, 
 
   const snapshot = { items }
   registered({ get: (name) => (name === 'workspaces' ? { list: { getSnapshot: () => snapshot, subscribe: () => () => undefined } } : undefined) })
+  await drain()
   assert.deepEqual(source.getSnapshot().items, items)
   assert.deepEqual(listeners, ['changed'])
 })
@@ -371,7 +376,7 @@ test('the bundled dictionary key sets line up: one key missing leaves one spot o
   assert.notEqual(WORD_TABLES.en[SEAT_WORD], WORD_TABLES.zh[SEAT_WORD])
 })
 
-test('switching language: the row changes to the other language and subscribers get the new reading at once', () => {
+test('switching language: the row changes to the other language and subscribers get the new reading at once', async () => {
   const port = createLocalePort()
   const service = fakeLocaleService()
   port.attach(service)
@@ -385,6 +390,7 @@ test('switching language: the row changes to the other language and subscribers 
   port.subscribe(() => seen.push(port.getSnapshot()))
 
   service.switchTo('en')
+  await drain()
 
   /* A language switch must wake subscribers, or the panel keeps drawing the old language. */
   assert.equal(seen.length, 1, 'a language switch must wake subscribers')
