@@ -10,4 +10,5 @@
 - `cdp-shot.mjs` — One screenshot of any page through headless Chrome over bare CDP; local-GUI auth is automatic, `--dismiss-boot` for DSH pages. Run it instead of hand-rolling a capture script
 - `cdp-rec.mjs` — Screencast or fixed-cadence recorder to one mp4 with wall-clock-honest timing; `--raw-frames` for pages screencast sees as still. The `lib/cdp*.mjs` headers hold the traps
 - `dev-restart.ps1` — Detached stop → reinstall → relaunch cycle for the local DSH web instance. Read its SAFETY header first: it must never run inside a live session
+- `wsl-check.ps1` — Release precheck: re-extracts HEAD into a WSL2-owned checkout and runs the full `npm test` there, so posix-only failures surface before a release tag burns the version
 - `rehearsal/` — The pipeline rehearsal kit: graph seed, five spec templates, reset script; `README.md` drives a full run on a scratch workspace. Use after major function changes
