@@ -464,16 +464,19 @@
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
 }
 .superworker-page .superworker-tour-seg {
-  position: relative; display: flex; padding: 2px;
+  position: relative; display: grid; grid-template-columns: repeat(3, 1fr); padding: 2px;
   background: var(--dsw-alias-interactive-bg-hover); border-radius: var(--dsw-radius-sm);
 }
-.superworker-page .superworker-tour-seg span { position: relative; z-index: 1; width: 40px; text-align: center; font-size: 10px; line-height: 16px; color: var(--superworker-ink-2); }
+.superworker-page .superworker-tour-seg span {
+  position: relative; z-index: 1; min-width: 44px; padding: 0 5px; text-align: center;
+  font-size: 10px; line-height: 16px; white-space: nowrap; color: var(--superworker-ink-2);
+}
 .superworker-page .superworker-tour-seg-thumb {
-  position: absolute; left: 2px; top: 2px; width: 40px; height: 16px;
+  position: absolute; left: 2px; top: 2px; width: calc((100% - 4px) / 3); height: 16px;
   background: var(--dsw-alias-bg-layer-3); border-radius: 99px; corner-shape: round; box-shadow: var(--dsw-elevation-stroke);
   animation: s4-thumb 8s var(--ds-ease-in-out) infinite;
 }
-@keyframes s4-thumb { 0%, 41% { transform: none; } 44%, 81% { transform: translateX(40px); } 84%, 100% { transform: none; } }
+@keyframes s4-thumb { 0%, 41% { transform: none; } 44%, 81% { transform: translateX(100%); } 84%, 100% { transform: none; } }
 .superworker-page .superworker-tour-s4-count { margin-left: auto; display: flex; gap: 10px; font-size: 10px; color: var(--superworker-ink-3); }
 .superworker-page .superworker-tour-s4-count b { font-weight: 500; font-variant-numeric: tabular-nums; }
 .superworker-page .superworker-tour-s4-count .superworker-tour-run b { color: var(--superworker-state-run); }
@@ -515,14 +518,14 @@
 @keyframes s4-cursor {
   0% { opacity: 0; transform: translate(320px, 150px); }
   8% { opacity: 1; transform: translate(320px, 150px); }
-  37% { transform: translate(72px, 48px); }
-  41% { transform: translate(72px, 48px) scale(.82); }
-  44% { transform: translate(72px, 48px); }
+  37% { transform: translate(94px, 48px); }
+  41% { transform: translate(94px, 48px) scale(.82); }
+  44% { transform: translate(94px, 48px); }
   60% { transform: translate(240px, 150px); }
-  77% { transform: translate(32px, 48px); }
-  81% { transform: translate(32px, 48px) scale(.82); }
-  84% { opacity: 1; transform: translate(32px, 48px); }
-  94% { opacity: 0; transform: translate(32px, 48px); }
+  77% { transform: translate(36px, 48px); }
+  81% { transform: translate(36px, 48px) scale(.82); }
+  84% { opacity: 1; transform: translate(36px, 48px); }
+  94% { opacity: 0; transform: translate(36px, 48px); }
   100% { opacity: 0; transform: translate(320px, 150px); }
 }
 
