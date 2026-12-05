@@ -6,11 +6,12 @@
  * (`styles/settings-section.css`), built and handed to this slot beside the product, class names
  * all use the `superworker-settings-` prefix, and colors use only DSH's theme tokens. The page holds
  * the one switch that has no control on the panel itself -- the injection of the instructions in
- * force -- and one machine-layer knob, the terminology level, which travels with the person: its
- * read and write borrow the current session's workspace through the port, the one road the engine
- * answers settings verbs on. It reads the same settings form as the panel, so flipping the switch
- * changes that injection on the spot. A pane's own filter (which history a list page puts back) is
- * the pane's band's business and takes no row here.
+ * force -- and the knobs that travel with the person rather than with a workspace: the terminology
+ * level, and the action switch of a plugin that both keeps records and inserts into the graph. Those
+ * read and write through the port, the one road the engine answers settings verbs on, and they
+ * borrow the current session's workspace for it. It reads the same settings form as the panel, so
+ * flipping the injection switch changes that injection on the spot. A pane's own filter (which
+ * history a list page puts back) is the pane's band's business and takes no row here.
  */
 import * as React from 'react'
 import settingsSheet from 'virtual:superworker-settings-section'
@@ -19,8 +20,9 @@ import type { PluggablePluginId, PrefField, PrefsForm, PrefsSource, PrefsStore }
 import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
 import { bridgedSessions } from './session-bridge.ts'
-import type { SuperworkerConfigReading } from '../host/project-config.ts'
+import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
 import { failureOf } from './failure.ts'
+import type { Failure } from './failure.ts'
 import type { Load as LoadOf } from './outcome.ts'
 import { serviceAt } from './data.ts'
 import { injectAt, report, serveOn, type SlotsService } from './context.ts'
@@ -174,6 +176,10 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   }
 
   const instructionDisabled = prefs.disabledPlugins.includes('instruction')
+  /* One machine-layer read for the whole page: the rows that live on that layer are read together,
+   * because the plugins one of them talks about are the plugins the form above decides — two reads
+   * would let the plugin list and its own action switch disagree within one frame. */
+  const machine = useMachineLayer(props.port)
 
   return (
     <div className="superworker-settings-page">
@@ -186,8 +192,12 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         tag={instructionDisabled ? t('settings.inject.disabled-tag') : undefined}
         write={write}
       />
-      <AnswerRow port={props.port} />
-      <AdvancedSection disabledPlugins={prefs.disabledPlugins} write={write} />
+      <AnswerRow machine={machine} />
+      <AdvancedSection
+        disabledPlugins={prefs.disabledPlugins}
+        machine={machine}
+        write={write}
+      />
       {snapshot.status === 'unavailable'
         ? (
           <p className="superworker-settings-msg">
@@ -207,24 +217,27 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
 }
 
 /**
- * The machine-layer row: the terminology level, which travels with the person and the machine.
+ * The machine layer as this page reads it: one `config list --global` for every row that shows a
+ * value from that layer, the one way to ask for it again, and the one way to write it.
  *
- * The read and the write borrow the current session's workspace through the panel's port — the one
- * road the engine answers settings verbs on — and the row draws only what that road can answer: no
- * session bridged (the panel never opened on this page load) draws the remedy sentence instead of a
- * control that would stand there dead. The candidates are the declaration's own words, riding on the
- * reading; no optimistic updates, the write is followed by a re-read.
+ * The read is skipped when the panel has no port to ask through, and a failure is a reading of its
+ * own rather than a missing one — a row drawn over values nobody could read is the case this shape
+ * exists to prevent.
+ *
+ * The session the read borrows is resolved here, once: the settings page is drawn in DSH's own tree
+ * and holds no seat of its own, so it asks the bridge which session the panel was opened for. That
+ * session's workspace is what the engine answers settings verbs on; with no session bridged the
+ * rows say so instead of drawing controls that would stand dead.
+ *
+ * A write is followed by a re-read and never drawn optimistically, and its refusal is kept beside
+ * the reading: a control that snapped back with nothing said is the one thing a settings row must
+ * not do.
  */
-function AnswerRow(props: { readonly port?: PanelPort | undefined }): React.ReactElement {
-  const t = useT()
-  const port = props.port
-  const connected = port !== undefined && port.source !== 'none'
-  /* The bridge carries the seat's latest session snapshot (bridged during the panel's own render,
-   * where the hook legally runs); reading it here is a plain module read. Invoking the bridged hook
-   * from inside a render callback threaded foreign hook slots into this component's chain mid-body,
-   * and the first update render walked them as its own — the blank settings section (#311). */
+function useMachineLayer(port: PanelPort | undefined): MachineLayer {
   const sessionId = currentSessionOf(bridgedSessions()) ?? ''
+  const connected = port !== undefined && port.source !== 'none'
   const [load, setLoad] = React.useState<LoadOf<SuperworkerConfigReading> | null>(null)
+  const [failure, setFailure] = React.useState<Failure | null>(null)
   const [tick, setTick] = React.useState(0)
   React.useEffect(() => {
     if (!connected) return undefined
@@ -235,23 +248,70 @@ function AnswerRow(props: { readonly port?: PanelPort | undefined }): React.Reac
     )
     return () => { live = false }
   }, [port, connected, sessionId, tick])
-  const entry = load?.phase === 'ok' && load.reading.ok ? load.reading.entries['answer'] : undefined
+  return {
+    sessionId,
+    connected,
+    load,
+    failure,
+    write: (key: string, value: string) => {
+      if (port === undefined || !connected) return
+      port.setGlobalConfig(sessionId, '', key, value).then(
+        (outcome) => {
+          setFailure(outcome.ok ? null : { code: outcome.code, ...(outcome.detail !== undefined ? { detail: outcome.detail } : {}) })
+          setTick((round) => round + 1)
+        },
+        (error: unknown) => {
+          setFailure(failureOf(error))
+          setTick((round) => round + 1)
+        },
+      )
+    },
+  }
+}
+
+/** What the page's one machine-layer read is worth to a row: the reading, the refusal beside it, and the two ways to move it. */
+interface MachineLayer {
+  /** The session whose workspace the engine answers settings verbs on; empty when none is bridged. */
+  readonly sessionId: string
+  /** Whether there is a port to ask at all: a row with no channel says so rather than drawing a dead control. */
+  readonly connected: boolean
+  /** The read: still loading, arrived, or refused. `null` while the port is not connected at all. */
+  readonly load: LoadOf<SuperworkerConfigReading> | null
+  /** What the last write said when it did not land; `null` when the last one did. */
+  readonly failure: Failure | null
+  /** Write one knob onto the machine layer, then read it back. */
+  write(key: string, value: string): void
+}
+
+/**
+ * The machine-layer row: the terminology level, which travels with the person and the machine.
+ *
+ * It draws only what the one machine-layer read can answer: no port, a read still on its way, or a
+ * refusal each stand as their own sentence instead of a control that would stand there dead. The
+ * candidates are the declaration's own words, riding on the reading; no optimistic updates, the
+ * write is followed by a re-read.
+ */
+function AnswerRow(props: { readonly machine: MachineLayer }): React.ReactElement {
+  const t = useT()
+  const machine = props.machine
+  const entry = machine.load?.phase === 'ok' && machine.load.reading.ok
+    ? machine.load.reading.entries['answer']
+    : undefined
   const candidates = entry?.options ?? []
 
-  const control = !connected
+  const control = !machine.connected
     ? <p className="superworker-settings-msg">{t('settings.answer.no-session')}</p>
-    : load?.phase === 'failed'
-      ? <p className="superworker-settings-msg">{failureWord(t, load.failure)}</p>
-      : load?.phase === 'ok' && !load.reading.ok
-        ? <p className="superworker-settings-msg">{failureWord(t, load.reading.refusal ?? { code: 'config-unreadable' })}</p>
+    : machine.load?.phase === 'failed'
+      ? <p className="superworker-settings-msg">{failureWord(t, machine.load.failure)}</p>
+      : machine.load?.phase === 'ok' && !machine.load.reading.ok
+        ? <p className="superworker-settings-msg">{failureWord(t, machine.load.reading.refusal ?? { code: 'config-unreadable' })}</p>
         : (
           <span className="superworker-settings-pick">
             <select
               aria-label={t('settings.answer.label')}
               value={entry?.value ?? ''}
               onChange={(event) => {
-                void port.setGlobalConfig(sessionId, '', 'answer', event.target.value)
-                  .then(() => setTick((round) => round + 1))
+                machine.write('answer', event.target.value)
               }}
             >
               {entry?.value === undefined || entry.value.length === 0 ? <option value="" hidden /> : null}
@@ -266,6 +326,23 @@ function AnswerRow(props: { readonly port?: PanelPort | undefined }): React.Reac
   return <Row label={t('settings.answer.label')} desc={t('settings.answer.desc')} control={control} />
 }
 
+/**
+ * The action switch a plugin carries beside its installation switch: the knob its declaration
+ * enables, and the two lines that say what it does.
+ *
+ * Only a plugin that both keeps records and inserts into the graph states one. A pure inspection
+ * plugin acts the moment it is installed — its installation switch *is* its action switch — and a
+ * plugin with no timing at all has no action to switch. Stating the cell per plugin, on the row that
+ * draws it, keeps those three shapes from being flattened into one vocabulary nothing really has.
+ */
+interface PluginAction {
+  /** The knob the plugin's own declaration enables (`enable_knob`); read and written on the machine layer. */
+  readonly knob: string
+  readonly name: WordKey
+  readonly desc: WordKey
+  /* A `switch` cell in the declaration: the two words are the engine's, so they are not repeated here. */
+}
+
 interface PluginItemSpec {
   readonly id: PluggablePluginId
   readonly name: WordKey
@@ -275,10 +352,25 @@ interface PluginItemSpec {
    * feature is; whether it starts installed is a separate question, answered by the panel's own
    * defaults. The two never stand in for each other. */
   readonly experimental?: true
+  /* The action this plugin can also take, when installing it does not already give that action. */
+  readonly act?: PluginAction
 }
 
 const WORKSPACE_PLUGINS: readonly PluginItemSpec[] = [
-  { id: 'issue', name: 'settings.plugin.issue.name', desc: 'settings.plugin.issue.desc', scope: 'settings.plugin.issue.scope' },
+  {
+    id: 'issue',
+    name: 'settings.plugin.issue.name',
+    desc: 'settings.plugin.issue.desc',
+    scope: 'settings.plugin.issue.scope',
+    /* The one hybrid: the pool is a record surface with a page of its own, and the same plugin
+     * inserts a maintenance node when that pool grows too heavy. Keeping the pool and acting on it
+     * are two answers, so they are two switches. */
+    act: {
+      knob: 'issue_pool',
+      name: 'settings.plugin.issue.act.name',
+      desc: 'settings.plugin.issue.act.desc',
+    },
+  },
   { id: 'instruction', name: 'settings.plugin.instruction.name', desc: 'settings.plugin.instruction.desc', scope: 'settings.plugin.instruction.scope' },
   { id: 'spark', name: 'settings.plugin.spark.name', desc: 'settings.plugin.spark.desc', scope: 'settings.plugin.spark.scope' },
 ]
@@ -289,34 +381,100 @@ const HOOK_PLUGINS: readonly PluginItemSpec[] = [
   { id: 'test-audit', name: 'settings.plugin.test-audit.name', desc: 'settings.plugin.test-audit.desc', scope: 'settings.plugin.test-audit.scope' },
 ]
 
+/**
+ * One installed plugin: the switch that puts it in or takes it out, and — under it — the action
+ * switch, when installing the plugin did not already give that action.
+ *
+ * The action row stands only while the plugin is installed *and* the machine-layer reading still
+ * states its knob. Both halves are asked: an installation just switched off is not read any more, so
+ * the engine prints no such knob, while the reading in hand is still the one taken a moment before
+ * it was switched.
+ */
 function PluginToggleRow(props: {
   readonly item: PluginItemSpec
   readonly enabled: boolean
   readonly onToggle: (id: PluggablePluginId) => void
+  readonly machine: MachineLayer
 }): React.ReactElement {
   const t = useT()
   const name = t(props.item.name)
+  const act = props.item.act
+  const actEntry = act === undefined || !props.enabled ? undefined : actionEntryOf(props.machine, act.knob)
   return (
-    <div className="superworker-settings-plugin-row">
+    <div className="superworker-settings-plugin-group">
+      <div className="superworker-settings-plugin-row">
+        <div className="superworker-settings-text">
+          <div className="superworker-settings-plugin-meta">
+            {/* The mark leads the name it qualifies: it is read before the word, not after it. */}
+            {props.item.experimental === true
+              ? <span className="superworker-settings-plugin-tag">{t('settings.plugin.experimental')}</span>
+              : null}
+            <span className="superworker-settings-label">{name}</span>
+            <span className="superworker-settings-plugin-id">{props.item.id}</span>
+            <span className="superworker-settings-plugin-scope">{t(props.item.scope)}</span>
+          </div>
+          <span className="superworker-settings-desc">{t(props.item.desc)}</span>
+        </div>
+        <button
+          type="button"
+          className="superworker-settings-switch"
+          role="switch"
+          aria-checked={props.enabled}
+          aria-label={name}
+          onClick={() => props.onToggle(props.item.id)}
+        >
+          <span className="superworker-settings-swthumb" />
+        </button>
+      </div>
+      {act === undefined || actEntry === undefined ? null : (
+        <ActionRow act={act} entry={actEntry} machine={props.machine} />
+      )}
+    </div>
+  )
+}
+
+/**
+ * The knob one action switch shows, or `undefined` when the machine layer prints no such key.
+ *
+ * Absent means the plugin is not installed (the scan drops the whole folder, so its knobs leave the
+ * reading with it), or the reading itself did not arrive. Either way there is no value to stand a
+ * switch over, and one is not invented.
+ */
+function actionEntryOf(machine: MachineLayer, knob: string): ConfigEntry | undefined {
+  const reading = machine.load?.phase === 'ok' && machine.load.reading.ok ? machine.load.reading : null
+  return reading?.entries[knob]
+}
+
+/**
+ * The action sub-row: the plugin's own switch, drawn under the installation row it belongs to and
+ * indented to say so. It names its own key the way the panel's settings rows do, so the record's
+ * word and the reader's word stand together — the value it edits is this machine's, which the row
+ * says rather than leaving the reader to guess which of the two switches the workspace owns.
+ */
+function ActionRow(props: {
+  readonly act: PluginAction
+  readonly entry: ConfigEntry
+  readonly machine: MachineLayer
+}): React.ReactElement {
+  const t = useT()
+  const on = props.entry.value === 'on'
+  const label = t(props.act.name)
+  return (
+    <div className="superworker-settings-plugin-row is-action">
       <div className="superworker-settings-text">
         <div className="superworker-settings-plugin-meta">
-          {/* The mark leads the name it qualifies: it is read before the word, not after it. */}
-          {props.item.experimental === true
-            ? <span className="superworker-settings-plugin-tag">{t('settings.plugin.experimental')}</span>
-            : null}
-          <span className="superworker-settings-label">{name}</span>
-          <span className="superworker-settings-plugin-id">{props.item.id}</span>
-          <span className="superworker-settings-plugin-scope">{t(props.item.scope)}</span>
+          <span className="superworker-settings-label">{label}</span>
+          <span className="superworker-settings-plugin-id">{props.act.knob}</span>
         </div>
-        <span className="superworker-settings-desc">{t(props.item.desc)}</span>
+        <span className="superworker-settings-desc">{t(props.act.desc)}</span>
       </div>
       <button
         type="button"
         className="superworker-settings-switch"
         role="switch"
-        aria-checked={props.enabled}
-        aria-label={name}
-        onClick={() => props.onToggle(props.item.id)}
+        aria-checked={on}
+        aria-label={label}
+        onClick={() => props.machine.write(props.act.knob, on ? 'off' : 'on')}
       >
         <span className="superworker-settings-swthumb" />
       </button>
@@ -330,6 +488,7 @@ function PluginToggleRow(props: {
  */
 function AdvancedSection(props: {
   readonly disabledPlugins: readonly PluggablePluginId[]
+  readonly machine: MachineLayer
   readonly write: (field: PrefField, value: unknown) => void
 }): React.ReactElement {
   const t = useT()
@@ -400,6 +559,7 @@ function AdvancedSection(props: {
               item={item}
               enabled={!disabledSet.has(item.id)}
               onToggle={togglePlugin}
+              machine={props.machine}
             />
           ))}
           <div className="superworker-settings-adv-group">{t('settings.advanced.group.hooks')}</div>
@@ -409,8 +569,16 @@ function AdvancedSection(props: {
               item={item}
               enabled={!disabledSet.has(item.id)}
               onToggle={togglePlugin}
+              machine={props.machine}
             />
           ))}
+          {/* A write that did not land says so here, under the switches that made it: the control
+              has already snapped back to the reading, and the reason is the one thing it cannot say. */}
+          {props.machine.failure === null ? null : (
+            <p className="superworker-settings-msg" role="status">
+              {failureWord(t, props.machine.failure)}
+            </p>
+          )}
           <div className="superworker-settings-adv-footer">
             <span className="superworker-settings-adv-note">{t('settings.advanced.footer')}</span>
             <button

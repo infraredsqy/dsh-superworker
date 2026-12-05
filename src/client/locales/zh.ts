@@ -155,6 +155,8 @@ export const zh = {
   'settings.advanced.reset': '恢复默认',
   'settings.plugin.issue.name': '问题池',
   'settings.plugin.issue.desc': '收集待修问题，在问题页维护它们的权重与状态。',
+  'settings.plugin.issue.act.name': '权重超限时自动插节点',
+  'settings.plugin.issue.act.desc': '本机默认；开启后，每次收尾读一次问题池权重，越过上限就插一枚维护节点。工程或管线上写了同一个开关时，以那一层为准。',
   'settings.plugin.issue.scope': '问题页 · 3 项技能',
   'settings.plugin.instruction.name': '指令清单',
   'settings.plugin.instruction.desc': '维护长期生效的规则清单，供每轮对话自动注入。',
