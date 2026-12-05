@@ -104,21 +104,27 @@ describe('add: one parked idea, no graph work', () => {
   });
 });
 
-describe('list: the whole pool in reading order', () => {
-  it('open first (newest first), then promoted, then dropped; --status narrows to one state', async () => {
+describe('list: the pool in reading order', () => {
+  it('open first (newest first), then promoted, then dropped; --all puts the whole pool back; --status narrows to one state', async () => {
     seed({
       old: row({ id: 'old', title: 'older', created_at: '2026-01-01T00:00:00Z' }),
       newer: row({ id: 'newer', title: 'newer', created_at: '2026-02-01T00:00:00Z' }),
       became: row({ id: 'became', title: 'became a node', status: 'promoted', promoted_to: 'node-7', created_at: '2026-03-01T00:00:00Z' }),
       setaside: row({ id: 'setaside', title: 'set aside', status: 'dropped', created_at: '2026-04-01T00:00:00Z' }),
     });
-    const rows = JSON.parse(await out(['list', '--json'])) as { id: string }[];
+    const rows = JSON.parse(await out(['list', '--all', '--json'])) as { id: string }[];
     expect(rows.map((one) => one.id)).toEqual(['newer', 'old', 'became', 'setaside']);
     const promotedOnly = JSON.parse(await out(['list', '--status', 'promoted', '--json'])) as { id: string }[];
     expect(promotedOnly.map((one) => one.id)).toEqual(['became']);
+    // The default view is the open sparks: the closed ones are one parenthesized line, not rows.
     const text = await out(['list']);
     expect(text).toContain('newer  open  newer');
-    expect(text).toContain('became  promoted  became a node  -> node-7');
+    expect(text).not.toContain('became a node');
+    expect(text).toContain('(hidden 2 closed spark(s): 1 promoted, 1 dropped; pass --all or --status promoted / dropped to see them)');
+    const whole = await out(['list', '--all']);
+    expect(whole).toContain('became  promoted  became a node  -> node-7');
+    expect(whole).toContain('setaside  dropped  set aside');
+    expect(whole).not.toContain('hidden');
     // A value outside the three words is a refused line, not a filtered pool.
     const refused = await err(['list', '--status', 'maybe']);
     expect(refused.code).toBe(2);
@@ -227,6 +233,7 @@ describe('the usage page', () => {
     for (const verb of ['add', 'list', 'promote', 'drop']) expect(page).toContain(verb);
     expect(page).toContain('--node');
     expect(page).toContain('--cycle');
+    expect(page).toContain('--all');
     expect(page).toContain(`<root>/.superworker/sparks.json`);
   });
 });

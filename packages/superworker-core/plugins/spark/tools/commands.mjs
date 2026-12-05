@@ -12,7 +12,8 @@
  * A spark is **not graph work**: it carries no dependencies, buys no scheduling and never enters
  * `ideas.json`. `add` parks one; `promote` records what it turned into (a node id or a cycle name —
  * the target is the caller's word, stored verbatim; creating that node or cycle is the caller's
- * separate move); `drop` sets it aside; `list` reads the pool. Nothing here writes the graph.
+ * separate move); `drop` sets it aside; `list` reads the pool, the open sparks by default. Nothing
+ * here writes the graph.
  *
  * A command answers text (what a person reads) or a number (the exit code it asks its caller to
  * leave with), and its two ways of ending are not the same ending: a **usage error** — an unknown
@@ -70,7 +71,8 @@ function surfaceOf(ctx) {
       blurb: [
         `the spark pool: ideas parked outside the graph, at \`<root>/${recordName}/sparks.json\`.`,
         'A spark carries no dependencies and never schedules. `promote` records what it turned into (a node id or a',
-        'cycle name) without touching the graph; `drop` sets it aside; `list` reads the pool, open sparks first.',
+        'cycle name) without touching the graph; `drop` sets it aside; `list` reads the open sparks (`--all` puts the',
+        'closed ones back).',
       ],
       flags: FLAGS,
       specs: SPECS,
@@ -121,6 +123,7 @@ function usageError(sentence) {
 const FLAGS = {
   note: { long: '--note', kind: 'value' },
   status: { long: '--status', kind: 'value', choices: VALID_STATUSES },
+  all: { long: '--all', kind: 'flag' },
   node: { long: '--node', kind: 'value' },
   cycle: { long: '--cycle', kind: 'value' },
   json: { long: '--json', kind: 'flag' },
@@ -129,7 +132,7 @@ const FLAGS = {
 /** One verb's option table and positional shape; `label` is the placeholder word this plugin's usage row spells. */
 const SPECS = {
   add: { options: ['note', 'json'], positional: { min: 1, max: 1, label: '<title>' } },
-  list: { options: ['status', 'json'], positional: { min: 0, max: 0 } },
+  list: { options: ['status', 'all', 'json'], positional: { min: 0, max: 0 } },
   promote: { options: ['node', 'cycle', 'json'], positional: { min: 1, max: 1, label: '<id>' } },
   drop: { options: ['json'], positional: { min: 1, max: 1, label: '<id>' } },
 };
@@ -210,14 +213,42 @@ async function cmdAdd(args, ctx) {
   return `Spark created: ${record.id}${ctx.base.EOL}`;
 }
 
+/**
+ * The pool's rows as `list` answers them: the default view is the open sparks, because a closed one
+ * (`promoted` / `dropped`) is a decision already made rather than a decision waiting, and a pool
+ * holding hundreds of closed ones would pour all of it into a caller that only asked what is live.
+ * `--all` puts the whole pool back, and `--status` names its own answer — a caller who spells a
+ * state has said which view they want. The default says what it kept back in one parenthesized line
+ * after the rows; the `--json` answer carries no prose, because its array is what callers parse.
+ */
 async function cmdList(args, ctx) {
   const data = await readSparks(ctx.root, ctx.base);
   const all = inReadingOrder(Object.values(data.sparks));
   const status = args.options.status;
-  const rows = status === undefined ? all : all.filter((spark) => stateOf(spark) === status);
+  const openOnly = status === undefined && args.options.all !== true;
+  const view = openOnly ? all.filter((spark) => stateOf(spark) === 'open') : all;
+  const rows = status === undefined ? view : view.filter((spark) => stateOf(spark) === status);
   if (args.options.json) return ctx.base.jsonText(rows);
-  if (rows.length === 0) return `No sparks.${ctx.base.EOL}`;
-  return `${rows.map(lineOf).join(ctx.base.EOL)}${ctx.base.EOL}`;
+  const hidden = openOnly ? all.length - rows.length : 0;
+  const body = rows.length === 0
+    ? `No ${hidden > 0 ? 'open ' : ''}sparks.${ctx.base.EOL}`
+    : `${rows.map(lineOf).join(ctx.base.EOL)}${ctx.base.EOL}`;
+  return hidden > 0 ? `${body}${hiddenNote(all)}${ctx.base.EOL}` : body;
+}
+
+/** The one line a default listing leaves when it kept the closed sparks back: the counts, and the doors back to them. */
+function hiddenNote(sparks) {
+  let promoted = 0;
+  let dropped = 0;
+  for (const spark of sparks) {
+    if (stateOf(spark) === 'promoted') promoted += 1;
+    else if (stateOf(spark) === 'dropped') dropped += 1;
+  }
+  const parts = [
+    ...(promoted > 0 ? [`${promoted} promoted`] : []),
+    ...(dropped > 0 ? [`${dropped} dropped`] : []),
+  ].join(', ');
+  return `(hidden ${promoted + dropped} closed spark(s): ${parts}; pass --all or --status promoted / dropped to see them)`;
 }
 
 /** The one state both closed verbs refuse: the pool is not reopened by a second `promote` / `drop`. */

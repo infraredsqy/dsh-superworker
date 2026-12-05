@@ -90,3 +90,87 @@ describe('how one spark line ends: the line was wrong, or the pool said no', () 
     expect(missing.stderr).toContain('no word `spark` in this table');
   });
 });
+
+/**
+ * The default listing opens on the open sparks: a closed one (`promoted` / `dropped`) is history,
+ * and a pool holding hundreds of closed ones would pour all of it into a caller that only asked
+ * what is live. The invariants to lock: the bare listing carries the open rows and one line naming
+ * what it kept back (never the closed rows themselves); an explicit `--status` or `--all` has said
+ * which view it wants and answers it whole, with no note; the `--json` answer stays a parseable
+ * array, so its kept-back count lives in the caller's knowledge of the default, not in the payload.
+ */
+describe('the default listing: open sparks only, the closed ones one line away', () => {
+  /** Parks one spark and answers its id (the record itself, through `--json`). */
+  async function park(title: string): Promise<string> {
+    const added = await answer(['spark', 'add', title, '--json'], io);
+    expect(added.code, added.stderr).toBe(0);
+    return (JSON.parse(added.stdout) as { id: string }).id;
+  }
+
+  it('a bare listing answers the open rows plus one parenthesized line about what it kept back', async () => {
+    const live = await park('a live idea');
+    const promoted = await park('a taken idea');
+    const dropped = await park('a set-aside idea');
+    expect((await answer(['spark', 'promote', promoted, '--node', 'n1'], io)).code).toBe(0);
+    expect((await answer(['spark', 'drop', dropped], io)).code).toBe(0);
+
+    const listed = await answer(['spark', 'list'], io);
+    expect(listed.code).toBe(0);
+    expect(listed.stderr).toBe('');
+    expect(listed.stdout).toContain(`${live}  open  a live idea`);
+    expect(listed.stdout).not.toContain('a taken idea');
+    expect(listed.stdout).not.toContain('a set-aside idea');
+    expect(listed.stdout).toContain(
+      '(hidden 2 closed spark(s): 1 promoted, 1 dropped; pass --all or --status promoted / dropped to see them)',
+    );
+  });
+
+  it('a spelled `--status` or `--all` has named its view: the whole view, and no kept-back note', async () => {
+    const promoted = await park('a taken idea');
+    const dropped = await park('a set-aside idea');
+    await answer(['spark', 'promote', promoted, '--node', 'n1'], io);
+    await answer(['spark', 'drop', dropped], io);
+
+    for (const [argv, seen, absent] of [
+      [['spark', 'list', '--status', 'dropped'], [`  dropped  a set-aside idea`], ['a taken idea', 'hidden']],
+      [['spark', 'list', '--status', 'promoted'], [`  promoted  a taken idea  -> n1`], ['a set-aside idea', 'hidden']],
+      [['spark', 'list', '--all'], ['a taken idea', 'a set-aside idea'], ['hidden']],
+    ] as const) {
+      const listed = await answer([...argv], io);
+      expect(listed.code, argv.join(' ')).toBe(0);
+      for (const wanted of seen) expect(listed.stdout, argv.join(' ')).toContain(wanted);
+      for (const unwanted of absent) expect(listed.stdout, argv.join(' ')).not.toContain(unwanted);
+    }
+  });
+
+  it('the `--json` answer stays a pure array of the default view: no prose in the parseable contract', async () => {
+    const live = await park('a live idea');
+    const dropped = await park('a set-aside idea');
+    await answer(['spark', 'drop', dropped], io);
+
+    const listed = await answer(['spark', 'list', '--json'], io);
+    expect(listed.code).toBe(0);
+    const rows = JSON.parse(listed.stdout) as { id: string; status: string }[];
+    expect(rows.map((row) => row.id)).toEqual([live]);
+    expect(listed.stdout).not.toContain('hidden');
+  });
+
+  it('an empty default view still says what is behind it; a truly empty pool says nothing is parked', async () => {
+    const empty = await answer(['spark', 'list'], io);
+    expect(empty.stdout).toBe(`No sparks.${EOL}`);
+
+    const only = await park('a set-aside idea');
+    await answer(['spark', 'drop', only], io);
+    const closed = await answer(['spark', 'list'], io);
+    expect(closed.code).toBe(0);
+    expect(closed.stdout).toBe(
+      `No open sparks.${EOL}`
+        + '(hidden 1 closed spark(s): 1 dropped; pass --all or --status promoted / dropped to see them)'
+        + `${EOL}`,
+    );
+    // The same line through `--status` answers the row itself: the caller has said which view it wants.
+    const named = await answer(['spark', 'list', '--status', 'dropped'], io);
+    expect(named.stdout).toContain(`${only}  dropped  a set-aside idea`);
+    expect(named.stdout).not.toContain('hidden');
+  });
+});
