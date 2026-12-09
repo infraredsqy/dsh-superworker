@@ -430,6 +430,13 @@ const MARKS = [
   { what: 'card state mark · running', where: '.superworker-card .superworker-state.is-run', decl: '.superworker-state.is-run', property: 'color', ink: 'var(--superworker-state-run)', ground: '--dsw-alias-bg-layer-1', tier: null },
   { what: 'detail row mark · running', where: '.superworker-row .superworker-state.is-run', decl: '.superworker-state.is-run', property: 'color', ink: 'var(--superworker-state-run)', ground: '--dsw-alias-bg-base', tier: null },
   { what: 'map card · running', where: '.superworker-mnode .superworker-state.is-run', decl: '.superworker-state.is-run', property: 'color', ink: 'var(--superworker-state-run)', ground: '--dsw-alias-bg-layer-2', tier: null },
+  /* The map card's two words. The title is the page's reading ink for the day's work, and the one
+   * step down belongs to the record's past — a card 「全部」 draws and 「近期」 leaves out — so the two
+   * are recorded apart: a table with one row would not notice the day's work sliding into the quiet
+   * tier. The moment is the card's own clock, read at the quietest step that still reads. */
+  { what: 'map card · the title of the day\'s work', where: '.superworker-mtitle', property: 'color', ink: 'var(--dsw-alias-label-primary)', ground: '--dsw-alias-bg-layer-1', tier: 'A' },
+  { what: 'map card · the title of a card behind the day', where: '.superworker-mnode.is-behind .superworker-mtitle', property: 'color', ink: 'var(--dsw-alias-label-secondary)', ground: '--dsw-alias-bg-base', tier: 'A' },
+  { what: 'map card · the moment it speaks of', where: '.superworker-mtime', property: 'color', ink: 'var(--dsw-alias-label-tertiary)', ground: '--dsw-alias-bg-layer-1', tier: 'A' },
   { what: 'issue pool mark · open', where: '.superworker-cell.is-open', property: 'box-shadow', ink: 'var(--superworker-state-gate)', ground: '--dsw-alias-bg-base', tier: null },
   /* The tour's two command chips: the screen exists to name these two skills, so each is a mark a
    * reader resolves on its own — the words are ink on the same hue's own tint over the card's fill.

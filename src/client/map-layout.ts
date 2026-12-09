@@ -669,6 +669,33 @@ export function wirePath(from: Point, to: Point): string {
 }
 
 /**
+ * The cards the page draws but does not stand on: what 「全部」 holds and 「近期」 leaves out.
+ *
+ * The reading is 「近期」's own answer, taken whatever lens the page is on: which cells the day stands
+ * on is a fact of the record, not of the view the page happens to be read through, so a card does not
+ * change rank when the reader presses 「全部」 — what changes is that the wider lens draws the cards
+ * the narrow one leaves out, and those are the ones that must not take the page's attention. The
+ * delivered past is the bulk of them: a cell that has become an achievement is read again in the
+ * achievements view and in its own detail, not shouted on a drawing of the day.
+ *
+ * Two cards are never behind the day. A gate, because a cell that wants a person wants one wherever
+ * it stands — the record's own judgment outranks the lens. And nothing at all under a picked line,
+ * because the reader asked for that line whole, its finished cells included. A stranded claim is the
+ * client's reading of a live session rather than a fact of the record, so it is left out where it is
+ * known.
+ */
+export function behindOf(project: ProjectReading, scope: string | null): ReadonlySet<string> {
+  if (scope !== null) return new Set()
+  const day = new Set(lensNodesOf(project, 'recent', null).map((node) => node.id))
+  const behind = new Set<string>()
+  for (const node of project.nodes) {
+    if (day.has(node.id) || node.gate !== null) continue
+    behind.add(node.id)
+  }
+  return behind
+}
+
+/**
  * How loudly each card speaks on this page.
  *
  * `lit` is the reading the page is about; `ahead` is the one step below it, and exists only once a

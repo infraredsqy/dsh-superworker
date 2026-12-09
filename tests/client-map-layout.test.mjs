@@ -20,6 +20,7 @@ import {
   RECENT_BUDGET,
   ROW_GAP,
   TITLE_AT,
+  behindOf,
   clampView,
   emphasisOf,
   fitView,
@@ -694,6 +695,59 @@ test('a picked line the record wrote no coloring for: the cells its path walked 
     'the topology ask draws the walked cell whole, and no cell of another line')
   assert.deepEqual(lensRowsOf(reading).map((one) => [one.cycle.id, one.count]), [['old', 1]],
     'the lens list names the line with the same count the lens draws for it, instead of dropping the row as ownerless')
+})
+
+/* ---- What the page holds behind the day ----------------------------------
+ *
+ * 「近期」 is the day the record stands on; 「全部」 is the record whole, so the wider lens draws the
+ * cards the narrower one leaves out. What is pinned here is which of those are drawn as the record's
+ * past — a rank read off the day itself, so it does not move when the lens does.
+ */
+
+test('behind the day: the delivered past is drawn behind it, and a picked line stands on the whole of what the reader asked for', () => {
+  const reading = lensReading()
+
+  assert.deepEqual([...behindOf(reading, null)].sort(), ['doneFree', 'past-1'],
+    'the delivered line\'s cell and the delivered adrift one: drawn under 「全部」, not the day\'s work')
+  assert.equal(behindOf(reading, 'w').size, 0,
+    'a picked line is one subject and no past: the reader asked for that line whole')
+})
+
+test('behind the day, nothing in play: the newest delivery stays the page\'s subject and the older line is its past', () => {
+  const oldest = deliveredLine('a', 12, '2026-03-01')
+  const middle = deliveredLine('b', 14, '2026-03-02')
+  const newest = deliveredLine('c', 10, '2026-03-03')
+  const reading = readProject(record({
+    nodes: { ...oldest.nodes, ...middle.nodes, ...newest.nodes, orphan: node({ id: 'orphan', status: 'completed', completed_at: '2026-03-02T12:00:00.000Z' }) },
+    cycles: [oldest.cycle, middle.cycle, newest.cycle],
+  }))
+  const behind = behindOf(reading, null)
+
+  assert.ok(!behind.has('c1') && !behind.has('b1'),
+    'what the record delivered last is what 「近期」 falls back to, so it keeps the page\'s ink')
+  assert.ok(behind.has('a1'), 'the line the budget left for 「全部」 is the record\'s past')
+  assert.ok(behind.has('orphan'), 'a delivered cell no line owns is past too')
+})
+
+/* ---- The sheet's own law ------------------------------------------------ */
+
+test('the frame at every rank: the state\'s own hue, never a mix toward the hairline', () => {
+  const sheet = readFileSync(new URL('../src/client/styles/map.css', import.meta.url), 'utf8')
+  const rules = [...sheet.replace(/\/\*[\s\S]*?\*\//gu, '').matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
+    .map(([, selector, body]) => ({ selector: selector.trim(), body }))
+    .filter((rule) => /\.superworker-mnode/u.test(rule.selector))
+
+  assert.ok(rules.length > 0, 'the card has rules to read')
+  for (const rule of rules) {
+    assert.doesNotMatch(rule.body, /--state-edge:\s*color-mix|border-color:\s*color-mix/u,
+      `a frame is thinned by a mix on ${rule.selector}: the state stops reading as a state`)
+  }
+  const behind = rules.filter((rule) => /\.is-behind/u.test(rule.selector))
+  assert.ok(behind.length > 0, 'the record\'s past has a rank of its own')
+  for (const rule of behind) {
+    assert.match(rule.selector, /:not\(\.is-lit\)/u,
+      'a card the reader pressed takes ink, past or not')
+  }
 })
 
 /* ---- The spotlight: a line pointed at, not picked ------------------------ */

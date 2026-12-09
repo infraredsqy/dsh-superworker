@@ -2,9 +2,10 @@
  *
  * The horizontal axis is one the record really has (a card stands one column right of its deepest
  * prerequisite); the vertical axis is typography. Emphasis is not painted on with another colour: it
- * comes from three things — which cards are in ink, how large a card is on screen (the LOD tiers),
- * and how far it stands from the focus. The reader lands on the card that wants a person first and
- * the rest falls back to structure.
+ * comes from what a card is (its state, worn by its frame), whether it is the day's work or the
+ * record's past, whether it is the card being read, and how large it stands on screen (the LOD
+ * tiers). The reader lands on the card that wants a person first and the rest falls back to
+ * structure.
  *
  * The camera is one continuous scale, so a frame's width is divided by it: the script writes `--s` on
  * the canvas, and `1px / --s` is what one pixel measures on screen. Wires take `vector-effect` for
@@ -86,10 +87,12 @@
 }
 
 /* One wire: 1px on screen, always (it narrows with the scale inside the canvas and `vector-effect`
- * pins it back to one pixel). */
+ * pins it back to one pixel). A wire is a relation the reader resolves between two cards, so it
+ * stands on the l3 step: the l2 hairline is where a relation stops reading on the light palette,
+ * whose ground is white and whose every layer is white again. */
 .superworker-page .superworker-mwire {
   fill: none;
-  stroke: var(--dsw-alias-border-l2);
+  stroke: var(--dsw-alias-border-l3);
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
@@ -102,9 +105,10 @@
 /* ---- One card ------------------------------------------------------------
  *
  * A card says two things at once: what state this cell is in (its frame's colour) and whether it is
- * the one being read at this moment (its ground, and its title's ink). The frame and the ground are
- * therefore two separate channels — neither can stand in for the other, because the frame's colour is
- * this card's own mark.
+ * the card being read at this moment (its ground, and the material that stands it off the page). The
+ * frame and the ground are therefore two separate channels — neither can stand in for the other,
+ * because the frame's colour is this card's own mark, and it says the state at every rank: a cell in
+ * hand wears the link colour whoever is reading the page.
  *
  * The one state the frame cannot say is motion: the card in hand leads its foot row with the running
  * ring, the same drawing a detail row wears.
@@ -123,15 +127,14 @@
   overflow: hidden;
   font-family: var(--dsw-font-family);
   text-align: left;
-  /* The state's colour lands on --state-edge and the frame inks with --edge, so a rank can bend the
-     state toward the hairline without overwriting what the state said. The default state is the
-     hairline itself: the frame stays the one place a card says its state. */
+  /* The state's colour lands on --state-edge alone, and the frame inks with it unchanged: the frame
+     is the one place a card says its state, and a state read through a mix reads as no state. The
+     default is the hairline itself (a cell no state has claimed yet). */
   --state-edge: var(--dsw-alias-border-l2);
-  --edge: var(--state-edge);
   background: var(--dsw-alias-bg-layer-1);
   border-style: solid;
   border-width: clamp(calc(0.9px / var(--s, 1)), 1.6px, calc(2.4px / var(--s, 1)));
-  border-color: var(--edge);
+  border-color: var(--state-edge);
   border-radius: var(--dsw-radius-md);
   /* The anchor is the centre: when the scale changes, this card's centre does not move. */
   transform: translate(-50%, -50%);
@@ -167,23 +170,35 @@
   border-style: dashed;
 }
 
-/* Everything outside the focus: the ground falls back to the canvas's own layer and the title drops
- * one tier, but only as far as it still reads — secondary is said with light and position; said
- * with "invisible", it is simply not said. The frame bends its state toward the hairline, the
- * palette's quietest legible stroke, instead of toward the page ground: bending toward the ground
- * read as recession only where the ground is a real step, and the light palette paints every layer
- * white — a frame thinned there was not quiet but gone. The bend keeps the state's hue readable
- * under the lit card's own frame on both palettes.
+/* The record's past rather than its day: a card 「全部」 draws and 「近期」 leaves out — delivered work,
+ * a cell no line has taken since. It gives up its state's frame for the plain hairline and stands on
+ * the page's own ground, so a drawing of the whole record reads as a field of quiet boxes with the
+ * day's work standing out of it of its own accord.
  *
- * The ground is opaque throughout: wires run beneath the cards, and a half-transparent card leaks a
- * wire across its face. */
-.superworker-page .superworker-mnode:not(.is-lit) {
-  --edge: color-mix(in srgb, var(--state-edge) 40%, var(--dsw-alias-border-l2));
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 55%, var(--dsw-alias-bg-base));
+ * The frame is not where that is said, and this is the one rule that could say it twice. Bending the
+ * frame's colour toward the hairline does not quiet a card, it erases the card's state: mixed 40% into
+ * a 0.1-alpha hairline, the four state hues land within 0.8:1 of one another on the light palette, so
+ * a cell in hand and a delivered one became the same grey line and the blue this page must not lose
+ * went with them. A state read at full strength under a quiet ground still says what the cell is.
+ *
+ * Never on a gate: a cell that wants a person wants one wherever it stands, and amber outranks the
+ * day. Never on the card the reader pressed, either — the press is a question about that card, and
+ * the answer takes ink. */
+.superworker-page .superworker-mnode.is-behind:not(.is-lit) {
+  --state-edge: var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
 }
 
+/* The card the reader is reading: the raised ground, and the material that stands it off the page.
+ * The ground alone says it on the dark palette and nowhere else — the light palette paints every
+ * layer white, so a lit card there would be the same white as the page around it. The theme's soft
+ * material is what keeps the focused card legible in both, exactly as it does for the reading card.
+ *
+ * The grounds here are opaque on purpose: wires run beneath the cards, and a half-transparent card
+ * leaks a wire across its face. */
 .superworker-page .superworker-mnode.is-lit {
   background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-panel);
 }
 
 .superworker-page .superworker-mnode.is-gate.is-lit {
@@ -201,27 +216,14 @@
 
 /* ---- One line picked ----------------------------------------------------
  *
- * Picking a line is the reader asking for that line, so only the line's own cards keep a state
- * frame: a coloured frame says what state a cell is in, and every line saying its state at once is
- * the noise the rail was pressed to silence. The ranks below it still differ, by frame then ink:
- *
- *   in the line   the state frame, the raised ground, the reading ink;
- *   no line yet   the future this line may lead to — the opaque layer-1 ground, secondary ink;
- *   another line  the plain page ground, the bare hairline, tertiary ink — drawn, but carrying no
- *                 state.
- *
- * The frames of the two lower ranks sit no lower than the hairline, and the off-line card drops the
- * state voice altogether: thinning a frame toward the page ground reads as recession only in the
- * dark palette, where the ground is a real step — in the light palette every layer is the same
- * white, so a thinned frame is not quiet but absent, and the box must stay drawn for the ink ranks
- * to sit in.
+ * Picking a line is the reader asking for that line, and the lens answers with that line alone: the
+ * page holds one subject and no past, so every card here wears its state's frame and the reading
+ * ink. What still differs is the future this line may lead to — a cell no line has taken up yet,
+ * drawn by the milestones' own attribution — and that one is said by ground and ink: the opaque
+ * layer-1 ground and the secondary ink, one step under the line's own cards.
  *
  * Wires keep the rule they have everywhere: in ink only when both of their ends are lit.
  */
-.superworker-page .superworker-field.is-scoped .superworker-mnode:not(.is-lit) {
-  --edge: var(--dsw-alias-border-l2);
-}
-
 .superworker-page .superworker-field.is-scoped .superworker-mnode.is-ahead {
   background: var(--dsw-alias-bg-layer-1);
 }
@@ -232,20 +234,24 @@
 
 /* Two lines: the title, and the row of the line's id, the mark and the moment. The title leads —
  * every card's first line is its title, so a card that belongs to no line is not a line shorter than
- * its neighbours, and the row under it sits at the card's foot whatever the title's length. */
+ * its neighbours, and the row under it sits at the card's foot whatever the title's length.
+ *
+ * The title is the reading ink at every rank. A card stands on this page because someone is being
+ * asked about it, and a page that prints its subjects in the caption's grey has said nothing; the one
+ * step down belongs to the record's past, and to the future under a picked line. */
 .superworker-page .superworker-mtitle {
   flex: none;
   overflow: hidden;
   font-size: 18px;
   font-weight: 500;
   line-height: 26px;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-primary);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.superworker-page .superworker-mnode.is-lit .superworker-mtitle {
-  color: var(--dsw-alias-label-primary);
+.superworker-page .superworker-mnode.is-behind:not(.is-lit) .superworker-mtitle {
+  color: var(--dsw-alias-label-secondary);
 }
 
 /* The card's foot: the running ring first when this card is in hand, then the line's id when there
@@ -264,10 +270,13 @@
   white-space: nowrap;
 }
 
+/* The moment stays the quietest reading on the card, but at the tertiary step rather than the
+ * caption's: the caption alias is 2.1:1 on the light palette and falls to about the same on the dark
+ * one, which is a 10px word drawn rather than read. */
 .superworker-page .superworker-mtime {
   margin-left: auto;
   font-size: 10px;
-  color: var(--dsw-alias-label-caption);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 /* ---- Semantic zoom: one drawing, three readings --------------------------

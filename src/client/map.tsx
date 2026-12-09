@@ -24,6 +24,7 @@ import {
   CARD_W,
   CARD_H,
   LENS_BASES,
+  behindOf,
   emphasisOf,
   fitView,
   focusView,
@@ -231,6 +232,13 @@ export function MapBody(props: {
   const emphasis = React.useMemo(
     () => emphasisOf(placement, focusId, scope, props.spotlight),
     [placement, focusId, scope, props.spotlight],
+  )
+  /* What the page holds but does not stand on. Read beside the page's own lens rather than from it,
+   * so the day's work keeps the same rank under 「全部」 as under 「近期」: the wider lens adds cards,
+   * it does not repaint the ones the narrow one already showed. */
+  const behind = React.useMemo(
+    () => (props.project === null ? new Set<string>() : behindOf(props.project, scope)),
+    [props.project, scope],
   )
 
   const commit = React.useCallback((next: View): void => {
@@ -629,6 +637,7 @@ export function MapBody(props: {
                   point={at}
                   lit={emphasis.lit.has(node.id)}
                   ahead={emphasis.ahead.has(node.id)}
+                  behind={behind.has(node.id)}
                   focused={node.id === focusId}
                   go={props.go}
                   at={project.at}
@@ -754,6 +763,8 @@ function Card(props: {
   readonly lit: boolean
   /** A card in the picked line's future: one step below lit, and never framed. */
   readonly ahead: boolean
+  /** The record's past rather than its day: drawn, and not the page's subject. */
+  readonly behind: boolean
   readonly focused: boolean
   readonly go: NodeGo | null
   /** The moment the reading was taken: every stamp on this page is read against it. */
@@ -788,10 +799,13 @@ function Card(props: {
   const owners = ownersOf(node)
   const unassigned = node.state !== 'completed' && owners.length === 0
   const hand = !props.tag && owners.length > 0
+  /* The record's past, said one step down — but never for a stranded claim: a round that is out with
+   * nothing moving it is the one thing on this page that wants a person more than the day does. */
+  const behind = props.behind && !dead
   return (
     <button
       type="button"
-      className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${unassigned ? ' is-unassigned' : ''}`}
+      className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}`}
       data-id={node.id}
       style={{ left: `${String(props.point.x)}px`, top: `${String(props.point.y)}px` }}
       title={props.focused && canGo ? `${hover} · ${t('map.card.go')}` : hover}
