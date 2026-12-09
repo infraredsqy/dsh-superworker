@@ -12,4 +12,4 @@
 - `config/` — 设置链那一套收成一个目录的主题用例：runner 自己逐个发现目录下的 `*.test.ts`，共享夹具留在它不收的本地 `helpers.ts`
 - `conductor-*` `sessions` `env-switches` `clock` `tempclean` `handle-additions` `doctor-*` — 推线、会话、运行期开关、时刻、清理与体检
 - `executor` `fs-helpers` `handle-home` `global-setup` — 几条接缝（含句柄的机器层）与全库的前后哈希守卫
-- `plugin-*` — 插件框架，外加自带的七份插件
+- `plugin-*` — 插件框架，外加自带的八份插件

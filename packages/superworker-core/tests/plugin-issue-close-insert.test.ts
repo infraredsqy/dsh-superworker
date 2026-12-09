@@ -21,6 +21,7 @@ import { fakeContext } from './helpers/plugin-lab';
  */
 
 const REPO_PLUGIN = new URL('../plugins/issue', import.meta.url);
+const REPO_CODE = new URL('../plugins/code', import.meta.url);
 
 interface Lab {
   root: string;
@@ -35,6 +36,8 @@ beforeEach(async () => {
   superworker = open(root);
   await superworker.ledger.init();
   cpSync(REPO_PLUGIN, join(root, 'plugins', 'issue'), { recursive: true });
+  // The shipped child hangs off `requires: ["code"]: the kit has to be installed beside it.
+  cpSync(REPO_CODE, join(root, 'plugins', 'code'), { recursive: true });
 });
 
 afterEach(() => {
@@ -98,13 +101,12 @@ async function addHeldNode(title: string): Promise<string> {
   return (await superworker.ledger.dag.add({ title })).id;
 }
 
-/** A line in service, holding the nodes given to it; the kind word is what the declaration's applies_to is matched against (a doc line never sees this plugin). */
-function stageCycle(id: string, holding: string[], kind: string): void {
+/** A line in service, holding the nodes given to it. */
+function stageCycle(id: string, holding: string[]): void {
   const record: Record<string, unknown> = {
     id,
     title: `cycle ${id}`,
     status: 'active',
-    kind,
     holding: holding.map((node) => ({ id: node, since: '2026-01-01T00:00:02Z' })),
     path: [],
     created_at: '2026-01-01T00:00:02Z',
@@ -141,7 +143,7 @@ const MAINTENANCE_TITLE = "Maintenance: the issue pool's weighted sum = 6, over 
 describe("the issue pool's close-time insert", () => {
   it('weight past the line: close inserts one maintenance node, hung after the node that was closed, and its spec lands on disk', async () => {
     const closed = await addHeldNode('the closed node');
-    stageCycle('c1', [closed], 'code');
+    stageCycle('c1', [closed]);
     putSignal('c1', closed);
     seedPool({ p1: row('p1', { severity: 'P1' }), p2: row('p2', { severity: 'P2' }) });
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
@@ -171,7 +173,7 @@ describe("the issue pool's close-time insert", () => {
 
   it('exactly on the line still inserts: the comparison is >=, so the line is the last number still accepted', async () => {
     const closed = await addHeldNode('the closed node');
-    stageCycle('c1', [closed], 'code');
+    stageCycle('c1', [closed]);
     putSignal('c1', closed);
     seedPool({ a: row('a', { severity: 'P2' }), b: row('b', { severity: 'P2' }) });
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
@@ -183,7 +185,7 @@ describe("the issue pool's close-time insert", () => {
   it('below the line nothing is inserted; with no line configured nothing is inserted and the pool is never asked; a line not about code stays just as quiet', async () => {
     // Below the line: weight 2 < 4.
     const below = await addHeldNode('below the line');
-    stageCycle('c1', [below], 'code');
+    stageCycle('c1', [below]);
     putSignal('c1', below);
     seedPool({ p2: row('p2', { severity: 'P2' }) });
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
@@ -195,7 +197,7 @@ describe("the issue pool's close-time insert", () => {
     // unreadable bytes it says nothing either. The factory number goes first, so this is really the
     // unstated line.
     const unlined = await addHeldNode('no line configured');
-    stageCycle('c2', [unlined], 'code');
+    stageCycle('c2', [unlined]);
     putSignal('c2', unlined);
     breakPool();
     unstateLine('issue_pool_weight_limit');
@@ -204,9 +206,9 @@ describe("the issue pool's close-time insert", () => {
     expect(warningsOf(returnedUnlined as object)).toEqual([]);
     expect((await graph()).some((rowNode) => String(rowNode.title).startsWith('Maintenance:'))).toBe(false);
 
-    // The line is not about code: just as quiet, and the pool is never asked.
+    // A line with no line configured on it: just as quiet, and the pool is never asked.
     const docs = await addHeldNode('docs line');
-    stageCycle('c3', [docs], 'doc');
+    stageCycle('c3', [docs]);
     putSignal('c3', docs);
     const returnedDocs = await superworker.conductor.close({ cycle: 'c3', node: docs });
     expect(warningsOf(returnedDocs as object)).toEqual([]);
@@ -216,8 +218,8 @@ describe("the issue pool's close-time insert", () => {
   it('one live node per metric: with the tagged todo still there, the next crossing waits', async () => {
     const first = await addHeldNode('first');
     const second = await addHeldNode('second');
-    stageCycle('c1', [first], 'code');
-    stageCycle('c2', [second], 'code');
+    stageCycle('c1', [first]);
+    stageCycle('c2', [second]);
     putSignal('c1', first);
     putSignal('c2', second);
     seedPool({ p1: row('p1', { severity: 'P1' }), p2: row('p2', { severity: 'P2' }) });
@@ -233,7 +235,7 @@ describe("the issue pool's close-time insert", () => {
 
   it("with the switch turned off the whole round gives way and the pool's tool never starts; an unreadable pool leaves no warning either", async () => {
     const closed = await addHeldNode('the closed node');
-    stageCycle('c1', [closed], 'code');
+    stageCycle('c1', [closed]);
     putSignal('c1', closed);
     breakPool();
     setConfig({ issue_pool: 'off', issue_pool_weight_limit: 4 });
@@ -246,7 +248,7 @@ describe("the issue pool's close-time insert", () => {
 
   it('an unreadable pool: this round does not know and never reads it as 0 — one WARNING, no insert, and close returns as usual', async () => {
     const closed = await addHeldNode('the closed node');
-    stageCycle('c1', [closed], 'code');
+    stageCycle('c1', [closed]);
     putSignal('c1', closed);
     breakPool();
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
@@ -265,7 +267,7 @@ describe("the issue pool's close-time insert", () => {
 
   it('an absent pool reads as an empty pool: weight 0 sits below the line, so nothing is inserted and no warning comes', async () => {
     const closed = await addHeldNode('the closed node');
-    stageCycle('c1', [closed], 'code');
+    stageCycle('c1', [closed]);
     putSignal('c1', closed);
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
 
@@ -277,7 +279,7 @@ describe("the issue pool's close-time insert", () => {
   it("the switch is the host's gate alone: this door hands its offer back even when the switch reads off, and asks no knob for the switch at all", async () => {
     const asked: string[] = [];
     const shown = await (offer as (ctx: unknown) => Promise<Record<string, unknown> | null>)(fakeContext({
-      cycle: { id: 'c1', kind: 'code' },
+      cycle: { id: 'c1' },
       nodeId: 'n-1',
       target: { id: 't-1', title: 'the target' },
       dag: { nodes: {} },

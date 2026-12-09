@@ -12,7 +12,6 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ConfigLayer } from '../config';
-import { cycleKindOf } from '../cycles';
 import { readNodeTable } from '../graph';
 import type { DagAddManyRow, LedgerMigrateOptions } from '../ledger';
 import { runMergeDriver } from '../ledgermerge/driver';
@@ -357,11 +356,9 @@ async function readOutputs(
 
 // ═══ cycle: one line of work ═════════════════════════════════════════════════
 
-/** The `CREATED:` line both creating words spell: the id, and the kind when the line is not the default `code`. */
-function createdLine(record: { id: unknown; kind?: unknown }): string {
-  return `CREATED: cycle "${record.id}"${
-    typeof record.kind === 'string' && record.kind !== 'code' ? ` (kind=${record.kind})` : ''
-  }`;
+/** The `CREATED:` line both creating words spell. */
+function createdLine(record: { id: unknown }): string {
+  return `CREATED: cycle "${record.id}"`;
 }
 
 /** The `name=value` run both policy-printing words spell: the `POLICY:` echo and `cycle current`'s line. */
@@ -392,7 +389,6 @@ export const cycleCreateVerb = run("cycle create", async (call) => {
   const record = await superworker.ledger.cycles.create({
     id,
     ...(values.title === undefined ? {} : { title: values.title }),
-    ...(values.kind === undefined ? {} : { kind: values.kind }),
   });
   await noteRouteSession(call, String(record.id));
   return { stdout: createdLine(record) };
@@ -408,7 +404,6 @@ export const cycleStartVerb = run("cycle start", async (call) => {
   const record = await superworker.ledger.cycles.start({
     id,
     ...(values.title === undefined ? {} : { title: values.title }),
-    ...(values.kind === undefined ? {} : { kind: values.kind }),
     nodes: values.nodes === undefined ? [] : splitWords(values.nodes),
     ...(parallel === undefined ? {} : { parallel: parallel as number }),
   });
@@ -474,19 +469,18 @@ export const cycleListVerb = run("cycle list", async (call) => {
   if (cycles.length === 0) return { stdout: 'No cycles found.' };
   const { nodes } = await readNodeTable(recordPaths(root));
   const lines: string[] = [
-    `${'ID'.padEnd(22)} ${'Title'.padEnd(34)} ${'State'.padEnd(12)} ${'Kind'.padEnd(8)} ${'Steps'.padEnd(6)} ${'Node'.padEnd(10)}`,
-    '-'.repeat(96),
+    `${'ID'.padEnd(22)} ${'Title'.padEnd(34)} ${'State'.padEnd(12)} ${'Steps'.padEnd(6)} ${'Node'.padEnd(10)}`,
+    '-'.repeat(88),
   ];
   for (const cycle of cycles) {
     const holding = Array.isArray(cycle.holding) ? cycle.holding : [];
     let node = holding.length === 0 ? '-' : short(holding[0]!.id);
     if (holding.length > 1) node += `+${holding.length - 1}`;
-    const kind = cycleKindOf(cycle);
     const steps = String((cycle.path ?? []).length);
     const state = cycleDerivedState(cycle, nodes);
     lines.push(
       `${String(cycle.id).padEnd(22)} ${String(cycle.title ?? '?').padEnd(34)} ` +
-        `${state.padEnd(12)} ${kind.padEnd(8)} ${steps.padEnd(6)} ${node.padEnd(10)}`,
+        `${state.padEnd(12)} ${steps.padEnd(6)} ${node.padEnd(10)}`,
     );
   }
   return { stdout: lines.join('\n') };
@@ -504,9 +498,8 @@ export const cycleCurrentVerb = run("cycle current", async (call) => {
   const out: string[] = [];
   for (const { cycle, state } of entries) {
     const mark = state === 'running' ? '●' : '○';
-    const kind = cycleKindOf(cycle);
     const policy = await superworker.ledger.cycles.policies(String(cycle.id));
-    out.push(`${mark} ${cycle.id} — ${cycle.title ?? ''}  [${state}]  kind: ${kind}`);
+    out.push(`${mark} ${cycle.id} — ${cycle.title ?? ''}  [${state}]`);
     out.push(
       `  Policy: ${policyLine(policy)}  ` +
         `Steps walked: ${(cycle.path ?? []).length}`,

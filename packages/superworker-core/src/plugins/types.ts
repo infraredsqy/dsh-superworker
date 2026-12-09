@@ -15,10 +15,12 @@ import type { PluginBase } from './base.ts';
  * - **three timings** (close / dispatch / cycle_drain) and **two actions** (insert / block), the two axes making
  *   one cell: the cells the core really serves are (close, insert), (cycle_drain, insert) and (dispatch, block).
  *   A declaration outside that table is refused as a declaration problem, so every cell the vocabulary accepts
- *   is one a gate really asks about.
- * - **`applies_to` is the type subscription**: a declaration naming it is asked only on lines whose `kind` is
- *   in the list; a declaration without one is not type-subscribed and is asked on every line. A `none` line
- *   therefore never sees a type-subscribed plugin — pure execution.
+ *   is one a gate really asks about. A plugin with no cell at all — only knobs, or only commands — is a
+ *   declaration too: it never acts at a timing, it carries its knobs and words.
+ * - **`requires` is the dependency**: a declaration naming parent plugins is asked only while every parent is
+ *   installed, usable, and on with its own `enable_knob` at the level in force; the gate is silent — a
+ *   dependency that does not hold skips the plugin this round, it is never an error. A declaration without
+ *   `requires` has no parent and is asked on its own merits.
  * - **a declaration is a pure data file**: listing, help and the check-up all read it, and loading never
  *   executes it; the implementation (the impl entry) is another thing in the folder, called only by a timing's
  *   gate.
@@ -52,9 +54,9 @@ export const DECLARATION_KEYS: readonly string[] = [
   'name',
   'summary',
   'enable_knob',
+  'requires',
   'timing',
   'action',
-  'applies_to',
   'commands',
   'sources',
   'files',
@@ -138,9 +140,9 @@ export interface PluginDeclaration {
   readonly name?: unknown;
   readonly summary?: unknown;
   readonly enable_knob?: unknown;
+  readonly requires?: unknown;
   readonly timing?: unknown;
   readonly action?: unknown;
-  readonly applies_to?: unknown;
   readonly commands?: unknown;
   readonly sources?: unknown;
   readonly files?: unknown;

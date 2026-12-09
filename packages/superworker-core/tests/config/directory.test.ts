@@ -20,12 +20,12 @@ describe('the directory a verb works in', () => {
       // The named directory's own project layer is read…
       expect(await other.config.get('max_agents', undefined, here.root)).toEqual({ value: 4, source: 'project' });
       // …while the machine layer stays this machine's: naming a project does not move home.
-      await other.config.set('test_tier', 'minimal', { global: true });
-      expect((await other.config.list(undefined, here.root))['test_tier']).toEqual({ value: 'minimal', source: 'global' });
+      await other.config.set('on_review_limit', 'continue', { global: true });
+      expect((await other.config.list(undefined, here.root))['on_review_limit']).toEqual({ value: 'continue', source: 'global' });
       // A write through the other handle lands in the named project, not in the handle's own.
       const before = projectConfigText(other.root);
-      await other.config.set('test_tier', 'minimal', { project: true }, here.root);
-      expect(projectConfigText(here.root)).toContain('"test_tier": "minimal"');
+      await other.config.set('on_review_limit', 'continue', { project: true }, here.root);
+      expect(projectConfigText(here.root)).toContain('"on_review_limit": "continue"');
       expect(projectConfigText(other.root)).toBe(before);
       await other.config.unset('max_agents', { project: true }, here.root);
       expect(await here.config.get('max_agents')).toEqual({ value: 3, source: 'builtin' });

@@ -21,7 +21,7 @@
  * reader of its own and the object shape test below only reads the tables it takes out of that
  * declaration. The core merges names, looks for collisions, and turns an offer into a node in
  * `src/plugins/insertion.ts`. Whether this plugin is asked at all is the host's two gates (`enable_knob`,
- * and the declaration's `applies_to` against the line's `kind`) — no judgement of that lives here.
+ * and the declaration's `requires` against the installed parents) — no judgement of that lives here.
  *
  * `offer(ctx)` is the whole contract between it and the core: the insertion wanted right now (title,
  * dedupe identity, body builder, plus its own two lines), or `null` — the common one. It never writes a

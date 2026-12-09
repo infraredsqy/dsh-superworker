@@ -72,16 +72,6 @@ export interface CyclePathStep {
   result: NodeResult;
 }
 
-/**
- * A line's work kind: the one type word a line declares itself with, and what type-subscribed
- * plugins match their `applies_to` against. `code` is the default (a record without the key reads
- * `code`); `none` is pure execution — no plugin that declares an `applies_to` is asked on that line.
- */
-export type CycleKind = 'code' | 'art' | 'doc' | 'none';
-
-/** The closed vocabulary of `CycleKind`; the one home of the words (the write gate and the declaration check both read it here). */
-export const CYCLE_KINDS: readonly CycleKind[] = ['code', 'art', 'doc', 'none'];
-
 /** The line state words a reading derives; on disk there is none of it (see `CycleRecord`). */
 export type CycleStateWord = 'running' | 'waiting' | 'paused' | 'archived' | 'idle';
 
@@ -118,8 +108,6 @@ export interface CycleRecord {
    * Present only when non-empty; exclusive: an unfinished node belongs to at most one line.
    */
   nodes?: string[];
-  /** The line's work kind; lands only when it is not the default `code`. */
-  kind?: CycleKind;
   /** The explicit pause bit; lands only when paused. A paused line claims and opens nothing new. */
   paused?: true;
   /** The policy layer the line declares itself. */

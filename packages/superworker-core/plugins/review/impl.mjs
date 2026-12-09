@@ -22,17 +22,15 @@
  * nothing is held, and no close-time plugin inserted anything this round — the moment the line would
  * otherwise read as archived. The judgement, in order:
  *
- * 1. the line's kind: a `none` line is pure execution and stays silent unless the line itself states
- *    the switch on (its own `policies.review_auto === 'on'` — explicit, on the line record);
- * 2. the just-ended step (the last entry of the line's walked path): when it is one of this plugin's
+ * 1. the just-ended step (the last entry of the line's walked path): when it is one of this plugin's
  *    own review nodes, the work was judged and passed — the drain without a new insert **is** the
  *    archive, and the round ends here in silence;
- * 3. the ceiling (`max_review_rounds`): `unlimited` states no ceiling at all, `0` states that this
+ * 2. the ceiling (`max_review_rounds`): `unlimited` states no ceiling at all, `0` states that this
  *    line never runs a review round, and a chain that states no readable count is no line at all,
  *    so the drain stays silent — the same answer a `0` gives. A line that has already had its last
  *    allowed round archives the same way — the cap round itself was the last, and it was asked to
  *    pass or to shelve;
- * 4. the fork grounds: the acceptance rounds are dispatched by the host half from a live routing
+ * 3. the fork grounds: the acceptance rounds are dispatched by the host half from a live routing
  *    conversation (Fork, and from the second round a Compact first). Without a host that stated it
  *    can fork (its capability file) and without the line's route-session anchor, there is no ground
  *    to insert on: the plugin **lets the line archive** and raises — the raise is the one
@@ -40,20 +38,11 @@
  *    is never silent. Both files are machine-local like the session files, both are read through the
  *    base (`hostCapability` / `readRouteSession`), and this folder spells neither `meta` nor a file
  *    name of its own: a landing that moves is one answer in the engine, not a silent loss here;
- * 5. otherwise one `mode: auto` review node is offered, deduped by this plugin's own name: while one
+ * 4. otherwise one `mode: auto` review node is offered, deduped by this plugin's own name: while one
  *    review node is still open the subgraph cannot drain, so rounds run strictly one after another.
  *
  * `offer_preview` is the same function: the whole judgement reads, and never writes.
  */
-
-// ── The declaration beside it ────────────────────────────────────────────────
-
-/** The object shape of one declared entry; an entry that does not fit counts as an empty table (declaration problems are doctor's to report, this file only has to not throw). */
-function objectOf(value) {
-  return value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value)
-    ? value
-    : {};
-}
 
 // ── The one guard this judgement takes on its own line id ────────────────────
 // The route-session anchor of a line is one file inside the record tree, so the id the seam is asked
@@ -96,13 +85,6 @@ export async function offer(ctx) {
   const decl = await ctx.base.declaration(import.meta.url);
   if (decl === null) return null;
   const identity = typeof decl.name === 'string' && decl.name !== '' ? decl.name : 'review';
-
-  // The line's kind, as the record states it (absent and unknown read as the default `code`): a
-  // `none` line is pure execution, unless the line itself states the switch on.
-  const rawKind = ctx.cycle.kind;
-  const kind = rawKind === 'art' || rawKind === 'doc' || rawKind === 'none' ? rawKind : 'code';
-  const stated = objectOf(ctx.cycle.policies);
-  if (kind === 'none' && stated.review_auto !== 'on') return null;
 
   // The just-ended step: the last entry of the line's own walked path. A line that never walked
   // anything has nothing to judge.

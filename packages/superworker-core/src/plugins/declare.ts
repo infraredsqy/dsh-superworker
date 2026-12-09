@@ -33,7 +33,6 @@ import {
 } from './types';
 import { MERGE_STRATEGIES } from '../ledgermerge/generic';
 import { CHAIN_LAYERS, parseConfigValue } from '../config';
-import { CYCLE_KINDS } from '../types';
 
 /**
  * The closed-set validation of one declaration, and the names across plugins: what a declaration may
@@ -72,11 +71,13 @@ export function declarationProblems(folder: PluginFolder): string[] {
       'the folder is its identity, so the two have to agree');
   }
 
-  // Timing and action make one cell: state them as a pair, or state neither (the only ones stating neither are plugins with only commands — they occupy no cell).
+  // Timing and action make one cell: state them as a pair, or state neither — a plugin that states
+  // neither has no timing at all (only knobs, or only commands: a kit plugin's shape). One half without
+  // the other is refused.
   const timing = record.timing;
   const action = record.action;
   const hasCommands = Object.keys(group(decl, 'commands')).length > 0;
-  const spared = hasCommands;
+  const spared = hasCommands || (timing === undefined && action === undefined);
   if (spared && (timing === undefined) !== (action === undefined)) {
     out.push(`plugin ${JSON.stringify(name)}: timing and action travel together -- ` +
       `${JSON.stringify(timing ?? null)} and ${JSON.stringify(action ?? null)} state only one of the two ` +
@@ -119,30 +120,26 @@ export function declarationProblems(folder: PluginFolder): string[] {
     }
   }
 
-  // applies_to: the type subscription. A non-empty list of words of the line-kind vocabulary; an empty
-  // one would subscribe to nothing while looking subscribed, so it is refused rather than honored. The
-  // pure-execution kind is refused as a subscription too: a `none` line asks no type-subscribed plugin,
-  // so a declaration naming it holds a subscription that can never fire.
-  const applies = record.applies_to;
-  if (applies !== undefined && applies !== null) {
-    if (!Array.isArray(applies) || applies.some((word) => typeof word !== 'string' || word.trim() === '')) {
-      out.push(`plugin ${JSON.stringify(name)}: applies_to must be a non-empty list of line kinds ` +
-        `([${CYCLE_KINDS.join(', ')}]), got ${JSON.stringify(applies ?? null)}`);
+  // requires: the dependency. A non-empty list of parent plugin names; an empty one would look
+  // dependent while depending on nothing, so it is refused rather than honored. Whether a named parent
+  // is really there is the runtime gate's question (`host.ts`), not the declaration's — a declaration
+  // may name a parent that is not installed (the gate then keeps this plugin silent), so absence is
+  // never a shape problem here. Naming itself would be a dependency nothing can satisfy: the gate asks
+  // this plugin first, so the round could never fire it.
+  const requires = record.requires;
+  if (requires !== undefined && requires !== null) {
+    if (!Array.isArray(requires) || requires.some((word) => typeof word !== 'string' || word.trim() === '')) {
+      out.push(`plugin ${JSON.stringify(name)}: requires must be a non-empty list of plugin names, ` +
+        `got ${JSON.stringify(requires ?? null)}`);
     } else {
-      const unknown = (applies as unknown[]).filter((word) => !(CYCLE_KINDS as readonly string[]).includes(word as string));
-      if (unknown.length > 0) {
-        out.push(`plugin ${JSON.stringify(name)}: applies_to names ${unknown.map((w) => JSON.stringify(w)).join(', ')}, ` +
-          `which is not a line kind (the vocabulary: [${CYCLE_KINDS.join(', ')}]); a line whose kind is ` +
-          'not named never asks this plugin');
+      if (requires.length === 0) {
+        out.push(`plugin ${JSON.stringify(name)}: requires is an empty list: a plugin that depends on nothing ` +
+          'is never asked about a dependency -- drop the cell');
       }
-      if ((applies as unknown[]).length === 0) {
-        out.push(`plugin ${JSON.stringify(name)}: applies_to is an empty list: a plugin subscribed to no kind ` +
-          'is never asked at all -- drop the cell (asked on every line) or name the kinds');
-      }
-      if ((applies as unknown[]).includes('none')) {
-        out.push(`plugin ${JSON.stringify(name)}: applies_to names "none", the pure-execution kind: a line of ` +
-          'that kind asks no type-subscribed plugin, so the subscription could never fire; name the real ' +
-          'work kinds, or drop the cell to be asked on every line');
+      const self = (requires as unknown[]).filter((word) => word === name);
+      if (self.length > 0) {
+        out.push(`plugin ${JSON.stringify(name)}: requires names itself: the gate asks this plugin before any ` +
+          'parent could be on, so the dependency could never hold -- name the other plugin');
       }
     }
   }

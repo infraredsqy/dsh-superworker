@@ -64,7 +64,7 @@ topHelp
 usageError
 ```
 
-`BUILTIN_KNOBS` 是引擎自己的设置声明（`KnobSpec`：种类、出厂默认、词表、所收的层，以及可选的 `recordSlot`——线层旋钮落在记录自己的哪个字段上，而不是 `policies` 槽里），`knobSpecs(declared?)`
+`BUILTIN_KNOBS` 是引擎自己的设置声明（`KnobSpec`：种类、出厂默认、词表、所收的层），`knobSpecs(declared?)`
 是它与插件声明并成一张表的唯一并点；谁要给别人递一份设置的候选值（面板给每行递的下拉词）就从这里读，
 不抄第二份。`declaredKnobSpecs(folders)` 是插件声明的那一半（doctor 读的同一张表）：扫好的插件目录进来，
 交回插件声明的那几个设置格，并过 `knobSpecs` 即全表。`PLUGIN_SKILL_FILE` 是技能文件名（`SKILL.md`）；`SimulatedExecutor` 是执行者接缝；`open` 是句柄入口。`LEGACY_DIR_NAME` / `legacyRecordDir` / `hasLegacyRecord` / `isRecognizableLegacyRecord` / `migrationPreconditions` / `CONSULT_PROMPT` 是旧目录那一问的六个词，见下面「旧目录与迁移」。
@@ -307,7 +307,7 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 
 | 动作 | 签名 | 一句话语义 |
 | --- | --- | --- |
-| `ledger.cycles.create` | `create(input)` | 立一条线；工作类型 `kind`（`code` 缺省，可选 `art` / `doc` / `none`）在写侧把关 |
+| `ledger.cycles.create` | `create(input)` | 立一条线；`id` 必带，没写的键一个都不落 |
 | `ledger.cycles.start` | `start(input)` | 立线、把开线节点染进 `nodes` 子图、钉住其中就绪的（点名已交付的节点当场拒下，线也不立——与 `attach` 同一判定）；同时写 state.json 顶层的 `current` 默认线指针 |
 | `ledger.cycles.attach` | `attach(id, nodes)` | 把节点染进这条线的 `nodes` 子图（收编 `unassigned`；对已归档线染色即显式解除归档）；点名已交付（`completed`）的节点当场拒下——与 `start` 同一判定；一个未完成节点同一时刻只归属一条线，一批是一次写入、要么整批落、要么一个字节都不落 |
 | `ledger.cycles.pause` | `pause(id)` | 写上显式暂停位：不再认领、不再开会话（在手的照常结算）。幂等 |
@@ -343,17 +343,13 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 （同时认领几个节点；线层没写时沿链读——project、global、出厂缺省 1——所以它也在
 `config` 的宽层门上读写）、`model`（这条线开的会话用哪条模型路由，一个 `provider/model` 的词；线层
 没写时读 project 层，还没有就交给开会话的那一次调用与宿主的默认模型）；其余是插件声明的旋钮。
-`when_shelved` 与 `model` 住在记录的 `policies` 槽里；线的
-`kind`（`code` / `art` / `doc` / `none`，缺省 `code`）也是只收线层的旋钮，但它的值落在记录自己的
-`kind` 字段上、不在 `policies` 槽里：读写照样只经设置链（`config set / get / unset kind --cycle <id>`，
-`config list --cycle <id>` 连来源层一起列出），写回缺省词 `code` 或 `unset` 都等于不写这个键。
-它不进 `cycle policies` 的有效策略集，`setPolicy` 也不收它。线记录里残留别的键（别的实现写下的旧词那种）
+全部落在记录的 `policies` 槽里。线记录里残留别的键（别的实现写下的旧词那种）
 当未知键跳过：不抛、不拒读整条线，也不进入有效集。
 
 ## superworker.config
 
 设置：一条解析链上的读写，动词如下。链上窄的盖宽的：node（`<root>/.superworker/nodes/<节点>/config.json`）
-→ cycle（线记录的 `policies` 槽；线自己 `kind` 那一个旋钮的值落在线记录的 `kind` 字段上，同一个线层）
+→ cycle（线记录的 `policies` 槽，同一个线层）
 → project（`.superworker/config.json`）→ global（`<home>/.superworker/config.json`），
 最底下是旋钮声明里的出厂缺省。
 
@@ -378,7 +374,7 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 
 `keys(at?, dir?)` 交回此刻这份清单上的名字，排序后的字符串数组：引擎自己的设置加上已装插件声明的旋钮。
 不点名 `at` 时只留收宽层（project 或 global）的那些——三个设置动词读写的就是这两层，`--global` 点的
-正是后面那层；点名一层时只留收那一层的那些，问线层就是线自己的策略（`when_shelved` 与 `model`）、`kind`、`parallel` 与收线层的插件旋钮。
+正是后面那层；点名一层时只留收那一层的那些，问线层就是线自己的策略（`when_shelved`）、`parallel` 与收线层的插件旋钮。
 收窄到 global 一层的旋钮也在不点名那一档里，不然 doctor 列得出、`list` 印得出，却没有一个词点得到它。
 调用方要印「这几个动词收哪些名字」时印的就是这一份，插件装上或摘掉，下一次调用就换。
 
@@ -397,13 +393,18 @@ superworker 项目」，主树的设置一个字都漏不出来。相对路径�
 旋钮名得在清单上，否则 `unknown_key`（拒绝里把可配的名全列出来）。核心内置的旋钮：
 
 - `max_agents`（`integer`，缺省 3）：一个会话同时在飞的子代理上限。
-- `test_tier`（`word`，`full` / `minimal`，缺省 `full`）：验证档位——full 跑全套，minimal 只跑点名的检查。
+- `node_review_rounds`（`count`，缺省 `unlimited`）：单节点内部独立复审轮数上限——`0` 直通不进复审，
+  正整数是最多 N 轮，`unlimited` 不设上限。
+- `on_review_limit`（`word`，`stop` / `continue`，缺省 `stop`）：有限轮复审到顶且仍有未解决 critical
+  时的动作——`stop` 停手上报，`continue` 记入已知未解决项后照常收尾。
 - `worktree_mode`（`word`，`off` / `fork` / `reuse`，缺省按项目算：git 项目 `fork`，其余 `off`）：
   节点要不要自己的 worktree。`reuse` 在词汇表里，但这台引擎只在 `off` / `fork` 两档里干活，
   按模式读它、读到 `reuse` 就拒绝（`worktree_mode_unsupported`）。
 
-三个都只收 project / global 两层（`layer_not_allowed` 的拒绝里点名它收哪几层）。引擎另有一批只收
-线层的旋钮——上一节线自己的 `when_shelved` 与 `kind`——读写要点名 `--cycle`；`parallel` 与 `model`
+`max_agents` 与 `worktree_mode` 只收 project / global 两层（`layer_not_allowed` 的拒绝里点名它收哪几层）；
+`node_review_rounds` 与 `on_review_limit` 顺着整条链收四层（node → cycle → project → global）。
+`test_tier` 由 `code` 插件声明（见插件一节），不在核心清单里。引擎另有一批只收
+线层的旋钮——上一节线自己的 `when_shelved`——读写要点名 `--cycle`；`parallel` 与 `model`
 线层之外还收 project（`model` 只收这两层），所以宽层读也答得出它们。其余旋钮由插件声明，
 顺着整条链收。
 
@@ -530,7 +531,7 @@ id，写口认的是节点已有的那个目录。
 记号不落、认领不落、图不动，进程里没有执行者也能答。命令面用 `--dry-run` 叫它们（`settle --dry-run`、
 `dispatch --dry-run`）；记录内的动作没有这个旗标——它们的预演是 `next`（收尾那半边是 `next` 的
 `after`）。
-`doctor` 两半都接：插件面是严格面——装上的插件先逐插件列一条（名字、摘要、旋钮、适用类型、
+`doctor` 两半都接：插件面是严格面——装上的插件先逐插件列一条（名字、摘要、旋钮、前置依赖（`requires`）、
 方法、来源、命令，外加自带的技能——技能从插件文件夹里数出来，其余全从声明读出），再逐条列坏点；
 记录面四格——`init` 的四份布局
 齐不齐、图有没有环与悬空引用、线手里的节点还在不在图上，以及合并驱动的两个键在不在本项目
@@ -615,11 +616,11 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 [../plugins/file-split/docs/design.md](../plugins/file-split/docs/design.md)）。
 
 - **闭集校验**：声明的顶层键与每格的键都过闭集，未知键拒绝；声明可以列旋钮、读数、度量、
-  来源、文件、命令、适用类型与合并策略。`applies_to` 是类型订阅：一个非空的线类型词表
-  （`code` / `art` / `doc`），声明了它的插件只在 `kind` 命中的线上被问；不写这一格的
-  插件不按类型订阅，任何线上都被问。`none` 是纯净执行，收不了订阅：声明点名它就是声明问题——
-  那种订阅永远不会命中；这道门在运行时也把 `none` 线短路在先，旧声明或手改文件里残留的
-  `none` 同样问不出去。
+  来源、文件、命令、前置依赖与合并策略。`requires` 是前置依赖：一个非空的插件名表，
+  引擎在装载与节点/线结算（`offer` / `check` 及其 `*_preview`）时逐一道问——任一前置插件没装
+  （被禁用的插件不进装载表，读作没装）、声明读不动、或它自己的 `enable_knob` 在当前解析层级
+  是 off，本插件这一轮就静默不触发，不报错也不留 WARNING（工作区不带那套套件是工作区的形状，
+  不是插件的坏点）；不写这一格的插件没有前置，按自己的开关行事。
   合并策略写的是驱动实现的那条规则（`merge.strategy`，今天只有
   `by-entry`，按条目求并）：写一个驱动还没有的策略，声明期就拒绝、文案点名它还没实现——合并是一次
   进程调用，没有插件装载的上下文，执行归驱动（见 [merge.md](merge.md)）。旋钮格必带 `kind` 与
@@ -629,7 +630,8 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
   引擎自己不把它当生效值读；写了就必须是这一格种类收的值（不合是声明问题），`null` 与缺席都读作没写。
   时机有三个（close 收尾 / cycle_drain 子图排空 / dispatch 派发），与动作（insert 插入 /
   block 拦下）合成一格才算数——close 与 cycle_drain 只能插入，dispatch 只能拦下，声明出表外的格子、
-  或只写时机不写动作，都是声明问题。
+  或只写时机不写动作，都是声明问题；两半都不写也可以——只带旋钮或只带命令的声明（`code`
+  套件就是只带旋钮的那一种），它不占任何时机。
 - **插入与拦下两道门，加一道排空门**：收尾插入——插件交一份 offer（节点标题、去重身份、正文），经核心
   机制落图，节点、spec.md、依赖边都成为图的一部分，并染色进所属线的 `nodes` 子图；`cycle_drain`
   插入——线自己的子图清空且手里空着时被问，插出的节点同样染色进这条线，下一轮照常调度；派发拦下——
@@ -691,7 +693,9 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
   拿锁之前先过哪道自检，被它拒掉的一行在盘上不留一个字节）、`contextOf`（一行能点名别的项目
   时它跑在哪个上下文下，写动词的锁也落在那个上下文上）。没声明的格子取接缝的默认：平台行尾、
   带上那个头、算求助、不查、调用方交进来的上下文。预演时上下文多一格 `preview: true`，
-  `run` 拒跑。插件可用 `enable_knob` 挂自己的开关，开关解析出 off 就整轮跳过。
+  `run` 拒跑。插件可用 `enable_knob` 挂自己的开关，开关解析出 off 就整轮跳过；`requires` 点了前置时
+  同一道门还问前置（见上一节闭集校验里的 `requires`），任一前置不满足同样整轮静默跳过——真时机与
+  预演走的是同一道门。
 - **出口**：插件契约的类型经 `src/index.ts` 按类型出口。
 
 ## 执行者接缝

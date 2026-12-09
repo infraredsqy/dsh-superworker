@@ -4,7 +4,6 @@ import { warnLine } from './context';
 import { usable } from './declare';
 import { doorOf, doorWarningLine, noDoor, noneThisRound } from './doors';
 import { implOf } from './scan';
-import { cycleKindOf } from '../cycles';
 
 /**
  * The two timings each ask their own question:
@@ -18,9 +17,12 @@ import { cycleKindOf } from '../cycles';
  * plugin and nothing its implementation says counts; an unreadable switch counts as off — a plugin whose own
  * switch is broken is not a plugin that should be acting.
  *
- * **`applies_to` is the type subscription, gated in the same place**: a declaration naming it is asked only on
- * a line whose `kind` is in the list, so a `none` line never sees a type-subscribed plugin; a declaration
- * without `applies_to` is asked on every line (the shape plugins carried before the cell existed).
+ * **`requires` is the dependency, gated in the same place**: a declaration naming parent plugins is asked only
+ * while every parent is installed (a disabled parent is not loaded, so it reads as absent), usable, and on with
+ * its own `enable_knob` at the level in force. The gate is silent — a dependency that does not hold skips the
+ * plugin this round without a word, because "the workspace does not carry the code suite" is a shape of the
+ * workspace, not a fault of the plugin; only a parent switch that cannot be *read* leaves a line, so the one
+ * anomaly worth naming is.
  *
  * An offer's shape is checked here, before the graph edit happens: a half offer that got into the edit would
  * only blow up in the edit once the close has landed, which is the one moment the pipeline cannot take back.
@@ -44,21 +46,38 @@ async function enabled(folder: PluginFolder, ctx: PluginContext, warnings: strin
 }
 
 /**
- * Whether this plugin is subscribed to the line this round runs on: a declaration without `applies_to`
- * subscribes to nothing (asked everywhere, the shape before the cell existed); one with it is asked only
- * when the line's `kind` is one of the words it names. A pure-execution line asks no type-subscribed
- * plugin, whatever the declaration claims — the kind is read after the not-subscribed early returns and
- * short-circuits there, so the invariant holds even when a declaration names `none` itself (a hand-edited
- * file, or one written before the declaration check refused it).
+ * Whether this plugin's dependencies hold this round: a declaration without `requires` has no parent (asked
+ * on its own merits); one with it is asked only while every named parent is in the folder table (installed;
+ * a disabled parent is not loaded at all, so it reads as absent), usable (a broken declaration is no parent),
+ * and on with its own `enable_knob` at the level in force. A parent that states no switch of its own is
+ * always on. The gate is silent by design; a parent switch that cannot be *read* is the one anomaly that
+ * leaves a line, naming the child that stayed silent because of it.
  */
-function subscribedToLine(folder: PluginFolder, ctx: PluginContext): boolean {
-  const applies = (folder.decl as Record<string, unknown> | null)?.applies_to;
-  if (applies === undefined || applies === null) return true;
-  if (!Array.isArray(applies)) return true; // a shape problem is doctor's to report; the gate stays tolerant
-  if (applies.length === 0) return true;
-  const kind = cycleKindOf(ctx.cycle);
-  if (kind === 'none') return false;
-  return applies.includes(kind);
+async function dependenciesHold(
+  folder: PluginFolder,
+  byName: ReadonlyMap<string, PluginFolder>,
+  ctx: PluginContext,
+  warnings: string[],
+): Promise<boolean> {
+  const requires = (folder.decl as Record<string, unknown> | null)?.requires;
+  if (!Array.isArray(requires)) return true; // absent, or a shape problem doctor reports; the gate stays tolerant
+  for (const parent of requires) {
+    if (typeof parent !== 'string' || parent === '') continue;
+    const parentFolder = byName.get(parent);
+    if (parentFolder === undefined) return false;
+    if (!usable(parentFolder)) return false;
+    const parentKey = (parentFolder.decl as Record<string, unknown> | null)?.enable_knob;
+    if (typeof parentKey !== 'string' || parentKey === '') continue;
+    let value: unknown;
+    try {
+      value = await ctx.knob(parentKey);
+    } catch (error) {
+      warnings.push(warnLine(folder.name, `could not read its parent's switch ${JSON.stringify(parentKey)}`, error));
+      return false;
+    }
+    if (value === 'off') return false;
+  }
+  return true;
 }
 
 /** Turn a shape-valid offer into the host's internal shape; one wrong cell spends this plugin's round (one warning). */
@@ -129,8 +148,8 @@ async function availableNames(
 }
 
 /**
- * The entry the two questions share: filter plugins by timing and action, ask the switch, get the implementation,
- * call the door, and leave one line per failure.
+ * The entry the two questions share: filter plugins by timing and action, ask the switch and the
+ * dependencies, get the implementation, call the door, and leave one line per failure.
  *
  * A rehearsal (`preview`) asks the door's own preview instead (`offer_preview` / `check_preview`). A plugin that
  * declares a timing but ships no preview is skipped for this round with one WARNING: it still runs at the real
@@ -147,13 +166,14 @@ async function askDoors(
 ): Promise<Array<{ folder: PluginFolder; answer: unknown }>> {
   const answers: Array<{ folder: PluginFolder; answer: unknown }> = [];
   const door = doorOf(action, preview);
+  const byName = new Map(folders.map((folder) => [folder.name, folder] as const));
   for (const folder of folders) {
     const decl = folder.decl;
     if (decl === null || !available.has(folder.name)) continue;
     const record = decl as Record<string, unknown>;
     if (record.timing !== timing || record.action !== action) continue;
     if (!(await enabled(folder, ctx, warnings))) continue;
-    if (!subscribedToLine(folder, ctx)) continue;
+    if (!(await dependenciesHold(folder, byName, ctx, warnings))) continue;
     const impl = await implOf(folder);
     if (impl === null) continue; // a load failure is already recorded in the runtime problem table, which doctor reports.
     const call = (impl as Record<string, unknown>)[door];

@@ -41,11 +41,14 @@ import {
  */
 
 const SHIPPED = fileURLToPath(new URL('../plugins/file-split', import.meta.url));
+/** The kit the shipped child hangs off: `requires: ["code"]`, so the parent folder has to be installed beside it. */
+const SHIPPED_CODE = fileURLToPath(new URL('../plugins/code', import.meta.url));
 
-/** Install this repo's copy into the temp project root: one plugin folder is its whole identity. */
+/** Install this repo's copy into the temp project root, its `code` parent beside it: one plugin folder is its whole identity. */
 function installShipped(lab: PluginLab): string {
   const folder = join(lab.root, 'plugins', 'file-split');
   cpSync(SHIPPED, folder, { recursive: true });
+  cpSync(SHIPPED_CODE, join(lab.root, 'plugins', 'code'), { recursive: true });
   return folder;
 }
 
@@ -67,7 +70,6 @@ function holdingCycle(
     status: 'active',
     holding: holding.map((node) => ({ id: node, since: '2020-01-01T00:00:02Z' })),
     path: [],
-    kind: 'code',
     created_at: '2020-01-01T00:00:02Z',
     updated_at: '2020-01-01T00:00:02Z',
   };

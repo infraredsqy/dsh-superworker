@@ -381,7 +381,7 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
 });
 
 describe('the listing side of doctor: one block per installed plugin, all of it read off the declaration', () => {
-  it('the summary, every knob with its kind, vocabulary, default and summary, the kinds it applies to, methods, sources and commands are all there', async () => {
+  it('the summary, every knob with its kind, vocabulary, default and summary, the parents it requires, methods, sources and commands are all there', async () => {
     const lab = makeLab('superworker-plugin-listing-');
     try {
       await lab.superworker.ledger.init();
@@ -391,7 +391,7 @@ describe('the listing side of doctor: one block per installed plugin, all of it 
         summary: 'one of everything a declaration can carry',
         timing: 'close',
         action: 'insert',
-        applies_to: ['code'],
+        requires: ['kit', 'another'],
         commands: { poll: { summary: 'the poll', keep_name: false } },
         sources: { poll_pool: { by: 'pool_weight' } },
         knobs: {
@@ -426,7 +426,7 @@ describe('the listing side of doctor: one block per installed plugin, all of it 
         '             poll_mode (word: one of fast / slow, default fast) — which way the poll reads');
       expect(detail).toContain('             poll_line (number) — no factory value at all');
       // The rest of the block, each item on its own line.
-      expect(detail).toContain('      applies_to: code');
+      expect(detail).toContain('      requires: kit, another');
       expect(detail).toContain('      methods: superworker-poll-repair');
       expect(detail).toContain('      sources: poll_pool (computed by pool_weight())');
       expect(detail).toContain('      commands: poll');
@@ -434,10 +434,10 @@ describe('the listing side of doctor: one block per installed plugin, all of it 
       // one item per method, with the languages it comes in.
       expect(detail).toContain('      skills: superworker-poll-repair (en)');
       // The plugin that declares none of those prints nothing under its name: no empty `knobs:` /
-      // `applies_to:` line, and no item borrowed from the neighbour's block.
+      // `requires:` line, and no item borrowed from the neighbour's block.
       const block = detail.slice(detail.indexOf('  · bare'), detail.indexOf('  · lister'));
       expect(block).not.toContain('knobs:');
-      expect(block).not.toContain('applies_to:');
+      expect(block).not.toContain('requires:');
       expect(block).not.toContain('commands:');
       expect(block).not.toContain('skills:');
       expect(report.ok).toBe(true);

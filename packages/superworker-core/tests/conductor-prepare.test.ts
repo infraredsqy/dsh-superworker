@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prepareDispatch } from '../src/prepare';
 import { open } from '../src/open';
@@ -8,6 +9,9 @@ import { main as instruction } from '../plugins/instruction/tools/commands.mjs';
 import { pluginBase } from '../src/plugins/base';
 import { projectRootOf } from '../src/words/out';
 import { hashDirectory } from './helpers/hash-dir.ts';
+
+/** The shipped plugin set: the run doc's `test_tier` reading is a plugin knob now (the code kit declares it). */
+const SHIPPED = fileURLToPath(new URL('../plugins', import.meta.url));
 
 /**
  * Dispatch preparation (the first half of `conductor.dispatch`): the run doc, the prompt and the
@@ -132,11 +136,16 @@ describe('dispatch preparation: landing spots and idempotence', () => {
     const { superworker, node } = await stageDispatchable(root);
     await superworker.ledger.dag.update(node.id, { mode: 'checkpoint' });
     await superworker.ledger.cycles.setPolicy('c1', 'parallel', 2);
-    const prepared = await prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home') });
+    const prepared = await prepareDispatch(root, { cycle: 'c1' }, {
+      homeDir: join(root, '_home'),
+      pluginsDir: SHIPPED,
+    });
     const doc = readFileSync(prepared.nodes[0]!.run_doc, 'utf8');
     expect(doc).toContain('# run.md — node');
     expect(doc).toContain(`mode=checkpoint`);
     expect(doc).toContain('Policy: when_shelved=stop, parallel=2');
+    // The verification tier is a code-kit knob now: with the shipped plugins scanned, the kit's
+    // declaration is the layer that answers.
     expect(doc).toContain('- test_tier=full');
     expect(doc).toContain('- spec: ');
   });

@@ -407,7 +407,7 @@ const PLUGIN_LOAD_NOTE =
  *   fixed shape and key order (the write is atomic; a second ticket for the same node is legitimate and
  *   overwrites the whole file).
  * - `doctor`'s **strict plugin face**: the installed plugins are listed one by one first (each folder's
- *   name and its own summary, the knobs it declares with kind, default and summary, its applies_to,
+ *   name and its own summary, the knobs it declares with kind, default and summary, its requires,
  *   methods, sources and commands — all read off the declarations, none of it restated), then the bad spots are
  *   listed one by one (the declaration, loading the implementation, the skills, the sources, and a real
  *   question put to the implementation against a stand-in project), plus two tables — a knob shadowing a
@@ -1154,7 +1154,7 @@ export function createConductorNamespace(
         {
           name: 'plugins',
           ok: problems.length === 0,
-          // The count, then one block per installed plugin (its own summary, its knobs, applies_to,
+          // The count, then one block per installed plugin (its own summary, its knobs, requires,
           // methods, sources and commands — all read off the declaration), then every bad spot one by one, then the
           // freshness line: what is loaded stays loaded, so whoever changed a plugin can read here why the
           // change is not in force yet.

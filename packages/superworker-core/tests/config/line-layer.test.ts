@@ -1,6 +1,6 @@
 /**
- * The line layer: a line's policies and its kind are knobs like any other, and they land on the line
- * record its own verbs write — one home on disk, so the planner and the word surface cannot drift.
+ * The line layer: a line's policies are knobs like any other, and they land on the line record its own
+ * verbs write — one home on disk, so the planner and the word surface cannot drift.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -70,7 +70,7 @@ describe('the line layer: the policies of a line are knobs', () => {
     }
   });
 
-  it('the line kind rides the chain like a knob and lands on the record field its cell names, never in the policies slot', async () => {
+  it('the kind knob is retired: no settings door names it, and a record carrying the old key reads as an unknown key', async () => {
     const { root, config } = await makeProject();
     const stateOf = (): Array<Record<string, unknown>> =>
       (JSON.parse(readFileSync(join(root, '.superworker', 'state.json'), 'utf8')) as {
@@ -78,35 +78,24 @@ describe('the line layer: the policies of a line are knobs', () => {
       }).cycles;
     try {
       seedCycle(root, 'c1');
-      // A line that states no kind reads the record's default; the wide door does not answer it.
-      expect(await config.get('kind', { cycle: 'c1' })).toEqual({ value: 'code', source: 'builtin' });
-      expect(await config.keys()).not.toContain('kind');
-      expect(await config.keys({ cycle: 'c1' })).toContain('kind');
-      await expect(config.get('kind')).rejects.toThrow('takes only the cycle layer');
-      await expect(config.set('kind', 'art', { project: true })).rejects.toThrow('does not take the project layer');
-      await expect(config.set('kind', 'word', { cycle: 'c1' })).rejects.toThrow('wants one of');
-
-      await config.set('kind', 'art', { cycle: 'c1' });
-      expect(await config.get('kind', { cycle: 'c1' })).toEqual({ value: 'art', source: 'cycle' });
-      expect((await config.list({ cycle: 'c1' }))['kind']).toEqual({ value: 'art', source: 'cycle' });
-      expect(stateOf()[0]!['kind']).toBe('art');
-      expect(Object.hasOwn(stateOf()[0]!, 'policies')).toBe(false);
-      // Not a policy: the record-side writer refuses it by name, and the effective set leaves it out.
+      // Every door refuses the name: the write gate, the read gate and the wide vocabulary alike.
+      const refusal = await config.set('kind', 'art', { cycle: 'c1' }).then(
+        () => {
+          throw new Error('a write of the retired kind knob went through');
+        },
+        (error: unknown) => error as Error,
+      );
+      expect(refusal.message).toContain('unknown key');
+      expect(refusal.message).not.toContain('kind,');
+      await expect(config.get('kind', { cycle: 'c1' })).rejects.toThrow('unknown key');
+      expect(await config.keys({ cycle: 'c1' })).not.toContain('kind');
+      // The record-side writer refuses it by name too: `setPolicy` never carried it and still does not.
       await expect(open(root).ledger.cycles.setPolicy('c1', 'kind', 'doc')).rejects.toThrow('unknown policy');
-      expect((await open(root).ledger.cycles.policies('c1')).kind).toBeUndefined();
-
-      // The record's own rule: the default word writes no key at all, so absence and `code` read the same.
-      await config.set('kind', 'code', { cycle: 'c1' });
-      expect(Object.hasOwn(stateOf()[0]!, 'kind')).toBe(false);
-      expect(await config.get('kind', { cycle: 'c1' })).toEqual({ value: 'code', source: 'builtin' });
-
-      // A line set up through the record's own verbs reads back through the chain: one home on disk.
-      await config.set('kind', 'doc', { cycle: 'c1' });
-      await config.unset('kind', { cycle: 'c1' });
-      expect(Object.hasOwn(stateOf()[0]!, 'kind')).toBe(false);
-      const created = await open(root).ledger.cycles.create({ id: 'c2', title: 'two', kind: 'none' });
-      expect(created.kind).toBe('none');
-      expect(await config.get('kind', { cycle: 'c2' })).toEqual({ value: 'none', source: 'cycle' });
+      // A hand-edited record carrying the old key is an unknown key on the read side: nothing crashes,
+      // nothing reads it, and creating never writes one.
+      expect(stateOf()[0]!['kind']).toBeUndefined();
+      const created = await open(root).ledger.cycles.create({ id: 'c2', title: 'two' });
+      expect('kind' in created).toBe(false);
     } finally {
       cleanup(root);
     }

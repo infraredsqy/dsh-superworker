@@ -18,14 +18,12 @@ import { withLedgerLock } from './ledgerlock.ts';
 import { recordPaths, signalPath, startedMarkerPath, type RecordPaths } from './paths.ts';
 import type {
   CycleHolding,
-  CycleKind,
   CyclePolicies,
   CycleRecord,
   NodeRecord,
   NodeResult,
   SecondsTimestamp,
 } from './types.ts';
-import { CYCLE_KINDS } from './types.ts';
 import {
   eisenhowerOrder,
   nodeReady,
@@ -84,9 +82,7 @@ const VALID_NODE_RESULTS: readonly NodeResult[] = ['completed', 'failed', 'stopp
  * record-side writer cannot drift apart. A knob that also takes a wide layer (`parallel` and `model`, and
  * a plugin knob that takes the line layer) is a chain knob: the chain reads it with its own fall-through
  * to the project layer, and it is not folded here — the verbs that print a whole set lay the chain's
- * answer on top (`cycleParallel`, `cycleModel`). Nor is a knob whose value rides on a field of the line
- * record itself (`kind`): the `policies` slot is not its home, so it is not part of the set this fold
- * reads and writes — the settings chain is its one door.
+ * answer on top (`cycleParallel`, `cycleModel`).
  *
  * The table is derived on first use rather than at import time: this module and `config.ts` import each
  * other, so a module-scope read of the knob list would run before that cell exists.
@@ -113,9 +109,6 @@ function buildPolicyTable(wide: boolean): PolicyTable {
     const layers = acceptedLayers(spec);
     if (!layers.includes('cycle')) continue;
     if (!wide && layers.some((layer) => layer === 'project' || layer === 'global')) continue;
-    // A knob that lands on a field of the record itself is no policy: its home is that field (see the
-    // table's own note), and this set reads and writes the `policies` slot alone.
-    if (spec.recordSlot !== undefined) continue;
     // An engine cell's default is a literal or `null` (the worktree mode's per-project function takes
     // wide layers, so it never reaches this fold).
     out[name] = {
@@ -133,7 +126,7 @@ function policyTable(): PolicyTable {
   return policyTableCell;
 }
 
-/** The gate table of the line layer: every engine knob that takes the cycle layer and rides in the `policies` slot — the same builder, plus the wide-layer knobs the chain answers, so a write refuses exactly what a read would skip. A knob that owns a field of the record itself is left out: this gate opens `setPolicy`, which writes the slot, and that knob's one door is the settings chain. */
+/** The gate table of the line layer: every engine knob that takes the cycle layer and rides in the `policies` slot — the same builder, plus the wide-layer knobs the chain answers, so a write refuses exactly what a read would skip. */
 function cycleGateTable(): PolicyTable {
   cycleGateCell ??= buildPolicyTable(true);
   return cycleGateCell;
@@ -258,7 +251,7 @@ export function resolveDefaultCycle(ledger: StateLedger): DefaultRunningCycle {
   return defaultRunningCycle(ledger.cycles);
 }
 
-// ── derived readings: subgraph, kind, pause, archive ─────────────────────────
+// ── derived readings: subgraph, pause, archive ───────────────────────────────
 
 /**
  * The subgraph one line colors in, canonical: a list of node ids, in the order they were colored,
@@ -334,12 +327,6 @@ export function cyclePaused(record: CycleRecord): boolean {
   return record.paused === true;
 }
 
-/** The work kind one line declared: the word on the record; absent (the default) or an unknown word reads `code` — the write side refuses an unknown word, the read side stays tolerant. */
-export function cycleKindOf(record: CycleRecord | Readonly<Record<string, unknown>>): CycleKind {
-  const kind = (record as Record<string, unknown>).kind;
-  return (CYCLE_KINDS as readonly string[]).includes(kind as string) ? (kind as CycleKind) : 'code';
-}
-
 /**
  * Whether one line may schedule right now — the one gate every picking reading passes through:
  * a paused line claims and opens nothing new (what it holds keeps settling), and an archived line
@@ -410,16 +397,6 @@ export function unassignedNode(
   assigned: ReadonlySet<string>,
 ): boolean {
   return (node.status ?? 'todo') !== 'completed' && !assigned.has(id);
-}
-
-/** The gate of a kind word on the write side: absent reads as the default `code`; anything else outside the vocabulary is refused with the words it could have been. */
-function kindOrRefuse(verb: string, kind: unknown): CycleKind | undefined {
-  if (kind === undefined || kind === null) return undefined;
-  if (typeof kind === 'string' && (CYCLE_KINDS as readonly string[]).includes(kind)) return kind as CycleKind;
-  throw new Error(
-    `${verb}: kind ${JSON.stringify(kind ?? null)} is not one of [${CYCLE_KINDS.join(', ')}] ` +
-      '(the default is `code`; `none` subscribes no type-scoped plugin)',
-  );
 }
 
 /** The lines holding one node right now, read through the same claim reader: both on-disk shapes count. */
@@ -779,11 +756,9 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
   }
 
   /**
-   * The block both set-up verbs share: the kind is judged (absent = the default `code`), the id must
-   * be unused, and no key beyond what was stated lands (a `code` line writes no `kind` key at all).
+   * The block both set-up verbs share: the id must be unused, and no key beyond what was stated lands.
    */
-  function createEntry(ledger: StateLedger, verb: string, input: CycleCreateInput, now: SecondsTimestamp): CycleRecord {
-    const kind = kindOrRefuse(verb, input.kind);
+  function createEntry(ledger: StateLedger, input: CycleCreateInput, now: SecondsTimestamp): CycleRecord {
     if (ledger.cycles.some((record) => record.id === input.id)) {
       throw new Error(`cycle "${input.id}" already exists`);
     }
@@ -797,7 +772,6 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
       created_at: now,
       updated_at: now,
     };
-    if (kind !== undefined && kind !== 'code') entry.kind = kind;
     ledger.cycles.push(entry);
     return entry;
   }
@@ -875,7 +849,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
   return {
     async create(input: CycleCreateInput): Promise<CycleRecord> {
       return mutate(async (ledger) => {
-        const entry = viewOf(createEntry(ledger, 'ledger.cycles.create', input, nowSeconds()));
+        const entry = viewOf(createEntry(ledger, input, nowSeconds()));
         await writeState(ledger);
         return entry;
       });
@@ -921,7 +895,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
         }
 
         const now = nowSeconds();
-        const entry = createEntry(ledger, 'ledger.cycles.start', input, now);
+        const entry = createEntry(ledger, input, now);
         if (stated !== null) {
           // The policies key is a cell added later: when the key is missing it lands at the end of this record, with the same byte order as the record writer.
           const policies: CyclePolicies = (entry.policies ?? {}) as CyclePolicies;

@@ -39,19 +39,15 @@ async function addNode(title: string, options: { mode?: 'auto' | 'checkpoint' | 
 }
 
 describe('create: making a cycle', () => {
-  it('kind is judged on the write side: the default is code (no key at all), and a word outside the vocabulary is refused', async () => {
+  it('a cycle carries no kind any more: the key is retired, and only what was stated lands', async () => {
     const plain = await superworker.ledger.cycles.create({ id: 'main' });
-    expect(plain.kind).toBeUndefined();
     expect(plain.nodes).toBeUndefined();
     expect(plain.holding).toEqual([]);
-    const art = await superworker.ledger.cycles.create({ id: 'arty', kind: 'art' });
-    expect(art.kind).toBe('art');
-    const pure = await superworker.ledger.cycles.create({ id: 'pure', kind: 'none' });
-    expect(pure.kind).toBe('none');
-    await expect(superworker.ledger.cycles.create({ id: 'bad', kind: 'all' as 'code' }))
-      .rejects.toThrow('is not one of [code, art, doc, none]');
-    await expect(superworker.ledger.cycles.create({ id: 'bad2', kind: 'coding' as 'code' }))
-      .rejects.toThrow('is not one of');
+    expect('kind' in plain).toBe(false);
+    // A kind key a hand-edited record carries is an unknown key: the read side skips it, and creating
+    // never writes one.
+    const second = await superworker.ledger.cycles.create({ id: 'second' });
+    expect('kind' in second).toBe(false);
   });
 
   it('a duplicate name is refused; creating a second cycle succeeds directly without any gate', async () => {

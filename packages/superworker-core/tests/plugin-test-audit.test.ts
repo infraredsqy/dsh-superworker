@@ -21,6 +21,8 @@ import { makeLab, type PluginLab } from './helpers/plugin-lab';
  */
 
 const SHIPPED = fileURLToPath(new URL('../plugins/test-audit', import.meta.url));
+/** The kit the shipped child hangs off: `requires: ["code"]`, so the parent folder has to be installed beside it. */
+const SHIPPED_CODE = fileURLToPath(new URL('../plugins/code', import.meta.url));
 
 /** The dedupe identity this metric hangs on a node — `metrics.test_seconds.method` in the declaration, spelled the same as the `inserted_by` cell it lands as. */
 const DEDUPE_IDENTITY = 'sw-test-audit';
@@ -28,14 +30,15 @@ const DEDUPE_IDENTITY = 'sw-test-audit';
 /** The mark that identifies this plugin. */
 const TITLE_HEAD = 'Maintenance:';
 
-/** Install this repo's copy into the temp project root: one plugin folder is its whole identity. */
+/** Install this repo's copy into the temp project root, its `code` parent beside it: one plugin folder is its whole identity. */
 function installShipped(lab: PluginLab): string {
   const folder = join(lab.root, 'plugins', 'test-audit');
   cpSync(SHIPPED, folder, { recursive: true });
+  cpSync(SHIPPED_CODE, join(lab.root, 'plugins', 'code'), { recursive: true });
   return folder;
 }
 
-/** Lay a cycle down in state.json: the kind and the cycle-layer knob take the given values (`line: 'unset'` means nothing configured). */
+/** Lay a cycle down in state.json: the cycle-layer knob takes the given value (`line: 'unset'` means nothing configured). */
 function holdingCycle(
   root: string,
   id: string,
@@ -48,7 +51,6 @@ function holdingCycle(
     status: 'active',
     holding: nodes.map((node) => ({ id: node, since: '2020-01-01T00:00:02Z' })),
     path: [],
-    kind: 'code',
     created_at: '2020-01-01T00:00:02Z',
     updated_at: '2020-01-01T00:00:02Z',
   };
@@ -292,7 +294,7 @@ describe('a metric whose declared reading names no source is not judged', () => 
       folders,
       homeDir: lab.home,
       warnings,
-      cycle: { id: 'c1', kind: 'code' },
+      cycle: { id: 'c1' },
       // The round's handoff ticket, stating the number a `ticket` source would read.
       sig: { outputs: { reading: { test_seconds: 900 } } },
     });

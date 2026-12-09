@@ -9,7 +9,7 @@ describe('the layer a write names: one, and never defaulted', () => {
     const { root, config } = await makeProject();
     try {
       const before = projectConfigText(root);
-      const setRefusal = await config.set('test_tier', 'minimal', NO_LAYER).then(
+      const setRefusal = await config.set('on_review_limit', 'continue', NO_LAYER).then(
         () => {
           throw new Error('a write with no layer named went through');
         },
@@ -17,7 +17,7 @@ describe('the layer a write names: one, and never defaulted', () => {
       );
       expect(setRefusal).toBeInstanceOf(TypeError);
       expect(setRefusal.message).toContain('needs the layer it writes: project / global / cycle / node');
-      const unsetRefusal = await config.unset('test_tier', NO_LAYER).then(
+      const unsetRefusal = await config.unset('on_review_limit', NO_LAYER).then(
         () => {
           throw new Error('an unset with no layer named went through');
         },

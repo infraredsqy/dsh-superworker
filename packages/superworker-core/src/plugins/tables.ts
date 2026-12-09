@@ -142,10 +142,10 @@ function knobLine(name: string, spec: KnobSpec): string {
 
 /**
  * The listing of the installed plugins, one block per folder in folder order: the folder's name and its
- * own summary, the line kinds its `applies_to` subscribes to (never printed for a declaration without
- * the cell — it is asked on every line), then the knobs it declares, its method names, the reading
- * sources it computes and the command words it claims. Everything here is data the declaration owns,
- * which is why a listing answers "how does this plugin work" without running any of it.
+ * own summary, the parents its `requires` names (never printed for a declaration without the cell — it
+ * has no dependency), then the knobs it declares, its method names, the reading sources it computes and
+ * the command words it claims. Everything here is data the declaration owns, which is why a listing
+ * answers "how does this plugin work" without running any of it.
  *
  * The two readers walk one table: a knob whose cell cannot be honoured never enters the merged settings
  * list, so it is not printed here either, and a name an earlier folder already holds is not printed twice
@@ -172,9 +172,9 @@ export function pluginListing(
         lead = '             ';
       }
     }
-    const applies = (decl as Record<string, unknown> | null)?.applies_to;
-    if (Array.isArray(applies) && applies.length > 0) {
-      out.push(`      applies_to: ${applies.filter((word) => typeof word === 'string').join(', ')}`);
+    const requires = (decl as Record<string, unknown> | null)?.requires;
+    if (Array.isArray(requires) && requires.length > 0) {
+      out.push(`      requires: ${requires.filter((word) => typeof word === 'string').join(', ')}`);
     }
     const methods = methodsOf(folder);
     if (methods.length > 0) out.push(`      methods: ${methods.join(', ')}`);

@@ -63,7 +63,6 @@ function drainedCycle(
   walked: readonly string[],
   holding: string,
   options: {
-    readonly kind?: string;
     readonly reviewPolicy?: boolean;
   } = {},
 ): void {
@@ -76,7 +75,6 @@ function drainedCycle(
     created_at: '2020-01-01T00:00:00Z',
     updated_at: '2020-01-01T00:00:03Z',
   };
-  if (options.kind !== undefined) record.kind = options.kind;
   if (options.reviewPolicy === true) record.policies = { review_auto: 'on' };
   writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
 }
@@ -99,7 +97,6 @@ async function seeded(
   options: {
     readonly fork?: boolean;
     readonly anchor?: boolean;
-    readonly kind?: string;
     readonly reviewPolicy?: boolean;
     readonly projectKnobs?: Record<string, unknown>;
     readonly rounds?: number;
@@ -119,7 +116,7 @@ async function seeded(
   }
   await lab.superworker.ledger.dag.setStatus(work, 'completed');
   putSignal(lab.root, 'c1', work);
-  drainedCycle(lab.root, 'c1', walked, work, { kind: options.kind, reviewPolicy: options.reviewPolicy });
+  drainedCycle(lab.root, 'c1', walked, work, { reviewPolicy: options.reviewPolicy });
   if (options.projectKnobs !== undefined) {
     writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify(options.projectKnobs, null, 2), 'utf8');
   }
@@ -388,29 +385,6 @@ describe('a line without fork grounds archives with one warning', () => {
       // The line archives all the same: the drain without an insert is the archive reading.
       const plan = await lab.superworker.conductor.next({ cycle: 'c1' });
       expect(plan.action).toBe('stop_pipeline');
-    } finally {
-      lab.cleanup();
-    }
-  });
-});
-
-describe('the line kind gates the plugin', () => {
-  it('a none line stays silent: pure execution, and no warning either', async () => {
-    const { lab, work } = await seeded('sw-review-none-', { kind: 'none' });
-    try {
-      const line = await closer(lab).close({ cycle: 'c1', node: work });
-      expect(await insertedRows(lab)).toHaveLength(0);
-      expect(warningsOf(line)).toEqual([]);
-    } finally {
-      lab.cleanup();
-    }
-  });
-
-  it('a none line that states the switch on the line itself runs the review', async () => {
-    const { lab, work } = await seeded('sw-review-none-on-', { kind: 'none', reviewPolicy: true });
-    try {
-      await closer(lab).close({ cycle: 'c1', node: work });
-      expect(await insertedRows(lab)).toHaveLength(1);
     } finally {
       lab.cleanup();
     }

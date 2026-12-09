@@ -14,7 +14,7 @@ describe('the source stamp and factory defaults', () => {
     try {
       const fresh = await resolveConfig(root, { homeDir: home, declaredKnobs: DECLARED });
       expect(fresh['max_agents']).toEqual({ value: 3, source: 'builtin' });
-      expect(fresh['test_tier']).toEqual({ value: 'full', source: 'builtin' });
+      expect(fresh['on_review_limit']).toEqual({ value: 'stop', source: 'builtin' });
       // There is no .git under the temp root: the conditional default of worktree_mode lands on off.
       expect(fresh['worktree_mode']).toEqual({ value: 'off', source: 'builtin' });
       expect(fresh['sandbox_on']).toEqual({ value: 'on', source: 'builtin' });
@@ -23,7 +23,7 @@ describe('the source stamp and factory defaults', () => {
       await config.set('max_agents', 4, { project: true });
       const stated = await resolveConfig(root, { homeDir: home, declaredKnobs: DECLARED });
       expect(stated['max_agents']).toEqual({ value: 4, source: 'project' });
-      expect(stated['test_tier']).toEqual({ value: 'full', source: 'builtin' });
+      expect(stated['on_review_limit']).toEqual({ value: 'stop', source: 'builtin' });
     } finally {
       cleanup(root);
     }

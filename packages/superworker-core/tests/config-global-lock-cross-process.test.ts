@@ -201,7 +201,7 @@ describe.skipIf(!workerLoadsTs || !SLOW)('two processes writing the machine laye
 
     // The second writer's real `set` inside that window. It either lands (no lock in the write path)
     // or keeps being refused by the lock — the refusal is the witness that it is waiting on it.
-    const attempt = config.set('test_tier', 'minimal', { global: true });
+    const attempt = config.set('on_review_limit', 'continue', { global: true });
     const outcome = await Promise.race([
       whenLockRefuses(machineLock(), 2),
       attempt.then(() => 'landed' as const),
@@ -223,7 +223,7 @@ describe.skipIf(!workerLoadsTs || !SLOW)('two processes writing the machine laye
     // A loss here is silent: both commands report success either way, the file is the witness.
     expect(JSON.parse(readFileSync(globalConfigPath(home), 'utf8'))).toEqual({
       max_agents: 4,
-      test_tier: 'minimal',
+      on_review_limit: 'continue',
     });
     // Released when the last writer is done, not left behind for the next run to wait out.
     expect(existsSync(machineLock())).toBe(false);

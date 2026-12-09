@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolveConfig, withNodeLayer } from './config';
 import type { ConfigReading, ConfigValue } from './config';
 import type { ConductorTarget } from './plan-types';
-import { createCyclesNamespace, cycleHoldingIds, cycleKindOf, cyclePolicy } from './cycles';
+import { createCyclesNamespace, cycleHoldingIds, cyclePolicy } from './cycles';
 import { createDagNamespace } from './dag';
 import { isExistingPath } from './fs-helpers';
 import { assertLedgerInitialized } from './initledger';
@@ -29,7 +29,7 @@ import type { CycleRecord, NodeRecord } from './types';
  *   (`<record>/nodes/<node>/run.md`). Its sections follow the run.md reading — "what was done",
  *   "self-decisions", "known unresolved", "verified facts" are the four fixed sections; this
  *   preparation step fills in "verified facts" (the node's mode/weight, the spec's location and
- *   its `method:` line, this line's kind/Policy/holding, and three settings readings), and the
+ *   its `method:` line, this line's Policy/holding, and three settings readings), and the
  *   other three sections are left for this round's session to write. Every word comes from records and
  *   the spec, nothing is improvised; the first preparation sets the document up by exclusive creation
  *   and later ones leave it alone (once written it belongs to the session), and a repeated preparation
@@ -218,7 +218,6 @@ function buildRunDoc(input: {
   const title = typeof node?.title === 'string' ? node.title : '';
   const mode = typeof node?.mode === 'string' ? node.mode : 'auto';
   const weight = node?.weight ?? 'standard';
-  const kind = cycleKindOf(cycle as unknown as Record<string, unknown>);
   // The policy line is spelled like the Policy line of `cycle current`: defaults underneath, what was written
   // on the line laid on top, as `k=v, k=v` in the key order of the effective set. The width and the route
   // are laid on top for the same reason they are in `cycle current`: both take a wide layer, so neither is
@@ -245,7 +244,7 @@ function buildRunDoc(input: {
     `- node: ${short(nodeId)} (mode=${mode}, weight=${weight})`,
     `- spec: ${specPath}`,
     ...(method === null ? [] : [`- method: ${method}`]),
-    `- cycle ${cycle.id}: kind=${kind}, Policy: ${policyText}, ` +
+    `- cycle ${cycle.id}: Policy: ${policyText}, ` +
       `holding=${pyList(holding)}`,
     `- test_tier=${shown(knobs.test_tier)}`,
     `- worktree_mode=${shown(knobs.worktree_mode)}`,

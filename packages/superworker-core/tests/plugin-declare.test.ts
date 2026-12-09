@@ -232,9 +232,19 @@ const CASES: readonly Case[] = [
     expect: 'unknown key(s) "on_conflict"',
   },
   {
-    name: 'applies_to subscribing to the pure-execution kind (the subscription could never fire)',
-    decl: closeInsertDecl({ applies_to: ['none'] }),
-    expect: 'applies_to names "none"',
+    name: 'requires is not a list of names',
+    decl: closeInsertDecl({ requires: 'code' }),
+    expect: 'requires must be a non-empty list of plugin names',
+  },
+  {
+    name: 'requires holding an empty word',
+    decl: closeInsertDecl({ requires: ['code', ''] }),
+    expect: 'requires must be a non-empty list of plugin names',
+  },
+  {
+    name: 'requires naming itself (the dependency could never hold)',
+    decl: closeInsertDecl({ requires: ['probe'] }),
+    expect: 'requires names itself',
   },
 ];
 
@@ -310,6 +320,36 @@ describe('closed-set declaration checks: each class turns red', () => {
         commands: { word: { summary: 'the word' } },
       };
       const folder = await folderOf(lab, 'probe', decl, {}, false);
+      expect(declarationProblems(folder)).toEqual([]);
+      expect(usable(folder)).toBe(true);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a declaration with only knobs is legal (a kit plugin occupies no timing and claims no command)', async () => {
+    const lab = makeLab('superworker-plugin-declare-');
+    try {
+      const decl = {
+        summary: 'a kit of knobs',
+        enable_knob: 'kit_on',
+        knobs: {
+          kit_on: { kind: 'switch', default: 'on', summary: 'whether the kit is on' },
+          kit_tier: { kind: 'word', values: ['full', 'minimal'], default: 'full', summary: 'the tier' },
+        },
+      };
+      const folder = await folderOf(lab, 'probe', decl, {}, false);
+      expect(declarationProblems(folder)).toEqual([]);
+      expect(usable(folder)).toBe(true);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a declaration that states requires is legal, whether or not the named parent is installed (absence is the gate\'s question)', async () => {
+    const lab = makeLab('superworker-plugin-declare-');
+    try {
+      const folder = await folderOf(lab, 'probe', closeInsertDecl({ requires: ['kit'] }), {}, false);
       expect(declarationProblems(folder)).toEqual([]);
       expect(usable(folder)).toBe(true);
     } finally {

@@ -486,7 +486,7 @@ const GROUPS = {
     "word": "cycle",
     "prog": "cycle",
     "summary": "one line of work",
-    "description": "A cycle is one line of work over an explicitly colored subgraph: the nodes it owns live in its `nodes` set, it schedules only inside that set by DAG dependency order, and it records each step it walks. This group owns the line itself -- its identity, its kind (which type-scoped plugins subscribe), its policies, and the path it has walked. Which nodes it holds is the `hold` word's business; which nodes it owns is `cycle add` and `dag add --cycle`.",
+    "description": "A cycle is one line of work over an explicitly colored subgraph: the nodes it owns live in its `nodes` set, it schedules only inside that set by DAG dependency order, and it records each step it walks. This group owns the line itself -- its identity, its policies, and the path it has walked. Which nodes it holds is the `hold` word's business; which nodes it owns is `cycle add` and `dag add --cycle`.",
     "dest": "cycle_command",
     "commands": [
       {
@@ -507,19 +507,6 @@ const GROUPS = {
             ],
             "metavar": "TITLE",
             "help": "Cycle title (auto-generated if omitted)",
-          },
-          {
-            "flags": [
-              "--kind"
-            ],
-            "metavar": "{code,art,doc,none}",
-            "choices": [
-              "code",
-              "art",
-              "doc",
-              "none"
-            ],
-            "help": "The line's work kind (default: code; a code line writes no kind key). Type-scoped plugins declare the kinds they apply to and are asked only on a matching line; `none` is pure execution -- no type-scoped plugin is asked at all",
           }
         ],
         "group": "cycle",
@@ -543,19 +530,6 @@ const GROUPS = {
             ],
             "metavar": "TITLE",
             "help": "The user's words, verbatim",
-          },
-          {
-            "flags": [
-              "--kind"
-            ],
-            "metavar": "{code,art,doc,none}",
-            "choices": [
-              "code",
-              "art",
-              "doc",
-              "none"
-            ],
-            "help": "The line's work kind (default: code). Type-scoped plugins declare the kinds they apply to and are asked only on a matching line; `none` subscribes none of them",
           },
           {
             "flags": [
@@ -1212,7 +1186,7 @@ const GROUPS = {
     "word": "config",
     "prog": "config",
     "summary": "this machine's and this project's settings",
-    "description": "Every setting is a knob with a kind, and one chain: this node -> this line -> this project -> this machine -> factory default. Narrower layers cover wider ones, and the same name may be stated on several layers at once: the resolution is deterministic, and `list` / `get` always say which layer the value in force came from. The table is the built-in settings plus every knob the installed plugins declare -- `list` prints it, and a name nobody declares is refused. Not every knob takes every layer: the engine's cells take the layers they declare -- the line's own policy `when_shelved` takes the line layer only, so naming `--cycle <id>` is how it is read and written, and `key` widens to it exactly then; the line's `model` route takes the line layer and the project layer, so a wide read answers the route this line inherits and `--cycle <id>` carries the line's own on top; the line's `kind` takes the line layer only too, and its value lands on the `kind` field of the line record itself rather than in its `policies` slot -- the settings verbs are still its only door; `parallel` takes the line layer and the two wide ones too, so a plain wide read answers it and a line naming `--cycle <id>` carries its own width on top -- and a plugin's knob takes all four by default. The two file layers are `~/.superworker/config.json` (global: travels with the person and the machine, never generated for you) and `<project>/.superworker/config.json` (travels with the project; `init` puts an empty `{}` there); the two narrow ones ride on the cycle record and on one node's own `config.json`. `set` stores a value and `unset` drops that one layer's entry -- a switch is turned off by setting `off`, while dropping its entry is `unset`; for a number / integer / word `off` is not a value, and `unset` is the only way off. `set` / `unset` write exactly one layer: the project layer unless --global / --cycle / --node says otherwise.",
+    "description": "Every setting is a knob with a kind, and one chain: this node -> this line -> this project -> this machine -> factory default. Narrower layers cover wider ones, and the same name may be stated on several layers at once: the resolution is deterministic, and `list` / `get` always say which layer the value in force came from. The table is the built-in settings plus every knob the installed plugins declare -- `list` prints it, and a name nobody declares is refused. Not every knob takes every layer: the engine's cells take the layers they declare -- the line's own policy `when_shelved` takes the line layer only, so naming `--cycle <id>` is how it is read and written, and `key` widens to it exactly then; the line's `model` route takes the line layer and the project layer, so a wide read answers the route this line inherits and `--cycle <id>` carries the line's own on top; `parallel` takes the line layer and the two wide ones too, so a plain wide read answers it and a line naming `--cycle <id>` carries its own width on top -- and a plugin's knob takes all four by default. The two file layers are `~/.superworker/config.json` (global: travels with the person and the machine, never generated for you) and `<project>/.superworker/config.json` (travels with the project; `init` puts an empty `{}` there); the two narrow ones ride on the cycle record and on one node's own `config.json`. `set` stores a value and `unset` drops that one layer's entry -- a switch is turned off by setting `off`, while dropping its entry is `unset`; for a number / integer / word `off` is not a value, and `unset` is the only way off. `set` / `unset` write exactly one layer: the project layer unless --global / --cycle / --node says otherwise.",
     "dest": "config_command",
     "commands": [
       {

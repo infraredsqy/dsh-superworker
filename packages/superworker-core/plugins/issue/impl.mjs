@@ -15,8 +15,8 @@
  *      test below is this file's own reading of the tables it takes out of that declaration;
  *   2. pairing it with the prose (the summary, the unit) — each side carries its own, held by the
  *      pairing test: the prose is the plugin's own words;
- *   3. the kind reading — gone: the host gate reads the declaration's `applies_to` against the
- *      line's `kind`, so this file carries no judgement of its own any more;
+ *   3. the dependency reading — gone: the host gate reads the declaration's `requires` against the
+ *      installed set and the parents' own switches, so this file carries no judgement of its own any more;
  *   4. the `>=` comparison against the line — into a `ctx` seam: one comparison, in one place;
  *   5. assembling the offer (title, dedupe identity, body builder, one line of why) — each side carries its own,
  *      held by the pairing test: the shape is shared, the words are not;
@@ -140,7 +140,7 @@ function objectOf(value) {
     : {};
 }
 
-/** Only a line whose kind subscribes this plugin reaches the offer at all: the host gate reads the declaration's `applies_to`, so no judgement lives in this file. */
+/** Whether this plugin is asked at all is the host's business (its switch, and the declaration's `requires` against the installed parents), so no judgement of that lives in this file. */
 
 // ── Judgement ────────────────────────────────────────────────────────────────
 
@@ -165,7 +165,7 @@ function wired(metric, values, lines) {
  * line, the number is under the line, and this metric's node is still open — one identity has one live
  * node at a time (the dedupe reads the `inserted_by` cell the landed node carries). Whether this plugin
  * is asked at all is not one of them: the host's gates (`enable_knob`, and the declaration's
- * `applies_to` against the line's `kind`) are answered before this door is knocked on.
+ * `requires` against the installed parents) are answered before this door is knocked on.
  *
  * Asking the pool late is deliberate: a line with nothing drawn on it does not read the pool at all.
  */

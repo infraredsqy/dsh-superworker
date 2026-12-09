@@ -16,8 +16,8 @@ describe('how tight the read is: only a wrong layer and an unreadable file stop 
       expect(await config.get('max_agents')).toEqual({ value: 3, source: 'builtin' });
       seedProjectConfig(root, '{"max_agents": 4.0}');
       expect(await config.get('max_agents')).toEqual({ value: 3, source: 'builtin' });
-      seedProjectConfig(root, '{"test_tier": "nonsense", "max_agents": 4}');
-      expect(await config.get('test_tier')).toEqual({ value: 'full', source: 'builtin' });
+      seedProjectConfig(root, '{"on_review_limit": "nonsense", "max_agents": 4}');
+      expect(await config.get('on_review_limit')).toEqual({ value: 'stop', source: 'builtin' });
       expect((await config.list())['max_agents']).toEqual({ value: 4, source: 'project' });
       // A number written as a string still reads: the gate is the same on both sides.
       seedProjectConfig(root, '{"max_agents": "3"}');
@@ -57,11 +57,11 @@ describe('how tight the read is: only a wrong layer and an unreadable file stop 
     try {
       seedProjectConfig(root, '{"someone_elses": 1, "max_agents": 2}');
       expect((await config.list())['max_agents']).toEqual({ value: 2, source: 'project' });
-      await config.set('test_tier', 'minimal', { project: true });
+      await config.set('on_review_limit', 'continue', { project: true });
       const kept = JSON.parse(projectConfigText(root)) as Record<string, unknown>;
       expect(kept['someone_elses']).toBe(1);
       expect(kept['max_agents']).toBe(2);
-      expect(kept['test_tier']).toBe('minimal');
+      expect(kept['on_review_limit']).toBe('continue');
     } finally {
       cleanup(root);
     }

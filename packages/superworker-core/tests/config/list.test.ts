@@ -12,7 +12,8 @@ describe('list: every setting with its value and source', () => {
     try {
       const listed = await config.list();
       expect(listed['max_agents']).toEqual({ value: 3, source: 'builtin' });
-      expect(listed['test_tier']).toEqual({ value: 'full', source: 'builtin' });
+      expect(listed['on_review_limit']).toEqual({ value: 'stop', source: 'builtin' });
+      expect(listed['node_review_rounds']).toEqual({ value: 'unlimited', source: 'builtin' });
       expect(listed['worktree_mode']).toEqual({ value: 'off', source: 'builtin' });
       expect(listed['sandbox_number']).toEqual({ value: null, source: 'builtin' });
       // One entry per key the wide chain can carry, no more and no fewer: a knob only a narrow layer
@@ -32,9 +33,9 @@ describe('list: every setting with its value and source', () => {
   it('list and get speak with the same mouth: each entry of the list is exactly what get answers', async () => {
     const { root, config } = await makeProject(DECLARED);
     try {
-      await config.set('test_tier', 'minimal', { project: true });
+      await config.set('on_review_limit', 'continue', { project: true });
       const listed = await config.list();
-      expect(listed['test_tier']).toEqual(await config.get('test_tier'));
+      expect(listed['on_review_limit']).toEqual(await config.get('on_review_limit'));
     } finally {
       cleanup(root);
     }

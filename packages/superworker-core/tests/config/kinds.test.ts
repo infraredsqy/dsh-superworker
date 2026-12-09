@@ -53,14 +53,14 @@ describe('kinds and refusals', () => {
   it('word bounds: a word outside the vocabulary is refused, and the refusal names the vocabulary', async () => {
     const { root, config } = await makeProject();
     try {
-      const refusal = await refusalOf(() => config.set('test_tier', 'ful', { project: true }));
+      const refusal = await refusalOf(() => config.set('on_review_limit', 'halt', { project: true }));
       expect(refusal.code).toBe('invalid_value');
-      expect(refusal.message).toContain('full');
-      expect(refusal.message).toContain('minimal');
-      const offRefusal = await refusalOf(() => config.set('test_tier', 'off', { project: true }));
+      expect(refusal.message).toContain('stop');
+      expect(refusal.message).toContain('continue');
+      const offRefusal = await refusalOf(() => config.set('on_review_limit', 'off', { project: true }));
       expect(offRefusal.code).toBe('invalid_value');
-      await config.set('test_tier', 'minimal', { project: true });
-      expect(projectConfigText(root)).toBe('{\n  "test_tier": "minimal"\n}');
+      await config.set('on_review_limit', 'continue', { project: true });
+      expect(projectConfigText(root)).toBe('{\n  "on_review_limit": "continue"\n}');
     } finally {
       cleanup(root);
     }

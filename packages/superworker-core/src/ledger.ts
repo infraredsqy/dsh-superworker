@@ -8,7 +8,6 @@ import { recordPaths } from './paths.ts';
 import { cleanTemp } from './tempclean.ts';
 import type { CleanTempOptions, CleanTempReport } from './tempclean.ts';
 import type {
-  CycleKind,
   CycleRecord,
   MicroTimestamp,
   NodeMode,
@@ -292,12 +291,10 @@ export interface DagNamespace {
 
 // ── cycles: lines ────────────────────────────────────────────────────────────
 
-/** Set up a line: the id is required; the work kind defaults to `code` (a `code` line writes no `kind` key at all). */
+/** Set up a line: the id is required; no key beyond what was stated lands on the record. */
 export interface CycleCreateInput {
   id: string;
   title?: string;
-  /** The line's work kind: what type-scoped plugins match their `applies_to` against; `none` subscribes none of them. */
-  kind?: CycleKind;
 }
 
 /** Set up a line and color and pin its opening nodes: the nodes are the line's first subgraph, the ready ones are pinned up to `parallel`. */
