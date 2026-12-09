@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -164,6 +164,45 @@ describe('dispatch preparation: landing spots and idempotence', () => {
     expect(doc).not.toContain('User instructions in effect');
     // The verified facts end with the settings readings: nothing was appended after them.
     expect(doc.trimEnd().split('\n').at(-1)).toBe('- max_agents=3');
+  });
+});
+
+describe('dispatch preparation: the code items follow the kit switch', () => {
+  /**
+   * The dispatchable scene with the code kit installed by copy (the shape a real workspace carries):
+   * the kit's declaration is what makes `code` / `test_tier` nameable and the test-audit reading a
+   * ticket slot, so the switch's word is what decides whether any of it is asked.
+   */
+  async function stageKitScene(): Promise<{ root: string; superworker: ReturnType<typeof open> }> {
+    const root = freshRoot();
+    const staged = await stageDispatchable(root);
+    cpSync(join(SHIPPED, 'code'), join(root, 'plugins', 'code'), { recursive: true });
+    return { root, superworker: staged.superworker };
+  }
+
+  const prepare = (root: string) =>
+    prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home'), pluginsDir: SHIPPED });
+
+  it('code = off: the run doc names no verification tier, and the handoff template asks for no reading', async () => {
+    const { root, superworker } = await stageKitScene();
+    await superworker.config.set('code', 'off', { project: true });
+    const prepared = await prepare(root);
+    const doc = readFileSync(prepared.nodes[0]!.run_doc, 'utf8');
+    // The tier is a code-engineering fact: a general workspace's checked facts name no such setting,
+    // while the settings that are not the kit's keep their lines.
+    expect(doc).not.toContain('test_tier');
+    expect(doc).toContain('- worktree_mode=');
+    expect(doc).toContain('- max_agents=');
+    // The ticket asks for nothing to measure: the kit reading hangs off a plugin whose parent is off.
+    expect(prepared.nodes[0]!.handoff_template).not.toContain('reading');
+    expect(prepared.nodes[0]!.handoff_template).not.toContain('test_seconds');
+  });
+
+  it('code = on: the run doc carries the tier, and the template asks for the kit reading', async () => {
+    const { root } = await stageKitScene();
+    const prepared = await prepare(root);
+    expect(readFileSync(prepared.nodes[0]!.run_doc, 'utf8')).toContain('- test_tier=full');
+    expect(prepared.nodes[0]!.handoff_template).toContain('"test_seconds":');
   });
 });
 

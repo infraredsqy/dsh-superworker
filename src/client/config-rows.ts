@@ -58,17 +58,12 @@ export const SCOPE_WORDS: Readonly<Record<ConfigScope, WordKey>> = {
 export const UNLIMITED_VALUE = 'unlimited'
 
 /**
- * The two starter presets' field tables, as the values a one-press completion writes onto the
- * project layer. The engine owns the table; this copy exists because the browser half cannot reach
- * the engine's module, and the guard test in `tests/` reads both and refuses a drift — the table is
- * stated once per side, and never silently.
+ * The two starter presets' names, as this side spells them: the words the standing's facts carry,
+ * and the keys `words.ts` reads the readers' names from. The field tables themselves live on the
+ * engine alone — the completion press runs on the host, off the engine's own table — so this side
+ * states no second copy of them.
  */
 export type StarterPresetName = 'code' | 'general'
-
-export const PRESET_FIELDS: Readonly<Record<StarterPresetName, Readonly<Record<string, string>>>> = {
-  code: { code: 'on', node_review_rounds: 'unlimited', review_auto: 'on' },
-  general: { code: 'off', node_review_rounds: '0', review_auto: 'off' },
-}
 
 /** Whether the kit's switch is in force on the chain a reading states: absent predates the kit, and gates nothing. */
 function kitSwitchOf(entries: Readonly<Record<string, ConfigEntry>>): ConfigEntry | undefined {
@@ -146,6 +141,18 @@ export const CONFIG_PLUGINS: readonly ConfigPlugin[] = [
   { switches: ['review_auto'], limit: 'max_review_rounds' },
   { switches: ['file_split'], limit: 'split_line_threshold', parent: 'code' },
 ]
+
+/**
+ * The pluggable plugin ids that hang under the kit: the ids whose switch spellings a `parent: 'code'`
+ * plugin declares, derived from the two tables above rather than stated a second time. The settings
+ * drawer grays them while the kit switch reads off, installed or not — a plugin that is not loaded
+ * prints no knob of its own, so its declaration's `requires` cell cannot speak for it and the kit
+ * switch is the only witness left.
+ */
+export const KIT_DEPENDENT_IDS: readonly string[] = Object.entries(PLUGIN_SWITCH_KEYS)
+  .filter(([, switches]) =>
+    CONFIG_PLUGINS.some((plugin) => plugin.parent === 'code' && plugin.switches.some((key) => switches.includes(key))))
+  .map(([id]) => id)
 
 /**
  * What a switch or a limit row knows about the plugin it belongs to: both rows of one plugin carry

@@ -10,26 +10,25 @@
  * No UI snapshots are locked; what is pinned is what could silently drift: a key present in the
  * reading losing its row (or growing a second one), a closed plugin's limit standing open, a
  * retired line-kind word drawing a row of its own, a warning light that cannot be acted on, a
- * dropdown settling on its first option when the reading has no value, a dependent plugin standing
- * alive while the kit it hangs under reads off, and the one-press completion writing a field table
- * that has drifted from the engine's own.
+ * dropdown settling on its first option when the reading has no value, and a dependent plugin
+ * standing alive while the kit it hangs under reads off.
  *
  *   node --test tests/client-config.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { STARTER_PRESETS } from 'superworker-core'
 import {
   configPageOf,
   CONFIG_PLUGINS,
   dependencyGateOf,
+  KIT_DEPENDENT_IDS,
   KNOWN_CONFIG_ROWS,
   KIT_KNOB_KEYS,
   LINE_COMMON_KEYS,
   linePageOf,
   overriddenOn,
   pickState,
-  PRESET_FIELDS,
+  PLUGIN_SWITCH_KEYS,
   PROJECT_COMMON_KEYS,
   PROJECT_REVIEW_KEYS,
   PROJECT_SETTINGS_KEYS,
@@ -478,18 +477,23 @@ test('a reading with nothing in it draws nothing at all — no head over nothing
   })
 })
 
-/* ── The starter preset's field table: the completion copy guards its parity ───────────────── */
+/* ── The kit block's own shape ──────────────────────────────────────────────── */
 
-test('the one-press completion writes the engine\'s own preset fields, spelled the way a config write takes them', () => {
-  for (const name of ['code', 'general']) {
-    const engine = STARTER_PRESETS[name]
-    assert.deepEqual(PRESET_FIELDS[name], Object.fromEntries(Object.entries(engine).map(([key, value]) => [key, String(value)])),
-      `${name}: the client copy states the same fields, as the same words the tool takes`)
-  }
+test('the kit block states its own knobs, and the ids that hang under it come off the two tables', () => {
   assert.equal(KNOWN_CONFIG_ROWS.code.kind, 'toggle', 'the kit switch draws as the toggle it is')
   assert.equal(KNOWN_CONFIG_ROWS.node_review_rounds.blankUnlimited, true, 'the node cap\'s empty box is the engine\'s no-bound')
   assert.equal(KNOWN_CONFIG_ROWS.node_review_rounds.min, 0)
   assert.deepEqual(KIT_KNOB_KEYS, ['code', 'test_tier', 'doc_sync'], 'the kit block\'s own knobs, in reader order')
+  /* The settings drawer's grayed set is derived, not stated a second time: the ids whose switch
+   * spellings a `parent: 'code'` plugin declares. */
+  assert.deepEqual([...KIT_DEPENDENT_IDS].sort(), ['file-split', 'issue', 'test-audit'],
+    'the kit\'s children are the ids PLUGIN_SWITCH_KEYS names whose parent is the kit')
+  for (const id of Object.keys(PLUGIN_SWITCH_KEYS)) {
+    const switches = PLUGIN_SWITCH_KEYS[id]
+    const parented = CONFIG_PLUGINS.some((plugin) => plugin.parent === 'code'
+      && plugin.switches.some((key) => switches.includes(key)))
+    assert.equal(KIT_DEPENDENT_IDS.includes(id), parented, `${id}: the derived set agrees with the tables`)
+  }
 })
 
 /* ── The words: both languages carry the page's vocabulary ─────────────────────────────────── */

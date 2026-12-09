@@ -11,6 +11,7 @@ import { launchPromptPath, nodeRunDocPath, nodeSpecPath, recordPaths } from './p
 import type { RecordPaths } from './paths';
 import { planNext, promptTextOf, pyList, short } from './planner';
 import { pluginAssemblyOf, type PluginAssembly } from './plugins/assembly';
+import { requiresOf, usable } from './plugins/declare';
 import { declaredKnobSpecs, readingsOf } from './plugins/tables';
 import type { PluginFolder } from './plugins/types';
 import type { CycleRecord, NodeRecord } from './types';
@@ -29,8 +30,10 @@ import type { CycleRecord, NodeRecord } from './types';
  *   (`<record>/nodes/<node>/run.md`). Its sections follow the run.md reading — "what was done",
  *   "self-decisions", "known unresolved", "verified facts" are the four fixed sections; this
  *   preparation step fills in "verified facts" (the node's mode/weight, the spec's location and
- *   its `method:` line, this line's Policy/holding, and three settings readings), and the
- *   other three sections are left for this round's session to write. Every word comes from records and
+ *   its `method:` line, this line's Policy/holding, and the settings readings), and the
+ *   other three sections are left for this round's session to write. The verification tier is a
+ *   code-engineering fact: it is spelled only while the kit's own switch reads on, so a general
+ *   (`code = off`) workspace's facts name no code settings. Every word comes from records and
  *   the spec, nothing is improvised; the first preparation sets the document up by exclusive creation
  *   and later ones leave it alone (once written it belongs to the session), and a repeated preparation
  *   does not produce a second one.
@@ -102,7 +105,8 @@ function shown(value: ConfigValue | null): string {
  * this library prints a command line (the engine has none), so the same sheet is written as text here
  * from the library's three
  * inputs (the verdict, a one-line account, the outputs object). `readings` are the cells this line is
- * configured to measure (a plugin-declared reading with `source: ticket`, where `when_knob` has a value
+ * configured to measure (a plugin-declared reading with `source: ticket`, whose declaring plugin may ask
+ * this round — its own switch and every `requires` ancestor in force — and whose `when_knob` has a value
  * in force on the chain); when there are any, one more
  * cell `"reading"` is carried at the end in declaration order — nothing to measure means nobody reports a
  * number (`_reading_slots`: the question in the cell comes from the declaration's own `ask`, and the key
@@ -133,10 +137,19 @@ export function handoffTemplate(
 
 /**
  * The cells this line is configured to measure: the readings declared with `source: ticket` (only the
- * session that ran the verification can measure those) whose `when_knob` has a value in force on the whole
- * chain, in declaration order. The gate on values follows `ticket_readings`: written on some layer, or the
- * declaration gives a factory default — both count as "in force"; when nobody on the chain says anything and
- * there is no default, measuring it would be judged by no one, so it is not asked.
+ * session that ran the verification can measure those), in declaration order, that pass two gates on
+ * one resolved chain.
+ *
+ * - **The declaring plugin may ask this round.** The same judgment the plugin host's door makes, read
+ *   off the chain instead of a live context: the declaring plugin's own switch is on, and every parent
+ *   its `requires` names — transitively, with a visited set so a hand-written cycle costs one pass —
+ *   is installed, usable, and on with its own switch. A workspace whose kit is off asks nobody to
+ *   measure a code-engineering number: the slot's question would hang in a template no plugin of this
+ *   line can judge, so `code = off` silences it with the rest.
+ * - **The value is in force.** The `when_knob` gate follows `ticket_readings`' own rule: written on
+ *   some layer, or the declaration gives a factory default — both count as "in force"; when nobody on
+ *   the chain says anything and there is no default, measuring it would be judged by no one, so it is
+ *   not asked.
  *
  * `chain` is the whole-chain reading the caller already resolved (a dispatch preparation reads the chain
  * once for all its slots): handed in, the chain is not read again here and only the named node's own layer
@@ -155,9 +168,9 @@ export async function ticketReadings(
 ): Promise<Array<{ readonly key: string; readonly ask: string }>> {
   const entries = readingsOf(folders).filter((entry) => entry.source === 'ticket');
   if (entries.length === 0) return [];
-  if (entries.every((entry) => entry.whenKnob === '')) {
-    return entries.map((entry) => ({ key: entry.key, ask: entry.ask }));
-  }
+  const byName = new Map(folders.map((folder) => [folder.name, folder] as const));
+  // One chain answers both gates — the `when_knob` values and every switch the dependency walk reads —
+  // so it is folded once here; a caller that hands its own copy in spares the second read.
   const declaredKnobs = declaredKnobSpecs(folders);
   const effective = options.chain === undefined
     ? await resolveConfig(root, {
@@ -173,8 +186,42 @@ export async function ticketReadings(
           declaredKnobs,
           node: options.node,
         });
+  // The dependency answers are worked out once per plugin: the walk from one declaration visits every
+  // ancestor it names, so two slots of one line do not walk the same chain twice.
+  const holds = new Map<string, boolean>();
+  const mayAsk = (name: string): boolean => {
+    const known = holds.get(name);
+    if (known !== undefined) return known;
+    // Walked, not recursed, and marked as visited on the way in: a `requires` cycle hand-written into
+    // two declarations (declare.ts refuses self-references, not mutual ones) ends the walk after one
+    // pass instead of hanging the preparation.
+    const visited = new Set<string>();
+    const pending = [name];
+    let answer = true;
+    while (pending.length > 0 && answer) {
+      const current = pending.pop()!;
+      if (visited.has(current)) continue;
+      visited.add(current);
+      const folder = byName.get(current);
+      // Not installed (a disabled parent is not loaded either), or a declaration that cannot be
+      // honoured: neither is a parent this chain can stand on.
+      if (folder === undefined || !usable(folder)) {
+        answer = false;
+        break;
+      }
+      const key = switchKeyOf(folder);
+      if (key !== '' && effective[key]?.value === 'off') {
+        answer = false;
+        break;
+      }
+      pending.push(...requiresOf(folder));
+    }
+    holds.set(name, answer);
+    return answer;
+  };
   const out: Array<{ key: string; ask: string }> = [];
   for (const entry of entries) {
+    if (!mayAsk(entry.plugin)) continue;
     if (entry.whenKnob !== '') {
       const reading = effective[entry.whenKnob];
       if (reading === undefined || reading.value === null || reading.value === undefined) continue;
@@ -182,6 +229,12 @@ export async function ticketReadings(
     out.push({ key: entry.key, ask: entry.ask });
   }
   return out;
+}
+
+/** The switch a declaration enables (`enable_knob`); the empty word when it states none and is always on. */
+function switchKeyOf(folder: PluginFolder): string {
+  const key = (folder.decl as Record<string, unknown> | null)?.enable_knob;
+  return typeof key === 'string' ? key : '';
 }
 
 /** The `method: <skill name>` line in the spec text; a missing or unreadable file has no such line to cite. */
@@ -246,7 +299,9 @@ function buildRunDoc(input: {
     ...(method === null ? [] : [`- method: ${method}`]),
     `- cycle ${cycle.id}: Policy: ${policyText}, ` +
       `holding=${pyList(holding)}`,
-    `- test_tier=${shown(knobs.test_tier)}`,
+    // The verification tier is the code kit's own fact: a line the kit does not carry — no switch in
+    // force, or one that reads off — spells no such setting, the way it names no code plugin either.
+    ...(knobs.test_tier === null ? [] : [`- test_tier=${shown(knobs.test_tier)}`]),
     `- worktree_mode=${shown(knobs.worktree_mode)}`,
     `- max_agents=${shown(knobs.max_agents)}`,
   ];
@@ -336,7 +391,9 @@ export async function prepareDispatch(
         ? chain['model']!.value as string
         : undefined,
       knobs: {
-        test_tier: chain['test_tier']?.value ?? null,
+        // The tier is named only while the kit is mounted and on: the knob's value alone is not the
+        // question, the workspace carrying code work is. Off or absent, the run doc carries no tier.
+        test_tier: chain['code']?.value === 'on' ? chain['test_tier']?.value ?? null : null,
         worktree_mode: chain['worktree_mode']?.value ?? null,
         max_agents: chain['max_agents']?.value ?? null,
       },

@@ -388,6 +388,19 @@ export function usable(folder: PluginFolder): boolean {
   return declOf(folder) !== null && folderProblems(folder).length === 0;
 }
 
+/**
+ * The parent plugin names a declaration's `requires` cell states, as words: an absent or misshapen cell
+ * names none (the shape is `declarationProblems`' to name, and the gates stay tolerant of it), an empty
+ * word inside the list is dropped the same way. One reader, because the host's door walks this cell
+ * transitively and the ticket template asks the same question of a reading's declaring plugin.
+ */
+export function requiresOf(folder: PluginFolder): readonly string[] {
+  const requires = (folder.decl as Record<string, unknown> | null)?.requires;
+  return Array.isArray(requires)
+    ? requires.filter((word): word is string => typeof word === 'string' && word !== '')
+    : [];
+}
+
 function claimedNames(
   folders: readonly PluginFolder[],
   groupKey: string,

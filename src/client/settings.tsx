@@ -10,7 +10,7 @@
  * level, the starter preset new workspaces begin with, and — folded, with the plugin switches —
  * the machine defaults of the per-node review, the code kit's own switch, and the dependency state
  * of the plugins that hang under it: while the kit switch reads off, those plugins' rows stand
- * grayed under a word that says what they wait for. Those read and write through the port, the one
+ * grayed — installed or not — under a word that says what they wait for. Those read and write through the port, the one
  * road the engine answers settings verbs on, and they borrow the current session's workspace for
  * it. It reads the same settings form as the panel, so flipping the injection switch changes that
  * injection on the spot. A pane's own filter (which history a list page puts back) is the pane's
@@ -24,7 +24,7 @@ import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
 import { bridgedSessions } from './session-bridge.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
-import { dependencyGateOf, PLUGIN_SWITCH_KEYS, UNLIMITED_VALUE } from './config-rows.ts'
+import { dependencyGateOf, KIT_DEPENDENT_IDS, PLUGIN_SWITCH_KEYS, UNLIMITED_VALUE } from './config-rows.ts'
 import { failureOf } from './failure.ts'
 import type { Failure } from './failure.ts'
 import type { Load as LoadOf } from './outcome.ts'
@@ -97,6 +97,11 @@ export interface SettingsSectionProps {
 function Row(props: {
   readonly label: string
   readonly desc: string
+  /**
+   * The id the description line carries, when a control states it as its description
+   * (`aria-describedby`): an id that names nothing would leave the box described by silence.
+   */
+  readonly descId?: string | undefined
   readonly control: React.ReactNode
   readonly disabled?: boolean | undefined
   readonly tag?: string | undefined
@@ -110,7 +115,7 @@ function Row(props: {
             ? <span className="superworker-settings-tag">{props.tag}</span>
             : null}
         </div>
-        <span className="superworker-settings-desc">{props.desc}</span>
+        <span className="superworker-settings-desc" id={props.descId}>{props.desc}</span>
       </div>
       {props.control}
     </div>
@@ -283,6 +288,13 @@ function useMachineLayer(port: PanelPort | undefined): MachineLayer {
         },
       )
     },
+    /* No write of its own — just the re-read: an installation toggle changes which knobs the engine
+     * prints on this layer (a plugin that is not loaded prints none), so the rows are re-asked right
+     * after one, and the drawer never reasons over a reading the switches just left behind. */
+    refresh: () => {
+      if (port === undefined || !connected) return
+      setTick((round) => round + 1)
+    },
   }
 }
 
@@ -298,6 +310,8 @@ interface MachineLayer {
   readonly failure: Failure | null
   /** Write one knob onto the machine layer, then read it back. */
   write(key: string, value: string): void
+  /** Read the machine layer again, without writing: the reading follows a change made outside it. */
+  refresh(): void
 }
 
 /**
@@ -391,6 +405,9 @@ function MachineNumberRow(props: {
             placeholder={unlimited ? t('config.unlimited') : undefined}
             label={t(props.label)}
             describedBy={`superworker-settings-num-${props.knob}`}
+            /* The section's own box: this sheet is the one source of its face (the page root that
+             * states the shared box does not load here), so the class is this page's own word. */
+            className="superworker-settings-numin"
             onCommit={(typed) => {
               if (typed.length === 0) {
                 if (unlimited) return true
@@ -407,7 +424,14 @@ function MachineNumberRow(props: {
             }}
           />
         )
-  return <Row label={t(props.label)} desc={t(props.desc)} control={control} />
+  return (
+    <Row
+      label={t(props.label)}
+      desc={t(props.desc)}
+      descId={`superworker-settings-num-${props.knob}`}
+      control={control}
+    />
+  )
 }
 
 /**
@@ -652,8 +676,14 @@ function AdvancedSection(props: {
     || props.machineEntries['on_review_limit'] !== undefined
   const kitPresent = props.machineEntries['code'] !== undefined
   /* Which plugins hang under the kit: the gate each one's own declaration states, read off the
-   * machine layer the same way the panel's configuration page reads it. */
+   * machine layer the same way the panel's configuration page reads it — plus the kit's own switch,
+   * which holds the door on every child it declares whether or not that child is loaded (a plugin
+   * that is not installed prints no knob of its own, so its declaration's `requires` cell cannot
+   * speak for it; the kit switch is the only witness left). A reading that prints no kit switch
+   * predates the kit, and gates nothing. */
   const gateOf = (id: PluggablePluginId): boolean => {
+    const kit = props.machineEntries['code']
+    if (kit !== undefined && kit.value !== 'on' && KIT_DEPENDENT_IDS.includes(id)) return true
     const keys = PLUGIN_SWITCH_KEYS[id]
     if (keys === undefined) return false
     for (const key of keys) {
@@ -672,6 +702,9 @@ function AdvancedSection(props: {
       PANEL_PREF_FIELDS.disabledPlugins,
       PLUGGABLE_PLUGIN_IDS.filter((candidate) => next.has(candidate)),
     )
+    /* The install change is live on the machine layer the moment the engine is asked again: the
+     * knobs an install adds (or takes away) are what the action rows and the gates below read. */
+    props.machine.refresh()
   }
 
   const resetDefaults = (): void => {

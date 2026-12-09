@@ -19,7 +19,7 @@ import type { CyclePolicies, CycleRecord } from './types.ts';
  *
  *     node      `<root>/.superworker/nodes/<id>/config.json`   one node's own round
  *     cycle     the `policies` slot of the line record one work line
- *     project   `<root>/.superworker/config.json`             travels with the project (init lays down an empty object)
+ *     project   `<root>/.superworker/config.json`             travels with the project (init lands the starter preset's fields there)
  *     global    `<home>/.superworker/config.json`             travels with this machine (nobody generates it for you)
  *     builtin   the `default` of the knob list       where it lands when nobody said anything
  *

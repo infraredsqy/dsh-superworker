@@ -6,7 +6,8 @@
  * stubbed at the port (the real roads shell out to the engine); what is pinned is what could
  * silently drift: a machine knob the reading does not hold drawing a row of its own, the preset
  * choice writing the wrong key, a dependent plugin promising an effect its parent's gate refuses,
- * and the kit switch graying itself.
+ * the kit switch graying itself — installed children and uninstalled ones alike — the described-by
+ * of the number box pointing at a real element, and an install toggle followed by a fresh read.
  *
  * Needs `lib/client.js`; run `npm run bundle:client` first, or this file skips itself with the reason.
  *
@@ -82,9 +83,11 @@ async function openSection({ over = {} } = {}) {
 
   const reading = machineReading(over)
   const writes = []
+  let reads = 0
   const port = {
     source: 'remote',
     async readGlobalConfig() {
+      reads += 1
       return reading
     },
     async setGlobalConfig(_session, _root, key, value) {
@@ -112,6 +115,8 @@ async function openSection({ over = {} } = {}) {
     act,
     holder,
     writes,
+    /** How many times the machine layer was read so far. */
+    reads: () => reads,
     consoleErrors: [],
     settle: async () => {
       for (let round = 0; round < 3; round += 1) {
@@ -128,6 +133,9 @@ async function openSection({ over = {} } = {}) {
 const switchRows = (holder) => [...holder.querySelectorAll('.superworker-settings-plugin-group')]
 const rowNamed = (holder, word) => [...holder.querySelectorAll('.superworker-settings-row, .superworker-settings-plugin-row')]
   .find((row) => row.querySelector('.superworker-settings-label')?.textContent === word)
+/** One plugin's group, found by the pluggable id the row prints beside its name. */
+const groupOf = (holder, id) => switchRows(holder)
+  .find((group) => [...group.querySelectorAll('.superworker-settings-plugin-id')].some((span) => span.textContent === id))
 /** The preset row's select, found by the row key's own word — the answer row's select must never answer for it. */
 const presetSelect = (holder) => holder.querySelector(`select[aria-label="${t('settings.preset.label')}"]`)
 
@@ -166,6 +174,12 @@ test('the machine defaults stand in the fold: the review cap reads unlimited as 
     const box = [...mounted.holder.querySelectorAll('.superworker-numin')][0]
     assert.notEqual(box, undefined, 'the review cap draws as a number box')
     assert.equal(box.getAttribute('placeholder'), '不限制', 'an unlimited reading says so in the empty box')
+    /* The box names its description, and the description answers: an aria-describedby that points at
+     * nothing describes with silence. */
+    const described = box.getAttribute('aria-describedby')
+    assert.ok(described, 'the number box names what describes it')
+    assert.notEqual(mounted.window.document.getElementById(described), null,
+      'the named description is a real element on the page')
     const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLInputElement.prototype, 'value').set
 
     /* A typed whole number lands on the machine layer. */
@@ -261,6 +275,56 @@ test('a machine reading that predates the kit and the review defaults draws neit
     for (const row of switchRows(mounted.holder)) {
       assert.equal(row.classList.contains('is-gated'), false, 'nothing gates when no kit switch was ever printed')
     }
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('the kit off grays its children even when they are not installed: the switch is the only witness left', { skip: bundleSkip }, async () => {
+  /* The factory shape: `review`, `file-split` and `test-audit` start uninstalled, so the engine
+   * prints no knob of theirs — the reading holds only the kit's switch, and that switch is off.
+   * A plugin that is not loaded cannot speak through a `requires` cell of its own; the kit switch
+   * is what holds the door on it. */
+  const mounted = await openSection({
+    over: { file_split: undefined, test_audit: undefined },
+  })
+  try {
+    await mounted.act(async () => { mounted.holder.querySelector('.superworker-settings-adv-trigger').click() })
+    await mounted.settle()
+
+    for (const id of ['issue', 'file-split', 'test-audit']) {
+      const group = groupOf(mounted.holder, id)
+      assert.notEqual(group, undefined, `${id} draws a group of its own`)
+      assert.equal(group.classList.contains('is-gated'), true, `${id} grays while the kit reads off, installed or not`)
+      assert.equal(group.querySelector('.superworker-settings-switch')?.disabled, true, `${id}'s switch stands dead`)
+      assert.ok(group.textContent.includes(t('settings.plugin.needs-kit')), `${id} says what it waits for`)
+    }
+    /* Nobody's dependent stays alive: the drawer gates by the kit, not by installation. */
+    for (const id of ['instruction', 'spark']) {
+      const group = groupOf(mounted.holder, id)
+      assert.equal(group.classList.contains('is-gated'), false, `${id} is nobody's dependent`)
+      assert.equal(group.querySelector('.superworker-settings-switch')?.disabled, false, `${id}'s switch answers`)
+    }
+    assert.deepEqual(mounted.consoleErrors, [])
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('toggling an install switch re-reads the machine layer, so the reading follows the knobs an install moves', { skip: bundleSkip }, async () => {
+  const mounted = await openSection()
+  try {
+    await mounted.act(async () => { mounted.holder.querySelector('.superworker-settings-adv-trigger').click() })
+    await mounted.settle()
+    const first = mounted.reads()
+    assert.ok(first > 0, 'the page reads the machine layer to draw')
+
+    const group = groupOf(mounted.holder, 'instruction')
+    await mounted.act(async () => { group.querySelector('.superworker-settings-switch').click() })
+    await mounted.settle()
+
+    assert.equal(mounted.reads(), first + 1, 'the toggle is followed by one fresh machine-layer read')
+    assert.deepEqual(mounted.consoleErrors, [])
   } finally {
     await mounted.unmount()
   }

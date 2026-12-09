@@ -35,7 +35,7 @@ import { NEVER_ABORT, readReading } from './records.ts'
 import { aliveAgentIds, disabledPluginsOf, modelRoutesOf, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
 import { sparkAddLine, sparkDropLine } from './spark-lines.ts'
-import { backfillProjectPresetLines, runWords, starterPresetNamed, starterPresetSetLine } from './write.ts'
+import { backfillProjectPresetLines, runWords, starterPresetNamed } from './write.ts'
 
 /**
  * The word a panel scope is forwarded as: the vocabulary belongs to the instruction plugin
@@ -68,7 +68,6 @@ const REMOTE_METHODS: readonly string[] = [
   'unsetLineConfig',
   'readGlobalConfig',
   'setGlobalConfig',
-  'setGlobalStarterPreset',
   'backfillProjectPreset',
   'readSessions',
   'openNodeSession',
@@ -598,27 +597,6 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
     const root = await this.#globalRoot(sessionId, argument)
     const outcome = await runWords(root, ['config', 'set', key, value, '--global'], disabledPluginsOf(this.#config))
-    this.#pump.stir(root)
-    return outcome
-  }
-
-  /**
-   * Write the machine layer's starter preset — the choice that names what a *new* workspace begins
-   * with. The value is one of the two preset words, judged against the engine's own list before any
-   * write: a word outside it is refused at this boundary and nothing lands. The write itself is the
-   * engine's own `config set` on the machine layer, at the same root {@link setGlobalConfig} runs
-   * at, so a panel watching that tree wakes on it.
-   *
-   * The parameter list stays on one line with no trailing comma, same reason as `read`.
-   * @param workspaceRoot - The workspace root to resolve against; an empty string falls back to the session's root or home directory.
-   * @param preset - The starter preset's name (`code` or `general`).
-   */
-  async setGlobalStarterPreset(sessionId: SessionId, workspaceRoot: string, preset: string): Promise<RecordOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    if (!starterPresetNamed(preset)) return { ok: false, code: 'arg-not-allowed', detail: 'preset' }
-    const root = await this.#globalRoot(sessionId, argument)
-    const outcome = await runWords(root, starterPresetSetLine(preset), disabledPluginsOf(this.#config))
     this.#pump.stir(root)
     return outcome
   }

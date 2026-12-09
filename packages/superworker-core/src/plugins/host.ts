@@ -1,7 +1,7 @@
 import type { NormalizedOffer, PluginContext, PluginFolder, PluginTiming } from './types';
 import type { PluginAssembly } from './assembly';
 import { warnLine } from './context';
-import { usable } from './declare';
+import { requiresOf, usable } from './declare';
 import { doorOf, doorWarningLine, noDoor, noneThisRound } from './doors';
 import { implOf } from './scan';
 
@@ -17,12 +17,17 @@ import { implOf } from './scan';
  * plugin and nothing its implementation says counts; an unreadable switch counts as off — a plugin whose own
  * switch is broken is not a plugin that should be acting.
  *
- * **`requires` is the dependency, gated in the same place**: a declaration naming parent plugins is asked only
- * while every parent is installed (a disabled parent is not loaded, so it reads as absent), usable, and on with
- * its own `enable_knob` at the level in force. The gate is silent — a dependency that does not hold skips the
- * plugin this round without a word, because "the workspace does not carry the code suite" is a shape of the
- * workspace, not a fault of the plugin; only a parent switch that cannot be *read* leaves a line, so the one
- * anomaly worth naming is.
+ * **`requires` is the dependency, gated in the same place, and it is transitive.** A declaration naming parent
+ * plugins is asked only while every parent is installed (a disabled parent is not loaded, so it reads as
+ * absent), usable, and on with its own `enable_knob` at the level in force — and the same question is walked
+ * up the whole chain: a grandparent that is absent, broken, or off holds the door on the child just the same,
+ * because a parent that cannot act this round is no parent to stand on. The walk carries a visited set, so a
+ * `requires` cycle hand-written into two declarations ends after one pass instead of hanging the round. The
+ * gate is silent — a dependency that does not hold skips the plugin this round without a word, because "the
+ * workspace does not carry the code suite" is a shape of the workspace, not a fault of the plugin; only a
+ * parent switch that cannot be *read* leaves a line, so the one anomaly worth naming is. The parent question
+ * is asked **before** the plugin's own switch: a child whose dependency already fails never triggers its own
+ * switch warning — the dependency is the reason it stayed silent, and no second line says otherwise.
  *
  * An offer's shape is checked here, before the graph edit happens: a half offer that got into the edit would
  * only blow up in the edit once the close has landed, which is the one moment the pipeline cannot take back.
@@ -47,11 +52,16 @@ async function enabled(folder: PluginFolder, ctx: PluginContext, warnings: strin
 
 /**
  * Whether this plugin's dependencies hold this round: a declaration without `requires` has no parent (asked
- * on its own merits); one with it is asked only while every named parent is in the folder table (installed;
- * a disabled parent is not loaded at all, so it reads as absent), usable (a broken declaration is no parent),
- * and on with its own `enable_knob` at the level in force. A parent that states no switch of its own is
- * always on. The gate is silent by design; a parent switch that cannot be *read* is the one anomaly that
- * leaves a line, naming the child that stayed silent because of it.
+ * on its own merits); one with it is asked only while every named parent — and every parent those name in
+ * turn, the whole ancestor chain — is in the folder table (installed; a disabled parent is not loaded at
+ * all, so it reads as absent), usable (a broken declaration is no parent), and on with its own
+ * `enable_knob` at the level in force. A parent that states no switch of its own is always on. The gate is
+ * silent by design; a parent switch that cannot be *read* is the one anomaly that leaves a line, naming the
+ * child that stayed silent because of it.
+ *
+ * The chain is walked, not recursed, and every name is marked on the way in: a mutual `requires` between two
+ * declarations (the closed-set check refuses a self-reference, not a pair) ends the walk after one pass
+ * instead of looping the round to death.
  */
 async function dependenciesHold(
   folder: PluginFolder,
@@ -59,14 +69,17 @@ async function dependenciesHold(
   ctx: PluginContext,
   warnings: string[],
 ): Promise<boolean> {
-  const requires = (folder.decl as Record<string, unknown> | null)?.requires;
-  if (!Array.isArray(requires)) return true; // absent, or a shape problem doctor reports; the gate stays tolerant
-  for (const parent of requires) {
-    if (typeof parent !== 'string' || parent === '') continue;
-    const parentFolder = byName.get(parent);
-    if (parentFolder === undefined) return false;
-    if (!usable(parentFolder)) return false;
-    const parentKey = (parentFolder.decl as Record<string, unknown> | null)?.enable_knob;
+  const visited = new Set<string>([folder.name]);
+  const pending = [...requiresOf(folder)];
+  while (pending.length > 0) {
+    const name = pending.pop()!;
+    if (visited.has(name)) continue; // a hand-written cycle costs one pass, not a hang
+    visited.add(name);
+    const parent = byName.get(name);
+    if (parent === undefined) return false;
+    if (!usable(parent)) return false;
+    pending.push(...requiresOf(parent));
+    const parentKey = (parent.decl as Record<string, unknown> | null)?.enable_knob;
     if (typeof parentKey !== 'string' || parentKey === '') continue;
     let value: unknown;
     try {
@@ -148,8 +161,8 @@ async function availableNames(
 }
 
 /**
- * The entry the two questions share: filter plugins by timing and action, ask the switch and the
- * dependencies, get the implementation, call the door, and leave one line per failure.
+ * The entry the two questions share: filter plugins by timing and action, ask the dependencies and then
+ * the switch, get the implementation, call the door, and leave one line per failure.
  *
  * A rehearsal (`preview`) asks the door's own preview instead (`offer_preview` / `check_preview`). A plugin that
  * declares a timing but ships no preview is skipped for this round with one WARNING: it still runs at the real
@@ -172,8 +185,10 @@ async function askDoors(
     if (decl === null || !available.has(folder.name)) continue;
     const record = decl as Record<string, unknown>;
     if (record.timing !== timing || record.action !== action) continue;
-    if (!(await enabled(folder, ctx, warnings))) continue;
+    // The parent question first: a dependency that already fails is why the plugin stays silent, so its
+    // own switch is never asked — and never warns — on a round its dependency closed the door.
     if (!(await dependenciesHold(folder, byName, ctx, warnings))) continue;
+    if (!(await enabled(folder, ctx, warnings))) continue;
     const impl = await implOf(folder);
     if (impl === null) continue; // a load failure is already recorded in the runtime problem table, which doctor reports.
     const call = (impl as Record<string, unknown>)[door];

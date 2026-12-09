@@ -20,14 +20,16 @@
  *   layer that cannot be read: `init` is the bottom line and does not refuse over it, so the raw
  *   read answers the factory default instead of throwing (the strict chain read answers the same for
  *   a sound file).
- * - **The standing is read-only.** `starterPresetStanding` hands the two structured facts a host
+ * - **The standing is read-only.** `starterPresetStanding` hands the structured facts a host
  *   needs — whether the project's explicit preset fields differ from the current global starter
- *   preset, and whether the project config carries no explicit `code` setting — plus the two names
- *   (the global one in force, the preset the project states, if either). The facts are compared at
+ *   preset, whether the project config carries no explicit `code` setting, and whether the config
+ *   file is there but no document could be taken from it — plus the two names (the global one in
+ *   force, the preset the project states, if either). The facts are compared at
  *   the explicit layer: a field the project does not state differs from the preset's value, and an
  *   explicit `code` setting is one the switch kind honours (`on` / `off`). A project config that
  *   cannot be read or parsed states nothing — the same tolerance the settings chain's host-side
- *   readers keep.
+ *   readers keep — and says so (`configUnreadable`): a fact judged over a file nobody can read
+ *   would misreport, so the readers that act on it ask this one first.
  */
 import { readJsonFile, jsonBytes, utf8Text } from './jsonio.ts';
 import { globalConfigPath, recordPaths } from './paths.ts';
@@ -85,7 +87,7 @@ export function starterPresetBody(name: StarterPresetName): string {
   return utf8Text(jsonBytes(STARTER_PRESETS[name]));
 }
 
-/** The standing of one project's starter preset against the machine's own: the two facts a host reads, plus the names behind them. */
+/** The standing of one project's starter preset against the machine's own: the facts a host reads, plus the names behind them. */
 export interface StarterPresetStanding {
   /** The starter preset the machine names for new workspaces (`starter_preset`, factory `code`). */
   readonly globalPreset: StarterPresetName;
@@ -95,6 +97,13 @@ export interface StarterPresetStanding {
   readonly differsFromGlobal: boolean;
   /** The project config carries no explicit `code` setting: no key, or a value the switch kind does not take (`on` / `off` are the two). */
   readonly missingCode: boolean;
+  /**
+   * The project config file is there, but no object document could be taken from it (unparsable bytes,
+   * JSON that is not an object, or a read that failed). The file states nothing, so every other fact of
+   * this standing is a guess over it — a reader that would act on one (a migration hint, a one-click
+   * write) asks this fact first and stays out of a file it cannot read.
+   */
+  readonly configUnreadable: boolean;
 }
 
 /** The options of `starterPresetStanding`: where the machine layer's home is (tests shut it into a temporary directory). */
@@ -104,10 +113,11 @@ export interface StarterPresetStandingOptions {
 
 /**
  * The read-only standing of one project: the global starter preset in force, the preset this
- * project's config states (if either), and the two facts a host acts on — the project's explicit
- * preset fields differing from that global preset, and the project config lacking an explicit `code`
- * setting (the legacy shape, the one the migration hint names). Nothing is written; a project config
- * that is absent, unreadable, or not an object reads as one stating nothing.
+ * project's config states (if either), and the facts a host acts on — the project's explicit preset
+ * fields differing from that global preset, the project config lacking an explicit `code` setting
+ * (the legacy shape, the one the migration hint names), and whether the config file is there but
+ * unreadable (the state over which no hint is honest). Nothing is written; a project config that is
+ * absent, unreadable, or not an object reads as one stating nothing.
  */
 export async function starterPresetStanding(
   root: string,
@@ -115,7 +125,7 @@ export async function starterPresetStanding(
 ): Promise<StarterPresetStanding> {
   const globalPreset = await globalStarterPreset(options.homeDir);
   const fields = STARTER_PRESETS[globalPreset];
-  const document = await projectConfigDocument(root);
+  const { document, unreadable } = await projectConfigDocument(root);
   const code = document?.['code'];
   const missingCode = !(code === 'on' || code === 'off');
   const differsFromGlobal =
@@ -130,18 +140,32 @@ export async function starterPresetStanding(
       }
     }
   }
-  return { globalPreset, projectPreset, differsFromGlobal, missingCode };
+  return { globalPreset, projectPreset, differsFromGlobal, missingCode, configUnreadable: unreadable };
 }
 
-/** The project config document as the raw JSON it is, or null when it is absent, unreadable, or not an object — a reading that never throws. */
-async function projectConfigDocument(root: string): Promise<Record<string, unknown> | null> {
+/**
+ * The project config document as the raw JSON object it states, with the reading's own third state:
+ * `document` is null when the file is absent or states no object, and `unreadable` is true only when
+ * the file is there but no document could be taken from it — unparsable bytes, JSON that is not an
+ * object, or a read that failed. The distinction is the whole point: an absent file is the legacy
+ * shape a migration hint may name, while a file that is there and cannot be read is a state the
+ * cells that own that file report, and a hint over it would be a guess.
+ */
+async function projectConfigDocument(
+  root: string,
+): Promise<{ readonly document: Record<string, unknown> | null; readonly unreadable: boolean }> {
   try {
     const read = await readJsonFile(recordPaths(root).configJson, 'config.json');
-    if (read.kind === 'present' && read.value !== null && typeof read.value === 'object' && !Array.isArray(read.value)) {
-      return read.value as Record<string, unknown>;
+    if (read.kind === 'present') {
+      if (read.value !== null && typeof read.value === 'object' && !Array.isArray(read.value)) {
+        return { document: read.value as Record<string, unknown>, unreadable: false };
+      }
+      // There, but not an object: the file answers, and it names no fields.
+      return { document: null, unreadable: true };
     }
   } catch {
-    // Unreadable or unparsable: the project states nothing here.
+    // Present but unparsable (or unreadable for another reason): no document can be taken from it.
+    return { document: null, unreadable: true };
   }
-  return null;
+  return { document: null, unreadable: false };
 }

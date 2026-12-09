@@ -104,7 +104,7 @@ export {
 export interface LedgerInitOptions {
   /**
    * Besides the default action, reset `.superworker/config.json` to the way a fresh init lands it —
-   * the starter preset's fields (or, without one resolvable, the empty object) — so what a person
+   * the starter preset's fields — so what a person
    * wrote is cleared: use it sparingly. The layout files are rewritten from the constants whenever
    * they differ by default, and force does not govern them.
    */

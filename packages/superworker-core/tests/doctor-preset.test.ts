@@ -62,11 +62,21 @@ describe('the config-code cell: only an init-ed project whose config lacks an ex
     ]);
   });
 
-  it('a project config that cannot be parsed earns the hint too, and the check-up still comes back', async () => {
+  it('a project config that cannot be parsed earns no hint: a guess over unreadable bytes is not a migration fact', async () => {
     await open(root).ledger.init({ homeDir: home });
     writeFileSync(join(root, '.superworker', 'config.json'), 'not json', 'utf8');
     const report = await open(root, { homeDir: home }).conductor.doctor();
-    expect(report.checks.find((entry) => entry.name === 'config-code')!.detail).toBe(MISSING_CODE_HINT);
+    expect(report.checks.find((entry) => entry.name === 'config-code')).toBeUndefined();
+    // The check-up still comes back, and no cell reds over the hint that was not given: the settings
+    // verbs are what name an unparsable config, not the preset cells.
+    expect(report.ok).toBe(true);
+  });
+
+  it('a config file that parses but states no object earns no hint either', async () => {
+    await open(root).ledger.init({ homeDir: home });
+    writeFileSync(join(root, '.superworker', 'config.json'), '[1,2]', 'utf8');
+    const report = await open(root, { homeDir: home }).conductor.doctor();
+    expect(report.checks.find((entry) => entry.name === 'config-code')).toBeUndefined();
   });
 
   it('a project that never ran init gets no cell: the records cell is the one that says to init', async () => {

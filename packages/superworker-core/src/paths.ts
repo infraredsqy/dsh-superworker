@@ -17,7 +17,7 @@ import { isDirectoryThere, isFileThere, toPosixSlashes } from './fs-helpers.ts';
  *     state.json                         lines (the `cycles` table)
  *     ideas.json                         nodes (the `nodes` table)
  *     issues/issues.json                 issue pool (the `issues` table; kept in the issues/ subdirectory)
- *     config.json                        project-layer settings (init lays down an empty object; the machine layer is `<home>/.superworker/config.json`)
+ *     config.json                        project-layer settings (init lands the starter preset's fields there; the machine layer is `<home>/.superworker/config.json`)
  *     signals/<line>/<node>.json         handoff tickets
  *     nodes/<node>/                      node directory (spec, run.md run doc, report group, temp/; `config.json` is a settings layer of one node's own)
  *     worktrees/<short id>/              the worktree of one node under the parallel mode (one checkout per node, removed after the merge back at closing)
@@ -93,7 +93,7 @@ export interface RecordPaths {
   readonly stateJson: string;
   readonly ideasJson: string;
   readonly issuesJson: string;
-  /** Project-layer settings: `<record>/config.json` (init lays down an empty object). */
+  /** Project-layer settings: `<record>/config.json` (init lands the starter preset's fields there). */
   readonly configJson: string;
   readonly signalsDir: string;
   readonly nodesDir: string;

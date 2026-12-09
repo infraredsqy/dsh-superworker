@@ -7,11 +7,11 @@ import { STARTER_PRESETS, globalStarterPreset, starterPresetStanding } from '../
 import { createConfigNamespace } from '../src/config';
 
 /**
- * The read-only standing of one project against the starter presets: the two structured facts a host
+ * The read-only standing of one project against the starter presets: the structured facts a host
  * reads — whether the project's explicit preset fields differ from the current global starter
- * preset, and whether the project config lacks an explicit `code` setting — plus the names behind
- * them. Every case writes a config by hand (the shapes a person, an init, or an older generation
- * leaves on disk) and only reads back.
+ * preset, whether the project config lacks an explicit `code` setting, and whether the config file
+ * is there but unreadable — plus the names behind them. Every case writes a config by hand (the
+ * shapes a person, an init, or an older generation leaves on disk) and only reads back.
  */
 
 let root: string;
@@ -39,7 +39,7 @@ function writeHomeConfig(values: Record<string, unknown>): void {
   writeFileSync(join(home, '.superworker', 'config.json'), JSON.stringify(values), 'utf8');
 }
 
-describe('starterPresetStanding: the two facts, read only', () => {
+describe('starterPresetStanding: the facts, read only', () => {
   it('a project stating the global preset exactly: no drift, no missing code, and the preset named', async () => {
     await open(root).ledger.init({ homeDir: home, preset: 'code' });
     const standing = await starterPresetStanding(root, { homeDir: home });
@@ -48,6 +48,7 @@ describe('starterPresetStanding: the two facts, read only', () => {
       projectPreset: 'code',
       differsFromGlobal: false,
       missingCode: false,
+      configUnreadable: false,
     });
   });
 
@@ -82,6 +83,8 @@ describe('starterPresetStanding: the two facts, read only', () => {
     expect(standing.differsFromGlobal).toBe(true);
     expect(standing.missingCode).toBe(true);
     expect(standing.projectPreset).toBeNull();
+    // Absent is the legacy shape a migration hint may name: the file is not there, not unreadable.
+    expect(standing.configUnreadable).toBe(false);
   });
 
   it('a code value stated without the other preset fields: the explicit code counts, the rest still drifts', async () => {
@@ -98,12 +101,24 @@ describe('starterPresetStanding: the two facts, read only', () => {
     expect(standing.missingCode).toBe(true);
   });
 
-  it('a project config that cannot be parsed states nothing, and the reading does not throw', async () => {
+  it('a project config that cannot be parsed states nothing, and the reading says the file is there but unreadable', async () => {
     writeProjectConfig('not json at all');
     const standing = await starterPresetStanding(root, { homeDir: home });
     expect(standing.missingCode).toBe(true);
     expect(standing.differsFromGlobal).toBe(true);
     expect(standing.projectPreset).toBeNull();
+    // The third fact: present, but no document could be taken from it — the state a hint over it
+    // would misreport, and the reader that acts on a hint asks this one first.
+    expect(standing.configUnreadable).toBe(true);
+  });
+
+  it('a config file that parses but states no object reads the same way: there, and unreadable', async () => {
+    writeProjectConfig('{"also": "an object"}');
+    expect((await starterPresetStanding(root, { homeDir: home })).configUnreadable).toBe(false);
+    writeProjectConfig('[1,2]');
+    const standing = await starterPresetStanding(root, { homeDir: home });
+    expect(standing.configUnreadable).toBe(true);
+    expect(standing.missingCode).toBe(true);
   });
 
   it('a machine layer that is absent or unparsable answers the factory default', async () => {

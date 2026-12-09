@@ -392,12 +392,15 @@ export interface PresetChecksOptions {
  * - `cycle-kind` — a line record in `state.json` still carries a `kind` key (a field the engine
  *   retired). The record is read fine, so the cell is green and its detail is the fixed hint.
  * - `config-code` — the project config states no explicit `code` setting. Same shape: green, fixed
- *   hint, and the host's one-click apply is what moves it forward.
+ *   hint, and the host's one-click apply is what moves it forward. A config this standing cannot
+ *   take — a file that is there but reads no document — earns no such hint: "no explicit code" is
+ *   then a guess over bytes nobody read, and the hint's advice names writes that cannot land while
+ *   the file stays unparsable. The settings verbs are what name that state, not this cell.
  *
  * Both cells stay out of the report until the record directory is there at all: a project that never
  * ran `init` has no project config to speak of, and the `records` cell is the one that says to run
- * it. A `state.json` or a `config.json` this reading cannot take is no cell here either — the cells
- * that own those files name them.
+ * it. A `state.json` this reading cannot take is no cell here either — the cells that own those
+ * files name them.
  */
 export async function presetChecks(
   root: string,
@@ -418,7 +421,7 @@ export async function presetChecks(
     // A state.json this cell cannot read is the graph and cycles cells' business; a hint never adds a throw.
   }
   const standing = await starterPresetStanding(root, { homeDir: options.homeDir });
-  if (standing.missingCode) {
+  if (standing.missingCode && !standing.configUnreadable) {
     cells.push({ name: 'config-code', ok: true, detail: MISSING_CODE_HINT });
   }
   return cells;

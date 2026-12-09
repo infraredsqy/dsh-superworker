@@ -159,6 +159,38 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* The machine layer's number box: the panel's own count box, drawn here because this page stands
+ * outside the page root that states it — the same face, fill, hairline and corner the panel's rows
+ * wear, digits through the code face with tabular figures so values align down the drawer. The
+ * class is this page's own word (the shared box's class states the panel page's sheet, and one
+ * name carries one meaning), and the row context gives it the settings rows' width — the shared
+ * count box cuts a placeholder word short, the way the panel's own settings page widens its boxes
+ * beside their rows. */
+.superworker-settings-page .superworker-settings-numin {
+  flex: none;
+  width: 96px;
+  height: 34px;
+  padding: 0 12px;
+  font-family: var(--ds-font-family-code);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-3);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+}
+
+/* The line never wrote this number: the box says so, and carries no digits — so it does not wear
+ * the code face either, the same unset tier the panel's own box drops to. */
+.superworker-settings-page .superworker-settings-numin.is-unset {
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .superworker-settings-page .superworker-settings-switch:disabled {
   cursor: not-allowed;
 }

@@ -21,7 +21,7 @@ import { PANEL_PREF_DEFAULTS } from '../src/host/settings-fields.ts'
 import { disabledPluginsOf } from '../src/host/seams.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { declaredKnobs, knobOwnersOf, parseConfigList, withDeclaredKnobs } from '../src/host/project-config.ts'
-import { backfillProjectPresetLines, starterPresetNamed, starterPresetSetLine } from '../src/host/write.ts'
+import { backfillProjectPresetLines, starterPresetNamed } from '../src/host/write.ts'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
@@ -492,7 +492,7 @@ test('The facts answer the machine layer: switching the starter preset turns the
   const stage = await project()
   try {
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
-    const write = await gateway.setGlobalStarterPreset('s1', '', 'general')
+    const write = await gateway.setGlobalConfig('s1', '', 'starter_preset', 'general')
     assert.equal(write.ok, true, write.detail)
 
     const reading = await gateway.readConfig('s1', '')
@@ -542,12 +542,13 @@ test('The starter-preset write lands on the machine layer, and a word outside th
      * the refused word is judged against this snapshot, not against any assumed factory state. */
     const before = (await gateway.readGlobalConfig('s1', '')).entries['starter_preset']
 
-    const refused = await gateway.setGlobalStarterPreset('s1', '', 'studio')
-    assert.equal(refused.ok, false, 'the boundary judges the name before any write')
-    assert.equal(refused.code, 'arg-not-allowed')
+    /* The closed two-word vocabulary is the engine's own: the words layer judges the value, so a
+     * foreign word answers as its refusal and nothing lands. */
+    const refused = await gateway.setGlobalConfig('s1', '', 'starter_preset', 'studio')
+    assert.equal(refused.ok, false, 'the words layer refuses a word outside the two presets')
     assert.deepEqual((await gateway.readGlobalConfig('s1', '')).entries['starter_preset'], before, 'the refused word changed nothing on the machine layer')
 
-    const write = await gateway.setGlobalStarterPreset('s1', '', 'general')
+    const write = await gateway.setGlobalConfig('s1', '', 'starter_preset', 'general')
     assert.equal(write.ok, true, write.detail)
     const knobs = await declaredKnobs()
     assert.deepEqual((await gateway.readGlobalConfig('s1', '')).entries['starter_preset'], {
@@ -567,7 +568,7 @@ test('The one-click backfill lands the preset\'s fields on the project layer, ke
     /* The machine layer is put back on the factory starter first, so this case's difference reading
      * is its own and not the previous case's leftover flip. */
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
-    assert.equal((await gateway.setGlobalStarterPreset('s1', '', 'code')).ok, true)
+    assert.equal((await gateway.setGlobalConfig('s1', '', 'starter_preset', 'code')).ok, true)
 
     writeFileSync(join(stage.root, '.superworker', 'config.json'), '{"note":"keep"}', 'utf8')
     const refused = await gateway.backfillProjectPreset('s1', '', 'studio')
@@ -590,7 +591,6 @@ test('The one-click backfill lands the preset\'s fields on the project layer, ke
 })
 
 test('The write lines are composed off the engine\'s own preset table, not respelled here', () => {
-  assert.deepEqual(starterPresetSetLine('general'), ['config', 'set', 'starter_preset', 'general', '--global'])
   assert.deepEqual(
     backfillProjectPresetLines('general').map((line) => line.join(' ')),
     ['config set code off', 'config set node_review_rounds 0', 'config set review_auto off'],

@@ -13,7 +13,7 @@
  * folder it ships (`shippedPluginsDir()`) rather than reading that switch, so
  * moving it moves the engine's view and not the panel's.
  */
-import { answer, STARTER_PRESETS, STARTER_PRESET_KNOB, STARTER_PRESET_NAMES, type Executor, type StarterPresetName, type WordsIO } from 'superworker-core'
+import { answer, STARTER_PRESETS, STARTER_PRESET_NAMES, type Executor, type StarterPresetName, type WordsIO } from 'superworker-core'
 import type { RecordOutcome } from './failure.ts'
 import { hostGitRunner } from './git.ts'
 import { shippedPackageRoot, shippedPluginsDir } from './skill-paths.ts'
@@ -71,11 +71,6 @@ export async function runWords(
  */
 export function starterPresetNamed(preset: unknown): preset is StarterPresetName {
   return typeof preset === 'string' && (STARTER_PRESET_NAMES as readonly string[]).includes(preset)
-}
-
-/** The word line that writes the machine layer's starter preset: the one knob naming what a new workspace begins with, on the layer that travels with the person. */
-export function starterPresetSetLine(preset: StarterPresetName): readonly string[] {
-  return ['config', 'set', STARTER_PRESET_KNOB, preset, '--global']
 }
 
 /**
