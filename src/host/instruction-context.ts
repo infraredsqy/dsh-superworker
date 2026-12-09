@@ -111,7 +111,7 @@ export const PRESET_CONTEXT_ORDER = 155
  * reader — panel wording is the client's business and stays out of this half.
  */
 export const PRESET_DIFFERENCE_NOTICE =
-  "Workspace preset settings differ from your global starter preset; this session follows the workspace's .superworker/config.json."
+  "Workspace preset fields differ from the global starter preset; this session follows the workspace's .superworker/config.json."
 
 /**
  * The notice one preset standing is worth: the fixed sentence when the project's explicit preset

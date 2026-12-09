@@ -591,7 +591,7 @@ function machineStarter(home, preset) {
 test('the injected sentence is the spec\'s own fixed wording, byte for byte', () => {
   assert.equal(
     PRESET_DIFFERENCE_NOTICE,
-    "Workspace preset settings differ from your global starter preset; this session follows the workspace's .superworker/config.json.",
+    "Workspace preset fields differ from the global starter preset; this session follows the workspace's .superworker/config.json.",
     'the sentence is pinned whole — punctuation and all, never reworded, never localized here',
   )
 })

@@ -146,12 +146,12 @@ export const zh = {
    * with. The two presets' names are shared words (`common.preset.*`), said the same way on the
    * panel's own configuration page and in the tour. */
   'settings.preset.label': '新工作区默认起手方式',
-  'settings.preset.desc': '选择新工作区初始化时使用的起手模板：代码工程按软件项目配置，办公通用则关闭代码套件与整线验收。已立项目不受影响。',
+  'settings.preset.desc': '新工作区初始化时使用的起手模板：「代码工程」面向软件项目，「办公 / 通用」关闭代码工程套件、单节点复审与整线终验收。已有项目不受影响。',
   /* The folded drawer's machine defaults: the per-node review's two knobs, named by the same words
    * the project configuration page uses, with a machine-flavored sentence under each. */
   'settings.defaults.label': '通用默认项',
-  'settings.defaults.review-rounds.desc': '本机新工作区的单节点复审轮数默认值：0 直通，unlimited 不限；可按项目或管线覆盖。',
-  'settings.defaults.review-limit.desc': '复审到顶仍有未解决项时的默认处理：stop 停手上报，continue 记录后继续；可按项目或管线覆盖。',
+  'settings.defaults.review-rounds.desc': '单节点复审轮数的本机默认值：0 直通，unlimited 不限（可按项目或管线覆盖）。',
+  'settings.defaults.review-limit.desc': '复审到顶仍有未解决项时的默认处理：stop 停手上报，continue 记录后继续收尾（可按项目或管线覆盖）。',
   'settings.advanced.label': '高级设置',
   'settings.advanced.desc': '按需启用或停用工坊内的功能模块。停用后将隐藏对应界面入口与技能，但不删除本地记录。',
   'settings.advanced.summary': '已启用 {enabled} / {total}',
@@ -165,7 +165,7 @@ export const zh = {
   'settings.plugin.code.name': '代码工程套件',
   'settings.plugin.code.desc': '未单独设置时按代码工程运行；关闭后，依赖它的巡检插件不再触发。',
   /* The word a dependent plugin wears while the kit is off: the parent it waits for, said once. */
-  'settings.plugin.needs-kit': '依赖代码套件',
+  'settings.plugin.needs-kit': '依赖代码工程套件',
   'settings.plugin.issue.name': '问题池',
   'settings.plugin.issue.desc': '收集待修问题，在问题页维护它们的权重与状态。',
   'settings.plugin.issue.act.name': '权重超限自动修复',
@@ -177,7 +177,7 @@ export const zh = {
   'settings.plugin.spark.name': '灵感池',
   'settings.plugin.spark.desc': '暂存图外想法，成熟后再手动转化为管线任务。',
   'settings.plugin.spark.scope': '灵感页',
-  'settings.plugin.review.name': '整线验收',
+  'settings.plugin.review.name': '整线终验收',
   'settings.plugin.review.desc': '管线排空后自动插入验收节点，通过后再归档。默认关闭，在高级设置里开启。',
   'settings.plugin.review.scope': '1 项技能',
   'settings.plugin.file-split.name': '大文件自动拆分',
@@ -357,7 +357,7 @@ export const zh = {
   /* The starter-preset standing's two lines, above the project page's rows: which template the
    * project drifts from, and the older project's missing kit setting with its one press. */
   'config.preset.differs': '当前项目配置与全局起手模板（{preset}）不一致，本会话以项目配置为准。',
-  'config.preset.legacy': '该项目未明确声明 code 设置（旧版项目），依赖代码套件的巡检插件不会触发。',
+  'config.preset.legacy': '旧版项目未显式声明 code 设置，依赖代码工程套件的巡检插件不会触发。',
   'config.preset.complete': '按起手模板补齐',
   'config.unlimited': '不限制',
   /* A line's limit rows read the chain, so their empty box names the layer the value comes from. */
@@ -377,7 +377,7 @@ export const zh = {
    * review knobs stand in a group of their own — the node's own convergence, never read as the
    * drained-line acceptance. */
   'config.row.code.name': '启用代码工程',
-  'config.row.code.caption': '控制本项目是否按代码工程运行：关闭后依赖它的巡检插件一并失效',
+  'config.row.code.caption': '按代码工程套件运行本项目；关闭后，依赖它的巡检插件不再触发',
   'config.row.test_tier.name': '测试范围',
   'config.row.test_tier.caption': 'full 运行完整测试套件，minimal 仅运行核心检查项',
   'config.row.doc_sync.name': '文档同步',
@@ -407,7 +407,7 @@ export const zh = {
   'config.row.review_auto.name': '整线终验收自动插入',
   'config.row.review_auto.caption': '管线排空时自动插入验收节点，对照规划意图做整线终验收后归档',
   'config.row.max_review_rounds.name': '整线终验收轮数上限',
-  'config.row.max_review_rounds.caption': '整线终验收最多进行的轮数，上限那一轮只判不再加节点；留空则不限制（单节点复审的轮数是另一项设置）',
+  'config.row.max_review_rounds.caption': '整线终验收最多进行的轮数，最后一轮只判不再插入节点；留空则不限制（单节点复审的轮数是另一项设置）',
   'config.row.file_split.name': '大文件自动拆分',
   'config.row.file_split.caption': '节点完成时若其改动过的源码文件超过行数阈值，自动插入拆分节点评估',
   'config.row.split_line_threshold.name': '文件行数阈值',
@@ -623,9 +623,9 @@ export const zh = {
   /* The choice step: the two presets' names come from the shared words (`common.preset.*`), so this
    * screen only owns its title, its sentence and the two cards' one-liners. */
   'tour.preset.title': '选择你的起手方式',
-  'tour.preset.body': '新工作区会按所选模板初始化；之后随时可以在设置里更改。',
-  'tour.preset.code.desc': '代码、测试与整线验收全开',
-  'tour.preset.general.desc': '不携带代码套件与自动验收',
+  'tour.preset.body': '新工作区会按所选模板初始化；之后随时可以在「工坊配置」里更改。',
+  'tour.preset.code.desc': '代码工程套件、节点复审与整线终验收全开',
+  'tour.preset.general.desc': '代码工程套件、节点复审与整线终验收全关',
   'tour.s2.title': '从右下角的 + 开始',
   'tour.s2.lead': '点开 +，调用最关键的两个技能：',
   'tour.s2.route': '将你的想法变为计划；',
