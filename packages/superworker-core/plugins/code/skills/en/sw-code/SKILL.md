@@ -1,0 +1,37 @@
+---
+name: sw-code
+description: On-demand code-engineering kit module: provides test tier (test_tier), verification lanes, and documentation sync (doc_sync) rules; read by sw-conduct only when code = on.
+disable-model-invocation: true
+---
+
+# sw-code
+
+> When to read: read by `sw-conduct` **only when effective `code = on`** (and referenced by `sw-route` when configuring `test_tier` or running a "do it now" doc sync). When `code = off`, never read this file.
+
+## Knobs
+
+All three knobs of the code-engineering kit take four layers (`node → cycle → project → global`); read effective values via `config get <key>` (pass `--cycle <cycle>` or `--node <id>` when scoped):
+
+- **`code`** (`on` / `off`): mounts or silences the code-engineering kit; when `off`, every plugin declaring `requires: ["code"]` (`file-split`, `test-audit`, `issue`; inspect via `doctor`) stays silent.
+- **`test_tier`** (`full` / `minimal`): controls test authoring and per-round/close verification depth.
+- **`doc_sync`** (`on` / `off`): controls whether close-out dispatches documentation sync.
+
+## Test Tier and Verification (`test_tier`)
+
+Read `config get test_tier` during Prepare and pass it in dispatch supplements to Execute / Review / Fix (follow it yourself on `light` nodes).
+
+| Aspect | `full` | `minimal` |
+|---|---|---|
+| Writing tests | Add tests for new logic, **locking invariants only** (never formulas, snapshots, or implementation details) | **None by default**; add only to block silent failures, stating which silent failure it guards |
+| What stays | Full suite; excess duration triggers maintenance nodes | Numeric/precision cross-checks, cross-source structural consistency, rare paths |
+| Per-round check | Fast lane (tests covering touched files) | Project-defined checks / probes / smoke run |
+| Review on missing tests | Missing required test → finding | Missing ordinary test ignored; missing silent-failure guard → finding |
+
+- **Two lanes**: fast lane every round, full run at close (defined by project docs; never build a test suite for `minimal`). If the fast lane becomes too slow, address it via the test-hygiene plugin (`doctor` lists the plugin and method) rather than skipping or over-running the full suite. Reports must include exact commands and counts, and `full` tier must include **actual measured wall-clock seconds**—without evidence, treat as unrun.
+- If neither `spec.md` nor project docs specify verification commands, stop and ask the user to add them via `sw-route`.
+- If the project is `minimal` while a cycle configures a reading requiring full-suite timing, report the conflict with the disable command: `config unset <knob_name> --cycle <cycle>` (get `<knob_name>` from `doctor`'s plugin list; slot names are rejected).
+
+## Documentation Sync (`doc_sync`)
+
+- **`doc_sync = on`**: at Close Out Step 1, dispatch a Doc-sync subagent using role card [`./doc-sync.md`](./doc-sync.md) (expand to an absolute path before passing to the subagent), **in the working tree** (worktree for `fork`, main tree for `off`), in parallel with writing `run.md`. May also run in parallel with a `minor`-only Fix if Fix edits code only and does not change public names or interfaces.
+- **`doc_sync = off`**: skip documentation sync and proceed directly to writing `run.md`.

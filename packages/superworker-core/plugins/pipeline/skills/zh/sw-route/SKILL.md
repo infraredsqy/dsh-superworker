@@ -26,7 +26,7 @@ disable-model-invocation: true
 2. **双文件分工**：每个节点写 `intention.md`（目标与「为什么」，**严格只读，仅用户可改**）和 `spec.md`（改动落点、边界与完成判定；执行侧不改目标与范围，仅在项目演进导致现状数字/清单过期时同步刷新）。老节点无 `intention.md` 时，`spec.md` 视同 `intention.md` 只读。
 3. **范围唯一**：`spec.md` 点名的落点在项目中必须只有唯一指代；存在歧义时先明确指代，未明前不落笔。
 4. **尺寸贴合完整交付单元**：以「能独立验收整体结果」为下界，以「单次 Execute 能一口气做完主体、留边角给 Review-Fix 收口」为上界——宁可让一个完整单元略饱满（如整页重构、一条完整端到端链路），也不要为了凑小尺寸把同一个整体硬切碎。确实单次 Execute 装不下时再拆，且拆出的每一块仍须各自有独立验收边界。小到不值得派执行者（单文件、几十行、一两条命令可验证）标为 `light`。带 `method:` 的清债节点按「一轮清债」衡量，由方法技能自行分批。
-5. **验收可判且贴合判断方式**：`spec.md` 的完成判定必须匹配真实验收方式——行为与不变量用命令、脚本或探针跑出通过/失败；**存在只读参照物（原型、设计稿、样本、规范）时，必须包含真产物与参照物的同条件并排对照**，明确哪些属故意排除的差异（如假数据），禁止把整体形态或还原度压扁成字号、不溢出、元素存在等机械替代指标（`minimal` 档按项目约定的检查项判定）。禁止写「设计一下」「调一调」等无法判定的描述。
+5. **验收可判且贴合判断方式**：`spec.md` 的完成判定必须匹配真实验收方式——工程任务写可执行验证命令、脚本或探针（跑出通过/失败）；非工程任务写明确的产出物、数量或区间、以及格式与结构标准（如输出路径、必备章节与格式要求）；**存在只读参照物（原型、设计稿、样本、规范）时，必须包含真产物与参照物的同条件并排对照**，明确哪些属故意排除的差异（如假数据），禁止把整体形态或还原度压扁成字号、不溢出、元素存在等机械替代指标（`code = on` 且 `test_tier = minimal` 时按项目约定的检查项判定）。禁止写「设计一下」「调一调」等无法判定的描述。
 
 写法采用专业规格说明体，不写散文。怎么拆由你根据任务形态自主判断，硬约束只有两条：每个节点具备独立验收边界（不把同一个需要整体对齐的产物切到无人对全貌负责），`intention.md` 对下游只读。
 
@@ -37,8 +37,10 @@ disable-model-invocation: true
 1. 读 `shared/superworker/philosophy.md`；与用户沟通遵守 `shared/superworker/talking.md`（每次一个问题、四要素齐全、术语层级按 `config get answer`）。
 2. 读项目 `docs/` 与相关规格文档。
 3. **首次冷启动初始化**：若当前工作区还没有 `.superworker/` 台账，先执行 `superworker init` 初始化（若用户意图落在子目录且工作区位置有歧义，先向用户确认目录），再继续读图或建图。
-4. **建图或改图时**（纯查图跳过），用 `config get test_tier` 查看测试档（`full` / `minimal`，默认 `full`）。若该项目尚未配置且本次需要 `minimal`，只问一次并给出建议（demo/快速原型 → `minimal`，长期维护产品 → `full`），由用户拍板后执行 `config set test_tier minimal` 写入 `.superworker/config.json`。两档定义见 [`../sw-conduct/SKILL.md`](../sw-conduct/SKILL.md) 的「测试档与验证」。**禁止把配置写入项目根的 `AGENTS.md` / `CLAUDE.md`**；`worktree_mode` 同理，走 `config set worktree_mode`。
-5. 读图与 cycle 状态：先调用 `dag --help` 确认命令集，再用 `dag list` 看图骨架（默认只列未完成节点，`completed` 历史不在其中——确实要看历史时加 `--all` 或 `--status completed`；或针对具体功能用 `dag search` 合并正则如 `a|b|c` 检索），命中节点后用 `dag info` 查看详情与直接依赖，需要时按路径读 `spec.md`。同时执行 `cycle list` 和 `cycle current`，确认在跑的线（各自的状态与 `kind`）；还没有任何线认领的工作会在 `dag list` 行里带 `"unassigned": true` 点名。
+4. **建图或改图时**（纯查图跳过）：
+   - **首次进入工作区建图时**，核对目录特征（例如是否包含代码仓库与构建配置，抑或属于文案、科研或通用办公目录）与当前项目配置（`config get code`、`config get node_review_rounds`）是否明显错配；若明显错配，向用户提议调整，由用户拍板后执行 `config set` 写入（`code = off` / `on`、`node_review_rounds` 等）。
+   - 先用 `config get code` 确认是否启用代码工程套件；仅当 `code = on` 时再用 `config get test_tier` 查看测试档（`full` / `minimal`，默认 `full`）。若该项目尚未配置且本次需要 `minimal`，只问一次并给出建议（demo/快速原型 → `minimal`，长期维护产品 → `full`），由用户拍板后执行 `config set test_tier minimal` 写入 `.superworker/config.json`。两档定义见 `~/.dsh/skills/sw-code/SKILL.md`（若设了 `DSH_HOME` 则用 `$DSH_HOME/skills/sw-code/SKILL.md`）。**禁止把配置写入项目根的 `AGENTS.md` / `CLAUDE.md`**；`worktree_mode` 同理，走 `config set worktree_mode`。
+5. 读图与 cycle 状态：先调用 `dag --help` 确认命令集，再用 `dag list` 看图骨架（默认只列未完成节点，`completed` 历史不在其中——确实要看历史时加 `--all` 或 `--status completed`；或针对具体功能用 `dag search` 合并正则如 `a|b|c` 检索），命中节点后用 `dag info` 查看详情与直接依赖，需要时按路径读 `spec.md`。同时执行 `cycle list` 和 `cycle current`，确认在跑的线；还没有任何线认领的工作会在 `dag list` 行里带 `"unassigned": true` 点名。
 6. 开规划前先浏览脑洞池：`spark list` 看还有哪些 `open` 想法停泊在图外（`spark list --status promoted` 可回看已转化的），本轮目标相关的先挑出来，别重复造节点。
 
 用户已定过的全局/cycle 约束会随上下文注入，直接遵守，不要猜测。
@@ -104,7 +106,7 @@ disable-model-invocation: true
 管线命令统一经 `superworker` 工具调用（传 `word`、`args`，查手册传 `help: true`）。互不依赖的调用可在同一条消息中批量发出，按顺序执行并返回。命令参数以 `dag --help` 为准。
 
 **执行「现在就做」的任务：**
-先按 [`shared/superworker/subagents.md`](shared/superworker/subagents.md) 检查并发上限，再派 subagent 执行。**subagent 只改文件，不提交**，统一在第五步提交。常见类型包括：文档追平现状（照 [`../sw-conduct/subagent-prompts/doc-sync.md`](../sw-conduct/subagent-prompts/doc-sync.md) 角色卡，只写已实现的 ground truth）、非行为性小改、一次性可行性探针、现状盘点/问题复现、仓库卫生清理、`config set` 写入、记录发现的债、选型对比并回填 spec。
+先按 [`shared/superworker/subagents.md`](shared/superworker/subagents.md) 检查并发上限，再派 subagent 执行。**subagent 只改文件，不提交**，统一在第五步提交。常见类型包括：文档追平现状（仅 `code = on` 且 `doc_sync = on` 时适用，照 `~/.dsh/skills/sw-code/doc-sync.md` 角色卡，若设 `DSH_HOME` 则用 `$DSH_HOME/skills/sw-code/doc-sync.md`，只写已实现的 ground truth）、非行为性小改、一次性可行性探针、现状盘点/问题复现、仓库卫生清理、`config set` 写入、记录发现的债、选型对比并回填 spec。
 
 **新增节点（写文件前先读 [`docs/node-spec.md`](docs/node-spec.md)）：**
 1. **标题自描述**：脱离文档也能看懂，禁用「方向 X」「第 X 部分」等内部编号。

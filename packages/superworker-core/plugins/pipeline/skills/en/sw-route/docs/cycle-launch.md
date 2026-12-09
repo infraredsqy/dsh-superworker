@@ -14,11 +14,11 @@ Landing and launching are two distinct steps: **landing writes records without o
   The ready nodes among `--nodes` become the opening cells (`--parallel` defaults to 1).
 - **Open a new cycle (no pinning yet)**:
   ```pwsh
-  cycle create <slug> --title "<user's exact words>" --kind <code|art|doc|none>
+  cycle create <slug> --title "<user's exact words>"
   ```
   Then color the subgraph in with `cycle add <slug> <node…>`, leaving Step 4's `hold` to pin the named node.
 
-`kind` defaults to `code`; `none` is pure execution—type-subscribed plugins (issue, test-audit, anything declaring `applies_to`) are never asked on such a line. `cycle start` also writes the default-line pointer (`current`), so later calls without `--cycle` land on this line. The `Node:` lines in `cycle current` and `STARTED:` from `cycle start` record which nodes the cycle holds; sessions do not open until Step 4.
+`cycle start` also writes the default-line pointer (`current`), so later calls without `--cycle` land on this line. The `Node:` lines in `cycle current` and `STARTED:` from `cycle start` record which nodes the cycle holds; sessions do not open until Step 4.
 
 ## 2. Commit
 

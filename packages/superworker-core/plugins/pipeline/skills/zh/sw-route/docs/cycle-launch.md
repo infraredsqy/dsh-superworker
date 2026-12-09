@@ -14,11 +14,11 @@
   `--nodes` 里就绪的那些成为开线 cell（`--parallel` 默认 1）。
 - **开新线（只建线、不预先钉节点）**：
   ```pwsh
-  cycle create <slug> --title "<用户原话>" --kind <code|art|doc|none>
+  cycle create <slug> --title "<用户原话>"
   ```
   随后用 `cycle add <slug> <node…>` 染入子图，留给第 4 步 `hold` 指定节点。
 
-`kind` 缺省 `code`；`none` 表示纯净执行——按类型订阅的插件（issue、test-audit 等声明 `applies_to` 的）在这条线上一概不被触发。`cycle start` 同时会把默认线指针写到 `current`，之后不带 `--cycle` 的调用都落到这条线。`cycle current` 的 `Node:` 行与 `cycle start` 输出的 `STARTED:` 仅表示线已握住的节点，会话要到第 4 步才会真正打开。
+`cycle start` 同时会把默认线指针写到 `current`，之后不带 `--cycle` 的调用都落到这条线。`cycle current` 的 `Node:` 行与 `cycle start` 输出的 `STARTED:` 仅表示线已握住的节点，会话要到第 4 步才会真正打开。
 
 ## 2. 提交
 

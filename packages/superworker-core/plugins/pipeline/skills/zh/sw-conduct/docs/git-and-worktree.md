@@ -86,7 +86,7 @@ git worktree add .superworker/worktrees/<节点短id> -b sw/<节点短id>
 
 ### 2. Worktree 内干活与路径约定
 
-- Execute / Review / Fix / Doc-sync 的代码与文档路径一律指向 worktree 绝对路径（`light` 节点同样在 worktree 内操作、跑快档）。
+- Execute（以及启用时的 Review / Fix / Doc-sync）的路径一律指向 worktree 绝对路径（`light` 节点同样在 worktree 内操作、核验）。
 - **`run.md` 与报告集位置**：一律写在**主树**的 `.superworker/nodes/<uuid>/`（worktree 里没有 `.superworker/`）。
 - **`temp/`（探针与原始输出）**：也写**主树**的 `.superworker/nodes/<uuid>/temp/`。
 - 管线命令在 worktree 内直接执行即可，工具自动识别主树并写入记录。
@@ -95,7 +95,7 @@ git worktree add .superworker/worktrees/<节点短id> -b sw/<节点短id>
 
 ### 3. 合回与清理（收尾第 3~6 步）
 
-前提：Doc-sync 与 `run.md` 均已落盘。**以下命令全部在主树根目录执行**：
+前提：`run.md`（以及启用 Doc-sync 时的文档同步）已落盘。**以下命令全部在主树根目录执行**：
 
 1. **在 worktree 内提交并合入主树最新进展**：
    ```pwsh

@@ -86,7 +86,7 @@ Record the main tree's current branch (`git rev-parse --abbrev-ref HEAD`) as the
 
 ### 2. Working Inside the Worktree
 
-- Point all Execute / Review / Fix / Doc-sync code and doc paths at the worktree's absolute path (same workdir for `light` nodes and fast-lane runs).
+- Point Execute (and Review / Fix / Doc-sync when enabled) paths at the worktree's absolute path (same workdir for `light` nodes and checks).
 - **`run.md` and report set**: always write in the **main tree's** `.superworker/nodes/<uuid>/` (a worktree carries no `.superworker/`).
 - **`temp/` (probes and raw outputs)**: also in the **main tree's** `.superworker/nodes/<uuid>/temp/`.
 - Pipeline commands work from inside the worktree cwd automatically—the tool resolves the main tree.
@@ -95,7 +95,7 @@ Record the main tree's current branch (`git rev-parse --abbrev-ref HEAD`) as the
 
 ### 3. Merge-Back and Cleanup (Close Steps 3–6)
 
-Prerequisite: both Doc-sync and `run.md` have landed. **Run all commands below from the main tree root**:
+Prerequisite: `run.md` (and Doc-sync when enabled) has landed. **Run all commands below from the main tree root**:
 
 1. **Commit inside the worktree and merge latest main tree**:
    ```pwsh

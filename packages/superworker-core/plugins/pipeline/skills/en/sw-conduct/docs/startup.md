@@ -23,7 +23,7 @@ advance --json
 ```
 
 - Multiple cycles can be created concurrently; bare `advance` lands on the line the default pointer (`current`) names—name `--cycle <id>` explicitly to override it.
-- `--nodes` is **required** for `cycle start` (a start colors and pins; a line with nothing colored in refuses). The nodes colored in are the line's whole subgraph: only they will ever be scheduled on this line. `kind` defaults to `code`; pass `--kind none` for a pure-execution line with no type-subscribed plugins. `--title` takes only the user's exact words (used as the cycle name, never injected into prompts).
+- `--nodes` is **required** for `cycle start` (a start colors and pins; a line with nothing colored in refuses). The nodes colored in are the line's whole subgraph: only they will ever be scheduled on this line. `--title` takes only the user's exact words (used as the cycle name, never injected into prompts).
 - If `plan` stops because this cycle's subgraph is empty while unassigned nodes exist on the graph, do not mutate the graph here—tell the user to assign those nodes (or run `/sw-route`).
 
 ## Stopping After `advance`
