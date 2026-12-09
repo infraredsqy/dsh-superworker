@@ -137,7 +137,20 @@ export function TourDialog(props: {
                     go(nav.step + 1)
                   }}
                 >
-                  <b>{t(label)}</b>
+                  <span className="superworker-tour-choice-head">
+                    {name === 'code' ? (
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M8.5 8 4.5 12l4 4" />
+                        <path d="M15.5 8l4 4-4 4" />
+                      </svg>
+                    ) : (
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="4.5" y="7" width="15" height="12" rx="2" />
+                        <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" />
+                      </svg>
+                    )}
+                    <b>{t(label)}</b>
+                  </span>
                   <span>{t(desc)}</span>
                 </button>
               ))}

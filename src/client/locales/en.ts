@@ -118,7 +118,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.answer.desc': 'How technical terms are explained in reports: plain adds a brief explanation, technical uses terms directly (overridable per project).',
   'settings.answer.no-session': 'Not connected to the Superworker service; global settings are unavailable.',
   'settings.preset.label': 'Starter preset for new workspaces',
-  'settings.preset.desc': 'Template for new workspaces: Code engineering for software projects; Office / general starts without the code kit, per-node review, or final acceptance. Existing projects stay as they are.',
+  'settings.preset.desc': 'Template for new workspaces: Software Engineering enables the code kit, per-node review, and final acceptance; Knowledge Work is streamlined for research, writing, and everyday tasks with those checks off. Existing projects stay as they are.',
   'settings.defaults.label': 'Common defaults',
   'settings.defaults.review-rounds.desc': 'Default per-node review round cap: 0 skips review, unlimited runs until resolved (overridable per project or line).',
   'settings.defaults.review-limit.desc': 'When a capped review still has unresolved items: stop and report, or record them and continue (overridable per project or line).',
@@ -171,8 +171,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'common.expand-more': 'Show {count} more',
   /* The two starter presets' names, said the same way wherever the choice stands: the settings
    * page's row, the panel's preset line, and the tour's choice step. */
-  'common.preset.code': 'Code engineering',
-  'common.preset.general': 'Office / general',
+  'common.preset.code': 'Software Engineering',
+  'common.preset.general': 'Knowledge Work',
 
   /* ── The node board: one reading, three drawings ──────────────────────────────────────────── */
   'board.mode.aria': 'How this page draws',
@@ -564,10 +564,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'tour.s1.body2': 'Take a minute to see how it works!',
   /* The choice step: the two presets' names come from the shared words (`common.preset.*`), so this
    * screen only owns its title, its sentence and the two cards' one-liners. */
-  'tour.preset.title': 'Choose how you start',
-  'tour.preset.body': 'New workspaces start with the preset you pick. You can change this anytime in Superworker settings.',
-  'tour.preset.code.desc': 'Code kit, per-node review, and final acceptance on',
-  'tour.preset.general.desc': 'Code kit, per-node review, and final acceptance off',
+  'tour.preset.title': 'Choose your workspace mode',
+  'tour.preset.body': 'New workspaces start in the mode you pick. You can change this anytime in Superworker settings.',
+  'tour.preset.code.desc': 'For coding & engineering — tests, per-node review, and acceptance on',
+  'tour.preset.general.desc': 'For research, writing & everyday tasks — streamlined, no review loop',
   'tour.s2.title': 'Start from the + in the corner',
   'tour.s2.lead': 'Open + to reach the two skills that matter:',
   'tour.s2.route': 'turns your idea into a plan;',

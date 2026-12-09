@@ -145,7 +145,7 @@ test('the preset row reads the machine layer and the choice writes starter_prese
     const select = presetSelect(mounted.holder)
     assert.notEqual(select, null, 'the preset row stands at the top level')
     assert.equal(select.value, 'code', 'the machine layer answers which preset is in force')
-    assert.deepEqual([...select.options].map((option) => option.textContent), ['代码工程', '办公 / 通用'],
+    assert.deepEqual([...select.options].map((option) => option.textContent), ['软件工程', '文档与办公'],
       'the candidates carry the reader\'s names for the two presets')
 
     const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLSelectElement.prototype, 'value').set

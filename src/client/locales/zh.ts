@@ -146,7 +146,7 @@ export const zh = {
    * with. The two presets' names are shared words (`common.preset.*`), said the same way on the
    * panel's own configuration page and in the tour. */
   'settings.preset.label': '新工作区默认起手方式',
-  'settings.preset.desc': '新工作区初始化时使用的起手模板：「代码工程」面向软件项目，「办公 / 通用」关闭代码工程套件、单节点复审与整线终验收。已有项目不受影响。',
+  'settings.preset.desc': '新工作区初始化时使用的起手模板：「软件工程」启用代码工程套件、节点复审与整线终验收；「文档与办公」面向调研、写作与日常办公，上述工程项默认关闭。已有项目不受影响。',
   /* The folded drawer's machine defaults: the per-node review's two knobs, named by the same words
    * the project configuration page uses, with a machine-flavored sentence under each. */
   'settings.defaults.label': '通用默认项',
@@ -204,8 +204,8 @@ export const zh = {
   'common.expand-more': '展开其余 {count} 条',
   /* The two starter presets' names, said the same way wherever the choice stands: the settings
    * page's row, the panel's preset line, and the tour's choice step. */
-  'common.preset.code': '代码工程',
-  'common.preset.general': '办公 / 通用',
+  'common.preset.code': '软件工程',
+  'common.preset.general': '文档与办公',
 
   /* ── The node board: one reading, three drawings ──────────────────────────────────────────── */
   /* The band over the drawings says which one is in front, and its right end counts what is in
@@ -622,10 +622,10 @@ export const zh = {
   'tour.s1.body2': '花一分钟，看看怎么用吧！',
   /* The choice step: the two presets' names come from the shared words (`common.preset.*`), so this
    * screen only owns its title, its sentence and the two cards' one-liners. */
-  'tour.preset.title': '选择你的起手方式',
-  'tour.preset.body': '新工作区会按所选模板初始化；之后随时可以在「工坊配置」里更改。',
-  'tour.preset.code.desc': '代码工程套件、节点复审与整线终验收全开',
-  'tour.preset.general.desc': '代码工程套件、节点复审与整线终验收全关',
+  'tour.preset.title': '选择你的工作模式',
+  'tour.preset.body': '新工作区会按所选模式起手，之后随时可在「工坊配置」调整。',
+  'tour.preset.code.desc': '面向代码开发与工程项目，开启测试、复审与终验收',
+  'tour.preset.general.desc': '面向调研、写作与日常办公，直通执行不打扰',
   'tour.s2.title': '从右下角的 + 开始',
   'tour.s2.lead': '点开 +，调用最关键的两个技能：',
   'tour.s2.route': '将你的想法变为计划；',

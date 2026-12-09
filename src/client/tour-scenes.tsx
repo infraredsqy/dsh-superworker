@@ -47,27 +47,52 @@ export function TourSceneWelcome(props: { readonly state: SceneState }): React.R
   )
 }
 
-/** Screen 2 — the two starter presets the card asks between, named the way the panel names them. */
+/** Screen 2 — the two starter presets as a visual contrast: looped engineering vs straight-through flow. */
 export function TourScenePreset(props: { readonly state: SceneState }): React.ReactElement {
-  const t = useT()
   return (
     <section className={sceneClass('superworker-tour-sp', props.state)}>
-      <div className="superworker-tour-sp-cards">
-        <div className="superworker-tour-sp-card is-code">
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M8.5 8 4.5 12l4 4" />
-            <path d="M15.5 8l4 4-4 4" />
-          </svg>
-          <div className="superworker-tour-sp-name">{t('common.preset.code')}</div>
-          <div className="superworker-tour-sp-sub">{t('tour.preset.code.desc')}</div>
+      <div className="superworker-tour-sp-glow" />
+      <div className="superworker-tour-sp-tracks">
+        <div className="superworker-tour-sp-track is-code">
+          <div className="superworker-tour-sp-badge">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M8.5 8 4.5 12l4 4" />
+              <path d="M15.5 8l4 4-4 4" />
+            </svg>
+          </div>
+          <div className="superworker-tour-sp-flow">
+            <span className="superworker-tour-sp-orb" />
+            <span className="superworker-tour-sp-wire"><i className="superworker-tour-sp-spark" /></span>
+            <span className="superworker-tour-sp-orb is-loop">
+              <svg className="superworker-tour-sp-loop-arc" viewBox="0 0 36 20" width="36" height="20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+                <path d="M7 15a11 11 0 0 1 22 0" />
+                <path d="M25.5 12.5 29 15.2l2.2-3.4" />
+              </svg>
+            </span>
+            <span className="superworker-tour-sp-wire is-delayed"><i className="superworker-tour-sp-spark" /></span>
+            <span className="superworker-tour-sp-orb is-done">
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3.8 8.3 6.6 11.1 12.2 5.2" />
+              </svg>
+            </span>
+          </div>
         </div>
-        <div className="superworker-tour-sp-card is-general">
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="5" y="4" width="14" height="16" rx="2" />
-            <path d="M9 9h6M9 13h6M9 17h3.5" />
-          </svg>
-          <div className="superworker-tour-sp-name">{t('common.preset.general')}</div>
-          <div className="superworker-tour-sp-sub">{t('tour.preset.general.desc')}</div>
+        <div className="superworker-tour-sp-track is-general">
+          <div className="superworker-tour-sp-badge">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="4.5" y="7" width="15" height="12" rx="2" />
+              <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" />
+            </svg>
+          </div>
+          <div className="superworker-tour-sp-flow">
+            <span className="superworker-tour-sp-orb" />
+            <span className="superworker-tour-sp-wire is-long"><i className="superworker-tour-sp-spark" /></span>
+            <span className="superworker-tour-sp-orb is-done">
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3.8 8.3 6.6 11.1 12.2 5.2" />
+              </svg>
+            </span>
+          </div>
         </div>
       </div>
     </section>
