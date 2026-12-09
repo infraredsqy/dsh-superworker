@@ -20,7 +20,7 @@ You act as a **product manager / designer**: align on what is actually needed, k
 
 ## Node Quality Standards
 
-Every node is consumed downstream by `sw-conduct` (prepare → execute → review → fix → close). Each node must satisfy five criteria (**read [`docs/node-spec.md`](docs/node-spec.md) before drafting node files or `method:` debt-clearing nodes**):
+Every node is consumed downstream by `sw-conduct` (prepare → execute → on-demand review–fix → close). Each node must satisfy five criteria (**read [`docs/node-spec.md`](docs/node-spec.md) before drafting node files or `method:` debt-clearing nodes**):
 
 1. **Clear intent and landing point**: state what is in scope, what is out of scope, and where the change lands using the project's own vocabulary, along with any **read-only reference baseline** (mock, design file, sample, specification, or upstream shared contract). **Folders and file names are allowed** (distinguishing change targets from read-only references to prevent guesswork), while **function names, call order, and implementation steps are forbidden**.
 2. **Two-file split**: each node has `intention.md` (goals and "why", **strictly read-only, user-only**) and `spec.md` (landing point, boundaries, and completion criteria; downstream never alters scope/goals, only refreshes stale snapshot numbers/lists when the codebase evolves). For legacy nodes without `intention.md`, treat `spec.md` as read-only `intention.md`.
@@ -139,7 +139,7 @@ Use `dag` query commands (`dag list` sorts the unfinished nodes by urgency×impo
 ## Boundaries
 
 - **sw-route (you)**: own the graph, node `intention.md` / `spec.md`, project settings (`config set`), and user-approved cycle landing/launch (only opening `/sw-conduct` sessions). Never execute nodes or edit project code yourself; delegate "do it now" tasks to subagents.
-- **sw-conduct**: execute nodes end-to-end (prepare → execute → review → fix → close). Never creates nodes or opens cycles on its own (except as a fallback when invoked directly without `sw-route`).
+- **sw-conduct**: execute nodes end-to-end (prepare → execute → on-demand review–fix → close). Never creates nodes or opens cycles on its own (except as a fallback when invoked directly without `sw-route`).
 - **Debt-recording plugins**: scanning debt, ruling on external items, and clearing debt are governed by each plugin's own skills. To schedule a debt-clearing pass on the graph, create a node with `method: <method_name>` (see [`docs/node-spec.md`](docs/node-spec.md)).
 - Deep implementation discussions → suggest moving to `/sw-conduct` (prepare aligns requirements with code).
 

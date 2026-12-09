@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 ## Knobs
 
-All three knobs of the code-engineering kit take four layers (`node → cycle → project → global`); read effective values via `config get <key>` (pass `--cycle <cycle>` or `--node <id>` when scoped):
+All three knobs of the code-engineering kit take four layers (`node → cycle → project → global`); read effective values via `config list --cycle <cycle> --node <id>` (or `config get <key> --cycle <cycle> --node <id>` when querying individually):
 
 - **`code`** (`on` / `off`): mounts or silences the code-engineering kit; when `off`, every plugin declaring `requires: ["code"]` (`file-split`, `test-audit`, `issue`; inspect via `doctor`) stays silent.
 - **`test_tier`** (`full` / `minimal`): controls test authoring and per-round/close verification depth.
@@ -18,7 +18,7 @@ All three knobs of the code-engineering kit take four layers (`node → cycle �
 
 ## Test Tier and Verification (`test_tier`)
 
-Read `config get test_tier` during Prepare and pass it in dispatch supplements to Execute / Review / Fix (follow it yourself on `light` nodes).
+Read `test_tier` and `doc_sync` via `config list --cycle <cycle> --node <id>` (or `config get <key> --cycle <cycle> --node <id>`) during Prepare and pass them in dispatch supplements to Execute / Review / Fix (follow them yourself on `light` nodes).
 
 | Aspect | `full` | `minimal` |
 |---|---|---|

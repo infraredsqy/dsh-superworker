@@ -340,7 +340,7 @@ export const zh = {
   'config.section.advanced': '高级设置',
   'config.section.advanced.caption': '初始化设定与已启用巡检插件的数值阈值',
   'config.section.line.advanced': '管线覆盖',
-  'config.section.line.advanced.caption': '仅当需要为当前管线单独调整套件、复审或巡检设置时展开',
+  'config.section.line.advanced.caption': '当前管线的套件、复审与巡检覆盖',
   'config.section.project-settings': '项目设定',
   'config.section.thresholds': '巡检触发阈值',
   'config.section.line.thresholds': '巡检阈值覆盖（留空即继承项目）',
@@ -356,7 +356,7 @@ export const zh = {
   'config.dep.hint': '依赖 {knob}',
   /* The starter-preset standing's two lines, above the project page's rows: which template the
    * project drifts from, and the older project's missing kit setting with its one press. */
-  'config.preset.differs': '当前项目配置与全局起手模板（{preset}）不一致，本会话以项目配置为准。',
+  'config.preset.differs': '当前项目配置与全局起手模板（{preset}）不一致，以项目配置为准。',
   'config.preset.legacy': '旧版项目未显式声明 code 设置，依赖代码工程套件的巡检插件不会触发。',
   'config.preset.complete': '按起手模板补齐',
   'config.unlimited': '不限制',

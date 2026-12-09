@@ -302,7 +302,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.section.advanced': 'Advanced settings',
   'config.section.advanced.caption': 'Initialization settings and the numeric thresholds of enabled inspection plugins',
   'config.section.line.advanced': 'Pipeline overrides',
-  'config.section.line.advanced.caption': 'Unfold only to adjust this pipeline’s own kit, review or inspection settings',
+  'config.section.line.advanced.caption': 'Kit, review, and inspection overrides for this pipeline',
   'config.section.project-settings': 'Project settings',
   'config.section.thresholds': 'Inspection thresholds',
   'config.section.line.thresholds': 'Inspection threshold overrides (blank inherits the project)',

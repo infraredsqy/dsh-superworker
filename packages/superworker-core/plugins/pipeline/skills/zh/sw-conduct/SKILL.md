@@ -28,9 +28,9 @@ disable-model-invocation: true
 | 模式（`mode`） | `manual` / `checkpoint` / `auto` | `dag info` | 是否停手、是否可向用户提问 |
 | 重量（`weight`） | `light` / 缺省（`standard`） | `dag info` | 执行与修复谁动手 |
 | 方法（`method`） | `spec.md` 中的 `method: <技能名>` | 读 `spec.md` | 节点按指定技能执行，优先级高于 `weight` |
-| 复审上限（`node_review_rounds`） | `0` / 正整数 / `unlimited` | `config get node_review_rounds` | 单节点内部复审轮数；为 `0` 时直通跳过复审 |
-| 达限动作（`on_review_limit`） | `stop` / `continue` | `config get on_review_limit` | 有限轮复审到顶且仍有 `critical` 时的处理 |
-| 代码套件（`code`） | `on` / `off` | `config get code` | 是否挂载代码工程规程与 `requires: ["code"]` 子插件 |
+| 复审上限（`node_review_rounds`） | `0` / 正整数 / `unlimited` | `config list --cycle <cycle> --node <id>` | 单节点内部复审轮数；为 `0` 时直通跳过复审 |
+| 达限动作（`on_review_limit`） | `stop` / `continue` | `config list --cycle <cycle> --node <id>` | 有限轮复审到顶且仍有 `critical` 时的处理 |
+| 代码套件（`code`） | `on` / `off` | `config list --cycle <cycle> --node <id>` | 是否挂载代码工程规程与 `requires: ["code"]` 子插件 |
 | worktree 档（`worktree_mode`） | `off` / `fork` / `reuse` | `config get worktree_mode` | 准备 fork 与收尾合回 |
 | 子 agent 上限（`max_agents`） | 正整数 | `config get max_agents` | 并行派发上限（见 [`shared/superworker/subagents.md`](shared/superworker/subagents.md)） |
 | 并行策略（`parallel`） | 正整数 | `cycle current` 的 `Policy:` 行 | 当前线同时持有几个节点 |
@@ -59,7 +59,7 @@ disable-model-invocation: true
 
 - **优先级：`method` 压过 `weight`**。清债/维护节点通常无 `weight`，不走「`standard` 派 Execute」路径。
 - **层级自声明**：方法技能开头写明会派 subagent 的，由**你亲自按该技能执行**，不要塞给 Execute；写明不派的，按 `weight` 规则执行。方法技能派出的 subagent 仍不得再往下派。
-- **复审自声明与覆盖链**：`method` 技能可在 `SKILL.md` 开头声明自身的复审方式（例如跳过外层复审或指定内部复审流程）。复审收敛优先级从低到高为：**`项目 / cycle 继承默认 < method 技能自声明 < 节点显式覆写`**（`config get node_review_rounds --node <id>`）。
+- **复审自声明与覆盖链**：`method` 技能可在 `SKILL.md` 开头声明自身的复审方式（例如跳过外层复审或指定内部复审流程）。复审收敛优先级从低到高为：**`项目 / cycle 继承默认 < method 技能自声明 < 节点显式覆写`**（以 `config list --cycle <cycle> --node <id>` 中的 `(node <id>)` 来源层为准）。
 - 由技能名推导路径的规则**仅适用于 `method:` 行与 `sw-code`**；工作区路径一律由工具返回，管线角色卡一律取 `<本 skill 目录>/...`。
 
 ### 按需加载模块
@@ -111,7 +111,7 @@ disable-model-invocation: true
 4. 读取同目录 `intention.md`（若存在，严格只读；不存在则把 `spec.md` 视同 `intention.md` 只读）。
 5. 若 `spec.md` 有 `method: <技能名>`，读对应技能的 `SKILL.md` 并按「方法」定执行方式与复审声明。
 6. 读 `spec.md` 引用的参考文件及项目说明文档。
-7. 读 `config get node_review_rounds`、`config get on_review_limit`、`config get code`、`config get worktree_mode`、`config get max_agents` 与 `cycle current`，记入 `run.md` 的「已核事实」。
+7. 读 `config list --cycle <cycle> --node <id>` 与 `cycle current`，一次取齐生效值与来源层（`node_review_rounds`、`on_review_limit`、`code`、`test_tier`、`doc_sync`、`worktree_mode`、`max_agents`），记入 `run.md` 的「已核事实」。
 8. 仅当生效条件成立时，按「按需加载模块」读取 `sw-code` 与 `docs/review-fix.md`。
 
 ### 3. 核验 spec（未通过不开工）

@@ -12,7 +12,7 @@
 
 - **Aim at `intention.md`, bounded and verified by `spec.md`**: Land every requirement in the spec; if the spec or supplement names read-only references, read them thoroughly before editing. Cleaning up or replacing legacy skeletons and styles in the same domain when required to realize `intention.md` is part of the work—**do not steal work owned by other nodes or violate explicit exclusions**. Mention unrelated issues in one note in the report.
 - **Parallel dispatch mode**: Edit only your assigned file group. Do not build, run tests, or commit; integration verification runs serially afterward.
-- **Follow the project test tier** (specified in the conductor supplement: `full` / `minimal`, defaulting to `full`):
+- **Follow the project test tier** (specified in the conductor supplement: `full` / `minimal`, defaulting to `full`; when `code = off`, skip test-tier rules and verify directly against `spec.md`'s completion criteria):
   - `full`: Add tests for new logic, **locking invariants only**—do not lock formulas, UI snapshots, or implementation details.
   - `minimal`: Add no tests by default; write a test only when omission would cause silent failure, and explain in the report which silent failure it guards against.
 - **Verify at the spec's tier**: Run **this project's fast-lane command** (from project docs, not copied from other projects) plus tests covering the files you actually modified. Full-suite verification at node close belongs to the conductor. Fix failures and re-run until green.

@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 ## 旋钮
 
-代码工程套件的三个旋钮均支持四层（`node → cycle → project → global`），生效值由 `config get <键>` 读取（需要作用域时附 `--cycle <cycle>` 或 `--node <id>`）：
+代码工程套件的三个旋钮均支持四层（`node → cycle → project → global`），生效值由 `config list --cycle <cycle> --node <id>` 读取（单项查询时传 `config get <键> --cycle <cycle> --node <id>`）：
 
 - **`code`**（`on` / `off`）：控制工作区、线或节点是否挂载代码工程套件；为 `off` 时，所有声明 `requires: ["code"]` 的子插件（如 `file-split`、`test-audit`、`issue`，清单见 `doctor`）静默不触发。
 - **`test_tier`**（`full` / `minimal`）：控制测试编写与每轮/收尾验证深度。
@@ -18,7 +18,7 @@ disable-model-invocation: true
 
 ## 测试档与验证（`test_tier`）
 
-准备阶段读取 `config get test_tier`，随补充信息传给 Execute / Review / Fix（`light` 节点自己遵守）。
+准备阶段从 `config list --cycle <cycle> --node <id>`（或 `config get test_tier --cycle <cycle> --node <id>` 与 `config get doc_sync --cycle <cycle> --node <id>`）读取 `test_tier` 和 `doc_sync`，随补充信息传给 Execute / Review / Fix（`light` 节点自己遵守）。
 
 | 维度 | `full`（完整套装） | `minimal`（一切从简） |
 |---|---|---|

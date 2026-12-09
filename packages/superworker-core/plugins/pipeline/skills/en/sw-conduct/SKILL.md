@@ -28,9 +28,9 @@ Read the settings below at Prepare step 2 and record them under "Facts checked" 
 | Mode (`mode`) | `manual` / `checkpoint` / `auto` | `dag info` | Stopping points and whether user questions are allowed |
 | Weight (`weight`) | `light` / omitted (`standard`) | `dag info` | Who performs Execute and Fix |
 | Method (`method`) | `method: <skill name>` in `spec.md` | Read `spec.md` | Runs the node via a named skill; overrides `weight` |
-| Review rounds (`node_review_rounds`) | `0` / positive int / `unlimited` | `config get node_review_rounds` | Per-node review rounds; `0` passes straight through |
-| On review limit (`on_review_limit`) | `stop` / `continue` | `config get on_review_limit` | Action when finite rounds hit cap with `critical > 0` |
-| Code kit (`code`) | `on` / `off` | `config get code` | Mounts code-engineering rules and `requires: ["code"]` plugins |
+| Review rounds (`node_review_rounds`) | `0` / positive int / `unlimited` | `config list --cycle <cycle> --node <id>` | Per-node review rounds; `0` passes straight through |
+| On review limit (`on_review_limit`) | `stop` / `continue` | `config list --cycle <cycle> --node <id>` | Action when finite rounds hit cap with `critical > 0` |
+| Code kit (`code`) | `on` / `off` | `config list --cycle <cycle> --node <id>` | Mounts code-engineering rules and `requires: ["code"]` plugins |
 | Worktree mode (`worktree_mode`) | `off` / `fork` / `reuse` | `config get worktree_mode` | Prepare fork and close merge-back |
 | Subagent cap (`max_agents`) | Positive integer | `config get max_agents` | Concurrent subagent limit (see [`shared/superworker/subagents.md`](shared/superworker/subagents.md)) |
 | Parallelism (`parallel`) | Positive integer | `Policy:` line of `cycle current` | Max nodes held concurrently by this cycle |
@@ -59,7 +59,7 @@ When `spec.md` contains `method: <skill name>`, read `~/.dsh/skills/<skill name>
 
 - **Precedence: `method` overrides `weight`.** Maintenance/debt-clearing nodes carry no `weight` and do not follow the `standard` → Execute path.
 - **Self-declared layer**: if the method skill states it dispatches subagents, **you run it directly** rather than delegating it to Execute; if it does not dispatch, follow `weight`. Subagents dispatched by a method skill still may not dispatch further.
-- **Review self-declaration & precedence**: a `method` skill may declare its own review behavior at the top of its `SKILL.md` (e.g., skipping outer review or defining an internal review pass). Convergence precedence from low to high is: **`project / cycle inherited default < method skill self-declaration < node explicit override`** (`config get node_review_rounds --node <id>`).
+- **Review self-declaration & precedence**: a `method` skill may declare its own review behavior at the top of its `SKILL.md` (e.g., skipping outer review or defining an internal review pass). Convergence precedence from low to high is: **`project / cycle inherited default < method skill self-declaration < node explicit override`** (check the `(node <id>)` layer in `config list --cycle <cycle> --node <id>`).
 - Resolving a skill name to a path applies **only** to `method:` and `sw-code`. Workspace paths come from tools; pipeline role cards come from `<this skill dir>/...`.
 
 ### On-Demand Modules
@@ -111,7 +111,7 @@ Active global and cycle instructions are injected into context; verify with `ins
 4. Read sibling `intention.md` if present (strictly read-only); if absent, treat `spec.md` as read-only `intention.md`.
 5. If `spec.md` contains `method: <skill name>`, read that skill's `SKILL.md` and follow "Method."
 6. Read reference files cited in `spec.md` and relevant project docs.
-7. Read `config get node_review_rounds`, `config get on_review_limit`, `config get code`, `config get worktree_mode`, `config get max_agents`, and `cycle current`; record them in `run.md` under "Facts checked."
+7. Read `config list --cycle <cycle> --node <id>` and `cycle current` to capture all effective values and source layers (`node_review_rounds`, `on_review_limit`, `code`, `test_tier`, `doc_sync`, `worktree_mode`, `max_agents`) in one shot; record them in `run.md` under "Facts checked."
 8. Read `sw-code` and `docs/review-fix.md` **only if** their activation conditions hold (see "On-Demand Modules").
 
 ### 3. Validate the Spec (Gate Before Work)
@@ -142,7 +142,7 @@ After dispatching subagents, **do not poll**—the runtime wakes you when they f
   3. Supplement: `run.md` "Facts checked" (workspace/worktree path, subagent cap, enabled-module rules, project conventions), read-only reference paths (if any), node-specific cautions, and required docs
 - **`light` nodes**: implement, verify, and write `report.md` yourself.
 - **Parallel file groups**: when applying uniform edits across multiple file groups, you may dispatch parallel subagents (within `max_agents`) that **only edit files** (no verification or commit). Once all finish, run a single serial integration subagent to verify and report.
-- Verify all four required sections are present in `report.md`; request completion if vague.
+- Verify all four required sections are present in `report.md`; ask for specifics if vague.
 
 ### Review and Fix
 
