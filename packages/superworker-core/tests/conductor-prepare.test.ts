@@ -56,7 +56,7 @@ async function stageDispatchable(root: string): Promise<{ superworker: ReturnTyp
   const superworker = open(root);
   await superworker.ledger.init();
   const node = await superworker.ledger.dag.add({ title: 'prepare the round' });
-  await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+  await superworker.ledger.cycles.create({ id: 'c1' });
   await superworker.ledger.cycles.hold('c1', node.id);
   return { superworker, node };
 }
@@ -176,7 +176,7 @@ describe('dispatch preparation: the settings chain is read once for the whole pr
     for (const title of ['slot a', 'slot b', 'slot c']) {
       ids.push((await superworker.ledger.dag.add({ title })).id);
     }
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.setPolicy('c1', 'parallel', 3);
     for (const id of ids) await superworker.ledger.cycles.hold('c1', id);
 
@@ -225,7 +225,7 @@ describe('dispatch preparation: only plans that dispatch', () => {
     await superworker.ledger.init();
     const a = await superworker.ledger.dag.add({ title: 'slot a' });
     const b = await superworker.ledger.dag.add({ title: 'slot b' });
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.setPolicy('c1', 'parallel', 2);
     await superworker.ledger.cycles.hold('c1', a.id);
     await superworker.ledger.cycles.hold('c1', b.id);

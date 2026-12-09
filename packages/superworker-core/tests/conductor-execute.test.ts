@@ -500,8 +500,8 @@ describe('the unnamed line with two running lines: a refusal that names them, ne
     await lab.superworker.ledger.init();
     const n1 = (await lab.superworker.ledger.dag.add({ title: 'work for first' })).id;
     const n2 = (await lab.superworker.ledger.dag.add({ title: 'work for second' })).id;
-    await lab.superworker.ledger.cycles.create({ id: 'first', tags: ['coding'] });
-    await lab.superworker.ledger.cycles.create({ id: 'second', tags: ['coding'] });
+    await lab.superworker.ledger.cycles.create({ id: 'first' });
+    await lab.superworker.ledger.cycles.create({ id: 'second' });
     await lab.superworker.ledger.cycles.hold('first', n1);
     await lab.superworker.ledger.cycles.hold('second', n2);
     const sim = new SimulatedExecutor();

@@ -100,7 +100,7 @@ describe('ledger.cycles: the two readings the words print', () => {
     const lab = makeLab('superworker-add-policies-');
     try {
       await lab.superworker.ledger.init();
-      await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One', tags: ['coding'] });
+      await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
       const defaults = await lab.superworker.ledger.cycles.policies('c1');
       expect(defaults).toMatchObject({ when_shelved: 'stop', parallel: 1 });
 
@@ -119,7 +119,7 @@ describe('ledger.cycles: the two readings the words print', () => {
       await lab.superworker.ledger.init();
       const node = await lab.superworker.ledger.dag.add({ title: NODE_TITLE });
       const other = await lab.superworker.ledger.dag.add({ title: 'Node B' });
-      await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One', tags: ['coding'] });
+      await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
       await lab.superworker.ledger.cycles.hold('c1', node.id);
       await lab.superworker.conductor.handoff({
         cycle: 'c1',
@@ -156,7 +156,7 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
   async function heldWithTicket(lab: ReturnType<typeof makeLab>) {
     await lab.superworker.ledger.init();
     const node = await lab.superworker.ledger.dag.add({ title: NODE_TITLE });
-    await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One', tags: ['coding'] });
+    await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
     await lab.superworker.ledger.cycles.hold('c1', node.id);
     await lab.superworker.conductor.handoff({
       cycle: 'c1',
@@ -244,7 +244,7 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
     const lab = makeLab('superworker-add-form-');
     try {
       await lab.superworker.ledger.init();
-      await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One', tags: ['coding'] });
+      await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
       await lab.superworker.config.set('talker_knob', 'on', { project: true }).catch(() => undefined);
       lab.plugin('talker', TALKER_DECL, { 'impl.mjs': TALKER_IMPL });
 
@@ -291,7 +291,7 @@ describe('conductor.prepare: one dispatch material landed, and no session opened
     const lab = makeLab('superworker-add-prepare-refused-');
     try {
       await lab.superworker.ledger.init();
-      await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One', tags: ['coding'] });
+      await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
       await expect(lab.superworker.conductor.prepare({ cycle: 'c1' })).rejects.toThrow(
         /only accepts a dispatch plan/u,
       );

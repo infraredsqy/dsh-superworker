@@ -58,7 +58,7 @@ async function station(): Promise<{ root: string; node: string }> {
   const superworker = open(dir);
   await superworker.ledger.init();
   const node = (await superworker.ledger.dag.add({ title: 'one node' })).id;
-  await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+  await superworker.ledger.cycles.create({ id: 'main' });
   await superworker.ledger.cycles.hold('main', node);
   return { root: dir, node };
 }

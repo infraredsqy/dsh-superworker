@@ -112,7 +112,7 @@ describe('the handle names the shipped plugin folder', () => {
     // No layer speaks: the factory value answers, on the wide door and through a line alike.
     expect(await superworker.config.get('parallel')).toEqual({ value: 1, source: 'builtin' });
 
-    await superworker.ledger.cycles.create({ id: 'c1', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.config.set('parallel', 3, { project: true });
     expect(await superworker.config.get('parallel')).toEqual({ value: 3, source: 'project' });
     expect(await superworker.config.get('parallel', { cycle: 'c1' })).toEqual({ value: 3, source: 'project' });

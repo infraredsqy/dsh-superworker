@@ -191,7 +191,7 @@ describe('add: registering one instruction', () => {
   });
 
   it('every optional key given: target / said_by / note, and the binding follows the named cycle', async () => {
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'main' });
     await out([
       'add', '--scope', 'cycle', '--cycle', 'main', '--target', 'boundary', '--said-by', 'owner',
       '--note', 'read it aloud at every wrap-up',
@@ -214,7 +214,7 @@ describe('add: registering one instruction', () => {
 
   it('the binding follows the spot: with a single line in service, cycle / node are remembered without being named (the node is the one the line holds)', async () => {
     const node = await superworker.ledger.dag.add({ title: 'A' });
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'main' });
     await superworker.ledger.cycles.hold('main', node.id);
     await out(['add', '--scope', 'cycle', '--text', 'line constraint']);
     await out(['add', '--scope', 'global', '--text', 'global constraint']);
@@ -226,7 +226,7 @@ describe('add: registering one instruction', () => {
   });
 
   it('a named cycle that is not in the book is refused on the spot; add no longer takes --node', async () => {
-    await superworker.ledger.cycles.create({ id: 'main', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'main' });
     expect(await err(['add', '--scope', 'cycle', '--cycle', 'ghost', '--text', 'x'])).toContain(
       'cycle "ghost" is not in state.json',
     );
@@ -248,8 +248,8 @@ describe('add: registering one instruction', () => {
   it('with two lines side by side the cycle must be named; an empty body and a word outside the vocabulary are refused', async () => {
     const n1 = (await superworker.ledger.dag.add({ title: 'one' })).id;
     const n2 = (await superworker.ledger.dag.add({ title: 'two' })).id;
-    await superworker.ledger.cycles.create({ id: 'one', tags: ['coding'] });
-    await superworker.ledger.cycles.create({ id: 'two', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'one' });
+    await superworker.ledger.cycles.create({ id: 'two' });
     await superworker.ledger.cycles.hold('one', n1);
     await superworker.ledger.cycles.hold('two', n2);
     expect(await err(['add', '--scope', 'cycle', '--text', 'x'])).toContain('needs a line to bind to');
@@ -301,10 +301,10 @@ describe('the visibility matrix: scope x binding state x position', () => {
     const nodeA = (await superworker.ledger.dag.add({ title: 'A' })).id;
     const nodeB = (await superworker.ledger.dag.add({ title: 'B' })).id;
     const nodeC = (await superworker.ledger.dag.add({ title: 'C' })).id;
-    await superworker.ledger.cycles.create({ id: 'one', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'one' });
     await superworker.ledger.cycles.hold('one', nodeA);
     await superworker.ledger.cycles.hold('one', nodeB);
-    await superworker.ledger.cycles.create({ id: 'two', tags: ['writing'] });
+    await superworker.ledger.cycles.create({ id: 'two' });
     // Line `two` has already finished nodeC and holds nothing: idle (out of scope).
     await superworker.ledger.cycles.hold('two', nodeC);
     // The claims are in; the deliveries land after them (a claim on a delivered node is refused —
@@ -397,7 +397,7 @@ describe('the visibility matrix: scope x binding state x position', () => {
 
   it('a cycle-bound entry reaches exactly the sessions working its line: held node reads it, the default read does not', async () => {
     const gate = (await superworker.ledger.dag.add({ title: 'gate', mode: 'checkpoint' })).id;
-    await superworker.ledger.cycles.create({ id: 'cp', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'cp' });
     await superworker.ledger.cycles.hold('cp', gate);
     await out(['add', '--scope', 'cycle', '--cycle', 'cp', '--text', 'keep checking cp']);
     // The line's own reader — a session whose node the line holds — sees its sentence.
@@ -580,9 +580,9 @@ describe('list: position, order and the two views', () => {
   it("the default view follows the reader's spot: a named node pins it; with no name the read stands on no line and the globals alone are visible", async () => {
     const nodeA = (await superworker.ledger.dag.add({ title: 'A' })).id;
     const nodeB = (await superworker.ledger.dag.add({ title: 'B' })).id;
-    await superworker.ledger.cycles.create({ id: 'one', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'one' });
     await superworker.ledger.cycles.hold('one', nodeA);
-    await superworker.ledger.cycles.create({ id: 'two', tags: ['writing'], force: true });
+    await superworker.ledger.cycles.create({ id: 'two' });
     await superworker.ledger.cycles.hold('two', nodeB);
     await out(['add', '--scope', 'cycle', '--cycle', 'one', '--text', 'constraint of line one']);
     await out(['add', '--scope', 'cycle', '--cycle', 'two', '--text', 'constraint of line two']);
@@ -632,7 +632,7 @@ describe('list: position, order and the two views', () => {
   it('the scope is never written down: the account keeps every byte across three kinds of list', async () => {
     const nodeA = (await superworker.ledger.dag.add({ title: 'A' })).id;
     const nodeB = (await superworker.ledger.dag.add({ title: 'B' })).id;
-    await superworker.ledger.cycles.create({ id: 'one', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'one' });
     await superworker.ledger.cycles.hold('one', nodeA);
     await add('global constraint');
     await out(['add', '--scope', 'cycle', '--cycle', 'one', '--text', 'line constraint']);
@@ -665,9 +665,9 @@ describe('list: position, order and the two views', () => {
     const nodeA = (await superworker.ledger.dag.add({ title: 'A' })).id;
     const nodeB = (await superworker.ledger.dag.add({ title: 'B' })).id;
     const nodeC = (await superworker.ledger.dag.add({ title: 'C' })).id;
-    await superworker.ledger.cycles.create({ id: 'one', tags: ['coding'] });
+    await superworker.ledger.cycles.create({ id: 'one' });
     await superworker.ledger.cycles.hold('one', nodeA);
-    await superworker.ledger.cycles.create({ id: 'two', tags: ['writing'], force: true });
+    await superworker.ledger.cycles.create({ id: 'two' });
     await superworker.ledger.cycles.hold('two', nodeB);
     await out(['add', '--scope', 'cycle', '--cycle', 'one', '--text', 'constraint of line one']);
     await out(['add', '--scope', 'cycle', '--cycle', 'two', '--text', 'constraint of line two']);
