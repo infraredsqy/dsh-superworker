@@ -65,9 +65,10 @@ const LEDGER_AGENTS_BODY = [
 ].join('\n');
 
 /**
- * `.superworker/config.json` as the factory hands it out: an empty object, LF, no trailing newline — the record
- * writers' own byte rule (`src/jsonio.ts`), so the file init lays down and the one `config.set` rewrites
- * are the same bytes. A trailing newline here would give this one record two byte readings.
+ * `.superworker/config.json` as the layout table's own body: an empty object, LF, no trailing newline — the record
+ * writers' own byte rule (`src/jsonio.ts`). It is the spelling without a starter preset: `init` hands in the
+ * preset's document instead (`writeLayoutFiles`' `configBody`), and this one stays for a caller that asks for
+ * the table's own body. A trailing newline would give this one record two byte readings.
  */
 const EMPTY_CONFIG_BODY = '{}';
 
@@ -150,11 +151,17 @@ async function bytesMatch(path: string, payload: Uint8Array): Promise<boolean> {
  * Land the layout files from the one table: the three constant files whenever their bytes differ,
  * `.superworker/config.json` only when absent (or `force`).
  *
+ * `configBody` is the document a fresh (or force-reset) `config.json` lands with — `init` hands in
+ * the starter preset's fields, so a workspace is born with them stated (and stays decoupled from the
+ * global starter preset afterwards); absent, the table's own empty object lands. The bytes rule is
+ * the record writers' own either way, so the document `init` lays down and the one `config set`
+ * rewrites are the same shape.
+ *
  * The config.json landing is a read → change → write of a record like any other, so it goes through the
  * record tree's lock, and whether the file is there is read **inside** that lock: a `config set` another
  * process is running right now is either finished (the file exists, and init leaves it alone) or not
- * started (the empty object lands first, and that write then queues behind). Without the lock, init could
- * look between a `set`'s read and its write and put the whole document back to `{}`.
+ * started (the document lands first, and that write then queues behind). Without the lock, init could
+ * look between a `set`'s read and its write and put the whole document back.
  *
  * The lock is taken only when this run really has that write to do: a run with nothing to land on
  * config.json (every second `init`) answers at once instead of queueing behind a `config set` that holds
@@ -163,7 +170,11 @@ async function bytesMatch(path: string, payload: Uint8Array): Promise<boolean> {
  * lock is needed it is taken around the whole landing, so a lock nobody can get leaves no half of the
  * layout behind: nothing lands, and the directory does not read as init-ed.
  */
-export async function writeLayoutFiles(paths: RecordPaths, force: boolean): Promise<string[]> {
+export async function writeLayoutFiles(
+  paths: RecordPaths,
+  force: boolean,
+  configBody?: string,
+): Promise<string[]> {
   const written: string[] = [];
   const gated = LAYOUT_FILES.filter((file) => file.onlyWhenAbsent === true);
 
@@ -171,7 +182,9 @@ export async function writeLayoutFiles(paths: RecordPaths, force: boolean): Prom
   const land = async (): Promise<void> => {
     for (const file of LAYOUT_FILES) {
       const path = join(paths.recordDir, file.name);
-      const payload = utf8Bytes(file.body);
+      const payload = utf8Bytes(
+        file.name === 'config.json' && configBody !== undefined ? configBody : file.body,
+      );
       if (file.onlyWhenAbsent === true) {
         // `force` is the one way to reset what a person wrote; without it an existing config.json is never touched.
         if (!force && isFileThere(path)) continue;

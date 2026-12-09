@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { GitResult, GitRunner } from './git.ts';
 import { messageOf } from './fs-helpers.ts';
 import { RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths.ts';
+import { globalStarterPreset, starterPresetBody, STARTER_PRESET_NAMES, type StarterPresetName } from './presets.ts';
 import { syncExclude, type ExcludeReading } from './initledger/exclude.ts';
 import { probeCheckout, saysTracked, trackedDirArgs } from './initledger/git-facts.ts';
 import { writeLayoutFiles } from './initledger/layout.ts';
@@ -19,7 +20,10 @@ import { writeMergeDriver, type MergeDriverReading } from './initledger/merge-dr
  *   under `force`) — so that when `init` returns, the directory is a superworker workspace whatever the
  *   environment: no git, not a checkout, `git init` failing, all alike. Layout files are LF on every
  *   platform and are rewritten from the constants whenever their bytes differ (a hand-broken one is
- *   repaired by re-running, an intact one is not touched at all); every write is atomic.
+ *   repaired by re-running, an intact one is not touched at all); every write is atomic. A
+ *   `config.json` this run lays down carries the starter preset's fields explicitly (the one named,
+ *   or the machine's `starter_preset` setting), so the project is decoupled from the global starter
+ *   preset from birth; an existing one is never overwritten.
  * - **The attachments after it, best-effort.** Three things are nice to have and never the
  *   condition of "this is a superworker project": a repository of `.superworker`'s own, one `info/exclude` line that
  *   keeps `.superworker` out of the project repository, and the merge driver's two keys in the project's git
@@ -99,9 +103,10 @@ export {
 /** The choices of `init`. */
 export interface LedgerInitOptions {
   /**
-   * Besides the default action, reset `.superworker/config.json` to the factory empty object as well — what a
-   * person wrote is cleared, so use it sparingly. The layout files are rewritten from the constants
-   * whenever they differ by default, and force does not govern them.
+   * Besides the default action, reset `.superworker/config.json` to the way a fresh init lands it —
+   * the starter preset's fields (or, without one resolvable, the empty object) — so what a person
+   * wrote is cleared: use it sparingly. The layout files are rewritten from the constants whenever
+   * they differ by default, and force does not govern them.
    */
   readonly force?: boolean;
   /**
@@ -112,6 +117,15 @@ export interface LedgerInitOptions {
   readonly ownRepo?: boolean;
   /** The git capability; without it the git-side attachments are skipped and named in `warnings`. */
   readonly git?: GitRunner;
+  /**
+   * The starter preset a fresh (or force-reset) `config.json` carries: its three fields land
+   * explicitly, so the project is decoupled from the global starter preset from birth. Absent, the
+   * machine's own setting answers (`starter_preset`, factory `code`). An existing `config.json` is
+   * never touched by the landing — re-running `init` never overwrites it.
+   */
+  readonly preset?: StarterPresetName;
+  /** The home of the machine layer, where the global starter preset setting is read from when `preset` names none. */
+  readonly homeDir?: string;
 }
 
 /** The choices of `register`. */
@@ -134,6 +148,18 @@ export type OwnRepoReading =
   /** No `.superworker/.git`, one was asked for, and no git was handed in: `git init .superworker` stays the person's move. */
   | 'skipped-no-git';
 
+/**
+ * How the starter preset landed this time: which preset was in force, and whether it landed at all.
+ * `written` — the run landed `config.json` (absent, or under `force`), and the document carries the
+ * preset's fields. `kept` — `config.json` was already there, and the landing never touches an
+ * existing project config: the project stays as it was set up, whatever the machine's starter preset
+ * names now.
+ */
+export interface InitPresetReading {
+  readonly name: StarterPresetName;
+  readonly applied: 'written' | 'kept';
+}
+
 /** What `init` hands back: what it did, and what it could not do and why. */
 export interface InitReport {
   /** The layout files this run really wrote (a file whose bytes already match is left alone). */
@@ -143,6 +169,8 @@ export interface InitReport {
   mergeDriver: MergeDriverReading;
   /** The command `merge.superworker.driver` holds after this run — written now, or the registration that was kept; null when nothing could be registered. */
   mergeDriverCommand: string | null;
+  /** The starter preset in force for this run, and whether its fields landed into `config.json`. */
+  preset: InitPresetReading;
   /** One sentence per attachment that did not happen: what was not done, why, and what `.superworker` is like without it. */
   warnings: string[];
 }
@@ -249,6 +277,11 @@ export async function registerLedger(
  * true in every environment), then the three best-effort attachments, each failure named in
  * `warnings` instead of thrown. Idempotent: re-running it never does anything twice. A record
  * directory the project's git tracks is the one refusal — it stops `init` before a byte lands.
+ *
+ * A fresh (or force-reset) `config.json` lands with the starter preset's fields — the one named, or
+ * the machine's `starter_preset` setting when none was — so the project states them explicitly from
+ * birth and no later change of the global starter preset reaches back into it. An existing
+ * `config.json` is never overwritten by this landing.
  */
 export async function initLedger(
   root: string,
@@ -258,7 +291,8 @@ export async function initLedger(
   const paths = recordPaths(root);
   mkdirSync(paths.recordDir, { recursive: true });
 
-  const written = await writeLayoutFiles(paths, options.force === true);
+  const presetName = await starterPresetNameFor(options);
+  const written = await writeLayoutFiles(paths, options.force === true, starterPresetBody(presetName));
 
   const warnings: string[] = [];
   const probe = await probeCheckout(root, options.git);
@@ -278,6 +312,27 @@ export async function initLedger(
     exclude: exclude.reading,
     mergeDriver: mergeDriver.reading,
     mergeDriverCommand: mergeDriver.command,
+    preset: {
+      name: presetName,
+      applied: written.includes('config.json') ? 'written' : 'kept',
+    },
     warnings,
   };
+}
+
+/**
+ * The starter preset this init acts on: the one the caller named, else the machine's own
+ * (`starter_preset`, factory `code` — the tolerant read, so `init` never refuses over the machine
+ * layer's own state). A named preset that is not one of the two is a caller's mistake and is refused
+ * on the spot.
+ */
+async function starterPresetNameFor(options: LedgerInitOptions): Promise<StarterPresetName> {
+  const named = options.preset;
+  if (named === undefined) return globalStarterPreset(options.homeDir);
+  if (!STARTER_PRESET_NAMES.includes(named)) {
+    throw new TypeError(
+      `unknown starter preset ${JSON.stringify(named)}: the presets are ${STARTER_PRESET_NAMES.join(', ')}`,
+    );
+  }
+  return named;
 }

@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { createDagNamespace } from './dag';
 import { nowSeconds } from './clock';
-import { DOCTOR_GIT_TIMEOUT_MS, mergeDriverCheck, migrationChecks, recordChecks } from './doctor';
+import { DOCTOR_GIT_TIMEOUT_MS, mergeDriverCheck, migrationChecks, presetChecks, recordChecks } from './doctor';
 import type { DoctorCheck, DoctorReport } from './doctor';
 import { pluginAssemblyOf, type PluginAssembly } from './plugins/assembly';
 import { CORE_COMMAND_WORDS } from './words/core-words';
@@ -418,7 +418,10 @@ const PLUGIN_LOAD_NOTE =
  *   handed in on this one call (`doctor({ git })`), never with one kept on the handle, and every question it
  *   puts to git carries a bound (`DOCTOR_GIT_TIMEOUT_MS`, narrowed through the namespace options for a caller
  *   that cannot wait it out): a question left unanswered reds that cell and names the question and the wait
- *   instead of holding the whole check-up open, while the other cells are computed all the same.
+ *   instead of holding the whole check-up open, while the other cells are computed all the same. Between
+ *   the record cells and the migration cells sit the two starter-preset hints (a retired `kind` on a
+ *   line record, a project config with no explicit `code`), each present only when the state it names
+ *   is here.
  *
  * The executor is taken on the green light path of `dispatch` only; `next` is still a read-only plan,
  * and `prepare` is the preparation half of a dispatch, which needs no executor at all.
@@ -1177,6 +1180,9 @@ export function createConductorNamespace(
             : clashes.join('\n'),
         },
         ...(await recordChecks(paths, dag)),
+        // The two starter-preset migration cells (a retired `kind` on a line record, a project config
+        // with no explicit `code`), each present only when the state it names is here.
+        ...(await presetChecks(root, { homeDir: options.homeDir })),
         // The two cells about which directory holds these records: they share `migrate`'s own
         // preconditions, so the check-up and the word that moves the records cannot disagree.
         ...(await migrationChecks(root, input?.git, options.gitTimeoutMs ?? DOCTOR_GIT_TIMEOUT_MS)),

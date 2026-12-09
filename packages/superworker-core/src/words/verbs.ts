@@ -15,6 +15,7 @@ import type { ConfigLayer } from '../config';
 import { readNodeTable } from '../graph';
 import type { DagAddManyRow, LedgerMigrateOptions } from '../ledger';
 import { runMergeDriver } from '../ledgermerge/driver';
+import type { StarterPresetName } from '../presets';
 import { recordPaths } from '../paths';
 import { cycleDerivedState } from '../planner';
 import { pluginAssemblyOf } from '../plugins/assembly';
@@ -49,7 +50,9 @@ import type { WordsIO } from './types';
  * `init`: put the record directory in place. The engine's report is the reading; the lines below
  * are that reading spelled out (what was written, what was skipped and why). There is one layout:
  * the records stay out of the project repository, and a tracked record directory is `init`'s own
- * refusal, thrown before a byte lands.
+ * refusal, thrown before a byte lands. A fresh `config.json` carries the starter preset's fields
+ * (`--preset code|general`, else the machine's `starter_preset` setting); an existing one is never
+ * overwritten, so the project stays decoupled from the global starter preset once set up.
  */
 export const initVerb = run("init", async (call) => {
   const { values, io, superworker } = call;
@@ -58,14 +61,28 @@ export const initVerb = run("init", async (call) => {
   // The record directory gets a repository of its own unless the line said `--no-own-repo`: that is
   // the default, and `--own-repo` is the flag on the other side.
   const ownRepoAsked = values.no_own_repo !== true;
-  const report = await superworker.ledger.init({ ownRepo: ownRepoAsked, git: io.git });
+  // `--preset` names the starter preset for this call; absent, the engine reads the machine's own
+  // setting. The parser's choices already narrow it to the two words.
+  const preset = typeof values.preset === 'string' ? (values.preset as StarterPresetName) : undefined;
+  const report = await superworker.ledger.init({
+    ownRepo: ownRepoAsked,
+    git: io.git,
+    ...(preset === undefined ? {} : { preset }),
+  });
   const lines: string[] = [];
   lines.push(`Ledger: ${recordDir}`);
   const configFile = configJson;
   lines.push(
     report.written.includes('config.json')
-      ? `Config file: ${configFile} (written; empty = all factory defaults, and \`config set\` is how to change one)`
-      : `Config file: ${configFile} (already there, left alone; empty = all factory defaults, and \`config set\` is how to change one)`,
+      ? `Config file: ${configFile} (written with the ${report.preset.name} starter preset; \`config set\` is how to change one)`
+      : `Config file: ${configFile} (already there, left alone; \`config set\` is how to change one)`,
+  );
+  // The preset's own line: the fields landed explicitly (the project no longer follows the global
+  // starter preset), or the landing stayed out of the way because a config was already there.
+  lines.push(
+    report.preset.applied === 'written'
+      ? `Starter preset: ${report.preset.name} (landed into config.json; later changes of the global starter preset never reach back)`
+      : `Starter preset: not landed (config.json was already there — re-init and global starter-preset changes never overwrite it)`,
   );
   const exclude = {
     written: 'the ignore line is in place in this repository\'s info/exclude',

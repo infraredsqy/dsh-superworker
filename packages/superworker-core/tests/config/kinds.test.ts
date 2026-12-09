@@ -24,6 +24,7 @@ describe('kinds and refusals', () => {
   it('integer bounds: 0, negatives, decimals, booleans and words are all refused; the string "4" passes the same gate and lands as 4', async () => {
     const { root, config } = await makeProject();
     try {
+      seedProjectConfig(root, '{}');
       for (const bad of [0, -2, 4.5, true, 'three', '']) {
         const refusal = await refusalOf(() => config.set('max_agents', bad as number, { project: true }));
         expect(refusal.code).toBe('invalid_value');
@@ -39,6 +40,7 @@ describe('kinds and refusals', () => {
   it('number spellings: a 1_000 written for an integer comes in as 1000, while 0x10 is refused for a number knob', async () => {
     const { root, config } = await makeProject(DECLARED);
     try {
+      seedProjectConfig(root, '{}');
       await config.set('max_agents', '1_000', { project: true });
       expect(await config.get('max_agents')).toEqual({ value: 1000, source: 'project' });
       expect(projectConfigText(root)).toBe('{\n  "max_agents": 1000\n}');
@@ -53,6 +55,7 @@ describe('kinds and refusals', () => {
   it('word bounds: a word outside the vocabulary is refused, and the refusal names the vocabulary', async () => {
     const { root, config } = await makeProject();
     try {
+      seedProjectConfig(root, '{}');
       const refusal = await refusalOf(() => config.set('on_review_limit', 'halt', { project: true }));
       expect(refusal.code).toBe('invalid_value');
       expect(refusal.message).toContain('stop');
@@ -69,6 +72,7 @@ describe('kinds and refusals', () => {
   it('switch: off counts as a value and gets written, a word outside the vocabulary is refused', async () => {
     const { root, config } = await makeProject(DECLARED);
     try {
+      seedProjectConfig(root, '{}');
       await config.set('sandbox_on', 'off', { project: true });
       expect(projectConfigText(root)).toBe('{\n  "sandbox_on": "off"\n}');
       expect((await refusalOf(() => config.set('sandbox_on', 'maybe', { project: true }))).code).toBe('invalid_value');
@@ -80,6 +84,7 @@ describe('kinds and refusals', () => {
   it('a declared number takes decimals and decimal strings, while negatives and booleans are refused', async () => {
     const { root, config } = await makeProject(DECLARED);
     try {
+      seedProjectConfig(root, '{}');
       await config.set('proj_depth', '12.5', { project: true });
       expect(projectConfigText(root)).toBe('{\n  "proj_depth": 12.5\n}');
       expect((await refusalOf(() => config.set('proj_depth', -2, { project: true }))).code).toBe('invalid_value');
@@ -110,6 +115,7 @@ describe('kinds and refusals', () => {
   it('count bounds: 0 and the exact word unlimited are values in force, while negatives, decimals and other words are refused', async () => {
     const { root, config } = await makeProject(DECLARED);
     try {
+      seedProjectConfig(root, '{}');
       // 0 is a stated value ("this many, and that is none"), not the alias of an absence: the write
       // lands and the reading names the layer it came from.
       await config.set('cap_rounds', 0, { project: true });

@@ -55,27 +55,47 @@ const GITATTRIBUTES = [
 
 const LAYOUT_FILES = ['.gitignore', '.gitattributes', 'AGENTS.md', 'config.json'];
 
+/**
+ * The document a fresh (or force-reset) config.json lands with under the factory starter preset
+ * (`code`, the machine's default for new workspaces): the preset's three fields, the record writers'
+ * byte rule (two-space JSON, LF, no trailing newline).
+ */
+const CODE_PRESET_CONFIG = [
+  '{',
+  '  "code": "on",',
+  '  "node_review_rounds": "unlimited",',
+  '  "review_auto": "on"',
+  '}',
+].join('\n');
+
 let root: string;
+/** The machine layer's home, walled into the temp root: init's preset read never sees the real machine's. */
+let home: string;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'superworker-init-'));
+  home = join(root, '_home');
+  mkdirSync(home, { recursive: true });
 });
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
   root = undefined!;
+  home = undefined!;
 });
 
 describe('ledger.init: the bottom line holds in an environment without git', () => {
   it('the four layout files land, LF on every platform, and no repository of .superworker is created', async () => {
     const superworker = open(root);
-    const report = await superworker.ledger.init();
+    const report = await superworker.ledger.init({ homeDir: home });
     expect(report.written).toEqual(LAYOUT_FILES);
     expect(readFileSync(join(root, '.superworker', '.gitignore'), 'utf8')).toBe(GITIGNORE);
     expect(readFileSync(join(root, '.superworker', '.gitattributes'), 'utf8')).toBe(GITATTRIBUTES);
-    // The one byte rule of a record (`src/jsonio.ts`): no trailing newline, so what init lands here and
-    // what `config.set` rewrites later are the same bytes for the same document.
-    expect(readFileSync(join(root, '.superworker', 'config.json'), 'utf8')).toBe('{}');
+    // The starter preset's fields land explicitly into the fresh config.json — the project is
+    // decoupled from the global starter preset from birth — in the one byte rule of a record
+    // (`src/jsonio.ts`): two-space JSON, LF, no trailing newline.
+    expect(report.preset).toEqual({ name: 'code', applied: 'written' });
+    expect(readFileSync(join(root, '.superworker', 'config.json'), 'utf8')).toBe(CODE_PRESET_CONFIG);
     expect(readFileSync(join(root, '.superworker', 'AGENTS.md'), 'utf8')).toContain('# .superworker usage note');
     for (const name of LAYOUT_FILES) {
       expect(readFileSync(join(root, '.superworker', name), 'utf8'), name).not.toContain('\r\n');
@@ -225,18 +245,24 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
 
   it('config.json written by hand is never cleared by default; only force resets it, and both modes are idempotent', async () => {
     const superworker = open(root);
-    await superworker.ledger.init();
+    await superworker.ledger.init({ homeDir: home });
     const recordDir = join(root, '.superworker');
     writeFileSync(join(recordDir, 'config.json'), '{"my_knob": 42}\n', 'utf8');
-    const untouched = await superworker.ledger.init();
+    const untouched = await superworker.ledger.init({ homeDir: home });
     expect(readFileSync(join(recordDir, 'config.json'), 'utf8')).toBe('{"my_knob": 42}\n');
     expect(untouched.written).toEqual([]);
+    // Re-init on an existing project config keeps the preset out as well: the landing is the fresh
+    // workspace's act, not a repeat.
+    expect(untouched.preset).toEqual({ name: 'code', applied: 'kept' });
 
-    const forced = await superworker.ledger.init({ force: true });
-    expect(readFileSync(join(recordDir, 'config.json'), 'utf8')).toBe('{}');
+    const forced = await superworker.ledger.init({ force: true, homeDir: home });
+    // Force is the repeat of the fresh act: the preset's fields land again, and what a person wrote
+    // is gone.
+    expect(readFileSync(join(recordDir, 'config.json'), 'utf8')).toBe(CODE_PRESET_CONFIG);
     expect(forced.written).toEqual(['config.json']);
+    expect(forced.preset).toEqual({ name: 'code', applied: 'written' });
     const before = hashTree(recordDir);
-    await superworker.ledger.init({ force: true });
+    await superworker.ledger.init({ force: true, homeDir: home });
     expect(hashTree(recordDir)).toBe(before);
   });
 });

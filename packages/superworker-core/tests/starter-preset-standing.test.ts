@@ -1,0 +1,126 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { open } from '../src/open';
+import { STARTER_PRESETS, globalStarterPreset, starterPresetStanding } from '../src/presets';
+import { createConfigNamespace } from '../src/config';
+
+/**
+ * The read-only standing of one project against the starter presets: the two structured facts a host
+ * reads — whether the project's explicit preset fields differ from the current global starter
+ * preset, and whether the project config lacks an explicit `code` setting — plus the names behind
+ * them. Every case writes a config by hand (the shapes a person, an init, or an older generation
+ * leaves on disk) and only reads back.
+ */
+
+let root: string;
+let home: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'superworker-preset-standing-'));
+  home = join(root, '_home');
+  mkdirSync(home, { recursive: true });
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+  root = undefined!;
+  home = undefined!;
+});
+
+function writeProjectConfig(text: string): void {
+  mkdirSync(join(root, '.superworker'), { recursive: true });
+  writeFileSync(join(root, '.superworker', 'config.json'), text, 'utf8');
+}
+
+function writeHomeConfig(values: Record<string, unknown>): void {
+  mkdirSync(join(home, '.superworker'), { recursive: true });
+  writeFileSync(join(home, '.superworker', 'config.json'), JSON.stringify(values), 'utf8');
+}
+
+describe('starterPresetStanding: the two facts, read only', () => {
+  it('a project stating the global preset exactly: no drift, no missing code, and the preset named', async () => {
+    await open(root).ledger.init({ homeDir: home, preset: 'code' });
+    const standing = await starterPresetStanding(root, { homeDir: home });
+    expect(standing).toEqual({
+      globalPreset: 'code',
+      projectPreset: 'code',
+      differsFromGlobal: false,
+      missingCode: false,
+    });
+  });
+
+  it('a project stating the other preset: drift is read, and the project still states its own preset whole', async () => {
+    await open(root).ledger.init({ homeDir: home, preset: 'general' });
+    const standing = await starterPresetStanding(root, { homeDir: home });
+    expect(standing.globalPreset).toBe('code');
+    expect(standing.projectPreset).toBe('general');
+    expect(standing.differsFromGlobal).toBe(true);
+    expect(standing.missingCode).toBe(false);
+  });
+
+  it('the drift follows the global preset in force: a machine switched to general matches a general project', async () => {
+    await open(root).ledger.init({ homeDir: home, preset: 'general' });
+    writeHomeConfig({ starter_preset: 'general' });
+    const standing = await starterPresetStanding(root, { homeDir: home });
+    expect(standing.globalPreset).toBe('general');
+    expect(standing.differsFromGlobal).toBe(false);
+    expect(standing.projectPreset).toBe('general');
+  });
+
+  it('an empty project config — the shape an older generation init left — differs and lacks the explicit code setting', async () => {
+    writeProjectConfig('{}');
+    const standing = await starterPresetStanding(root, { homeDir: home });
+    expect(standing.differsFromGlobal).toBe(true);
+    expect(standing.missingCode).toBe(true);
+    expect(standing.projectPreset).toBeNull();
+  });
+
+  it('a project config that is not there states nothing, exactly like an empty one', async () => {
+    const standing = await starterPresetStanding(root, { homeDir: home });
+    expect(standing.differsFromGlobal).toBe(true);
+    expect(standing.missingCode).toBe(true);
+    expect(standing.projectPreset).toBeNull();
+  });
+
+  it('a code value stated without the other preset fields: the explicit code counts, the rest still drifts', async () => {
+    writeProjectConfig('{"code": "on"}');
+    const standing = await starterPresetStanding(root, { homeDir: home });
+    expect(standing.missingCode).toBe(false);
+    expect(standing.differsFromGlobal).toBe(true);
+    expect(standing.projectPreset).toBeNull();
+  });
+
+  it('a code value the switch kind does not take is no explicit code setting', async () => {
+    writeProjectConfig('{"code": "yes"}');
+    const standing = await starterPresetStanding(root, { homeDir: home });
+    expect(standing.missingCode).toBe(true);
+  });
+
+  it('a project config that cannot be parsed states nothing, and the reading does not throw', async () => {
+    writeProjectConfig('not json at all');
+    const standing = await starterPresetStanding(root, { homeDir: home });
+    expect(standing.missingCode).toBe(true);
+    expect(standing.differsFromGlobal).toBe(true);
+    expect(standing.projectPreset).toBeNull();
+  });
+
+  it('a machine layer that is absent or unparsable answers the factory default', async () => {
+    expect(await globalStarterPreset(join(home, 'nowhere'))).toBe('code');
+    writeHomeConfig({ starter_preset: 'general' });
+    expect(await globalStarterPreset(home)).toBe('general');
+    writeFileSync(join(home, '.superworker', 'config.json'), '::{ broken', 'utf8');
+    expect(await globalStarterPreset(home)).toBe('code');
+  });
+
+  it('the machine knob is the one fact in one place: what the settings chain writes, the standing reads', async () => {
+    const config = createConfigNamespace(root, { homeDir: home });
+    await config.set('starter_preset', 'general', { global: true });
+    expect(await globalStarterPreset(home)).toBe('general');
+    expect(await config.get('starter_preset', { global: true })).toEqual({ value: 'general', source: 'global' });
+    // The two presets the knob names are the tables the landing lands.
+    expect(STARTER_PRESETS.general).toEqual({ code: 'off', node_review_rounds: 0, review_auto: 'off' });
+    expect(readFileSync(join(home, '.superworker', 'config.json'), 'utf8')).toContain('"starter_preset": "general"');
+  });
+});

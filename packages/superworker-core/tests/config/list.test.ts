@@ -13,7 +13,9 @@ describe('list: every setting with its value and source', () => {
       const listed = await config.list();
       expect(listed['max_agents']).toEqual({ value: 3, source: 'builtin' });
       expect(listed['on_review_limit']).toEqual({ value: 'stop', source: 'builtin' });
-      expect(listed['node_review_rounds']).toEqual({ value: 'unlimited', source: 'builtin' });
+      // The starter preset `init` lands states the preset's fields at the project layer, so this one
+      // knob reads from there; everything the preset does not carry still answers from the factory cell.
+      expect(listed['node_review_rounds']).toEqual({ value: 'unlimited', source: 'project' });
       expect(listed['worktree_mode']).toEqual({ value: 'off', source: 'builtin' });
       expect(listed['sandbox_number']).toEqual({ value: null, source: 'builtin' });
       // One entry per key the wide chain can carry, no more and no fewer: a knob only a narrow layer

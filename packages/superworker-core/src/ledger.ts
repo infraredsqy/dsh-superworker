@@ -397,6 +397,7 @@ export interface CyclesNamespace {
 
 export type {
   ExcludeReading,
+  InitPresetReading,
   InitReport,
   LedgerInitOptions,
   LedgerRegisterOptions,
@@ -444,11 +445,12 @@ export interface LedgerNamespace {
 /**
  * Assemble the ledger namespace: init, register, migrate, the temp sweep and the three blocks of
  * graph and lines (the locations come from the caller's project root). The machine layer's home is
- * shut in by the caller — the lines' chain reads go through it.
+ * shut in by the caller — the lines' chain reads go through it, and `init`'s starter-preset fallback
+ * reads the same home (the named `preset` wins over it).
  */
 export function createLedgerNamespace(root: string, options: { homeDir?: string } = {}): LedgerNamespace {
   return {
-    init: (initOptions) => initLedger(root, initOptions),
+    init: (initOptions) => initLedger(root, { homeDir: options.homeDir, ...initOptions }),
     register: (registerOptions) => registerLedger(root, registerOptions),
     migrate: (generation, migrateOptions) => migrateLedger(root, generation, migrateOptions),
     cleanTemp: (cleanOptions) => cleanTemp(recordPaths(root), cleanOptions),

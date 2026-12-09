@@ -7,6 +7,7 @@ import { readNodeTable } from './graph.ts';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio.ts';
 import { assertLedgerInitialized } from './initledger.ts';
 import { withLedgerLock } from './ledgerlock.ts';
+import { DEFAULT_STARTER_PRESET, STARTER_PRESET_KNOB, STARTER_PRESET_NAMES } from './presets.ts';
 import { globalConfigPath, globalHomeDir, nodeConfigPath, RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths.ts';
 import type { CyclePolicies, CycleRecord } from './types.ts';
 
@@ -228,6 +229,16 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
     default: (root: string) => (isOccupied(join(root, '.git')) ? 'fork' : 'off'),
     layers: SETTING_LAYERS,
     summary: 'whether a node gets a worktree of its own: fork by default in a git project, off otherwise',
+  },
+  [STARTER_PRESET_KNOB]: {
+    kind: 'word',
+    values: STARTER_PRESET_NAMES,
+    default: DEFAULT_STARTER_PRESET,
+    // The machine layer alone: the starter preset names what *new* workspaces begin with, and a
+    // project layer has nothing to say about it — a project is decoupled from this setting at
+    // `init`, where its own preset fields land.
+    layers: ['global'],
+    summary: 'which starter preset a new workspace begins with (`code` or `general`): the one `init` lands into a fresh config.json',
   },
   when_shelved: {
     kind: 'word',

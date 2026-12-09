@@ -22,12 +22,12 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-/** A temp project with the shipped set installed by copy (the shape a real workspace carries). */
+/** A temp project with the shipped set installed by copy (the shape a real workspace carries). Init reads the machine layer from the walled home, so the preset it lands is the factory one. */
 async function kitProject(): Promise<ReturnType<typeof open> & { root: string; home: string }> {
   const root = mkdtempSync(join(tmpdir(), 'superworker-code-kit-'));
   roots.push(root);
   const home = join(root, '_home');
-  await open(root).ledger.init();
+  await open(root).ledger.init({ homeDir: home });
   for (const name of ['code']) {
     cpSync(join(SHIPPED, name), join(root, 'plugins', name), { recursive: true });
   }
@@ -50,7 +50,9 @@ describe('the shipped code kit plugin', () => {
 
   it('the three knobs read off the chain with their factory values, from the kit declaration and not the builtin table', async () => {
     const superworker = await kitProject();
-    expect(await superworker.config.get('code')).toEqual({ value: 'on', source: 'builtin' });
+    // `code` reads from the project layer: the starter preset init lands states it explicitly (the
+    // same value the kit declares as its factory), so the project is decoupled from the default.
+    expect(await superworker.config.get('code')).toEqual({ value: 'on', source: 'project' });
     expect(await superworker.config.get('test_tier')).toEqual({ value: 'full', source: 'builtin' });
     expect(await superworker.config.get('doc_sync')).toEqual({ value: 'on', source: 'builtin' });
     // The engine's own table alone no longer carries test_tier: without the kit installed the name

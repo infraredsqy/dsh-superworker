@@ -93,6 +93,7 @@ export type {
   DagUpdateInput,
   DagValidationReport,
   ExcludeReading,
+  InitPresetReading,
   InitReport,
   KnownGeneration,
   LedgerInitOptions,
@@ -140,6 +141,19 @@ export type {
    its own. */
 export { acceptedLayers, BUILTIN_KNOBS, knobSpecs } from './config';
 export { declaredKnobSpecs } from './plugins/registry';
+/* The starter presets and their read-only standing: the two field tables a new workspace is born
+   with, the machine knob that names the default one, and the two structured facts a host reads about
+   a project — whether its explicit preset fields differ from the global starter preset, and whether
+   its config lacks an explicit `code` setting (the shape the migration hint names). */
+export {
+  DEFAULT_STARTER_PRESET,
+  STARTER_PRESET_KNOB,
+  STARTER_PRESET_NAMES,
+  STARTER_PRESETS,
+  globalStarterPreset,
+  starterPresetStanding,
+} from './presets';
+export type { StarterPresetName, StarterPresetStanding } from './presets';
 export type { SessionNoteRole, SessionNoteSummary, SessionShow, SessionsNamespace } from './sessions';
 export type { PreparedDispatch, PreparedNode } from './prepare';
 export type {

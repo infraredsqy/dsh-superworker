@@ -15,6 +15,7 @@ import {
   projectConfigText,
   refusalOf,
   seedCycle,
+  seedProjectConfig,
   thrownBy,
 } from './helpers';
 
@@ -46,6 +47,9 @@ describe('where a write lands: one layer at a time', () => {
   it('writing the machine layer leaves the project alone; each layer keeps its own value and source', async () => {
     const { root, home, config } = await makeProject();
     try {
+      // The starter preset's fields stay out of the way: this case is about the two layers keeping
+      // their own bytes, so the project layer is seeded to the empty document first.
+      seedProjectConfig(root, '{}');
       await config.set('max_agents', 4, { project: true });
       await config.set('max_agents', 5, { global: true });
       expect(homeConfigText(home)).toBe('{\n  "max_agents": 5\n}');
@@ -258,8 +262,11 @@ describe('where a write lands: one layer at a time', () => {
   it('unset down to an already empty layer: the file is rewritten as an empty object', async () => {
     const { root, config } = await makeProject();
     try {
+      // Seeded to one stated entry: the case is about the unset's whole-document rewrite, so the
+      // starter preset's fields stay out of the way.
+      seedProjectConfig(root, '{\n  "max_agents": 3\n}');
       await config.unset('max_agents', { project: true });
-      // The same bytes init lands for its empty object: `jsonBytes` formatting, no trailing newline.
+      // The same byte shape any record lands with: `jsonBytes` formatting, no trailing newline.
       expect(projectConfigText(root)).toBe('{}');
     } finally {
       cleanup(root);

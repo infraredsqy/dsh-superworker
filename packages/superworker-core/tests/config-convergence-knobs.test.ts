@@ -16,7 +16,9 @@ describe('node_review_rounds: the single-node review ceiling', () => {
   it('the factory value is unlimited, and 0 / a positive integer / unlimited are all values in force', async () => {
     const { root, config } = await makeProject();
     try {
-      expect(await config.get('node_review_rounds')).toEqual({ value: 'unlimited', source: 'builtin' });
+      // A fresh init lands the starter preset's fields at the project layer, so the knob's factory
+      // word answers from there until a set or unset moves it.
+      expect(await config.get('node_review_rounds')).toEqual({ value: 'unlimited', source: 'project' });
       await config.set('node_review_rounds', 0, { project: true });
       expect(await config.get('node_review_rounds')).toEqual({ value: 0, source: 'project' });
       await config.set('node_review_rounds', 3, { project: true });
@@ -54,6 +56,9 @@ describe('node_review_rounds: the single-node review ceiling', () => {
       const superworker = open(root);
       seedCycle(root, 'c1');
       const node = (await superworker.ledger.dag.add({ title: 'scoped work' })).id;
+      // The starter preset's stated fields stay out of the way: this case walks every layer, so the
+      // project layer is seeded to the empty document first.
+      seedProjectConfig(root, '{}');
 
       await config.set('node_review_rounds', 5, { global: true });
       expect(await config.get('node_review_rounds')).toEqual({ value: 5, source: 'global' });

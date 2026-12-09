@@ -44,12 +44,12 @@ export interface Project {
   config: ConfigNamespace;
 }
 
-/** Temp project root + init gate + home walled inside that root; declared knobs merged in as needed. */
+/** Temp project root + init gate + home walled inside that root; declared knobs merged in as needed. Init reads the machine layer from the walled home too, so the starter preset it lands is this test's own answer, never the real machine's. */
 export async function makeProject(declared?: Record<string, KnobSpec>): Promise<Project> {
   const root = mkdtempSync(join(tmpdir(), 'superworker-config-'));
   const home = join(root, '_home');
   mkdirSync(home, { recursive: true });
-  await open(root).ledger.init();
+  await open(root).ledger.init({ homeDir: home });
   const config = createConfigNamespace(root, { homeDir: home, declaredKnobs: declared });
   return { root, home, config };
 }

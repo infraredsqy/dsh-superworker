@@ -21,8 +21,9 @@ import {
   migrationRefusalSentence,
 } from './legacy';
 import type { DagNamespace } from './ledger';
-import { RECORD_DIR_NAME, type RecordPaths } from './paths';
+import { RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths';
 import { ownsKey, readGraphSnapshot } from './graph';
+import { starterPresetStanding } from './presets';
 
 /**
  * The check-up's record and git face: whether `init`'s layout is all there, whether the graph holds
@@ -359,6 +360,66 @@ export async function migrationChecks(
           'them back out of history is not this plugin\'s call',
       });
     }
+  }
+  return cells;
+}
+
+/**
+ * The migration hint a line record carries when it still names the retired per-line kit kind. The
+ * sentence is fixed (the one wording every reader of this state hands over); the cell is a hint, not
+ * a red — an old record is read fine (unknown keys are skipped), it just says something the engine no
+ * longer writes back.
+ */
+export const LEGACY_CYCLE_KIND_HINT =
+  'Legacy cycle field "kind" detected; cycle.kind has been retired — manage code-engineering plugins via the "code" knob.';
+
+/**
+ * The migration hint for a project config that states no explicit `code` setting — the shape a
+ * project was born with before the starter presets existed. Fixed sentence, and again a hint: the
+ * chain answers from the factory cells until the project states its own.
+ */
+export const MISSING_CODE_HINT =
+  'Project config has no explicit "code" setting; set "code" (on/off) or apply a starter preset to decouple from global defaults.';
+
+/** The options of the starter-preset cells: where the machine layer's home is (tests shut it into a temporary directory). */
+export interface PresetChecksOptions {
+  readonly homeDir?: string;
+}
+
+/**
+ * The two starter-preset migration cells, each present only when the state it names is here:
+ *
+ * - `cycle-kind` — a line record in `state.json` still carries a `kind` key (a field the engine
+ *   retired). The record is read fine, so the cell is green and its detail is the fixed hint.
+ * - `config-code` — the project config states no explicit `code` setting. Same shape: green, fixed
+ *   hint, and the host's one-click apply is what moves it forward.
+ *
+ * Both cells stay out of the report until the record directory is there at all: a project that never
+ * ran `init` has no project config to speak of, and the `records` cell is the one that says to run
+ * it. A `state.json` or a `config.json` this reading cannot take is no cell here either — the cells
+ * that own those files name them.
+ */
+export async function presetChecks(
+  root: string,
+  options: PresetChecksOptions = {},
+): Promise<DoctorCheck[]> {
+  const cells: DoctorCheck[] = [];
+  const paths = recordPaths(root);
+  if (!isDirectoryThere(paths.recordDir)) return cells;
+  try {
+    const ledger = await readStateLedger(paths);
+    const legacyKind = ledger.cycles.some((record) =>
+      Object.hasOwn(record as unknown as Record<string, unknown>, 'kind'),
+    );
+    if (legacyKind) {
+      cells.push({ name: 'cycle-kind', ok: true, detail: LEGACY_CYCLE_KIND_HINT });
+    }
+  } catch {
+    // A state.json this cell cannot read is the graph and cycles cells' business; a hint never adds a throw.
+  }
+  const standing = await starterPresetStanding(root, { homeDir: options.homeDir });
+  if (standing.missingCode) {
+    cells.push({ name: 'config-code', ok: true, detail: MISSING_CODE_HINT });
   }
   return cells;
 }

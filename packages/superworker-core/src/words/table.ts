@@ -1,4 +1,5 @@
 import type { TableTop, WordRow } from './types';
+import { STARTER_PRESET_NAMES } from '../presets';
 
 /**
  * The words table: one row per word, and every cell states that word's shape -- the usage line's
@@ -37,7 +38,7 @@ const COMMANDS = {
     "word": "init",
     "prog": "init",
     "summary": "put the ledger in place (run once per project)",
-    "description": "Write `.superworker/.gitignore`, `.superworker/.gitattributes`, `.superworker/AGENTS.md` and `.superworker/config.json` (the last only when absent), and write one line into the repository's `info/exclude` -- a per-clone file, so no teammate ever sees a line about a directory that does not exist for them -- so the records never enter the project repository. `--no-own-repo` leaves `.superworker/` as plain ignored files; otherwise it gets a repository of its own. A record directory the project's git tracks is an error, not a mode: taking records back out of a repository's history is a person's decision, and the error says to consult an agent. Idempotent: re-running it never does anything twice.",
+    "description": "Write `.superworker/.gitignore`, `.superworker/.gitattributes`, `.superworker/AGENTS.md` and `.superworker/config.json` (the last only when absent), and write one line into the repository's `info/exclude` -- a per-clone file, so no teammate ever sees a line about a directory that does not exist for them -- so the records never enter the project repository. A `config.json` this run lays down carries the workspace's starter preset fields explicitly (`--preset code|general`; default: the machine's `starter_preset` setting, factory `code`), so the project is decoupled from the global starter preset from birth and later switching it never reaches back into this project. `--no-own-repo` leaves `.superworker/` as plain ignored files; otherwise it gets a repository of its own. A record directory the project's git tracks is an error, not a mode: taking records back out of a repository's history is a person's decision, and the error says to consult an agent. Idempotent: re-running it never does anything twice, and an existing `config.json` is never overwritten.",
     "positionals": [],
     "options": [
       {
@@ -58,6 +59,14 @@ const COMMANDS = {
           "--no-own-repo"
         ],
         "help": "Leave `.superworker/` as plain ignored files",
+      },
+      {
+        "flags": [
+          "--preset"
+        ],
+        "metavar": "PRESET",
+        "choices": [...STARTER_PRESET_NAMES],
+        "help": "Which starter preset a fresh config.json carries: the code-engineering starter (`code`) or the general one (`general`). Default: the machine's `starter_preset` setting (factory `code`); an existing config.json is never overwritten",
       }
     ]
   },

@@ -9,7 +9,7 @@
   每次调用自带一个 `git`（形状就是 `src/git.ts` 里的 `GitRunner`），句柄上不存 git；哪一次调用不传，
   那一次问 git 的部分就不问（doctor 的合并驱动一格只说没问，不判红）。`homeDir` 是机器层设置的 home
   （`<home>/.superworker/config.json`）：句柄把它交给每一个读这一层的命名空间——`config` 的 global 层，以及
-  `conductor` 的派发准备与插件上下文；同一个句柄只有一套机器层。不传时按 `SUPERWORKER_HOME_DIR`，再缺省到本机
+  `conductor` 的派发准备、体检的预设两格与插件上下文；同一个句柄只有一套机器层。不传时按 `SUPERWORKER_HOME_DIR`，再缺省到本机
   home。`pluginsDir` 是这个句柄扫描的插件目录
   （设置声明的并入、插件命令、doctor 与两道时机门读的都是它）：点名优先于 `SUPERWORKER_PLUGINS_DIR`，两者都压过
   缺省的 `<root>/plugins`；不点名时读法照旧。
@@ -33,19 +33,25 @@
 ## 运行时导出
 
 ```text
+acceptedLayers
 BUILTIN_KNOBS
 COMMANDS
 CONSULT_PROMPT
+DEFAULT_STARTER_PRESET
 GROUPS
 LEGACY_DIR_NAME
 LONG_RESULT_LIMIT
 PLUGIN_SKILL_FILE
 RECORD_DIR_NAME
 SIGNALS_DIR_NAME
+STARTER_PRESET_KNOB
+STARTER_PRESET_NAMES
+STARTER_PRESETS
 SimulatedExecutor
 answer
 declaredKnobSpecs
 describe
+globalStarterPreset
 hasLegacyRecord
 helpText
 isRecognizableLegacyRecord
@@ -60,14 +66,16 @@ projectRootOf
 skillFolders
 skillProblems
 specOf
+starterPresetStanding
 topHelp
 usageError
 ```
 
 `BUILTIN_KNOBS` 是引擎自己的设置声明（`KnobSpec`：种类、出厂默认、词表、所收的层），`knobSpecs(declared?)`
 是它与插件声明并成一张表的唯一并点；谁要给别人递一份设置的候选值（面板给每行递的下拉词）就从这里读，
-不抄第二份。`declaredKnobSpecs(folders)` 是插件声明的那一半（doctor 读的同一张表）：扫好的插件目录进来，
-交回插件声明的那几个设置格，并过 `knobSpecs` 即全表。`PLUGIN_SKILL_FILE` 是技能文件名（`SKILL.md`）；`SimulatedExecutor` 是执行者接缝；`open` 是句柄入口。`LEGACY_DIR_NAME` / `legacyRecordDir` / `hasLegacyRecord` / `isRecognizableLegacyRecord` / `migrationPreconditions` / `CONSULT_PROMPT` 是旧目录那一问的六个词，见下面「旧目录与迁移」。
+不抄第二份。`acceptedLayers(spec)` 是一个旋钮收哪几层的唯一读法——声明写了 `layers` 就按它，没写就是
+整条链四层；`layer_not_allowed` 的拒绝、`keys` 的收窄都从它取。`declaredKnobSpecs(folders)` 是插件声明的那一半（doctor 读的同一张表）：扫好的插件目录进来，
+交回插件声明的那几个设置格，并过 `knobSpecs` 即全表。`STARTER_PRESETS` / `STARTER_PRESET_NAMES` / `STARTER_PRESET_KNOB` / `DEFAULT_STARTER_PRESET` 是起手预设的那一面（源在 `src/presets.ts`）：两套预设的字段表（`code` 出厂 / `general`，每套 `code`、`node_review_rounds`、`review_auto` 三个字段）、两套的名字、命名机器缺省预设的那格全局设置与出厂名；`globalStarterPreset(homeDir?)` 容忍地读那格设置（缺席、读不动、解析不了都答出厂 `code`），`starterPresetStanding(root, { homeDir })` 只读交回一个项目的站况（`StarterPresetStanding`）——预设随 `init` 落盘的口径在 `superworker.ledger` 的 init 一节。`PLUGIN_SKILL_FILE` 是技能文件名（`SKILL.md`）；`SimulatedExecutor` 是执行者接缝；`open` 是句柄入口。`LEGACY_DIR_NAME` / `legacyRecordDir` / `hasLegacyRecord` / `isRecognizableLegacyRecord` / `migrationPreconditions` / `CONSULT_PROMPT` 是旧目录那一问的六个词，见下面「旧目录与迁移」。
 `loadPlugins` / `skillFolders` / `skillProblems` 读的是插件自带技能——`loadPlugins` 装载插件目录，
 `skillFolders` 交出一个插件带的技能目录，`skillProblems` 说出它与声明对不上的两种情形（度量点名的
 方法没有技能、一个技能名被两个插件交出）。读的是同一个插件目录，判什么由调用方定：引擎只交结论，
@@ -115,7 +123,8 @@ argv 与退出码的搬运，一条合并规则都不在它里面。
 
 类型出口在 `src/index.ts` 里按命名空间逐项列出——记录类型、各命名空间的输入 / 选项 / 返回形状，
 外部调用方按名字 `import type` 就能拿到：`DagInfo`、`DagInfoEdge`、`DagInfoOptions`、
-`CycleStanding`、`ConductorDispatchInput`、`SessionShow` 都在这张清单上。
+`CycleStanding`、`ConductorDispatchInput`、`InitPresetReading`、`SessionShow`、`StarterPresetName`、
+`StarterPresetStanding` 都在这张清单上。
 
 ## 旧目录与迁移
 
@@ -158,7 +167,7 @@ argv 与退出码的搬运，一条合并规则都不在它里面。
 
 ### superworker.ledger.init 与 superworker.ledger.register
 
-`init(options?)` 的选项是 `LedgerInitOptions { force?; ownRepo?; git? }`。
+`init(options?)` 的选项是 `LedgerInitOptions { force?; ownRepo?; git?; preset?; homeDir? }`。
 
 **一份记录不进项目的仓库。** 布局只有一档：`.superworker` 站在项目仓库之外，项目仓库的 `info/exclude`
 里有一行把它挡在外面。记录目录被项目 git 跟踪时 `init` 直接报错拒绝——把记录从 git 手里摘出来要动
@@ -174,6 +183,14 @@ checkout，都一样；字节不同就从常量重写，一样就一个字节不
 才取，缺席与否进锁后再问一遍——隔一次的 `init` 不排在 `config set` 的写后面。自有仓库的读数、
 `info/exclude` 那一行、合并驱动的两个键是三件附加件：做不成就往 `warnings` 里点名，不抛、不回滚。
 
+**起手预设随新配置一起落。** 这次立起（或 `force` 重置）的 `config.json` 携带起手预设的三个
+字段（`code`、`node_review_rounds`、`review_auto`）：命令面 `init` 词的 `--preset code|general`
+点名这一次用哪套，没点时读机器层的 `starter_preset` 设置（出厂 `code`；容忍读——机器层自己的
+状态拦不住 `init`）。已在那里的 `config.json` 一个字节都不覆盖：项目从出生起就显式携带这三个
+字段、与全局起手预设解绑，之后改全局预设或重跑 `init` 都不回溯到它，改这层设置只有 `config set`
+一条路。动作侧的同两格是 `LedgerInitOptions.preset` / `homeDir`（点名 > 机器层；点名这
+两套之外的名字当场 `TypeError`，词面已被 `--preset` 的词表拦在前面）。
+
 **交回 `InitReport`**，字段与取值就是下面这些：
 
 | 字段 | 取值 |
@@ -183,6 +200,7 @@ checkout，都一样；字节不同就从常量重写，一样就一个字节不
 | `exclude` | `'written' \| 'skipped-not-a-checkout' \| 'failed'` |
 | `mergeDriver` | `'written' \| 'kept' \| 'skipped-no-config'` |
 | `mergeDriverCommand` | 这一轮之后 `merge.superworker.driver` 里的那个命令串（这一轮写的，或留着没动的）；什么都没注册成时 `null` |
+| `preset` | `{ name; applied }`：这次生效的起手预设名（点名的那套，或机器层 `starter_preset`、出厂 `code`），与 `applied: 'written' \| 'kept'`——`written` 是这次真把预设落进了 `config.json`，`kept` 是配置已在、落盘留在门外 |
 | `warnings` | 每一件没做成的附加件一条人话：没做什么、为什么、`.superworker` 现在是什么状态 |
 
 `exclude` 的落点问 git 要：`git rev-parse --git-path info/exclude`（引擎不自己拼 git 的目录布局）；
@@ -400,9 +418,13 @@ superworker 项目」，主树的设置一个字都漏不出来。相对路径�
 - `worktree_mode`（`word`，`off` / `fork` / `reuse`，缺省按项目算：git 项目 `fork`，其余 `off`）：
   节点要不要自己的 worktree。`reuse` 在词汇表里，但这台引擎只在 `off` / `fork` 两档里干活，
   按模式读它、读到 `reuse` 就拒绝（`worktree_mode_unsupported`）。
+- `starter_preset`（`word`，`code` / `general`，缺省 `code`）：新工作区起手带哪套预设——
+  `init` 把这套的三个字段显式落进新项目的 `config.json`（见 `superworker.ledger` 的 init 一节），
+  改它只改「下一个项目从哪起手」，已立的项目一个都不动。
 
 `max_agents` 与 `worktree_mode` 只收 project / global 两层（`layer_not_allowed` 的拒绝里点名它收哪几层）；
-`node_review_rounds` 与 `on_review_limit` 顺着整条链收四层（node → cycle → project → global）。
+`node_review_rounds` 与 `on_review_limit` 顺着整条链收四层（node → cycle → project → global）；
+`starter_preset` 只收 global 一层——新工作区从哪套预设出生归机器自己拿主意，项目层对它没有话语权。
 `test_tier` 由 `code` 插件声明（见插件一节），不在核心清单里。引擎另有一批只收
 线层的旋钮——上一节线自己的 `when_shelved`——读写要点名 `--cycle`；`parallel` 与 `model`
 线层之外还收 project（`model` 只收这两层），所以宽层读也答得出它们。其余旋钮由插件声明，
@@ -540,6 +562,12 @@ id，写口认的是节点已有的那个目录。
 这一次调用没给 git、或这里不是 checkout，那一格只说没问、不判红；丢给 git 的每一问都带一个
 上限，到点没答这一格判红——问的是哪条 git 命令、上限多少、实等多久都点出来，没读到的注册
 不当作在场，下一步该怎么办也一并说清，其余格子照常算完，不被这一格拖住）。
+记录格与迁移格之间还坐两格起手预设的迁移提示：`cycle-kind`——某条线记录还带着引擎已退役的
+`kind` 字段（读侧早把未知键跳过了，记录读得好好的，这格落成绿色提示）；`config-code`——
+项目配置没有显式的 `code` 设置（预设出生之前的老形状，链条一直在替它答出厂那格）。两格都是
+检出才出现：`.superworker` 不在场时不判定，线册或项目配置读不动也不在这里添抛错——各自读不动
+的文件归管它们的格子；格子上那句是写死的固定提示（改用 `code` 旋钮管代码工程插件 / 设显式
+`code` 或应用一套起手预设），宿主的一键应用是推进它的那只手。
 没有 `.superworker/` 的新项目不算红，那一格只说该跑一次 `ledger.init`。
 
 **`close` 是 `settle` 加应用步，不开会话。** 用同一套收尾判据，落地多走一步：按图上顺序补满空槽。
