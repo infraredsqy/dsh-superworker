@@ -21,13 +21,14 @@
  * The declaration read carries two more plugin-owned cells beside the
  * vocabulary, laid onto entries the same way: a knob's `recommended` value
  * (display metadata the plugin states for its knob; the pane offers it, and
- * nothing here reads it as a value in force) and the declaring plugin's
- * `applies_to` line kinds. Both belong to the plugin's declaration, so they
+ * nothing here reads it as a value in force) and the declaring plugin's own
+ * identity together with the parent plugins its declaration names
+ * (`requires`). Both belong to the plugin's declaration, so they
  * are bridged, never spelled here — the engine edit and the plugin edit move
  * the reading without a host or client change.
  */
 import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs, loadPlugins } from 'superworker-core'
-import type { PluginFolder } from 'superworker-core'
+import type { PluginFolder, StarterPresetStanding } from 'superworker-core'
 import { shippedPluginsDir } from './skill-paths.ts'
 import type { RecordRefusal } from './failure.ts'
 import type { ModelRoute } from './seams.ts'
@@ -99,11 +100,16 @@ export interface ConfigEntry {
    */
   readonly recommended?: string | number | boolean
   /**
-   * The line kinds the plugin that declares this key subscribes to, as its declaration's
-   * `applies_to` spells them (`code` / `art` / `doc`). Present only for a plugin-declared key whose
-   * declaration states the cell; a built-in setting subscribes to no plugin.
+   * The folder name of the plugin that declares this key. Present only for a plugin-declared key; a
+   * built-in setting subscribes to no plugin, so it carries none.
    */
-  readonly applies_to?: readonly string[]
+  readonly plugin?: string
+  /**
+   * The parent plugins the declaring plugin's `requires` names, as its declaration spells them.
+   * Present only for a plugin-declared key whose declaration states the cell — the dependency the
+   * engine's own gate asks before the plugin is ever triggered.
+   */
+  readonly requires?: readonly string[]
 }
 
 /**
@@ -137,6 +143,15 @@ export interface SuperworkerConfigReading {
    * host carries no model registry; the row then offers nothing and still takes a typed route.
    */
   readonly routes?: readonly ModelRoute[]
+  /**
+   * The project's standing against the machine's starter preset, read straight off the engine's own
+   * judgment (`starterPresetStanding`): the global preset in force, the preset this project's config
+   * states whole, and the two difference facts — the explicit preset fields differing from that
+   * global preset, and the config lacking an explicit `code` setting. Present on the project door
+   * only: the line door names a line and the machine door names no project, so neither carries
+   * facts about one.
+   */
+  readonly preset?: StarterPresetStanding
 }
 
 /** Parse a layer name into a layer; `null` when unreadable. */
@@ -175,9 +190,10 @@ export function parseConfigList(text: string): Record<string, ConfigEntry> {
  * engine's cells through it.
  *
  * Two plugin-owned cells ride beside the vocabulary: the knob's `recommended` value (off the same
- * merged spec, which only folds one the knob could actually take) and the declaring plugin's
- * `applies_to` kinds — the plugin a key belongs to being the folder the merge itself folds for it
- * (`knobOwnersOf`, below), so the cells describe the declaration the value in force came from.
+ * merged spec, which only folds one the knob could actually take) and the declaring plugin's own
+ * identity with the parents its declaration names — the plugin a key belongs to being the folder the
+ * merge itself folds for it (`knobOwnersOf`, below), so the cells describe the declaration the value
+ * in force came from.
  */
 export async function declaredKnobs(disabledPlugins?: readonly string[]): Promise<Record<string, DeclaredKnob>> {
   const scan = await loadPlugins(shippedPluginsDir(), disabledPlugins)
@@ -193,7 +209,8 @@ export async function declaredKnobs(disabledPlugins?: readonly string[]): Promis
       : {
           ...withWords,
           ...(spec.recommended !== undefined ? { recommended: spec.recommended } : {}),
-          ...(owner.applies.length > 0 ? { applies_to: [...owner.applies] } : {}),
+          plugin: owner.plugin,
+          ...(owner.requires.length > 0 ? { requires: [...owner.requires] } : {}),
         }
   }
   return out
@@ -205,10 +222,10 @@ export async function declaredKnobs(disabledPlugins?: readonly string[]): Promis
  * `declaredKnobSpecs([folder])` is exactly the set of cells that folder really contributes, so a cell
  * the gate turns away claims no name and the name passes to the next folder that can take it. That is
  * the same first-claim rule `declaredKnobSpecs` folds by, which is why one reading can never pair a
- * knob's spec with another plugin's line kinds.
+ * knob's spec with another plugin's dependency list.
  *
  * A name the engine's own list already holds belongs to no plugin: `knobSpecs` keeps the built-in cell
- * when a folder declares the same name, so no plugin's `applies_to` may be laid on such a setting — a
+ * when a folder declares the same name, so no plugin's identity may be laid on such a setting — a
  * built-in subscribes to no plugin.
  */
 export function knobOwnersOf(folders: readonly PluginFolder[]): Map<string, KnobOwner> {
@@ -219,7 +236,7 @@ export function knobOwnersOf(folders: readonly PluginFolder[]): Map<string, Knob
     for (const key of Object.keys(declaredKnobSpecs([folder]))) {
       if (Object.hasOwn(BUILTIN_KNOBS, key)) continue
       if (out.has(key)) continue
-      out.set(key, { plugin: folder.name, applies: appliesToOf(decl) ?? [] })
+      out.set(key, { plugin: folder.name, requires: requiresOf(decl) ?? [] })
     }
   }
   return out
@@ -233,23 +250,25 @@ export interface DeclaredKnob {
   readonly layers: readonly string[]
   /** The value the declaring plugin recommends; absent when its declaration states none. */
   readonly recommended?: string | number | boolean
-  /** The line kinds the declaring plugin subscribes to; absent for a built-in and for a declaration without the cell. */
-  readonly applies_to?: readonly string[]
+  /** The folder name of the plugin that declares this knob; absent for a built-in. */
+  readonly plugin?: string
+  /** The parent plugins the declaring plugin's `requires` names; absent when its declaration does not state the cell. */
+  readonly requires?: readonly string[]
 }
 
-/** The plugin one knob's reading belongs to: which folder claims it, and the line kinds that folder states. */
+/** The plugin one knob's reading belongs to: which folder claims it, and the parents that folder names. */
 export interface KnobOwner {
   /** The folder name of the plugin the merged table folded this knob from. */
   readonly plugin: string
-  /** The line kinds that folder's `applies_to` names; empty when its declaration does not state the cell. */
-  readonly applies: readonly string[]
+  /** The parent plugins that folder's `requires` names; empty when its declaration does not state the cell. */
+  readonly requires: readonly string[]
 }
 
-/** The line kinds one declaration subscribes to, as the words it names; `undefined` when the cell is not that (the engine's own gate judges the shape; this half only bridges it). */
-function appliesToOf(decl: { readonly applies_to?: unknown }): readonly string[] | undefined {
-  const applies = decl.applies_to
-  if (!Array.isArray(applies)) return undefined
-  const words = applies.filter((word): word is string => typeof word === 'string')
+/** The parent plugins one declaration names, as the words it lists; `undefined` when the cell is not that (the engine's own gate judges the shape; this half only bridges it). */
+function requiresOf(decl: { readonly requires?: unknown }): readonly string[] | undefined {
+  const requires = decl.requires
+  if (!Array.isArray(requires)) return undefined
+  const words = requires.filter((word): word is string => typeof word === 'string')
   return words.length > 0 ? words : undefined
 }
 
@@ -276,7 +295,8 @@ export function withDeclaredKnobs(
           ...entry,
           ...(declared.options === undefined ? {} : { options: declared.options }),
           ...(declared.recommended === undefined ? {} : { recommended: declared.recommended }),
-          ...(declared.applies_to === undefined ? {} : { applies_to: declared.applies_to }),
+          ...(declared.plugin === undefined ? {} : { plugin: declared.plugin }),
+          ...(declared.requires === undefined ? {} : { requires: declared.requires }),
           layers: declared.layers,
         }
   }

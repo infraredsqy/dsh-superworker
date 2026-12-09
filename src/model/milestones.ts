@@ -173,9 +173,6 @@ function foldOf(project: ProjectReading): { readonly milestones: readonly Milest
     if (cycle === undefined) continue
     milestones.push({
       cycleId: cycle.id,
-      /* The line's own work kind, said once on the card: read off the cycle reading the card folds,
-       * never judged again here. */
-      kind: cycle.kind,
       nodeIds: line.nodeIds,
       count: line.nodeIds.length,
       completedAt: lastDeliveryOf(line.nodeIds, project),

@@ -18,7 +18,6 @@ import type { WordKey } from './locales/index.ts'
 import { ageParts, clock, dayParts, elapsedParts, everySourceIs } from '../model/index.ts'
 import type {
   AgeParts,
-  CycleKind,
   DayParts,
   DepsReading,
   ElapsedParts,
@@ -76,21 +75,6 @@ const SOURCE_WORDS: Readonly<Record<string, WordKey>> = {
 /** A node's source, in words: the mapped word, else the fallback for a source outside the shipped set. */
 export function sourceWord(t: Translate, insertedBy: string): string {
   return t(SOURCE_WORDS[insertedBy] ?? 'source.unknown')
-}
-
-/**
- * What a line's non-default work kind reads as. `code` has no word here by type: a default line
- * draws no suffix — the absence is the reading, not a word held back.
- */
-const LINE_KIND_WORDS: Readonly<Record<Exclude<CycleKind, 'code'>, WordKey>> = {
-  art: 'line.kind.art',
-  doc: 'line.kind.doc',
-  none: 'line.kind.none',
-}
-
-/** A non-default line's work kind, in words. */
-export function lineKindWord(t: Translate, kind: Exclude<CycleKind, 'code'>): string {
-  return t(LINE_KIND_WORDS[kind])
 }
 
 /** What each of the four issue states reads as. */

@@ -16,6 +16,7 @@ import type {} from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { bindTypertRemote, Remote } from '@deepseek-ai/dsh-typert-protocol'
 import type { TypertGatewayBinding } from '@deepseek-ai/dsh-typert-protocol'
+import { starterPresetStanding } from 'superworker-core'
 import {
   instructionAddLine,
   instructionArchiveLine,
@@ -34,7 +35,7 @@ import { NEVER_ABORT, readReading } from './records.ts'
 import { aliveAgentIds, disabledPluginsOf, modelRoutesOf, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
 import { sparkAddLine, sparkDropLine } from './spark-lines.ts'
-import { runWords } from './write.ts'
+import { backfillProjectPresetLines, runWords, starterPresetNamed, starterPresetSetLine } from './write.ts'
 
 /**
  * The word a panel scope is forwarded as: the vocabulary belongs to the instruction plugin
@@ -67,6 +68,8 @@ const REMOTE_METHODS: readonly string[] = [
   'unsetLineConfig',
   'readGlobalConfig',
   'setGlobalConfig',
+  'setGlobalStarterPreset',
+  'backfillProjectPreset',
   'readSessions',
   'openNodeSession',
   'consultMigration',
@@ -456,6 +459,12 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * spells no vocabulary of its own, so an engine edit moves the panel without
    * a client change.
    *
+   * The reading also carries the project's starter-preset standing, read off
+   * the engine's own judgment at the record-bearing tree — the same tree the
+   * printed lines answer from, so the rows and the facts describe one config.
+   * The line door and the machine door carry no such facts: neither names a
+   * project.
+   *
    * The parameter list stays on one line with no trailing comma, same reason as `read`.
    *
    * The root is narrowed once at the boundary ({@link rootArgumentOf}): a non-string, non-absent
@@ -466,7 +475,14 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async readConfig(sessionId: SessionId, workspaceRoot: string): Promise<SuperworkerConfigReading> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    return this.#configReadingOf(await this.#rootOf(sessionId, argument), ['config', 'list'])
+    const root = await this.#rootOf(sessionId, argument)
+    /* The two reads are independent: the rows come off the words layer, the facts off the engine's
+     * own preset judgment — both at the tree this door answers from. */
+    const [reading, preset] = await Promise.all([
+      this.#configReadingOf(root, ['config', 'list']),
+      starterPresetStanding(recordRootOf(root)),
+    ])
+    return { ...reading, preset }
   }
 
   /**
@@ -584,6 +600,60 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     const outcome = await runWords(root, ['config', 'set', key, value, '--global'], disabledPluginsOf(this.#config))
     this.#pump.stir(root)
     return outcome
+  }
+
+  /**
+   * Write the machine layer's starter preset — the choice that names what a *new* workspace begins
+   * with. The value is one of the two preset words, judged against the engine's own list before any
+   * write: a word outside it is refused at this boundary and nothing lands. The write itself is the
+   * engine's own `config set` on the machine layer, at the same root {@link setGlobalConfig} runs
+   * at, so a panel watching that tree wakes on it.
+   *
+   * The parameter list stays on one line with no trailing comma, same reason as `read`.
+   * @param workspaceRoot - The workspace root to resolve against; an empty string falls back to the session's root or home directory.
+   * @param preset - The starter preset's name (`code` or `general`).
+   */
+  async setGlobalStarterPreset(sessionId: SessionId, workspaceRoot: string, preset: string): Promise<RecordOutcome> {
+    const argument = rootArgumentOf(workspaceRoot)
+    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    if (!starterPresetNamed(preset)) return { ok: false, code: 'arg-not-allowed', detail: 'preset' }
+    const root = await this.#globalRoot(sessionId, argument)
+    const outcome = await runWords(root, starterPresetSetLine(preset), disabledPluginsOf(this.#config))
+    this.#pump.stir(root)
+    return outcome
+  }
+
+  /**
+   * Land a starter preset's fields onto the project layer — the one-click backfill for a workspace
+   * whose config predates the presets and states no explicit `code` setting. Each field the preset
+   * names is written as an ordinary `config set` on the project layer, through the engine's own
+   * words, at the record-bearing tree: the same tree the preset standing of {@link readConfig} reads,
+   * so the facts and the write describe one config. The name is judged before the first write, so a
+   * word outside the two presets lands nothing at all; a write the engine refuses stops the rest, and
+   * nothing is reported as landed that did not.
+   *
+   * The parameter list stays on one line with no trailing comma, same reason as `read`.
+   * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
+   * @param preset - The starter preset whose fields to land (`code` or `general`).
+   */
+  async backfillProjectPreset(sessionId: SessionId, workspaceRoot: string, preset: string): Promise<RecordOutcome> {
+    const argument = rootArgumentOf(workspaceRoot)
+    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    if (!starterPresetNamed(preset)) return { ok: false, code: 'arg-not-allowed', detail: 'preset' }
+    const root = recordRootOf(await this.#rootOf(sessionId, argument))
+    const said: string[] = []
+    /* The lines run against the full declaration, not this machine's install list: the preset table
+     * is the engine's own vocabulary, and a field naming a plugin this machine has not installed yet
+     * (the panel's factory list keeps three uninstalled) is still the project's own standing — the
+     * setting persists in the config and takes effect when the plugin is installed, which is exactly
+     * the decoupling a backfilled project exists for. */
+    for (const line of backfillProjectPresetLines(preset)) {
+      const outcome = await runWords(root, line)
+      if (!outcome.ok) return outcome
+      if (outcome.text.length > 0) said.push(outcome.text)
+    }
+    this.#pump.stir(root)
+    return { ok: true, text: said.join('\n') }
   }
 
   /**
@@ -766,7 +836,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   }
 
   /**
-   * The single write path shared by the five write endpoints; the true private `#superworker` is not on the prototype, so the endpoint table's missing-registration scan cannot see it.
+   * The single write path shared by the panel's record-word write endpoints; the true private `#superworker` is not on the prototype, so the endpoint table's missing-registration scan cannot see it.
    *
    * The root argument is narrowed once here for all five ({@link rootArgumentOf}): a non-string,
    * non-absent argument is refused before any word is run, with the boundary's one code. What the

@@ -58,8 +58,21 @@
  * without `systemPrompt` (a headless composition, an older host) registers nothing and the rest of
  * this half runs as it did. A failing word (no plugin installed, an unreadable record, a bad argv)
  * answers nothing rather than throwing into the assembly of somebody else's request.
+ *
+ * **A second contribution carries the workspace's preset standing.** When the project's explicit
+ * starter-preset fields differ from the machine's current starter preset, the session is told so —
+ * one fixed sentence, pure notice, no instruction of its own: the session already follows the
+ * workspace's config, and the sentence only says which config rules it. The judgment is the
+ * engine's own (`starterPresetStanding`, read at the record-bearing tree, the same tree the word
+ * above is answered at); this half spells no comparison of its own and carries no preset table —
+ * the facts come in structured, and the fixed sentence is the injection's whole vocabulary. The
+ * sentence is agent-facing prose, not panel copy: it is never reworded, never localized here, and
+ * never shown on the panel (the config page's difference notice is the client's own, spelled from
+ * the structured facts the reading carries). When the facts say no difference, the contribution
+ * renders to nothing — the snapshot joiner drops it, and no byte of it reaches the request.
  */
-import { answer, open } from 'superworker-core'
+import { answer, open, starterPresetStanding } from 'superworker-core'
+import type { StarterPresetStanding } from 'superworker-core'
 import type { Context } from '@deepseek-ai/cordis'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { answerHandleOf } from './write.ts'
@@ -77,6 +90,49 @@ export const INSTRUCTION_CONTEXT_NAME = 'superworker:instructions'
  * with the workspace facts, not with the deployment's own.
  */
 export const INSTRUCTION_CONTEXT_ORDER = 150
+
+/**
+ * The preset notice's name: unique among the runtime contexts this host assembles, and distinct from
+ * the instruction listing's — two facts, two contributions, so one can change without re-rendering
+ * the other's snapshot.
+ */
+export const PRESET_CONTEXT_NAME = 'superworker:preset-notice'
+
+/**
+ * Where the notice sits: just after the instruction listing, still among the workspace facts
+ * (before the deployment surfaces at `200`). A fact about this workspace's config reads with the
+ * workspace facts, and after the constraints it may qualify.
+ */
+export const PRESET_CONTEXT_ORDER = 155
+
+/**
+ * The one sentence the difference notice is, verbatim: this is the injection's whole text, never
+ * reworded, never localized, never split. It is addressed to the session's agent, not to a panel
+ * reader — panel wording is the client's business and stays out of this half.
+ */
+export const PRESET_DIFFERENCE_NOTICE =
+  "Workspace preset settings differ from your global starter preset; this session follows the workspace's .superworker/config.json."
+
+/**
+ * The notice one preset standing is worth: the fixed sentence when the project's explicit preset
+ * fields differ from the global starter preset, nothing when they do not. The judgment is the
+ * engine's own structured fact — a field the project does not state differs too, which is exactly
+ * the old-project shape the notice exists for — and this function only carries it.
+ */
+export function presetNoticeOf(standing: StarterPresetStanding): string {
+  return standing.differsFromGlobal ? PRESET_DIFFERENCE_NOTICE : ''
+}
+
+/**
+ * The notice for one workspace root, read on the spot: the engine's standing judgment at the
+ * record-bearing tree — a linked worktree's checkout led back to the main tree, the same record the
+ * listing above reads. The read never throws (the engine's own tolerance: an absent, unreadable or
+ * unparsable project config states nothing rather than refusing), and a caller that must not
+ * disturb an assembly still brackets it in its own catch.
+ */
+export async function presetNoticeTextOf(root: string): Promise<string> {
+  return presetNoticeOf(await starterPresetStanding(recordRootOf(root)))
+}
 
 /** The host's assembly waterfall: where a step's fresh text is computed and put in place. */
 export const ASSEMBLE_EVENT = 'system-prompt/assemble'
@@ -145,6 +201,9 @@ export function instructionTextViewOf(view: WordAnswer, mark: WordAnswer, rechec
 
 /** The last text computed per session and its workspace root: what the synchronous provider hands back. The table stays bounded ({@link BoundedMap}) — a long host keeps meeting new (root, session) pairs, and a pair nobody asked for gives its seat up; the provider's own reads and the assembly's writes both touch their entry, so an entry still being carried is never the one evicted. */
 const carried = new BoundedMap<string, string>(PER_ROOT_STATE_CAP)
+
+/** The preset notice's own carried text, keyed the same way: two facts, two tables, so one eviction can never strand the other's entry. */
+const presetCarried = new BoundedMap<string, string>(PER_ROOT_STATE_CAP)
 
 /** One carried entry's key: the workspace root and the session that asked — two sessions in one root work two nodes and carry two listings. */
 const carriedKeyOf = (root: string, id: string): string => `${root}\u0000${id}`
@@ -230,13 +289,18 @@ export async function instructionContextTextOf(
 }
 
 /**
- * Whether the switch is on: absent surface or absent field both read as on — the factory default is
- * "carry them". The reading itself is the one spelling this half states (`panelSwitchOn` in
- * `seams.ts`). Also silences injection when the `instruction` plugin itself is disabled.
+ * Whether the panel switch is on: absent surface or absent field both read as on — the factory
+ * default is "carry them". The reading itself is the one spelling this half states (`panelSwitchOn`
+ * in `seams.ts`). Both contributions answer to this one switch: one switch, the workspace facts it
+ * governs.
  */
-function switchedOn(config: unknown): boolean {
+function panelOn(config: unknown): boolean {
   return panelSwitchOn(config, PANEL_PREF_FIELDS.injectInstructions)
-    && !disabledPluginsOf(config).includes('instruction')
+}
+
+/** Whether the instruction listing specifically is carried: the panel switch, and the `instruction` plugin itself not disabled — the listing is the plugin's own word, the preset notice is not. */
+function switchedOn(config: unknown): boolean {
+  return panelOn(config) && !disabledPluginsOf(config).includes('instruction')
 }
 
 /** The session a step is asked for, as both the provider and the assembly listener read it: the agent's id, and the workspace root it lives in. */
@@ -272,55 +336,88 @@ interface AssembledContexts {
 }
 
 /**
- * The same assembly with this module's contribution carrying `text`.
+ * Lay one text on the named contribution of an assembly.
  *
  * Patching by name only: when the contribution is not in the assembly (no registered provider — the
  * host has switched optional runtime context off, or the service arrived after this line did), it is
  * left out rather than inserted at an order guessed from the other entries. An empty `text` stays in
  * place and renders to nothing: the snapshot joiner drops empty contributions by itself.
  */
-export function withInstructionText(assembly: unknown, text: string): unknown {
+function withNamedContextText(assembly: unknown, name: string, text: string): unknown {
   const held = (typeof assembly === 'object' && assembly !== null ? assembly : {}) as AssembledContexts
   const contexts = held.contexts
   if (!Array.isArray(contexts)) return assembly
-  const at = contexts.findIndex((entry) => entry.name === INSTRUCTION_CONTEXT_NAME)
+  const at = contexts.findIndex((entry) => entry.name === name)
   if (at < 0) return assembly
   const patched = contexts.map((entry, index) => (index === at ? { ...entry, text } : entry))
   return { ...(assembly as object), contexts: patched }
+}
+
+/** The same assembly with this module's instruction contribution carrying `text`. */
+export function withInstructionText(assembly: unknown, text: string): unknown {
+  return withNamedContextText(assembly, INSTRUCTION_CONTEXT_NAME, text)
+}
+
+/** The same assembly with this module's preset-notice contribution carrying `text`; the instruction listing's text is untouched. */
+export function withPresetNotice(assembly: unknown, text: string): unknown {
+  return withNamedContextText(assembly, PRESET_CONTEXT_NAME, text)
+}
+
+/** Both contributions at once: the one patch an assembly step lands, so the two texts arrive in one commit. */
+function withCarriedTexts(assembly: unknown, instructions: string, notice: string): unknown {
+  return withPresetNotice(withInstructionText(assembly, instructions), notice)
 }
 
 /**
  * Install the injection: one registered contribution, and one assembly listener that keeps it
  * current.
  *
- * The provider hands back the text the previous assembly computed (and, for the very first step of a
- * session, nothing), the listener recomputes it for the step at hand and writes it into that step's
- * assembly, and the request admission that follows re-reads the provider — which now holds exactly
- * what the listener just wrote.
+ * The providers hand back the text the previous assembly computed (and, for the very first step of a
+ * session, nothing), the listener recomputes both texts for the step at hand and writes them into
+ * that step's assembly, and the request admission that follows re-reads the providers — which now
+ * hold exactly what the listener just wrote. One listener for both contributions: the two texts land
+ * in one commit, so a step never carries one half of a pair the other half contradicts.
  *
  * @param ctx - The host context this line is applied to.
  * @param config - The line's resolved settings: the injection switch is read from it, per assembly.
- * @returns the disposer taking both off; a no-op when the host carries no prompt service.
+ * @returns the disposer taking everything off; a no-op when the host carries no prompt service.
  */
 export function installInstructionContext(ctx: Context, config?: unknown): () => void {
   const prompt = promptContextPortOf(ctx)
   if (prompt === undefined) return () => undefined
 
-  let offContribution: (() => void) | undefined
+  /** What one carried table answers for the context in hand: the session and root's own text. */
+  const carriedTextOf = (context: unknown, table: BoundedMap<string, string>): string => {
+    const holder = holderOf(ctx, context)
+    return holder === undefined ? '' : (table.get(carriedKeyOf(holder.root, holder.id)) ?? '')
+  }
+
+  const disposers: (() => void)[] = []
   try {
-    offContribution = prompt.context({
+    disposers.push(prompt.context({
       name: INSTRUCTION_CONTEXT_NAME,
       order: INSTRUCTION_CONTEXT_ORDER,
-      text: (context: unknown) => {
-        if (!switchedOn(config)) return ''
-        const holder = holderOf(ctx, context)
-        return holder === undefined ? '' : (carried.get(carriedKeyOf(holder.root, holder.id)) ?? '')
-      },
-    })
+      text: (context: unknown) => (switchedOn(config) ? carriedTextOf(context, carried) : ''),
+    }))
+    /* The notice is the panel switch's to silence, not the instruction plugin's: it is this
+     * workspace's own fact, and a session without the plugin's listing still stands on a config
+     * worth naming. */
+    disposers.push(prompt.context({
+      name: PRESET_CONTEXT_NAME,
+      order: PRESET_CONTEXT_ORDER,
+      text: (context: unknown) => (panelOn(config) ? carriedTextOf(context, presetCarried) : ''),
+    }))
   } catch {
-    /* A host that refuses the registration (a duplicate name, an assembly already in flight) has no
-     * room for this contribution; the panel and the tool are unaffected. */
-    offContribution = undefined
+    /* A host that refuses a registration (a duplicate name, an assembly already in flight) has no
+     * room for the pair; the panel and the tool are unaffected. Whatever landed is taken back: a
+     * half-installed pair would carry one fact under a host that said no to both. */
+    for (const off of disposers.splice(0)) {
+      try {
+        off()
+      } catch {
+        // A take-back that refuses leaves the host's registry to its own rules.
+      }
+    }
   }
 
   const bus = busOf(ctx)
@@ -328,19 +425,20 @@ export function installInstructionContext(ctx: Context, config?: unknown): () =>
     ? undefined
     : bus.on(ASSEMBLE_EVENT, (_assembly: unknown, context: unknown, next: () => Promise<unknown>) => {
         const settled = next()
-        if (!switchedOn(config)) return settled.then((result) => withInstructionText(result, ''))
+        if (!panelOn(config)) return settled.then((result) => withCarriedTexts(result, '', ''))
         const holder = holderOf(ctx, context)
-        if (holder === undefined) return settled.then((result) => withInstructionText(result, ''))
+        if (holder === undefined) return settled.then((result) => withCarriedTexts(result, '', ''))
         /* The record is looked for where the word would look: a linked worktree's checkout resolves to
          * the main tree that holds it. A workspace whose resolved project root has no record directory
-         * at all has nothing to ask about — the word is not run and the entry is emptied, which is the
-         * same answer at a lower price. Keyed by the session and its root, so two worktrees of one main
-         * tree each carry their own reading, and two sessions in one root working two nodes each carry
-         * their own node's listing. */
+         * at all has nothing to ask about — the word is not run and the entries are emptied, which is
+         * the same answer at a lower price. Keyed by the session and its root, so two worktrees of one
+         * main tree each carry their own reading, and two sessions in one root working two nodes each
+         * carry their own node's listing. */
         const accountRoot = recordRootOf(holder.root)
         if (!recordPresent(accountRoot)) {
           carried.delete(carriedKeyOf(holder.root, holder.id))
-          return settled.then((result) => withInstructionText(result, ''))
+          presetCarried.delete(carriedKeyOf(holder.root, holder.id))
+          return settled.then((result) => withCarriedTexts(result, '', ''))
         }
         return settled.then(async (result) => {
           let text = ''
@@ -351,16 +449,31 @@ export function installInstructionContext(ctx: Context, config?: unknown): () =>
              * than break somebody else's request. */
             text = ''
           }
+          let notice = ''
+          try {
+            notice = await presetNoticeTextOf(holder.root)
+          } catch {
+            /* Same manners: a standing read that somehow throws is a step with no notice, never a
+             * broken request. */
+            notice = ''
+          }
           carried.set(carriedKeyOf(holder.root, holder.id), text)
-          return withInstructionText(result, text)
+          presetCarried.set(carriedKeyOf(holder.root, holder.id), notice)
+          return withCarriedTexts(result, text, notice)
         })
       })
 
   return () => {
     try {
-      if (typeof offContribution === 'function') offContribution()
-    } finally {
       if (typeof offAssembly === 'function') offAssembly()
+    } finally {
+      for (const off of disposers) {
+        try {
+          off()
+        } catch {
+          // A take-back that refuses leaves the host's registry to its own rules.
+        }
+      }
     }
   }
 }

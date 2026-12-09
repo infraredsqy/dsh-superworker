@@ -61,10 +61,10 @@ const projectReading = (over = {}) => ({
     worktree_mode: entry('fork', 'default', { ...wide, options: ['off', 'fork', 'reuse'] }),
     test_tier: entry('full', 'default', { ...wide, options: ['full', 'minimal'] }),
     answer: entry('plain', 'default', { ...wide, options: ['plain', 'technical'] }),
-    issue_pool: entry('on', 'default', { ...chain, applies_to: ['code'] }),
-    issue_pool_weight_limit: entry('-', 'default', { ...chain, recommended: 40, applies_to: ['code'] }),
-    test_audit: entry('on', 'default', { ...chain, applies_to: ['code'] }),
-    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10, applies_to: ['code'] }),
+    issue_pool: entry('on', 'default', chain),
+    issue_pool_weight_limit: entry('-', 'default', { ...chain, recommended: 40 }),
+    test_audit: entry('on', 'default', chain),
+    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10 }),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
     file_split: entry('on', 'default', chain),
@@ -81,14 +81,13 @@ const lineReading = (over = {}) => ({
   text: '',
   refusal: null,
   entries: {
-    kind: entry('code', 'default', { layers: ['cycle'], options: ['code', 'art', 'doc', 'none'] }),
     parallel: entry('2', 'cycle', chain),
     model: entry('-', 'default', { layers: ['cycle', 'project'] }),
     when_shelved: entry('stop', 'cycle', { layers: ['cycle'], options: ['stop', 'continue'] }),
-    issue_pool: entry('on', 'default', { ...chain, applies_to: ['code'] }),
-    issue_pool_weight_limit: entry('40', 'default', { ...chain, recommended: 40, applies_to: ['code'] }),
-    test_audit: entry('on', 'default', { ...chain, applies_to: ['code'] }),
-    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10, applies_to: ['code'] }),
+    issue_pool: entry('on', 'default', chain),
+    issue_pool_weight_limit: entry('40', 'default', { ...chain, recommended: 40 }),
+    test_audit: entry('on', 'default', chain),
+    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10 }),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
     file_split: entry('on', 'default', chain),
@@ -318,7 +317,7 @@ test('switching to the line scope reads that line\'s chain and draws its own pag
     assert.equal(pill().textContent.includes('让角色动画的分段参数经得起看'), true, 'the pill names the picked line the record\'s way')
     assert.equal(blockOf(mounted, 'common').querySelector('.superworker-cfgsecname').textContent, '管线常用')
     assert.deepEqual([...blockOf(mounted, 'common').querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
-      ['kind', 'model', 'parallel', 'when_shelved'], 'the line\'s frequent rows come first')
+      ['model', 'parallel', 'when_shelved'], 'the line\'s frequent rows come first')
 
     await press(mounted, scopeButton(mounted, '项目默认'))
     assert.equal(countOf(pane(mounted), '.superworker-cfgband .superworker-lens-pill'), 0, 'the project scope drops the line picker')
@@ -379,7 +378,7 @@ test('the preset fills the declared recommendation through the project door, and
 
 test('a plugin that is off hides its limit row, and turning it off leaves no warning behind', { skip: bundleSkip }, async () => {
   const { mounted } = await openSettings({
-    project: projectReading({ issue_pool: entry('off', 'project', { ...chain, applies_to: ['code'] }) }),
+    project: projectReading({ issue_pool: entry('off', 'project', chain) }),
   })
   try {
     const body = await unfold(mounted)
@@ -522,29 +521,21 @@ test('the review round cap takes a native floor of 0, so 0 is written while a fr
   }
 })
 
-/* ── The type subscription on the line page ─────────────────────────────────────────────────── */
+/* ── The retired line-kind subscription ─────────────────────────────────────────────────────── */
 
-test('a line whose kind the plugin does not subscribe says so beside the name, and warns about nothing', { skip: bundleSkip }, async () => {
+test('no row mutes its warning by a line kind any more, and the applicability note is gone', { skip: bundleSkip }, async () => {
   const { mounted } = await openSettings({
-    line: lineReading({
-      kind: entry('doc', 'cycle', { layers: ['cycle'], options: ['code', 'art', 'doc', 'none'] }),
-      test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10, applies_to: ['code'] }),
-    }),
+    line: lineReading({ test_seconds_limit: entry('-', 'default', chain) }),
   })
   try {
     await press(mounted, scopeButton(mounted, '单条管线'))
     const body = await unfold(mounted)
-    const switchRow = body.querySelector('.superworker-cfgrow[data-key="issue_pool"]')
+    const switchRow = body.querySelector('.superworker-cfgrow[data-key="test_audit"]')
     assert.notEqual(switchRow, null, 'the switch is still a line statement')
-    assert.equal(countOf(switchRow, '.superworker-cfgwarn'), 0,
-      'a plugin the line never asks cannot warn about a limit')
-    assert.equal(switchRow.querySelector('.superworker-cfgrownote').textContent, '（仅 code 生效）',
-      'the row says which kinds the declaration is for')
-    const limitRow = body.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"]')
-    assert.notEqual(limitRow.querySelector('.superworker-cfgpreset'), null,
-      'the limit row still offers the recommendation — a line may state it anyway')
-    assert.equal(limitRow.querySelector('.superworker-cfgpreset').classList.contains('is-warning'), false,
-      'but not in the warning ink: nothing is wrong on this line')
+    assert.notEqual(switchRow.querySelector('.superworker-cfgwarn'), null,
+      'on with no limit anywhere: the warning stands on a line page too — no kind mutes it')
+    assert.equal(countOf(pane(mounted), '.superworker-cfgrownote'), 0,
+      'the applicability note is gone with the subscription it spelled')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()

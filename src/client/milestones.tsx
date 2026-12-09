@@ -25,7 +25,7 @@ import * as React from 'react'
 import type { AchievementsReading, MilestoneReading, NodeReading, ProjectReading } from '../model/index.ts'
 import { readAchievements } from '../model/index.ts'
 import { useT } from './locale.ts'
-import { elapsedOf, lineKindWord, rowTitle, sourceWord, timeOf, unit } from './words.ts'
+import { elapsedOf, rowTitle, sourceWord, timeOf, unit } from './words.ts'
 import { lineName, nodeName, nodeHover } from './nodes.ts'
 import { StateMark } from './marks.tsx'
 import { CellRow, useRowPress } from './widgets.tsx'
@@ -144,17 +144,15 @@ function AchievementPlate(props: { readonly reading: AchievementsReading }): Rea
 /**
  * One delivery on the chronicle: a dot on the axis and the entry beside it.
  *
- * The head says what the past handed in — the day it landed, the line's own title, its kind when it
- * is not the default, how many cells it stands for and what their work measured — and holds the
- * entry's two presses: the fold (the head's own control, which opens the cells in place) and the
- * topology ask at its right end (which reads that line on the map). They are two controls, not one
- * with a second meaning: a press on either does exactly its own thing, and an ask to see the
- * topology never folds the entry on its way out.
+ * The head says what the past handed in — the day it landed, the line's own title, how many cells it
+ * stands for and what their work measured — and holds the entry's two presses: the fold (the head's
+ * own control, which opens the cells in place) and the topology ask at its right end (which reads
+ * that line on the map). They are two controls, not one with a second meaning: a press on either
+ * does exactly its own thing, and an ask to see the topology never folds the entry on its way out.
  *
- * A line the record gave no delivery moment draws no moment, and a `code` line — the default —
- * draws no kind word: the absence is the reading, not a word held back. A batch big enough to stand
- * apart from the day-to-day closings beside it says so on its dot and on its count (see
- * {@link MAJOR_BATCH}).
+ * A line the record gave no delivery moment draws no moment: the absence is the reading, not a word
+ * held back. A batch big enough to stand apart from the day-to-day closings beside it says so on
+ * its dot and on its count (see {@link MAJOR_BATCH}).
  */
 function MilestoneEntry(props: {
   readonly milestone: MilestoneReading
@@ -185,7 +183,6 @@ function MilestoneEntry(props: {
               {milestone.completedAt === null
                 ? null
                 : <span className="superworker-num">{timeOf(t, milestone.completedAt, project.at)}</span>}
-              {milestone.kind === 'code' ? null : <span className="superworker-tag">{lineKindWord(t, milestone.kind)}</span>}
             </span>
             <span className="superworker-chron-title">{lineName(milestone.title, milestone.cycleId)}</span>
           </span>

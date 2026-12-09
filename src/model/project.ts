@@ -17,7 +17,6 @@
 import type { SuperworkerCycle, SuperworkerNode, SuperworkerStep } from './records.ts'
 import type {
   ColumnReadings,
-  CycleKind,
   CycleReading,
   CycleState,
   GateReading,
@@ -29,7 +28,6 @@ import type {
   StampKind,
   StepReading,
 } from './contract.ts'
-import { CYCLE_KINDS } from './contract.ts'
 import { cutAt, field, happenedAt, secondsBetween, text, toMoment, writtenBy } from './fields.ts'
 import { readGraph } from './graph.ts'
 import { readInstructions } from './instructions.ts'
@@ -57,8 +55,6 @@ interface CutCycle {
   readonly id: string
   readonly title: string | undefined
   readonly whenShelved: string | undefined
-  /** The work kind the line declared, read the engine's way: absent or unknown is the default `code`. */
-  readonly kind: CycleKind
   /** The subgraph it colors in, in record order; empty when it colored nothing in. */
   readonly nodes: readonly string[]
   /** The explicit pause bit: `cycle pause` put it on. */
@@ -141,7 +137,6 @@ function cutCycle(cycle: SuperworkerCycle, at: Date): CutCycle {
     id,
     title: text(cycle.title),
     whenShelved,
-    kind: kindOf(cycle),
     nodes: subgraphOf(cycle),
     paused: cycle.paused === true,
     holding,
@@ -149,16 +144,6 @@ function cutCycle(cycle: SuperworkerCycle, at: Date): CutCycle {
     lastStep: path.length > 0 ? (path[path.length - 1] ?? null) : null,
     steps,
   }
-}
-
-/**
- * The work kind one line declared: the word on the record; absent (the default) or an unknown word
- * reads `code` — the same tolerant read the engine's own gives (`cycleKindOf` there), because the
- * write side refuses an unknown word and the read side stays tolerant.
- */
-function kindOf(cycle: SuperworkerCycle): CycleKind {
-  const word = text(cycle.kind)
-  return word !== undefined && (CYCLE_KINDS as readonly string[]).includes(word) ? (word as CycleKind) : 'code'
 }
 
 /**
@@ -563,7 +548,6 @@ function finishCycle(
   return {
     id: cycle.id,
     state: cycleStateOf(cycle, nodeById),
-    kind: cycle.kind,
     holding: cycle.holding.map((item) => item.holding),
     path: cycle.path,
     lastStep: cycle.lastStep,

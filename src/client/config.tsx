@@ -10,7 +10,7 @@
  *
  * Three states are drawn on the row and nowhere else. A value set on the scope's own layer takes the
  * override ink and a plain text button that drops it (重置 on the project, 恢复继承 on a line). A
- * plugin that is on, asked on this page, and states no limit takes the warning ink, a triangle beside
+ * plugin that is on and states no limit takes the warning ink, a triangle beside
  * its name, and a one-press button that fills the limit the declaration recommends. The folded
  * advanced head says the same two things about what is inside it, so a closed block never hides a
  * warning.
@@ -538,7 +538,7 @@ function WarningMark(props: { readonly title: string }): React.ReactElement {
  * so a value the reader already set is never written over.
  *
  * The switch row offers it only while the row warns (a limit missing on a plugin that is on); the
- * limit row offers it whenever the chain has none, muted when the plugin is not asked on this line.
+ * limit row offers it whenever the chain has none.
  */
 function presetOf(row: ConfigRow): string | null {
   const plug = row.plug
@@ -548,8 +548,8 @@ function presetOf(row: ConfigRow): string | null {
 }
 
 /**
- * One settings row: the key's name over its one sentence, the plugin's warning mark and the
- * applicability word beside the name, the control at the right, and the way off this layer after it.
+ * One settings row: the key's name over its one sentence, the plugin's warning mark beside the name,
+ * the control at the right, and the way off this layer after it.
  * The project's page and a line's draw through this one shell — what differs between them is the
  * entry's own layer and what an empty commit means, and both arrive from the scope rather than as a
  * second copy of the row.
@@ -580,11 +580,6 @@ function Row(props: {
         <span className="superworker-cfgrowlabel">
           <span className={`superworker-setlabel${nameClass}`} title={row.name === null ? undefined : row.key}>{words.name}</span>
           {plug?.warning ? <WarningMark title={t('config.warning.unset-threshold')} /> : null}
-          {/* The applicability word stands on the switch only: the limit right under it is the
-            * same plugin's, and saying it twice is the second sentence the row has no room for. */}
-          {plug !== undefined && row.kind === 'toggle' && !plug.asked && plug.kinds.length > 0
-            ? <span className="superworker-cfgrownote">{t('config.line.only-applies', { kinds: plug.kinds.join(' / ') })}</span>
-            : null}
         </span>
         <span className="superworker-setcaption" id={noteId}>{words.caption}</span>
       </div>

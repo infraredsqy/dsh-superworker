@@ -13,7 +13,7 @@
  * folder it ships (`shippedPluginsDir()`) rather than reading that switch, so
  * moving it moves the engine's view and not the panel's.
  */
-import { answer, type Executor, type WordsIO } from 'superworker-core'
+import { answer, STARTER_PRESETS, STARTER_PRESET_KNOB, STARTER_PRESET_NAMES, type Executor, type StarterPresetName, type WordsIO } from 'superworker-core'
 import type { RecordOutcome } from './failure.ts'
 import { hostGitRunner } from './git.ts'
 import { shippedPackageRoot, shippedPluginsDir } from './skill-paths.ts'
@@ -61,4 +61,31 @@ export async function runWords(
    * reason on one of the two streams, and that reason travels as `detail`, verbatim. */
   const detail = [settled.stderr, settled.stdout].join('\n').trim()
   return { ok: false, code: 'tool-refused', ...(detail.length > 0 ? { detail } : {}) }
+}
+
+/**
+ * Whether the word names one of the starter presets the engine ships: the closed two-word list is
+ * the engine's own (`STARTER_PRESET_NAMES`), read here rather than respelled, so a third preset the
+ * engine adds is legal here the moment the engine names it. Judged before any write, so a word
+ * outside the list lands nothing at all.
+ */
+export function starterPresetNamed(preset: unknown): preset is StarterPresetName {
+  return typeof preset === 'string' && (STARTER_PRESET_NAMES as readonly string[]).includes(preset)
+}
+
+/** The word line that writes the machine layer's starter preset: the one knob naming what a new workspace begins with, on the layer that travels with the person. */
+export function starterPresetSetLine(preset: StarterPresetName): readonly string[] {
+  return ['config', 'set', STARTER_PRESET_KNOB, preset, '--global']
+}
+
+/**
+ * The word lines that land a starter preset's fields onto the project layer, in the preset table's
+ * own key order. The fields come off the engine's own table (`STARTER_PRESETS`) — the same table
+ * `init` lands a fresh config from — so a preset the engine reshapes moves these lines without a
+ * second spelling here. Each line is an ordinary project-layer `config set`, the only writer a
+ * project config has after birth: an existing config is never overwritten wholesale, which is what
+ * keeps the project decoupled from the global preset once set up.
+ */
+export function backfillProjectPresetLines(preset: StarterPresetName): readonly (readonly string[])[] {
+  return Object.entries(STARTER_PRESETS[preset]).map(([key, value]) => ['config', 'set', key, String(value)])
 }

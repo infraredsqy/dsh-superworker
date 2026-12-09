@@ -21,6 +21,7 @@ import { PANEL_PREF_DEFAULTS } from '../src/host/settings-fields.ts'
 import { disabledPluginsOf } from '../src/host/seams.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { declaredKnobs, knobOwnersOf, parseConfigList, withDeclaredKnobs } from '../src/host/project-config.ts'
+import { backfillProjectPresetLines, starterPresetNamed, starterPresetSetLine } from '../src/host/write.ts'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
@@ -144,18 +145,26 @@ test('The four inspections state a factory number in their own declaration, and 
   }
 
   /* The rest of the four inspections' shape is the same shape: each names a switch and its line, each
-   * subscribes to code lines, and the switch stays on so installing the plugin is the consent. */
+   * hangs under the code suite (`requires`), and the switch stays on so installing the plugin is the
+   * consent. */
   const subscribed = ['issue_pool', 'issue_pool_weight_limit', 'test_audit', 'test_seconds_limit', 'file_split', 'split_line_threshold']
   for (const key of subscribed) {
     assert.ok(key in specs, `${key}: declared by a shipped inspection`)
   }
   const knobs = await declaredKnobs()
-  for (const key of ['issue_pool_weight_limit', 'test_seconds_limit']) {
-    assert.deepEqual(knobs[key]?.applies_to, ['code'], `${key}: the inspection subscribes to code lines`)
+  const ownerOf = { issue_pool_weight_limit: 'issue', test_seconds_limit: 'test-audit', split_line_threshold: 'file-split' }
+  for (const [key, plugin] of Object.entries(ownerOf)) {
+    assert.deepEqual(knobs[key]?.requires, ['code'], `${key}: the inspection hangs under the code suite, as its declaration names it`)
+    assert.equal(knobs[key]?.plugin, plugin, `${key}: the inspection's knob names the plugin that declares it`)
+  }
+  for (const key of ['code', 'test_tier', 'doc_sync']) {
+    assert.equal(knobs[key]?.plugin, 'code', `${key}: the suite's own knob names the suite that declares it`)
+    assert.equal(knobs[key]?.requires, undefined, `${key}: the suite names no parent of its own`)
   }
   for (const key of Object.keys(BUILTIN_KNOBS)) {
     assert.equal(knobs[key]?.recommended, undefined, `${key}: a built-in setting states no recommendation`)
-    assert.equal(knobs[key]?.applies_to, undefined, `${key}: a built-in setting subscribes to no plugin`)
+    assert.equal(knobs[key]?.plugin, undefined, `${key}: a built-in setting subscribes to no plugin`)
+    assert.equal(knobs[key]?.requires, undefined, `${key}: a built-in setting names no parent plugin`)
   }
 })
 
@@ -195,7 +204,7 @@ test('The host reads the same factory list the panel does: no recorded list mean
   )
 })
 
-test('Two plugins sharing a name: the kinds follow the folder the merge folds, so a broken first cell claims nothing', async () => {
+test('Two plugins sharing a name: the dependency follows the folder the merge folds, so a broken first cell claims nothing', async () => {
   /* A folder whose cell the engine's gate turns away (an integer stating a word) names the key but cannot
    * hold it; the next folder that can take the cell keeps the name. This is the same first-claim rule the
    * merged table folds by — read here through the host's own ownership table, on folders laid out by hand
@@ -203,34 +212,34 @@ test('Two plugins sharing a name: the kinds follow the folder the merge folds, s
   const folders = [
     {
       name: 'aaa-broken', folder: '/plugins/aaa-broken', problems: [],
-      decl: { applies_to: ['code'], knobs: { shared_knob: { kind: 'integer', default: 'not-a-number', summary: 's' } } },
+      decl: { requires: ['code'], knobs: { shared_knob: { kind: 'integer', default: 'not-a-number', summary: 's' } } },
     },
     {
       name: 'zzz-sound', folder: '/plugins/zzz-sound', problems: [],
-      decl: { applies_to: ['art'], knobs: { shared_knob: { kind: 'integer', default: 7, summary: 's' } } },
+      decl: { requires: ['art'], knobs: { shared_knob: { kind: 'integer', default: 7, summary: 's' } } },
     },
   ]
   const owners = knobOwnersOf(folders)
   assert.equal(owners.size, 1, 'only the key the merge really folds is owned')
   assert.equal(owners.get('shared_knob')?.plugin, 'zzz-sound', 'the cell the gate turns away claims no name: the sound folder owns it')
-  assert.deepEqual(owners.get('shared_knob')?.applies, ['art'], 'the line kinds are the owning folder\'s, not the first folder that named the key')
+  assert.deepEqual(owners.get('shared_knob')?.requires, ['art'], 'the parents are the owning folder\'s, not the first folder that named the key')
 
   /* The spec and the ownership are one read: the merged cell is that same folder's. */
   assert.equal(knobSpecs(declaredKnobSpecs(folders))['shared_knob']?.default, 7, 'the spec comes from the folder the ownership names')
 })
 
-test('A plugin naming a built-in setting owns no knob: the plugin\'s kinds never land on the engine\'s own cell', async () => {
+test('A plugin naming a built-in setting owns no knob: the plugin\'s declaration never lands on the engine\'s own cell', async () => {
   const folders = [{
     name: 'shadowing', folder: '/plugins/shadowing', problems: [],
-    decl: { applies_to: ['code'], knobs: { max_agents: { kind: 'integer', default: 9, recommended: 9, summary: 's' } } },
+    decl: { requires: ['code'], knobs: { max_agents: { kind: 'integer', default: 9, recommended: 9, summary: 's' } } },
   }]
 
   assert.equal(knobOwnersOf(folders).has('max_agents'), false, 'a name the engine\'s own list holds belongs to no plugin')
-  /* And the merge keeps the built-in cell, so there is no plugin spec for those kinds to describe either. */
+  /* And the merge keeps the built-in cell, so there is no plugin declaration for those cells to describe either. */
   assert.equal(knobSpecs(declaredKnobSpecs(folders))['max_agents']?.default, 3, 'the built-in cell stays in force')
 })
 
-test('The recommended and applies_to cells lay onto printed entries only, like options and layers', async () => {
+test('The recommended, plugin and requires cells lay onto printed entries only, like options and layers', async () => {
   /* The lay-on is what this case holds: a cell the table carries rides the entry the reading printed.
    * The four shipped inspections state factory numbers now, so none of them states a recommendation —
    * a hand-made table stands in for the third-party plugin that does. */
@@ -246,7 +255,7 @@ test('The recommended and applies_to cells lay onto printed entries only, like o
   const declared = table['issue_pool_weight_limit']
   assert.deepEqual(entries['issue_pool_weight_limit'], {
     value: '40', layer: 'project',
-    layers: declared.layers, recommended: 40, applies_to: ['code'],
+    layers: declared.layers, recommended: 40, plugin: declared.plugin, requires: declared.requires,
   }, 'the plugin\'s own cells ride the entry the reading holds')
 
   /* Cells ride on readings and never stand alone: a key the tool did not print gets no entry. */
@@ -261,7 +270,8 @@ test('Cells are laid onto the parsed entries: only keys the declaration knows, n
   })
   assert.deepEqual(entries['test_tier'], {
     value: 'full', layer: 'project', options: knobs['test_tier'].options, layers: knobs['test_tier'].layers,
-  })
+    plugin: knobs['test_tier'].plugin,
+  }, 'a plugin-declared key carries the plugin cell beside its vocabulary; a built-in one carries none')
   assert.deepEqual(entries['max_agents'], {
     value: '1', layer: 'project', layers: knobs['max_agents'].layers,
   }, 'a key with no declared vocabulary carries no candidates, and its layers still ride')
@@ -433,6 +443,7 @@ test('The global door reads the machine layer alone, and the write lands in the 
     const after = await gateway.readGlobalConfig('s1', '')
     assert.deepEqual(after.entries['answer'], {
       value: 'technical', layer: 'global', options: knobs['answer'].options, layers: knobs['answer'].layers,
+      plugin: knobs['answer'].plugin,
     })
     // The project file the workspace keeps stays out of it: the machine layer is the layer this door reads.
     assert.equal((await gateway.readConfig('s1', '')).entries['answer']?.layer, 'global', 'the machine value shows through the wide reading too')
@@ -458,4 +469,135 @@ test('The global door works without a session or a .superworker project director
   } finally {
     rmSync(emptyDir, { recursive: true, force: true })
   }
+})
+
+/* ---- the starter preset: the facts the project door carries, and the two writes ---- */
+
+test('The project door carries the starter-preset facts, and a preset-born project matches the factory preset', async () => {
+  const stage = await project()
+  try {
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+    const reading = await gateway.readConfig('s1', '')
+    assert.equal(reading.ok, true, reading.refusal?.detail)
+    assert.equal(reading.preset?.globalPreset, 'code', 'with no machine layer the factory starter is in force')
+    assert.equal(reading.preset?.projectPreset, 'code', 'init landed the preset fields, and the project states that preset whole')
+    assert.equal(reading.preset?.differsFromGlobal, false, 'no difference is the ordinary reading')
+    assert.equal(reading.preset?.missingCode, false, 'the explicit code setting is there')
+  } finally {
+    stage.done()
+  }
+})
+
+test('The facts answer the machine layer: switching the starter preset turns the standing into a difference, and the project keeps its birth preset', async () => {
+  const stage = await project()
+  try {
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+    const write = await gateway.setGlobalStarterPreset('s1', '', 'general')
+    assert.equal(write.ok, true, write.detail)
+
+    const reading = await gateway.readConfig('s1', '')
+    assert.equal(reading.preset?.globalPreset, 'general', 'the machine layer now names general')
+    assert.equal(reading.preset?.projectPreset, 'code', 'the project keeps the preset it was born with — a global change never reaches back')
+    assert.equal(reading.preset?.differsFromGlobal, true, 'the difference is the fact the session notice and the panel banner are spelled from')
+    assert.equal(reading.preset?.missingCode, false, 'a difference is not a missing code setting: the two facts stand apart')
+  } finally {
+    stage.done()
+  }
+})
+
+test('A project config without an explicit code setting reads as the legacy shape: missing, and stating no whole preset', async () => {
+  const stage = await project()
+  try {
+    writeFileSync(join(stage.root, '.superworker', 'config.json'), '{"review_auto":"on"}', 'utf8')
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+    const reading = await gateway.readConfig('s1', '')
+    assert.equal(reading.ok, true, reading.refusal?.detail)
+    assert.equal(reading.preset?.missingCode, true, 'no explicit code word is the legacy shape')
+    assert.equal(reading.preset?.projectPreset, null, 'a partial config states no whole preset')
+    assert.equal(reading.preset?.differsFromGlobal, true, 'a field the project does not state differs from the preset in force')
+  } finally {
+    stage.done()
+  }
+})
+
+test('The line door and the machine door carry no preset facts: neither names a project', async () => {
+  const stage = await project()
+  try {
+    writeFileSync(join(stage.root, '.superworker', 'state.json'), JSON.stringify({
+      cycles: [{ id: 'c1', title: 'one line', holding: [], path: [], created_at: '2020-01-01T00:00:00Z', updated_at: '2020-01-01T00:00:00Z' }],
+    }), 'utf8')
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+    assert.equal('preset' in (await gateway.readLineConfig('s1', '', 'c1')), false, 'the line door names a line, not a project standing')
+    assert.equal('preset' in (await gateway.readGlobalConfig('s1', '')), false, 'the machine door names no project at all')
+  } finally {
+    stage.done()
+  }
+})
+
+test('The starter-preset write lands on the machine layer, and a word outside the two presets writes nothing', async () => {
+  const stage = await project()
+  try {
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+    /* The machine layer's starter cell as this case finds it (an earlier case may have written it):
+     * the refused word is judged against this snapshot, not against any assumed factory state. */
+    const before = (await gateway.readGlobalConfig('s1', '')).entries['starter_preset']
+
+    const refused = await gateway.setGlobalStarterPreset('s1', '', 'studio')
+    assert.equal(refused.ok, false, 'the boundary judges the name before any write')
+    assert.equal(refused.code, 'arg-not-allowed')
+    assert.deepEqual((await gateway.readGlobalConfig('s1', '')).entries['starter_preset'], before, 'the refused word changed nothing on the machine layer')
+
+    const write = await gateway.setGlobalStarterPreset('s1', '', 'general')
+    assert.equal(write.ok, true, write.detail)
+    const knobs = await declaredKnobs()
+    assert.deepEqual((await gateway.readGlobalConfig('s1', '')).entries['starter_preset'], {
+      value: 'general', layer: 'global', options: knobs['starter_preset'].options, layers: knobs['starter_preset'].layers,
+    }, 'the machine layer carries the word')
+    /* And the project file is not the landing spot: this knob takes the machine layer alone. */
+    const file = JSON.parse(readFileSync(join(stage.root, '.superworker', 'config.json'), 'utf8'))
+    assert.equal('starter_preset' in file, false, 'the project config states no starter preset')
+  } finally {
+    stage.done()
+  }
+})
+
+test('The one-click backfill lands the preset\'s fields on the project layer, keeps what it does not own, and refuses a foreign name whole', async () => {
+  const stage = await project()
+  try {
+    /* The machine layer is put back on the factory starter first, so this case's difference reading
+     * is its own and not the previous case's leftover flip. */
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+    assert.equal((await gateway.setGlobalStarterPreset('s1', '', 'code')).ok, true)
+
+    writeFileSync(join(stage.root, '.superworker', 'config.json'), '{"note":"keep"}', 'utf8')
+    const refused = await gateway.backfillProjectPreset('s1', '', 'studio')
+    assert.equal(refused.ok, false, 'the name is judged before the first field is written')
+    assert.deepEqual(JSON.parse(readFileSync(join(stage.root, '.superworker', 'config.json'), 'utf8')), { note: 'keep' }, 'nothing landed')
+
+    const write = await gateway.backfillProjectPreset('s1', '', 'general')
+    assert.equal(write.ok, true, write.detail)
+    assert.deepEqual(JSON.parse(readFileSync(join(stage.root, '.superworker', 'config.json'), 'utf8')), {
+      note: 'keep', code: 'off', node_review_rounds: 0, review_auto: 'off',
+    }, 'the preset\'s fields are the project layer\'s own settings now, and the cell they do not own stays')
+
+    const reading = await gateway.readConfig('s1', '')
+    assert.equal(reading.preset?.missingCode, false, 'the explicit code setting is in')
+    assert.equal(reading.preset?.projectPreset, 'general', 'the project states the backfilled preset whole')
+    assert.equal(reading.preset?.differsFromGlobal, true, 'the backfilled project keeps its own choice — it does not chase the machine layer')
+  } finally {
+    stage.done()
+  }
+})
+
+test('The write lines are composed off the engine\'s own preset table, not respelled here', () => {
+  assert.deepEqual(starterPresetSetLine('general'), ['config', 'set', 'starter_preset', 'general', '--global'])
+  assert.deepEqual(
+    backfillProjectPresetLines('general').map((line) => line.join(' ')),
+    ['config set code off', 'config set node_review_rounds 0', 'config set review_auto off'],
+    'the fields are the starter preset\'s own, in the engine table\'s order',
+  )
+  assert.equal(starterPresetNamed('code'), true)
+  assert.equal(starterPresetNamed('general'), true)
+  assert.equal(starterPresetNamed('studio'), false, 'a word outside the engine\'s two names is not a preset')
+  assert.equal(starterPresetNamed(42), false)
 })

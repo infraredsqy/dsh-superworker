@@ -91,20 +91,11 @@ export interface ConfigPlug {
   readonly limitKey: string
   /** The switch in force says on. */
   readonly on: boolean
-  /**
-   * Whether the declaration asks this plugin on the page in hand: the project page asks every
-   * plugin (the project's defaults apply to whatever lines run under them); a line page asks only a
-   * plugin whose `applies_to` names the line's kind. A declaration stating no `applies_to` is asked
-   * on every line, `none` included — the engine's own reading of the cell.
-   */
-  readonly asked: boolean
-  /** The line kinds the declaration subscribes to, as the engine spells them; empty means every kind. */
-  readonly kinds: readonly string[]
   /** The chain states no limit for this plugin: the warning and the one-press fill both read it. */
   readonly limitUnset: boolean
   /** The limit the declaration recommends, as the text a box takes; `null` when it states none. */
   readonly recommended: string | null
-  /** On, asked, and no limit stated anywhere in the chain: the row warns, and the folded block says so. */
+  /** On, and no limit stated anywhere in the chain: the row warns, and the folded block says so. */
   readonly warning: boolean
 }
 
@@ -270,7 +261,7 @@ export const PROJECT_COMMON_KEYS: readonly string[] = ['model', 'max_agents', 'p
 export const PROJECT_SETTINGS_KEYS: readonly string[] = ['worktree_mode', 'test_tier', 'answer']
 
 /** The frequent rows of a line's page, in the order readers meet them. */
-export const LINE_COMMON_KEYS: readonly string[] = ['kind', 'model', 'parallel', 'when_shelved']
+export const LINE_COMMON_KEYS: readonly string[] = ['model', 'parallel', 'when_shelved']
 
 /** The caption under unregistered keys: the key name is already in the name cell, so this only says who judges the value. */
 const UNREGISTERED_CAPTION: WordKey = 'config.unregistered-caption'
@@ -285,12 +276,6 @@ function unregisteredRow(key: string): ConfigRow {
  * layer (the order the engine declares them), each speaking the line-flavored caption.
  */
 const KNOWN_LINE_ROWS: Readonly<Record<string, ConfigRow>> = {
-  kind: {
-    key: 'kind',
-    name: 'config.line.row.kind.name',
-    caption: 'config.line.row.kind.caption',
-    kind: 'pick',
-  },
   model: {
     key: 'model',
     name: 'config.line.row.model.name',
@@ -368,12 +353,6 @@ function switchKeyOf(plugin: ConfigPlugin, entries: Readonly<Record<string, Conf
   return null
 }
 
-/** The line's kind as the chain reads it: `code` when nobody stated one (the engine's own default). */
-function kindOf(entries: Readonly<Record<string, ConfigEntry>>): string {
-  const held = entries['kind']?.value
-  return unstated(held) ? 'code' : (held as string)
-}
-
 /** The value a plugin's limit declaration recommends, as the text a box takes; `null` when it states none. */
 function recommendedText(value: ConfigEntry['recommended']): string | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null
@@ -381,29 +360,27 @@ function recommendedText(value: ConfigEntry['recommended']): string | null {
 }
 
 /**
- * One plugin's reading, grown from the chain: the pair of knobs, whether the switch is on, whether the
- * declaration asks it on this page, and whether the chain states a limit at all.
+ * One plugin's reading, grown from the chain: the pair of knobs, whether the switch is on, and
+ * whether the chain states a limit at all. Every printed plugin is asked on every page — the engine
+ * no longer subscribes a plugin to line kinds (the retired `kind` cell is gone, and a plugin's
+ * dependency is its own `requires`, the reading's `plugin` and `requires` cells carry it) — so there
+ * is no per-page asking judgment left to make here.
  */
 function pluginReadingOf(
   plugin: ConfigPlugin,
   entries: Readonly<Record<string, ConfigEntry>>,
-  scope: ConfigScope,
 ): PluginReading | null {
   const switchKey = switchKeyOf(plugin, entries)
   if (switchKey === null) return null
   const switchEntry = entries[switchKey]
   const limitEntry = entries[plugin.limit]
-  const kinds = switchEntry?.applies_to ?? limitEntry?.applies_to ?? []
-  const asked = scope === 'project' || kinds.length === 0 || kinds.includes(kindOf(entries))
   const limitUnset = unstated(limitEntry?.value)
   const on = switchEntry?.value === 'on'
-  const warning = on && asked && limitUnset && limitEntry !== undefined
+  const warning = on && limitUnset && limitEntry !== undefined
   const plug: ConfigPlug = {
     switchKey,
     limitKey: plugin.limit,
     on,
-    asked,
-    kinds,
     limitUnset,
     recommended: recommendedText(limitEntry?.recommended),
     warning,
@@ -486,7 +463,7 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
   const thresholds: ConfigRow[] = []
   let warning = false
   for (const plugin of CONFIG_PLUGINS) {
-    const reading = pluginReadingOf(plugin, entries, scope)
+    const reading = pluginReadingOf(plugin, entries)
     if (reading === null) continue
     placed.add(reading.switchKey)
     plugins.push(pluginSwitchRowOf(reading, scope))
@@ -538,7 +515,7 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
   for (const plugin of CONFIG_PLUGINS) {
     const switchKey = switchKeyOf(plugin, entries)
     if (switchKey === null || !takesLineLayer(entries[switchKey])) continue
-    const reading = pluginReadingOf(plugin, entries, scope)
+    const reading = pluginReadingOf(plugin, entries)
     if (reading === null) continue
     placed.add(reading.switchKey)
     /* The line page folds the switches into the advanced block: setting a line's inspection

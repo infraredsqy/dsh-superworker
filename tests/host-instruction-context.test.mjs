@@ -1,44 +1,55 @@
 /* The injection point (L2): the standing constraints in force in a session's workspace, carried
- * into that session's runtime context.
+ * into that session's runtime context — the instruction listing, and beside it the workspace's
+ * preset standing as one pure-notice sentence.
  *
  * What this file pins is the contract, not the drawing:
  *   - the words are the plugin's own — the carried text is byte for byte the reader view
  *     `instruction list` answers at that root, so the two cannot drift apart by a re-spelling;
  *   - four silences carry nothing at all: no record, a record with no reachable entry, a record
  *     whose entries are all archived, and a word that is not installed here;
- *   - the contribution goes through the host's prompt service under its own name and an order
+ *   - the contributions go through the host's prompt service under their own names and an order
  *     among the workspace facts, and a host without that service simply has no contribution;
  *   - a session whose working directory is a linked worktree carries the main tree's reading: the
  *     record-presence gate and the word resolve the same project root, so the worktree sessions —
  *     the ones a standing constraint exists for — do not get an empty snapshot;
  *   - the switch is read per assembly: off means not one byte — whether it arrives as a plain
  *     boolean or as the volatile reference the real host hands over — and the provider a request
- *     admission re-reads holds exactly what the step's assembly was given.
+ *     admission re-reads holds exactly what the step's assembly was given;
+ *   - the preset notice is the engine's own structured judgment, carried as one fixed sentence:
+ *     a differing project carries that sentence byte for byte, a matching one carries nothing,
+ *     and the instruction plugin being disabled silences only the listing, never the notice.
  *
  *   node --test tests/
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { answer, open } from 'superworker-core'
+import { answer, open, starterPresetStanding } from 'superworker-core'
 import {
   ASSEMBLE_EVENT,
   INSTRUCTION_CONTEXT_NAME,
   INSTRUCTION_CONTEXT_ORDER,
+  PRESET_CONTEXT_NAME,
+  PRESET_CONTEXT_ORDER,
+  PRESET_DIFFERENCE_NOTICE,
   installInstructionContext,
   instructionContextTextOf,
   instructionListArgv,
   instructionListMarkArgv,
   instructionTextViewOf,
   markSuperworkerVerbRun,
+  presetNoticeOf,
+  presetNoticeTextOf,
   withInstructionText,
+  withPresetNotice,
 } from '../src/host/instruction-context.ts'
 import { PANEL_PREF_FIELDS } from '../src/host/settings-fields.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { fakeContext } from './helpers/host-context.mjs'
 import { gitIn } from './helpers/git.mjs'
+import { pinHome } from './helpers/env.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
 
 /** The seams one word line answers through, as the production path builds them. */
@@ -93,10 +104,13 @@ function contextWithPrompt(root) {
   return { ctx, registered, listeners, assemble }
 }
 
-/** The assembly a step is given: this module's contribution in place, empty until it is filled. */
+/** The assembly a step is given: this module's two contributions in place, empty until they are filled. */
 const freshAssembly = () => ({
   sections: [],
-  contexts: [{ name: INSTRUCTION_CONTEXT_NAME, text: '' }],
+  contexts: [
+    { name: INSTRUCTION_CONTEXT_NAME, text: '' },
+    { name: PRESET_CONTEXT_NAME, text: '' },
+  ],
   tools: [],
   variables: {},
 })
@@ -194,7 +208,7 @@ test('the plugin moved away: the word refuses and not one byte is carried, with 
   }
 })
 
-test('the contribution: its own name, an order among the workspace facts, and the provider a request admission re-reads', async () => {
+test('the contributions: their own names, orders among the workspace facts, and the providers a request admission re-reads', async () => {
   const stage = await throwaway('superworker-instruction-context-')
   try {
     await say(stage, 'carried into the step')
@@ -202,26 +216,33 @@ test('the contribution: its own name, an order among the workspace facts, and th
     const { ctx, registered, assemble } = contextWithPrompt(stage.root)
     const off = installInstructionContext(ctx, {})
     try {
-      assert.equal(registered.length, 1)
-      const contribution = registered[0]
-      assert.equal(contribution.name, INSTRUCTION_CONTEXT_NAME)
-      assert.equal(contribution.order, INSTRUCTION_CONTEXT_ORDER)
-      assert.ok(
-        contribution.order > 100 && contribution.order < 200,
-        'the contribution sits with the workspace facts: after the working directory, before the deployment surfaces',
-      )
+      assert.equal(registered.length, 2, 'the listing and the preset notice are two contributions')
+      const listing = registered.find((one) => one.name === INSTRUCTION_CONTEXT_NAME)
+      const notice = registered.find((one) => one.name === PRESET_CONTEXT_NAME)
+      assert.ok(listing !== undefined && notice !== undefined, 'each carries its own name')
+      assert.equal(listing.order, INSTRUCTION_CONTEXT_ORDER)
+      assert.equal(notice.order, PRESET_CONTEXT_ORDER)
+      for (const one of [listing, notice]) {
+        assert.ok(
+          one.order > 100 && one.order < 200,
+          'the contributions sit with the workspace facts: after the working directory, before the deployment surfaces',
+        )
+      }
 
-      /* The first step of a session has nothing cached: the assembly listener is what fills it. */
-      assert.equal(contribution.text({ agent: { id: 's1' } }), '')
+      /* The first step of a session has nothing cached: the assembly listener is what fills them. */
+      assert.equal(listing.text({ agent: { id: 's1' } }), '')
+      assert.equal(notice.text({ agent: { id: 's1' } }), '')
 
       const patched = await assemble(freshAssembly())
       const expected = (await readerView(stage.root)).replace(/\n+$/u, '')
       assert.equal(patched.contexts[0].text, expected, 'the step carries the text computed for it')
       assert.equal(patched.contexts[0].name, INSTRUCTION_CONTEXT_NAME)
+      assert.equal(patched.contexts[1].text, '', 'a matching project carries no preset notice at all')
 
-      /* Request admission re-reads the provider (DSH's `refreshContext`): it must hand back exactly
+      /* Request admission re-reads the providers (DSH's `refreshContext`): each must hand back exactly
        * what the assembly was given, or the request would carry a different snapshot. */
-      assert.equal(contribution.text({ agent: { id: 's1' } }), expected)
+      assert.equal(listing.text({ agent: { id: 's1' } }), expected)
+      assert.equal(notice.text({ agent: { id: 's1' } }), '')
     } finally {
       off()
     }
@@ -290,7 +311,9 @@ test('a workspace with no record directory carries nothing through a whole assem
     try {
       const patched = await assemble(freshAssembly())
       assert.equal(patched.contexts[0].text, '', 'no record directory, no byte in the step')
+      assert.equal(patched.contexts[1].text, '', 'the notice stands on the same record gate, so it is emptied with the listing')
       assert.equal(registered[0].text({ agent: { id: 's1' } }), '')
+      assert.equal(registered[1].text({ agent: { id: 's1' } }), '')
     } finally {
       off()
     }
@@ -555,4 +578,135 @@ test('disabling the instruction plugin silences instruction context injection ev
   } finally {
     stage.done()
   }
+})
+
+/* ---- the preset notice: one fixed sentence, carried only when the standing says a difference ---- */
+
+/** The machine layer's starter word, written the way a person writes it (the pinned home's own config). */
+function machineStarter(home, preset) {
+  mkdirSync(join(home, '.superworker'), { recursive: true })
+  writeFileSync(join(home, '.superworker', 'config.json'), JSON.stringify({ starter_preset: preset }), 'utf8')
+}
+
+test('the injected sentence is the spec\'s own fixed wording, byte for byte', () => {
+  assert.equal(
+    PRESET_DIFFERENCE_NOTICE,
+    "Workspace preset settings differ from your global starter preset; this session follows the workspace's .superworker/config.json.",
+    'the sentence is pinned whole — punctuation and all, never reworded, never localized here',
+  )
+})
+
+test('a differing project carries the sentence; the same fact answers the pure judgment', async () => {
+  const stage = await throwaway('superworker-instruction-context-')
+  const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
+  try {
+    /* The project was born on the code preset; the machine layer now names general — the difference
+     * the notice exists for, judged by the engine's own standing read. */
+    machineStarter(home.home, 'general')
+    const standing = await starterPresetStanding(stage.root)
+    assert.equal(standing.differsFromGlobal, true, 'the fixture really stands in the differing shape')
+
+    assert.equal(await presetNoticeTextOf(stage.root), PRESET_DIFFERENCE_NOTICE, 'the read carries the sentence whole')
+    assert.equal(presetNoticeOf(standing), PRESET_DIFFERENCE_NOTICE, 'the judgment is the same sentence from the same fact')
+  } finally {
+    home.restore()
+    stage.done()
+  }
+})
+
+test('a matching project carries no notice: no difference, not one byte', async () => {
+  const stage = await throwaway('superworker-instruction-context-')
+  const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
+  try {
+    /* No machine config at all: the factory starter is in force, and the project states that same
+     * preset whole — the ordinary newborn workspace. */
+    assert.equal(await presetNoticeTextOf(stage.root), '')
+  } finally {
+    home.restore()
+    stage.done()
+  }
+})
+
+test('the notice rides its own contribution: a disabled listing plugin silences the listing, never the notice', async () => {
+  const stage = await throwaway('superworker-instruction-context-')
+  const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
+  try {
+    machineStarter(home.home, 'general')
+    const { ctx, registered, assemble } = contextWithPrompt(stage.root)
+    const off = installInstructionContext(ctx, {
+      [PANEL_PREF_FIELDS.injectInstructions]: true,
+      [PANEL_PREF_FIELDS.disabledPlugins]: ['instruction'],
+    })
+    try {
+      const patched = await assemble(freshAssembly())
+      assert.equal(patched.contexts[0].text, '', 'the listing is the plugin\'s word: a disabled plugin silences it')
+      assert.equal(patched.contexts[1].text, PRESET_DIFFERENCE_NOTICE, 'the notice is this workspace\'s own fact: it rides anyway')
+      const notice = registered.find((one) => one.name === PRESET_CONTEXT_NAME)
+      assert.equal(notice.text({ agent: { id: 's1' } }), PRESET_DIFFERENCE_NOTICE, 'admission re-reads the same sentence')
+    } finally {
+      off()
+    }
+  } finally {
+    home.restore()
+    stage.done()
+  }
+})
+
+test('a workspace with no record directory carries no listing and no notice through a whole assembly', async () => {
+  const bare = mkdtempSync(join(tmpdir(), 'superworker-instruction-bare-'))
+  try {
+    /* The raw standing read still answers — the engine's own tolerance for a config that states
+     * nothing — but the injection's record gate empties both contributions before any byte reaches
+     * a workspace that holds no record at all. That gate is the boundary this case pins. */
+    const { ctx, assemble } = contextWithPrompt(bare)
+    const off = installInstructionContext(ctx, {})
+    try {
+      const patched = await assemble(freshAssembly())
+      assert.equal(patched.contexts[0].text, '', 'no record directory, no listing in the step')
+      assert.equal(patched.contexts[1].text, '', 'and no notice either: the gate is one gate for both')
+    } finally {
+      off()
+    }
+  } finally {
+    rmSync(bare, { recursive: true, force: true })
+  }
+})
+
+test('the panel switch off silences both contributions', async () => {
+  const stage = await throwaway('superworker-instruction-context-')
+  const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
+  try {
+    machineStarter(home.home, 'general')
+    const { ctx, assemble } = contextWithPrompt(stage.root)
+    const off = installInstructionContext(ctx, { [PANEL_PREF_FIELDS.injectInstructions]: false })
+    try {
+      const patched = await assemble(freshAssembly())
+      assert.equal(patched.contexts[0].text, '', 'the panel switch off silences the listing')
+      assert.equal(patched.contexts[1].text, '', 'and the notice with it: one switch governs both workspace facts')
+    } finally {
+      off()
+    }
+  } finally {
+    home.restore()
+    stage.done()
+  }
+})
+
+test('patching by name touches only its own contribution', () => {
+  const assembly = {
+    sections: [],
+    contexts: [
+      { name: INSTRUCTION_CONTEXT_NAME, text: 'old listing' },
+      { name: PRESET_CONTEXT_NAME, text: 'old notice' },
+      { name: 'other', text: 'x' },
+    ],
+    tools: [],
+    variables: {},
+  }
+  const patched = withPresetNotice(withInstructionText(assembly, 'new listing'), 'new notice')
+  assert.deepEqual(patched.contexts.map((one) => one.text), ['new listing', 'new notice', 'x'], 'each patch lands on its own name')
+  assert.deepEqual(assembly.contexts.map((one) => one.text), ['old listing', 'old notice', 'x'], 'the assembly is not mutated in place')
+
+  const foreign = { sections: [], contexts: [{ name: 'working-directory:current', text: 'here' }], tools: [], variables: {} }
+  assert.equal(withPresetNotice(foreign, 'anything'), foreign, 'an assembly without this contribution is handed back untouched')
 })

@@ -226,9 +226,9 @@ workspace with a live `.superworker/` record (this repository has one):
   round, weight 40, 60 seconds), so a fresh project reads a number in force rather than a warning;
   a plugin whose declaration states no threshold and whose chain holds none wears the warning ink
   and a triangle whose hover sentence says so, and its rows offer the declaration's recommended
-  value as a one-press fill; the folded block's head carries the warning word while one stands, a
-  line page asks only the plugins its kind subscribes to, and a switch the kind does not name says
-  where it applies. A number box takes whole numbers only, at the row's own floor, and puts the
+  value as a one-press fill; the folded block's head carries the warning word while one stands, and
+  a line page asks every printed plugin, the way the project page does. A number box takes whole
+  numbers only, at the row's own floor, and puts the
   reading back on a refusal; the review round cap's emptied box writes the engine's own
   "unlimited" word on the project, a line's emptied limit hands back to the project's value, and a
   project's emptied limit hands back to the declaration's factory number.

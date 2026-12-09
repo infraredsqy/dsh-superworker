@@ -477,27 +477,25 @@ test('a plugin source: the record\'s own inserted_by comes out as insertedBy, an
   assert.equal(Object.hasOwn(reading.nodeById.plain, 'insertedBy'), false, 'a node the plan itself named has no source: absent, never a default')
 })
 
-test('a line\'s work kind: the record\'s own word, with absent and unknown reading the default code', () => {
+test('the retired work kind: no cycle reading carries it, whatever the record still says', () => {
   const art = readProject(record({ cycles: [cycle({ kind: 'art' })] }))
   const plain = readProject(record({ cycles: [cycle()] }))
-  const wreck = readProject(record({ cycles: [cycle({ kind: 'bogus' })] }))
 
-  assert.equal(art.cycleById.c1.kind, 'art')
-  assert.equal(plain.cycleById.c1.kind, 'code', 'a line that named no kind is the default code — the record\'s own reading, not an invented one')
-  assert.equal(wreck.cycleById.c1.kind, 'code', 'a word outside the vocabulary reads the default too, the engine\'s own tolerant read')
+  assert.equal(Object.hasOwn(art.cycleById.c1, 'kind'), false, 'the vocabulary is gone from the reading, not defaulted')
+  assert.equal(Object.hasOwn(plain.cycleById.c1, 'kind'), false, 'a line that named no kind invents nothing either')
 })
 
-test('a milestone carries its line\'s work kind through', () => {
-  const line = (kind) => cycle({
-    ...(kind === undefined ? {} : { kind }),
+test('a milestone carries no work kind either: the retired word stops at the record', () => {
+  const line = cycle({
+    kind: 'doc',
     nodes: ['a'],
     path: [step('a', '2026-03-10T08:00:00.000Z', '2026-03-10T09:00:00.000Z', 'completed')],
   })
   const delivered = { a: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }) }
-  const kind = (fields) => readMilestones(readProject(record({ nodes: delivered, cycles: [fields] })))[0]?.kind
+  const [milestone] = readMilestones(readProject(record({ nodes: delivered, cycles: [line] })))
 
-  assert.equal(kind(line('doc')), 'doc', 'the milestone folds its line\'s own word, not a second judgment of it')
-  assert.equal(kind(line(undefined)), 'code', 'a line that named no kind folds into a milestone that reads the default code')
+  assert.notEqual(milestone, undefined, 'the delivered line folds into a milestone')
+  assert.equal(Object.hasOwn(milestone, 'kind'), false, 'the milestone projection drops the field with the rest of the vocabulary')
 })
 
 test('reading does not change the record handed to it', () => {

@@ -329,7 +329,7 @@ test('no delivered line: the achievements pane is the one empty sentence, and no
   }
 })
 
-test('the delivered past: latest delivery first, the head carries its figures, and a code line draws no kind word', { skip: bundleSkip }, async () => {
+test('the delivered past: latest delivery first, the head carries its figures, and no kind word anywhere', { skip: bundleSkip }, async () => {
   const mounted = await milestonesPane(pastRecord())
   try {
     const pane = mounted.container.querySelector('#pane-nodes')
@@ -338,10 +338,12 @@ test('the delivered past: latest delivery first, the head carries its figures, a
     assert.deepEqual(entries.map((one) => one.querySelector('.superworker-chron-title')?.textContent),
       ['the later phase', 'the earlier phase'], 'the later delivery stands first, the record order stands between equals')
 
-    /* A record with no title would head the entry with the line's own id — the record's own word. */
+    /* The retired work kind draws nothing on any entry, whatever the record still says: one of the
+     * two delivered lines was born with a kind on its record, and neither wears a word for it. */
     const dates = entries.map((one) => one.querySelector('.superworker-chron-date'))
-    assert.equal(dates[0].querySelectorAll('.superworker-mtag').length, 0, 'a code line — the default — draws no kind tag')
-    assert.ok((dates[1].textContent ?? '').includes(word('line.kind.art')), 'a non-default line wears the kind word once')
+    for (const date of dates) {
+      assert.equal(date.textContent.includes(word('line.kind.art')), false, 'the retired kind word is drawn nowhere')
+    }
 
     const [laterFigs, earlierFigs] = entries.map((one) => one.querySelector('.superworker-chron-right'))
     assert.ok((laterFigs.textContent ?? '').includes(`1${word('milestones.nodes.one')}`), 'the count carries its unit, in the same span')
@@ -351,7 +353,7 @@ test('the delivered past: latest delivery first, the head carries its figures, a
       assert.ok((figs.querySelector('.superworker-chron-dur')?.textContent ?? '').length > 0, 'a line whose steps carry a duration wears it')
     }
 
-    /* The head's two ends are separate readings, not one glued run: the moment and the kind above
+    /* The head's two ends are separate readings, not one glued run: the moment above
      * the title at the left, the count and the duration at the right. */
     for (const entry of entries) {
       assert.notEqual(entry.querySelector(':scope > .superworker-chron-head > .superworker-chron-toggle > .superworker-chron-left > .superworker-chron-title'), null,
@@ -633,19 +635,19 @@ test('a long title is readable in full: the entry draws the whole name, and the 
   }
 })
 
-/* ---- The kind is a solid small thing --------------------------------------- */
+/* ---- The retired kind draws nothing ---------------------------------------- */
 
-test('a non-default line\'s kind is the panel\'s shared capsule, the same object the settings page wears', { skip: bundleSkip }, async () => {
-  /* Not a second pill drawn for this page: the class is the shared `.superworker-tag` the settings
-   * page's layer chip wears, so the kind reads as the one small solid object it is everywhere. */
+test('a line whose record still names a non-default kind draws no kind tag on the chronicle', { skip: bundleSkip }, async () => {
+  /* The kind vocabulary is retired from the reading, so nothing on an entry's head carries it:
+   * neither the shared `.superworker-tag` capsule nor any per-page pill beside it. The record's
+   * own cell is a past fact, and the panel draws no word for a fact it no longer reads. */
   const mounted = await milestonesPane(legacyPathOnlyRecord())
   try {
     const pane = mounted.container.querySelector('#pane-nodes')
-    const tag = pane.querySelector('.superworker-chron-date .superworker-tag')
-    assert.notEqual(tag, null, 'the kind wears the shared capsule class')
-    assert.ok((tag.textContent ?? '').includes(word('line.kind.doc')), 'and says the line\'s own kind')
+    assert.equal(pane.querySelectorAll('.superworker-chron-date .superworker-tag').length, 0,
+      'no kind capsule on the entry head')
     assert.equal(pane.querySelectorAll('.superworker-chron-date .superworker-mtag').length, 0,
-      'no second, per-page pill stands beside it')
+      'no per-page pill stands there either')
   } finally {
     await mounted.unmount()
   }

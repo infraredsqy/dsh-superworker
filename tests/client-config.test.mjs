@@ -8,8 +8,8 @@
  * own, just as the plugin pairing and the recommended values ride the declaration's own cells.
  *
  * No UI snapshots are locked; what is pinned is what could silently drift: a key present in the
- * reading losing its row (or growing a second one), a closed plugin's limit standing open, a plugin
- * asked on a line kind its declaration does not name, a warning light that cannot be acted on, and
+ * reading losing its row (or growing a second one), a closed plugin's limit standing open, a
+ * retired line-kind word drawing a row of its own, a warning light that cannot be acted on, and
  * a dropdown settling on its first option when the reading has no value.
  *
  *   node --test tests/
@@ -55,10 +55,10 @@ function projectReading(over = {}) {
     worktree_mode: entry('fork', 'default', { ...wide, options: ['off', 'fork', 'reuse'] }),
     test_tier: entry('full', 'default', { ...wide, options: ['full', 'minimal'] }),
     answer: entry('plain', 'default', { ...wide, options: ['plain', 'technical'] }),
-    issue_pool: entry('on', 'default', { ...chain, applies_to: ['code'] }),
-    issue_pool_weight_limit: entry('-', 'default', { ...chain, recommended: 40, applies_to: ['code'] }),
-    test_audit: entry('on', 'default', { ...chain, applies_to: ['code'] }),
-    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10, applies_to: ['code'] }),
+    issue_pool: entry('on', 'default', chain),
+    issue_pool_weight_limit: entry('-', 'default', { ...chain, recommended: 40 }),
+    test_audit: entry('on', 'default', chain),
+    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10 }),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
     file_split: entry('on', 'default', chain),
@@ -68,16 +68,15 @@ function projectReading(over = {}) {
 }
 
 /** A line reading: the line's own knobs, then every plugin knob the declaration lets a line carry. */
-function lineReading(kind = 'code', over = {}) {
+function lineReading(over = {}) {
   return {
-    kind: entry(kind, kind === 'code' ? 'default' : 'cycle', { layers: ['cycle'], options: ['code', 'art', 'doc', 'none'] }),
     parallel: entry('2', 'cycle', chain),
     model: entry('-', 'default', { layers: ['cycle', 'project'] }),
     when_shelved: entry('stop', 'cycle', { layers: ['cycle'], options: ['stop', 'continue'] }),
-    issue_pool: entry('on', 'default', { ...chain, applies_to: ['code'] }),
-    issue_pool_weight_limit: entry('40', 'default', { ...chain, recommended: 40, applies_to: ['code'] }),
-    test_audit: entry('on', 'default', { ...chain, applies_to: ['code'] }),
-    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10, applies_to: ['code'] }),
+    issue_pool: entry('on', 'default', chain),
+    issue_pool_weight_limit: entry('40', 'default', { ...chain, recommended: 40 }),
+    test_audit: entry('on', 'default', chain),
+    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10 }),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
     file_split: entry('on', 'default', chain),
@@ -126,7 +125,7 @@ test('the project page: common rows in the table order, the four switches in one
 })
 
 test('a plugin that is off hides its limit row, and the hidden key is not misfiled as an unknown setting', () => {
-  const page = projectPageOf(projectReading({ issue_pool: entry('off', 'project', { ...chain, applies_to: ['code'] }) }))
+  const page = projectPageOf(projectReading({ issue_pool: entry('off', 'project', chain) }))
   assert.ok(page.plugins.some((row) => row.key === 'issue_pool'), 'the switch stays: it is how the plugin is turned back on')
   assert.equal(page.advanced.thresholds.some((row) => row.key === 'issue_pool_weight_limit'), false,
     'an off plugin asks for no threshold')
@@ -150,16 +149,16 @@ test('an unregistered key falls after the described settings, as its raw name an
 })
 
 test('a plugin switch is found under either of the keys its declaration has printed', () => {
-  const legacy = projectReading({ issue_pool: undefined, issue_repair: entry('on', 'project', { ...chain, applies_to: ['code'] }) })
+  const legacy = projectReading({ issue_pool: undefined, issue_repair: entry('on', 'project', chain) })
   const page = projectPageOf(legacy)
   assert.equal(page.plugins[0].key, 'issue_repair', 'the older switch key is the same plugin')
   assert.equal(page.plugins[0].plug.switchKey, 'issue_repair')
   assert.equal(page.plugins[0].plug.limitKey, 'issue_pool_weight_limit', 'and it fires on the same limit')
 })
 
-/* ── The warning: on + asked + nothing stated ───────────────────────────────────────────────── */
+/* ── The warning: on + nothing stated ───────────────────────────────────────────────────────── */
 
-test('a warning needs an on switch, an applicable line, and no limit in the chain', () => {
+test('a warning needs an on switch and no limit in the chain', () => {
   const page = projectPageOf(projectReading())
   assert.equal(page.warning, true, 'two plugins are on with no limit anywhere')
   assert.equal(plugOf(page, 'issue_pool').warning, true)
@@ -168,8 +167,8 @@ test('a warning needs an on switch, an applicable line, and no limit in the chai
   assert.equal(plugOf(page, 'file_split').warning, false, 'the factory line count is a stated limit')
 
   const named = projectPageOf(projectReading({
-    issue_pool_weight_limit: entry('40', 'project', { ...chain, recommended: 40, applies_to: ['code'] }),
-    test_seconds_limit: entry('10', 'global', { ...chain, recommended: 10, applies_to: ['code'] }),
+    issue_pool_weight_limit: entry('40', 'project', { ...chain, recommended: 40 }),
+    test_seconds_limit: entry('10', 'global', { ...chain, recommended: 10 }),
   }))
   assert.equal(named.warning, false, 'a limit stated on any layer below is a limit')
 })
@@ -202,7 +201,7 @@ test('the one-press value is read off the declaration, and a knob stating none o
 
 test('a recommendation that is not a number is not offered as text a box could take', () => {
   const page = projectPageOf(projectReading({
-    issue_pool_weight_limit: entry('-', 'default', { ...chain, recommended: 'forty', applies_to: ['code'] }),
+    issue_pool_weight_limit: entry('-', 'default', { ...chain, recommended: 'forty' }),
   }))
   assert.equal(plugOf(page, 'issue_pool').recommended, null)
   assert.equal(plugOf(page, 'issue_pool').warning, true, 'the warning still stands: the limit is missing')
@@ -212,7 +211,7 @@ test('a recommendation that is not a number is not offered as text a box could t
 
 test('the line page: the engine\'s own knobs in their reader order, then the switches and the enabled limits folded away', () => {
   const page = linePageOf(lineReading())
-  assert.deepEqual(page.common.map((row) => row.key), LINE_COMMON_KEYS, 'kind, model, parallel, when_shelved')
+  assert.deepEqual(page.common.map((row) => row.key), LINE_COMMON_KEYS, 'model, parallel, when_shelved')
   assert.deepEqual(page.plugins, [], 'the line page folds the switches into its advanced block')
   assert.deepEqual(page.advanced.rows.map((row) => row.key),
     ['issue_pool', 'test_audit', 'review_auto', 'file_split'],
@@ -237,29 +236,29 @@ test('the line\'s plugin names and sentences are the line\'s own, one name under
   assert.ok(rowWords(t, switchRow).caption.includes('该管线'), 'the line caption speaks the line layer')
 })
 
-/* ── The type subscription: asked only where applies_to names the line's kind ───────────────── */
+/* ── The retired line kind: no subscription, no row ────────────────────────────────────────── */
 
-test('a plugin asks a line only when its applies_to names that kind — and a declaration without the cell is asked on every line', () => {
-  const code = linePageOf(lineReading('code'))
-  assert.equal(plugOf(code, 'issue_pool').asked, true, 'a code line is what the issue plugin subscribes to')
-  assert.equal(plugOf(code, 'test_audit').warning, true, 'on, asked, and no limit: the warning stands')
+test('every printed plugin is asked on every page: the line-kind subscription is gone, so no warning is muted by a kind', () => {
+  const page = linePageOf(lineReading({ test_seconds_limit: entry('-', 'default', chain) }))
+  assert.equal(plugOf(page, 'test_audit').warning, true, 'on with no limit anywhere: the warning stands on a line page too')
 
-  const doc = linePageOf(lineReading('doc'))
-  assert.equal(plugOf(doc, 'issue_pool').asked, false, 'a doc line did not subscribe the issue plugin')
-  assert.equal(plugOf(doc, 'issue_pool').warning, false, 'a plugin the line never asks cannot warn about its limit')
-  assert.deepEqual(plugOf(doc, 'issue_pool').kinds, ['code'], 'the applicability word says which kinds it is for')
-  assert.equal(plugOf(doc, 'review_auto').asked, true, 'the review plugin states no applies_to, so every line asks it')
-  assert.equal(plugOf(doc, 'file_split').asked, true)
-
-  const none = linePageOf(lineReading('none'))
-  assert.equal(plugOf(none, 'issue_pool').asked, false, 'a pure-execution line subscribes no type-scoped plugin')
+  /* A reading that still carries the plugin cells the retired vocabulary used (a plugin name and a
+   * parent list) changes no verdict: they ride the reading, and this page judges nothing by them —
+   * that judgment is the engine's own gate, not a row's. */
+  const declared = linePageOf(lineReading({
+    issue_pool: entry('on', 'default', { ...chain, plugin: 'issue', requires: ['code'] }),
+    issue_pool_weight_limit: entry('-', 'default', chain),
+  }))
+  assert.equal(plugOf(declared, 'issue_pool').warning, true, 'the plugin cells ride along, and the row still warns')
 })
 
-test('the line kind the applicability reads is the chain\'s, and an absent one is the engine\'s own default', () => {
-  const unstated = linePageOf({ ...lineReading(), kind: entry('code', 'default', { layers: ['cycle'], options: ['code', 'art', 'doc', 'none'] }) })
-  assert.equal(plugOf(unstated, 'issue_pool').asked, true)
-  const absent = linePageOf(Object.fromEntries(Object.entries(lineReading()).filter(([key]) => key !== 'kind')))
-  assert.equal(plugOf(absent, 'issue_pool').asked, true, 'no kind printed means the engine\'s default kind, code')
+test('the retired line kind is no row of its own: a reading that still prints it draws the fallback', () => {
+  assert.equal(LINE_COMMON_KEYS.includes('kind'), false, 'the frequent rows carry no kind any more')
+  const page = linePageOf(lineReading({ kind: entry('doc', 'cycle', { layers: ['cycle'] }) }))
+  const row = page.advanced.rows.find((one) => one.key === 'kind')
+  assert.notEqual(row, undefined, 'nothing a reading prints is dropped')
+  assert.equal(row.name, null, 'the table no longer describes a kind row: the raw key name stands in')
+  assert.equal(row.kind, 'text', 'and the control falls back to a text box')
 })
 
 /* ── The current layer: the override ink and the reset button read this one answer ─────────── */
