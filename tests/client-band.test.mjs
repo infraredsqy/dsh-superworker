@@ -19,8 +19,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { drainFor, until } from './helpers/wait.mjs'
+import { SLOW } from './helpers/slow.mjs'
 
-test('the band attribute follows the frame', { skip: bundleSkip }, async (t) => {
+test('the band attribute follows the frame', { skip: bundleSkip || !SLOW }, async (t) => {
   /* The record is empty on purpose: the header is drawn in every state, so nothing about the band
    * depends on one. */
   const mounted = await mountBuiltPanel({ record: {} })

@@ -8,74 +8,29 @@
  * cell has none takes no role at all. The words are read off the locale table rather than spelled
  * here, so the copy can move without this file moving.
  *
- * Needs `lib/client.js`; `npm test` builds it first. Run `node --test tests/client-milestones.test.mjs`.
+ * Needs `lib/client.js`; `npm test` builds it first.
+ *
+ * The three cases that take their reading with no page open — the delivery order at the model layer,
+ * and the chronicle's two ink relations read off the sheets — live in the fast lane
+ * (`tests/client-page-free-readings.test.mjs`); every case left here mounts the pane.
+ *
+ * Whole-file slow: every case left here mounts the whole built panel (jsdom + the 693KB bundle), so
+ * `npm test` holds this file out of the fast lane (the `.slow.test.mjs` suffix) and
+ * `SW_SLOW=1 npm test` is the one tier that runs it.
+ *
+ *   SW_SLOW=1 node --test tests/client-milestones.slow.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
-import { byDelivery } from '../src/model/index.ts'
 import { zh } from '../src/client/locales/zh.ts'
-import { palettesOf, inkOnGround, parseRules, winningDeclaration } from '../tools/lib/palette.mjs'
-import { SHEETS } from '../tools/lib/sheets.mjs'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
 /** The word the locale table gives a key, so the copy is never pinned twice. */
 const word = (key) => zh[key]
 
-const repoRoot = fileURLToPath(new URL('..', import.meta.url))
-const sheetText = (name) => readFileSync(join(repoRoot, 'src', 'client', 'styles', name), 'utf8')
-
-/**
- * The ink a sheet spends on one element's property, resolved in both palettes and measured against
- * the ground it is drawn on.
- *
- * The question here is a relation — which of two marks stands heavier — and it is answered by the
- * same library `tools/css-check.mjs` runs its whole mark table through, so the suite and the check
- * cannot disagree about which ink is the heavier one. "Which declaration is in force" is part of that
- * same library: the winner is the one the browser would paint (a shout beats specificity, specificity
- * beats sheet order), not the last line that happens to match — a later restatement or a more
- * specific rule above it is exactly how an ink moves while the rule's own text stays put. What is
- * locked is the ordering, never a ratio or a token: the palette may move, and moving it must not move
- * this test.
- * @param selector - The element as the page draws it, layer class already off.
- * @param property - Which declaration carries the ink.
- * @param ground - The theme alias the element is drawn on.
- */
-function inkOf(selector, property, ground) {
-  const themeRules = parseRules(readFileSync(join(repoRoot, 'tools', 'theme.css'), 'utf8'))
-  const panelFiles = SHEETS.map(({ sheet }) => ({ path: sheet, rules: parseRules(sheetText(sheet)) }))
-  const palettes = palettesOf(themeRules, panelFiles)
-  const won = winningDeclaration(selector, property, panelFiles)
-  assert.notEqual(won, undefined, `${selector} states its own ${property} in the sheets`)
-  const value = won.value
-  const measured = Object.fromEntries(['light', 'dark'].map((palette) => [
-    palette,
-    inkOnGround(value, `var(${ground})`, palettes[palette]),
-  ]))
-  return { value, measured, from: won.file }
-}
-
-/* ---- the delivery order, at the model layer --------------------------------
- * The page never sorts on its own: what it draws is the model's reading, so the invariant is locked
- * once here. */
-test('byDelivery: the past reads latest first, equals keep record order, and a line with no delivery moment stands last', () => {
-  const milestones = [
-    { cycleId: 'a', completedAt: new Date('2026-03-01T10:00:00.000Z') },
-    { cycleId: 'b', completedAt: null },
-    { cycleId: 'c', completedAt: new Date('2026-03-03T10:00:00.000Z') },
-    { cycleId: 'd', completedAt: new Date('2026-03-01T10:00:00.000Z') },
-    { cycleId: 'e', completedAt: null },
-  ]
-  assert.deepEqual(byDelivery(milestones).map((one) => one.cycleId), ['c', 'a', 'd', 'b', 'e'],
-    'latest delivery first; ties and the moment-less keep the record order among themselves')
-  /* The reading is not reordered in place: the caller's list is the caller's. */
-  assert.deepEqual(milestones.map((one) => one.cycleId), ['a', 'b', 'c', 'd', 'e'], 'the input list is not reordered in place')
-})
 
 /* ---- the record the pane reads ---------------------------------------------
  * Two delivered lines — the later one delivered last, the earlier one an `art` line whose laid cell
@@ -490,62 +445,6 @@ test('a batch big enough to stand apart says so on its dot and its count; a rout
     assert.notEqual(major.querySelector('.superworker-chron-dot'), null, 'every entry has its dot on the axis')
   } finally {
     await mounted.unmount()
-  }
-})
-
-/* ---- The emphasis is the heavier mark, in that order ------------------------ */
-
-test('the chronicle\'s emphasis out-inks the routine delivery on the axis, in both palettes', () => {
-  /* The one invariant the chronicle's ink ladder has to keep: the batch the page asks the reader to
-   * find is the heavier mark, and the ordinary closing beside it is the lighter one. Two marks can
-   * each clear the 3:1 floor and still be drawn backwards — which is what happened once, and it put
-   * the darkest dot on the page on the day-to-day closings while the batch went pale.
-   *
-   * So the relation is what is locked, not the tokens or the ratios: whatever the ladder is called
-   * today, the emphasised dot must stand strictly above the routine one, on the ground both are drawn
-   * on (the page's own base — the dots hang outside their entries' boxes). */
-  const routine = inkOf('.superworker-chron-entry:not(.is-major) .superworker-chron-dot', 'background', '--dsw-alias-bg-base')
-  const emphatic = inkOf('.superworker-chron-entry.is-major .superworker-chron-dot', 'background', '--dsw-alias-bg-base')
-  for (const palette of ['light', 'dark']) {
-    const heavier = emphatic.measured[palette]
-    const lighter = routine.measured[palette]
-    assert.notEqual(heavier, undefined, `the emphasised dot resolves in the ${palette} palette`)
-    assert.notEqual(lighter, undefined, `the routine dot resolves in the ${palette} palette`)
-    assert.ok(heavier.ratio > lighter.ratio,
-      `the ${palette} palette draws the emphasis above the routine closing: ${heavier.ratio.toFixed(2)}:1 > ${lighter.ratio.toFixed(2)}:1`)
-  }
-  /* The floor is not enough on its own, so it is asserted beside the order rather than instead of it:
-   * a mark a reader cannot resolve is not an emphasis either, however heavy it is. */
-  const floor = Number(parseRules(sheetText('tokens.css')).flatMap((rule) => rule.declarations)
-    .filter(([name]) => name === '--superworker-mark-floor').map(([, value]) => value)[0])
-  for (const palette of ['light', 'dark']) {
-    assert.ok(routine.measured[palette].ratio >= floor,
-      `the routine dot still clears the mark floor in the ${palette} palette`)
-  }
-})
-
-/* ---- The opened body's new ground keeps the caption it inherited ------------ */
-
-test('a row\'s caption on the opened body\'s patch reads no worse than the same caption on the page\'s base', () => {
-  /* The opened body lays a darker patch under the rows it was folded over, and the moment each row
-   * carries is the panel's caption ink. The patch is what the review caught: moving the same ink
-   * onto a darker surface quietly costs contrast, and nothing was watching the second surface. What
-   * is locked is the relation, not a colour and not the token that answers it: whatever ink the sheet
-   * spends on the patch, it must stand at least as far off that patch as the panel's caption stands
-   * off the page's own base — the ground it was read on before this page existed. */
-  const onBase = inkOf('.superworker-rowtime', 'color', '--dsw-alias-bg-base')
-  const onPatch = inkOf('.superworker-chron-rows .superworker-rowtime', 'color', '--dsw-alias-bg-base')
-  const patch = 'color-mix(in srgb, var(--dsw-alias-bg-mask-1) 25%, var(--dsw-alias-bg-layer-1))'
-  const themeRules = parseRules(readFileSync(join(repoRoot, 'tools', 'theme.css'), 'utf8'))
-  const panelFiles = SHEETS.map(({ sheet }) => ({ path: sheet, rules: parseRules(sheetText(sheet)) }))
-  const palettes = palettesOf(themeRules, panelFiles)
-  for (const palette of ['light', 'dark']) {
-    const here = inkOnGround(onPatch.value, patch, palettes[palette], 'var(--dsw-alias-bg-layer-1)')
-    const there = inkOnGround(onBase.value, 'var(--dsw-alias-bg-base)', palettes[palette])
-    assert.notEqual(here, undefined, `the caption on the patch resolves in the ${palette} palette`)
-    assert.notEqual(there, undefined, `the caption on the page's base resolves in the ${palette} palette`)
-    assert.ok(here.ratio >= there.ratio,
-      `the ${palette} palette keeps the caption at least as readable on the patch: ${here.ratio.toFixed(2)}:1 >= ${there.ratio.toFixed(2)}:1`)
   }
 })
 

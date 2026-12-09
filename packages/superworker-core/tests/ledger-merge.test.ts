@@ -15,6 +15,7 @@ import { runMergeDriver, type MergeDriverRequest } from '../src/ledgermerge/driv
 import { open } from '../src/open';
 import { ledgerLockPath, recordPaths } from '../src/paths';
 import { LEDGER_MERGE_CASES } from './ledger-merge-cases';
+import { SLOW } from './helpers/slow';
 
 /**
  * The three-way merge driver: it merges by record, not by line.
@@ -1039,7 +1040,7 @@ describe('the writing half of the driver: the record lock and the default landin
     return paths;
   }
 
-  it('another writer holds the record lock: the driver waits for it to let go, and not a byte moves before it writes', async () => {
+  it.skipIf(!SLOW)('another writer holds the record lock: the driver waits for it to let go, and not a byte moves before it writes', async () => {
     const oursText = ideasSide(nodeA, 'new node on the A side');
     const paths = laySides(root, {
       base: JSON.stringify({ nodes: {} }, null, 2),

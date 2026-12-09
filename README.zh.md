@@ -63,6 +63,7 @@ dsh plugin --profile <name> remove dsh-superworker   # 卸载插件
 ```sh
 pnpm install --frozen-lockfile
 npm test                  # 构建产物并运行两套单元测试
+SW_SLOW=1 npm test        # 完整档：同时运行真实 git、真实时钟与整面板挂载的用例
 node tools/css-check.mjs  # 检查样式作用域与设计 Token 规范
 npm pack                  # 打包分发产物
 ```

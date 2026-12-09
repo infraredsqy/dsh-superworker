@@ -40,6 +40,7 @@ import { pinHome } from './helpers/env.mjs'
 import { gitIn } from './helpers/git.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
+import { SLOW } from './helpers/slow.mjs'
 
 /**
  * The host face a wake reads: the context, and the opener seam a word that opens a session travels
@@ -205,7 +206,7 @@ test('Fact wake, the old directory: an unmigrated workspace still carries the to
   }
 })
 
-test('A session working in a linked worktree reads the record where it is: the main tree\'s, not the checkout\'s own empty root', async () => {
+test('A session working in a linked worktree reads the record where it is: the main tree\'s, not the checkout\'s own empty root', { skip: !SLOW }, async () => {
   /* `fork` mode runs a node's work sessions in their own worktrees, and such a checkout carries no
    * `.superworker/` of its own — the record stays in the main tree. The worktree here is made by git
    * itself, so the `.git` pointer the resolution reads is the one git really writes. The gate has to

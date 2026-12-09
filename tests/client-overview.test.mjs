@@ -17,6 +17,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { flush, until } from './helpers/wait.mjs'
+import { SLOW } from './helpers/slow.mjs'
 
 const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
@@ -502,7 +503,7 @@ test('a window whose conversation this machine no longer holds is not pressable'
  * sheds when its span has run — so their moments are pinned here, in real clock time. What the
  * cases hold is the arming and the shedding, never what the drawing looks like. */
 
-test('a fresh row wears its mark on the beat it lands, and sheds when the fresh span has run', { skip: bundleSkip }, async () => {
+test('a fresh row wears its mark on the beat it lands, and sheds when the fresh span has run', { skip: bundleSkip || !SLOW }, async () => {
   const service = fakeSessionsService()
   service.set('m1', [said('start.', 100)])
   service.set('c1', [read('a.ts', 300)])
@@ -530,7 +531,7 @@ test('a fresh row wears its mark on the beat it lands, and sheds when the fresh 
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
-test('a leaving pane folds for the leave span, then the room closes up and settles back', { skip: bundleSkip }, async () => {
+test('a leaving pane folds for the leave span, then the room closes up and settles back', { skip: bundleSkip || !SLOW }, async () => {
   const service = fakeSessionsService()
   service.set('c1', [read('a.ts', 300)])
   let snap = snapshotOf([{ id: 'c1', running: true, title: 'the finishing child' }])
@@ -560,7 +561,7 @@ test('a leaving pane folds for the leave span, then the room closes up and settl
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
-test('the stage\u2019s own arrival wears the entrance mark for the entrance span, then sheds it', { skip: bundleSkip }, async () => {
+test('the stage\u2019s own arrival wears the entrance mark for the entrance span, then sheds it', { skip: bundleSkip || !SLOW }, async () => {
   const service = fakeSessionsService()
   service.set('m1', [said('start.', 1000)])
   const mounted = await mountBuiltPanel({
@@ -583,7 +584,7 @@ test('the stage\u2019s own arrival wears the entrance mark for the entrance span
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
-test('a hand-over folds the page it handed on from and arrives by its own appearance, both shedding at their spans', { skip: bundleSkip }, async () => {
+test('a hand-over folds the page it handed on from and arrives by its own appearance, both shedding at their spans', { skip: bundleSkip || !SLOW }, async () => {
   const service = fakeSessionsService()
   service.set('m1', [said('this conversation dispatched the next step.', 100)])
   service.set('c1', [read('a.ts', 200)])
@@ -621,7 +622,7 @@ test('a hand-over folds the page it handed on from and arrives by its own appear
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
-test('an opening window wears the growth mark from its first beat, and sheds it when the growth span has run', { skip: bundleSkip }, async () => {
+test('an opening window wears the growth mark from its first beat, and sheds it when the growth span has run', { skip: bundleSkip || !SLOW }, async () => {
   const service = fakeSessionsService()
   service.set('m1', [said('start.', 100)])
   service.set('c1', [read('a.ts', 300)])
@@ -646,7 +647,7 @@ test('an opening window wears the growth mark from its first beat, and sheds it 
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
-test('a joining window holds the field\u2019s join mark for the entrance span, then sheds it', { skip: bundleSkip }, async () => {
+test('a joining window holds the field\u2019s join mark for the entrance span, then sheds it', { skip: bundleSkip || !SLOW }, async () => {
   const service = fakeSessionsService()
   service.set('m1', [said('start.', 100)])
   service.set('c1', [read('a.ts', 300)])
@@ -872,7 +873,7 @@ test('a refused door navigates nowhere: there is no session to be carried into',
  * itself already arrived and commit without its entrance mark. The panel is mounted here the way
  * the seat mounts it, wrapped in StrictMode, and the marks are read on the very commits they
  * belong to. */
-test('under StrictMode the beat marks stand on their own first commit: the double render reads nothing the first pass wrote', { skip: bundleSkip }, async () => {
+test('under StrictMode the beat marks stand on their own first commit: the double render reads nothing the first pass wrote', { skip: bundleSkip || !SLOW }, async () => {
   const service = fakeSessionsService()
   service.set('m1', [said('start.', 100)])
   const mounted = await mountBuiltPanel({
@@ -951,7 +952,7 @@ test('under StrictMode the beat marks stand on their own first commit: the doubl
  * relative readings ticking on a clock the record had not moved. The beat is its own number now, read
  * only where a running window's span is said. This case is the two readings one beat apart: the
  * window's number moves on its own, the board's does not. */
-test('the stopwatch beat is the running window\'s alone: the board keeps the frame\'s moment', { skip: bundleSkip }, async () => {
+test('the stopwatch beat is the running window\'s alone: the board keeps the frame\'s moment', { skip: bundleSkip || !SLOW }, async () => {
   const began = new Date(Date.now() - 3000).toISOString()
   const runningRecord = {
     '.superworker/ideas.json': json({

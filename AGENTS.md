@@ -5,7 +5,7 @@
 **Read [docs/design-principles.md](docs/design-principles.md) before changing the UI** — that is this repo's law.
 
 - `src/` — Host half, model layer and browser half (see `src/AGENTS.md`). Read when changing data fetching, the session opener, or the UI
-- `tests/` — Unit tests; `npm test` runs both suites (see `tests/AGENTS.md`)
+- `tests/` — Unit tests; `npm test` runs both suites' fast lanes, `SW_SLOW=1 npm test` adds the slow tier (see `tests/AGENTS.md`)
 - `tools/` — Build artifacts, the style check and an isolated testbed (see `tools/AGENTS.md`)
 - `design/` — Unshipped design blueprints and platform research, gitignored (local only). Read before planning work whose design is not ground truth yet
 - `docs/` — This repo's law and publishing practice (see `docs/AGENTS.md`). Read before changing the UI or shipping a version

@@ -4,6 +4,7 @@
 
 **Pin behaviour and identity, leave the panel's wording alone.** The copy, the layout and the readings that need a real record move too often to hold; those are on the hand pass in [../docs/publish.md](../docs/publish.md).
 
+- `*.slow.test.mjs` — The slow tier: a file slow by nature carries this suffix and the fast lane holds it out, while a single real-clock or real-`git` case in a fast file writes `{ skip: !SLOW }` from `helpers/slow.mjs`; `npm test` is the fast lane, `SW_SLOW=1 npm test` the full one
 - `client-*.test.mjs` — The browser half: the panel's own modules under Node, and the built `lib/client.js` booted under a mounted shell. Read when changing what a client module does
 - `host-*.test.mjs` — The host half: record endpoints and writes, the session opener, the dispatch relay, the plugin line and skills, the instruction injection and the preset notice, the watch stream, the weight table, and the one workspace root. Read when changing the host half
 - `model-*.test.mjs` — The model layer: readings computed from the five records, one instant at a time

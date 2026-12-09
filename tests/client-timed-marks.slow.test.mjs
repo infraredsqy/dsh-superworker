@@ -11,7 +11,10 @@
  * bounded polls, so a slow machine proves the arrival rather than racing the clock.
  *
  * Runs the panel's own module directly, over a bare page: the registry needs a document to render
- * against, not the built panel. `node --test tests/client-timed-marks.test.mjs`.
+ * against, not the built panel.
+ *
+ * Whole-file slow: the spans under test are real clock waits, so `npm test` holds this file out of
+ * the fast lane (the `.slow.test.mjs` suffix) and `SW_SLOW=1 npm test` is the one tier that runs it.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

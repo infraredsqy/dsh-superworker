@@ -20,7 +20,11 @@
  * this line does not touch), and which doors the host asks synchronously (and therefore never read
  * the persisted session header).
  *
- *   node --test tests/host-root-parity.test.mjs
+ * Whole-file slow: the worktree rigs spawn real `git` and the parity table does the engine's
+ * `ledger.init` per cell, so `npm test` holds this file out of the fast lane (the `.slow.test.mjs`
+ * suffix) and `SW_SLOW=1 npm test` is the one tier that runs it.
+ *
+ *   SW_SLOW=1 node --test tests/host-root-parity.slow.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

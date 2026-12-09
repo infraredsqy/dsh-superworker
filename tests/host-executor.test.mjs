@@ -29,6 +29,7 @@ import { fakeAgents } from './helpers/agents-registry.mjs'
 import { pinHome } from './helpers/env.mjs'
 import { clearPlacement, placeOneSkill } from './helpers/skill-placement.mjs'
 import { until, flush, drainFor } from './helpers/wait.mjs'
+import { SLOW } from './helpers/slow.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
 
@@ -503,7 +504,7 @@ test('One line per workspace: one rejection does not poison the next, and the se
  * there, through the in-flight seat being the oldest one left. This case runs the flood through the
  * real opener at the real cap: an in-flight seat must keep its place, so the same root's second
  * open still queues behind it, whatever the other roots do meanwhile. */
-test('One line per workspace: an in-flight seat survives a flood of other roots at the cap, and the same root\'s second open still queues behind it', async () => {
+test('One line per workspace: an in-flight seat survives a flood of other roots at the cap, and the same root\'s second open still queues behind it', { skip: !SLOW }, async () => {
   let releaseFirst
   const firstDoor = new Promise((resolve) => { releaseFirst = resolve })
   const rigging = rig({

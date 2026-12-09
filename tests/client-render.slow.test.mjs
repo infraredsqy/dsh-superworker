@@ -15,7 +15,11 @@
  * Needs `lib/client.js`; `npm test` builds it first. Run `node --test tests/` without that build and
  * this file skips itself, saying so.
  *
- *   node --test tests/
+ * Whole-file slow: it boots the whole built panel and walks every pane (jsdom + the 693KB bundle),
+ * so `npm test` holds this file out of the fast lane (the `.slow.test.mjs` suffix) and
+ * `SW_SLOW=1 npm test` is the one tier that runs it.
+ *
+ *   SW_SLOW=1 node --test tests/client-render.slow.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

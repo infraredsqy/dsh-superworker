@@ -11,10 +11,13 @@ lands by review, and an answer may take a while.
 - **The package face.** The manifest's `files`, `exports`, `bin` and `engines`, together with the
   `prepack` chain that builds the engine product the command carries, are what the install route
   depends on; `tests/package-surface.test.mjs` holds them, and the browser half's built artifact is
-  held by `tests/client-render.test.mjs`.
+  held by `tests/client-render.slow.test.mjs`.
 - **A new behaviour needs a case, not a pin on the copy.** The wording and the layout move too often
   to hold in a test; the readings that need a real `.superworker/` are walked by hand on the list in
   [docs/publish.md](docs/publish.md).
+- **Two tiers, one switch.** `npm test` is the fast lane and the gate a patch clears; `SW_SLOW=1 npm
+  test` adds the slow tier — the real-`git`, real-clock and full-panel cases, which live either in a
+  `*.slow.test.mjs` file or behind `{ skip: !SLOW }` inside an otherwise fast one.
 
 ## Commits
 

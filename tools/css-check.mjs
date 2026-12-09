@@ -582,8 +582,8 @@ const isColour = (value) => colorOf(resolveVars(value, PALETTES.light)) !== unde
  * order). A rule that restates the same selector later, or a more specific rule above it, is exactly
  * how an ink moves without the table's own line changing — that is the shape this reading exists to
  * catch, and reading the first matching declaration instead would miss it. The single reading is the
- * one `tests/client-milestones.test.mjs` takes through the same library, so the guard and the suite
- * cannot disagree about which statement is in force. */
+ * one `tests/client-milestones.slow.test.mjs` takes through the same library — which runs in the slow
+ * tier (`SW_SLOW=1`), so the guard and the suite cannot disagree about which statement is in force. */
 const readings = []
 let markFailures = 0
 for (const mark of MARKS) {

@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RecordsPump } from '../src/host/pump.ts'
 import { drainFor, until } from './helpers/wait.mjs'
+import { SLOW } from './helpers/slow.mjs'
 
 const roots = []
 after(() => {
@@ -62,7 +63,7 @@ function steered(root, state) {
   }
 }
 
-test('the first frame goes out before anything changes, and a real file change sends exactly one more', async () => {
+test('the first frame goes out before anything changes, and a real file change sends exactly one more', { skip: !SLOW }, async () => {
   const { root, dir } = workspace()
   const { ctx } = fakeBus()
   const pump = new RecordsPump(ctx)
@@ -91,7 +92,7 @@ test('the first frame goes out before anything changes, and a real file change s
   }
 })
 
-test('a session notice wakes it, and a reading that did not change sends nothing', async () => {
+test('a session notice wakes it, and a reading that did not change sends nothing', { skip: !SLOW }, async () => {
   const { root } = workspace()
   const bus = fakeBus()
   const pump = new RecordsPump(bus.ctx)
@@ -149,7 +150,7 @@ test('a read that refuses is one frame carrying the refusal, and the stream stay
   }
 })
 
-test('cancelling the stream ends the loop and gives the workspace back', async () => {
+test('cancelling the stream ends the loop and gives the workspace back', { skip: !SLOW }, async () => {
   const { root } = workspace()
   const { ctx } = fakeBus()
   const pump = new RecordsPump(ctx)
@@ -191,7 +192,7 @@ function heldConsumer(pump, root, read, signal) {
   return { frames, run, ship: () => open() }
 }
 
-test('a notice that lands while a frame is in flight is not lost: the follower finds it on the way back', async () => {
+test('a notice that lands while a frame is in flight is not lost: the follower finds it on the way back', { skip: !SLOW }, async () => {
   const { root } = workspace()
   const bus = fakeBus()
   const pump = new RecordsPump(bus.ctx)
@@ -248,7 +249,7 @@ test('two panels on one workspace both stay current, even when one is mid-frame 
   }
 })
 
-test('disposing the pump stops every wake, so an unloaded line leaves nothing armed', async () => {
+test('disposing the pump stops every wake, so an unloaded line leaves nothing armed', { skip: !SLOW }, async () => {
   const { root, dir } = workspace()
   const { ctx } = fakeBus()
   const pump = new RecordsPump(ctx)

@@ -19,6 +19,7 @@ import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { fakeContext } from './helpers/host-context.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
 import { drainFor } from './helpers/wait.mjs'
+import { SLOW } from './helpers/slow.mjs'
 
 /** A throwaway project: `.superworker` laid down by the engine itself, closed again when the case is done. */
 const project = () => throwaway('superworker-host-spark-')
@@ -119,7 +120,7 @@ test('Naming a workspace: the spark lands on that root, wherever this session it
   }
 })
 
-test('A held pool lock holds the write; freed, it lands — and an idle lock leaves nothing behind', async () => {
+test('A held pool lock holds the write; freed, it lands — and an idle lock leaves nothing behind', { skip: !SLOW }, async () => {
   const stage = await project()
   try {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))

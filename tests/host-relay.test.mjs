@@ -31,6 +31,7 @@ import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { clearPlacement, placeOneSkill } from './helpers/skill-placement.mjs'
 import { drainFor, until } from './helpers/wait.mjs'
+import { SLOW } from './helpers/slow.mjs'
 import { absentError, readPage } from './helpers/workspace-files-port.mjs'
 
 /* The engine reads this machine's layer (`<home>/.superworker/config.json`) during
@@ -188,7 +189,7 @@ test('Two dispatches at once open one session: the second call reads the claim a
   }
 })
 
-test('Trigger: the session it opened closes, the plan says dispatch, and the next leg opens itself', async () => {
+test('Trigger: the session it opened closes, the plan says dispatch, and the next leg opens itself', { skip: !SLOW }, async () => {
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })
@@ -224,7 +225,7 @@ test('Trigger: the session it opened closes, the plan says dispatch, and the nex
   }
 })
 
-test('Dispose trigger: with the plan saying wait, a disposed session still opens nothing (the verdict is unchanged)', async () => {
+test('Dispose trigger: with the plan saying wait, a disposed session still opens nothing (the verdict is unchanged)', { skip: !SLOW }, async () => {
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })
@@ -271,7 +272,7 @@ test('Dispose trigger: the session is disposed before its turn ends, and the nex
   }
 })
 
-test('Dispose trigger: a session this host did not open is disposed, and nothing opens', async () => {
+test('Dispose trigger: a session this host did not open is disposed, and nothing opens', { skip: !SLOW }, async () => {
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })
@@ -290,7 +291,7 @@ test('Dispose trigger: a session this host did not open is disposed, and nothing
   }
 })
 
-test('Both notices arrive: the turn end already opened the next leg, and the same session\'s dispose opens no third', async () => {
+test('Both notices arrive: the turn end already opened the next leg, and the same session\'s dispose opens no third', { skip: !SLOW }, async () => {
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })

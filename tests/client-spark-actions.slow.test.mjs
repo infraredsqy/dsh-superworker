@@ -3,9 +3,9 @@
  * — with the two facts the page's shape hangs on: no closed history, no band, and one parked idea
  * as one centred card.
  *
- * The data seam (no DOM): the two writes land on the endpoints the host answers, arguments passed
- * positionally, and the association's reading — cell, line, or a word this record cannot seat — is
- * a pure function held to without a page.
+ * The data seam's page-free half — the two writes landing on the endpoints the host answers, and the
+ * association's reading — lives in the fast lane now (`tests/client-page-free-readings.test.mjs`);
+ * what stays here is every case that mounts the pane.
  *
  * The pane itself (on the built panel): the park-one form holds still while its write is in flight
  * and clears — and folds its corner back — only when it landed; a parked card wears the set-aside
@@ -16,92 +16,17 @@
  *
  * Needs `lib/client.js` for the pane cases; `npm test` builds it first.
  *
- *   node --test tests/client-spark-actions.test.mjs
+ * Whole-file slow: every case left here mounts the whole built panel (jsdom + the 693KB bundle), so
+ * `npm test` holds this file out of the fast lane (the `.slow.test.mjs` suffix) and
+ * `SW_SLOW=1 npm test` is the one tier that runs it.
+ *
+ *   SW_SLOW=1 node --test tests/client-spark-actions.slow.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createPanelPort } from '../src/client/data.ts'
-import { readProject } from '../src/model/index.ts'
-import { sparkTargetOf } from '../src/client/spark-jump.ts'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
-import { cycle, node, record, spark } from './helpers/record-fixtures.mjs'
-
-/* ---- the data seam: which endpoint each write reaches, arguments as laid out ----------------- */
-
-function fakeNamespace(answer = { ok: true, value: { ok: true, text: '' } }) {
-  const calls = []
-  const namespace = {}
-  for (const method of ['watch', 'read', 'readSessions', 'addSpark', 'dropSpark']) {
-    namespace[method] = async (...values) => {
-      calls.push({ method, values })
-      return answer
-    }
-  }
-  return { calls, namespace }
-}
-
-test('the spark seams: park lands on addSpark, set-aside on dropSpark, arguments passed positionally', async () => {
-  const { calls, namespace } = fakeNamespace()
-  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
-
-  await port.addSpark('s1', 'C:\\picked', 'an idea worth parking', 'why it was parked')
-  await port.dropSpark('s1', 'C:\\picked', 'sp-1')
-
-  assert.deepEqual(calls, [
-    { method: 'addSpark', values: ['s1', 'C:\\picked', 'an idea worth parking', 'why it was parked'] },
-    { method: 'dropSpark', values: ['s1', 'C:\\picked', 'sp-1'] },
-  ])
-})
-
-test('the carrier road names the same endpoints outright, with the named arguments', async () => {
-  const calls = []
-  const port = createPanelPort({
-    get: (name) => (name === 'connection'
-      ? { rpc: { call: async (path, endpoint, payload) => { calls.push({ path, endpoint, payload }); return { ok: true, value: { ok: true, text: '' } } } } }
-      : undefined),
-  })
-
-  await port.addSpark('s1', 'C:\\picked', 'an idea', '')
-  await port.dropSpark('s1', 'C:\\picked', 'sp-1')
-
-  assert.deepEqual(calls.map((one) => one.endpoint), ['superworker/addSpark', 'superworker/dropSpark'])
-  assert.deepEqual(calls[0].payload, { args: { sessionId: 's1', workspaceRoot: 'C:\\picked', title: 'an idea', note: '' } })
-  assert.deepEqual(calls[1].payload, { args: { sessionId: 's1', workspaceRoot: 'C:\\picked', id: 'sp-1' } })
-})
-
-test('neither road connected: both spark writes refuse with the write face\'s own code', async () => {
-  const port = createPanelPort({ get: () => undefined })
-  assert.deepEqual(await port.addSpark('s1', '', 'an idea', ''), { ok: false, code: 'no-write-channel' })
-  assert.deepEqual(await port.dropSpark('s1', '', 'sp-1'), { ok: false, code: 'no-write-channel' })
-})
-
-/* ---- what a promotion's association points at: a reading, not a guess ----------------------- */
-
-const seating = readProject(record({
-  nodes: { 'n-1': node({ id: 'n-1', title: 'one cell' }) },
-  cycles: [cycle({ id: 'line-1' })],
-}))
-
-test('an association that names a cell reads as that cell', () => {
-  assert.deepEqual(sparkTargetOf(seating, 'n-1'), { kind: 'node', id: 'n-1' })
-})
-
-test('one that names a line reads as that line', () => {
-  assert.deepEqual(sparkTargetOf(seating, 'line-1'), { kind: 'cycle', id: 'line-1' })
-})
-
-test('a word that names both is the cell: the minted address outranks the reader\'s line name', () => {
-  const both = readProject(record({
-    nodes: { x: node({ id: 'x', title: 'a cell called x' }) },
-    cycles: [cycle({ id: 'x' })],
-  }))
-  assert.deepEqual(sparkTargetOf(both, 'x'), { kind: 'node', id: 'x' })
-})
-
-test('an association the record cannot seat reads as nothing: no press that lands nowhere', () => {
-  assert.equal(sparkTargetOf(seating, 'gone-elsewhere'), null)
-})
+import { spark } from './helpers/record-fixtures.mjs'
 
 /* ---- the pane itself, on the built panel ------------------------------------------------------ */
 

@@ -51,6 +51,7 @@ import { fakeContext } from './helpers/host-context.mjs'
 import { gitIn } from './helpers/git.mjs'
 import { pinHome } from './helpers/env.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
+import { SLOW } from './helpers/slow.mjs'
 
 /** The seams one word line answers through, as the production path builds them. */
 const ioAt = (root) => ({ root, pluginsDir: shippedPluginsDir() })
@@ -322,7 +323,7 @@ test('a workspace with no record directory carries nothing through a whole assem
   }
 })
 
-test('a session working in a linked worktree carries its main tree\'s listing, not nothing', async () => {
+test('a session working in a linked worktree carries its main tree\'s listing, not nothing', { skip: !SLOW }, async () => {
   /* `fork` mode runs a node's work sessions in their own worktrees, and such a checkout carries the
    * record only as of the fork — the account stays in the main tree. The worktree here is made by git
    * itself, so the `.git` pointer the resolution reads is the one git really writes. */
@@ -597,8 +598,11 @@ test('the injected sentence is the spec\'s own fixed wording, byte for byte', ()
 })
 
 test('a differing project carries the sentence; the same fact answers the pure judgment', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
+  /* The pin comes before the fixture: `ledger.init` lands the machine layer's starter preset into the
+   * newborn project config, so a project created against the developer's own home would be born on
+   * whatever that home names and the difference this case is about would not be the one on the page. */
   const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
+  const stage = await throwaway('superworker-instruction-context-')
   try {
     /* The project was born on the code preset; the machine layer now names general — the difference
      * the notice exists for, judged by the engine's own standing read. */
@@ -615,8 +619,8 @@ test('a differing project carries the sentence; the same fact answers the pure j
 })
 
 test('a matching project carries no notice: no difference, not one byte', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
   const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
+  const stage = await throwaway('superworker-instruction-context-')
   try {
     /* No machine config at all: the factory starter is in force, and the project states that same
      * preset whole — the ordinary newborn workspace. */
@@ -628,8 +632,8 @@ test('a matching project carries no notice: no difference, not one byte', async 
 })
 
 test('the notice rides its own contribution: a disabled listing plugin silences the listing, never the notice', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
   const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
+  const stage = await throwaway('superworker-instruction-context-')
   try {
     machineStarter(home.home, 'general')
     const { ctx, registered, assemble } = contextWithPrompt(stage.root)
@@ -673,8 +677,11 @@ test('a workspace with no record directory carries no listing and no notice thro
 })
 
 test('the panel switch off silences both contributions', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
+  /* Pinned before the fixture, same as the notice cases above: otherwise the project is born on this
+   * machine's starter preset and the notice it is supposed to have would be absent for that reason
+   * rather than because the panel switch silenced it. */
   const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
+  const stage = await throwaway('superworker-instruction-context-')
   try {
     machineStarter(home.home, 'general')
     const { ctx, assemble } = contextWithPrompt(stage.root)
