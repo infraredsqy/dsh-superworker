@@ -564,7 +564,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'tour.s1.body2': 'Take a minute to see how it works!',
   /* The choice step: the two presets' names come from the shared words (`common.preset.*`), so this
    * screen only owns its title, its sentence and the two cards' one-liners. */
-  'tour.preset.title': 'Choose your workspace mode',
+  'tour.preset.title': 'Before we start, pick your workspace mode',
   'tour.preset.body': 'New workspaces start in the mode you pick. You can change this anytime in Superworker settings.',
   'tour.preset.code.desc': 'For coding & engineering — tests, per-node review, and acceptance on',
   'tour.preset.general.desc': 'For research, writing & everyday tasks — streamlined, no review loop',

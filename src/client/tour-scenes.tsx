@@ -14,11 +14,11 @@ function sceneClass(screen: string, state: SceneState): string {
   return `superworker-tour-scene ${screen} ${state === 'on' ? 'is-on' : 'is-past'}`
 }
 
-/** Screen 1 — the idea, the plan it becomes, and the one point where a person decides. */
+/** Screen 2 — the idea, the plan it becomes, and the one point where a person decides. */
 export function TourSceneWelcome(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (
-    <section className={sceneClass('superworker-tour-s1', props.state)}>
+    <section className={sceneClass('superworker-tour-s1', props.state)} aria-hidden="true">
       <div className="superworker-tour-s1-glow"></div>
       <svg className="superworker-tour-s1-star" viewBox="0 0 12 12" width="10" height="10"><path d="M6 1L7.2 4.8L11 6L7.2 7.2L6 11L4.8 7.2L1 6L4.8 4.8Z" fill="currentColor" /></svg>
       <svg className="superworker-tour-s1-star" viewBox="0 0 12 12" width="8" height="8"><path d="M6 1L7.2 4.8L11 6L7.2 7.2L6 11L4.8 7.2L1 6L4.8 4.8Z" fill="currentColor" /></svg>
@@ -47,53 +47,98 @@ export function TourSceneWelcome(props: { readonly state: SceneState }): React.R
   )
 }
 
-/** Screen 2 — the two starter presets as a visual contrast: looped engineering vs straight-through flow. */
-export function TourScenePreset(props: { readonly state: SceneState }): React.ReactElement {
+/** Screen 1 — the two starter presets as interactive stage cards: straight-through flow vs looped engineering. */
+export function TourScenePreset(props: {
+  readonly state: SceneState
+  readonly canPreset: boolean
+  readonly picked: 'code' | 'general' | null
+  readonly onPick: (name: 'code' | 'general') => void
+}): React.ReactElement {
+  const t = useT()
+  const active = props.state === 'on'
   return (
-    <section className={sceneClass('superworker-tour-sp', props.state)}>
-      <div className="superworker-tour-sp-glow" />
+    <section
+      className={sceneClass('superworker-tour-sp', props.state)}
+      aria-hidden={!active || undefined}
+    >
+      <div className="superworker-tour-sp-glow" aria-hidden="true" />
       <div className="superworker-tour-sp-tracks">
-        <div className="superworker-tour-sp-track is-code">
-          <div className="superworker-tour-sp-badge">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M8.5 8 4.5 12l4 4" />
-              <path d="M15.5 8l4 4-4 4" />
-            </svg>
+        <button
+          type="button"
+          className={`superworker-tour-sp-track is-general${props.picked === 'general' ? ' is-picked' : ''}`}
+          data-preset="general"
+          disabled={!props.canPreset}
+          tabIndex={active ? 0 : -1}
+          aria-pressed={props.picked === 'general'}
+          onClick={() => props.onPick('general')}
+        >
+          <div className="superworker-tour-sp-head">
+            <div className="superworker-tour-sp-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="4.5" y="7" width="15" height="12" rx="2" />
+                <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" />
+              </svg>
+            </div>
+            <b className="superworker-tour-sp-name">{t('common.preset.general')}</b>
+            <span className="superworker-tour-sp-check" aria-hidden="true">
+              <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2.6 6.2 5 8.6l4.4-4.8" />
+              </svg>
+            </span>
           </div>
-          <div className="superworker-tour-sp-flow">
+          <div className="superworker-tour-sp-flow" aria-hidden="true">
+            <span className="superworker-tour-sp-orb" />
+            <span className="superworker-tour-sp-wire is-long"><i className="superworker-tour-sp-spark" /></span>
+            <span className="superworker-tour-sp-orb is-done">
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3.8 8.3 6.6 11.1 12.2 5.2" />
+              </svg>
+            </span>
+          </div>
+          <span className="superworker-tour-sp-desc">{t('tour.preset.general.desc')}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`superworker-tour-sp-track is-code${props.picked === 'code' ? ' is-picked' : ''}`}
+          data-preset="code"
+          disabled={!props.canPreset}
+          tabIndex={active ? 0 : -1}
+          aria-pressed={props.picked === 'code'}
+          onClick={() => props.onPick('code')}
+        >
+          <div className="superworker-tour-sp-head">
+            <div className="superworker-tour-sp-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8.5 8 4.5 12l4 4" />
+                <path d="M15.5 8l4 4-4 4" />
+              </svg>
+            </div>
+            <b className="superworker-tour-sp-name">{t('common.preset.code')}</b>
+            <span className="superworker-tour-sp-check" aria-hidden="true">
+              <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2.6 6.2 5 8.6l4.4-4.8" />
+              </svg>
+            </span>
+          </div>
+          <div className="superworker-tour-sp-flow" aria-hidden="true">
             <span className="superworker-tour-sp-orb" />
             <span className="superworker-tour-sp-wire"><i className="superworker-tour-sp-spark" /></span>
             <span className="superworker-tour-sp-orb is-loop">
-              <svg className="superworker-tour-sp-loop-arc" viewBox="0 0 36 20" width="36" height="20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+              <svg className="superworker-tour-sp-loop-arc" viewBox="0 0 36 20" width="36" height="20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
                 <path d="M7 15a11 11 0 0 1 22 0" />
                 <path d="M25.5 12.5 29 15.2l2.2-3.4" />
               </svg>
             </span>
             <span className="superworker-tour-sp-wire is-delayed"><i className="superworker-tour-sp-spark" /></span>
             <span className="superworker-tour-sp-orb is-done">
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M3.8 8.3 6.6 11.1 12.2 5.2" />
               </svg>
             </span>
           </div>
-        </div>
-        <div className="superworker-tour-sp-track is-general">
-          <div className="superworker-tour-sp-badge">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="4.5" y="7" width="15" height="12" rx="2" />
-              <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" />
-            </svg>
-          </div>
-          <div className="superworker-tour-sp-flow">
-            <span className="superworker-tour-sp-orb" />
-            <span className="superworker-tour-sp-wire is-long"><i className="superworker-tour-sp-spark" /></span>
-            <span className="superworker-tour-sp-orb is-done">
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3.8 8.3 6.6 11.1 12.2 5.2" />
-              </svg>
-            </span>
-          </div>
-        </div>
+          <span className="superworker-tour-sp-desc">{t('tour.preset.code.desc')}</span>
+        </button>
       </div>
     </section>
   )
@@ -103,7 +148,7 @@ export function TourScenePreset(props: { readonly state: SceneState }): React.Re
 export function TourScenePlus(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (
-    <section className={sceneClass('superworker-tour-s2', props.state)}>
+    <section className={sceneClass('superworker-tour-s2', props.state)} aria-hidden="true">
       <div className="superworker-tour-mini-head">
         <span className="superworker-tour-mini-brand">{t('brand.mark')}</span>
         <div className="superworker-tour-mini-tabs"><span>{t('view.overview')}</span><span>{t('view.nodes')}</span><span>{t('view.issue')}</span><span>{t('tabs.more')}{' ▾'}</span></div>
@@ -131,7 +176,7 @@ export function TourScenePlus(props: { readonly state: SceneState }): React.Reac
 export function TourSceneCurrent(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (
-    <section className={sceneClass('superworker-tour-s3', props.state)}>
+    <section className={sceneClass('superworker-tour-s3', props.state)} aria-hidden="true">
       <div className="superworker-tour-mini-head">
         <span className="superworker-tour-mini-brand">{t('brand.mark')}</span>
         <div className="superworker-tour-mini-tabs"><span className="is-focus">{t('view.overview')}</span><span>{t('view.nodes')}</span><span>{t('view.issue')}</span><span>{t('tabs.more')}{' ▾'}</span></div>
@@ -164,7 +209,7 @@ export function TourSceneCurrent(props: { readonly state: SceneState }): React.R
 export function TourSceneOverview(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (
-    <section className={sceneClass('superworker-tour-s4', props.state)}>
+    <section className={sceneClass('superworker-tour-s4', props.state)} aria-hidden="true">
       <div className="superworker-tour-mini-head">
         <span className="superworker-tour-mini-brand">{t('brand.mark')}</span>
         <div className="superworker-tour-mini-tabs"><span>{t('view.overview')}</span><span className="is-focus">{t('view.nodes')}</span><span>{t('view.issue')}</span><span>{t('tabs.more')}{' ▾'}</span></div>
@@ -300,7 +345,7 @@ export function TourSceneGo(props: { readonly state: SceneState }): React.ReactE
     : frame
 
   return (
-    <section className={sceneClass('superworker-tour-s5', props.state)}>
+    <section className={sceneClass('superworker-tour-s5', props.state)} aria-hidden="true">
       <div className="superworker-tour-s5-head"><i></i><span className="superworker-tour-s5-brand">{'DSH'}</span>{t('tour.stage.go.title')}</div>
       <div className="superworker-tour-s5-chat">
         <div className={`superworker-tour-bubble me${shown.question ? ' is-on' : ''}`}>{t('tour.stage.go.question')}</div>

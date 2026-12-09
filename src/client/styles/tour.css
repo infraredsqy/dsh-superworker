@@ -261,7 +261,7 @@
 @keyframes flow { to { stroke-dashoffset: -16; } }
 
 /* ============================================================================
- * Screen 1 — welcome: idea → plan → push, lit one after another
+ * Screen 2 — welcome: idea → plan → push, lit one after another
  * ========================================================================== */
 .superworker-page .superworker-tour-s1-glow {
   position: absolute; inset: 0;
@@ -326,36 +326,76 @@
 @keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(.5); } 45% { opacity: .85; transform: scale(1); } 60% { opacity: .85; transform: scale(1); } }
 
 /* ============================================================================
- * Screen 2 — the two starter presets: animated flow contrast above, A/B choice cards below
+ * Screen 1 — the two starter presets: two interactive cards inside the stage
  * ========================================================================== */
 .superworker-page .superworker-tour-sp-glow {
   position: absolute; inset: 0;
   background:
-    radial-gradient(45% 65% at 28% 50%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent), transparent 100%),
-    radial-gradient(45% 65% at 72% 50%, color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent), transparent 100%);
+    radial-gradient(45% 65% at 28% 50%, color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent), transparent 100%),
+    radial-gradient(45% 65% at 72% 50%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent), transparent 100%);
 }
 .superworker-page .superworker-tour-sp-tracks {
-  position: absolute; left: 28px; right: 28px; top: 44px; bottom: 44px;
-  display: grid; grid-template-columns: 1fr 1fr; gap: 18px;
+  position: absolute; inset: 18px 20px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
 }
 .superworker-page .superworker-tour-sp-track {
-  display: flex; flex-direction: column; justify-content: center; gap: 18px;
-  padding: 16px 20px;
+  appearance: none; font: inherit; text-align: left; cursor: pointer;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+  min-width: 0; padding: 14px 16px;
   background: var(--dsw-alias-bg-layer-1);
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md);
+  transition: border-color .16s ease, background .16s ease, transform .16s ease;
 }
 .superworker-page .superworker-tour-sp-track.is-code { --sp-c: var(--dsw-alias-state-business-primary); }
 .superworker-page .superworker-tour-sp-track.is-general { --sp-c: var(--dsw-alias-state-success-primary); }
+.superworker-page .superworker-tour-sp-track:hover:not(:disabled),
+.superworker-page .superworker-tour-sp-track:focus-visible:not(:disabled) {
+  border-width: 1px;
+  border-color: var(--sp-c);
+  background: color-mix(in srgb, var(--sp-c) 8%, var(--dsw-alias-bg-layer-1));
+  transform: translateY(-1px);
+}
+.superworker-page .superworker-tour-sp-track:focus-visible {
+  outline: 2px solid var(--dsw-alias-link); outline-offset: -2px;
+}
+.superworker-page .superworker-tour-sp-track.is-picked {
+  border-width: 1px;
+  border-color: var(--sp-c);
+  background: color-mix(in srgb, var(--sp-c) 10%, var(--dsw-alias-bg-layer-1));
+}
+.superworker-page .superworker-tour-sp-track:disabled { opacity: .45; cursor: default; }
+.superworker-page .superworker-tour-sp-head {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+}
 .superworker-page .superworker-tour-sp-badge {
-  display: grid; place-items: center; width: 30px; height: 30px;
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px;
   color: var(--sp-c);
   background: color-mix(in srgb, var(--sp-c) 12%, transparent);
   border: 0.5px solid color-mix(in srgb, var(--sp-c) 30%, transparent);
   border-radius: var(--dsw-radius-sm);
 }
+.superworker-page .superworker-tour-sp-name {
+  font: var(--dsw-font-xs-strong-13); color: var(--superworker-ink-1); font-weight: 600;
+}
+.superworker-page .superworker-tour-sp-check {
+  margin-left: auto; flex: none; display: grid; place-items: center; width: 16px; height: 16px;
+  border-radius: 50%; corner-shape: round;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  color: transparent;
+  transition: border-color .16s ease, background .16s ease, color .16s ease;
+}
+.superworker-page .superworker-tour-sp-track.is-picked .superworker-tour-sp-check {
+  border-width: 1px;
+  border-color: var(--sp-c);
+  background: var(--sp-c);
+  color: var(--dsw-alias-bg-base);
+}
 .superworker-page .superworker-tour-sp-flow {
-  display: flex; align-items: center; padding: 10px 4px 2px;
+  display: flex; align-items: center; width: 100%; padding: 14px 4px 2px;
+}
+.superworker-page .superworker-tour-sp-desc {
+  font: var(--dsw-font-xxxs-11); color: var(--superworker-ink-3); line-height: 1.45;
 }
 .superworker-page .superworker-tour-sp-orb {
   position: relative; flex: none; display: grid; place-items: center; width: 22px; height: 22px;
@@ -401,44 +441,6 @@
   64% { left: 100%; opacity: 1; }
   72%, 100% { left: 100%; opacity: 0; }
 }
-
-/* The choice buttons in the words pane: two equal-width A/B cards under the sentence. */
-.superworker-page .superworker-tour-choices { display: flex; gap: 12px; margin-top: 12px; }
-.superworker-page .superworker-tour-btn.is-choice {
-  flex: 1 1 0; min-width: 0;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
-  padding: 10px 14px;
-  background: var(--dsw-alias-bg-layer-1);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-md);
-  text-align: left;
-  transition: border-color .16s ease, background .16s ease;
-}
-.superworker-page .superworker-tour-choice-head {
-  display: flex; align-items: center; gap: 7px;
-  color: var(--superworker-ink-2);
-}
-.superworker-page .superworker-tour-btn.is-choice.is-code .superworker-tour-choice-head svg {
-  color: var(--dsw-alias-state-business-primary);
-}
-.superworker-page .superworker-tour-btn.is-choice.is-general .superworker-tour-choice-head svg {
-  color: var(--dsw-alias-state-success-primary);
-}
-.superworker-page .superworker-tour-btn.is-choice b {
-  font: var(--dsw-font-xxs-strong-12); color: var(--superworker-ink-1); font-weight: 500;
-}
-.superworker-page .superworker-tour-btn.is-choice span:not(.superworker-tour-choice-head) {
-  font: var(--dsw-font-xxxs-11); color: var(--superworker-ink-3); line-height: 1.45;
-}
-.superworker-page .superworker-tour-btn.is-choice:hover:not(:disabled),
-.superworker-page .superworker-tour-btn.is-choice:focus-visible:not(:disabled) {
-  border-color: var(--dsw-alias-state-business-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-layer-1));
-}
-.superworker-page .superworker-tour-btn.is-choice:focus-visible {
-  outline: 2px solid var(--dsw-alias-link); outline-offset: -2px;
-}
-.superworker-page .superworker-tour-btn.is-choice:disabled { opacity: .45; cursor: default; }
 
 /* ============================================================================
  * Screen 3 — the + corner: click, the two doors stand up, open /sw-route

@@ -622,7 +622,7 @@ export const zh = {
   'tour.s1.body2': '花一分钟，看看怎么用吧！',
   /* The choice step: the two presets' names come from the shared words (`common.preset.*`), so this
    * screen only owns its title, its sentence and the two cards' one-liners. */
-  'tour.preset.title': '选择你的工作模式',
+  'tour.preset.title': '开始之前，先选一个适合你的工作模式',
   'tour.preset.body': '新工作区会按所选模式起手，之后随时可在「工坊配置」调整。',
   'tour.preset.code.desc': '面向代码开发与工程项目，开启测试、复审与终验收',
   'tour.preset.general.desc': '面向调研、写作与日常办公，直通执行不打扰',

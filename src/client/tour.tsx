@@ -1,12 +1,11 @@
 /**
  * The first-run Quick Start tour: six screens over the panel, one card.
  *
- * A reader meets the panel before the record means anything to them, so the tour speaks first: a
- * stage that shows the move each screen is about, the words under it, and two edge rails that walk
- * through. The second screen is the one choice the card asks for — which starter preset new
- * workspaces begin with — and the answer goes straight to the machine layer through the hand the
- * panel passes in. Any click that is not one of the card's own controls steps forward — the rails
- * and the pager are the explicit way in, not the only one.
+ * A reader meets the panel before the record means anything to them, so the tour opens with the
+ * one choice the card asks for — which starter preset new workspaces begin with — before welcoming
+ * them and walking through the panel. The answer goes straight to the machine layer through the
+ * hand the panel passes in. Any click that is not one of the card's own controls steps forward —
+ * the rails and the pager are the explicit way in, not the only one.
  *
  * Closing the card is the caller's business: skipping and starting are two answers to one question,
  * and only the panel knows whether a session can be opened right now (`canStart` / `busy`) or a
@@ -42,6 +41,7 @@ export function TourDialog(props: {
   /* `from` is the screen being left, which is the only one that gets an exit shift: without it
    * every screen behind the front one would slide out in the entering screen's own direction. */
   const [nav, setNav] = React.useState({ step: 0, from: 0, dir: 1 })
+  const [picked, setPicked] = React.useState<'code' | 'general' | null>(null)
   const next = React.useRef<HTMLButtonElement | null>(null)
   const start = React.useRef<HTMLButtonElement | null>(null)
 
@@ -100,11 +100,19 @@ export function TourDialog(props: {
         <div className="superworker-tour-body">
           <div
             className="superworker-tour-stage"
-            aria-hidden="true"
             style={{ '--dir': nav.dir } as React.CSSProperties}
           >
-            <TourSceneWelcome state={sceneState(0)} />
-            <TourScenePreset state={sceneState(1)} />
+            <TourScenePreset
+              state={sceneState(0)}
+              canPreset={Boolean(props.canPreset && !busy)}
+              picked={picked}
+              onPick={(name) => {
+                setPicked(name)
+                props.onPreset?.(name)
+                go(nav.step + 1)
+              }}
+            />
+            <TourSceneWelcome state={sceneState(1)} />
             <TourScenePlus state={sceneState(2)} />
             <TourSceneCurrent state={sceneState(3)} />
             <TourSceneOverview state={sceneState(4)} />
@@ -114,47 +122,16 @@ export function TourDialog(props: {
 
         <div className="superworker-tour-copy" aria-live="polite">
           <div className={words(0)}>
-            <h2 id="superworker-tour-title-0">{t('tour.s1.title')}</h2>
+            <h2 id="superworker-tour-title-0">{t('tour.preset.title')}</h2>
+            <p>{t('tour.preset.body')}</p>
+          </div>
+          <div className={words(1)}>
+            <h2 id="superworker-tour-title-1">{t('tour.s1.title')}</h2>
             <p>
               {t('tour.s1.body1')}
               <br />
               {t('tour.s1.body2')}
             </p>
-          </div>
-          <div className={words(1)}>
-            <h2 id="superworker-tour-title-1">{t('tour.preset.title')}</h2>
-            <p>{t('tour.preset.body')}</p>
-            <div className="superworker-tour-choices">
-              {([['code', 'common.preset.code', 'tour.preset.code.desc'], ['general', 'common.preset.general', 'tour.preset.general.desc']] as const).map(([name, label, desc]) => (
-                <button
-                  key={name}
-                  type="button"
-                  className={`superworker-tour-btn is-choice is-${name}`}
-                  data-preset={name}
-                  disabled={!props.canPreset || busy}
-                  onClick={() => {
-                    props.onPreset?.(name)
-                    go(nav.step + 1)
-                  }}
-                >
-                  <span className="superworker-tour-choice-head">
-                    {name === 'code' ? (
-                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M8.5 8 4.5 12l4 4" />
-                        <path d="M15.5 8l4 4-4 4" />
-                      </svg>
-                    ) : (
-                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <rect x="4.5" y="7" width="15" height="12" rx="2" />
-                        <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" />
-                      </svg>
-                    )}
-                    <b>{t(label)}</b>
-                  </span>
-                  <span>{t(desc)}</span>
-                </button>
-              ))}
-            </div>
           </div>
           <div className={words(2)}>
             <h2 id="superworker-tour-title-2">{t('tour.s2.title')}</h2>
