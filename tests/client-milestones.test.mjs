@@ -339,10 +339,11 @@ test('the delivered past: latest delivery first, the head carries its figures, a
       ['the later phase', 'the earlier phase'], 'the later delivery stands first, the record order stands between equals')
 
     /* The retired work kind draws nothing on any entry, whatever the record still says: one of the
-     * two delivered lines was born with a kind on its record, and neither wears a word for it. */
+     * two delivered lines was born with a kind on its record, and neither wears a word for it —
+     * and the kind's own word has left the dictionary, so it is spelled here as the literal it was. */
     const dates = entries.map((one) => one.querySelector('.superworker-chron-date'))
     for (const date of dates) {
-      assert.equal(date.textContent.includes(word('line.kind.art')), false, 'the retired kind word is drawn nowhere')
+      assert.equal(date.textContent.includes('美术'), false, 'the retired kind word is drawn nowhere')
     }
 
     const [laterFigs, earlierFigs] = entries.map((one) => one.querySelector('.superworker-chron-right'))

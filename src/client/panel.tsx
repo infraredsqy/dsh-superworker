@@ -759,6 +759,13 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     consultRoute()
   }, [closeGuide, consultRoute])
 
+  /* The quick start's one write: the starter preset the reader picked, onto the machine layer — the
+   * same road the settings page's machine rows take, so a refusal says itself on the note line and
+   * the read-again shows what landed. */
+  const onGuidePreset = React.useCallback((name: 'code' | 'general') => {
+    void onWrite(() => port.setGlobalConfig(sessionId ?? '', workspaceRoot, 'starter_preset', name))
+  }, [onWrite, port, sessionId, workspaceRoot])
+
   /* The three moves the row's arrangement takes, each writing the whole list back: the settings
    * service's `set` replaces a field rather than merging into it, so a list field is written the way
    * it is held. They all lead on this screen and remember afterwards, like the view's pick above —
@@ -1075,6 +1082,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
         <TourDialog
           canStart={workspaceRoot !== null && !pickedNone}
           busy={consulting}
+          canPreset={!pickedNone}
+          onPreset={onGuidePreset}
           onStart={startFromGuide}
           onSkip={closeGuide}
         />

@@ -47,34 +47,42 @@ const configRecord = () => ({
 const wide = { layers: ['project', 'global'] }
 const chain = { layers: ['cycle', 'project', 'global'] }
 const entry = (value, layer = 'project', extra = {}) => ({ value, layer, ...extra })
+/* The dependency cells the shipped declarations state: a dependent plugin's knobs name the kit as
+ * their parent, and the kit's own knobs subscribe to no parent. */
+const dependent = { ...chain, requires: ['code'] }
 
-/** A project reading at its factory values: the four inspection plugins on, both limits that have no factory value unset. */
-const projectReading = (over = {}) => ({
+/** A project reading at its factory values: the kit on, the inspection plugins on, both unset limits unstated, and the project's standing against the machine preset (overridable beside the entries). */
+const projectReading = (over = {}, presetOver = {}) => ({
   workspaceRoot: 'C:\\workspace-for-the-render-check',
   ok: true,
   text: '',
   refusal: null,
+  preset: { globalPreset: 'code', projectPreset: 'code', differsFromGlobal: false, missingCode: false, ...presetOver },
   entries: {
     model: entry('-', 'default', { layers: ['cycle', 'project'] }),
     max_agents: entry('3', 'default', wide),
     parallel: entry('1', 'default', chain),
     worktree_mode: entry('fork', 'default', { ...wide, options: ['off', 'fork', 'reuse'] }),
+    code: entry('on', 'default', chain),
     test_tier: entry('full', 'default', { ...wide, options: ['full', 'minimal'] }),
+    doc_sync: entry('on', 'default', chain),
     answer: entry('plain', 'default', { ...wide, options: ['plain', 'technical'] }),
-    issue_pool: entry('on', 'default', chain),
-    issue_pool_weight_limit: entry('-', 'default', { ...chain, recommended: 40 }),
-    test_audit: entry('on', 'default', chain),
-    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10 }),
+    node_review_rounds: entry('unlimited', 'default', chain),
+    on_review_limit: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
+    issue_pool: entry('on', 'default', { ...dependent, plugin: 'issue' }),
+    issue_pool_weight_limit: entry('-', 'default', { ...dependent, plugin: 'issue', recommended: 40 }),
+    test_audit: entry('on', 'default', { ...dependent, plugin: 'test-audit' }),
+    test_seconds_limit: entry('-', 'default', { ...dependent, plugin: 'test-audit', recommended: 10 }),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
-    file_split: entry('on', 'default', chain),
-    split_line_threshold: entry('1500', 'default', chain),
+    file_split: entry('on', 'default', { ...dependent, plugin: 'file-split' }),
+    split_line_threshold: entry('1500', 'default', { ...dependent, plugin: 'file-split' }),
     ...over,
   },
   routes: [],
 })
 
-/** A line reading: the line's own knobs, then every plugin knob the declaration lets a line carry. */
+/** A line reading: the line's own knobs, then every kit, review and plugin knob the declaration lets a line carry. */
 const lineReading = (over = {}) => ({
   workspaceRoot: 'C:\\workspace-for-the-render-check',
   ok: true,
@@ -84,14 +92,18 @@ const lineReading = (over = {}) => ({
     parallel: entry('2', 'cycle', chain),
     model: entry('-', 'default', { layers: ['cycle', 'project'] }),
     when_shelved: entry('stop', 'cycle', { layers: ['cycle'], options: ['stop', 'continue'] }),
-    issue_pool: entry('on', 'default', chain),
-    issue_pool_weight_limit: entry('40', 'default', { ...chain, recommended: 40 }),
-    test_audit: entry('on', 'default', chain),
-    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10 }),
+    code: entry('on', 'default', chain),
+    doc_sync: entry('on', 'default', chain),
+    node_review_rounds: entry('unlimited', 'default', chain),
+    on_review_limit: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
+    issue_pool: entry('on', 'default', dependent),
+    issue_pool_weight_limit: entry('40', 'default', { ...dependent, recommended: 40 }),
+    test_audit: entry('on', 'default', dependent),
+    test_seconds_limit: entry('-', 'default', { ...dependent, recommended: 10 }),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
-    file_split: entry('on', 'default', chain),
-    split_line_threshold: entry('1500', 'default', chain),
+    file_split: entry('on', 'default', dependent),
+    split_line_threshold: entry('1500', 'default', dependent),
     ...over,
   },
   routes: [],
@@ -100,6 +112,14 @@ const lineReading = (over = {}) => ({
 const press = async (mounted, control) => {
   await mounted.act(async () => { control.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
   await mounted.settle()
+}
+
+/** Let the write loop's own re-read land: the pane's read effect fires on the tick, so a few render passes drain it. */
+const drain = async (mounted, rounds = 3) => {
+  for (let round = 0; round < rounds; round += 1) {
+    await mounted.act(async () => { await Promise.resolve() })
+    await mounted.settle()
+  }
 }
 
 /** Type into a field the way a real keypress lands: the native setter, then the input event. */
@@ -143,6 +163,11 @@ async function openSettings({ project = projectReading(), line = lineReading(), 
   mounted.port.unsetConfig = async (_session, _root, key) => { record4('unset', [key]); return { ok: true, text: '' } }
   mounted.port.setLineConfig = async (_session, _root, cycle, key, value) => { record4('set-line', [cycle, key, value]); return { ok: true, text: '' } }
   mounted.port.unsetLineConfig = async (_session, _root, cycle, key) => { record4('unset-line', [cycle, key]); return { ok: true, text: '' } }
+  mounted.port.backfillProjectPreset = async (_session, _root, preset) => { record4('backfill', [preset]); return { ok: true, text: '' } }
+  /* The completion press spends the host's own backfill road, not the per-key loop: if the port
+   * loses the endpoint, the legacy bar writes through the road a factory machine refuses mid-run. */
+  assert.equal(typeof mounted.panel.port.backfillProjectPreset, 'function',
+    'the port does not expose the backfill endpoint the completion press spends')
   const opened = await mounted.openView('pane-config')
   assert.notEqual(opened, undefined, 'the settings view is reachable from its door')
   await mounted.settle()
@@ -173,12 +198,139 @@ test('the page opens on the project scope with the band, the frequent rows, the 
 
     assert.deepEqual([...blockOf(mounted, 'common').querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
       ['model', 'max_agents', 'parallel'], 'the frequent rows lead, in their order')
+    assert.deepEqual([...blockOf(mounted, 'kit').querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
+      ['code', 'test_tier', 'doc_sync', 'issue_pool', 'test_audit', 'file_split'],
+      'the kit switch, its knobs and the three dependents stand together')
+    assert.deepEqual([...blockOf(mounted, 'review').querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
+      ['node_review_rounds', 'on_review_limit'], 'the per-node review rows stand in their own block')
     assert.deepEqual([...blockOf(mounted, 'plugin').querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
-      ['issue_pool', 'test_audit', 'review_auto', 'file_split'], 'the four inspection switches stand together')
+      ['review_auto'], 'the drained-line acceptance is the one standalone inspection switch')
     const advanced = advancedOf(mounted)
     assert.equal(advanced.querySelector('.superworker-cfgadvhead').getAttribute('aria-expanded'), 'false',
       'the advanced block starts closed')
     assert.equal(countOf(advanced, '.superworker-cfgadvbody'), 0, 'and its rows are not drawn while closed')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+/* ── The kit's gate: the parent off grays its rows, with the dependency word beside the name ── */
+
+test('the kit off grays its dependents behind a disabled fieldset and the dependency word, and the kit switch itself stays alive', { skip: bundleSkip }, async () => {
+  const { mounted, writes } = await openSettings({
+    project: projectReading({ code: entry('off', 'project', chain) }),
+  })
+  try {
+    for (const key of ['test_tier', 'doc_sync', 'issue_pool', 'test_audit', 'file_split']) {
+      const row = rowOf(mounted, key)
+      assert.notEqual(row.querySelector('fieldset[disabled]'), null, `${key} draws behind the disabled fieldset`)
+      assert.equal(row.classList.contains('is-gated'), true, `${key} wears the gated row class`)
+      assert.ok(row.querySelector('.superworker-cfgrownote').textContent.includes('code'),
+        `${key} says which knob it waits for`)
+    }
+    const kitSwitch = rowOf(mounted, 'code')
+    assert.equal(kitSwitch.querySelector('fieldset[disabled]'), null, 'the kit switch never grays itself')
+    assert.equal(kitSwitch.classList.contains('is-gated'), false)
+    /* The disabled switch answers no press: turning the kit off stays a reader's own act at its row. */
+    const issueSwitch = rowOf(mounted, 'issue_pool').querySelector('.superworker-segbtn')
+    await press(mounted, issueSwitch)
+    assert.deepEqual(writes, [], 'a gated control writes nothing')
+
+    /* A gated plugin with a stated limit draws its threshold row gated inside the fold, and warns
+     * about nothing: the parent off is the reason it cannot fire, not a missing limit. */
+    const head = advancedOf(mounted).querySelector('.superworker-cfgadvhead')
+    assert.equal(head.querySelector('.superworker-cfgadvwarn'), null, 'the closed fold reports no warning')
+    const body = await unfold(mounted)
+    const limitRow = body.querySelector('.superworker-cfgrow[data-key="issue_pool_weight_limit"]')
+    assert.notEqual(limitRow, null, 'the gated plugin\'s limit is still drawn — grayed, not hidden')
+    assert.notEqual(limitRow.querySelector('fieldset[disabled]'), null, 'and it grays with its plugin')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('the kit switch answers when its kit is off: the press writes the project layer and nothing else', { skip: bundleSkip }, async () => {
+  const { mounted, writes } = await openSettings({
+    project: projectReading({ code: entry('off', 'project', chain) }),
+  })
+  try {
+    const kitSwitchRow = rowOf(mounted, 'code')
+    await press(mounted, [...kitSwitchRow.querySelectorAll('.superworker-segbtn')].find((one) => one.textContent === '开'))
+    assert.deepEqual(writes, [['set', 'code', 'on']], 'the press writes the kit switch, and nothing beside it')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+/* ── The starter-preset standing: the difference line, and the older project's one press ────── */
+
+test('a project whose preset fields differ from the machine says so in one line, with no button', { skip: bundleSkip }, async () => {
+  const { mounted } = await openSettings({
+    project: projectReading({}, { globalPreset: 'general', projectPreset: null, differsFromGlobal: true, missingCode: false }),
+  })
+  try {
+    const notice = pane(mounted).querySelector('.superworker-cfgnotice')
+    assert.notEqual(notice, null, 'the standing line stands above the rows')
+    assert.ok(notice.textContent.includes('办公 / 通用'), 'it names the template the project drifts from')
+    assert.equal(notice.querySelector('button'), null, 'a difference is annotated, not acted on')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('an older project missing its code setting gets the completion bar, and the press lands the preset in one backfill call', { skip: bundleSkip }, async () => {
+  const { mounted, writes } = await openSettings({
+    project: projectReading({}, { globalPreset: 'general', projectPreset: null, differsFromGlobal: true, missingCode: true }),
+  })
+  try {
+    const notice = pane(mounted).querySelector('.superworker-cfgnotice')
+    assert.notEqual(notice, null, 'the legacy line stands above the rows')
+    const complete = notice.querySelector('button')
+    assert.notEqual(complete, null, 'the one press stands with it')
+    /* The re-read after the write answers the project stating the preset: the bar takes itself down. */
+    mounted.port.readConfig = async () => projectReading()
+    await press(mounted, complete)
+    await drain(mounted)
+    assert.deepEqual(writes, [['backfill', 'general']],
+      'the press names the machine\'s preset to the host\'s backfill road, once — no per-key loop to refuse mid-run on a factory machine')
+    assert.equal(pane(mounted).querySelector('.superworker-cfgnotice'), null, 'a project stating the preset draws no line')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('a line page carries no preset line: the standing is the project door\'s fact', { skip: bundleSkip }, async () => {
+  const { mounted } = await openSettings({
+    project: projectReading({}, { globalPreset: 'general', projectPreset: null, differsFromGlobal: true, missingCode: true }),
+  })
+  try {
+    await press(mounted, scopeButton(mounted, '单条管线'))
+    assert.equal(pane(mounted).querySelector('.superworker-cfgnotice'), null,
+      'the line page draws no standing line')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('the line page folds the kit and the per-node review rows under their own subheads', { skip: bundleSkip }, async () => {
+  const { mounted } = await openSettings()
+  try {
+    await press(mounted, scopeButton(mounted, '单条管线'))
+    const body = await unfold(mounted)
+    const heads = [...body.querySelectorAll('.superworker-cfgsubhead')].map((one) => one.textContent)
+    assert.deepEqual(heads, ['代码工程套件', '单节点复审', '自动巡检 / 整线终验收', '巡检阈值覆盖（留空即继承项目）'],
+      'the fold names its kit block, its review block, the inspection block the acceptance switch stands in, and its thresholds — review_auto never reads under the per-node review head')
+    const kitRows = [...body.querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key)
+    assert.deepEqual(kitRows, ['code', 'doc_sync', 'issue_pool', 'test_audit', 'file_split',
+      'node_review_rounds', 'on_review_limit', 'review_auto',
+      'issue_pool_weight_limit', 'test_seconds_limit', 'max_review_rounds', 'split_line_threshold'],
+      'the fold\'s rows stand block by block — and no test_tier, which a line cannot state')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()

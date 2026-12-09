@@ -1,4 +1,4 @@
-/* dsh-superworker · the first-run Quick Start tour —— five screens, one card: a stage that
+/* dsh-superworker · the first-run Quick Start tour —— six screens, one card: a stage that
  * shows the move each screen is about, the words under it, and the two edge rails that carry the
  * reader through. Every colour is the panel's own alias (tokens.css), never a literal.
  *
@@ -326,7 +326,42 @@
 @keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(.5); } 45% { opacity: .85; transform: scale(1); } 60% { opacity: .85; transform: scale(1); } }
 
 /* ============================================================================
- * Screen 2 — the + corner: click, the two doors stand up, open /sw-route
+ * Screen 2 — the two starter presets: two quiet cards, the choice made in the words below
+ * ========================================================================== */
+.superworker-page .superworker-tour-sp-cards {
+  position: absolute; left: 0; right: 0; top: 58px;
+  display: flex; justify-content: center; gap: 36px;
+}
+.superworker-page .superworker-tour-sp-card {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  width: 168px; padding: 16px 12px;
+  color: var(--superworker-ink-2);
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  text-align: center;
+}
+.superworker-page .superworker-tour-sp-card svg { color: var(--superworker-ink-3); }
+.superworker-page .superworker-tour-sp-name { font: var(--dsw-font-xxs-strong-12); color: var(--superworker-ink-1); }
+.superworker-page .superworker-tour-sp-sub { font: var(--dsw-font-xxxs-11); color: var(--superworker-ink-3); }
+
+/* The choice buttons in the words pane: two cards of their own under the sentence, same geometry as
+ * the stage's so the drawing and the controls read as one pair. A quiet bordered pair — the choice
+ * is a preference, not a call to action, so neither wears the filled plate. */
+.superworker-page .superworker-tour-choices { display: flex; gap: 12px; margin-top: 12px; }
+.superworker-page .superworker-tour-btn.is-choice {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 8px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  text-align: left;
+}
+.superworker-page .superworker-tour-btn.is-choice b { font: var(--dsw-font-xxs-strong-12); color: var(--superworker-ink-1); font-weight: 500; }
+.superworker-page .superworker-tour-btn.is-choice span { font: var(--dsw-font-xxxs-11); color: var(--superworker-ink-3); }
+.superworker-page .superworker-tour-btn.is-choice:disabled { opacity: .45; cursor: default; }
+
+/* ============================================================================
+ * Screen 3 — the + corner: click, the two doors stand up, open /sw-route
  * ========================================================================== */
 .superworker-page .superworker-tour-s2-ghost { opacity: .55; }
 .superworker-page .superworker-tour-s2-ghost i {
@@ -410,7 +445,7 @@
 }
 
 /* ============================================================================
- * Screen 3 — 当前: the main agent and its sub-agents at work
+ * Screen 4 — 当前: the main agent and its sub-agents at work
  * ========================================================================== */
 .superworker-page .superworker-tour-s3-main { left: 16px; top: 44px; width: 238px; height: 164px; padding: 10px 12px; }
 .superworker-page .superworker-tour-s3-whead { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; font: var(--dsw-font-xxxs-strong-11); color: var(--superworker-ink-1); }
@@ -456,7 +491,7 @@
 .superworker-page .superworker-tour-s3-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 /* ============================================================================
- * Screen 4 — 概览: the whole map, and a hop to 成就
+ * Screen 5 — 概览: the whole map, and a hop to 成就
  * ========================================================================== */
 .superworker-page .superworker-tour-s4-band {
   position: absolute; left: 0; right: 0; top: 30px; height: 34px;
@@ -530,7 +565,7 @@
 }
 
 /* ============================================================================
- * Screen 5 — ask the agent anything, then say your idea
+ * Screen 6 — ask the agent anything, then say your idea
  * ========================================================================== */
 .superworker-page .superworker-tour-s5-head {
   position: absolute; left: 0; right: 0; top: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 14px;

@@ -175,9 +175,9 @@
 }
 
 /* ---- One entry's head -----------------------------------------------------
- * The head is the entry's face and says what was handed in: the moment it landed and the line's own
- * work kind above the line's title, the cell count and the measured duration at the right end — the
- * side every reading on this panel stands on.
+ * The head is the entry's face and says what was handed in: the moment it landed above the line's
+ * title, the cell count and the measured duration at the right end — the side every reading on this
+ * panel stands on.
  *
  * It holds two controls and neither shares the other's meaning: the fold fills the head from the
  * moment to the figures and opens the cells in place, and the topology ask stands at the far right,
@@ -241,8 +241,7 @@
   min-width: 0;
 }
 
-/* The moment and the kind are one quiet line above the title: both are captions on the delivery,
- * neither is part of its name. */
+/* The moment is one quiet line above the title: a caption on the delivery, not part of its name. */
 .superworker-page .superworker-chron-date {
   display: inline-flex;
   align-items: center;

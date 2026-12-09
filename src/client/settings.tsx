@@ -7,11 +7,14 @@
  * all use the `superworker-settings-` prefix, and colors use only DSH's theme tokens. The page holds
  * the one switch that has no control on the panel itself -- the injection of the instructions in
  * force -- and the knobs that travel with the person rather than with a workspace: the terminology
- * level, and the action switch of a plugin that both keeps records and inserts into the graph. Those
- * read and write through the port, the one road the engine answers settings verbs on, and they
- * borrow the current session's workspace for it. It reads the same settings form as the panel, so
- * flipping the injection switch changes that injection on the spot. A pane's own filter (which
- * history a list page puts back) is the pane's band's business and takes no row here.
+ * level, the starter preset new workspaces begin with, and — folded, with the plugin switches —
+ * the machine defaults of the per-node review, the code kit's own switch, and the dependency state
+ * of the plugins that hang under it: while the kit switch reads off, those plugins' rows stand
+ * grayed under a word that says what they wait for. Those read and write through the port, the one
+ * road the engine answers settings verbs on, and they borrow the current session's workspace for
+ * it. It reads the same settings form as the panel, so flipping the injection switch changes that
+ * injection on the spot. A pane's own filter (which history a list page puts back) is the pane's
+ * band's business and takes no row here.
  */
 import * as React from 'react'
 import settingsSheet from 'virtual:superworker-settings-section'
@@ -21,6 +24,7 @@ import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
 import { bridgedSessions } from './session-bridge.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
+import { dependencyGateOf, PLUGIN_SWITCH_KEYS, UNLIMITED_VALUE } from './config-rows.ts'
 import { failureOf } from './failure.ts'
 import type { Failure } from './failure.ts'
 import type { Load as LoadOf } from './outcome.ts'
@@ -28,8 +32,9 @@ import { serviceAt } from './data.ts'
 import { injectAt, report, serveOn, type SlotsService } from './context.ts'
 import { localeOf, LOCALE_NS, LocaleProvider, useT, type LocaleSource } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
-import { failureWord } from './words.ts'
+import { failureWord, presetNameWord } from './words.ts'
 import { SETTINGS_STYLE_ID, dropStyleTag, ensureStyleTag } from './style-tags.ts'
+import { CommitNumberInput } from './widgets.tsx'
 
 /**
  * The settings slot this section occupies: one registration is both the navigation row and the page
@@ -178,8 +183,12 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   const instructionDisabled = prefs.disabledPlugins.includes('instruction')
   /* One machine-layer read for the whole page: the rows that live on that layer are read together,
    * because the plugins one of them talks about are the plugins the form above decides — two reads
-   * would let the plugin list and its own action switch disagree within one frame. */
+   * would let the plugin list and its own action switch disagree within one frame. The kit switch's
+   * word on that same reading is what grays the dependent plugins' rows below. */
   const machine = useMachineLayer(props.port)
+  const machineEntries = machine.load?.phase === 'ok' && machine.load.reading.ok
+    ? machine.load.reading.entries
+    : {}
 
   return (
     <div className="superworker-settings-page">
@@ -192,10 +201,18 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         tag={instructionDisabled ? t('settings.inject.disabled-tag') : undefined}
         write={write}
       />
-      <AnswerRow machine={machine} />
+      <MachinePickRow
+        knob="starter_preset"
+        label="settings.preset.label"
+        desc="settings.preset.desc"
+        machine={machine}
+        nameOf={(value) => presetNameWord(t, value)}
+      />
+      <MachinePickRow knob="answer" label="settings.answer.label" desc="settings.answer.desc" machine={machine} />
       <AdvancedSection
         disabledPlugins={prefs.disabledPlugins}
         machine={machine}
+        machineEntries={machineEntries}
         write={write}
       />
       {snapshot.status === 'unavailable'
@@ -284,38 +301,50 @@ interface MachineLayer {
 }
 
 /**
- * The machine-layer row: the terminology level, which travels with the person and the machine.
- *
- * It draws only what the one machine-layer read can answer: no port, a read still on its way, or a
- * refusal each stand as their own sentence instead of a control that would stand there dead. The
- * candidates are the declaration's own words, riding on the reading; no optimistic updates, the
+ * A machine-layer row whose value is a word out of a declaration: the knob the row is named by, its
+ * candidates read off the reading, and — when the caller hands one in — the reader's word for each
+ * candidate value. It draws only what the one machine-layer read can answer: no port, a read still
+ * on its way, or a refusal each stand as their own sentence instead of a control that would stand
+ * there dead, and a knob the reading does not hold draws no row at all. No optimistic updates, the
  * write is followed by a re-read.
  */
-function AnswerRow(props: { readonly machine: MachineLayer }): React.ReactElement {
+function MachinePickRow(props: {
+  /** The machine-layer knob the row reads and writes. */
+  readonly knob: string
+  readonly label: WordKey
+  readonly desc: WordKey
+  readonly machine: MachineLayer
+  /** The reader's word for a candidate value; absent, the value itself is the label. */
+  readonly nameOf?: (value: string) => string
+}): React.ReactElement | null {
   const t = useT()
   const machine = props.machine
-  const entry = machine.load?.phase === 'ok' && machine.load.reading.ok
-    ? machine.load.reading.entries['answer']
-    : undefined
+  const landed = machine.load?.phase === 'ok' ? machine.load.reading : null
+  const entry = landed !== null && landed.ok ? landed.entries[props.knob] : undefined
+  /* A read that landed and does not hold the knob draws no row: nothing is drawn for what does not
+   * exist. A read that did not land — no session, a refusal, a failed call — still draws the row,
+   * so the page says what stood in the way instead of going quiet about one of its rows. */
+  if (entry === undefined && landed !== null && landed.ok) return null
   const candidates = entry?.options ?? []
+  const nameOf = props.nameOf ?? ((value: string) => value)
 
   const control = !machine.connected
     ? <p className="superworker-settings-msg">{t('settings.answer.no-session')}</p>
     : machine.load?.phase === 'failed'
       ? <p className="superworker-settings-msg">{failureWord(t, machine.load.failure)}</p>
-      : machine.load?.phase === 'ok' && !machine.load.reading.ok
-        ? <p className="superworker-settings-msg">{failureWord(t, machine.load.reading.refusal ?? { code: 'config-unreadable' })}</p>
+      : landed !== null && !landed.ok
+        ? <p className="superworker-settings-msg">{failureWord(t, landed.refusal ?? { code: 'config-unreadable' })}</p>
         : (
           <span className="superworker-settings-pick">
             <select
-              aria-label={t('settings.answer.label')}
+              aria-label={t(props.label)}
               value={entry?.value ?? ''}
               onChange={(event) => {
-                machine.write('answer', event.target.value)
+                machine.write(props.knob, event.target.value)
               }}
             >
-              {entry?.value === undefined || entry.value.length === 0 ? <option value="" hidden /> : null}
-              {candidates.map((option) => <option key={option} value={option}>{option}</option>)}
+              {entry?.value.length === 0 ? <option value="" hidden /> : null}
+              {candidates.map((option) => <option key={option} value={option}>{nameOf(option)}</option>)}
               {/* A value the declaration does not name still shows: the record is the truth, not the table. */}
               {entry !== undefined && entry.value.length > 0 && !candidates.includes(entry.value)
                 ? <option value={entry.value}>{entry.value}</option>
@@ -323,7 +352,107 @@ function AnswerRow(props: { readonly machine: MachineLayer }): React.ReactElemen
             </select>
           </span>
         )
-  return <Row label={t('settings.answer.label')} desc={t('settings.answer.desc')} control={control} />
+  return <Row label={t(props.label)} desc={t(props.desc)} control={control} />
+}
+
+/**
+ * A machine-layer row whose value is a count with an unbounded state: the per-node review round cap,
+ * whose empty box is the engine's own word for "no bound" and whose typed value is a whole number.
+ * The same three stands as the picker above, and a knob the reading does not hold draws no row.
+ */
+function MachineNumberRow(props: {
+  readonly knob: string
+  readonly label: WordKey
+  readonly desc: WordKey
+  readonly machine: MachineLayer
+}): React.ReactElement | null {
+  const t = useT()
+  const machine = props.machine
+  const landed = machine.load?.phase === 'ok' ? machine.load.reading : null
+  const entry = landed !== null && landed.ok ? landed.entries[props.knob] : undefined
+  /* The same stand as the picker above: an absent knob on a landed read draws no row; a read that
+   * did not land still says what stood in the way. */
+  if (entry === undefined && landed !== null && landed.ok) return null
+  const held = entry?.value ?? ''
+  const unlimited = held === UNLIMITED_VALUE
+  const numeric = held.length > 0 && Number.isFinite(Number(held))
+
+  const control = !machine.connected
+    ? <p className="superworker-settings-msg">{t('settings.answer.no-session')}</p>
+    : machine.load?.phase === 'failed'
+      ? <p className="superworker-settings-msg">{failureWord(t, machine.load.failure)}</p>
+      : landed !== null && !landed.ok
+        ? <p className="superworker-settings-msg">{failureWord(t, landed.refusal ?? { code: 'config-unreadable' })}</p>
+        : (
+          <CommitNumberInput
+            held={held}
+            unset={!numeric}
+            min={0}
+            placeholder={unlimited ? t('config.unlimited') : undefined}
+            label={t(props.label)}
+            describedBy={`superworker-settings-num-${props.knob}`}
+            onCommit={(typed) => {
+              if (typed.length === 0) {
+                if (unlimited) return true
+                machine.write(props.knob, UNLIMITED_VALUE)
+                return true
+              }
+              if (!/^\d+$/u.test(typed)) return false
+              const whole = Number(typed)
+              if (!Number.isSafeInteger(whole)) return false
+              const value = String(whole)
+              if (value === held) return true
+              machine.write(props.knob, value)
+              return true
+            }}
+          />
+        )
+  return <Row label={t(props.label)} desc={t(props.desc)} control={control} />
+}
+
+/**
+ * The code kit's own switch on the machine layer: the row the dependent plugins' grayed state
+ * reads, and the one switch that is not an installation toggle — the kit always ships, and this is
+ * whether work runs as code work. A reading that holds no kit knob predates the kit, and draws no
+ * row.
+ */
+function MachineSwitchRow(props: {
+  readonly knob: string
+  /** The record's own word for the knob, worn beside the name the way every settings row states its key. */
+  readonly id: string
+  readonly label: WordKey
+  readonly desc: WordKey
+  readonly machine: MachineLayer
+}): React.ReactElement | null {
+  const t = useT()
+  const machine = props.machine
+  const entry = machine.load?.phase === 'ok' && machine.load.reading.ok
+    ? machine.load.reading.entries[props.knob]
+    : undefined
+  if (entry === undefined) return null
+  const on = entry.value === 'on'
+  const label = t(props.label)
+  return (
+    <div className="superworker-settings-plugin-row">
+      <div className="superworker-settings-text">
+        <div className="superworker-settings-plugin-meta">
+          <span className="superworker-settings-label">{label}</span>
+          <span className="superworker-settings-plugin-id">{props.id}</span>
+        </div>
+        <span className="superworker-settings-desc">{t(props.desc)}</span>
+      </div>
+      <button
+        type="button"
+        className="superworker-settings-switch"
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        onClick={() => machine.write(props.knob, on ? 'off' : 'on')}
+      >
+        <span className="superworker-settings-swthumb" />
+      </button>
+    </div>
+  )
 }
 
 /**
@@ -389,19 +518,26 @@ const HOOK_PLUGINS: readonly PluginItemSpec[] = [
  * states its knob. Both halves are asked: an installation just switched off is not read any more, so
  * the engine prints no such knob, while the reading in hand is still the one taken a moment before
  * it was switched.
+ *
+ * A plugin whose parent kit is not in force stands grayed under the dependency word: the engine's
+ * own gate keeps it silent, so its installation switch stands dead rather than promising an effect
+ * it cannot have.
  */
 function PluginToggleRow(props: {
   readonly item: PluginItemSpec
   readonly enabled: boolean
+  /** The parent kit is off: the row grays, and its switches stand dead until the kit is back on. */
+  readonly gated?: boolean | undefined
   readonly onToggle: (id: PluggablePluginId) => void
   readonly machine: MachineLayer
 }): React.ReactElement {
   const t = useT()
   const name = t(props.item.name)
   const act = props.item.act
+  const gated = props.gated === true
   const actEntry = act === undefined || !props.enabled ? undefined : actionEntryOf(props.machine, act.knob)
   return (
-    <div className="superworker-settings-plugin-group">
+    <div className={`superworker-settings-plugin-group${gated ? ' is-gated' : ''}`}>
       <div className="superworker-settings-plugin-row">
         <div className="superworker-settings-text">
           <div className="superworker-settings-plugin-meta">
@@ -412,6 +548,7 @@ function PluginToggleRow(props: {
             <span className="superworker-settings-label">{name}</span>
             <span className="superworker-settings-plugin-id">{props.item.id}</span>
             <span className="superworker-settings-plugin-scope">{t(props.item.scope)}</span>
+            {gated ? <span className="superworker-settings-tag">{t('settings.plugin.needs-kit')}</span> : null}
           </div>
           <span className="superworker-settings-desc">{t(props.item.desc)}</span>
         </div>
@@ -421,13 +558,14 @@ function PluginToggleRow(props: {
           role="switch"
           aria-checked={props.enabled}
           aria-label={name}
+          disabled={gated}
           onClick={() => props.onToggle(props.item.id)}
         >
           <span className="superworker-settings-swthumb" />
         </button>
       </div>
       {act === undefined || actEntry === undefined ? null : (
-        <ActionRow act={act} entry={actEntry} machine={props.machine} />
+        <ActionRow act={act} entry={actEntry} machine={props.machine} gated={gated} />
       )}
     </div>
   )
@@ -455,10 +593,13 @@ function ActionRow(props: {
   readonly act: PluginAction
   readonly entry: ConfigEntry
   readonly machine: MachineLayer
+  /** The parent kit is off: the action stands dead with the installation switch above it. */
+  readonly gated?: boolean | undefined
 }): React.ReactElement {
   const t = useT()
   const on = props.entry.value === 'on'
   const label = t(props.act.name)
+  const gated = props.gated === true
   return (
     <div className="superworker-settings-plugin-row is-action">
       <div className="superworker-settings-text">
@@ -474,6 +615,7 @@ function ActionRow(props: {
         role="switch"
         aria-checked={on}
         aria-label={label}
+        disabled={gated}
         onClick={() => props.machine.write(props.act.knob, on ? 'off' : 'on')}
       >
         <span className="superworker-settings-swthumb" />
@@ -483,12 +625,16 @@ function ActionRow(props: {
 }
 
 /**
- * Collapsible advanced section: per-plugin enable/disable toggles for the six pluggable modules.
+ * Collapsible advanced section: the machine defaults of the per-node review, the code kit's own
+ * switch, and the per-plugin enable/disable toggles for the six pluggable modules — the three that
+ * hang under the kit standing grayed while the kit switch reads off.
  * Collapsed by default so the top-level settings page stays clean; expands in place without shifting chrome.
  */
 function AdvancedSection(props: {
   readonly disabledPlugins: readonly PluggablePluginId[]
   readonly machine: MachineLayer
+  /** The machine-layer reading's own entries: where the kit switch's word and each gate come from. */
+  readonly machineEntries: Readonly<Record<string, ConfigEntry>>
   readonly write: (field: PrefField, value: unknown) => void
 }): React.ReactElement {
   const t = useT()
@@ -500,6 +646,23 @@ function AdvancedSection(props: {
    * the button and a fresh document can never disagree about where a machine starts. */
   const factory = PANEL_PREF_DEFAULTS.disabledPlugins
   const atFactory = factory.length === disabledSet.size && factory.every((id) => disabledSet.has(id))
+  /* The per-node review defaults, and the kit's own switch: each drawn only when the machine-layer
+   * reading holds its knob — a reading that predates them draws neither group. */
+  const reviewDefaults = props.machineEntries['node_review_rounds'] !== undefined
+    || props.machineEntries['on_review_limit'] !== undefined
+  const kitPresent = props.machineEntries['code'] !== undefined
+  /* Which plugins hang under the kit: the gate each one's own declaration states, read off the
+   * machine layer the same way the panel's configuration page reads it. */
+  const gateOf = (id: PluggablePluginId): boolean => {
+    const keys = PLUGIN_SWITCH_KEYS[id]
+    if (keys === undefined) return false
+    for (const key of keys) {
+      const entry = props.machineEntries[key]
+      if (entry === undefined) continue
+      return dependencyGateOf(key, entry, props.machineEntries) !== undefined
+    }
+    return false
+  }
 
   const togglePlugin = (id: PluggablePluginId): void => {
     const next = new Set(disabledSet)
@@ -552,12 +715,42 @@ function AdvancedSection(props: {
 
       {expanded ? (
         <div className="superworker-settings-adv-drawer" id="superworker-settings-adv-drawer">
+          {reviewDefaults ? (
+            <React.Fragment>
+              <div className="superworker-settings-adv-group">{t('settings.defaults.label')}</div>
+              <MachineNumberRow
+                knob="node_review_rounds"
+                label="config.row.node_review_rounds.name"
+                desc="settings.defaults.review-rounds.desc"
+                machine={props.machine}
+              />
+              <MachinePickRow
+                knob="on_review_limit"
+                label="config.row.on_review_limit.name"
+                desc="settings.defaults.review-limit.desc"
+                machine={props.machine}
+              />
+            </React.Fragment>
+          ) : null}
+          {kitPresent ? (
+            <React.Fragment>
+              <div className="superworker-settings-adv-group">{t('settings.advanced.group.kit')}</div>
+              <MachineSwitchRow
+                knob="code"
+                id="code"
+                label="settings.plugin.code.name"
+                desc="settings.plugin.code.desc"
+                machine={props.machine}
+              />
+            </React.Fragment>
+          ) : null}
           <div className="superworker-settings-adv-group">{t('settings.advanced.group.workspace')}</div>
           {WORKSPACE_PLUGINS.map((item) => (
             <PluginToggleRow
               key={item.id}
               item={item}
               enabled={!disabledSet.has(item.id)}
+              gated={gateOf(item.id)}
               onToggle={togglePlugin}
               machine={props.machine}
             />
@@ -568,6 +761,7 @@ function AdvancedSection(props: {
               key={item.id}
               item={item}
               enabled={!disabledSet.has(item.id)}
+              gated={gateOf(item.id)}
               onToggle={togglePlugin}
               machine={props.machine}
             />

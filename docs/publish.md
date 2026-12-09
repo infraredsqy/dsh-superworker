@@ -211,15 +211,28 @@ workspace with a live `.superworker/` record (this repository has one):
 - **Settings page**: the band over the rows carries the scope switch — project defaults and one
   pipeline, standing only while the record holds a line, with the picked line's pill and its state
   word beside it in the line scope — and the file each scope writes at the band's right end. The
-  rows stand in three blocks: the frequent ones, then the four automatic-inspection plugins'
-  switches together (a line folds its own into the last block), then the advanced block folded
-  until asked — what a project sets once, then the enabled plugins' thresholds, a switch that is
-  off hiding its limit row. The three inspections that spend the reader's own tokens — the
+  rows stand in five blocks: the frequent ones, then the code kit together — its own switch
+  leading, its knobs and the three plugins that declare it their parent behind it, grayed under
+  the dependency word while the kit switch reads off — then the per-node review rounds in a group
+  of their own, apart from the drained-line acceptance, then the acceptance review's switch, the
+  one inspection that stands alone (a line folds every group into the last block, each under its
+  own subhead), then the advanced block folded until asked — what a project sets once, then the
+  enabled plugins' thresholds, a switch that is off hiding its limit row. Above the project
+  page's rows stands the starter preset's standing, when there is one to say: a project whose
+  explicit preset fields differ from the machine's starter preset gets one quiet line — the
+  project's own settings govern — and a project that states no explicit kit setting gets that
+  line instead, with the one press that writes the current starter preset's fields onto the
+  project layer through the host's own backfill road (one call, so a field naming a plugin this
+  machine has not installed still lands). The three inspections that spend the reader's own tokens — the
   acceptance review, the file split and the test audit — start uninstalled, so the folded block's
   head counts `已启用 3 / 6` on a fresh machine and one press there installs one of them everywhere
   at once (the panel's disabled list is the machine's, not a workspace's); the two still being
   changed lead their own name with a framed blue `实验性` mark (`experimental` in English), which says
-  how settled the feature is and never whether it starts installed. A value set on the scope in hand wears the override ink on
+  how settled the feature is and never whether it starts installed. The folded drawer leads with
+  the machine's own defaults — the per-node review's two knobs and then the kit's switch, each
+  drawn only while the machine's reading holds its knob; the kit's switch is the one switch that
+  is not an installation toggle, and a dependent plugin's toggle stands grayed under the
+  dependency word while it reads off. A value set on the scope in hand wears the override ink on
   its label and leaves the way off this layer as plain text beside the control — reset on the
   project, inherit again on a line — and the folded block wears that ink on its own head while a
   value inside was set here. The four inspections state their own thresholds (1500 lines, 1 review

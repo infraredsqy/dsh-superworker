@@ -66,19 +66,15 @@ export const zh = {
   'gate.manual': '手动节点',
   'gate.checkpoint': '检查点',
 
-  /* ── 插件来源与管线类型 ────────────────────────────────────────────────────────────────────── */
+  /* ── 插件来源 ──────────────────────────────────────────────────────────────────────────────── */
   /* 节点来源是插件写进记录的 `inserted_by` 身份词；这里的短词是它们的中性读法（quiet tag，一句话的
    * 分量，绝不借用状态色）。四个身份词对应随包插件的落点身份，除此之外的来源统一读「自动」；人工
-   * 规划的节点根本没有来源，界面上不为它画任何词。管线类型词只在非默认 `code` 的管线上出现——
-   * `code` 没有词，是类型而非缺词。 */
+   * 规划的节点根本没有来源，界面上不为它画任何词。 */
   'source.review': '验收',
   'source.sw-split': '拆分',
   'source.sw-issue-repair': '修问题',
   'source.sw-test-audit': '测审',
   'source.unknown': '自动',
-  'line.kind.art': '美术',
-  'line.kind.doc': '文档',
-  'line.kind.none': '纯执行',
 
   /* ── The four states an issue can sit in ──────────────────────────────────────────────────── */
   'issue.open': '未解决',
@@ -146,13 +142,30 @@ export const zh = {
   'settings.answer.label': '术语解释级别',
   'settings.answer.desc': '汇报时对专业术语的解释方式：plain 附带通俗说明，technical 仅用术语（可按项目覆盖）。',
   'settings.answer.no-session': '未连接到超级工坊服务，暂无法读取或修改全局配置。',
+  /* The starter-preset row: the one machine-layer choice that decides what *new* workspaces begin
+   * with. The two presets' names are shared words (`common.preset.*`), said the same way on the
+   * panel's own configuration page and in the tour. */
+  'settings.preset.label': '新工作区默认起手方式',
+  'settings.preset.desc': '选择新工作区初始化时使用的起手模板：代码工程按软件项目配置，办公通用则关闭代码套件与整线验收。已立项目不受影响。',
+  /* The folded drawer's machine defaults: the per-node review's two knobs, named by the same words
+   * the project configuration page uses, with a machine-flavored sentence under each. */
+  'settings.defaults.label': '通用默认项',
+  'settings.defaults.review-rounds.desc': '本机新工作区的单节点复审轮数默认值：0 直通，unlimited 不限；可按项目或管线覆盖。',
+  'settings.defaults.review-limit.desc': '复审到顶仍有未解决项时的默认处理：stop 停手上报，continue 记录后继续；可按项目或管线覆盖。',
   'settings.advanced.label': '高级设置',
   'settings.advanced.desc': '按需启用或停用工坊内的功能模块。停用后将隐藏对应界面入口与技能，但不删除本地记录。',
   'settings.advanced.summary': '已启用 {enabled} / {total}',
+  'settings.advanced.group.kit': '代码工程套件',
   'settings.advanced.group.workspace': '工作区与记录',
   'settings.advanced.group.hooks': '自动巡检',
   'settings.advanced.footer': '更改立即生效；停用后仅隐藏入口与技能，保留已有记录。',
   'settings.advanced.reset': '恢复默认',
+  /* The kit's own switch: not an installation toggle (the kit always ships), but the machine-layer
+   * word the dependent plugins' grayed state reads. */
+  'settings.plugin.code.name': '代码工程套件',
+  'settings.plugin.code.desc': '未单独设置时按代码工程运行；关闭后，依赖它的巡检插件不再触发。',
+  /* The word a dependent plugin wears while the kit is off: the parent it waits for, said once. */
+  'settings.plugin.needs-kit': '依赖代码套件',
   'settings.plugin.issue.name': '问题池',
   'settings.plugin.issue.desc': '收集待修问题，在问题页维护它们的权重与状态。',
   'settings.plugin.issue.act.name': '权重超限自动修复',
@@ -189,6 +202,10 @@ export const zh = {
   'common.unset': '未设置',
   'common.global': '全局',
   'common.expand-more': '展开其余 {count} 条',
+  /* The two starter presets' names, said the same way wherever the choice stands: the settings
+   * page's row, the panel's preset line, and the tour's choice step. */
+  'common.preset.code': '代码工程',
+  'common.preset.general': '办公 / 通用',
 
   /* ── The node board: one reading, three drawings ──────────────────────────────────────────── */
   /* The band over the drawings says which one is in front, and its right end counts what is in
@@ -315,12 +332,15 @@ export const zh = {
   'config.scope.project': '项目默认',
   'config.scope.line': '单条管线',
   'config.section.common': '常用',
+  'config.section.kit': '代码工程套件',
+  'config.section.node-review': '单节点复审',
   'config.section.auto': '自动巡检',
   'config.section.line.common': '管线常用',
+  'config.section.line.auto': '自动巡检 / 整线终验收',
   'config.section.advanced': '高级设置',
   'config.section.advanced.caption': '初始化设定与已启用巡检插件的数值阈值',
-  'config.section.line.advanced': '自动巡检覆盖',
-  'config.section.line.advanced.caption': '仅当需要为当前管线单独调整巡检开关或阈值时展开',
+  'config.section.line.advanced': '管线覆盖',
+  'config.section.line.advanced.caption': '仅当需要为当前管线单独调整套件、复审或巡检设置时展开',
   'config.section.project-settings': '项目设定',
   'config.section.thresholds': '巡检触发阈值',
   'config.section.line.thresholds': '巡检阈值覆盖（留空即继承项目）',
@@ -331,8 +351,14 @@ export const zh = {
   'config.action.use-recommended': '使用推荐值（{value}）',
   'config.action.reset': '重置',
   'config.action.inherit': '恢复继承',
-  'config.line.only-applies': '（仅 {kinds} 生效）',
-  /* The review round cap's empty box: the engine's own "no bound" word, said in the reader's. */
+  /* The dependency word a gated row wears beside its name: the parent it waits for, as the record
+   * spells the knob. */
+  'config.dep.hint': '依赖 {knob}',
+  /* The starter-preset standing's two lines, above the project page's rows: which template the
+   * project drifts from, and the older project's missing kit setting with its one press. */
+  'config.preset.differs': '当前项目配置与全局起手模板（{preset}）不一致，本会话以项目配置为准。',
+  'config.preset.legacy': '该项目未明确声明 code 设置（旧版项目），依赖代码套件的巡检插件不会触发。',
+  'config.preset.complete': '按起手模板补齐',
   'config.unlimited': '不限制',
   /* A line's limit rows read the chain, so their empty box names the layer the value comes from. */
   'config.threshold.inherit': '继承项目',
@@ -347,12 +373,23 @@ export const zh = {
   'config.toggle.on': '开',
   'config.toggle.off': '关',
   'config.unregistered-caption': '暂无说明，输入值由引擎校验',
-  'config.row.answer.name': '术语解释级别',
-  'config.row.answer.caption': 'plain 附带通俗解释，technical 仅使用专业术语',
-  'config.row.worktree_mode.name': 'Worktree 隔离模式',
-  'config.row.worktree_mode.caption': '控制节点任务是否在独立的 Git worktree 中执行',
+  /* The code kit's rows: the kit switch leads its block, its two knobs follow, and the per-node
+   * review knobs stand in a group of their own — the node's own convergence, never read as the
+   * drained-line acceptance. */
+  'config.row.code.name': '启用代码工程',
+  'config.row.code.caption': '控制本项目是否按代码工程运行：关闭后依赖它的巡检插件一并失效',
   'config.row.test_tier.name': '测试范围',
   'config.row.test_tier.caption': 'full 运行完整测试套件，minimal 仅运行核心检查项',
+  'config.row.doc_sync.name': '文档同步',
+  'config.row.doc_sync.caption': '节点收尾时是否让文档与代码改动保持同步',
+  'config.row.answer.name': '术语解释级别',
+  'config.row.answer.caption': 'plain 附带通俗解释，technical 仅使用专业术语',
+  'config.row.node_review_rounds.name': '单节点复审轮数',
+  'config.row.node_review_rounds.caption': '单个节点内部独立复审的最大轮数：0 直通，unlimited 不限（整线终验收的轮数是另一项设置）',
+  'config.row.on_review_limit.name': '复审到顶时',
+  'config.row.on_review_limit.caption': '有限轮复审结束仍有未解决项：stop 停手上报，continue 记录后继续收尾',
+  'config.row.worktree_mode.name': 'Worktree 隔离模式',
+  'config.row.worktree_mode.caption': '控制节点任务是否在独立的 Git worktree 中执行',
   'config.row.max_agents.name': '并发 Subagent 上限',
   'config.row.max_agents.caption': '单个会话内允许同时运行的子代理最大数量',
   'config.row.parallel.name': '管线默认并发数',
@@ -367,20 +404,19 @@ export const zh = {
   'config.row.test_audit.caption': '节点完成时若完整测试耗时超限，自动插入精简节点',
   'config.row.test_seconds_limit.name': '测试耗时上限（秒）',
   'config.row.test_seconds_limit.caption': '触发测试精简的完整套件耗时阈值，清空则回落到出厂值',
-  'config.row.review_auto.name': '管线完成后自动总验收',
-  'config.row.review_auto.caption': '管线排空时自动插入验收节点，对照规划意图做整线验收后归档',
-  'config.row.max_review_rounds.name': '最大自动验收轮次',
-  'config.row.max_review_rounds.caption': '自动验收最多进行的轮数，上限那一轮只判不再加节点；留空则不限制',
+  'config.row.review_auto.name': '整线终验收自动插入',
+  'config.row.review_auto.caption': '管线排空时自动插入验收节点，对照规划意图做整线终验收后归档',
+  'config.row.max_review_rounds.name': '整线终验收轮数上限',
+  'config.row.max_review_rounds.caption': '整线终验收最多进行的轮数，上限那一轮只判不再加节点；留空则不限制（单节点复审的轮数是另一项设置）',
   'config.row.file_split.name': '大文件自动拆分',
   'config.row.file_split.caption': '节点完成时若其改动过的源码文件超过行数阈值，自动插入拆分节点评估',
   'config.row.split_line_threshold.name': '文件行数阈值',
   'config.row.split_line_threshold.caption': '改动过的源码文件达到该行数才触发拆分评估',
   'config.row.model.name': '管线默认模型',
   'config.row.model.caption': '本项目各管线会话使用的模型，留空则沿用 DSH 自己的默认模型',
-  /* The line category's rows: the engine's own line-layer knobs, then the plugin knobs a line may
-   * carry — the knobs keep the names the project rows use, and speak these captions under the picker. */
-  'config.line.row.kind.name': '管线类型',
-  'config.line.row.kind.caption': '这条线的工作类型：code 写代码、art 做美术、doc 写文档、none 纯执行（不询问任何按类型订阅的插件）',
+  /* The line category's rows: the engine's own line-layer knobs, then the kit's, the per-node
+   * review's and the plugin knobs a line may carry — the knobs keep the names the project rows use,
+   * and speak these captions under the picker. */
   'config.line.row.when_shelved.name': '节点未交付处理',
   'config.line.row.when_shelved.caption': '节点未交付时，管线暂停等待（stop）或搁置后继续（continue）',
   'config.line.row.parallel.name': '管线最大并发数',
@@ -391,12 +427,17 @@ export const zh = {
    * own layer inherits whatever DSH itself opens a session with. */
   'config.model.inherit': '继承项目配置',
   'config.model.host-default': '跟随 DSH 默认模型',
+  'config.line.row.code.caption': '该管线是否携带代码工程套件，设置后覆盖项目配置',
+  'config.line.row.test_tier.caption': '该管线的验证档位，留空则继承项目配置',
+  'config.line.row.doc_sync.caption': '该管线节点收尾是否同步文档，留空则继承项目配置',
+  'config.line.row.node_review_rounds.caption': '该管线内单个节点的复审轮数上限，留空则继承项目配置',
+  'config.line.row.on_review_limit.caption': '该管线内复审到顶时的处理动作，留空则继承项目配置',
   'config.line.row.issue_pool.caption': '该管线节点完成时是否检查问题池权重，设置后覆盖项目配置',
   'config.line.row.issue_pool_weight_limit.caption': '该管线专属的问题池权重阈值，留空则继承项目配置',
   'config.line.row.test_audit.caption': '该管线节点完成时是否检查测试耗时，设置后覆盖项目配置',
   'config.line.row.test_seconds_limit.caption': '该管线专属的测试耗时阈值（秒），留空则继承项目配置',
-  'config.line.row.review_auto.caption': '该管线排空时是否自动插入验收节点，设置后覆盖项目配置；none 线需在此层显式开启',
-  'config.line.row.max_review_rounds.caption': '该管线专属的自动验收轮数上限，留空则继承项目配置',
+  'config.line.row.review_auto.caption': '该管线排空时是否自动插入验收节点（整线终验收），设置后覆盖项目配置',
+  'config.line.row.max_review_rounds.caption': '该管线专属的整线终验收轮数上限，留空则继承项目配置',
   'config.line.row.file_split.caption': '该管线节点完成时是否检查大文件并插入拆分节点，设置后覆盖项目配置',
   'config.line.row.split_line_threshold.caption': '该管线专属的文件行数阈值，留空则继承项目配置',
 
@@ -573,12 +614,18 @@ export const zh = {
   'failure.unstated': '这次操作没有成功，也没有说出原因。',
 
   /* ── First-run Quick Start tour ───────────────────────────────────────────────────────────── */
-  /* The five screens' words, in the order the card walks them. The two-line bodies are two keys
+  /* The six screens' words, in the order the card walks them. The two-line bodies are two keys
    * each: the break is layout, not phrasing, so it does not belong inside a translated string. */
   'guide.door': '快速开始',
   'tour.s1.title': '欢迎来到超级工坊！🎉',
   'tour.s1.body1': '只要把想法交给超级工坊，它就会协助你敲定细节，将任务拆分到子会话中进行。',
   'tour.s1.body2': '花一分钟，看看怎么用吧！',
+  /* The choice step: the two presets' names come from the shared words (`common.preset.*`), so this
+   * screen only owns its title, its sentence and the two cards' one-liners. */
+  'tour.preset.title': '选择你的起手方式',
+  'tour.preset.body': '新工作区会按所选模板初始化；之后随时可以在设置里更改。',
+  'tour.preset.code.desc': '代码、测试与整线验收全开',
+  'tour.preset.general.desc': '不携带代码套件与自动验收',
   'tour.s2.title': '从右下角的 + 开始',
   'tour.s2.lead': '点开 +，调用最关键的两个技能：',
   'tour.s2.route': '将你的想法变为计划；',
@@ -603,8 +650,8 @@ export const zh = {
   'tour.start.lead': '用 ',
   'tour.start.after': ' 开始',
   /* ── The Quick Start tour's stage ─────────────────────────────────────────────────────────── */
-  /* The five screens the tour card draws above its words: the mini-panel each one is about, the
-   * labels inside it, and screen 5's own little conversation. Words the panel already speaks
+  /* The six screens the tour card draws above its words: the mini-panel each one is about, the
+   * labels inside it, and the last screen's own little conversation. Words the panel already speaks
    * elsewhere (the four view tabs, `检查点`, `已交付`) are asked for under those keys, not here. */
   'tour.stage.welcome.node1.label': '说出想法',
   'tour.stage.welcome.node1.sub': '一句话就够',

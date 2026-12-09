@@ -1,6 +1,6 @@
 /**
- * The tour card's stage: the five sections drawn above its words, in the class names `tour.css`
- * already carries. Screen 5's conversation is a timeline, so it is the one that keeps state.
+ * The tour card's stage: the six sections drawn above its words, in the class names `tour.css`
+ * already carries. Screen 6's conversation is a timeline, so it is the one that keeps state.
  */
 import * as React from 'react'
 import { useT } from './locale.ts'
@@ -47,7 +47,34 @@ export function TourSceneWelcome(props: { readonly state: SceneState }): React.R
   )
 }
 
-/** Screen 2 — the corner `+`, the two session doors it stands up, and the session one opens. */
+/** Screen 2 — the two starter presets the card asks between, named the way the panel names them. */
+export function TourScenePreset(props: { readonly state: SceneState }): React.ReactElement {
+  const t = useT()
+  return (
+    <section className={sceneClass('superworker-tour-sp', props.state)}>
+      <div className="superworker-tour-sp-cards">
+        <div className="superworker-tour-sp-card is-code">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M8.5 8 4.5 12l4 4" />
+            <path d="M15.5 8l4 4-4 4" />
+          </svg>
+          <div className="superworker-tour-sp-name">{t('common.preset.code')}</div>
+          <div className="superworker-tour-sp-sub">{t('tour.preset.code.desc')}</div>
+        </div>
+        <div className="superworker-tour-sp-card is-general">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="5" y="4" width="14" height="16" rx="2" />
+            <path d="M9 9h6M9 13h6M9 17h3.5" />
+          </svg>
+          <div className="superworker-tour-sp-name">{t('common.preset.general')}</div>
+          <div className="superworker-tour-sp-sub">{t('tour.preset.general.desc')}</div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** Screen 3 — the corner `+`, the two session doors it stands up, and the session one opens. */
 export function TourScenePlus(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (
@@ -75,7 +102,7 @@ export function TourScenePlus(props: { readonly state: SceneState }): React.Reac
   )
 }
 
-/** Screen 3 — `当前`: the main agent's turn-by-turn room and the two subagents it dispatched. */
+/** Screen 4 — `当前`: the main agent's turn-by-turn room and the two subagents it dispatched. */
 export function TourSceneCurrent(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (
@@ -108,7 +135,7 @@ export function TourSceneCurrent(props: { readonly state: SceneState }): React.R
   )
 }
 
-/** Screen 4 — `概览`: the whole route, and the hop to the delivered list. */
+/** Screen 5 — `概览`: the whole route, and the hop to the delivered list. */
 export function TourSceneOverview(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (
@@ -150,7 +177,7 @@ export function TourSceneOverview(props: { readonly state: SceneState }): React.
   )
 }
 
-/** How screen 5's conversation stands at one instant. */
+/** How screen 6's conversation stands at one instant. */
 interface GoFrame {
   readonly question: boolean
   readonly answer: boolean
@@ -203,7 +230,7 @@ function prefersStill(): boolean {
   }
 }
 
-/** Screen 5 — a session: a question, its answer, and the idea typed into the box at the bottom. */
+/** Screen 6 — a session: a question, its answer, and the idea typed into the box at the bottom. */
 export function TourSceneGo(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   const idea = t('tour.stage.go.idea')

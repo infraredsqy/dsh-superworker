@@ -12,10 +12,12 @@
  *
  * A page is read in one of two scopes, and the scope decides what the rows are: the project's own
  * defaults (`config list`) or the chain one line can see (`config list --cycle`). The frequent rows
- * stand first; the four automatic-inspection plugins stand together as switches, each pair grown
- * from the declaration (the switch and the limit it fires on); and everything a reader sets once
- * at project birth — plus the enabled plugins' limits — folds into the advanced block. A plugin
- * whose switch is off hides its limit row: nothing is asked of a plugin that is not on.
+ * stand first; the code kit stands together — its own knobs and the plugins that declare it their
+ * parent, each grayed with its dependency word while the parent is off; the per-node review rounds
+ * stand in a group of their own, apart from the drained-line acceptance the inspection block holds;
+ * and everything a reader sets once at project birth — plus the enabled plugins' limits — folds into
+ * an advanced block that starts closed. A plugin whose switch is off hides its limit row: nothing is
+ * asked of a plugin that is not on.
  *
  * The names a row carries are dictionary KEYS, never the words themselves: which language they read
  * in is decided where the row is drawn, by the translator handed to {@link rowWords}.
@@ -56,27 +58,93 @@ export const SCOPE_WORDS: Readonly<Record<ConfigScope, WordKey>> = {
 export const UNLIMITED_VALUE = 'unlimited'
 
 /**
+ * The two starter presets' field tables, as the values a one-press completion writes onto the
+ * project layer. The engine owns the table; this copy exists because the browser half cannot reach
+ * the engine's module, and the guard test in `tests/` reads both and refuses a drift — the table is
+ * stated once per side, and never silently.
+ */
+export type StarterPresetName = 'code' | 'general'
+
+export const PRESET_FIELDS: Readonly<Record<StarterPresetName, Readonly<Record<string, string>>>> = {
+  code: { code: 'on', node_review_rounds: 'unlimited', review_auto: 'on' },
+  general: { code: 'off', node_review_rounds: '0', review_auto: 'off' },
+}
+
+/** Whether the kit's switch is in force on the chain a reading states: absent predates the kit, and gates nothing. */
+function kitSwitchOf(entries: Readonly<Record<string, ConfigEntry>>): ConfigEntry | undefined {
+  return entries['code']
+}
+
+/** The install switch keys the settings drawer's plugin rows read on the machine layer, first present wins (the issue plugin's older spelling last). */
+export const PLUGIN_SWITCH_KEYS: Readonly<Record<string, readonly string[]>> = {
+  issue: ['issue_pool', 'issue_repair'],
+  'file-split': ['file_split'],
+  'test-audit': ['test_audit'],
+}
+
+/**
+ * The dependency gate one row stands behind. A gate on a row says the parent it waits for is not
+ * in force on this chain: the control draws grayed and carries the dependency word, because the
+ * engine's own gate silences the plugin before it would ever fire.
+ */
+export interface ConfigGate {
+  /** The parent knob the row waits for, as the record spells it. */
+  readonly knob: string
+}
+
+/** Whether the row's own declaration lets the chain's parent gate close on it. */
+export function dependencyGateOf(
+  key: string,
+  entry: ConfigEntry | undefined,
+  entries: Readonly<Record<string, ConfigEntry>>,
+): ConfigGate | undefined {
+  if (key === 'code') return undefined
+  const declared = entry?.requires
+  if (declared !== undefined) {
+    for (const parent of declared) {
+      const knob = entries[parent]
+      if (knob === undefined || knob.value !== 'on') return { knob: parent }
+    }
+    return undefined
+  }
+  /* The kit's own remaining knobs have no `requires` cell of their own — they are the kit — but
+   * they are inert while the kit switch reads off, and the row says so the same way. A reading
+   * that prints no kit switch predates the kit, and gate nothing. */
+  if (KIT_KNOB_KEYS.includes(key)) {
+    const kit = kitSwitchOf(entries)
+    if (kit !== undefined && kit.value !== 'on') return { knob: 'code' }
+  }
+  return undefined
+}
+
+/**
  * The plugins a project can turn on, as the two knobs each declares: the switch that enables it and
  * the numeric limit it fires on. The list is this table's — the same table that names the knobs —
  * because a reading cannot pair a switch with its limit: the declaration states each knob on its
- * own, and no cell says "these two are one plugin". The pairing is what the 自动巡检 block is made
- * of, so it is stated once, beside the row table it names.
+ * own, and no cell says "these two are one plugin". The pairing is what the blocks are made of, so
+ * it is stated once, beside the row table it names.
  *
  * `switches` is a list because the issue plugin once declared the older key `issue_repair`: a
  * reading prints one switch or the other, never both, and the first one present is the plugin's.
+ *
+ * `parent` names the kit the plugin hangs under (the declaration's own `requires`): such a plugin's
+ * switch stands in the kit's block and grayed while that parent is off, instead of in the
+ * inspection block.
  */
 export interface ConfigPlugin {
   /** The switch keys this plugin has been declared under, oldest last; the first one present in a reading wins. */
   readonly switches: readonly string[]
   /** The numeric limit the plugin fires on. */
   readonly limit: string
+  /** The parent kit the plugin's declaration hangs it under; absent on a standalone inspection. */
+  readonly parent?: string
 }
 
 export const CONFIG_PLUGINS: readonly ConfigPlugin[] = [
-  { switches: ['issue_pool', 'issue_repair'], limit: 'issue_pool_weight_limit' },
-  { switches: ['test_audit'], limit: 'test_seconds_limit' },
+  { switches: ['issue_pool', 'issue_repair'], limit: 'issue_pool_weight_limit', parent: 'code' },
+  { switches: ['test_audit'], limit: 'test_seconds_limit', parent: 'code' },
   { switches: ['review_auto'], limit: 'max_review_rounds' },
-  { switches: ['file_split'], limit: 'split_line_threshold' },
+  { switches: ['file_split'], limit: 'split_line_threshold', parent: 'code' },
 ]
 
 /**
@@ -97,6 +165,8 @@ export interface ConfigPlug {
   readonly recommended: string | null
   /** On, and no limit stated anywhere in the chain: the row warns, and the folded block says so. */
   readonly warning: boolean
+  /** The parent kit is not in force: the rows draw grayed and warn about nothing. */
+  readonly gated: boolean
 }
 
 export interface ConfigRow {
@@ -123,6 +193,8 @@ export interface ConfigRow {
   readonly blankUnlimited?: true
   /** The automatic-inspection plugin this switch or limit row belongs to; absent on ordinary rows. */
   readonly plug?: ConfigPlug
+  /** The parent this row waits for is not in force: the control draws grayed with the dependency word. Absent when nothing gates the row. */
+  readonly gate?: ConfigGate
 }
 
 /** The advanced block of one page: the rows folded under its head, and the enabled plugins' limits inside it. */
@@ -143,7 +215,11 @@ export interface ConfigPage {
   readonly scope: ConfigScope
   /** The frequent rows: what a reader changes week to week. */
   readonly common: readonly ConfigRow[]
-  /** The automatic-inspection switches, in their own block. Empty on the line page, which folds them into `advanced`. */
+  /** The code kit's own rows: the kit switch, its knobs, and the switches of the plugins that declare it their parent. */
+  readonly kit: readonly ConfigRow[]
+  /** The per-node review rows: the round cap and the on-limit action — the node's own convergence, not the drained-line acceptance. */
+  readonly review: readonly ConfigRow[]
+  /** The standalone inspection switches, in their own block. Empty on the line page, which folds them into `advanced`. */
   readonly plugins: readonly ConfigRow[]
   readonly advanced: ConfigAdvanced
   /** A plugin is on, asked, and states no limit: the folded head warns while a limit is missing. */
@@ -166,16 +242,42 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     caption: 'config.row.worktree_mode.caption',
     kind: 'pick',
   },
+  code: {
+    key: 'code',
+    name: 'config.row.code.name',
+    caption: 'config.row.code.caption',
+    kind: 'toggle',
+  },
   test_tier: {
     key: 'test_tier',
     name: 'config.row.test_tier.name',
     caption: 'config.row.test_tier.caption',
     kind: 'pick',
   },
+  doc_sync: {
+    key: 'doc_sync',
+    name: 'config.row.doc_sync.name',
+    caption: 'config.row.doc_sync.caption',
+    kind: 'toggle',
+  },
   answer: {
     key: 'answer',
     name: 'config.row.answer.name',
     caption: 'config.row.answer.caption',
+    kind: 'pick',
+  },
+  node_review_rounds: {
+    key: 'node_review_rounds',
+    name: 'config.row.node_review_rounds.name',
+    caption: 'config.row.node_review_rounds.caption',
+    kind: 'num',
+    min: 0,
+    blankUnlimited: true,
+  },
+  on_review_limit: {
+    key: 'on_review_limit',
+    name: 'config.row.on_review_limit.name',
+    caption: 'config.row.on_review_limit.caption',
     kind: 'pick',
   },
   model: {
@@ -257,8 +359,14 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
 /** The frequent rows of the project page, in the order readers meet them. */
 export const PROJECT_COMMON_KEYS: readonly string[] = ['model', 'max_agents', 'parallel']
 
+/** The code kit's own knobs, in the order readers meet them; the kit switch leads. */
+export const KIT_KNOB_KEYS: readonly string[] = ['code', 'test_tier', 'doc_sync']
+
+/** The per-node review rows, in the order readers meet them: the node's own convergence, distinct from the drained-line acceptance. */
+export const PROJECT_REVIEW_KEYS: readonly string[] = ['node_review_rounds', 'on_review_limit']
+
 /** The project's initialisation settings: set once when the project is born, then left alone. */
-export const PROJECT_SETTINGS_KEYS: readonly string[] = ['worktree_mode', 'test_tier', 'answer']
+export const PROJECT_SETTINGS_KEYS: readonly string[] = ['worktree_mode', 'answer']
 
 /** The frequent rows of a line's page, in the order readers meet them. */
 export const LINE_COMMON_KEYS: readonly string[] = ['model', 'parallel', 'when_shelved']
@@ -296,8 +404,13 @@ const KNOWN_LINE_ROWS: Readonly<Record<string, ConfigRow>> = {
   },
 }
 
-/** The plugin knobs a line may carry, with the line-flavored caption each speaks under the line picker. */
-const KNOWN_LINE_PLUGIN_CAPTIONS: Readonly<Record<string, WordKey>> = {
+/** The knobs a line may carry beyond its own three, with the line-flavored caption each speaks under the line picker: the kit's knobs, the per-node review knobs, and the plugin knobs. */
+const KNOWN_LINE_CAPTIONS: Readonly<Record<string, WordKey>> = {
+  code: 'config.line.row.code.caption',
+  test_tier: 'config.line.row.test_tier.caption',
+  doc_sync: 'config.line.row.doc_sync.caption',
+  node_review_rounds: 'config.line.row.node_review_rounds.caption',
+  on_review_limit: 'config.line.row.on_review_limit.caption',
   issue_repair: 'config.line.row.issue_pool.caption',
   issue_pool: 'config.line.row.issue_pool.caption',
   issue_pool_weight_limit: 'config.line.row.issue_pool_weight_limit.caption',
@@ -360,11 +473,13 @@ function recommendedText(value: ConfigEntry['recommended']): string | null {
 }
 
 /**
- * One plugin's reading, grown from the chain: the pair of knobs, whether the switch is on, and
- * whether the chain states a limit at all. Every printed plugin is asked on every page — the engine
- * no longer subscribes a plugin to line kinds (the retired `kind` cell is gone, and a plugin's
- * dependency is its own `requires`, the reading's `plugin` and `requires` cells carry it) — so there
- * is no per-page asking judgment left to make here.
+ * One plugin's reading, grown from the chain: the pair of knobs, whether the switch is on, whether
+ * the chain states a limit at all, and whether the plugin's parent stands in the way. Every printed
+ * plugin is asked on every page — the engine no longer subscribes a plugin to line kinds (the
+ * retired `kind` cell is gone, and a plugin's dependency is its own `requires`, the reading's
+ * `plugin` and `requires` cells carry it) — so there is no per-page asking judgment left to make
+ * here. A gated plugin warns about nothing: the parent being off is the stated reason it cannot
+ * fire, not a missing limit.
  */
 function pluginReadingOf(
   plugin: ConfigPlugin,
@@ -376,7 +491,8 @@ function pluginReadingOf(
   const limitEntry = entries[plugin.limit]
   const limitUnset = unstated(limitEntry?.value)
   const on = switchEntry?.value === 'on'
-  const warning = on && limitUnset && limitEntry !== undefined
+  const gate = dependencyGateOf(switchKey, switchEntry, entries)
+  const warning = !gate && on && limitUnset && limitEntry !== undefined
   const plug: ConfigPlug = {
     switchKey,
     limitKey: plugin.limit,
@@ -384,6 +500,7 @@ function pluginReadingOf(
     limitUnset,
     recommended: recommendedText(limitEntry?.recommended),
     warning,
+    gated: gate !== undefined,
   }
   return { switchKey, switchEntry, limitKey: plugin.limit, limitEntry, plug }
 }
@@ -395,17 +512,23 @@ function rowFor(known: ConfigRow, entry: ConfigEntry | undefined): ConfigRow {
   return options !== undefined && options.length > 0 ? { ...known, options } : { ...known, kind: 'text' }
 }
 
-/** The automatic-inspection switch row: the plugin's name and sentence, one name under both scopes. */
+/** Lay the gate a row's own reading states onto the row: a closed gate draws grayed with its dependency word. */
+function withGate(row: ConfigRow, entry: ConfigEntry | undefined, entries: Readonly<Record<string, ConfigEntry>>): ConfigRow {
+  const gate = dependencyGateOf(row.key, entry, entries)
+  return gate === undefined ? row : { ...row, gate }
+}
+
+/** The kit switch row: the plugin's name and sentence, one name under both scopes. */
 function pluginSwitchRowOf(reading: PluginReading, scope: ConfigScope): ConfigRow {
   const base = KNOWN_CONFIG_ROWS[reading.switchKey] ?? unregisteredRow(reading.switchKey)
-  const caption = scope === 'line' ? KNOWN_LINE_PLUGIN_CAPTIONS[reading.switchKey] ?? base.caption : base.caption
+  const caption = scope === 'line' ? KNOWN_LINE_CAPTIONS[reading.switchKey] ?? base.caption : base.caption
   return rowFor({ ...base, caption, plug: reading.plug }, reading.switchEntry)
 }
 
 /** The plugin's limit row: the numeric knob it fires on, with the line-flavored sentence on the line page. */
 function pluginLimitRowOf(reading: PluginReading, scope: ConfigScope): ConfigRow {
   const base = KNOWN_CONFIG_ROWS[reading.limitKey] ?? unregisteredRow(reading.limitKey)
-  const caption = scope === 'line' ? KNOWN_LINE_PLUGIN_CAPTIONS[reading.limitKey] ?? base.caption : base.caption
+  const caption = scope === 'line' ? KNOWN_LINE_CAPTIONS[reading.limitKey] ?? base.caption : base.caption
   return rowFor({ ...base, caption, plug: reading.plug }, reading.limitEntry)
 }
 
@@ -426,6 +549,35 @@ function rowsOfKeys(
   return rows
 }
 
+/** The kit block's rows for one scope: the kit's own knobs, then the parented plugins' switches, each gated off the chain it was read from. The knobs speak the line-flavored caption under the line picker. */
+function kitRowsOf(entries: Readonly<Record<string, ConfigEntry>>, scope: ConfigScope): readonly ConfigRow[] {
+  const knobs = rowsOfKeys(KIT_KNOB_KEYS, entries, (key) => {
+    const known = KNOWN_CONFIG_ROWS[key]
+    if (known === undefined) return undefined
+    const caption = scope === 'line' ? KNOWN_LINE_CAPTIONS[key] ?? known.caption : known.caption
+    return { ...known, caption }
+  }).map((row) => withGate(row, entries[row.key], entries))
+  const switches: ConfigRow[] = []
+  for (const plugin of CONFIG_PLUGINS) {
+    if (plugin.parent === undefined) continue
+    const reading = pluginReadingOf(plugin, entries)
+    if (reading === null) continue
+    const row = pluginSwitchRowOf(reading, scope)
+    switches.push(reading.plug.gated ? { ...row, gate: { knob: plugin.parent } } : row)
+  }
+  return [...knobs, ...switches]
+}
+
+/** The per-node review rows for one scope: the node's own convergence knobs, distinct from the drained-line acceptance. */
+function reviewRowsOf(entries: Readonly<Record<string, ConfigEntry>>, scope: ConfigScope): readonly ConfigRow[] {
+  return rowsOfKeys(PROJECT_REVIEW_KEYS, entries, (key) => {
+    const known = KNOWN_CONFIG_ROWS[key]
+    if (known === undefined) return undefined
+    const caption = scope === 'line' ? KNOWN_LINE_CAPTIONS[key] ?? known.caption : known.caption
+    return { ...known, caption }
+  }).map((row) => withGate(row, entries[row.key], entries))
+}
+
 /**
  * The page that key does not fit anywhere else on: a key this table knows but the scope has no place
  * for, and every key it does not know at all. Drawn with the table's description where there is one,
@@ -435,9 +587,9 @@ function leftoverRowOf(key: string, entry: ConfigEntry, scope: ConfigScope): Con
   if (scope === 'line') {
     const line = KNOWN_LINE_ROWS[key]
     if (line !== undefined) return rowFor(line, entry)
-    const pluginCaption = KNOWN_LINE_PLUGIN_CAPTIONS[key]
+    const lineCaption = KNOWN_LINE_CAPTIONS[key]
     const known = KNOWN_CONFIG_ROWS[key]
-    if (known !== undefined) return rowFor(pluginCaption === undefined ? known : { ...known, caption: pluginCaption }, entry)
+    if (known !== undefined) return rowFor(lineCaption === undefined ? known : { ...known, caption: lineCaption }, entry)
     return rowFor(unregisteredRow(key), entry)
   }
   const known = KNOWN_CONFIG_ROWS[key]
@@ -450,19 +602,38 @@ function anyOverridden(rows: readonly ConfigRow[], entries: Readonly<Record<stri
 }
 
 /**
- * This project's page: the frequent settings, the four inspection switches, and the folded block of
- * initialisation settings plus the enabled plugins' limits. Every key the reading prints lands in
- * exactly one of them.
+ * This project's page: the frequent settings, the code kit's block, the per-node review block, the
+ * standalone inspection switch, and the folded block of initialisation settings plus the enabled
+ * plugins' limits. Every key the reading prints lands in exactly one of them.
  * @param entries - The key to "value + layer (+ candidates, layers)" table read out of `config list`.
  */
 export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): ConfigPage {
   const scope: ConfigScope = 'project'
-  const placed = new Set<string>([...PROJECT_COMMON_KEYS, ...PROJECT_SETTINGS_KEYS])
+  const placed = new Set<string>([...PROJECT_COMMON_KEYS, ...PROJECT_SETTINGS_KEYS, ...KIT_KNOB_KEYS, ...PROJECT_REVIEW_KEYS])
   const common = rowsOfKeys(PROJECT_COMMON_KEYS, entries, (key) => KNOWN_CONFIG_ROWS[key])
+  const kit = kitRowsOf(entries, scope)
+  for (const row of kit) placed.add(row.key)
+  const review = reviewRowsOf(entries, scope)
   const plugins: ConfigRow[] = []
   const thresholds: ConfigRow[] = []
   let warning = false
   for (const plugin of CONFIG_PLUGINS) {
+    if (plugin.parent !== undefined) {
+      /* A parented plugin's switch stands in the kit's block; its limit follows the same fate as any
+       * other pair's. The switch key stays claimed here either way. */
+      const reading = pluginReadingOf(plugin, entries)
+      if (reading !== null) {
+        if (reading.plug.warning) warning = true
+        if (reading.plug.on && reading.limitEntry !== undefined) {
+          placed.add(reading.limitKey)
+          const row = pluginLimitRowOf(reading, scope)
+          thresholds.push(reading.plug.gated ? { ...row, gate: { knob: plugin.parent } } : row)
+        } else {
+          placed.add(reading.limitKey)
+        }
+      }
+      continue
+    }
     const reading = pluginReadingOf(plugin, entries)
     if (reading === null) continue
     placed.add(reading.switchKey)
@@ -486,6 +657,8 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
   return {
     scope,
     common,
+    kit,
+    review,
     plugins,
     advanced: {
       rows,
@@ -497,9 +670,10 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
 }
 
 /**
- * This line's page: the engine's own line knobs first, then the folded block holding the inspection
- * switches (line statements of the same four plugins), the keys no other block took, and the enabled
- * plugins' limits — the line's own statements of them, or nothing where it inherits.
+ * This line's page: the engine's own line knobs first, then the folded block holding the kit's rows,
+ * the per-node review rows, the switches of the plugins that take a line statement, the keys no
+ * other block took, and the enabled plugins' limits — the line's own statements of them, or nothing
+ * where it inherits.
  *
  * Only keys the declaration lets a line carry get a row here: a wide-only knob is not a line setting,
  * and drawing it would offer a write the tool refuses.
@@ -509,10 +683,35 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
   const scope: ConfigScope = 'line'
   const placed = new Set<string>(LINE_COMMON_KEYS)
   const common = rowsOfKeys(LINE_COMMON_KEYS, entries, (key) => KNOWN_LINE_ROWS[key])
+  /* The kit and the per-node review rows lead the fold, each under its own subhead; a key that takes
+   * the line layer but is not drawn there is a leftover, whatever block it sits under on the wide
+   * page. */
+  const kit = kitRowsOf(entries, scope).filter((row) => takesLineLayer(entries[row.key]))
+  const review = reviewRowsOf(entries, scope).filter((row) => takesLineLayer(entries[row.key]))
+  for (const row of [...kit, ...review]) placed.add(row.key)
   const rows: ConfigRow[] = []
   const thresholds: ConfigRow[] = []
   let warning = false
   for (const plugin of CONFIG_PLUGINS) {
+    if (plugin.parent !== undefined) {
+      const switchKey = switchKeyOf(plugin, entries)
+      if (switchKey === null) continue
+      const reading = pluginReadingOf(plugin, entries)
+      if (reading === null) continue
+      if (reading.plug.warning) warning = true
+      if (!reading.plug.on || reading.limitEntry === undefined) {
+        placed.add(reading.limitKey)
+        continue
+      }
+      if (!takesLineLayer(reading.limitEntry)) {
+        placed.add(reading.limitKey)
+        continue
+      }
+      placed.add(reading.limitKey)
+      const row = pluginLimitRowOf(reading, scope)
+      thresholds.push(reading.plug.gated ? { ...row, gate: { knob: plugin.parent } } : row)
+      continue
+    }
     const switchKey = switchKeyOf(plugin, entries)
     if (switchKey === null || !takesLineLayer(entries[switchKey])) continue
     const reading = pluginReadingOf(plugin, entries)
@@ -535,11 +734,13 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
   return {
     scope,
     common,
+    kit,
+    review,
     plugins: [],
     advanced: {
       rows,
       thresholds,
-      touched: anyOverridden([...rows, ...thresholds], entries, scope),
+      touched: anyOverridden([...kit, ...review, ...rows, ...thresholds], entries, scope),
     },
     warning,
   }

@@ -231,6 +231,13 @@
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
+/* A plugin whose parent kit is off: the row dims and its switches stand dead (the buttons carry
+ * their own disabled cursor), with the dependency word in the meta line saying why. The kit's own
+ * switch above keeps its full ink — it is the one control that answers. */
+.superworker-settings-page .superworker-settings-plugin-group.is-gated {
+  opacity: 0.48;
+}
+
 .superworker-settings-page .superworker-settings-plugin-row {
   display: flex;
   align-items: center;

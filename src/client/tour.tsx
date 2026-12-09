@@ -1,13 +1,16 @@
 /**
- * The first-run Quick Start tour: five screens over the panel, one card.
+ * The first-run Quick Start tour: six screens over the panel, one card.
  *
  * A reader meets the panel before the record means anything to them, so the tour speaks first: a
  * stage that shows the move each screen is about, the words under it, and two edge rails that walk
- * through. Any click that is not one of the card's own controls steps forward — the rails and the
- * pager are the explicit way in, not the only one.
+ * through. The second screen is the one choice the card asks for — which starter preset new
+ * workspaces begin with — and the answer goes straight to the machine layer through the hand the
+ * panel passes in. Any click that is not one of the card's own controls steps forward — the rails
+ * and the pager are the explicit way in, not the only one.
  *
  * Closing the card is the caller's business: skipping and starting are two answers to one question,
- * and only the panel knows whether a session can be opened right now (`canStart` / `busy`).
+ * and only the panel knows whether a session can be opened right now (`canStart` / `busy`) or a
+ * preset write could land at all (`canPreset`).
  */
 import * as React from 'react'
 import { useT } from './locale.ts'
@@ -16,16 +19,21 @@ import {
   TourSceneGo,
   TourSceneOverview,
   TourScenePlus,
+  TourScenePreset,
   TourSceneWelcome,
   type SceneState,
 } from './tour-scenes.tsx'
 
 /** How many screens the card has: the pager, the rails and the last-screen rules all read it. */
-const SCREENS = 5
+const SCREENS = 6
 
 export function TourDialog(props: {
   readonly canStart: boolean
   readonly busy: boolean
+  /** Whether a preset choice can land at all: a machine layer the panel can write through. */
+  readonly canPreset?: boolean | undefined
+  /** The one write the choice makes: the picked starter preset's name, onto the machine layer. */
+  readonly onPreset?: ((name: 'code' | 'general') => void) | undefined
   readonly onStart: () => void
   readonly onSkip: () => void
 }): React.ReactElement {
@@ -96,10 +104,11 @@ export function TourDialog(props: {
             style={{ '--dir': nav.dir } as React.CSSProperties}
           >
             <TourSceneWelcome state={sceneState(0)} />
-            <TourScenePlus state={sceneState(1)} />
-            <TourSceneCurrent state={sceneState(2)} />
-            <TourSceneOverview state={sceneState(3)} />
-            <TourSceneGo state={sceneState(4)} />
+            <TourScenePreset state={sceneState(1)} />
+            <TourScenePlus state={sceneState(2)} />
+            <TourSceneCurrent state={sceneState(3)} />
+            <TourSceneOverview state={sceneState(4)} />
+            <TourSceneGo state={sceneState(5)} />
           </div>
         </div>
 
@@ -113,7 +122,29 @@ export function TourDialog(props: {
             </p>
           </div>
           <div className={words(1)}>
-            <h2 id="superworker-tour-title-1">{t('tour.s2.title')}</h2>
+            <h2 id="superworker-tour-title-1">{t('tour.preset.title')}</h2>
+            <p>{t('tour.preset.body')}</p>
+            <div className="superworker-tour-choices">
+              {([['code', 'common.preset.code', 'tour.preset.code.desc'], ['general', 'common.preset.general', 'tour.preset.general.desc']] as const).map(([name, label, desc]) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={`superworker-tour-btn is-choice is-${name}`}
+                  data-preset={name}
+                  disabled={!props.canPreset || busy}
+                  onClick={() => {
+                    props.onPreset?.(name)
+                    go(nav.step + 1)
+                  }}
+                >
+                  <b>{t(label)}</b>
+                  <span>{t(desc)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className={words(2)}>
+            <h2 id="superworker-tour-title-2">{t('tour.s2.title')}</h2>
             <p>{t('tour.s2.lead')}</p>
             <ul className="superworker-tour-list">
               <li>
@@ -128,21 +159,21 @@ export function TourDialog(props: {
               </li>
             </ul>
           </div>
-          <div className={words(2)}>
-            <h2 id="superworker-tour-title-2">{t('tour.s3.title')}</h2>
+          <div className={words(3)}>
+            <h2 id="superworker-tour-title-3">{t('tour.s3.title')}</h2>
             <p>{t('tour.s3.body')}</p>
           </div>
-          <div className={words(3)}>
-            <h2 id="superworker-tour-title-3">{t('tour.s4.title')}</h2>
+          <div className={words(4)}>
+            <h2 id="superworker-tour-title-4">{t('tour.s4.title')}</h2>
             <p>
               {t('tour.s4.body')}
               <span className="superworker-tour-nw">{t('tour.s4.name')}</span>
               {t('tour.s4.tail')}
             </p>
           </div>
-          <div className={`${words(4)} superworker-tour-words--end`}>
+          <div className={`${words(5)} superworker-tour-words--end`}>
             <div className="superworker-tour-words-main">
-              <h2 id="superworker-tour-title-4">{t('tour.s5.title')}</h2>
+              <h2 id="superworker-tour-title-5">{t('tour.s5.title')}</h2>
               <p>
                 {t('tour.s5.body1')}
                 <br />

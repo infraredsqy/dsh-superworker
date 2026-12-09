@@ -189,11 +189,45 @@
   color: var(--superworker-state-gate);
 }
 
-/* The word beside a plugin's name on a line whose kind the declaration does not subscribe: it says
- * why this switch will not fire here, without a second sentence under the row. */
+/* The word beside a name whose parent is not in force: it says which knob the row waits for,
+ * without a second sentence under the row. */
 .superworker-page .superworker-cfgrownote {
   font: var(--dsw-font-xxxs-11);
   color: var(--dsw-alias-label-caption);
+}
+
+/* The gated row: the browser's own disabled semantics carry it — one fieldset wraps the control and
+ * its one-press fill, its chrome reset here, and the row asks nothing of any control inside it. The
+ * dimming sits on the value cell alone, so the name and its dependency word keep their reading ink. */
+.superworker-page .superworker-cfggate {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.superworker-page .superworker-cfgrow.is-gated .superworker-cfgrowvalue {
+  opacity: 0.48;
+}
+
+/* The starter-preset standing's line, above the project page's rows: one quiet reading of the
+ * record, with — where the project states no explicit kit setting — the one press that fills the
+ * preset's fields in. The press is the same small button a row's fill wears. */
+.superworker-page .superworker-cfgnotice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding: 10px 12px;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
 }
 
 /* The warning triangle: the plugin's own mark, its sentence carried as the hover title. It is the
@@ -223,8 +257,9 @@
 }
 
 /* The one-press fill: a small quiet button beside the control it fills. Where the plugin warns it
- * wears the warning hue; where it is merely available (a line whose kind the plugin is not asked on)
- * it stays quiet, because nothing is wrong. */
+ * wears the warning hue; where it merely offers the declaration's word it stays quiet, because
+ * nothing is wrong. The starter-preset standing's completion press wears it too — the same small
+ * object, so the page's two one-press buttons read as one thing. */
 .superworker-page .superworker-cfgpreset {
   flex: none;
   height: 28px;

@@ -85,6 +85,12 @@ export interface PanelPort {
   readGlobalConfig(sessionId: string, workspaceRoot: string): Promise<SuperworkerConfigReading>
   /** Write one setting onto the machine layer. */
   setGlobalConfig(sessionId: string, workspaceRoot: string, key: string, value: string): Promise<Outcome>
+  /**
+   * Land one starter preset's fields onto the project layer in one call: the host's own backfill
+   * road, which writes the engine's full declaration — including a field naming a plugin this
+   * machine has not installed, which the per-key `setConfig` road would refuse mid-run.
+   */
+  backfillProjectPreset(sessionId: string, workspaceRoot: string, preset: string): Promise<Outcome>
   /** Open, on the host, the session that works one node of one line: the plan's prompt goes in as the first instruction. */
   openNodeSession(sessionId: string, workspaceRoot: string, cycle: string, node: string): Promise<Outcome>
   /** Hand a legacy record directory's migration to an agent: the host opens the session that does it. */
@@ -274,6 +280,7 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   unsetLineConfig: ['sessionId', 'workspaceRoot', 'cycle', 'key'],
   readGlobalConfig: ['sessionId', 'workspaceRoot'],
   setGlobalConfig: ['sessionId', 'workspaceRoot', 'key', 'value'],
+  backfillProjectPreset: ['sessionId', 'workspaceRoot', 'preset'],
   openNodeSession: ['sessionId', 'workspaceRoot', 'cycle', 'node'],
   consultMigration: ['sessionId', 'workspaceRoot'],
   consultRoute: ['sessionId', 'workspaceRoot'],
@@ -449,6 +456,14 @@ const PANEL_FACE = {
     endpoint: 'setGlobalConfig',
     unfold: 'refuse',
     args: (sessionId: string, workspaceRoot: string, key: string, value: string) => ({ sessionId, workspaceRoot, key, value }),
+  },
+  backfillProjectPreset: {
+    endpoint: 'backfillProjectPreset',
+    unfold: 'refuse',
+    /* The legacy bar's one press lands here: one call, the host's full-declaration road — the
+     * per-key setConfig loop cannot finish it on a machine whose factory list keeps plugins
+     * uninstalled, so this endpoint is the only write the bar's press spends. */
+    args: (sessionId: string, workspaceRoot: string, preset: string) => ({ sessionId, workspaceRoot, preset }),
   },
   openNodeSession: {
     endpoint: 'openNodeSession',

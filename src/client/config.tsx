@@ -2,18 +2,27 @@
  * The sixth pane of the main panel: this workspace's own project settings.
  *
  * The page is read in one of two scopes, switched at the top: the project's own defaults, or the
- * chain one line can see. The frequent settings stand first; the four automatic-inspection plugins
- * stand together as switches; and the settings a project touches once — plus the limits of the
- * plugins that are on — fold into an advanced block that starts closed. Nothing narrates the page:
- * a row is the key's name over its one sentence and its control, and the state a reader has to know
- * is carried by the row itself.
+ * chain one line can see. The frequent settings stand first; the code kit stands together — its own
+ * knobs and the plugins that declare it their parent, every one of them grayed under a dependency
+ * word while the kit switch reads off — then the per-node review rounds, in a group of their own so
+ * they never read as the drained-line acceptance the inspection block holds; and the settings a
+ * project touches once — plus the limits of the plugins that are on — fold into an advanced block
+ * that starts closed. On the line scope every one of those blocks folds, each under its own subhead.
+ * Nothing narrates the page: a row is the key's name over its one sentence and its control, and the
+ * state a reader has to know is carried by the row itself.
  *
- * Three states are drawn on the row and nowhere else. A value set on the scope's own layer takes the
+ * Four states are drawn on the row and nowhere else. A value set on the scope's own layer takes the
  * override ink and a plain text button that drops it (重置 on the project, 恢复继承 on a line). A
  * plugin that is on and states no limit takes the warning ink, a triangle beside
- * its name, and a one-press button that fills the limit the declaration recommends. The folded
+ * its name, and a one-press button that fills the limit the declaration recommends. A row whose
+ * parent is not in force draws its control grayed under the dependency word. The folded
  * advanced head says the same two things about what is inside it, so a closed block never hides a
  * warning.
+ *
+ * The project page carries the starter-preset standing beside the rows: a project whose explicit
+ * preset fields differ from the machine's starter preset says so in one quiet line — the project's
+ * own settings govern — and a project that states no explicit `code` setting says that instead,
+ * with the one press that writes the current starter preset's fields onto the project layer.
  *
  * Both reading and writing go through the tool: which keys exist, the valid values, and "which
  * layer a value comes from" all come off the reading (the values are the engine's own declaration,
@@ -56,6 +65,7 @@ import { lineHover, lineName } from './nodes.ts'
 import type { Load as LoadOf, Note } from './outcome.ts'
 import { writeToNote } from './outcome.ts'
 import { clampConfigWidth } from './prefs.ts'
+import { presetStandingWords } from './words.ts'
 import { CommitNumberInput, Grip, LensControl, PaneFrame } from './widgets.tsx'
 
 /** The two words of the on / off control, as keys; the pressed one states the value the tool holds. */
@@ -267,6 +277,24 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const routes: readonly ModelRoute[] = scopeNow === 'line' ? (lineReading?.routes ?? []) : (reading?.routes ?? [])
   const write: Write = scopeNow === 'line' ? writeLine : writeProject
   const held = cycles.find((one) => one.id === line) ?? null
+  /* The project's standing against the machine's starter preset, in words: the difference sentence,
+   * or — where the project states no explicit `code` setting — the legacy sentence with the one
+   * press that fills the preset's fields in. Only the project door reads a standing; the line door
+   * names a line and says nothing about the project whole. */
+  const standing = scopeNow === 'project' && reading !== null && reading.ok ? reading.preset ?? null : null
+  const notice = standing === null ? null : presetStandingWords(t, standing)
+  const canComplete = standing !== null && standing.missingCode
+  /* The one press of the legacy bar: the preset's fields land on the project layer through the
+   * host's own backfill road — one call, run against the engine's full declaration, so a field
+   * naming a plugin this machine has not installed still lands instead of stopping the run short
+   * (the panel's factory list keeps three uninstalled, and the per-key setConfig road refuses
+   * exactly there). The note line's bookkeeping is the write loop's own (`send`): a silent
+   * success takes the pane's last word back, a refusal says why, and the re-read shows what
+   * actually landed either way. */
+  const completeStarter = React.useCallback((): void => {
+    if (standing === null || !standing.missingCode) return
+    send(() => port.backfillProjectPreset(sessionId, workspaceRoot, standing.globalPreset))
+  }, [standing, port, sessionId, workspaceRoot, send])
 
   return (
     <PaneFrame id="config" active={active} noNodes={noNodes} fill ariaLabel={t('common.settings')}>
@@ -305,11 +333,49 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
             >
               {page === null ? null : (
               <React.Fragment>
+                {notice === null ? null : (
+                  <div className="superworker-cfgnotice">
+                    <span>{notice.said}</span>
+                    {canComplete ? (
+                      <button
+                        type="button"
+                        className="superworker-cfgpreset"
+                        onClick={completeStarter}
+                      >
+                        {notice.complete}
+                      </button>
+                    ) : null}
+                  </div>
+                )}
                 {page.common.length > 0 ? (
                   <Section
                     block="common"
                     title={t(scopeNow === 'line' ? 'config.section.line.common' : 'config.section.common')}
                     rows={page.common}
+                    entries={entries}
+                    routes={routes}
+                    revision={tick}
+                    scope={scopeNow}
+                    write={write}
+                  />
+                ) : null}
+                {scopeNow === 'project' && page.kit.length > 0 ? (
+                  <Section
+                    block="kit"
+                    title={t('config.section.kit')}
+                    rows={page.kit}
+                    entries={entries}
+                    routes={routes}
+                    revision={tick}
+                    scope={scopeNow}
+                    write={write}
+                  />
+                ) : null}
+                {scopeNow === 'project' && page.review.length > 0 ? (
+                  <Section
+                    block="review"
+                    title={t('config.section.node-review')}
+                    rows={page.review}
                     entries={entries}
                     routes={routes}
                     revision={tick}
@@ -333,9 +399,14 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                   block={scopeNow === 'line' ? 'line-auto' : 'advanced'}
                   title={t(scopeNow === 'line' ? 'config.section.line.advanced' : 'config.section.advanced')}
                   caption={t(scopeNow === 'line' ? 'config.section.line.advanced.caption' : 'config.section.advanced.caption')}
-                  heading={scopeNow === 'line' ? null : t('config.section.project-settings')}
+                  /* On the line page the third segment carries the plugin block's own caliber, so the
+                   * acceptance switch reads inside the inspection group and never under the per-node
+                   * review head beside it; the project page names its folded settings instead. */
+                  heading={scopeNow === 'line' ? t('config.section.line.auto') : t('config.section.project-settings')}
                   thresholdsHeading={t(scopeNow === 'line' ? 'config.section.line.thresholds' : 'config.section.thresholds')}
                   advanced={page.advanced}
+                  kit={scopeNow === 'line' ? page.kit : []}
+                  review={scopeNow === 'line' ? page.review : []}
                   warning={page.warning}
                   entries={entries}
                   routes={routes}
@@ -436,6 +507,10 @@ function Advanced(props: {
   /** The sub-head over the ordinary rows; `null` where they need no name of their own. */
   readonly heading: string | null
   readonly thresholdsHeading: string
+  /** The kit's rows, each under the fold's own subhead; empty where the page draws them in the open. */
+  readonly kit: readonly ConfigRow[]
+  /** The per-node review rows, likewise folded where the page keeps them closed. */
+  readonly review: readonly ConfigRow[]
   readonly advanced: ConfigAdvanced
   readonly warning: boolean
   readonly entries: Readonly<Record<string, ConfigEntry>>
@@ -448,7 +523,8 @@ function Advanced(props: {
 }): React.ReactElement | null {
   const t = useT()
   const bodyId = React.useId()
-  if (props.advanced.rows.length === 0 && props.advanced.thresholds.length === 0) return null
+  if (props.advanced.rows.length === 0 && props.advanced.thresholds.length === 0
+    && props.kit.length === 0 && props.review.length === 0) return null
   const nameClass = props.warning ? ' is-warning' : props.advanced.touched ? ' is-override' : ''
   return (
     <section className="superworker-cfgsec is-advanced" data-block={props.block}>
@@ -476,6 +552,8 @@ function Advanced(props: {
       </button>
       {props.open ? (
         <div className="superworker-cfgadvbody" id={bodyId}>
+          <FoldedRows rows={props.kit} heading={t('config.section.kit')} entries={props.entries} routes={props.routes} revision={props.revision} scope={props.scope} write={props.write} />
+          <FoldedRows rows={props.review} heading={t('config.section.node-review')} entries={props.entries} routes={props.routes} revision={props.revision} scope={props.scope} write={props.write} />
           {props.advanced.rows.length === 0 ? null : (
             <React.Fragment>
               {props.heading === null ? null : <div className="superworker-cfgsubhead">{props.heading}</div>}
@@ -520,6 +598,38 @@ function Advanced(props: {
   )
 }
 
+/** One subheaded run of rows inside the fold: drawn only when it has rows to stand under the head — no head over nothing. */
+function FoldedRows(props: {
+  readonly rows: readonly ConfigRow[]
+  readonly heading: string
+  readonly entries: Readonly<Record<string, ConfigEntry>>
+  readonly routes: readonly ModelRoute[]
+  readonly revision: number
+  readonly scope: ConfigScope
+  readonly write: Write
+}): React.ReactElement | null {
+  if (props.rows.length === 0) return null
+  return (
+    <React.Fragment>
+      <div className="superworker-cfgsubhead">{props.heading}</div>
+      <div className="superworker-cfgrows">
+        {props.rows.map((row) => (
+          <Row
+            key={row.key}
+            row={row}
+            entry={props.entries[row.key]}
+            routes={props.routes}
+            revision={props.revision}
+            idPrefix="cfg-note"
+            scope={props.scope}
+            write={props.write}
+          />
+        ))}
+      </div>
+    </React.Fragment>
+  )
+}
+
 /** The warning triangle beside a name: the row's own mark, its sentence carried as the hover title. */
 function WarningMark(props: { readonly title: string }): React.ReactElement {
   return (
@@ -553,6 +663,11 @@ function presetOf(row: ConfigRow): string | null {
  * The project's page and a line's draw through this one shell — what differs between them is the
  * entry's own layer and what an empty commit means, and both arrive from the scope rather than as a
  * second copy of the row.
+ *
+ * A row whose parent is not in force draws its control grayed under the dependency word: the
+ * disabled state is the fieldset's own, so every control inside it — picker, box, switch, the
+ * one-press fill — stands dead together, and the record's word for the parent it waits for is
+ * spelled beside the name rather than as a second sentence under the row.
  */
 function Row(props: {
   readonly row: ConfigRow
@@ -572,38 +687,47 @@ function Row(props: {
   const overridden = overriddenOn(entry, scope)
   const plug = row.plug
   const preset = presetOf(row)
+  const gate = row.gate
   const nameClass = plug?.warning ? ' is-warning' : overridden ? ' is-override' : ''
+  const control = (
+    <React.Fragment>
+      {preset === null ? null : (
+        <button
+          type="button"
+          className={`superworker-cfgpreset${plug?.warning === true ? ' is-warning' : ''}`}
+          onClick={() => props.write(plug?.limitKey ?? row.key, preset)}
+        >
+          {t('config.action.use-recommended', { value: preset })}
+        </button>
+      )}
+      {row.kind === 'pick'
+        ? <Pick row={row} entry={entry} noteId={noteId} write={props.write} />
+        : row.kind === 'num'
+          ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} scope={scope} overridden={overridden} write={props.write} />
+          : row.kind === 'toggle'
+            ? <Toggle row={row} entry={entry} noteId={noteId} overridden={overridden} write={props.write} />
+            : row.kind === 'model' && props.routes.length > 0
+              /* A host that can name routes offers them; one that cannot keeps the text box below, so
+               * the route is never unreachable — a control with nothing in it is not drawn. */
+              ? <ModelPick row={row} entry={entry} routes={props.routes} noteId={noteId} scope={scope} overridden={overridden} write={props.write} />
+              : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} write={props.write} />}
+    </React.Fragment>
+  )
   return (
-    <div className="superworker-cfgrow" data-key={row.key} data-override={overridden ? '' : undefined}>
+    <div className={`superworker-cfgrow${gate !== undefined ? ' is-gated' : ''}`} data-key={row.key} data-override={overridden ? '' : undefined}>
       <div className="superworker-cfgrowname">
         {/* The key itself rides along as the hint: the name is the reader's word, the record's word is what the tool takes. */}
         <span className="superworker-cfgrowlabel">
           <span className={`superworker-setlabel${nameClass}`} title={row.name === null ? undefined : row.key}>{words.name}</span>
           {plug?.warning ? <WarningMark title={t('config.warning.unset-threshold')} /> : null}
+          {gate === undefined ? null : <span className="superworker-cfgrownote">{t('config.dep.hint', { knob: gate.knob })}</span>}
         </span>
         <span className="superworker-setcaption" id={noteId}>{words.caption}</span>
       </div>
       <div className="superworker-cfgrowvalue">
-        {preset === null ? null : (
-          <button
-            type="button"
-            className={`superworker-cfgpreset${plug?.warning === true ? ' is-warning' : ''}`}
-            onClick={() => props.write(plug?.limitKey ?? row.key, preset)}
-          >
-            {t('config.action.use-recommended', { value: preset })}
-          </button>
-        )}
-        {row.kind === 'pick'
-          ? <Pick row={row} entry={entry} noteId={noteId} write={props.write} />
-          : row.kind === 'num'
-            ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} scope={scope} overridden={overridden} write={props.write} />
-            : row.kind === 'toggle'
-              ? <Toggle row={row} entry={entry} noteId={noteId} overridden={overridden} write={props.write} />
-              : row.kind === 'model' && props.routes.length > 0
-                /* A host that can name routes offers them; one that cannot keeps the text box below, so
-                 * the route is never unreachable — a control with nothing in it is not drawn. */
-                ? <ModelPick row={row} entry={entry} routes={props.routes} noteId={noteId} scope={scope} overridden={overridden} write={props.write} />
-                : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} write={props.write} />}
+        {/* The grayed state is the browser's own disabled semantics: one fieldset carries it, so no
+         * control learns about gating on its own. The fieldset's chrome is reset in the sheet. */}
+        {gate === undefined ? control : <fieldset className="superworker-cfggate" disabled>{control}</fieldset>}
       </div>
       {overridden ? (
         <button
@@ -737,9 +861,11 @@ function NumberBox(props: {
   const numeric = held.length > 0 && Number.isFinite(Number(held))
   const floor = props.row.min ?? 1
   /* The limit rows of a line read the chain: an empty box there says whose value it inherits, the
-   * same word the prototype puts in it. An ordinary line number row (the width) keeps the
-   * dictionary's "unset" — the prototype does the same and it is not this row's fact. */
-  const inherits = props.scope === 'line' && props.row.plug !== undefined
+   * same word the prototype puts in it — the plugin limits, and the two review caps, whose empty
+   * box on the project's own layer is the engine's "no bound". An ordinary line number row (the
+   * width) keeps the dictionary's "unset" — the prototype does the same and it is not this row's
+   * fact. */
+  const inherits = props.scope === 'line' && (props.row.plug !== undefined || props.row.blankUnlimited === true)
   return (
     <CommitNumberInput
       held={held}

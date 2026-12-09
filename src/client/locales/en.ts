@@ -52,20 +52,16 @@ export const en: Readonly<Record<WordKey, string>> = {
   'gate.manual': 'Manual step',
   'gate.checkpoint': 'Checkpoint',
 
-  /* ── Plugin sources and line kinds ────────────────────────────────────────────────────────── */
+  /* ── Plugin sources ───────────────────────────────────────────────────────────────────────── */
   /* A node's source is the `inserted_by` identity a plugin wrote into the record; these are their
    * neutral readings, worn as quiet tags that borrow no state colour. The four identities are the
    * shipped plugins' own; any other source reads as the one word for an automatic insertion, and a
-   * node the plan itself named has no source at all — nothing is drawn for it. A line-kind word
-   * exists only for a non-default line: `code` has no word because drawing none is the point. */
+   * node the plan itself named has no source at all — nothing is drawn for it. */
   'source.review': 'review',
   'source.sw-split': 'split',
   'source.sw-issue-repair': 'issue',
   'source.sw-test-audit': 'audit',
   'source.unknown': 'auto',
-  'line.kind.art': 'art',
-  'line.kind.doc': 'doc',
-  'line.kind.none': 'none',
 
   /* ── The four states an issue can sit in ──────────────────────────────────────────────────── */
   'issue.open': 'Open',
@@ -121,13 +117,22 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.answer.label': 'Terminology level',
   'settings.answer.desc': 'How technical terms are explained in reports: plain adds a brief explanation, technical uses terms directly (overridable per project).',
   'settings.answer.no-session': 'Not connected to the Superworker service; global settings are unavailable.',
+  'settings.preset.label': 'Default starter for new workspaces',
+  'settings.preset.desc': 'The starter template a new workspace is born with: code engineering for software work; office / general runs without the code kit and the final acceptance. Existing projects are untouched.',
+  'settings.defaults.label': 'Common defaults',
+  'settings.defaults.review-rounds.desc': 'The machine default of the per-node review round cap: 0 skips the loop, unlimited keeps it; overridable per project or line.',
+  'settings.defaults.review-limit.desc': 'What a capped review does with an item still unresolved: stop and report, or note it and carry on; overridable per project or line.',
   'settings.advanced.label': 'Advanced',
   'settings.advanced.desc': 'Enable or disable individual workshop modules. Disabling hides its entry points and skills without deleting local records.',
   'settings.advanced.summary': '{enabled} / {total} enabled',
+  'settings.advanced.group.kit': 'Code engineering kit',
   'settings.advanced.group.workspace': 'Workspace & records',
   'settings.advanced.group.hooks': 'Automated checks',
   'settings.advanced.footer': 'Changes apply immediately; local records are kept when disabled.',
   'settings.advanced.reset': 'Reset defaults',
+  'settings.plugin.code.name': 'Code engineering kit',
+  'settings.plugin.code.desc': 'Workspaces run as code work unless they state otherwise; while off, the inspections that require it stay silent.',
+  'settings.plugin.needs-kit': 'needs the code kit',
   'settings.plugin.issue.name': 'Issue pool',
   'settings.plugin.issue.desc': 'Collect open issues and keep their weights and states on the issues tab.',
   'settings.plugin.issue.act.name': 'Auto-insert repair node',
@@ -164,6 +169,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'common.unset': 'Not set',
   'common.global': 'Global',
   'common.expand-more': 'Show {count} more',
+  /* The two starter presets' names, said the same way wherever the choice stands: the settings
+   * page's row, the panel's preset line, and the tour's choice step. */
+  'common.preset.code': 'Code engineering',
+  'common.preset.general': 'Office / general',
 
   /* ── The node board: one reading, three drawings ──────────────────────────────────────────── */
   'board.mode.aria': 'How this page draws',
@@ -285,12 +294,15 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.scope.project': 'Project defaults',
   'config.scope.line': 'One pipeline',
   'config.section.common': 'Common',
+  'config.section.kit': 'Code engineering kit',
+  'config.section.node-review': 'Per-node review',
   'config.section.auto': 'Automatic inspection',
   'config.section.line.common': 'Pipeline common',
+  'config.section.line.auto': 'Automatic inspection / final acceptance',
   'config.section.advanced': 'Advanced settings',
   'config.section.advanced.caption': 'Initialization settings and the numeric thresholds of enabled inspection plugins',
-  'config.section.line.advanced': 'Inspection overrides',
-  'config.section.line.advanced.caption': 'Unfold only to adjust this pipeline’s own inspection switches or thresholds',
+  'config.section.line.advanced': 'Pipeline overrides',
+  'config.section.line.advanced.caption': 'Unfold only to adjust this pipeline’s own kit, review or inspection settings',
   'config.section.project-settings': 'Project settings',
   'config.section.thresholds': 'Inspection thresholds',
   'config.section.line.thresholds': 'Inspection threshold overrides (blank inherits the project)',
@@ -299,7 +311,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.action.use-recommended': 'Use recommended ({value})',
   'config.action.reset': 'Reset',
   'config.action.inherit': 'Inherit from the project',
-  'config.line.only-applies': '(applies to {kinds} only)',
+  'config.dep.hint': 'requires {knob}',
+  'config.preset.differs': 'This project’s settings differ from the machine’s starter preset ({preset}); the project’s own settings govern.',
+  'config.preset.legacy': 'This project states no explicit code setting (an older project), so the inspections that require the code kit stay silent.',
+  'config.preset.complete': 'Fill in from the starter preset',
   'config.unlimited': 'Unlimited',
   'config.threshold.inherit': 'Inherit the project',
   'config.line.pick.aria': 'Choose the pipeline to set',
@@ -313,12 +328,23 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.toggle.on': 'On',
   'config.toggle.off': 'Off',
   'config.unregistered-caption': 'No description available; value is validated by the engine',
-  'config.row.answer.name': 'Terminology level',
-  'config.row.answer.caption': 'Include plain explanations (plain) or use technical terms directly (technical)',
-  'config.row.worktree_mode.name': 'Worktree mode',
-  'config.row.worktree_mode.caption': 'Whether node tasks run in isolated Git worktrees',
+  /* The code kit's rows: the kit switch leads its block, its two knobs follow, and the per-node
+   * review knobs stand in a group of their own — the node's own convergence, never read as the
+   * drained-line acceptance. */
+  'config.row.code.name': 'Run as code engineering',
+  'config.row.code.caption': 'Whether this project runs as code work; while off, the inspections that require the kit are silent',
   'config.row.test_tier.name': 'Test scope',
   'config.row.test_tier.caption': 'Run the full test suite (full) or only key project checks (minimal)',
+  'config.row.doc_sync.name': 'Doc sync',
+  'config.row.doc_sync.caption': 'Whether a node’s wrap-up keeps the docs in step with the code it changed',
+  'config.row.answer.name': 'Terminology level',
+  'config.row.answer.caption': 'Include plain explanations (plain) or use technical terms directly (technical)',
+  'config.row.node_review_rounds.name': 'Per-node review rounds',
+  'config.row.node_review_rounds.caption': 'Most independent review rounds inside one node: 0 skips the loop, unlimited keeps it (the final acceptance’s round cap is a different setting)',
+  'config.row.on_review_limit.name': 'When review caps out',
+  'config.row.on_review_limit.caption': 'When capped rounds end with an item unresolved: stop and report, or note it and carry on',
+  'config.row.worktree_mode.name': 'Worktree mode',
+  'config.row.worktree_mode.caption': 'Whether node tasks run in isolated Git worktrees',
   'config.row.max_agents.name': 'Max concurrent subagents',
   'config.row.max_agents.caption': 'Maximum number of subagents running concurrently in one session',
   'config.row.parallel.name': 'Default pipeline concurrency',
@@ -333,20 +359,19 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.row.test_audit.caption': 'Insert a test-trimming node at node close if full test runtime exceeds the limit',
   'config.row.test_seconds_limit.name': 'Test runtime limit (seconds)',
   'config.row.test_seconds_limit.caption': 'Maximum full-suite runtime before triggering a test audit; clearing falls back to the factory value',
-  'config.row.review_auto.name': 'Auto acceptance review on completion',
+  'config.row.review_auto.name': 'Insert final acceptance automatically',
   'config.row.review_auto.caption': 'Insert an acceptance-review node when a pipeline drains, judging the delivered work against the routing intent',
-  'config.row.max_review_rounds.name': 'Max automatic review rounds',
-  'config.row.max_review_rounds.caption': 'How many review rounds a pipeline may run; the last one judges only and adds no nodes; leave blank for no limit',
+  'config.row.max_review_rounds.name': 'Final acceptance round cap',
+  'config.row.max_review_rounds.caption': 'How many rounds the final acceptance may run; the last one judges only and adds no nodes; leave blank for no limit (the per-node review cap is a different setting)',
   'config.row.file_split.name': 'Auto-split large files',
   'config.row.file_split.caption': 'Insert a split node at node close when a file the node changed crosses the line threshold',
   'config.row.split_line_threshold.name': 'File line threshold',
   'config.row.split_line_threshold.caption': 'A changed source file must reach this line count before a split evaluation is inserted',
   'config.row.model.name': 'Pipeline model',
   'config.row.model.caption': 'Model the sessions of this project pipelines open with; leave blank to follow DSH own default model',
-  /* The line category's rows: the engine's own line-layer knobs, then the plugin knobs a line may
-   * carry — the knobs keep the names the project rows use, and speak these captions under the picker. */
-  'config.line.row.kind.name': 'Line kind',
-  'config.line.row.kind.caption': 'What this line works on: code, art, doc, or none for pure execution (no type-scoped plugin is asked)',
+  /* The line category's rows: the engine's own line-layer knobs, then the kit's, the per-node
+   * review's and the plugin knobs a line may carry — the knobs keep the names the project rows use,
+   * and speak these captions under the picker. */
   'config.line.row.when_shelved.name': 'On undelivered node',
   'config.line.row.when_shelved.caption': 'Pause the pipeline for review (stop) or shelve the node and continue (continue)',
   'config.line.row.parallel.name': 'Pipeline concurrency',
@@ -355,12 +380,17 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.line.row.model.caption': 'Model this pipeline sessions open with; leave blank to inherit the project setting',
   'config.model.inherit': 'Inherit the project setting',
   'config.model.host-default': 'Use DSH’s own default model',
+  'config.line.row.code.caption': 'Whether this pipeline carries the code engineering kit; overrides project setting',
+  'config.line.row.test_tier.caption': 'This pipeline’s verification scope; leave blank to inherit project setting',
+  'config.line.row.doc_sync.caption': 'Whether a node’s wrap-up syncs docs on this pipeline; leave blank to inherit project setting',
+  'config.line.row.node_review_rounds.caption': 'Cap on review rounds inside one node on this pipeline; leave blank to inherit project setting',
+  'config.line.row.on_review_limit.caption': 'What a capped review does on this pipeline; leave blank to inherit project setting',
   'config.line.row.issue_pool.caption': 'Whether to check issue pool weight at node close on this pipeline; overrides project setting',
   'config.line.row.issue_pool_weight_limit.caption': 'Pipeline-specific issue pool weight threshold; leave blank to inherit project setting',
   'config.line.row.test_audit.caption': 'Whether to check test runtime at node close on this pipeline; overrides project setting',
   'config.line.row.test_seconds_limit.caption': 'Pipeline-specific test runtime threshold (seconds); leave blank to inherit project setting',
-  'config.line.row.review_auto.caption': 'Whether to insert an acceptance-review node when this pipeline drains; overrides project setting (a none-kind line needs this stated on the line itself)',
-  'config.line.row.max_review_rounds.caption': 'Pipeline-specific cap on review rounds; leave blank to inherit project setting',
+  'config.line.row.review_auto.caption': 'Whether to insert a final-acceptance node when this pipeline drains; overrides project setting',
+  'config.line.row.max_review_rounds.caption': 'Pipeline-specific cap on final acceptance rounds; leave blank to inherit project setting',
   'config.line.row.file_split.caption': 'Whether to check for large files and insert split nodes at node close on this pipeline; overrides project setting',
   'config.line.row.split_line_threshold.caption': 'Pipeline-specific file line threshold; leave blank to inherit project setting',
 
@@ -526,12 +556,18 @@ export const en: Readonly<Record<WordKey, string>> = {
   'failure.unstated': 'The operation did not succeed and said nothing about why.',
 
   /* ── First-run Quick Start tour ───────────────────────────────────────────────────────────── */
-  /* The five screens' words, in the order the card walks them. The two-line bodies are two keys
+  /* The six screens' words, in the order the card walks them. The two-line bodies are two keys
    * each: the break is layout, not phrasing, so it does not belong inside a translated string. */
   'guide.door': 'Quick start',
   'tour.s1.title': 'Welcome to Superworker! 🎉',
   'tour.s1.body1': 'Hand an idea to Superworker and it helps you settle the details, then splits the work across child sessions.',
   'tour.s1.body2': 'Take a minute to see how it works!',
+  /* The choice step: the two presets' names come from the shared words (`common.preset.*`), so this
+   * screen only owns its title, its sentence and the two cards' one-liners. */
+  'tour.preset.title': 'Choose how you start',
+  'tour.preset.body': 'New workspaces begin on the template you pick; you can change it in Settings any time.',
+  'tour.preset.code.desc': 'Code, tests and the final acceptance on',
+  'tour.preset.general.desc': 'No code kit, no automatic acceptance',
   'tour.s2.title': 'Start from the + in the corner',
   'tour.s2.lead': 'Open + to reach the two skills that matter:',
   'tour.s2.route': 'turns your idea into a plan;',

@@ -15,6 +15,7 @@
 import type { Translate } from './locale.ts'
 import type { Failure, FailureCode } from './failure.ts'
 import type { WordKey } from './locales/index.ts'
+import type { StarterPresetName } from './config-rows.ts'
 import { ageParts, clock, dayParts, elapsedParts, everySourceIs } from '../model/index.ts'
 import type {
   AgeParts,
@@ -323,6 +324,54 @@ export interface LegacyNoticeWords {
 export function legacyNoticeWords(t: Translate, reading: SuperworkerReading): LegacyNoticeWords | null {
   if (!everySourceIs(reading, 'legacy')) return null
   return { title: t('panel.legacy.title'), body: t('panel.legacy.body'), link: t('panel.legacy.link') }
+}
+
+/** The two starter presets' names, as the reader's word for the record's value. */
+const PRESET_WORDS: Readonly<Record<StarterPresetName, WordKey>> = {
+  code: 'common.preset.code',
+  general: 'common.preset.general',
+}
+
+/** A starter preset's name, in words: which of the two it is, said the reader's way. */
+export function starterPresetWord(t: Translate, name: StarterPresetName): string {
+  return t(PRESET_WORDS[name])
+}
+
+/** A starter preset's value as a picker candidate reads: the reader's name for one of the two, else the value itself. */
+export function presetNameWord(t: Translate, value: string): string {
+  const word = PRESET_WORDS[value as StarterPresetName]
+  return word === undefined ? value : t(word)
+}
+
+/** What a project's standing against the machine's starter preset says, in the pieces the view draws. */
+export interface PresetStandingWords {
+  /** The one line the view puts above the rows: why the project differs, or why the kit is silent. */
+  readonly said: string
+  /** The one press's word, when the standing offers a completion; `null` where the line only annotates. */
+  readonly complete: string | null
+}
+
+/**
+ * The project's starter-preset standing, in words.
+ *
+ * Two facts, two lines. A project whose explicit preset fields differ from the machine's current
+ * starter preset says which template it is drifting from — one quiet sentence, because the
+ * project's own settings govern and the reader only needs to know that — and a project that states
+ * no explicit `code` setting says that instead, with the one press that fills the fields in, since
+ * the plugins that hang under the kit stay silent until it lands. The preset's name is the record's
+ * value, said in the reader's language; a standing that says neither thing draws no line at all.
+ */
+export function presetStandingWords(
+  t: Translate,
+  preset: { readonly globalPreset: StarterPresetName; readonly differsFromGlobal: boolean; readonly missingCode: boolean },
+): PresetStandingWords | null {
+  if (preset.missingCode) {
+    return { said: t('config.preset.legacy'), complete: t('config.preset.complete') }
+  }
+  if (preset.differsFromGlobal) {
+    return { said: t('config.preset.differs', { preset: starterPresetWord(t, preset.globalPreset) }), complete: null }
+  }
+  return null
 }
 
 /**

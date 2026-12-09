@@ -1,14 +1,12 @@
-/* The plugin source tag and the line-kind suffix, on the built panel: the invariants a record's
- * `inserted_by` cell and a line's `kind` word are drawn by.
+/* The plugin source tag, on the built panel: the invariants a record's `inserted_by` cell is
+ * drawn by.
  *
  * What is locked: a cell the record gives a source wears one quiet tag with the locale's word for
  * that source — on the list's row and on the map's card alike — and a cell the plan itself named
- * wears none; a line that declared a non-default work kind carries the kind word as one suffix in
- * the board's scope control, and a default `code` line draws its bare id with no suffix; and the
- * window nameplate's `weight · mode` slot says the source word in the mode word's place when the
- * record gives the cell a source. The words are read off the locale table rather than spelled here,
- * so the copy can move without this file moving; the zh table is the environment's own (the boot
- * attaches no locale service, so the bundled fallback speaks).
+ * wears none; and the window nameplate's `weight · mode` slot says the source word in the mode
+ * word's place when the record gives the cell a source. The words are read off the locale table
+ * rather than spelled here, so the copy can move without this file moving; the zh table is the
+ * environment's own (the boot attaches no locale service, so the bundled fallback speaks).
  *
  * Needs `lib/client.js`; `npm test` builds it first. Run `node --test tests/client-source-tags.test.mjs`.
  */
@@ -19,12 +17,12 @@ import { zh } from '../src/client/locales/zh.ts'
 
 const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
-/** The word the locale table gives a source or a line kind, so the copy is never pinned twice. */
+/** The word the locale table gives a source, so the copy is never pinned twice. */
 const word = (key) => zh[key]
 
 /** A record with three not-started cells — two a code line colors in (one plugin-laid, one not)
- * and one an art line colors in — plus the sources the panes read. Every line is still in play,
- * so both drawings and the scope control offer both lines. */
+ * and one the other line colors in — plus the sources the panes read. Every line is still in
+ * play, so both drawings and the scope control offer both lines. */
 const boardRecord = () => ({
   '.superworker/ideas.json': json({
     nodes: {
@@ -39,7 +37,7 @@ const boardRecord = () => ({
   '.superworker/state.json': json({
     cycles: [
       { id: 'c-code', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z', holding: [], path: [], nodes: ['human', 'plugin'] },
-      { id: 'c-art', kind: 'art', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z', holding: [], path: [], nodes: ['artdoc'] },
+      { id: 'c-art', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z', holding: [], path: [], nodes: ['artdoc'] },
     ],
   }),
   '.superworker/instructions.json': json({ instructions: [] }),

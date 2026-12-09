@@ -379,10 +379,9 @@
 }
 
 /* ---- tags ------------------------------------------------------------------
- * coding / writing / art are the ledger's own three kinds, and they are a
- * filter set, not a category tree -- `maint:*` rides alongside them. A tag is
- * a pill: rounded, a touch lighter than its ground, the whole word inside.
- * A bare letter would make the reader learn a second alphabet for three words.
+ * `maint:*` rides the same pill. A tag is a pill: rounded, a touch lighter
+ * than its ground, the whole word inside.
+ * A bare letter would make the reader learn a second alphabet.
  *
  * The same pill carries the settings row's layer chip (`data-layer`): it is the
  * same small object — a word, quieter than the row it sits in. The three pages

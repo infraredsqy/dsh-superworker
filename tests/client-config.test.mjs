@@ -9,22 +9,29 @@
  *
  * No UI snapshots are locked; what is pinned is what could silently drift: a key present in the
  * reading losing its row (or growing a second one), a closed plugin's limit standing open, a
- * retired line-kind word drawing a row of its own, a warning light that cannot be acted on, and
- * a dropdown settling on its first option when the reading has no value.
+ * retired line-kind word drawing a row of its own, a warning light that cannot be acted on, a
+ * dropdown settling on its first option when the reading has no value, a dependent plugin standing
+ * alive while the kit it hangs under reads off, and the one-press completion writing a field table
+ * that has drifted from the engine's own.
  *
- *   node --test tests/
+ *   node --test tests/client-config.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { STARTER_PRESETS } from 'superworker-core'
 import {
   configPageOf,
   CONFIG_PLUGINS,
+  dependencyGateOf,
   KNOWN_CONFIG_ROWS,
+  KIT_KNOB_KEYS,
   LINE_COMMON_KEYS,
   linePageOf,
   overriddenOn,
   pickState,
+  PRESET_FIELDS,
   PROJECT_COMMON_KEYS,
+  PROJECT_REVIEW_KEYS,
   PROJECT_SETTINGS_KEYS,
   projectPageOf,
   routeGroupsOf,
@@ -46,54 +53,71 @@ function entry(value, layer = 'project', extra = {}) {
 const wide = { layers: ['project', 'global'] }
 const chain = { layers: ['cycle', 'project', 'global'] }
 
-/** A project reading at its factory values: the four inspection plugins on, the two limits that have no factory value unset. */
+/** A project reading at its factory values: the kit on, the inspection plugins on with the dependency cells their declarations state, the two limits that have no factory value unset. */
 function projectReading(over = {}) {
+  const dependent = { ...chain, requires: ['code'] }
   return {
     model: entry('-', 'default', { layers: ['cycle', 'project'] }),
     max_agents: entry('3', 'default', wide),
     parallel: entry('1', 'default', chain),
     worktree_mode: entry('fork', 'default', { ...wide, options: ['off', 'fork', 'reuse'] }),
+    code: entry('on', 'default', chain),
     test_tier: entry('full', 'default', { ...wide, options: ['full', 'minimal'] }),
+    doc_sync: entry('on', 'default', chain),
     answer: entry('plain', 'default', { ...wide, options: ['plain', 'technical'] }),
-    issue_pool: entry('on', 'default', chain),
-    issue_pool_weight_limit: entry('-', 'default', { ...chain, recommended: 40 }),
-    test_audit: entry('on', 'default', chain),
-    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10 }),
+    node_review_rounds: entry('unlimited', 'default', chain),
+    on_review_limit: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
+    issue_pool: entry('on', 'default', { ...dependent, plugin: 'issue' }),
+    issue_pool_weight_limit: entry('-', 'default', { ...dependent, plugin: 'issue', recommended: 40 }),
+    test_audit: entry('on', 'default', { ...dependent, plugin: 'test-audit' }),
+    test_seconds_limit: entry('-', 'default', { ...dependent, plugin: 'test-audit', recommended: 10 }),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
-    file_split: entry('on', 'default', chain),
-    split_line_threshold: entry('1500', 'default', chain),
+    file_split: entry('on', 'default', { ...dependent, plugin: 'file-split' }),
+    split_line_threshold: entry('1500', 'default', { ...dependent, plugin: 'file-split' }),
     ...over,
   }
 }
 
-/** A line reading: the line's own knobs, then every plugin knob the declaration lets a line carry. */
+/** A line reading: the line's own knobs, then every kit, review and plugin knob the declaration lets a line carry. */
 function lineReading(over = {}) {
+  const dependent = { ...chain, requires: ['code'] }
   return {
     parallel: entry('2', 'cycle', chain),
     model: entry('-', 'default', { layers: ['cycle', 'project'] }),
     when_shelved: entry('stop', 'cycle', { layers: ['cycle'], options: ['stop', 'continue'] }),
-    issue_pool: entry('on', 'default', chain),
-    issue_pool_weight_limit: entry('40', 'default', { ...chain, recommended: 40 }),
-    test_audit: entry('on', 'default', chain),
-    test_seconds_limit: entry('-', 'default', { ...chain, recommended: 10 }),
+    code: entry('on', 'default', chain),
+    test_tier: entry('full', 'default', { ...wide, options: ['full', 'minimal'] }),
+    doc_sync: entry('on', 'default', chain),
+    node_review_rounds: entry('unlimited', 'default', chain),
+    on_review_limit: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
+    issue_pool: entry('on', 'default', dependent),
+    issue_pool_weight_limit: entry('40', 'default', { ...dependent, recommended: 40 }),
+    test_audit: entry('on', 'default', dependent),
+    test_seconds_limit: entry('-', 'default', { ...dependent, recommended: 10 }),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
-    file_split: entry('on', 'default', chain),
-    split_line_threshold: entry('1500', 'default', chain),
+    file_split: entry('on', 'default', dependent),
+    split_line_threshold: entry('1500', 'default', dependent),
     ...over,
   }
 }
 
 /** Every row a page prints, in the order it stands, so a case can ask "where did this key land". */
 const rowKeys = (page) => page.common.map((row) => row.key)
+  .concat(page.kit.map((row) => row.key))
+  .concat(page.review.map((row) => row.key))
   .concat(page.plugins.map((row) => row.key))
   .concat(page.advanced.rows.map((row) => row.key))
   .concat(page.advanced.thresholds.map((row) => row.key))
 
 /** The plugin view a row of this key carries, whichever block it landed in. */
-const plugOf = (page, key) => [...page.plugins, ...page.advanced.rows, ...page.advanced.thresholds]
+const plugOf = (page, key) => [...page.kit, ...page.review, ...page.plugins, ...page.advanced.rows, ...page.advanced.thresholds]
   .find((row) => row.key === key)?.plug
+
+/** The row of this key, whichever block it landed in. */
+const rowOf = (page, key) => [...page.common, ...page.kit, ...page.review, ...page.plugins, ...page.advanced.rows, ...page.advanced.thresholds]
+  .find((row) => row.key === key)
 
 test('every registered key is described: name, caption, a control kind, and no missing words', () => {
   for (const row of Object.values(KNOWN_CONFIG_ROWS)) {
@@ -110,13 +134,18 @@ test('the two scopes are named, and every page says which scope it is', () => {
   assert.equal(configPageOf('project', {}).scope, 'project')
 })
 
-/* ── The project page: frequent first, the switches together, the rest folded ───────────────── */
+/* ── The project page: frequent first, the kit together, the review cap apart, the rest folded ─ */
 
-test('the project page: common rows in the table order, the four switches in one block, then the folded settings and the enabled limits', () => {
+test('the project page: common rows in the table order, the kit\'s block, the per-node review block, the standalone inspection switch, then the folded settings and the enabled limits', () => {
   const page = projectPageOf(projectReading())
   assert.deepEqual(page.common.map((row) => row.key), PROJECT_COMMON_KEYS, 'the frequent rows lead, in the table order')
-  assert.deepEqual(page.plugins.map((row) => row.key), ['issue_pool', 'test_audit', 'review_auto', 'file_split'],
-    'the inspection switches stand together, in the declaration order')
+  assert.deepEqual(page.kit.map((row) => row.key),
+    ['code', 'test_tier', 'doc_sync', 'issue_pool', 'test_audit', 'file_split'],
+    'the kit switch, its two knobs, then the three plugins that declare it their parent')
+  assert.deepEqual(page.review.map((row) => row.key), PROJECT_REVIEW_KEYS,
+    'the per-node review rows stand in a group of their own')
+  assert.deepEqual(page.plugins.map((row) => row.key), ['review_auto'],
+    'the drained-line acceptance is the one standalone inspection switch')
   assert.deepEqual(page.advanced.rows.map((row) => row.key), PROJECT_SETTINGS_KEYS,
     'the initialisation settings are folded, and nothing else is')
   assert.deepEqual(page.advanced.thresholds.map((row) => row.key),
@@ -124,9 +153,20 @@ test('the project page: common rows in the table order, the four switches in one
     'every enabled plugin states its limit row, in the declaration order')
 })
 
+test('the two review groups never share a block: the node\'s cap and the line\'s acceptance read apart', () => {
+  const page = projectPageOf(projectReading())
+  const kitAndReview = [...page.kit, ...page.review].map((row) => row.key)
+  assert.equal(kitAndReview.includes('review_auto'), false, 'the acceptance switch is not in either block')
+  assert.equal(page.plugins.map((row) => row.key).includes('node_review_rounds'), false,
+    'and the node\'s cap is not in the inspection block')
+  assert.notEqual(KNOWN_CONFIG_ROWS.node_review_rounds.name, KNOWN_CONFIG_ROWS.max_review_rounds.name,
+    'the two round caps are named apart')
+  assert.notEqual(KNOWN_CONFIG_ROWS.node_review_rounds.caption, KNOWN_CONFIG_ROWS.max_review_rounds.caption)
+})
+
 test('a plugin that is off hides its limit row, and the hidden key is not misfiled as an unknown setting', () => {
   const page = projectPageOf(projectReading({ issue_pool: entry('off', 'project', chain) }))
-  assert.ok(page.plugins.some((row) => row.key === 'issue_pool'), 'the switch stays: it is how the plugin is turned back on')
+  assert.ok(rowOf(page, 'issue_pool') !== undefined, 'the switch stays: it is how the plugin is turned back on')
   assert.equal(page.advanced.thresholds.some((row) => row.key === 'issue_pool_weight_limit'), false,
     'an off plugin asks for no threshold')
   assert.equal(rowKeys(page).includes('issue_pool_weight_limit'), false,
@@ -151,9 +191,71 @@ test('an unregistered key falls after the described settings, as its raw name an
 test('a plugin switch is found under either of the keys its declaration has printed', () => {
   const legacy = projectReading({ issue_pool: undefined, issue_repair: entry('on', 'project', chain) })
   const page = projectPageOf(legacy)
-  assert.equal(page.plugins[0].key, 'issue_repair', 'the older switch key is the same plugin')
-  assert.equal(page.plugins[0].plug.switchKey, 'issue_repair')
-  assert.equal(page.plugins[0].plug.limitKey, 'issue_pool_weight_limit', 'and it fires on the same limit')
+  const row = rowOf(page, 'issue_repair')
+  assert.equal(row.key, 'issue_repair', 'the older switch key is the same plugin')
+  assert.equal(row.plug.switchKey, 'issue_repair')
+  assert.equal(row.plug.limitKey, 'issue_pool_weight_limit', 'and it fires on the same limit')
+})
+
+/* ── The kit's gate: the parent off closes it on the rows that hang under it ────────────────── */
+
+test('a parented plugin with the kit off stands gated, warns about nothing, and its limit gates with it', () => {
+  const page = projectPageOf(projectReading({ code: entry('off', 'project', chain) }))
+  const kitSwitch = rowOf(page, 'code')
+  assert.equal(kitSwitch.gate, undefined, 'the kit switch itself is never gated')
+  for (const key of ['test_tier', 'doc_sync', 'issue_pool', 'test_audit', 'file_split']) {
+    assert.deepEqual(rowOf(page, key).gate, { knob: 'code' }, `${key} says what it waits for`)
+  }
+  assert.equal(rowOf(page, 'review_auto').gate, undefined, 'a standalone inspection is nobody\'s dependent')
+  assert.equal(page.warning, false, 'a gated plugin warns about nothing: the parent off is the stated reason')
+  const limit = page.advanced.thresholds.find((row) => row.key === 'issue_pool_weight_limit')
+  assert.notEqual(limit, undefined, 'the limit row is still drawn — grayed, not hidden')
+  assert.deepEqual(limit.gate, { knob: 'code' }, 'and it gates with its plugin')
+  assert.deepEqual(page.advanced.thresholds.find((row) => row.key === 'max_review_rounds').gate, undefined,
+    'the acceptance cap, outside the kit, does not')
+})
+
+test('the gate reads the row\'s own declaration: a requires cell closes on an off parent, and a reading that predates the kit gates nothing', () => {
+  const declared = projectPageOf(projectReading({
+    code: entry('off', 'project', chain),
+    issue_pool: entry('on', 'default', { ...chain, plugin: 'issue', requires: ['code'] }),
+  }))
+  assert.deepEqual(rowOf(declared, 'issue_pool').gate, { knob: 'code' }, 'the declaration\'s own parent names the gate')
+
+  /* An older engine prints the dependent but no kit switch at all: nothing gates, nothing grays. */
+  const older = projectPageOf(projectReading({
+    code: undefined,
+    test_tier: undefined,
+    doc_sync: undefined,
+    issue_pool: entry('on', 'default', chain),
+  }))
+  assert.deepEqual(rowOf(older, 'issue_pool').gate, undefined, 'no kit switch in the reading, no gate')
+})
+
+test('a requires cell whose parent is on leaves the row ungated', () => {
+  const page = projectPageOf(projectReading({
+    issue_pool: entry('on', 'default', { ...chain, plugin: 'issue', requires: ['code'] }),
+    issue_pool_weight_limit: entry('-', 'default', chain),
+  }))
+  assert.equal(rowOf(page, 'issue_pool').gate, undefined)
+  assert.equal(plugOf(page, 'issue_pool').warning, true, 'and the missing-limit warning stands un-muted')
+})
+
+test('the gate helper answers for the settings drawer\'s plugin ids off the same reading', () => {
+  const off = {
+    code: entry('off', 'global', chain),
+    issue_pool: entry('on', 'global', { ...chain, requires: ['code'] }),
+    file_split: entry('on', 'global', { ...chain, requires: ['code'] }),
+    test_audit: entry('on', 'global', { ...chain, requires: ['code'] }),
+  }
+  assert.deepEqual(dependencyGateOf('issue_pool', off.issue_pool, off), { knob: 'code' })
+  assert.deepEqual(dependencyGateOf('file_split', off.file_split, off), { knob: 'code' })
+  const on = { ...off, code: entry('on', 'global', chain) }
+  assert.equal(dependencyGateOf('issue_pool', on.issue_pool, on), undefined)
+  assert.equal(dependencyGateOf('code', on.code, on), undefined, 'the kit switch never gates itself')
+  /* A dependent whose reading predates the dependency cell gates nothing, whatever the kit reads. */
+  const bare = { ...on, issue_pool: entry('on', 'global', chain) }
+  assert.equal(dependencyGateOf('issue_pool', bare.issue_pool, { ...bare, code: entry('off', 'global', chain) }), undefined)
 })
 
 /* ── The warning: on + nothing stated ───────────────────────────────────────────────────────── */
@@ -207,15 +309,22 @@ test('a recommendation that is not a number is not offered as text a box could t
   assert.equal(plugOf(page, 'issue_pool').warning, true, 'the warning still stands: the limit is missing')
 })
 
-/* ── The line page: the engine's own knobs, then the folded switch block ───────────────────── */
+/* ── The line page: the engine's own knobs, then the folded blocks ──────────────────────────── */
 
-test('the line page: the engine\'s own knobs in their reader order, then the switches and the enabled limits folded away', () => {
+test('the line page: the engine\'s own knobs in their reader order, then the kit, the review rows and the enabled limits folded away', () => {
   const page = linePageOf(lineReading())
   assert.deepEqual(page.common.map((row) => row.key), LINE_COMMON_KEYS, 'model, parallel, when_shelved')
-  assert.deepEqual(page.plugins, [], 'the line page folds the switches into its advanced block')
-  assert.deepEqual(page.advanced.rows.map((row) => row.key),
-    ['issue_pool', 'test_audit', 'review_auto', 'file_split'],
-    'the switches that take a line statement stand in the fold')
+  assert.deepEqual(page.plugins, [], 'the line page folds everything but its common knobs')
+  /* test_tier takes the wide layers only, so the line's kit block holds the kit switch, doc sync
+   * and the three dependents — the row a line cannot state is drawn nowhere. */
+  assert.deepEqual(page.kit.map((row) => row.key),
+    ['code', 'doc_sync', 'issue_pool', 'test_audit', 'file_split'],
+    'the kit\'s line-stated rows stand in the fold, under their own subhead')
+  assert.deepEqual(page.review.map((row) => row.key), ['node_review_rounds', 'on_review_limit'],
+    'the per-node review rows fold under theirs')
+  /* The acceptance switch folds as a plain row of the rest — never under the per-node review head,
+   * which is the node's own convergence and a different knob. */
+  assert.deepEqual(page.advanced.rows.map((row) => row.key), ['review_auto'])
   assert.deepEqual(page.advanced.thresholds.map((row) => row.key),
     ['issue_pool_weight_limit', 'test_seconds_limit', 'max_review_rounds', 'split_line_threshold'],
     'the enabled plugins\' limit statements are inside the same fold')
@@ -228,28 +337,46 @@ test('a line row is drawn only for a key the declaration lets a line carry', () 
   assert.equal(page.advanced.thresholds.some((row) => row.key === 'max_agents'), false)
 })
 
-test('the line\'s plugin names and sentences are the line\'s own, one name under both scopes', () => {
+test('the line\'s kit and review rows speak the line layer, one name under both scopes', () => {
   const page = linePageOf(lineReading())
-  const switchRow = page.advanced.rows.find((row) => row.key === 'issue_pool')
+  for (const key of ['code', 'doc_sync', 'node_review_rounds', 'on_review_limit']) {
+    const row = rowOf(page, key)
+    assert.equal(row.name, KNOWN_CONFIG_ROWS[key].name, `${key}: the same knob, one name on both pages`)
+    assert.notEqual(row.caption, KNOWN_CONFIG_ROWS[key].caption, `${key}: its sentence under the line picker is the line's`)
+    assert.ok(rowWords(t, row).caption.includes('该管线'), `${key}: the line caption speaks the line layer`)
+  }
+  const switchRow = rowOf(page, 'issue_pool')
   assert.equal(switchRow.name, KNOWN_CONFIG_ROWS.issue_pool.name, 'the same knob, one name on both pages')
   assert.notEqual(switchRow.caption, KNOWN_CONFIG_ROWS.issue_pool.caption, 'its sentence under the line picker is the line\'s')
   assert.ok(rowWords(t, switchRow).caption.includes('该管线'), 'the line caption speaks the line layer')
 })
 
-/* ── The retired line kind: no subscription, no row ────────────────────────────────────────── */
+test('a fold-head value on the line\'s own layer says so, kit rows included', () => {
+  const untouched = linePageOf(lineReading())
+  assert.equal(untouched.advanced.touched, false)
+  const chainLayers = { layers: ['cycle', 'project', 'global'], options: ['full', 'minimal'] }
+  const touched = linePageOf(lineReading({ doc_sync: entry('off', 'cycle', chainLayers) }))
+  assert.equal(touched.advanced.touched, true, 'a kit statement is a change the fold reports')
+})
 
-test('every printed plugin is asked on every page: the line-kind subscription is gone, so no warning is muted by a kind', () => {
-  const page = linePageOf(lineReading({ test_seconds_limit: entry('-', 'default', chain) }))
-  assert.equal(plugOf(page, 'test_audit').warning, true, 'on with no limit anywhere: the warning stands on a line page too')
+/* ── The parent gate on a line page, and the retired kind ───────────────────────────────────── */
+
+test('the kit off gates its rows on a line page too; a standalone inspection still warns when its limit is missing', () => {
+  const page = linePageOf(lineReading({ code: entry('off', 'project', chain), test_seconds_limit: entry('-', 'default', chain) }))
+  assert.deepEqual(rowOf(page, 'test_audit').gate, { knob: 'code' }, 'the dependent grays with the kit')
+  assert.equal(rowOf(page, 'test_audit').plug.warning, false, 'and warns about nothing while gated')
+  assert.deepEqual(rowOf(page, 'review_auto').gate, undefined, 'the acceptance switch is not the kit\'s')
+  assert.equal(plugOf(page, 'review_auto').warning, false, 'its factory limit is stated')
 
   /* A reading that still carries the plugin cells the retired vocabulary used (a plugin name and a
-   * parent list) changes no verdict: they ride the reading, and this page judges nothing by them —
-   * that judgment is the engine's own gate, not a row's. */
+   * parent list) states the dependency the engine's gate itself honours: with the parent on, the
+   * warning stands un-muted. */
   const declared = linePageOf(lineReading({
-    issue_pool: entry('on', 'default', { ...chain, plugin: 'issue', requires: ['code'] }),
-    issue_pool_weight_limit: entry('-', 'default', chain),
+    test_seconds_limit: entry('-', 'default', chain),
+    test_audit: entry('on', 'default', { ...chain, plugin: 'test-audit', requires: ['code'] }),
   }))
-  assert.equal(plugOf(declared, 'issue_pool').warning, true, 'the plugin cells ride along, and the row still warns')
+  assert.equal(rowOf(declared, 'test_audit').gate, undefined)
+  assert.equal(plugOf(declared, 'test_audit').warning, true, 'the parent on: the warning stands')
 })
 
 test('the retired line kind is no row of its own: a reading that still prints it draws the fallback', () => {
@@ -276,8 +403,13 @@ test('a value is "overridden" only when it lives on the layer the page edits', (
 test('the folded head says a value inside it lives on this page\'s layer', () => {
   const untouched = projectPageOf(projectReading())
   assert.equal(untouched.advanced.touched, false)
-  const touched = projectPageOf(projectReading({ test_tier: entry('minimal', 'project', { ...wide, options: ['full', 'minimal'] }) }))
-  assert.equal(touched.advanced.touched, true)
+  /* The kit's rows stand in the open, where their own override ink reports them; the fold head
+   * speaks for what is folded and nothing else. */
+  const openKit = projectPageOf(projectReading({ test_tier: entry('minimal', 'project', { ...wide, options: ['full', 'minimal'] }) }))
+  assert.equal(openKit.advanced.touched, false)
+  assert.equal(rowOf(openKit, 'test_tier').plug, undefined, 'a kit knob is not a plugin pair')
+  const folded = projectPageOf(projectReading({ answer: entry('technical', 'project', { ...wide, options: ['plain', 'technical'] }) }))
+  assert.equal(folded.advanced.touched, true)
   /* The review cap's limit row is inside the fold: stating it is a change the head reports even
    * though the switch itself stands in the open block. */
   const cap = projectPageOf(projectReading({ max_review_rounds: entry('3', 'project', chain) }))
@@ -295,15 +427,15 @@ test('the table spells no candidates: the engine\'s declaration is the only voca
 test('a dropdown row offers exactly the reading\'s words; with no vocabulary it falls back to a text box', () => {
   const options = ['alpha', 'beta', 'gamma']
   const offered = projectPageOf(projectReading({ test_tier: entry('beta', 'project', { ...wide, options }) }))
-  assert.deepEqual(offered.advanced.rows.find((row) => row.key === 'test_tier').options, options)
+  assert.deepEqual(rowOf(offered, 'test_tier').options, options)
   const fallback = projectPageOf(projectReading({ test_tier: entry('beta', 'project', wide) }))
-  assert.equal(fallback.advanced.rows.find((row) => row.key === 'test_tier').kind, 'text')
-  assert.equal(fallback.advanced.rows.find((row) => row.key === 'test_tier').options, undefined)
+  assert.equal(rowOf(fallback, 'test_tier').kind, 'text')
+  assert.equal(rowOf(fallback, 'test_tier').options, undefined)
 })
 
 test('when the reading has no value for a dropdown, no option is chosen, and none is invented', () => {
   const page = projectPageOf(projectReading({ test_tier: entry('', 'project', { ...wide, options: ['full', 'minimal'] }) }))
-  const row = page.advanced.rows.find((one) => one.key === 'test_tier')
+  const row = rowOf(page, 'test_tier')
   assert.deepEqual(pickState(undefined, row.options), { value: '', extra: null })
   assert.ok(!row.options.includes(''), 'the empty state is not an empty candidate word')
   assert.deepEqual(pickState({ value: 'partial', layer: 'project' }, row.options), { value: 'partial', extra: 'partial' },
@@ -339,11 +471,25 @@ test('routes fold into one group per provider, in the host\'s own order, and a r
 
 test('a reading with nothing in it draws nothing at all — no head over nothing', () => {
   assert.deepEqual(projectPageOf({}), {
-    scope: 'project', common: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, warning: false,
+    scope: 'project', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, warning: false,
   })
   assert.deepEqual(linePageOf({}), {
-    scope: 'line', common: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, warning: false,
+    scope: 'line', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, warning: false,
   })
+})
+
+/* ── The starter preset's field table: the completion copy guards its parity ───────────────── */
+
+test('the one-press completion writes the engine\'s own preset fields, spelled the way a config write takes them', () => {
+  for (const name of ['code', 'general']) {
+    const engine = STARTER_PRESETS[name]
+    assert.deepEqual(PRESET_FIELDS[name], Object.fromEntries(Object.entries(engine).map(([key, value]) => [key, String(value)])),
+      `${name}: the client copy states the same fields, as the same words the tool takes`)
+  }
+  assert.equal(KNOWN_CONFIG_ROWS.code.kind, 'toggle', 'the kit switch draws as the toggle it is')
+  assert.equal(KNOWN_CONFIG_ROWS.node_review_rounds.blankUnlimited, true, 'the node cap\'s empty box is the engine\'s no-bound')
+  assert.equal(KNOWN_CONFIG_ROWS.node_review_rounds.min, 0)
+  assert.deepEqual(KIT_KNOB_KEYS, ['code', 'test_tier', 'doc_sync'], 'the kit block\'s own knobs, in reader order')
 })
 
 /* ── The words: both languages carry the page's vocabulary ─────────────────────────────────── */
@@ -351,14 +497,17 @@ test('a reading with nothing in it draws nothing at all — no head over nothing
 import { en as enWords } from '../src/client/locales/en.ts'
 import { zh as zhWords } from '../src/client/locales/zh.ts'
 
-test('both languages describe the two scopes, the three blocks, the two states and the two actions', () => {
+test('both languages describe the scopes, the blocks, the gate, the preset lines and the actions', () => {
   const keys = [
     'config.scope.aria',
     'config.scope.project',
     'config.scope.line',
     'config.section.common',
+    'config.section.kit',
+    'config.section.node-review',
     'config.section.auto',
     'config.section.line.common',
+    'config.section.line.auto',
     'config.section.advanced',
     'config.section.advanced.caption',
     'config.section.line.advanced',
@@ -371,12 +520,22 @@ test('both languages describe the two scopes, the three blocks, the two states a
     'config.action.use-recommended',
     'config.action.reset',
     'config.action.inherit',
-    'config.line.only-applies',
+    'config.dep.hint',
+    'config.preset.differs',
+    'config.preset.legacy',
+    'config.preset.complete',
+    'common.preset.code',
+    'common.preset.general',
     'config.unlimited',
   ]
   for (const key of keys) {
     assert.ok(typeof zhWords[key] === 'string' && zhWords[key].length > 0, `zh misses ${key}`)
     assert.ok(typeof enWords[key] === 'string' && enWords[key].length > 0, `en misses ${key}`)
+  }
+  /* The retired line-kind words draw nowhere: the vocabulary is gone from both tables. */
+  for (const key of ['line.kind.art', 'line.kind.doc', 'line.kind.none', 'config.line.only-applies', 'config.line.row.kind.name']) {
+    assert.equal(zhWords[key], undefined, `zh still carries ${key}`)
+    assert.equal(enWords[key], undefined, `en still carries ${key}`)
   }
   /* The unlimited word is the engine's own spelling in data; the dictionary's word is only the
    * placeholder's, and it must not be what the box writes. */
