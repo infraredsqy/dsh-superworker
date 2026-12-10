@@ -76,7 +76,7 @@ Check four things while splitting:
 |---|---|
 | **Do it now** (dispatch subagent, no graph entry) | Nothing waits on it, verifiable at a glance, no cross-session needed — all three hold |
 | **`light` node** (graph entry, `weight: light`) | Must queue or has dependencies, but small (one file, ~dozens of lines) and lightly verified; executed directly by the conductor |
-| **`standard` node** (graph entry, omit `weight`) | Must queue and requires a full independent Execute / Review / Fix loop or may span sessions |
+| **`standard` node** (graph entry, omit `weight`) | Must queue and requires an independent executor or may span sessions |
 
 - **All changes that affect final deliverables or runtime behavior must enter the graph.** Only zero-impact edits (comments, docstrings, formatting, pure doc tidy-ups) qualify for "do it now."
 - When `code = on` and `doc_sync = on`, docs that depend on a node finishing belong to that node's close-out Doc-sync, not "do it now."

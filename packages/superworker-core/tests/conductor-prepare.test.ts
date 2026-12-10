@@ -186,11 +186,15 @@ describe('dispatch preparation: the code items follow the kit switch', () => {
   it('code = off: the run doc names no verification tier, and the handoff template asks for no reading', async () => {
     const { root, superworker } = await stageKitScene();
     await superworker.config.set('code', 'off', { project: true });
+    await superworker.config.set('node_review_rounds', 0, { project: true });
     const prepared = await prepare(root);
     const doc = readFileSync(prepared.nodes[0]!.run_doc, 'utf8');
     // The tier is a code-engineering fact: a general workspace's checked facts name no such setting,
-    // while the settings that are not the kit's keep their lines.
+    // while the kit switch, the review-round limit, and the core settings keep their lines.
+    expect(doc).toContain('- code=off');
     expect(doc).not.toContain('test_tier');
+    expect(doc).toContain('- node_review_rounds=0');
+    expect(doc).not.toContain('on_review_limit');
     expect(doc).toContain('- worktree_mode=');
     expect(doc).toContain('- max_agents=');
     // The ticket asks for nothing to measure: the kit reading hangs off a plugin whose parent is off.
@@ -201,7 +205,11 @@ describe('dispatch preparation: the code items follow the kit switch', () => {
   it('code = on: the run doc carries the tier, and the template asks for the kit reading', async () => {
     const { root } = await stageKitScene();
     const prepared = await prepare(root);
-    expect(readFileSync(prepared.nodes[0]!.run_doc, 'utf8')).toContain('- test_tier=full');
+    const doc = readFileSync(prepared.nodes[0]!.run_doc, 'utf8');
+    expect(doc).toContain('- code=on');
+    expect(doc).toContain('- test_tier=full');
+    expect(doc).toContain('- node_review_rounds=unlimited');
+    expect(doc).toContain('- on_review_limit=stop');
     expect(prepared.nodes[0]!.handoff_template).toContain('"test_seconds":');
   });
 });

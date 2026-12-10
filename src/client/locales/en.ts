@@ -559,13 +559,14 @@ export const en: Readonly<Record<WordKey, string>> = {
   /* The six screens' words, in the order the card walks them. The two-line bodies are two keys
    * each: the break is layout, not phrasing, so it does not belong inside a translated string. */
   'guide.door': 'Quick start',
-  'tour.s1.title': 'Welcome to Superworker! 🎉',
-  'tour.s1.body1': 'Hand an idea to Superworker and it helps you settle the details, then splits the work across child sessions.',
+  'tour.s1.title': 'Bring an idea, let the pipeline run it',
+  'tour.s1.body1': 'Superworker settles the details with you first, splits the work across child sessions, and pauses where you decide.',
   'tour.s1.body2': 'Take a minute to see how it works!',
   /* The choice step: the two presets' names come from the shared words (`common.preset.*`), so this
-   * screen only owns its title, its sentence and the two cards' one-liners. */
-  'tour.preset.title': 'Before we start, pick your workspace mode',
-  'tour.preset.body': 'New workspaces start in the mode you pick. You can change this anytime in Superworker settings.',
+   * screen only owns its title, its sentence, the muted settings hint, and the two cards' one-liners. */
+  'tour.preset.title': 'Welcome to Superworker! 🎉',
+  'tour.preset.body': "Pick how you usually work, and we'll set up the right defaults for new workspaces.",
+  'tour.preset.hint': 'You can change this anytime in Superworker settings.',
   'tour.preset.code.desc': 'For coding & engineering — tests, per-node review, and acceptance on',
   'tour.preset.general.desc': 'For research, writing & everyday tasks — streamlined, no review loop',
   'tour.s2.title': 'Start from the + in the corner',

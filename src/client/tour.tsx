@@ -124,6 +124,7 @@ export function TourDialog(props: {
           <div className={words(0)}>
             <h2 id="superworker-tour-title-0">{t('tour.preset.title')}</h2>
             <p>{t('tour.preset.body')}</p>
+            <span className="superworker-tour-hint">{t('tour.preset.hint')}</span>
           </div>
           <div className={words(1)}>
             <h2 id="superworker-tour-title-1">{t('tour.s1.title')}</h2>

@@ -262,7 +262,10 @@ function buildRunDoc(input: {
   /** The route the chain answered for this line; the Policy line spells it beside the width, and its absence there means the opener decides. */
   readonly model: string | undefined;
   readonly knobs: {
+    readonly code?: ConfigValue | null;
     readonly test_tier: ConfigValue | null;
+    readonly node_review_rounds?: ConfigValue | null;
+    readonly on_review_limit?: ConfigValue | null;
     readonly worktree_mode: ConfigValue | null;
     readonly max_agents: ConfigValue | null;
   };
@@ -299,9 +302,12 @@ function buildRunDoc(input: {
     ...(method === null ? [] : [`- method: ${method}`]),
     `- cycle ${cycle.id}: Policy: ${policyText}, ` +
       `holding=${pyList(holding)}`,
+    ...(knobs.code == null ? [] : [`- code=${shown(knobs.code)}`]),
     // The verification tier is the code kit's own fact: a line the kit does not carry — no switch in
     // force, or one that reads off — spells no such setting, the way it names no code plugin either.
     ...(knobs.test_tier === null ? [] : [`- test_tier=${shown(knobs.test_tier)}`]),
+    ...(knobs.node_review_rounds == null ? [] : [`- node_review_rounds=${shown(knobs.node_review_rounds)}`]),
+    ...(knobs.on_review_limit == null ? [] : [`- on_review_limit=${shown(knobs.on_review_limit)}`]),
     `- worktree_mode=${shown(knobs.worktree_mode)}`,
     `- max_agents=${shown(knobs.max_agents)}`,
   ];
@@ -391,9 +397,12 @@ export async function prepareDispatch(
         ? chain['model']!.value as string
         : undefined,
       knobs: {
+        code: chain['code']?.value ?? null,
         // The tier is named only while the kit is mounted and on: the knob's value alone is not the
         // question, the workspace carrying code work is. Off or absent, the run doc carries no tier.
         test_tier: chain['code']?.value === 'on' ? chain['test_tier']?.value ?? null : null,
+        node_review_rounds: chain['node_review_rounds']?.value ?? null,
+        on_review_limit: chain['node_review_rounds']?.value === 0 ? null : chain['on_review_limit']?.value ?? null,
         worktree_mode: chain['worktree_mode']?.value ?? null,
         max_agents: chain['max_agents']?.value ?? null,
       },

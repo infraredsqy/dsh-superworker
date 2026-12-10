@@ -617,13 +617,14 @@ export const zh = {
   /* The six screens' words, in the order the card walks them. The two-line bodies are two keys
    * each: the break is layout, not phrasing, so it does not belong inside a translated string. */
   'guide.door': '快速开始',
-  'tour.s1.title': '欢迎来到超级工坊！🎉',
-  'tour.s1.body1': '只要把想法交给超级工坊，它就会协助你敲定细节，将任务拆分到子会话中进行。',
+  'tour.s1.title': '把想法交出来，剩下的交给管线',
+  'tour.s1.body1': '超级工坊会先帮你敲定细节，再把任务拆到子会话中推进，只在关键处请你拍板。',
   'tour.s1.body2': '花一分钟，看看怎么用吧！',
   /* The choice step: the two presets' names come from the shared words (`common.preset.*`), so this
-   * screen only owns its title, its sentence and the two cards' one-liners. */
-  'tour.preset.title': '开始之前，先选一个适合你的工作模式',
-  'tour.preset.body': '新工作区会按所选模式起手，之后随时可在「工坊配置」调整。',
+   * screen only owns its title, its sentence, the muted settings hint, and the two cards' one-liners. */
+  'tour.preset.title': '欢迎来到超级工坊！🎉',
+  'tour.preset.body': '先选一个你常用的工作模式，我们为新工作区配好合适的默认流程。',
+  'tour.preset.hint': '之后随时可在「工坊配置」中修改',
   'tour.preset.code.desc': '面向代码开发与工程项目，开启测试、复审与终验收',
   'tour.preset.general.desc': '面向调研、写作与日常办公，直通执行不打扰',
   'tour.s2.title': '从右下角的 + 开始',
