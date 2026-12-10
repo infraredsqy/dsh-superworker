@@ -4,5 +4,5 @@
 
 - `plugin.json` — 声明：`enable_knob` 是 `code`，旋钮 `code` / `test_tier` / `doc_sync` 各带缺省。唯一权威，先读它
 - `impl.mjs` — 空的实现入口：这个插件不占时机，只有声明；装载要求声明旁边有这一份，行为都在子插件与读这些旋钮的技能里
-- `skills/` — `zh/` 与 `en/` 下的 `sw-code` 按需技能模块与 `doc-sync.md` 角色卡，仅在 `code = on` 时由 `sw-conduct` 读取
+- `pipeline/skills/*/sw-conduct/docs/{code,doc-sync}.md` — `code` 套件的按需规程与角色卡已合并进 `sw-conduct/docs/`，仅在 `code = on` 时读取
 - `file-split` / `test-audit` / `issue` — 三个 `requires: ["code"]` 的子插件：前置没装、被禁用或 `code` 旋钮在当前层级是 off，它们就静默不触发

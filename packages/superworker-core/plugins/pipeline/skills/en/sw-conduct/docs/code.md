@@ -1,10 +1,4 @@
----
-name: sw-code
-description: On-demand code-engineering kit module: provides test tier (test_tier), verification lanes, and documentation sync (doc_sync) rules; read by sw-conduct only when code = on.
-disable-model-invocation: true
----
-
-# sw-code
+# Code Engineering Kit (On-Demand Module)
 
 > When to read: read by `sw-conduct` **only when effective `code = on`** (and referenced by `sw-route` when configuring `test_tier` or running a "do it now" doc sync). When `code = off`, never read this file.
 
@@ -30,6 +24,15 @@ Read `test_tier` and `doc_sync` via `config list --cycle <cycle> --node <id>` (o
 - **Two lanes**: fast lane every round, full run at close (defined by project docs; never build a test suite for `minimal`). If the fast lane becomes too slow, address it via the test-hygiene plugin (`doctor` lists the plugin and method) rather than skipping or over-running the full suite. Reports must include exact commands and counts, and `full` tier must include **actual measured wall-clock seconds**—without evidence, treat as unrun.
 - If neither `spec.md` nor project docs specify verification commands, stop and ask the user to add them via `sw-route`.
 - If the project is `minimal` while a cycle configures a reading requiring full-suite timing, report the conflict with the disable command: `config unset <knob_name> --cycle <cycle>` (get `<knob_name>` from `doctor`'s plugin list; slot names are rejected).
+
+## Subagent Code Verification Supplement
+
+When `code = on`, fold these rules into the Execute / Review / Fix supplement:
+
+- **Per-round checks (Execute / Fix)**: run **this project's fast-lane command** (from project docs, never copied from other projects) plus tests covering the files touched in this round; under `minimal`, run the project's defined checks or probes. Full-suite verification at node close belongs to the conductor—subagents do not run it.
+- **Parallel file-group edits**: edit only the assigned file group; do not build, run tests, or commit—leave that to the subsequent serial integration check.
+- **Test discipline**: follow the `full` / `minimal` test-writing rules above; **never weaken assertions or drop tests to bypass failures**. Commands that start services or spawn processes must avoid opening browsers, write temp output to the OS temp directory, and use test ports.
+- **Report item 2**: Execute lists added tests (write "none" under `minimal` if none added).
 
 ## Documentation Sync (`doc_sync`)
 

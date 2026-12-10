@@ -60,7 +60,7 @@ When `spec.md` contains `method: <skill name>`, read `~/.dsh/skills/<skill name>
 - **Precedence: `method` overrides `weight`.** Maintenance/debt-clearing nodes carry no `weight` and do not follow the `standard` → Execute path.
 - **Self-declared layer**: if the method skill states it dispatches subagents, **you run it directly** rather than delegating it to Execute; if it does not dispatch, follow `weight`. Subagents dispatched by a method skill still may not dispatch further.
 - **Review self-declaration & precedence**: a `method` skill may declare its own review behavior at the top of its `SKILL.md` (e.g., skipping outer review or defining an internal review pass). Convergence precedence from low to high is: **`project / cycle inherited default < method skill self-declaration < node explicit override`** (check the `(node <id>)` layer in `config list --cycle <cycle> --node <id>`).
-- Resolving a skill name to a path applies **only** to `method:` and `sw-code`. Workspace paths come from tools; pipeline role cards come from `<this skill dir>/...`.
+- Resolving a skill name to a path applies **only** to `method:`. Workspace paths come from tools; pipeline role cards and on-demand modules come from `<this skill dir>/...`.
 
 ### On-Demand Modules
 
@@ -68,7 +68,7 @@ Never read modules for disabled capabilities so they stay out of context:
 
 | Condition | Module to Read | When Disabled |
 |---|---|---|
-| `code = on` | `~/.dsh/skills/sw-code/SKILL.md` (or `$DSH_HOME/skills/sw-code/SKILL.md` if `DSH_HOME` is set) | Do not read when `code = off` |
+| `code = on` | [`docs/code.md`](docs/code.md) | Do not read when `code = off` |
 | `worktree_mode != off` | [`docs/git-and-worktree.md`](docs/git-and-worktree.md) | Do not read when `worktree_mode = off` (read only if a git sync conflict occurs) |
 | `node_review_rounds != 0` and not skipped by `method` | [`docs/review-fix.md`](docs/review-fix.md) | Do not read when `node_review_rounds = 0` or skipped by `method` |
 
@@ -94,8 +94,7 @@ Confirm the workspace is at the project root (parent of `.superworker/`). If `.s
 
 ### 0. Sync
 
-If the project is a git repository with a remote, run `git pull --rebase` from the project root; if `.superworker/.git` exists and has a remote, run `git -C .superworker pull --rebase` for the records.
-- On rebase or merge-driver conflict: **read [`docs/git-and-worktree.md`](docs/git-and-worktree.md)**.
+If the workspace is a git repo or `.superworker/.git` has a remote, pull/rebase as needed (skip for non-git workspaces); on conflict, **read [`docs/git-and-worktree.md`](docs/git-and-worktree.md)**.
 
 ### 1. Instructions and Policies
 
@@ -111,8 +110,8 @@ Active global and cycle instructions are injected into context; verify with `ins
 4. Read sibling `intention.md` if present (strictly read-only); if absent, treat `spec.md` as read-only `intention.md`.
 5. If `spec.md` contains `method: <skill name>`, read that skill's `SKILL.md` and follow "Method."
 6. Read reference files cited in `spec.md` and relevant project docs.
-7. Read `config list --cycle <cycle> --node <id>` and `cycle current` to capture all effective values and source layers (`node_review_rounds`, `on_review_limit`, `code`, `test_tier`, `doc_sync`, `worktree_mode`, `max_agents`) in one shot; record them in `run.md` under "Facts checked."
-8. Read `sw-code` and `docs/review-fix.md` **only if** their activation conditions hold (see "On-Demand Modules").
+7. Read `config list --cycle <cycle> --node <id>` and `cycle current` to capture effective values and source layers (`node_review_rounds`, `on_review_limit`, `code`, `worktree_mode`, `max_agents`; when `code = on`, also read `test_tier` and `doc_sync` per [`docs/code.md`](docs/code.md)) in one shot; record them in `run.md` under "Facts checked."
+8. Read [`docs/code.md`](docs/code.md) and [`docs/review-fix.md`](docs/review-fix.md) **only if** their activation conditions hold (see "On-Demand Modules").
 
 ### 3. Validate the Spec (Gate Before Work)
 
@@ -164,14 +163,14 @@ Execute these 9 steps in order (only Steps 1 and 2 run in parallel):
 
 | Step | Action |
 |---|---|
-| 1. Doc-sync | **Only when `code = on` and `doc_sync = on`**: dispatch Doc-sync per `sw-code` **in the working tree** (worktree for `fork`, main tree for `off`); otherwise skip |
+| 1. Doc-sync | **Only when `code = on`**: check [`docs/code.md`](docs/code.md) to decide whether to dispatch Doc-sync; skip when `code = off` |
 | 2. Write `run.md` | Write `.superworker/nodes/<uuid>/run.md` (four sections: What I did, Autonomous decisions, Known unresolved, Facts checked + change list and report paths; append synced docs once Doc-sync returns). Goes in the **main tree** (a worktree carries no `.superworker/`) |
-| 3. Merge back / commit | For `worktree_mode=fork`, commit and squash-merge back to main tree per [`docs/git-and-worktree.md`](docs/git-and-worktree.md); for `off` in a git repo, commit directly (skip if not a git repo) |
-| 4. Final verification | If `code = on`, run verification per `sw-code`'s `test_tier` rules and record measured seconds; if `code = off`, verify every deliverable, quantity, and format criterion in `spec.md` |
+| 3. Merge back / commit | If `worktree_mode != off`, commit and merge back per [`docs/git-and-worktree.md`](docs/git-and-worktree.md); for `off` in a git repo, commit directly (skip for non-git workspaces) |
+| 4. Final verification | If `code = on`, run code verification per [`docs/code.md`](docs/code.md); if `code = off`, verify every deliverable, quantity, and format criterion in `spec.md` |
 | 5. Self-check | Verify all active instructions were followed; confirm deliverables, reports, and `temp/` are in place (`temp/` is never versioned) |
 | 6. Close node | Pipeline (`[pipeline]`) only: `handoff --form` → `handoff` → `settle` (see [`docs/close-and-handoff.md`](docs/close-and-handoff.md)); in `fork` mode remove the worktree and branch right after `settle`, and never run `advance` before that |
-| 7. Commit records | Commit close-generated graph, cycle, and handoff records (only into `.superworker/.git`; without one the records stay on this machine) |
-| 8. Push | If a git remote exists, push all pending commits (on rejection, `git pull --rebase` and retry; escalate conflicts); **all pushes must succeed before Step 9** |
+| 7. Commit records | If `.superworker/.git` exists, commit close-generated graph, cycle, and handoff records (otherwise records stay on this machine) |
+| 8. Push | If in a git repo with a remote, push all pending commits (handle conflicts per [`docs/git-and-worktree.md`](docs/git-and-worktree.md)); **all pushes must succeed before Step 9** |
 | 9. Advance | Run `advance --cycle <cycle> --json` and follow its `action` (see [`docs/close-and-handoff.md`](docs/close-and-handoff.md)) |
 
 - **Before Step 6, read [`docs/close-and-handoff.md`](docs/close-and-handoff.md)** for `handoff -o` readings, `checkpoint`, maintenance nodes, `failed`/`stopped`, and `advance` handling.
@@ -183,6 +182,7 @@ All relative paths below are rooted at this skill's directory (`cd ~/.dsh/skills
 
 - State machine contract & invariants: [`docs/conduct-state.md`](docs/conduct-state.md)
 - Manual startup & cycle selection: [`docs/startup.md`](docs/startup.md)
+- Code-engineering kit rules: [`docs/code.md`](docs/code.md) (read only when `code = on`)
 - On-demand independent review & fix: [`docs/review-fix.md`](docs/review-fix.md) (read only when `node_review_rounds != 0` and not skipped by `method`)
 - Git sync, ledger commits & worktree runbook: [`docs/git-and-worktree.md`](docs/git-and-worktree.md) (read only when `worktree_mode != off` or on sync conflict)
 - Node close, handoff readings & `advance` actions: [`docs/close-and-handoff.md`](docs/close-and-handoff.md)

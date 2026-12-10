@@ -60,7 +60,7 @@ disable-model-invocation: true
 - **优先级：`method` 压过 `weight`**。清债/维护节点通常无 `weight`，不走「`standard` 派 Execute」路径。
 - **层级自声明**：方法技能开头写明会派 subagent 的，由**你亲自按该技能执行**，不要塞给 Execute；写明不派的，按 `weight` 规则执行。方法技能派出的 subagent 仍不得再往下派。
 - **复审自声明与覆盖链**：`method` 技能可在 `SKILL.md` 开头声明自身的复审方式（例如跳过外层复审或指定内部复审流程）。复审收敛优先级从低到高为：**`项目 / cycle 继承默认 < method 技能自声明 < 节点显式覆写`**（以 `config list --cycle <cycle> --node <id>` 中的 `(node <id>)` 来源层为准）。
-- 由技能名推导路径的规则**仅适用于 `method:` 行与 `sw-code`**；工作区路径一律由工具返回，管线角色卡一律取 `<本 skill 目录>/...`。
+- 由技能名推导路径的规则**仅适用于 `method:` 行**；工作区路径一律由工具返回，管线角色卡与按需模块一律取 `<本 skill 目录>/...`。
 
 ### 按需加载模块
 
@@ -68,7 +68,7 @@ disable-model-invocation: true
 
 | 生效条件 | 读取模块 | 禁用时不读 |
 |---|---|---|
-| `code = on` | `~/.dsh/skills/sw-code/SKILL.md`（若设 `DSH_HOME` 则用 `$DSH_HOME/skills/sw-code/SKILL.md`） | `code = off` 时不读 |
+| `code = on` | [`docs/code.md`](docs/code.md) | `code = off` 时不读 |
 | `worktree_mode != off` | [`docs/git-and-worktree.md`](docs/git-and-worktree.md) | `worktree_mode = off` 时不读（仅遇到 git 同步冲突时再读） |
 | `node_review_rounds != 0` 且未被 `method` 跳过 | [`docs/review-fix.md`](docs/review-fix.md) | `node_review_rounds = 0` 或被 `method` 跳过时不读 |
 
@@ -94,8 +94,7 @@ disable-model-invocation: true
 
 ### 0. 同步
 
-若当前工作区是 git 仓库且存在远端，在项目根执行 `git pull --rebase`；若存在 `.superworker/.git` 且有远端，再 `git -C .superworker pull --rebase` 拉记录。
-- 遇到 rebase 或合并驱动冲突时：**读 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 按规程处理**。
+若当前工作区处于 git 仓库或存在 `.superworker/.git` 且有远端，按需拉取同步（非 git 工作区跳过）；遇到冲突时**读 [`docs/git-and-worktree.md`](docs/git-and-worktree.md)**。
 
 ### 1. 约束与策略
 
@@ -111,8 +110,8 @@ disable-model-invocation: true
 4. 读取同目录 `intention.md`（若存在，严格只读；不存在则把 `spec.md` 视同 `intention.md` 只读）。
 5. 若 `spec.md` 有 `method: <技能名>`，读对应技能的 `SKILL.md` 并按「方法」定执行方式与复审声明。
 6. 读 `spec.md` 引用的参考文件及项目说明文档。
-7. 读 `config list --cycle <cycle> --node <id>` 与 `cycle current`，一次取齐生效值与来源层（`node_review_rounds`、`on_review_limit`、`code`、`test_tier`、`doc_sync`、`worktree_mode`、`max_agents`），记入 `run.md` 的「已核事实」。
-8. 仅当生效条件成立时，按「按需加载模块」读取 `sw-code` 与 `docs/review-fix.md`。
+7. 读 `config list --cycle <cycle> --node <id>` 与 `cycle current`，一次取齐生效值与来源层（`node_review_rounds`、`on_review_limit`、`code`、`worktree_mode`、`max_agents`；当 `code = on` 时再按 [`docs/code.md`](docs/code.md) 读取 `test_tier` 与 `doc_sync`），记入 `run.md` 的「已核事实」。
+8. 仅当生效条件成立时，按「按需加载模块」读取 [`docs/code.md`](docs/code.md) 与 [`docs/review-fix.md`](docs/review-fix.md)。
 
 ### 3. 核验 spec（未通过不开工）
 
@@ -164,14 +163,14 @@ disable-model-invocation: true
 
 | 步骤 | 动作 |
 |---|---|
-| 1. 文档同步 | **仅当 `code = on` 且 `doc_sync = on` 时**按 `sw-code` 派发 Doc-sync，**在工作树上跑**（`fork` 在 worktree，`off` 在主树）；否则跳过 |
+| 1. 文档同步 | **仅当 `code = on` 时**按 [`docs/code.md`](docs/code.md) 判断是否派发 Doc-sync；`code = off` 时跳过 |
 | 2. 写 `run.md` | 写 `.superworker/nodes/<uuid>/run.md`（四节：做了什么、自主决策清单、已知未解决项、已核事实 + 改动清单与报告路径；有 Doc-sync 时补上同步出的文档）。落**主树**（worktree 里没有 `.superworker/`） |
-| 3. 合回 / 提交 | 若走 `worktree_mode=fork`，按 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 提交节点并 squash 合回主树；`off` 档且处于 git 仓库时直接提交本节点（无 git 则跳过） |
-| 4. 最终核验 | `code = on` 时按 `sw-code` 的 `test_tier` 规则跑全量/约定检查并记录实测秒数；`code = off` 时逐条核验 `spec.md` 的产出物、数量与格式标准 |
+| 3. 合回 / 提交 | 若 `worktree_mode != off`，按 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 提交并合回主树；`off` 档且处于 git 仓库时直接提交（非 git 工作区跳过） |
+| 4. 最终核验 | `code = on` 时按 [`docs/code.md`](docs/code.md) 执行代码验证；`code = off` 时逐条核验 `spec.md` 的产出物、数量与格式标准 |
 | 5. 自查 | 核对指令清单无遗漏；交付物、报告集、`.superworker/nodes/<uuid>/temp/` 各归其位（`temp/` 永不进版本库） |
 | 6. 关节点 | 仅 `[pipeline]` 派发执行：`handoff --form` → `handoff` → `settle`（详规见 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)）；`fork` 档 `settle` 之后立刻清理 worktree 与分支，清理之前不要跑 `advance` |
-| 7. 提交记录 | 提交关节点产生的图、cycle 与交接单（只进记录仓库 `.superworker/.git`；没有它则记录留在本机） |
-| 8. Push | 存在 git remote 时推送所有应推的提交，遇拒先 `git pull --rebase` 再推，冲突交用户；**全部推成功后才进入第 9 步** |
+| 7. 提交记录 | 若存在 `.superworker/.git`，提交关节点产生的图、cycle 与交接单（否则记录留在本机） |
+| 8. Push | 若当前处于 git 仓库且存在远端，推送所有应推提交（冲突按 [`docs/git-and-worktree.md`](docs/git-and-worktree.md) 处理）；**全部推成功后才进入第 9 步** |
 | 9. 推进 | 执行 `advance --cycle <cycle> --json` 并按返回的 `action` 收手或提示（详规见 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)） |
 
 - **进入第 6 步前，读 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)**，获取 `handoff -o` 读数口径、`checkpoint` / 维护节点 / `failed` & `stopped` 及 `advance` 动作处理。
@@ -183,6 +182,7 @@ disable-model-invocation: true
 
 - 契约、状态机与不变量：[`docs/conduct-state.md`](docs/conduct-state.md)
 - 手动开局与选线：[`docs/startup.md`](docs/startup.md)
+- 代码工程套件规程：[`docs/code.md`](docs/code.md)（仅 `code = on` 时读取）
 - 按需独立复审与修复：[`docs/review-fix.md`](docs/review-fix.md)（仅 `node_review_rounds != 0` 且未被 `method` 跳过时读取）
 - 同步、双档提交与 worktree 手册：[`docs/git-and-worktree.md`](docs/git-and-worktree.md)（仅 `worktree_mode != off` 或遇同步冲突时读取）
 - 收尾命令、交接单读数与 `advance` 动作：[`docs/close-and-handoff.md`](docs/close-and-handoff.md)
