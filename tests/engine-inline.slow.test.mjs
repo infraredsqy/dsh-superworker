@@ -22,6 +22,10 @@
  * legs that need the product skip themselves with the reason — the same discipline as the browser
  * half's render case.
  *
+ * Whole-file slow: this is the suite's one real bundler run (a rolldown boot is not a fast-lane
+ * cost), so `npm test` holds this file out of the fast lane (the `.slow.test.mjs` suffix) and
+ * `SW_SLOW=1 npm test` is the one tier that runs it.
+ *
  *   node --test tests/
  */
 import test from 'node:test'

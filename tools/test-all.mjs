@@ -4,7 +4,7 @@
 //
 // Two suites live here, and this entry runs both — each in its own process on its own runner:
 //
-// - the plugin's own suite: node's test runner over the fast files under `tests/`, the host half, the
+// - the plugin's own suite: node's test runner over the files under `tests/`, the host half, the
 //   model layer and the built browser half;
 // - the engine's suite: the in-repo engine package's own `test` script, run through pnpm from the
 //   workspace root, with its own test runner, its own dev dependencies and its own start-up shape.
@@ -16,14 +16,23 @@
 // `tests/helpers/slow.ts` already does. So `npm test` is the fast lane and `SW_SLOW=1 npm test` is
 // the full one — the same switch on both halves.
 //
-// It prints one line per suite plus a total — test files, cases and the wall seconds each took — so a
-// single command answers "both green, how much of each, and how long". A failing suite's raw output
-// is kept in `.tmp/test-all/<suite>.log` (gitignored; the path is printed) and its tail is echoed
-// here.
+// The applicable suites run in PARALLEL: once the build has happened (in `npm test` the products
+// build first — the one place that chain is written; this file does not restate it), the plugin fast
+// lane, the plugin slow tier when `SW_SLOW=1`, and the engine suite launch side by side as sibling
+// processes and run to completion together. That is safe because the suites are independent: each
+// makes its own mkdtemp fixtures, each writes only its own raw-output file under `.tmp/test-all/`,
+// and nothing one suite writes does another read. Because the spans overlap, each suite line's
+// seconds is that suite's own duration, while the total line's seconds is the wall clock of the
+// whole parallel phase and says so — summed spans would overstate what a caller waited.
 //
-// `npm test` builds the products first (`npm run build:products` — the one place the chain is
-// written; this file does not restate it) because the packaging case in `tests/` drives them; run
-// this file alone and that case skips itself with the reason.
+// It prints one start line per suite, one summary line per suite as it finishes — test files, cases
+// and the seconds it took — plus one total line: files and cases summed across the suites, and the
+// wall seconds of the parallel phase. A failing suite's raw output is kept in
+// `.tmp/test-all/<suite>.log` (gitignored; the path is printed) and its tail is echoed here; one
+// suite failing never stops the others, and the run exits 0 only when every launched suite did.
+//
+// Run this file alone without a prior build and the packaging case in `tests/` skips itself with
+// the reason.
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
@@ -121,16 +130,39 @@ const SLOW_SUFFIX = '.slow.test.mjs'
 /** Whether this run is the full tier: the same switch the engine package's own suite reads. */
 const slowTier = process.env.SW_SLOW === '1'
 
-const total = { files: 0, cases: 0, seconds: 0 }
+const total = { files: 0, cases: 0 }
 const failures = []
 
-/** Report one suite's readings, in the shape all three lines share. */
+/** Report one suite's readings, in the shape every suite summary line shares. */
 function report(label, detail, readings) {
   const cells = [`${String(readings.files).padStart(4)} files`, `${String(readings.cases).padStart(4)} cases`, `${readings.seconds.toFixed(2).padStart(6)}s`]
   console.log(`${label.padEnd(13)} ${detail.padEnd(42)} ${cells.join('  ')}`)
   total.files += readings.files
   total.cases += readings.cases
-  total.seconds += readings.seconds
+}
+
+/** One start line per launched suite: what is starting, and where its raw output lands. */
+function announce(label, detail, logPath) {
+  console.log(`${'start'.padEnd(13)} ${label.padEnd(13)} ${detail.padEnd(42)} → ${relative(root, logPath)}`)
+}
+
+/**
+ * One finished suite: its readings come off its own raw output (a read failure there drops the line
+ * to zeros without touching the verdict), its summary line prints in the shared shape, and a
+ * non-zero child lands in `failures`. Returns the exit code; `child` is anything carrying
+ * `{ code, seconds }`, so a suite that could not even start reports through the same door.
+ */
+function finishSuite(label, detail, logPath, child, readingsOf) {
+  let readings
+  try {
+    readings = readingsOf()
+  } catch (error) {
+    readings = { files: 0, cases: 0 }
+    console.error(`${label}: reading its results failed: ${error.message}`)
+  }
+  report(label, detail, { ...readings, seconds: child.seconds })
+  if (child.code !== 0) failures.push([label, logPath])
+  return child.code
 }
 
 // The plugin suite's fast lane: node's own runner over the files `tests/` holds for this tier, TAP on
@@ -141,44 +173,7 @@ const pluginLog = join(logDir, 'plugin.log')
 const pluginTierFiles = testFilesUnder(join(root, 'tests'))
 const pluginFiles = pluginTierFiles.filter((file) => !file.endsWith(SLOW_SUFFIX))
 const slowPluginFiles = pluginTierFiles.filter((file) => file.endsWith(SLOW_SUFFIX))
-const pluginRun = await runChild(
-  process.execPath,
-  ['--test', '--test-reporter=tap', ...pluginFiles],
-  root,
-  pluginLog,
-)
-const pluginText = readFileSync(pluginLog, 'utf8')
-report('plugin suite', 'node --test (fast tests/*.test.mjs)', {
-  files: pluginFiles.length,
-  cases: summaryNumber(pluginText, 'tests') ?? 0,
-  seconds: pluginRun.seconds,
-})
-if (pluginRun.code !== 0) failures.push(['plugin suite', pluginLog])
-
-// The plugin suite's slow tier: its own child, its own report line, its readings folded into the
-// total. Held out of the fast lane it prints one line saying so — the debt is named, not hidden.
-let slowCode = 0
-if (slowTier) {
-  const slowLog = join(logDir, 'plugin-slow.log')
-  const slowRun = await runChild(
-    process.execPath,
-    ['--test', '--test-reporter=tap', ...slowPluginFiles],
-    root,
-    slowLog,
-  )
-  slowCode = slowRun.code
-  const slowText = readFileSync(slowLog, 'utf8')
-  report('plugin slow', 'node --test (slow tests/*.slow.test.mjs)', {
-    files: slowPluginFiles.length,
-    cases: summaryNumber(slowText, 'tests') ?? 0,
-    seconds: slowRun.seconds,
-  })
-  if (slowRun.code !== 0) failures.push(['plugin slow', slowLog])
-} else {
-  console.log(
-    `${'held out'.padEnd(13)} ${`${slowPluginFiles.length} slow test file(s): tests/*${SLOW_SUFFIX}`.padEnd(42)} SW_SLOW=1 npm test runs them`,
-  )
-}
+const slowLog = join(logDir, 'plugin-slow.log')
 
 // The engine suite: the package's own `test` script, run through pnpm from the workspace root so
 // its config and its node_modules answer. The JSON reporter writes the case counts beside the run,
@@ -187,19 +182,59 @@ if (slowTier) {
 // file. The JSON reporter resolves its output path against the package's own working directory
 // (pnpm runs a package's script from that package's directory), so the path is handed over relative
 // to `packages/superworker-core`.
-//
-// The two suites run one after the other rather than side by side: both halves are process-start
-// heavy and spread over the same cores, so overlapping them was measured to save very little while
-// inflating every per-suite span. In turn, each line's seconds stay a reading of that suite — which
-// is what these lines are for.
 const engineLog = join(logDir, 'engine.log')
 const engineJson = join(logDir, 'engine.json')
 const engineJsonArg = relative(engineDir, engineJson).split(sep).join('/')
 const engineScript = engineTestScript()
-let engineReadings = { files: 0, cases: 0 }
-let engineCode = 1
+
+// Every applicable suite announces itself first, then all of them start side by side; the phase's
+// clock starts with the first spawn and stops when the last suite settles.
+announce('plugin suite', 'node --test (fast tests/*.test.mjs)', pluginLog)
+if (slowTier) announce('plugin slow', 'node --test (slow tests/*.slow.test.mjs)', slowLog)
+else {
+  console.log(
+    `${'held out'.padEnd(13)} ${`${slowPluginFiles.length} slow test file(s): tests/*${SLOW_SUFFIX}`.padEnd(42)} SW_SLOW=1 npm test runs them`,
+  )
+}
+announce('engine suite', 'pnpm --filter superworker-core test', engineLog)
+const phaseStart = process.hrtime.bigint()
+
+const pluginFinished = runChild(
+  process.execPath,
+  ['--test', '--test-reporter=tap', ...pluginFiles],
+  root,
+  pluginLog,
+).then((child) =>
+  finishSuite('plugin suite', 'node --test (fast tests/*.test.mjs)', pluginLog, child, () => ({
+    files: pluginFiles.length,
+    cases: summaryNumber(readFileSync(pluginLog, 'utf8'), 'tests') ?? 0,
+  })),
+)
+
+// The plugin suite's slow tier: its own child, its own report line, its readings folded into the
+// total. Held out of the fast lane its line up above says so — the debt is named, not hidden.
+const slowFinished = slowTier
+  ? runChild(
+      process.execPath,
+      ['--test', '--test-reporter=tap', ...slowPluginFiles],
+      root,
+      slowLog,
+    ).then((child) =>
+      finishSuite('plugin slow', 'node --test (slow tests/*.slow.test.mjs)', slowLog, child, () => ({
+        files: slowPluginFiles.length,
+        cases: summaryNumber(readFileSync(slowLog, 'utf8'), 'tests') ?? 0,
+      })),
+    )
+  : Promise.resolve(0)
+
+let engineFinished
 if (engineScript.reason !== undefined) {
+  // A suite that cannot start at all is a failure of its own kind: the reason is its raw output and
+  // it reports red right away, while the suites that did launch keep running to their own ends.
   writeFileSync(engineLog, `${engineScript.reason}\n`)
+  engineFinished = Promise.resolve(
+    finishSuite('engine suite', 'pnpm --filter superworker-core test', engineLog, { code: 1, seconds: 0 }, () => ({ files: 0, cases: 0 })),
+  )
 } else {
   const engineCommand = [
     process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
@@ -208,24 +243,29 @@ if (engineScript.reason !== undefined) {
     // output file to the JSON one alone, so the default reporter keeps printing to stdout.
     '--reporter=default', '--reporter=json', `--outputFile.json=${engineJsonArg}`,
   ].join(' ')
-  const engineRun = await runChild(engineCommand, [], root, engineLog, true)
-  engineCode = engineRun.code
-  const json = existsSync(engineJson) ? JSON.parse(readFileSync(engineJson, 'utf8')) : undefined
-  engineReadings = {
-    files: Array.isArray(json?.testResults) ? json.testResults.length : 0,
-    cases: typeof json?.numTotalTests === 'number' ? json.numTotalTests : 0,
-  }
-  report('engine suite', 'pnpm --filter superworker-core test', { ...engineReadings, seconds: engineRun.seconds })
-  if (engineRun.code !== 0) failures.push(['engine suite', engineLog])
-}
-if (engineScript.reason !== undefined) {
-  report('engine suite', 'pnpm --filter superworker-core test', { ...engineReadings, seconds: 0 })
-  failures.push(['engine suite', engineLog])
+  engineFinished = runChild(engineCommand, [], root, engineLog, true).then((child) =>
+    finishSuite('engine suite', 'pnpm --filter superworker-core test', engineLog, child, () => {
+      const json = existsSync(engineJson) ? JSON.parse(readFileSync(engineJson, 'utf8')) : undefined
+      return {
+        files: Array.isArray(json?.testResults) ? json.testResults.length : 0,
+        cases: typeof json?.numTotalTests === 'number' ? json.numTotalTests : 0,
+      }
+    }),
+  )
 }
 
-report('both suites', '', { ...total })
+// All the launched suites are in flight at once, each printing its own line as it finishes. Wait for
+// every one of them — a red one must not cut the others short — and only then close the phase: the
+// total's seconds is this whole span, the wall clock a caller actually waited, not a sum of the
+// overlapping per-suite spans.
+const codes = await Promise.all([pluginFinished, slowFinished, engineFinished])
+const wallSeconds = Number(process.hrtime.bigint() - phaseStart) / 1e9
+
+console.log(
+  `${'both suites'.padEnd(13)} ${'all lanes in parallel'.padEnd(42)} ${String(total.files).padStart(4)} files  ${String(total.cases).padStart(4)} cases  (wall ${wallSeconds.toFixed(2)}s, parallel)`,
+)
 
 for (const [label, logPath] of failures) {
   console.error(`\n----- ${label} failed; raw output kept in ${logPath} -----\n${tailOf(logPath)}`)
 }
-process.exitCode = pluginRun.code === 0 && slowCode === 0 && engineCode === 0 ? 0 : 1
+process.exitCode = codes.every((code) => code === 0) ? 0 : 1

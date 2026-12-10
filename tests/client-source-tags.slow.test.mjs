@@ -8,7 +8,13 @@
  * rather than spelled here, so the copy can move without this file moving; the zh table is the
  * environment's own (the boot attaches no locale service, so the bundled fallback speaks).
  *
- * Needs `lib/client.js`; `npm test` builds it first. Run `node --test tests/client-source-tags.test.mjs`.
+ * Needs `lib/client.js`; `npm test` builds it first.
+ *
+ * Whole-file slow: every case mounts the whole built panel (the built bundle + jsdom), so `npm test`
+ * holds this file out of the fast lane (the `.slow.test.mjs` suffix) and `SW_SLOW=1 npm test` is
+ * the one tier that runs it.
+ *
+ *   SW_SLOW=1 node --test tests/client-source-tags.slow.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

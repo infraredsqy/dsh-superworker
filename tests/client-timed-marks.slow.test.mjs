@@ -7,8 +7,9 @@
  * back with nothing that waits on expiry firing; a deadline re-armed at the same moment idles, and
  * one re-armed at a moved moment restarts; and a pane that unmounts mid-span leaves no timer behind.
  *
- * Spans are real clock waits, kept to a few hundred milliseconds; the waits that prove a shed are
- * bounded polls, so a slow machine proves the arrival rather than racing the clock.
+ * Spans are real clock waits, kept to a few hundred milliseconds. Every claim read against the
+ * clock — the sheds, and the standing through a span or past an old one alike — is a bounded poll,
+ * so a slow machine proves the arrival and the standing rather than racing one sample.
  *
  * Runs the panel's own module directly, over a bare page: the registry needs a document to render
  * against, not the built panel.
@@ -92,10 +93,24 @@ const across = async (check, what) => {
 test('a mark stands in the draw that arms it and sheds when its span has run', async () => {
   const one = station()
   await one.mount()
+  const armAt = Date.now()
   await one.run((marks) => marks.hold(['a'], 200))
   assert.deepEqual([...one.marks().held], ['a'], 'the armed mark was not standing in the very next draw')
-  await during(one, 100)
-  assert.ok(one.marks().held.has('a'), 'the mark fell off before its span had run')
+  /* The span watched, not sampled: from just after the arm the poll looks every turn of the loop,
+   * and the mark may not be gone before the span has run — a look before the span's end that finds
+   * it gone is the early shed, and reaching the span's end still standing is the pass. The early
+   * line sits 2ms ahead of the deadline, because node truncates a fractional setTimeout delay and
+   * a legitimate shed may answer a hair early; any real early shed misses the line by more. A slow
+   * machine delays the looks; it cannot skip a watch the way it skips one sample. */
+  let fellEarly = false
+  await across(() => {
+    if (!one.marks().held.has('a')) {
+      fellEarly = Date.now() < armAt + 198
+      return true
+    }
+    return Date.now() >= armAt + 200
+  }, 'the span to run out with the mark still standing')
+  assert.ok(!fellEarly, 'the mark fell off before its span had run')
   await across(() => !one.marks().held.has('a'), 'the mark to shed at its span')
   assert.deepEqual(one.fired.map((one) => one.id), ['a'], 'expiry did not answer with the shed id')
   await during(one, 100)
@@ -106,13 +121,26 @@ test('a mark stands in the draw that arms it and sheds when its span has run', a
 test('a re-arm never strips a standing mark, and the span starts over', async () => {
   const one = station()
   await one.mount()
+  const armAt = Date.now()
   await one.run((marks) => marks.hold(['a'], 200))
   await during(one, 80)
   await one.run((marks) => marks.hold(['a'], 200))
-  /* The first span's end has gone by: a re-arm that shed at the old span, or stripped the mark on
-   * the way, would have lost it here. */
-  await during(one, 160)
-  assert.ok(one.marks().held.has('a'), 'the re-arm stripped a standing mark or shed it at the old span')
+  /* The old span's end watched, not sampled: from just after the re-arm the poll looks every turn,
+   * and the pass is one look past the first span's end (its 200ms plus 15ms of timer dispatch
+   * slack) that still finds the mark standing — one such look proves the re-arm neither stripped
+   * the mark nor shed it at the old span, and the re-armed span shedding ~80ms later bounds the
+   * watch. A slow machine delays the looks; to fail it, starvation would have to swallow the whole
+   * stretch between the old span's end and the new shed, not slip past one sample. */
+  let stoodPastOldSpan = false
+  await across(() => {
+    if (one.fired.length > 0 || !one.marks().held.has('a')) return true
+    if (Date.now() >= armAt + 215) {
+      stoodPastOldSpan = true
+      return true
+    }
+    return false
+  }, 'the re-armed mark to hold past the old span\'s end')
+  assert.ok(stoodPastOldSpan, 'the re-arm stripped a standing mark or shed it at the old span')
   assert.equal(one.fired.length, 0, 'expiry answered for a mark that never shed')
   await across(() => !one.marks().held.has('a'), 'the re-armed mark to shed at its own span')
   assert.deepEqual(one.fired.map((one) => one.id), ['a'], 'the re-arm shed twice or never')
@@ -156,8 +184,20 @@ test('holdUntil idles at the moment it already waits on, and restarts when the m
   const restartAt = Date.now()
   const moved = restartAt + 300
   await one.run((marks) => marks.holdUntil(['a'], () => moved))
-  await during(one, 200)
-  assert.equal(one.fired.length, 1, 'the moved wait shed before its moved moment')
+  /* The moved moment watched, not sampled: from just after the re-arm the poll looks every turn,
+   * and a second shed seen before the moved moment is the early shed the claim refuses, while
+   * reaching the moved moment with the first shed still the only one is the pass. The early line
+   * sits 2ms ahead of the moment, because node truncates a fractional setTimeout delay and the
+   * legitimate shed may answer a hair early; any real early shed misses the line by more. */
+  let shedEarly = false
+  await across(() => {
+    if (one.fired.length >= 2) {
+      shedEarly = Date.now() < moved - 2
+      return true
+    }
+    return Date.now() >= moved
+  }, 'the moved moment to arrive with the first shed still the only one')
+  assert.ok(!shedEarly, 'the moved wait shed before its moved moment')
   await across(() => one.fired.length === 2, 'the moved wait to shed at its moved moment')
   assert.ok(one.fired[1].at - restartAt >= 280, `the moved wait shed early: ${String(one.fired[1].at - restartAt)}ms after it moved`)
   await one.unmount()

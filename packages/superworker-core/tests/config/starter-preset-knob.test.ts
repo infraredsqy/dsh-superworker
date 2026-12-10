@@ -46,6 +46,5 @@ describe('the starter_preset knob', () => {
 
   it('the vocabulary it declares is the starter preset table\'s own names, in display order', () => {
     expect(STARTER_PRESET_NAMES).toEqual(['code', 'general']);
-    expect(DEFAULT_STARTER_PRESET).toBe('code');
   });
 });

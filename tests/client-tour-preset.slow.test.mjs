@@ -8,7 +8,11 @@
  *
  * Needs `lib/client.js`; run `npm run bundle:client` first, or this file skips itself with the reason.
  *
- *   node --test tests/client-tour-preset.test.mjs
+ * Whole-file slow: every case mounts the whole built panel (the built bundle + jsdom), so `npm test`
+ * holds this file out of the fast lane (the `.slow.test.mjs` suffix) and `SW_SLOW=1 npm test` is
+ * the one tier that runs it.
+ *
+ *   SW_SLOW=1 node --test tests/client-tour-preset.slow.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

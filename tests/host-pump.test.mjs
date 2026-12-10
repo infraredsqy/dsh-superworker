@@ -119,7 +119,7 @@ test('a session notice wakes it, and a reading that did not change sends nothing
   }
 })
 
-test('a read that refuses is one frame carrying the refusal, and the stream stays open', async () => {
+test('a read that refuses is one frame carrying the refusal, and the stream stays open', { skip: !SLOW }, async () => {
   const { root } = workspace()
   const bus = fakeBus()
   const pump = new RecordsPump(bus.ctx)
@@ -220,7 +220,7 @@ test('a notice that lands while a frame is in flight is not lost: the follower f
   }
 })
 
-test('two panels on one workspace both stay current, even when one is mid-frame as the notice lands', async () => {
+test('two panels on one workspace both stay current, even when one is mid-frame as the notice lands', { skip: !SLOW }, async () => {
   const { root } = workspace()
   const bus = fakeBus()
   const pump = new RecordsPump(bus.ctx)

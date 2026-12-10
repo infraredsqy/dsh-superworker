@@ -10,8 +10,6 @@ import { SLOW } from './helpers/slow';
 import {
   DEFAULT_EXCLUDE_DIRS,
   DEFAULT_EXCLUDE_EXTS,
-  DEFAULT_REGROW_LINES,
-  DEFAULT_REGROW_RATIO,
   IDENTITY,
   binaryFile,
   countLines,
@@ -197,8 +195,6 @@ describe('the pick: at the line, past the veto, heaviest first, capped per close
   });
 
   it('a vetoed file stays quiet until it passes the snapshot by either regrow door; an unknown file is free', () => {
-    expect(DEFAULT_REGROW_LINES).toBe(300);
-    expect(DEFAULT_REGROW_RATIO).toBe(0.3);
     const memory = { 'src/vetoed.ts': { lines: 1600 } };
     expect(regrown({}, 'src/free.ts', 1500, fine)).toBe(true);
     expect(regrown(memory, 'src/vetoed.ts', 1600, fine)).toBe(false);

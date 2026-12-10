@@ -11,4 +11,4 @@
 - `model-overview/` — One model suite kept as a directory of theme test files: the runner discovers each `*.test.mjs` under it on its own, and the suite's shared fixtures stay in a local `helpers.mjs` it does not pick up
 - `helpers/` — The stand-ins the files share: real worktrees laid down by a git runner, the host context, agents and settings, the skill catalog, the built panel's boot
 - `package-surface.test.mjs` — The package face publishing depends on: both halves, the engine product and the data in the artifact
-- `engine-inline.test.mjs` — The engine's way in: bundled as code, never as a package reference
+- `engine-inline.slow.test.mjs` — The engine's way in: bundled as code, never as a package reference

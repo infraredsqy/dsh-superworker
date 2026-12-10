@@ -11,7 +11,13 @@
  *
  * The drawing itself — the boxes, the motion marks, the tails — is on the hand pass, not here.
  *
- * Needs `lib/client.js`; `npm test` builds it first. Run `node --test tests/client-overview.test.mjs`.
+ * Needs `lib/client.js`; `npm test` builds it first.
+ *
+ * Whole-file slow: every case mounts the whole built panel (the built bundle + jsdom), so `npm test`
+ * holds this file out of the fast lane (the `.slow.test.mjs` suffix) and `SW_SLOW=1 npm test` is
+ * the one tier that runs it.
+ *
+ *   SW_SLOW=1 node --test tests/client-overview.slow.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

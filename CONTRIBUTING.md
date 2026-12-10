@@ -15,9 +15,10 @@ lands by review, and an answer may take a while.
 - **A new behaviour needs a case, not a pin on the copy.** The wording and the layout move too often
   to hold in a test; the readings that need a real `.superworker/` are walked by hand on the list in
   [docs/publish.md](docs/publish.md).
-- **Two tiers, one switch.** `npm test` is the fast lane and the gate a patch clears; `SW_SLOW=1 npm
-  test` adds the slow tier — the real-`git`, real-clock and full-panel cases, which live either in a
-  `*.slow.test.mjs` file or behind `{ skip: !SLOW }` inside an otherwise fast one.
+- **Two tiers, one switch.** `npm test` is the fast lane and the gate a patch clears; `SW_SLOW=1
+  npm test` adds the slow tier — the real-`git`, real-clock, full-panel and real-bundler cases,
+  which live either in a `*.slow.test.mjs` file or behind `{ skip: !SLOW }` inside an otherwise
+  fast one.
 
 ## Commits
 

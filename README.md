@@ -63,7 +63,7 @@ dsh plugin --profile <name> remove dsh-superworker   # uninstall
 ```sh
 pnpm install --frozen-lockfile
 npm test                  # build products and run both unit test suites
-SW_SLOW=1 npm test        # full tier: also the real-git, real-clock and full-panel cases
+SW_SLOW=1 npm test        # full tier: also the real-git, real-clock, full-panel and real-bundler cases
 node tools/css-check.mjs  # check stylesheet scoping and token rules
 npm pack                  # build distributable tarball
 ```

@@ -5,7 +5,7 @@
 - `css-check.mjs` — Style-layer self-check: colors only through aliases, every mark on its floor *and* ahead of the mark it has to lead, a printed name never cut to fit its column; exit 0 with zero violations. Run it after changing styles
 - `lib/` — The tools' shared plumbing: the sheet manifest and rule walk, the cascade and contrast arithmetic the checker and the unit suite both read, the headless-Chrome key and plumbing behind the capture scripts. Read when changing what a tool and a test must agree on
 - `build-client.mjs` — Build entry for the browser half: joins the sheets in cascade order, checks that no selector escaped its layer, then bundles `lib/client.js`
-- `test-all.mjs` — The one command that runs both suites, each in its own process: the fast lane by default, the slow tier under `SW_SLOW=1`, raw output kept in `.tmp/test-all/`
+- `test-all.mjs` — The one command that runs both suites, its suites launched concurrently after the build, each in its own process: the fast lane by default, the slow tier under `SW_SLOW=1`, raw output kept in `.tmp/test-all/`
 - `testbed/` — A DSH testbed isolated from the main environment: its own home, profile and synthetic workspaces, driven as `up` / `check` / `down`; `inject-probe.ps1` stages the injection and reads the runtime-context snapshots. Read when hand-reproducing what the panel reads
 - `cdp-shot.mjs` — One screenshot of any page through headless Chrome over bare CDP; local-GUI auth is automatic, `--dismiss-boot` for DSH pages. Run it instead of hand-rolling a capture script
 - `cdp-rec.mjs` — Screencast or fixed-cadence recorder to one mp4 with wall-clock-honest timing; `--raw-frames` for pages screencast sees as still. The `lib/cdp*.mjs` headers hold the traps

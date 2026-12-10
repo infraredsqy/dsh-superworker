@@ -189,7 +189,7 @@ Run all four before cutting a release:
 - `npm test` — builds all artifacts and runs the fast lane of both the plugin and engine unit suites
   (including rendering the browser half against in-memory records with zero console errors).
 - `SW_SLOW=1 npm test` — the full tier of those same two commands: also the cases that lay down real
-  `git` worktrees, wait on the real clock or mount the whole panel.
+  `git` worktrees, wait on the real clock, mount the whole panel or bundle the engine.
 - `node tools/css-check.mjs` — validates stylesheet scoping, token usage, theme contrast floors, the
   order between marks that must lead one another, and that a guarded name is never truncated.
 - `tools/testbed/testbed.ps1` (`up` / `check` / `down`) — boots an isolated DSH instance and verifies

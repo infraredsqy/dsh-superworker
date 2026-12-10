@@ -9,7 +9,8 @@
  * Every case but the last reads the seam out of `src/`: no build and no `lib/` needed, since the seam
  * loads the plugin file the way the engine loads a plugin entry. The last one stages the *installed*
  * layout — the bundle at `lib/host/index.js`, the plugins beside `package.json` — because the folder
- * that path walks up to is the one thing no source-tree case can see.
+ * that path walks up to is the one thing no source-tree case can see. It is a slow-tier case
+ * (`{ skip: !SLOW }` from `helpers/slow.mjs`): two built-bundle copies and real module-graph boots.
  *
  *   node --test tests/
  */
@@ -22,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { poolWeightsPath, readPoolWeights } from '../src/host/pool-weights.ts'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
+import { SLOW } from './helpers/slow.mjs'
 import { SEVERITY_WEIGHTS } from '../packages/superworker-core/plugins/issue/tools/storage.mjs'
 
 /** This checkout's root: the `.tmp/` the staged package is built under, and the plugin folder it copies. */
@@ -106,7 +108,7 @@ test('a host that refuses an undeclared name names no folder: the line still bui
  * Two separate stage roots on purpose: the seam answers each folder once, so asking a second time
  * about a folder whose plugins were just removed would be answered by that cache, not by the disk.
  */
-test('the installed layout: the bundled host half finds the plugins beside its package root, and a package without them answers null', { skip: hostBundleSkip }, async () => {
+test('the installed layout: the bundled host half finds the plugins beside its package root, and a package without them answers null', { skip: !SLOW || hostBundleSkip }, async () => {
   const plugins = join(repo, 'packages', 'superworker-core', 'plugins')
   mkdirSync(join(repo, '.tmp'), { recursive: true })
 
