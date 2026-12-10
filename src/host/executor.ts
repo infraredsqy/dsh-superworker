@@ -402,15 +402,16 @@ export async function openNodeSession(
     return openFailure(messageOf(error))
   }
 
-  /* The placement's session-side diagnostic, taken once outside the queue. This is the one stretch
-   * that knows both the workspace and the live session's own scope, so a same-name copy in a project
-   * root (rank 100/200 — DSH's own per-workspace override, outside this node's judgement) gets a name
-   * and both places in one log line rather than passing silently. One catalog read is real IO: held
-   * inside the queue it would block the next open of this workspace for as long as the catalog takes,
-   * and it cannot fail the open (the check hands back a code, the report writes a line). This
-   * diagnostic is not an acceptance reading anyone can point at — the session's own catalog is. */
+  /* The provider's session-side diagnostic, taken once outside the queue. This is the one stretch
+   * that knows both the workspace and the live session's own scope, so a name the provider serves
+   * losing its catalog spot (an old hand-copied copy, a project root's same-name override — both
+   * outside this node's judgement) gets a name and both places in one log line rather than passing
+   * silently. One catalog read is real IO: held inside the queue it would block the next open of
+   * this workspace for as long as the catalog takes, and it cannot fail the open (the check hands
+   * back a code, the report writes a line). This diagnostic is not an acceptance reading anyone can
+   * point at — the session's own catalog is. */
   const skills = skillHostOf(ctx)
-  reportSkillView(skills, await confirmSkillsForWorkspace(skills, root, agent))
+  reportSkillView(skills, await confirmSkillsForWorkspace(ctx, root, agent))
 
   return { ok: true, session: opened }
 }

@@ -32,7 +32,7 @@ import { join } from 'node:path'
 import { LEGACY_DIR_NAME, isRecognizableLegacyRecord, answer } from 'superworker-core'
 import { apply } from '../src/host/index.ts'
 import { executorOf } from '../src/host/executor.ts'
-import { TOOL_NAME, argvOf } from '../src/host/tool.ts'
+import { TOOL_NAME, argvOf, defineSuperworkerTool } from '../src/host/tool.ts'
 import { instructionContextTextOf } from '../src/host/instruction-context.ts'
 import { hasPipelineRecord, installToolWake, offersTool } from '../src/host/wake.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
@@ -402,4 +402,33 @@ test('Unloading: the line\'s effects take both trigger lines back and unregister
   assert.equal(events.listenersOf('tools/post-execute').length, 0, 'the post-execute line is gone')
   assert.equal(events.listenersOf('agent/inbox/claimed').length, 0, 'the claim line is gone')
   assert.equal(ctx.tools.entries.length, 0, 'and the registration went with them')
+})
+
+test('A landed config write reaches the skills provider\'s entry: a code write forwards its argv, a refused one and a non-config word say nothing', async () => {
+  /* The catalog must follow a `code` flip the model makes through the tool without a restart. The
+   * entry is wired by `apply` in production; here the hook is handed straight to the tool host, and
+   * the assertion is on what a landed call forwards to it. */
+  const stage = await throwaway('superworker-tool-config-write-')
+  try {
+    const { ctx } = context({ cwd: stage.root })
+    const landed = []
+    const tool = defineSuperworkerTool({ ...toolHost(ctx), onConfigWrite: (argv) => landed.push([...argv]) })
+    const agent = { id: 'agent-config' }
+
+    const run = await tool.execute({ word: 'config', args: ['set', 'code', 'off'] }, { agent })
+    assert.equal(run.code, 0, run.stderr)
+    assert.deepEqual(landed, [['config', 'set', 'code', 'off']], 'the landed config write did not reach the entry')
+
+    /* A refused write changed nothing on the chain, so it says nothing. */
+    const refused = await tool.execute({ word: 'config', args: ['set', 'worktree_mode', 'nonsense-word'] }, { agent })
+    assert.notEqual(refused.code, 0, 'an invalid value was accepted')
+    assert.deepEqual(landed, [['config', 'set', 'code', 'off']], 'a refused write reached the entry')
+
+    /* A word that is not a settings line never reaches the entry, landed or not. */
+    const index = await tool.execute({ help: true }, { agent })
+    assert.equal(index.code, 0, index.stderr)
+    assert.deepEqual(landed, [['config', 'set', 'code', 'off']], 'a non-config word reached the entry')
+  } finally {
+    stage.done()
+  }
 })

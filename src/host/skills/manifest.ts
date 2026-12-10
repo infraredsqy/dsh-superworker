@@ -1,24 +1,22 @@
 /**
- * The placement record: what this line wrote into a skill root, read back, replaced, and taken back.
+ * The placement record: what the old file placement (`place.ts`, removed by the same change that
+ * added the native provider) wrote into a skill root, read back and taken back.
  *
- * The manifest is the only thing unloading touches. Every file the placement writes is recorded
- * (`<dshHome>/superworker/skills.json`, outside the skill root so the provider never scans it), so an
- * unload removes exactly those files: not a directory holding somebody else's file, not the old
- * hand-copied copies, not another root's skills. A second install replaces what the previous manifest
- * recorded, so an upgrade leaves no earlier version behind.
- *
- * A missing manifest is an empty placement, not a fault — a host that never saw this line has nothing
- * of ours anywhere. A manifest that exists but cannot be trusted is a refusal: overwriting a root
- * whose contents we cannot read, or taking back files we cannot enumerate, is how somebody else's
- * skill gets deleted. A write interrupted between its two renames leaves the previous record as a
- * backup, and the next load restores the record from it — so a crash never leaves this line's files
- * on disk with no record to prove whose they are.
+ * The manifest is the only thing the legacy take-back touches (`legacy.ts`). Every file the old
+ * placement wrote was recorded (`<dshHome>/superworker/skills.json`, outside the skill root so the
+ * provider never scanned it), so the take-back removes exactly those files: not a directory holding
+ * somebody else's file, not the old hand-copied copies, not another root's skills. A missing
+ * manifest is an empty placement, not a fault — a host that never saw the old placement has nothing
+ * of ours anywhere. A manifest that exists but cannot be trusted is a refusal: taking back files we
+ * cannot enumerate is how somebody else's skill gets deleted. A write interrupted between its two
+ * renames leaves the previous record as a backup, and the read restores the record from it — so a
+ * crash never leaves the old placement's files on disk with no record to prove whose they are.
  */
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute } from 'node:path'
+import { readFileSync, renameSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import type { SkillRefusal, SkillRefusalCode } from '../failure.ts'
 import { messageOf } from '../seams.ts'
-import { dshHomeOf, MANIFEST_VERSION, manifestPathOf, skillRootOf } from '../skill-paths.ts'
+import { MANIFEST_VERSION, dshHomeOf, manifestPathOf, skillRootOf } from '../skill-paths.ts'
 import { SKILL_NAME } from './frontmatter.ts'
 
 /** One skill this line placed: the directory it occupies and every file, both relative to the skill root. */
@@ -168,41 +166,3 @@ function placedSkillsFromBackup(dshHome: string, root: string): ManifestReading 
   return reading
 }
 
-/**
- * Write the manifest the next load reads and the unload follows.
- *
- * Each step of the swap is one rename, so a half-written record is never read: the new record is
- * staged whole, the previous record moves to the backup, the staged one takes its place, and only
- * then does the backup go. A crash between the two renames leaves no record — but leaves the
- * previous one as the backup, which the next load restores, so the files already on disk are never
- * stranded without a record of whose they are. When the staged record cannot take its place, the
- * previous record moves back and the staged file is taken back with it — the failed attempt leaves
- * nothing of its own behind.
- */
-export function writeManifest(dshHome: string, skills: readonly PlacedSkill[]): string {
-  const file = manifestPathOf(dshHome)
-  const backup = manifestBackupPathOf(dshHome)
-  const root = skillRootOf(dshHome)
-  mkdirSync(dirname(file), { recursive: true })
-  const staging = `${file}.writing`
-  writeFileSync(staging, `${JSON.stringify({ version: MANIFEST_VERSION, root, skills }, null, 2)}\n`, 'utf8')
-  rmSync(backup, { force: true })
-  try {
-    renameSync(file, backup)
-  } catch (error) {
-    if (!absent(error)) throw error
-  }
-  try {
-    renameSync(staging, file)
-  } catch (error) {
-    try {
-      renameSync(backup, file)
-    } catch {
-      /* Best effort; the refusal the caller raises names the real failure. */
-    }
-    rmSync(staging, { force: true })
-    throw error
-  }
-  rmSync(backup, { force: true })
-  return file
-}

@@ -28,7 +28,7 @@ import type {} from '@deepseek-ai/dsh-session'
 import { Config } from './config.ts'
 import { SuperworkerRecordsGateway } from './gateway.ts'
 import { installInstructionContext } from './instruction-context.ts'
-import { installSkillsWhenReady } from './skills/place.ts'
+import { installSkillsProvider } from './skills/provider.ts'
 import { installRelay, trackedExecutorOf } from './relay.ts'
 import { disabledPluginsOf, effectOf } from './seams.ts'
 import { installToolWake } from './wake.ts'
@@ -61,14 +61,16 @@ export { SuperworkerRecordsGateway }
  * Installs `ctx.superworker`. The service unloads with the fiber this plugin
  * lives on.
  *
- * The skills the shipped superworker plugins carry go in and come out with the same
- * fiber: `installSkillsWhenReady` places them into the DSH home's skill root
- * (where the filesystem provider scans them, above the old hand-copied copies
- * by the provider's own rank), records exactly what it wrote, and hands the
- * undo to that fiber, so a host that unloads the line is left with nothing of
- * ours under that root. The placement needs no skill service to happen — it is
- * a filesystem action — and the catalog a session sees is read back later, as
- * one diagnostic line, where a workspace is known (`executor.ts`).
+ * The skills the shipped superworker plugins carry are served to DSH's own skill registry by a
+ * native provider (`installSkillsProvider`), registered once when the line loads — per workspace:
+ * a lookup's `cwd` decides which plugins' skills are in force there, and the session's `/` menu
+ * follows the workspace's `code` standing and this line's `disabledPlugins` without a restart. No
+ * files are written anywhere: the entries are served straight from the shipped plugin folders, and
+ * the skills step is an optional capability — a host that offers no provider registration gets one
+ * line saying so and everything else here runs as it does. The one disk action the switch takes is
+ * taking the old file placement's own files back out of `<dshHome>/skills`, exactly as the record
+ * the old placement left behind names them (`skills/legacy.ts`). The registration and its
+ * invalidation triggers hang on this line's own fiber, so an unload takes them back.
  *
  * The tool wake's listeners live here too: `installToolWake` registers the agent-facing
  * tool once, into this line's own context — the registry's global layer — with one condition the
@@ -82,11 +84,14 @@ export { SuperworkerRecordsGateway }
  * spoken for. A session with no pipeline around it is asked every step and keeps the request
  * header it would have had without this plugin.
  *
- * @returns whatever the placement seam handed back, so a caller (or a test)
- * can wait for the attempt to settle.
+ * @returns the skills install's own settled promise, so a caller (or a test) can wait for the
+ * attempt to settle.
  */
 export function apply(ctx: Context, config?: unknown): unknown {
-  ctx.provide('superworker', new SuperworkerRecordsGateway(ctx, 'superworker', config))
+  /* The provider registers synchronously during apply, before anything else: a session composed
+   * the moment this line lands already reads a catalog that carries its skills. */
+  const skills = installSkillsProvider(ctx, config)
+  ctx.provide('superworker', new SuperworkerRecordsGateway(ctx, 'superworker', config, skills.afterConfigWrite))
   /* The dispatch relay's listeners live as long as this line does: the
    * disposer goes into a fiber effect, so an unload (or a reload) takes them
    * back instead of leaving a second trigger behind. A stand-in context
@@ -99,6 +104,7 @@ export function apply(ctx: Context, config?: unknown): unknown {
     ctx,
     executorOf: (sessionId, root) => trackedExecutorOf(ctx, sessionId, root),
     disabledPluginsOf: () => disabledPluginsOf(config),
+    onConfigWrite: skills.afterConfigWrite,
   })
   const own = effectOf(ctx)
   own?.(() => relayOff, 'dsh-superworker: dispatch relay')
@@ -108,5 +114,6 @@ export function apply(ctx: Context, config?: unknown): unknown {
    * it registers nothing, and the switch in this line's settings can silence it entirely. */
   const contextOff = installInstructionContext(ctx, config)
   own?.(() => contextOff, 'dsh-superworker: instruction context')
-  return installSkillsWhenReady(ctx, {}, config)
+  own?.(() => skills.dispose, 'dsh-superworker: skills provider')
+  return skills.settled
 }

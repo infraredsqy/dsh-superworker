@@ -32,6 +32,7 @@ import { readPoolWeights, type PoolWeightsFolder } from './pool-weights.ts'
 import { declaredKnobs, parseConfigList, withDeclaredKnobs, type SuperworkerConfigReading } from './project-config.ts'
 import { dispatchCell } from './relay.ts'
 import { NEVER_ABORT, readReading } from './records.ts'
+import { configWriteTouchesCode } from './skills/provider.ts'
 import { aliveAgentIds, disabledPluginsOf, modelRoutesOf, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
 import { sparkAddLine, sparkDropLine } from './spark-lines.ts'
@@ -156,14 +157,23 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   readonly #weightsFolder: PoolWeightsFolder
   /** The line's resolved settings, read at call time for disabled plugins. */
   readonly #config: unknown
+  /**
+   * The one entry the skills provider hands this boundary: a landed settings write that names
+   * `code` goes through it, and the catalog follows the flip without a restart. `undefined` keeps
+   * the boundary silent — a gateway built without the hook (a test, a host whose skills step is
+   * absent) answers exactly as it always did.
+   */
+  readonly #afterConfigWrite: ((argv: readonly string[]) => void) | undefined
 
   /**
    * @param serviceKey - The service key, i.e. the remote namespace; normally omitted.
    * @param config - The line's resolved settings, when mounted by the host.
+   * @param afterConfigWrite - The skills provider's config-write entry (`apply` wires it); whether a landed line touched `code` is the shared check's call.
    */
-  constructor(ctx: Context, serviceKey = 'superworker', config?: unknown) {
+  constructor(ctx: Context, serviceKey = 'superworker', config?: unknown, afterConfigWrite?: (argv: readonly string[]) => void) {
     this.ctx = ctx
     this.#config = config
+    this.#afterConfigWrite = afterConfigWrite
     /* Where the shipped plugin declarations are read from: the folder this package ships, unless this
      * host names another one (`weightsFolderOf` makes that call — this half never spells a `ctx as …`
      * itself). A host that names `null` reads no declaration at all, which is the same reading as a
@@ -592,11 +602,14 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * directory is required.
    * @param workspaceRoot - The workspace root to resolve against; an empty string falls back to the session's root or home directory.
    */
-  async setGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string): Promise<RecordOutcome> {
+   async setGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string): Promise<RecordOutcome> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
     const root = await this.#globalRoot(sessionId, argument)
     const outcome = await runWords(root, ['config', 'set', key, value, '--global'], disabledPluginsOf(this.#config))
+    if (outcome.ok && configWriteTouchesCode(['config', 'set', key, value, '--global'])) {
+      this.#afterConfigWrite?.(['config', 'set', key, value, '--global'])
+    }
     this.#pump.stir(root)
     return outcome
   }
@@ -629,6 +642,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
       const outcome = await runWords(root, line)
       if (!outcome.ok) return outcome
       if (outcome.text.length > 0) said.push(outcome.text)
+      if (configWriteTouchesCode(line)) this.#afterConfigWrite?.(line)
     }
     this.#pump.stir(root)
     return { ok: true, text: said.join('\n') }
@@ -829,7 +843,9 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     const root = atRecords(await this.#rootOf(sessionId, argument))
     const outcome = await runWords(root, args, disabledPluginsOf(this.#config))
     /* The write landed on disk a moment ago: the panel's channel is told now rather than waiting for
-       its own file change to come back around through the directory watch. */
+       its own file change to come back around through the directory watch. A landed settings write
+       that named `code` also reaches the skills provider, so the catalog follows without a restart. */
+    if (outcome.ok && configWriteTouchesCode(args)) this.#afterConfigWrite?.(args)
     this.#pump.stir(root)
     return outcome
   }

@@ -343,6 +343,31 @@ export function skillHostOf(ctx: Context): SkillHostContext {
 }
 
 /**
+ * The provider-registration half of DSH's skill registry, when the host offers it: one factory
+ * called with the registration's lifecycle control, answered with the disposer. Fetched
+ * structurally like every service here — the skills step is an optional capability, so a host
+ * whose registry predates provider registration (or carries no registry at all) reads as absent,
+ * and the line loads without a catalog instead of holding `apply` up.
+ */
+export interface SkillProviderRegistryPort {
+  registerProvider(create: (control: {
+    /** Aborts when the exact registration is disposed. */
+    readonly signal: AbortSignal
+    /** Invalidate completed catalogs and notify consumers while the registration is active. */
+    invalidate(): void
+  }) => unknown): unknown
+}
+
+export function skillProviderRegistryOf(ctx: Context): SkillProviderRegistryPort | undefined {
+  const held = serviceOf(ctx, 'skills')
+  const registerProvider = memberOf(held, 'registerProvider')
+  if (held === undefined || registerProvider === undefined) return undefined
+  return {
+    registerProvider: (create) => registerProvider.call(held, create) as unknown,
+  }
+}
+
+/**
  * One dynamic runtime-context contribution, as DSH's prompt service takes it.
  *
  * The fields are the service's own; `text` may be a provider, and that provider is called

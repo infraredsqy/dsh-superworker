@@ -17,6 +17,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { answer, describe, longResultPointerOf, type Executor } from 'superworker-core'
 import { markSuperworkerVerbRun } from './instruction-context.ts'
+import { configWriteTouchesCode } from './skills/provider.ts'
 import { workspaceRootOf } from './seams.ts'
 import { answerHandleOf } from './write.ts'
 
@@ -125,6 +126,12 @@ export interface SuperworkerToolHost {
   readonly ctx: Context
   executorOf(sessionId: SessionId, workspaceRoot: string): Executor
   readonly disabledPluginsOf?: () => readonly string[]
+  /**
+   * The skills provider's config-write entry (`apply` wires it): a landed word line goes through
+   * it, and the one that wrote `code` refreshes DSH's skill catalog without a restart. Absent on a
+   * host whose skills step is not served, and the tool answers as it always did.
+   */
+  readonly onConfigWrite?: (argv: readonly string[]) => void
 }
 
 /** The tool itself: every call goes through the words layer's one `answer()`. */
@@ -187,6 +194,10 @@ export function defineSuperworkerTool(host: SuperworkerToolHost): SuperworkerToo
         // no end coming inside the host, and used to hang the whole call).
         readInput: () => Promise.reject(new Error('an agent tool call has no input stream')),
       })
+      // A landed settings write that named `code` reaches the skills provider's one entry, so a
+      // flip the model makes lands on the `/` menu without a restart; every other word is the
+      // shared check's to leave alone.
+      if (outcome.code === 0 && configWriteTouchesCode(argv)) host.onConfigWrite?.(argv)
       // The long-answer contract comes from the words layer, never restated here: an
       // oversized answer travels whole, with the pointer as its own last line. The word
       // a pointer is asked about is the line's first two cells (`dag list`), the way the

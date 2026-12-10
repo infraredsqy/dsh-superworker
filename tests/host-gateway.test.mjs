@@ -20,6 +20,8 @@ import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { RecordsPump } from '../src/host/pump.ts'
 import { declaredKnobs } from '../src/host/project-config.ts'
 import { fakeAgents } from './helpers/agents-registry.mjs'
+import { fakeContext } from './helpers/host-context.mjs'
+import { configOnDisk, project } from './helpers/superworker-project.mjs'
 import { absentError, fakeWorkspaceFiles, readPage } from './helpers/workspace-files-port.mjs'
 import { flush, until } from './helpers/wait.mjs'
 import { pinHome } from './helpers/env.mjs'
@@ -942,5 +944,76 @@ test('The three write endpoints and the two settings ones also answer through th
     assert.equal(written.ok, true, String(written.message))
   } finally {
     await ctx.stop?.()
+  }
+})
+/* ---- the skills provider's config-write entry ---------------------------------- */
+
+test('A landed config write reaches the skills provider\'s entry: a code write forwards its argv, a spark write says nothing', async () => {
+  /* The catalog must follow a `code` flip without a restart, and the panel's door is one of the two
+   * roads such a flip lands through. The entry is wired by `apply` in production; here the hook is
+   * handed straight to the gateway, and the assertion is on what a landed write forwards to it. */
+  const stage = await project()
+  try {
+    const landed = []
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx, 'superworker', undefined, (argv) => landed.push([...argv]))
+    const outcome = await gateway.setConfig('s1', '', 'code', 'off')
+    assert.equal(outcome.ok, true, outcome.detail)
+    assert.deepEqual(landed, [['config', 'set', 'code', 'off']], 'the landed config write did not reach the entry')
+    assert.equal(configOnDisk(stage.root).code, 'off', 'the write itself did not land')
+
+    /* A write that is not a settings line never reaches the entry. */
+    const spark = await gateway.addSpark('s1', '', 'an idea worth parking', '')
+    assert.equal(spark.ok, true, spark.detail)
+    assert.deepEqual(landed, [['config', 'set', 'code', 'off']], 'a non-config write reached the entry')
+  } finally {
+    stage.done()
+  }
+})
+
+test('A landed global config write reaches the entry too: the code write forwards its --global argv, a non-code one says nothing', async () => {
+  /* The machine-layer settings door (`setGlobalConfig`) is the other road a `code` flip really
+   * lands through — both starter presets name `code`, so the door is reachable from the panel —
+   * and the line it forwards is the `--global` spelling. Same rig as the case above: the hook is
+   * handed straight to the gateway, the landing is read off the home the file pinned. */
+  const stage = await project()
+  try {
+    const landed = []
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx, 'superworker', undefined, (argv) => landed.push([...argv]))
+    const outcome = await gateway.setGlobalConfig('s1', '', 'code', 'off')
+    assert.equal(outcome.ok, true, outcome.detail)
+    assert.deepEqual(landed, [['config', 'set', 'code', 'off', '--global']], 'the landed global code write did not reach the entry')
+    const machine = JSON.parse(readFileSync(join(pinned.home, '.superworker', 'config.json'), 'utf8'))
+    assert.equal(machine.code, 'off', 'the global write itself did not land on the machine layer')
+
+    /* A global write that does not name `code` stays silent, exactly like the project-layer gate. */
+    const knob = await gateway.setGlobalConfig('s1', '', 'test_tier', 'minimal')
+    assert.equal(knob.ok, true, knob.detail)
+    assert.deepEqual(landed, [['config', 'set', 'code', 'off', '--global']], 'a non-code global write reached the entry')
+  } finally {
+    stage.done()
+  }
+})
+
+test('A landed preset backfill reaches the entry: the preset\'s code line forwards, its other fields stay silent', async () => {
+  /* `backfillProjectPreset` lands a starter preset as three ordinary project-layer writes, and the
+   * `code` field among them must refresh the catalog like any other landed code write. The `general`
+   * preset carries `code: off` (`STARTER_PRESETS`), so exactly its first line forwards; the
+   * `node_review_rounds` / `review_auto` lines that follow name no `code` and forward nothing. */
+  const stage = await project()
+  try {
+    const landed = []
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx, 'superworker', undefined, (argv) => landed.push([...argv]))
+    const outcome = await gateway.backfillProjectPreset('s1', '', 'general')
+    assert.equal(outcome.ok, true, outcome.detail)
+    assert.deepEqual(landed, [['config', 'set', 'code', 'off']], 'the backfill did not forward exactly its `code` line')
+
+    /* The three fields really landed, `code` among them — the deep-equal above is about which line
+     * forwarded, not whether the backfill writes at all. */
+    const onDisk = configOnDisk(stage.root)
+    assert.equal(onDisk.code, 'off', 'the backfill itself did not land the `code` field')
+    assert.equal(String(onDisk.node_review_rounds), '0', 'the backfill did not land the preset\'s `node_review_rounds`')
+    assert.equal(onDisk.review_auto, 'off', 'the backfill did not land the preset\'s `review_auto`')
+  } finally {
+    stage.done()
   }
 })

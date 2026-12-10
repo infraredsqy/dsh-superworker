@@ -25,18 +25,20 @@ import { join } from 'node:path'
 import { executorOf, openConsultSession, openConductSession, openNodeSession, openRouteSession } from '../src/host/executor.ts'
 import { PER_ROOT_STATE_CAP } from '../src/host/bounded-map.ts'
 import { canonicalRootOf } from '../src/host/seams.ts'
+import { PANEL_PREF_DEFAULTS } from '../src/host/settings-fields.ts'
+import { PROVIDER_NAME, listSkillsAt } from '../src/host/skills/provider.ts'
+import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { pinHome } from './helpers/env.mjs'
-import { clearPlacement, placeOneSkill } from './helpers/skill-placement.mjs'
 import { until, flush, drainFor } from './helpers/wait.mjs'
 import { SLOW } from './helpers/slow.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
 
-/* Opening a session also reads the placement record under the DSH home to confirm the skills the
- * plugins placed against this workspace's own catalog view. These cases exercise the opener's flow,
- * not that placement, so the home they read is pinned to a temp one here — never the machine's own. */
-const pinned = pinHome(['DSH_HOME'], 'superworker-executor-home-')
+/* Opening a session also reads the workspace's skill catalog back (the provider's diagnostic). These
+ * cases exercise the opener's flow, not that diagnostic, so the machine layer the served-set read
+ * consults is pinned to a temp home here — never the machine's own. */
+const pinned = pinHome(undefined, 'superworker-executor-home-')
 test.after(pinned.restore)
 
 /** One cell's plan line, the way the dispatch preparation writes it: one line, nothing after it. */
@@ -268,10 +270,13 @@ test('Grouping and attach: with no workspace service it still opens, leaving one
   await opened(rigging.agents.created)
   const outcome = await pending
   assert.equal(outcome.ok, true, JSON.stringify(outcome))
-  assert.equal(lines.length, 1, `one line: ${lines.join(' / ')}`)
-  assert.match(lines[0], /^warn: could not attach/u)
-  assert.ok(lines[0].includes(`${rigging.cycle}/${rigging.node}`), 'the line names the cell')
-  assert.ok(lines[0].includes(realpathSync(rigging.root)), 'the line names the workspace')
+  /* The attach path leaves exactly one line; this skills-less host's catalog diagnostic says its own
+   * thing beside it, and that line is host-skills' business, not this case's. */
+  const attach = lines.filter((line) => line.startsWith('warn: could not attach'))
+  assert.equal(attach.length, 1, `one attach line: ${lines.join(' / ')}`)
+  assert.match(attach[0], /^warn: could not attach/u)
+  assert.ok(attach[0].includes(`${rigging.cycle}/${rigging.node}`), 'the line names the cell')
+  assert.ok(attach[0].includes(realpathSync(rigging.root)), 'the line names the workspace')
   assert.ok(existsSync(join(rigging.root, '.superworker', 'meta', 'sessions', 'n1.json')), 'the session opens and the note lands as usual')
 })
 
@@ -301,12 +306,13 @@ test('Grouping and attach: the session is already open when the host refuses the
 
   assert.equal(outcome.ok, true, 'the session is already inside: a failed attach is no reason to fail this leg')
   assert.equal(outcome.session, rigging.agents.created[0].options.sessionId)
-  assert.equal(lines.length, 1, `one line: ${lines.join(' / ')}`)
-  assert.match(lines[0], /^warn: could not attach/u, 'the line names the failed attach')
-  assert.ok(lines[0].includes(`${rigging.cycle}/${rigging.node}`), 'the line names the cell')
-  assert.ok(lines[0].includes(realpathSync(rigging.root)), 'the line names the workspace')
-  assert.ok(lines[0].includes('session-abc'), 'the line keeps the reason the host gave')
-  assert.ok(lines[0].includes('cwd-only'), 'the line says the session degraded to cwd-only')
+  const attach = lines.filter((line) => line.startsWith('warn: could not attach'))
+  assert.equal(attach.length, 1, `one attach line: ${lines.join(' / ')}`)
+  assert.match(attach[0], /^warn: could not attach/u, 'the line names the failed attach')
+  assert.ok(attach[0].includes(`${rigging.cycle}/${rigging.node}`), 'the line names the cell')
+  assert.ok(attach[0].includes(realpathSync(rigging.root)), 'the line names the workspace')
+  assert.ok(attach[0].includes('session-abc'), 'the line keeps the reason the host gave')
+  assert.ok(attach[0].includes('cwd-only'), 'the line says the session degraded to cwd-only')
   assert.equal(rigging.agents.created[0].followups.length, 1, 'the first instruction still arrives: an ungrouped session does not idle')
   assert.ok(
     existsSync(join(rigging.root, '.superworker', 'meta', 'sessions', 'n1.json')),
@@ -759,113 +765,96 @@ function rigWithCatalog(rigging, view) {
   return { ctx, lines }
 }
 
-test('Session-side diagnostic: when a same-named copy under the project root outranks the plugin\'s, the open leaves one skill-shadowed line naming both places', async (t) => {
-  if (process.env.DSH_HOME !== pinned.home) {
-    t.skip(`needs process isolation: DSH_HOME was overwritten in the shared process by another test file's pin (now points at ${process.env.DSH_HOME}, not this file's ${pinned.home})`)
-    return
-  }
+/* ---- the session-side diagnostic of the served skills (K4) ---- */
+
+/**
+ * The served set the diagnostic computes for a workspace, as catalog entries: every name served,
+ * winning from this provider. The two diagnostic cases answer their fake catalog from this one
+ * reading, so the catalog and the diagnostic's own served set can never drift apart inside a case.
+ */
+async function servedView(cwd, override) {
+  const served = (await listSkillsAt(cwd, undefined, undefined, [...PANEL_PREF_DEFAULTS.disabledPlugins])).candidates
+  const shadowed = new Map(Object.entries(override ?? {}))
+  return served.map((one) => shadowed.get(one.name) ?? { name: one.name, provider: PROVIDER_NAME, source: 'bundled', path: one.path })
+}
+
+test('Session-side diagnostic: when a same-named copy elsewhere wins the name, the open leaves one skill-shadowed line naming both places', async () => {
   const name = 'sw-issue-repair'
-  const ours = placeOneSkill(pinned.home, name)
+  const served = join(shippedPluginsDir(), 'issue', 'skills', 'zh', name, 'SKILL.md')
   const rigging = rig()
   const projectCopy = join(rigging.root, '.dsh', 'skills', name, 'SKILL.md')
-  try {
-    const { ctx, lines } = rigWithCatalog(rigging, (options) => {
-      /* The view a session reads: cwd named, the session's own scope passed through. */
-      assert.equal(options.cwd, rigging.root, 'the session-view readback lost the workspace')
-      assert.ok(options.scope !== undefined, 'the session-view readback lost the scope')
-      return [{ name, provider: 'filesystem', source: 'project-dsh', rank: 100, path: projectCopy }]
-    })
-    const pending = openNodeSession(ctx, 's1', rigging.root, rigging.cycle, rigging.node)
-    await opened(rigging.agents.created)
-    const outcome = await pending
+  const { ctx, lines } = rigWithCatalog(rigging, (options) => {
+    /* The view a session reads: cwd named, the session's own scope passed through. */
+    assert.equal(options.cwd, rigging.root, 'the session-view readback lost the workspace')
+    assert.ok(options.scope !== undefined, 'the session-view readback lost the scope')
+    return servedView(options.cwd, { [name]: { name, provider: 'filesystem', source: 'project-dsh', rank: 100, path: projectCopy } })
+  })
+  const pending = openNodeSession(ctx, 's1', rigging.root, rigging.cycle, rigging.node)
+  await opened(rigging.agents.created)
+  const outcome = await pending
 
-    assert.equal(outcome.ok, true, 'the shadow line must not fail the open')
-    assert.equal(lines.length, 1, `the open should leave one line: ${lines.join(' / ')}`)
-    assert.match(lines[0], /^warn: plugin skills shadowed/u)
-    assert.match(lines[0], /\(diagnostic only\)/u, 'the line does not say it is diagnostic only, so a reader takes it for a refusal')
-    assert.match(lines[0], /skill-shadowed/u)
-    assert.ok(lines[0].includes(ours), 'the line does not name where this plugin placed it')
-    assert.ok(lines[0].includes(projectCopy), 'the line does not name the shadowing copy')
-  } finally {
-    clearPlacement(pinned.home)
-  }
+  assert.equal(outcome.ok, true, 'the shadow line must not fail the open')
+  assert.equal(lines.length, 1, `the open should leave one line: ${lines.join(' / ')}`)
+  assert.match(lines[0], /^warn: plugin skills shadowed/u)
+  assert.match(lines[0], /\(diagnostic only\)/u, 'the line does not say it is diagnostic only, so a reader takes it for a refusal')
+  assert.match(lines[0], /skill-shadowed/u)
+  assert.ok(lines[0].includes(served), 'the line does not name where this line serves it from')
+  assert.ok(lines[0].includes(projectCopy), 'the line does not name the shadowing copy')
 })
 
-test('Session-side diagnostic: when this copy wins its own name in the session view, one diagnostic line and no shadow report', async (t) => {
-  if (process.env.DSH_HOME !== pinned.home) {
-    t.skip(`needs process isolation: DSH_HOME was overwritten in the shared process by another test file's pin (now points at ${process.env.DSH_HOME}, not this file's ${pinned.home})`)
-    return
-  }
-  const name = 'sw-issue-repair'
-  const ours = placeOneSkill(pinned.home, name)
+test('Session-side diagnostic: when every served name wins from this provider, one diagnostic line and no shadow report', async () => {
   const rigging = rig()
-  try {
-    const { ctx, lines } = rigWithCatalog(rigging, () => [
-      { name, provider: 'filesystem', source: 'user-dsh', rank: 400, path: ours },
-    ])
-    const pending = openNodeSession(ctx, 's1', rigging.root, rigging.cycle, rigging.node)
-    await opened(rigging.agents.created)
-    const outcome = await pending
+  const { ctx, lines } = rigWithCatalog(rigging, (options) => servedView(options.cwd))
+  const pending = openNodeSession(ctx, 's1', rigging.root, rigging.cycle, rigging.node)
+  await opened(rigging.agents.created)
+  const outcome = await pending
 
-    assert.equal(outcome.ok, true)
-    assert.equal(lines.length, 1, `the open should leave one diagnostic line: ${lines.join(' / ')}`)
-    assert.match(lines[0], /^info: plugin skills checked/u)
-    assert.match(lines[0], /\(diagnostic only\)$/u, 'the line does not say (diagnostic only), so a reader takes it for a verdict')
-  } finally {
-    clearPlacement(pinned.home)
-  }
+  assert.equal(outcome.ok, true)
+  assert.equal(lines.length, 1, `the open should leave one diagnostic line: ${lines.join(' / ')}`)
+  assert.match(lines[0], /^info: plugin skills checked/u)
+  assert.match(lines[0], /\(diagnostic only\)$/u, 'the line does not say (diagnostic only), so a reader takes it for a verdict')
 })
 
 
 /* ---- the queue holds the workspace-touching stretch only (K: the diagnostic left it) ---- */
 
-test('The catalog diagnostic is off the queue: with the catalog never answering, the next open of the same root still enters create', async (t) => {
-  /* Same premise as the two session-side diagnostics above: this case places a skill into the home
-   * this file pinned and relies on the opener reading DSH_HOME back from the process environment —
-   * once another file's pin overwrites that home, the catalog read never happens and the premise is gone. */
-  if (process.env.DSH_HOME !== pinned.home) {
-    t.skip(`needs process isolation: DSH_HOME was overwritten in the shared process by another test file's pin (now points at ${process.env.DSH_HOME}, not this file's ${pinned.home})`)
-    return
-  }
-  const name = 'sw-issue-repair'
-  placeOneSkill(pinned.home, name)
-  try {
-    const rigging = rig({ files: { [promptPath('c1', 'n2')]: '/sw-conduct n2 [pipeline]\n' } })
-    let releaseCatalog
-    const catalogGate = new Promise((resolve) => { releaseCatalog = resolve })
-    let firstSettled = false
-    const ctx = {
-      ...rigging.ctx,
-      get(service) {
-        if (service === 'skills') {
-          /* The read the session-side diagnostic makes, held open: a catalog that takes its time (or
-           * never answers) is exactly the shape the queue must not wait behind. */
-          return {
-            async list() {
-              await catalogGate
-              return []
-            },
-          }
+test('The catalog diagnostic is off the queue: with the catalog never answering, the next open of the same root still enters create', async () => {
+  /* The diagnostic always has something to read back now — the provider serves the shipped set for
+   * every workspace — so the catalog read below is made unconditionally, which is exactly the
+   * stretch the queue must not hold. */
+  const rigging = rig({ files: { [promptPath('c1', 'n2')]: '/sw-conduct n2 [pipeline]\n' } })
+  let releaseCatalog
+  const catalogGate = new Promise((resolve) => { releaseCatalog = resolve })
+  let firstSettled = false
+  const ctx = {
+    ...rigging.ctx,
+    get(service) {
+      if (service === 'skills') {
+        /* The read the session-side diagnostic makes, held open: a catalog that takes its time (or
+         * never answers) is exactly the shape the queue must not wait behind. */
+        return {
+          async list() {
+            await catalogGate
+            return []
+          },
         }
-        return rigging.ctx.get(service)
-      },
-    }
-    const first = openNodeSession(ctx, 's1', rigging.root, 'c1', 'n1').then((outcome) => {
-      firstSettled = true
-      return outcome
-    })
-    await opened(rigging.agents.created)
-    /* The first open is waiting on that one catalog read, outside the queue: the second open of the same root must enter create while it waits. */
-    const second = openNodeSession(ctx, 's1', rigging.root, 'c1', 'n2')
-    await opened(rigging.agents.created, 2)
-    assert.equal(rigging.agents.created.length, 2, 'the catalog diagnostic is off the queue: the next open of the same root still enters create')
-    assert.equal(firstSettled, false, 'the first open still waits on the catalog read — the stretch the queue must not hold')
-    releaseCatalog()
-    const one = await first
-    const two = await second
-    assert.equal(one.ok, true, JSON.stringify(one))
-    assert.equal(two.ok, true, JSON.stringify(two))
-  } finally {
-    clearPlacement(pinned.home)
+      }
+      return rigging.ctx.get(service)
+    },
   }
+  const first = openNodeSession(ctx, 's1', rigging.root, 'c1', 'n1').then((outcome) => {
+    firstSettled = true
+    return outcome
+  })
+  await opened(rigging.agents.created)
+  /* The first open is waiting on that one catalog read, outside the queue: the second open of the same root must enter create while it waits. */
+  const second = openNodeSession(ctx, 's1', rigging.root, 'c1', 'n2')
+  await opened(rigging.agents.created, 2)
+  assert.equal(rigging.agents.created.length, 2, 'the catalog diagnostic is off the queue: the next open of the same root still enters create')
+  assert.equal(firstSettled, false, 'the first open still waits on the catalog read — the stretch the queue must not hold')
+  releaseCatalog()
+  const one = await first
+  const two = await second
+  assert.equal(one.ok, true, JSON.stringify(one))
+  assert.equal(two.ok, true, JSON.stringify(two))
 })

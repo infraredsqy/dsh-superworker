@@ -131,13 +131,22 @@ Config layer precedence is: profile `dsh.profile.bundles` (in manifest order) ->
 `cordis.patch.yml` -> `$DSH_HOME/cordis.patch.yml` -> CLI `--patch` flags. Later layers override
 earlier ones by entry `id`, replacing the entry's entire `config` object rather than merging keys.
 
-**Bundled skills**: when the plugin loads, it installs its bundled plugin skills into
-`$DSH_HOME/skills/<skill>/SKILL.md` (falling back to `~/.dsh` when `DSH_HOME` is unset) and records
-ownership in `$DSH_HOME/superworker/skills.json`. Upgrades remove previously tracked skills before
-writing the new set; uninstalling cleans up tracked skills without touching third-party skills. If a
-foreign skill already occupies the same name under `$DSH_HOME/skills`, installation refuses to
-overwrite it — naming both paths in the diagnostic — while the panel itself continues loading
-normally.
+**Bundled skills**: the plugin writes no skill files into the DSH home. When the plugin line loads,
+it registers a native DSH skill provider that serves the bundled plugin skills straight from the
+shipped plugin folders, per workspace: a lookup's workspace decides which plugins' skills are in
+force there — filtered by the host's `disabledPlugins`, each plugin's `requires` chain, and the
+workspace-resolved `code` setting (a workspace that states nothing of its own — or a lookup that
+names none — falls back to the machine-level reading). Language selection and each skill's
+frontmatter invocation policy are preserved, and a skill's relative references resolve against its
+shipped skill folder. A `disabledPlugins` change or a landed `config set` / `config unset` of
+`code` — from the panel or the agent tool — refreshes the catalog without restarting the host; a
+host that offers no skill-provider registration loads the line as before and serves no catalog. The
+one disk action is the take-back of the skills an earlier file placement recorded in
+`$DSH_HOME/superworker/skills.json` (falling back to `~/.dsh` when `DSH_HOME` is unset): its
+recorded files under `$DSH_HOME/skills` are removed once and the manifest goes with them, an
+unreadable manifest removes nothing, and anything unrecorded — third-party skills included —
+stays. Uninstalling unregisters the provider, so the catalog entries go with the line and no skill
+files are left behind.
 
 ## Release Policy & OIDC Publishing
 
@@ -346,6 +355,8 @@ workspace with a live `.superworker/` record (this repository has one):
   `compatibility.json` (exemptions do not carry across plugin or DSH upgrades).
 - **Git installs require script opt-in**: installing from git requires `allowBuilds` in the profile;
   prefer the prebuilt npm or `.tgz` routes.
-- **Per-workspace skills shadow plugin skills**: `<project>/.dsh/skills` and
-  `<project>/.agents/skills` take precedence over `$DSH_HOME/skills`. When shadowed, the host logs a
-  diagnostic line without modifying files on disk.
+- **Per-workspace skills shadow plugin skills**: same-name skills in a workspace's own roots
+  (`<project>/.dsh/skills` and `<project>/.agents/skills`) outrank the entries the plugin serves —
+  DSH's own per-workspace override. When shadowed, the host logs a diagnostic line without
+  modifying files on disk. Same-name copies in the user roots (`$DSH_HOME/skills`,
+  `<agentsHome>/skills`) rank below the served entries and cannot shadow them.

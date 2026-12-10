@@ -1,29 +1,33 @@
 /**
- * Reading the placed skills back through a catalog view — the read a session's own catalog does — as
- * a diagnostic, never as the judgement's verdict.
+ * Reading the skills this line serves back through a catalog view — the read a session's own catalog
+ * does — as a diagnostic, never as the judgement's verdict.
  *
- * The view is `list({ cwd, scope })`, never a bare `list()`: the provider that scans the skill root
- * is mounted in the session's own layer chain, and project roots only enter the scan when a `cwd` is
- * given. A read that names neither sees a different catalog, so it cannot stand as a reading of the
- * session's catalog at all. For every placed name, the winning entry is compared with the file this
- * line placed; a winner elsewhere — a project root's copy at rank 100/200 above this root's 400, or
- * another layer's — comes back as `skill-shadowed` naming both places. That code is what the
- * diagnostic saw, not a refusal: nothing on disk changes and no session fails.
+ * The view is `list({ cwd, scope })`, never a bare `list()`: what a session sees can differ from a
+ * global read, so a read that names neither cannot stand as a reading of the session's catalog at
+ * all. For every name the provider would serve this workspace (`listSkillsAt`, the same read its
+ * own catalog entry is built from — the same disabled set, the same `code` chain), the winning
+ * catalog entry is compared with the provider that owns it: a winner from anywhere else — a copy in
+ * a nearer registry layer (a preset-layer filesystem provider outranks the global layer this
+ * registers into, rank or no rank), a lower-ranked root (a project root's copy at 100/200, the
+ * custom root at 300, a runtime contribution at 250), another provider entirely — comes back
+ * as `skill-shadowed` naming both places. The served rank (350) sits below both user roots
+ * (400/500), so a stale same-name copy there no longer wins a same-layer composition; what this
+ * diagnostic names is what a rank cannot reach. A name the catalog does not list at all is
+ * shadowing's other face, and is named the same way. That code is what the diagnostic saw, not a
+ * refusal: nothing on disk changes and no session fails.
  *
- * Placing happens when the line loads, before any session exists, so this half can honestly hand back
- * only *placed* (the root and the manifest), never "the catalog shows it". This module is the second
- * reading, taken where a workspace is known, and it is left as one logger line. It does not decide
- * the completion judgement — that reading is the session's own catalog, taken over the old
- * hand-copied copies under `<agentsHome>/skills` (rank 500, below this root's 400). A same-name copy
- * in a project root (rank 100/200) is DSH's own per-workspace override and lies outside this node's
- * judgement: the diagnostic notes it, and stops there.
+ * Placing is gone; the provider registers when the line loads, before any session exists, so this
+ * half can honestly hand back only *served* (the names and the shipped folders), never "the catalog
+ * shows it". This module is the second reading, taken where a workspace is known, and it is left as
+ * one logger line. It does not decide the completion judgement — that reading is the session's own
+ * catalog. A project root's same-name copy is DSH's own per-workspace override and lies outside
+ * this node's judgement: the diagnostic notes it, and stops there.
  */
-import { join, resolve, sep } from 'node:path'
-import { PLUGIN_SKILL_FILE } from 'superworker-core'
+import type { Context } from '@deepseek-ai/cordis'
 import type { SkillViewOutcome } from '../failure.ts'
-import { logLineOf, messageOf, type SkillHostContext, type SkillSummaryReading } from '../seams.ts'
-import { dshHomeOf, skillRootOf } from '../skill-paths.ts'
-import { placedSkills, refused } from './manifest.ts'
+import { disabledOfContext, listSkillsAt, PROVIDER_NAME } from './provider.ts'
+import { logLineOf, messageOf, skillHostOf, type SkillHostContext, type SkillSummaryReading } from '../seams.ts'
+import { refused } from './manifest.ts'
 
 /** The view the diagnostic is read through: the session's cwd, and the scope whose layers that session sees. */
 export interface SkillView {
@@ -31,41 +35,29 @@ export interface SkillView {
   readonly scope?: unknown
 }
 
-/** The one option the diagnostic takes: which DSH home's placement is read back. */
-export interface SkillsHomeOptions {
-  readonly dshHome?: string
-}
-
-/** True when `path` resolves inside `root` — the test that a winning catalog entry is the copy this line placed. */
-function within(root: string, path: string | undefined): boolean {
-  if (path === undefined) return false
-  const base = resolve(root)
-  const full = resolve(path)
-  return full === base || full.startsWith(base.endsWith(sep) ? base : `${base}${sep}`)
+/** The options a direct caller states: the disabled set in force, the factory list when left out. */
+export interface SkillsViewOptions {
+  readonly disabledPlugins?: readonly string[]
 }
 
 /**
- * Read the placed skills back through a catalog view, as a diagnostic.
+ * Read the skills this line serves for a workspace back through a catalog view, as a diagnostic.
  *
- * An empty placement reports nothing and claims nothing.
+ * A workspace the provider serves nothing for reports nothing and claims nothing.
  */
 export async function confirmSkillsInView(
   host: SkillHostContext,
   view: SkillView = {},
-  options: SkillsHomeOptions = {},
+  options: SkillsViewOptions = {},
 ): Promise<SkillViewOutcome> {
-  const dshHome = options.dshHome ?? dshHomeOf()
-  const root = skillRootOf(dshHome)
-  const held = placedSkills(dshHome)
-  if (!held.ok) return held
-  const placed = held.manifest.skills
-  if (placed.length === 0) return { ok: true, names: [] }
+  const served = (await listSkillsAt(view.cwd, undefined, undefined, options.disabledPlugins)).candidates
+  if (served.length === 0) return { ok: true, names: [] }
 
   const skills = host.skills
   if (skills === undefined) {
     return refused(
       'no-skill-registry',
-      `this line placed ${placed.length} skill(s) under ${root}, but the host exposes no skills service, ` +
+      `this line serves ${served.length} skill(s) from its shipped folders, but the host exposes no skills service, ` +
         'so the catalog a session reads cannot be read back',
     )
   }
@@ -77,32 +69,35 @@ export async function confirmSkillsInView(
   }
 
   const shadowed: string[] = []
-  for (const one of placed) {
-    const ours = join(root, one.dir, PLUGIN_SKILL_FILE)
+  for (const one of served) {
     const winner = catalog.find((entry) => entry.name === one.name)
     if (winner === undefined) {
-      shadowed.push(`${one.name}: placed at ${ours}, but the catalog read for this view lists no such skill`)
+      shadowed.push(`${one.name}: this line serves ${one.path}, but the catalog read for this view lists no such skill`)
       continue
     }
-    if (within(root, winner.path)) continue
+    if (winner.provider === PROVIDER_NAME) continue
     shadowed.push(
-      `${one.name}: this line placed ${ours}, but the catalog's winning entry comes from provider ` +
+      `${one.name}: this line serves ${one.path}, but the catalog's winning entry comes from provider ` +
         `${JSON.stringify(winner.provider)} (source ${JSON.stringify(winner.source)}` +
         `${winner.path === undefined ? '' : ` at ${winner.path}`})`,
     )
   }
   if (shadowed.length > 0) return refused('skill-shadowed', shadowed.join('\n'))
-  return { ok: true, names: placed.map((skill) => skill.name) }
+  return { ok: true, names: served.map((one) => one.name) }
 }
 
-/** Run the session-view diagnostic with this workspace's cwd and the session's own scope, handing back a code instead of throwing. */
+/**
+ * Run the session-view diagnostic with this workspace's cwd and the session's own scope, handing
+ * back a code instead of throwing. The disabled set is the line's own, kept by the install for
+ * exactly this read.
+ */
 export async function confirmSkillsForWorkspace(
-  host: SkillHostContext,
+  ctx: Context,
   cwd: string,
   scope: unknown,
 ): Promise<SkillViewOutcome> {
   try {
-    return await confirmSkillsInView(host, { cwd, scope })
+    return await confirmSkillsInView(skillHostOf(ctx), { cwd, scope }, { disabledPlugins: disabledOfContext(ctx) })
   } catch (error) {
     return refused('catalog-unreadable', `the skill catalog could not be read: ${messageOf(error)}`)
   }
@@ -110,13 +105,14 @@ export async function confirmSkillsForWorkspace(
 
 /**
  * Report one session-view read as a single logger line: the shadowed names with both places, or a
- * plain note that the placed names are the winners in this view.
+ * plain note that the served names are the winners in this view.
  *
  * This line is a diagnostic, not an acceptance reading: the completion judgement is answered by the
  * session's own catalog, not by anything this line can see, and nothing here can fail a session. A
- * shadowed skill is not an install failure either — the copy is on disk, and a project root's
- * same-name copy is DSH's own per-workspace override, outside this node's judgement. The line exists
- * so that a shadowed placement is not silent: whoever reads the host's log sees both places.
+ * shadowed skill is not a fault either — the entries are served from the shipped folders, and a
+ * project root's same-name copy is DSH's own per-workspace override, outside this node's judgement.
+ * The line exists so that a shadowed name is not silent: whoever reads the host's log sees both
+ * places.
  */
 export function reportSkillView(host: SkillHostContext, outcome: SkillViewOutcome): void {
   if (outcome.ok) {
