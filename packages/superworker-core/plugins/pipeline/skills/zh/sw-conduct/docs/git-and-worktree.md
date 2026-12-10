@@ -1,6 +1,6 @@
 # Git 同步、记录仓库与 Worktree 手册
 
-> 何时读本文件：准备第 0 步遇到同步冲突、准备第 4 步需要创建 worktree、或收尾第 3~7 步需要合回、清理与提交记录时。
+> 何时读本文件：当 `config describe` 的 `guides:` 块返回本文件（`worktree_mode != off`）时读取；此外在准备第 0 步遇到同步冲突或需要提交记录仓库时也参照本文件。
 
 ## 一、`.superworker/` 的同步与冲突处理
 
@@ -50,7 +50,7 @@ git commit -m "chore: untrack the superworker ledger"
 
 ## 二、`worktree_mode` 与 Fork / 合回规程
 
-`config get worktree_mode` 三档行为（修改用 `config set worktree_mode <值>`）：
+`worktree_mode`（在 `config describe` 中查看生效值，修改用 `config set worktree_mode <值>`）三档行为：
 
 | 档位 | 行为 |
 |---|---|

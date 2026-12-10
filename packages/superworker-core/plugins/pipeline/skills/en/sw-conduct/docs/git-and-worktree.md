@@ -1,6 +1,6 @@
 # Git Sync, Record Repository, and Worktree Runbook
 
-> When to read this: Prepare step 0 (sync conflicts), Prepare step 4 (creating a worktree), or Close steps 3–7 (merge-back, cleanup and record commits).
+> When to read this: read when `config describe` returns this file in its `guides:` block (`worktree_mode != off`), or when handling git sync conflicts or record-repository commits.
 
 ## 1. `.superworker/` Sync and Conflict Handling
 
@@ -50,7 +50,7 @@ Then run `init` once to plant the `info/exclude` line, and `doctor`'s `record-tr
 
 ## 2. `worktree_mode` and Fork / Merge-Back Runbook
 
-`config get worktree_mode` options (update via `config set worktree_mode <value>`):
+`worktree_mode` options (inspect via `config describe` or `config get worktree_mode`; update via `config set worktree_mode <value>`):
 
 | Mode | Behavior |
 |---|---|

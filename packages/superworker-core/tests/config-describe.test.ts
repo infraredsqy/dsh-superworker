@@ -294,4 +294,12 @@ describe('the guides block', () => {
     expect(off).not.toContain('guidey/docs/zh/intro.md');
     expect(off).not.toContain('plugins/code/docs/zh/code.md');
   });
+
+  it('doc-sync guide is omitted when doc_sync = off even while code = on', async () => {
+    const { root, home } = await kitProject();
+    await setKnob(root, home, 'doc_sync', 'off');
+    const out = (await askDescribe(root, home)).stdout;
+    expect(out).toContain('plugins/code/docs/zh/code.md');
+    expect(out).not.toContain('plugins/code/docs/zh/doc-sync.md');
+  });
 });

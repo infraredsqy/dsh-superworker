@@ -1,14 +1,14 @@
 ---
 name: sw-conduct
-description: Conduct a single DAG node from prepare to close: read active config, load enabled modules on demand, coordinate execution, optional review-fix, and close-out, then dispatch or stop.
+description: Conduct a single DAG node from prepare to close: query active settings and guides via config describe, coordinate execution, follow active guides, and settle or hand off.
 disable-model-invocation: true
 ---
 
 # sw-conduct
 
 > Triggered by: the user (`/sw-conduct <node id or keyword>`) or pipeline dispatch (call line carries `[pipeline]`)
-> Purpose: drive one DAG node from prepare to close (prepare → execute → on-demand review-fix → close), then dispatch the next node or stop
-> Subagents: yes, one layer (Execute, plus Review / Fix / Doc-sync when enabled); an executor reading this file stops and reports
+> Purpose: drive one DAG node from prepare to close (prepare → execute → any stages in active guides → close), then dispatch the next node or stop
+> Subagents: yes, one layer (Execute, plus any roles or stages required by active guides); an executor reading this file stops and reports
 
 You are the **conductor** for this node: concrete edits and checks are handled by subagents (except on `light` nodes), while you own coordination, records, and decisions. A cycle may hold multiple nodes concurrently under its `parallel` policy; each node runs in its own session with its own close-out.
 
@@ -19,27 +19,11 @@ You are the **conductor** for this node: concrete edits and checks are handled b
 3. **Do not read or edit workspace artifacts directly**: dispatch a subagent with paths and questions when you need details. **Exception: `light` nodes** (see "Weight").
 4. **One layer of subagents only**: subagents you dispatch must never dispatch further subagents. Pipeline continuation happens via new sessions opened by the host—when the plan returns `dispatch`, hand off and stop.
 
-## Settings Overview
-
-Read the settings below at Prepare step 2 and record them under "Facts checked" in `run.md`.
-
-| Setting | Values | Source | Affects |
-|---|---|---|---|
-| Mode (`mode`) | `manual` / `checkpoint` / `auto` | `dag info` | Stopping points and whether user questions are allowed |
-| Weight (`weight`) | `light` / omitted (`standard`) | `dag info` | Who performs Execute and Fix |
-| Method (`method`) | `method: <skill name>` in `spec.md` | Read `spec.md` | Runs the node via a named skill; overrides `weight` |
-| Review rounds (`node_review_rounds`) | `0` / positive int / `unlimited` | `config list --cycle <cycle> --node <id>` | Per-node review rounds; `0` passes straight through |
-| On review limit (`on_review_limit`) | `stop` / `continue` | `config list --cycle <cycle> --node <id>` | Action when finite rounds hit cap with `critical > 0` |
-| Code kit (`code`) | `on` / `off` | `config list --cycle <cycle> --node <id>` | Mounts code-engineering rules and `requires: ["code"]` plugins |
-| Worktree mode (`worktree_mode`) | `off` / `fork` / `reuse` | `config get worktree_mode` | Prepare fork and close merge-back |
-| Subagent cap (`max_agents`) | Positive integer | `config get max_agents` | Concurrent subagent limit (see [`shared/superworker/subagents.md`](shared/superworker/subagents.md)) |
-| Parallelism (`parallel`) | Positive integer | `Policy:` line of `cycle current` | Max nodes held concurrently by this cycle |
-
 ### Mode (`mode`)
 
 | `mode` | Loop | Behavior |
 |---|---|---|
-| `manual` | **Skips** automatic execute–review loop | Conducted interactively with the user; once the user says "mark complete, continue", close with `completed` and proceed |
+| `manual` | **Skips** automatic execution loop | Conducted interactively with the user; once the user says "mark complete, continue", close with `completed` and proceed |
 | `checkpoint` | Runs | Completes the loop and close-out, then stops for user's "continue" (see [`docs/close-and-handoff.md`](docs/close-and-handoff.md)) |
 | `auto` | Runs | Relays automatically; stop after settling and let the host open the next session. Escalate only on stuck loops or conflicting requirements |
 
@@ -48,35 +32,24 @@ Read the settings below at Prepare step 2 and record them under "Facts checked" 
 
 ### Weight (`weight`)
 
-- **`standard` (default)**: dispatch Execute/Fix subagents for implementation and fixes.
-- **`light`**: **you directly** implement, verify, write `report.md`, and handle fix rounds (`fix-{N}.md`). When review is enabled, independent Review and all close-out steps remain unchanged.
-  - On `light` nodes, Review owns critical rulings: on dispute, re-run Review once; if still unresolved, escalate to the user.
+- **`standard` (default)**: dispatch Execute subagents for implementation and verification.
+- **`light`**: **you directly** implement, verify, write `report.md`, and handle any follow-up rounds required by active guides. Independent stages and all close-out steps remain unchanged.
   - If Prepare reveals the task is too large for `light`, promote to `standard` (dispatch Execute) and log under "Autonomous decisions." **Never downgrade `standard` to `light`.** `light` has no extra effect on `manual` nodes.
 
 ### Method (`method`)
 
-When `spec.md` contains `method: <skill name>`, read `~/.dsh/skills/<skill name>/SKILL.md` (if `DSH_HOME` is set, use `$DSH_HOME/skills/<skill name>/SKILL.md`; expand to an absolute path before passing to any subagent).
+When `spec.md` contains `method: <skill name>`, locate that skill's `SKILL.md` from the host's skill catalog (served directly by the native skill provider; always pass an absolute path to subagents).
 
 - **Precedence: `method` overrides `weight`.** Maintenance/debt-clearing nodes carry no `weight` and do not follow the `standard` → Execute path.
 - **Self-declared layer**: if the method skill states it dispatches subagents, **you run it directly** rather than delegating it to Execute; if it does not dispatch, follow `weight`. Subagents dispatched by a method skill still may not dispatch further.
-- **Review self-declaration & precedence**: a `method` skill may declare its own review behavior at the top of its `SKILL.md` (e.g., skipping outer review or defining an internal review pass). Convergence precedence from low to high is: **`project / cycle inherited default < method skill self-declaration < node explicit override`** (check the `(node <id>)` layer in `config list --cycle <cycle> --node <id>`).
-- Resolving a skill name to a path applies **only** to `method:`. Workspace paths come from tools; pipeline role cards and on-demand modules come from `<this skill dir>/...`.
-
-### On-Demand Modules
-
-Never read modules for disabled capabilities so they stay out of context:
-
-| Condition | Module to Read | When Disabled |
-|---|---|---|
-| `code = on` | [`docs/code.md`](docs/code.md) | Do not read when `code = off` |
-| `worktree_mode != off` | [`docs/git-and-worktree.md`](docs/git-and-worktree.md) | Do not read when `worktree_mode = off` (read only if a git sync conflict occurs) |
-| `node_review_rounds != 0` and not skipped by `method` | [`docs/review-fix.md`](docs/review-fix.md) | Do not read when `node_review_rounds = 0` or skipped by `method` |
+- **Review self-declaration & precedence**: a `method` skill may declare its own review behavior at the top of its `SKILL.md` (e.g., skipping outer review or defining an internal review pass). Convergence precedence from low to high is: **`project / cycle inherited default < method skill self-declaration < node explicit override`** (check the node-layer source in `config describe --node <id>`).
+- Resolving a skill name via the catalog applies **only** to `method:`. Workspace paths come from tools; active guide paths come from `config describe`'s `guides:` block; this skill's own docs and role cards resolve relative to this `SKILL.md`'s directory.
 
 ### Three-Layer Concurrency Cap
 
 1. **Graph dependency edges**: determine which nodes **can** run in parallel.
 2. **Cycle `parallel`**: limits how many nodes the cycle **holds** concurrently.
-3. **`config get max_agents`**: outermost hard cap on **in-flight** subagents in this session (check [`shared/superworker/subagents.md`](shared/superworker/subagents.md) before every dispatch).
+3. **`max_agents`** (read from `config describe`): outermost hard cap on **in-flight** subagents in this session (check [`shared/superworker/subagents.md`](shared/superworker/subagents.md) before every dispatch).
 
 ## Entry Routing
 
@@ -90,28 +63,26 @@ All pipeline commands go through the `superworker` tool (`word`, `args`, `help: 
 
 ## Prepare
 
-Confirm the workspace is at the project root (parent of `.superworker/`). If `.superworker/` is uninitialized (missing `.gitignore` and `.gitattributes`), run `init` once first. If the project's git tracks it, follow "When the project's git tracks the records" in [`docs/git-and-worktree.md`](docs/git-and-worktree.md).
+Confirm the workspace is at the project root (parent of `.superworker/`). If `.superworker/` is uninitialized (missing `.gitignore` and `.gitattributes`), run `init` once first.
 
 ### 0. Sync
 
-If the workspace is a git repo or `.superworker/.git` has a remote, pull/rebase as needed (skip for non-git workspaces); on conflict, **read [`docs/git-and-worktree.md`](docs/git-and-worktree.md)**.
+If the workspace is a git repo or `.superworker/.git` has a remote, pull/rebase as needed (skip for non-git workspaces). On merge-driver failure or conflict, never hand-merge: if mid-rebase, run `git rebase --abort` (or `git -C .superworker rebase --abort` for the ledger repo) to restore a clean state, then escalate to the user.
 
 ### 1. Instructions and Policies
 
 Active global and cycle instructions are injected into context; verify with `instruction list --project <abs project root>` if needed.
 - Instructions are added only via `/sw-instruct` and archived/restored only by the user; `scope: global` instructions remain active and need no sign-off.
-- Cycle policies (`when_shelved`, `parallel`, `model`, maintenance thresholds) appear on the `Policy:` line of `cycle current` and are set via `config set <key> <value> --cycle <cycle>` (`config unset <key> --cycle <cycle>` clears a layer's entry).
+- Cycle policies appear on the `Policy:` line of `cycle current` and are updated via `config set <key> <value> --cycle <cycle>` (`config unset <key> --cycle <cycle>` clears a layer's entry).
 
 ### 2. Read Everything Up Front
 
-1. `dag --help` to confirm commands.
-2. `dag info <id> --verbose` for details/direct dependencies; `dag context <id>` for full up/downstream.
-3. `dag open <id>` for `spec.md` path and read it; if missing, stop and ask the user to write it via `sw-route`.
-4. Read sibling `intention.md` if present (strictly read-only); if absent, treat `spec.md` as read-only `intention.md`.
-5. If `spec.md` contains `method: <skill name>`, read that skill's `SKILL.md` and follow "Method."
-6. Read reference files cited in `spec.md` and relevant project docs.
-7. Read `config list --cycle <cycle> --node <id>` and `cycle current` to capture effective values and source layers (`node_review_rounds`, `on_review_limit`, `code`, `worktree_mode`, `max_agents`; when `code = on`, also read `test_tier` and `doc_sync` per [`docs/code.md`](docs/code.md)) in one shot; record them in `run.md` under "Facts checked."
-8. Read [`docs/code.md`](docs/code.md) and [`docs/review-fix.md`](docs/review-fix.md) **only if** their activation conditions hold (see "On-Demand Modules").
+1. Batch independent lookups in one message: `dag info <id> --verbose`, `dag context <id>`, `dag open <id>`, `cycle current`, and `config describe --node <id>`.
+2. Read `spec.md` (if missing, stop and ask the user to write it via `sw-route`).
+3. Read sibling `intention.md` if present (strictly read-only); if absent, treat `spec.md` as read-only `intention.md`.
+4. If `spec.md` contains `method: <skill name>`, read that skill's `SKILL.md` from the host catalog and follow "Method."
+5. Read reference files cited in `spec.md` and relevant project docs.
+6. If `config describe` returns a `guides:` block, read every listed file by its absolute path and follow it throughout the run; if `guides:` is absent (or a guide is not listed), no extra stage applies and you proceed along the core flow. Record effective settings and loaded guide paths in `run.md` under "Facts checked."
 
 ### 3. Validate the Spec (Gate Before Work)
 
@@ -123,10 +94,10 @@ Active global and cycle instructions are injected into context; verify with `ins
 
 Unrelated pre-existing issues encountered during work: dispatch one subagent to record them according to the installed plugin's skill (`doctor` lists plugins); do not expand this node's scope.
 
-### 4. Size Check and Worktree
+### 4. Size Check and Pre-Flight
 
 - Stop and ask the user to split via `sw-route` only when a single Execute clearly cannot fit the bulk of the work without overflowing the session (same if discovered mid-run); do not over-split a cohesive deliverable unit merely because it touches many files.
-- If `worktree_mode` is `fork` or `reuse`: **read [`docs/git-and-worktree.md`](docs/git-and-worktree.md) for pre-flight checks and worktree creation** (`off` works directly in the workspace).
+- If loaded guides specify pre-execution setup steps, complete those checks and isolation setup; otherwise work directly in the current workspace.
 - **Never mark the DAG node complete manually**—completion is recorded by the close command.
 
 ## Execution Loop
@@ -138,22 +109,20 @@ After dispatching subagents, **do not poll**—the runtime wakes you when they f
 - **`standard` nodes**: dispatch an Execute subagent (read/write + commands) with three prompt items:
   1. Read `<this skill dir>/subagent-prompts/execute.md` and follow it
   2. Node docs: `<abs path to intention.md>` (omit if absent) and `<abs path to spec.md>`
-  3. Supplement: `run.md` "Facts checked" (workspace/worktree path, subagent cap, enabled-module rules, project conventions), read-only reference paths (if any), node-specific cautions, and required docs
+  3. Supplement: `run.md` "Facts checked" (absolute working directory path, subagent cap, loaded guide rules, project conventions), read-only reference paths (if any), node-specific cautions, and required docs
 - **`light` nodes**: implement, verify, and write `report.md` yourself.
 - **Parallel file groups**: when applying uniform edits across multiple file groups, you may dispatch parallel subagents (within `max_agents`) that **only edit files** (no verification or commit). Once all finish, run a single serial integration subagent to verify and report.
 - Verify all four required sections are present in `report.md`; ask for specifics if vague.
 
-### Review and Fix
+### Additional Stages
 
-- If effective `node_review_rounds = 0` or the node's `method` skill declares skipping outer review: **skip Review and Fix and proceed directly to Close Out**.
-- Otherwise, follow [`docs/review-fix.md`](docs/review-fix.md).
+- If active guides returned by `config describe` require post-execution stages, run them as directed by those guides; if no such guide is active or the `method` skill skips them, proceed directly to Close Out.
 
 ### Report Conventions
 
-Store reports directly in `.superworker/nodes/<node uuid>/` (no stage subdirectories): `report.md` (Round 1), `review-{N}.md`, matching `fix-{N}.md`, and `run.md`. Put raw logs, long quotes, and probes in `temp/` under the same node directory and link by path.
+Store reports directly in `.superworker/nodes/<node uuid>/` (no stage subdirectories): `report.md` (Round 1), `run.md`, and any stage reports required by active guides. Put raw logs, long quotes, and probes in `temp/` under the same node directory and link by path.
 
-- `report.md` / `fix-{N}.md` are concise receipts (~dozens of lines): what changed, where, verification readings; one `report.md` per node.
-- `review-{N}.md` carries actionable judgments: be as detailed as needed for Fix to act immediately.
+- Execution receipts like `report.md` stay concise (~dozens of lines): what changed, where, verification readings; one `report.md` per node.
 - Omit what the reader already has; overwrite or delete stale readings rather than appending pointers.
 - User-facing updates (close, stop, checkpoint) follow [`shared/superworker/talking.md`](shared/superworker/talking.md).
 
@@ -163,14 +132,14 @@ Execute these 9 steps in order (only Steps 1 and 2 run in parallel):
 
 | Step | Action |
 |---|---|
-| 1. Doc-sync | **Only when `code = on`**: check [`docs/code.md`](docs/code.md) to decide whether to dispatch Doc-sync; skip when `code = off` |
-| 2. Write `run.md` | Write `.superworker/nodes/<uuid>/run.md` (four sections: What I did, Autonomous decisions, Known unresolved, Facts checked + change list and report paths; append synced docs once Doc-sync returns). Goes in the **main tree** (a worktree carries no `.superworker/`) |
-| 3. Merge back / commit | If `worktree_mode != off`, commit and merge back per [`docs/git-and-worktree.md`](docs/git-and-worktree.md); for `off` in a git repo, commit directly (skip for non-git workspaces) |
-| 4. Final verification | If `code = on`, run code verification per [`docs/code.md`](docs/code.md); if `code = off`, verify every deliverable, quantity, and format criterion in `spec.md` |
+| 1. Pre-close guide actions | If loaded guides declare pre-close actions, run them per the guides; otherwise skip |
+| 2. Write `run.md` | Write `.superworker/nodes/<uuid>/run.md` (four sections: What I did, Autonomous decisions, Known unresolved, Facts checked + change list and report paths; append Step 1 outputs if any). Goes in the main tree's `.superworker/` directory |
+| 3. Commit / integrate | Follow active guides for merge-back and commit; if no isolation branch is active and inside a git repo, commit directly (skip for non-git workspaces) |
+| 4. Final verification | Verify deliverables, command readings, and format criteria per active guides and `spec.md` |
 | 5. Self-check | Verify all active instructions were followed; confirm deliverables, reports, and `temp/` are in place (`temp/` is never versioned) |
-| 6. Close node | Pipeline (`[pipeline]`) only: `handoff --form` → `handoff` → `settle` (see [`docs/close-and-handoff.md`](docs/close-and-handoff.md)); in `fork` mode remove the worktree and branch right after `settle`, and never run `advance` before that |
+| 6. Close node | Pipeline (`[pipeline]`) only: `handoff --form` → `handoff` → `settle` (see [`docs/close-and-handoff.md`](docs/close-and-handoff.md)); complete any post-`settle` cleanup required by active guides before running `advance` |
 | 7. Commit records | If `.superworker/.git` exists, commit close-generated graph, cycle, and handoff records (otherwise records stay on this machine) |
-| 8. Push | If in a git repo with a remote, push all pending commits (handle conflicts per [`docs/git-and-worktree.md`](docs/git-and-worktree.md)); **all pushes must succeed before Step 9** |
+| 8. Push | If in a git repo with a remote, push all pending commits (restore clean state and escalate on conflict); **all pushes must succeed before Step 9** |
 | 9. Advance | Run `advance --cycle <cycle> --json` and follow its `action` (see [`docs/close-and-handoff.md`](docs/close-and-handoff.md)) |
 
 - **Before Step 6, read [`docs/close-and-handoff.md`](docs/close-and-handoff.md)** for `handoff -o` readings, `checkpoint`, maintenance nodes, `failed`/`stopped`, and `advance` handling.
@@ -178,16 +147,13 @@ Execute these 9 steps in order (only Steps 1 and 2 run in parallel):
 
 ## References & Anti-patterns
 
-All relative paths below are rooted at this skill's directory (`cd ~/.dsh/skills/sw-conduct/ && pwd` for absolute paths, or `$DSH_HOME/skills/sw-conduct/` if `DSH_HOME` is set; always pass absolute paths to subagents):
+This skill is served directly by the host's native skill provider: relative paths below resolve from this `SKILL.md`'s directory (always expand to absolute paths for subagents). Active on-demand guide paths are returned directly in `config describe`'s `guides:` block:
 
 - State machine contract & invariants: [`docs/conduct-state.md`](docs/conduct-state.md)
 - Manual startup & cycle selection: [`docs/startup.md`](docs/startup.md)
-- Code-engineering kit rules: [`docs/code.md`](docs/code.md) (read only when `code = on`)
-- On-demand independent review & fix: [`docs/review-fix.md`](docs/review-fix.md) (read only when `node_review_rounds != 0` and not skipped by `method`)
-- Git sync, ledger commits & worktree runbook: [`docs/git-and-worktree.md`](docs/git-and-worktree.md) (read only when `worktree_mode != off` or on sync conflict)
 - Node close, handoff readings & `advance` actions: [`docs/close-and-handoff.md`](docs/close-and-handoff.md)
 - Node ownership & `unassigned` intake: [`docs/conduct-node-tags.md`](docs/conduct-node-tags.md)
 - Host dispatch & relay internals: [`docs/conduct-dsh-dispatch.md`](docs/conduct-dsh-dispatch.md)
-- Role cards: `subagent-prompts/` (`execute.md` / `review.md` / `fix.md`)
-- Installed plugins & policy knobs: run `doctor`
+- Role card: `subagent-prompts/execute.md`
+- Active settings & guides: run `config describe`; installed plugins & diagnostics: run `doctor`
 - **Anti-patterns**: read [`./anti-patterns.md`](./anti-patterns.md) before starting.
