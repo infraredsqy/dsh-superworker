@@ -4,7 +4,8 @@
  *
  * - `scan.ts` — the load scan: the plugin directory, the folder entries, the implementation loader;
  * - `declare.ts` — the closed-set validation of one declaration, and the names across plugins;
- * - `tables.ts` — the merged tables: knobs, readings, methods, the listing;
+ * - `tables.ts` — the merged tables: knobs, readings, guides, methods, the listing;
+ * - `guides.ts` — a declared guide's `{lang}` resolution: the wanted-first language order, the disk ask;
  * - `skills.ts` — a plugin's own skills, and the two ways they disagree with a declaration;
  * - `doctor.ts` — doctor's strict face: declarations, implementations, sources, a real question put to
  *   each implementation on a stand-in project;
@@ -25,12 +26,15 @@ export { conflicts, declarationProblems, folderProblems, usable } from './declar
 export {
   commandsOf,
   declaredKnobSpecs,
+  guidesOf,
   methodsOf,
   pluginListing,
   readingsOf,
   shadowedKnobs,
   sourcesOf,
 } from './tables';
+
+export { GUIDE_LANGUAGES, guideLanguages, guideRelativeCandidates, resolveGuidePath } from './guides';
 
 export { PLUGIN_SKILL_FILE, PLUGIN_SKILLS_DIR, skillFolders, skillProblems } from './skills';
 

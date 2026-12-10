@@ -18,6 +18,7 @@ import { CORE_COMMAND_WORDS, CORE_HELP_WORDS, CORE_SELF_VERBS } from './core-wor
 import { helpText, listingBlock, parse, senseColumnOf, usageError, wrap } from './argparse';
 import type { ListingGeometry } from './argparse';
 import { handleOf, messageOf, projectRootOf, refuse } from './out';
+import { acceptedLayers } from '../config';
 import type { VerbHandler } from './out';
 import { commandEntryOf } from '../plugins/commands';
 import { pluginAssemblyOf } from '../plugins/assembly';
@@ -96,6 +97,7 @@ const HANDLERS: Record<string, VerbHandler> = {
   'config set': verbs.configSetVerb,
   'config unset': verbs.configUnsetVerb,
   'config list': verbs.configListVerb,
+  'config describe': verbs.configDescribeVerb,
   'session show': verbs.sessionShowVerb,
   'session list': verbs.sessionListVerb,
 } satisfies Record<string, VerbHandler>;
@@ -326,7 +328,25 @@ async function configKeysOf(io: WordsIO, rest: readonly string[]): Promise<strin
         : undefined;
   try {
     const superworker = sceneOf(io).superworker;
-    return await superworker.config.keys(at as Parameters<typeof superworker.config.keys>[0]);
+    const keys = await superworker.config.keys(at as Parameters<typeof superworker.config.keys>[0]);
+    // `config describe` is the one settings word whose key vocabulary reads past the loaded table: a
+    // host-disabled plugin's knobs are known-but-dormant keys there (naming one answers it marked
+    // `(inactive: ...)`), so for this word the bundled declarations are read whole, the disabled
+    // folders included. The other settings verbs keep the loaded table's names — a disabled plugin's
+    // knob stays unknown to them, which is the engine's own reading of "not installed".
+    const spoken = rest.findIndex((word) => !word.startsWith('-'));
+    if (rest[spoken] !== 'describe' || (io.disabledPlugins?.length ?? 0) === 0) return keys;
+    // Which of the dormant names this line's scope carries, the same narrowing `keys` answers by:
+    // no layer named takes the two wide layers, a named layer takes its own.
+    const layer = at as { global?: boolean; cycle?: string; node?: string } | undefined;
+    const wanted: readonly string[] = layer === undefined
+      ? ['project', 'global']
+      : layer.global === true ? ['global'] : layer.cycle !== undefined ? ['cycle'] : ['node'];
+    const bundled = await pluginAssemblyOf(projectRootOf(undefined, io.root), io.pluginsDir, undefined, undefined).knobs();
+    const dormant = Object.entries(bundled)
+      .filter(([, spec]) => acceptedLayers(spec).some((name) => wanted.includes(name)))
+      .map(([name]) => name);
+    return [...new Set([...keys, ...dormant])].sort();
   } catch {
     // A folder with no `.superworker` of its own still answers its help page, and with the names that
     // folder can really be asked for: the page falls back to the wide settings (`specOf`), so this

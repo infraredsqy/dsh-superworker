@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ConfigLayer } from '../config';
+import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobSpecs, type ConfigLayer, type ConfigLayerName, type KnobSpec } from '../config';
 import { readNodeTable } from '../graph';
 import type { DagAddManyRow, LedgerMigrateOptions } from '../ledger';
 import { runMergeDriver } from '../ledgermerge/driver';
@@ -19,11 +19,14 @@ import type { StarterPresetName } from '../presets';
 import { recordPaths } from '../paths';
 import { cycleDerivedState } from '../planner';
 import { pluginAssemblyOf } from '../plugins/assembly';
+import { enableKnobOf, group } from '../plugins/cells';
 import { createContext } from '../plugins/context';
-import { usable } from '../plugins/declare';
+import { requiresOf, usable } from '../plugins/declare';
 import { PLAN_PATHS_MOVED_DOOR } from '../plugins/doors';
+import { resolveGuidePath } from '../plugins/guides';
 import { implOf } from '../plugins/scan';
-import type { PluginContext } from '../plugins/types';
+import type { PluginContext, PluginFolder } from '../plugins/types';
+import { declaredKnobSpecs, guidesOf } from '../plugins/tables';
 import { recordRouteSession } from '../sessions';
 import type { NodeResult, NodeStatus } from '../types';
 import { usageError } from './argparse';
@@ -1048,6 +1051,199 @@ export const configUnsetVerb = run("config unset", async (call) => {
       `CONFIG: ${key} override dropped from ${layerLabel(target.layer, values.cycle, values.node)}\n` +
       `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${layerLabel(reading.source, values.cycle, values.node)})`,
   };
+});
+
+
+// ── config describe: one scope's knobs in force, and the guides that hold ────
+
+/**
+ * One knob's kind and legal values, the way the doctor's listing spells them (`switch: on / off`,
+ * a bare kind when it has no vocabulary).
+ */
+function kindText(spec: KnobSpec): string {
+  return spec.values !== undefined && spec.values.length > 0
+    ? `${spec.kind}: ${spec.values.join(' / ')}`
+    : spec.kind;
+}
+
+/**
+ * One knob's factory default as the line spells it: a per-project default (the worktree mode) is
+ * worked out at the root being read, because that is what the factory promise is — and `None` is
+ * the plugin door's "no factory value at all".
+ */
+function defaultText(spec: KnobSpec, root: string): string {
+  return pyScalar(typeof spec.default === 'function' ? spec.default(root) : spec.default);
+}
+
+/**
+ * Whether a `when_knob` value in force lets a guide (or any gated cell) through: present on the
+ * chain, not `off`, not 0 — the three spellings of "this knob is dormant" across the kinds the
+ * settings chain carries (a switch reads off, a count reads 0, an unset-everywhere knob with no
+ * factory value reads null).
+ */
+function inForce(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== 'off' && value !== 0;
+}
+
+/**
+ * `config describe [key ...] [--cycle <id>] [--node <id>] [--global] [--all]`: one scope's knobs in
+ * force, and the guides that hold here.
+ *
+ * The listing walks the same merged table and the same chain reading `config list` answers from. What
+ * it adds is the zero-leak default: a knob whose declaring plugin is silently dormant this round stays
+ * out of the default listing — a host-disabled plugin's knobs (the scan does not load the folder, so
+ * they never reach the table), a plugin whose `requires` ancestor is missing, broken or off stays out
+ * with its siblings, a plugin whose own switch reads off hides everything but the switch itself, and
+ * the engine's `on_review_limit` reads as moot while `node_review_rounds = 0`. The top switch itself
+ * (`code`, `node_review_rounds`, `worktree_mode`) stays listed whatever it reads: turning a kit off is
+ * a fact a reader must still be able to see and name. Naming keys answers exactly those; a named key
+ * that is dormant prints marked `(inactive: ...)`, and `--all` lists every known knob that way. A
+ * host-disabled plugin's knobs are known but dormant: the default listing keeps them out entirely,
+ * while naming one — or asking `--all` — answers its facts with the mark and a reason naming the
+ * disabled plugin, visible only on purpose, never poured into a reader's context unasked.
+ *
+ * The `guides:` block at the end names the absolute paths of the documents the installed plugins
+ * declare and that are in force in this scope — the plugin itself usable and switched on, every
+ * `requires` ancestor holding, the guide's own `when_knob` in force, and the file really on disk at
+ * the language the caller serves (`io.language`, wanted first). No guide in force, no block at all.
+ */
+export const configDescribeVerb = run("config describe", async (call) => {
+  const { values, positionals, io, root, superworker } = call;
+  const named = (positionals[0] ?? []).filter((key) => key !== '');
+  const showAll = named.length === 0 && values.all === true;
+  const at = readLayerOf(values);
+  // One folder scan for the whole word — the same copy the handle's own settings readers fold: the
+  // disabled plugins are not loaded at all, so their knobs and guides are out of every table here.
+  const folders = await pluginAssemblyOf(root, io.pluginsDir, undefined, io.disabledPlugins).folders();
+  // The bundled declarations the load left out: describe is the one word that must know a disabled
+  // plugin's knobs by name, so their folders are scanned again here without the host's disable list.
+  // A name on that list that no bundled folder answers to resolves to no declaration and stays an
+  // unknown key, refused like any name nobody declares.
+  const disabledNames = new Set(io.disabledPlugins ?? []);
+  const disabledFolders = disabledNames.size === 0
+    ? []
+    : (await pluginAssemblyOf(root, io.pluginsDir, undefined, undefined).folders())
+        .filter((folder) => disabledNames.has(folder.name));
+  const byName = new Map(folders.map((folder) => [folder.name, folder] as const));
+  // Who declares what: the engine's own names stay the engine's, and the first folder that states a
+  // name owns it — the same order the merged table folds the declarations in. A loaded folder owns a
+  // shared name first; a disabled folder's declaration fills only the names nothing loaded holds.
+  const declared = { ...declaredKnobSpecs(disabledFolders), ...declaredKnobSpecs(folders) };
+  const specs = knobSpecs(declared);
+  const owner = new Map<string, string>();
+  for (const key of Object.keys(declared)) {
+    if (Object.hasOwn(BUILTIN_KNOBS, key)) continue;
+    const holder = [...folders, ...disabledFolders].find((folder) =>
+      folder.decl !== null && Object.hasOwn(group(folder.decl, 'knobs'), key),
+    );
+    if (holder !== undefined) owner.set(key, holder.name);
+  }
+  // One chain reading for the whole word: the knobs' values in force and the guides' gates answer
+  // from the same reading `config list` hands back for this scope.
+  const effective = await superworker.config.list(at);
+  // Why a plugin's chain does not hold, one walk per plugin with a visited set so a hand-written
+  // `requires` cycle costs one pass — the same walk the runtime gate and the ticket template take.
+  const chainReasons = new Map<string, string | undefined>();
+  const chainReasonOf = (folder: PluginFolder): string | undefined => {
+    if (chainReasons.has(folder.name)) return chainReasons.get(folder.name);
+    const visited = new Set<string>([folder.name]);
+    const pending = [...requiresOf(folder)];
+    let reason: string | undefined;
+    while (pending.length > 0 && reason === undefined) {
+      const parentName = pending.pop()!;
+      if (visited.has(parentName)) continue;
+      visited.add(parentName);
+      const parent = byName.get(parentName);
+      if (parent === undefined) {
+        reason = `requires ${parentName} (not installed)`;
+      } else if (!usable(parent)) {
+        reason = `requires ${parentName} (broken declaration)`;
+      } else {
+        pending.push(...requiresOf(parent));
+        const key = enableKnobOf(parent.decl!);
+        if (key !== undefined && effective[key]?.value === 'off') reason = `requires ${parentName} = off`;
+      }
+    }
+    chainReasons.set(folder.name, reason);
+    return reason;
+  };
+  // Why one knob stays out of the default listing: the engine's own dormancy for the built-ins, the
+  // declaring plugin's standing for the declared ones. A knob with no reason is active here.
+  const dormantOf = (key: string): string | undefined => {
+    const holder = owner.get(key);
+    if (holder === undefined) {
+      if (key === 'on_review_limit' && effective['node_review_rounds']?.value === 0) {
+        return 'node_review_rounds = 0';
+      }
+      return undefined;
+    }
+    // A host-disabled plugin's knob is dormant by the disable itself, before any chain question: the
+    // plugin is not loaded this round, so nothing of it holds however the layers read.
+    if (disabledNames.has(holder)) return `plugin ${holder} disabled by the host`;
+    const folder = byName.get(holder);
+    if (folder === undefined || folder.decl === null) return undefined;
+    const broken = chainReasonOf(folder);
+    if (broken !== undefined) return broken;
+    const own = enableKnobOf(folder.decl);
+    if (own !== undefined && own !== key && effective[own]?.value === 'off') return `${own} = off`;
+    return undefined;
+  };
+  // The disabled knobs this scope's vocabulary carries: named or asked for with `--all`, they join
+  // the walk — but a knob that takes none of the layers being read stays out, exactly as a loaded
+  // knob of the same shape never reaches `keys` or this listing for that scope.
+  const wanted: readonly ConfigLayerName[] = at === undefined || 'global' in at
+    ? ['project', 'global']
+    : 'cycle' in at ? ['cycle'] : ['node'];
+  const disabledKeys = named.length > 0 || showAll
+    ? [...owner.entries()]
+        .filter(([key, holder]) => {
+          if (!disabledNames.has(holder)) return false;
+          const spec = specs[key];
+          return spec !== undefined && acceptedLayers(spec).some((layer) => wanted.includes(layer));
+        })
+        .map(([key]) => key)
+    : [];
+  // The dormant knobs' own readings: one chain reading under their declarations, the same walk and
+  // the same layer spelling `config list` answers from — the value the layers state for a knob the
+  // loaded table has no cell for (its factory default underneath, a written layer on top of it).
+  const disabledReadings = disabledKeys.length > 0
+    ? await createConfigNamespace(root, {
+        homeDir: io.homeDir,
+        declaredKnobs: declaredKnobSpecs(disabledFolders),
+      }).list(at)
+    : undefined;
+  const lines: string[] = [];
+  for (const key of [...Object.keys(effective), ...disabledKeys]) {
+    const spec = specs[key];
+    if (spec === undefined) continue;
+    if (named.length > 0 && !named.includes(key)) continue;
+    const dormant = dormantOf(key);
+    if (named.length === 0 && !showAll && dormant !== undefined) continue;
+    if (lines.length > 0) lines.push('');
+    const nameLine = `${key}${dormant === undefined ? '' : ` (inactive: ${dormant})`}`;
+    lines.push(spec.summary === '' ? nameLine : `${nameLine} — ${spec.summary}`);
+    lines.push(`  ${kindText(spec)} — default: ${defaultText(spec, root)} — layers: ${acceptedLayers(spec).join(', ')}`);
+    const reading = effective[key] ?? disabledReadings?.[key];
+    lines.push(`  value: ${pyScalar(reading?.value ?? null)} (from ${layerLabel(reading?.source ?? 'builtin', values.cycle, values.node)})`);
+  }
+  // The guides in force in this scope: the declaring plugin usable, its chain holding, its own switch
+  // on, the guide's `when_knob` in force, and the file on disk at the caller's language. Nothing in
+  // force, nothing printed — the block itself is left out.
+  const guideLines: string[] = [];
+  for (const folder of folders) {
+    const decl = folder.decl;
+    if (decl === null || !usable(folder) || chainReasonOf(folder) !== undefined) continue;
+    const own = enableKnobOf(decl);
+    if (own !== undefined && !inForce(effective[own]?.value)) continue;
+    for (const guide of guidesOf(folder)) {
+      if (guide.whenKnob !== '' && !inForce(effective[guide.whenKnob]?.value)) continue;
+      const path = resolveGuidePath(folder.folder, guide.path, io.language);
+      if (path === undefined) continue;
+      guideLines.push(`  ${posix(path)}${guide.summary === '' ? '' : ` — ${guide.summary}`}`);
+    }
+  }
+  if (guideLines.length > 0) lines.push(...(lines.length > 0 ? [''] : []), 'guides:', ...guideLines);
+  return { stdout: lines.join('\n') };
 });
 
 

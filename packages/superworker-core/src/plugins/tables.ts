@@ -1,6 +1,6 @@
 import { BUILTIN_KNOBS, parseConfigValue, type ConfigValue, type KnobSpec, type ConfigLayerName } from '../config';
-import { cellOf, declOf, defaultFits, group, isKnownKind, isOneWord, layerCell, servedSources, sourceCells, wordsCell } from './cells';
-import type { PluginDeclaration, PluginFolder, PluginReadingEntry } from './types';
+import { cellOf, declOf, defaultFits, group, isKnownKind, isOneWord, layerCell, servedSources, sourceCells, usableFiles, wordsCell } from './cells';
+import type { PluginDeclaration, PluginFolder, PluginGuideEntry, PluginReadingEntry } from './types';
 
 /**
  * The merged tables: what the declarations say, read the same way by every reader — the command words,
@@ -228,6 +228,33 @@ export function readingsOf(folders: readonly PluginFolder[]): PluginReadingEntry
         whenKnob: typeof cell.when_knob === 'string' ? cell.when_knob : '',
       });
     }
+  }
+  return out;
+}
+
+/**
+ * The declared guides of one folder, in declaration order: the path the document sits at inside the
+ * plugin's own folder, the knob gating it, and the one-line description. The usable paths only (the
+ * same `usableFiles` read `files` goes through) — a path that leaves the folder or states none is the
+ * declaration's problem to name, and no reader of this table sees it; `whenKnob` keeps its word as
+ * written, because the gate that judges it lives with the resolved settings chain.
+ */
+export function guidesOf(folder: PluginFolder): PluginGuideEntry[] {
+  const decl = declOf(folder);
+  if (decl === null) return [];
+  const out: PluginGuideEntry[] = [];
+  for (const [key, raw] of Object.entries(group(decl, 'guides'))) {
+    const cell = cellOf(raw);
+    if (cell === null) continue;
+    const path = cell.path;
+    if (typeof path !== 'string' || !usableFiles([path]).includes(path)) continue;
+    out.push({
+      plugin: folder.name,
+      key,
+      path,
+      whenKnob: typeof cell.when_knob === 'string' ? cell.when_knob : '',
+      summary: typeof cell.summary === 'string' ? cell.summary : '',
+    });
   }
   return out;
 }

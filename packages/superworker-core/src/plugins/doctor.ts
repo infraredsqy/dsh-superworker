@@ -13,8 +13,9 @@ import type { PluginContext, PluginDeclaration, PluginFolder, PluginImplModule }
 /**
  * Doctor's strict face: every bad spot of the installed plugins, one sentence each — the shape and the
  * references of each declaration, name conflicts, a missing implementation entry and load failures, the
- * two ways skills disagree, a claimed source with no computing function, the rehearsal a timing owes, and
- * one real question put to every implementation against a stand-in project.
+ * two ways skills disagree, a declared guide whose file is not on disk, a claimed source with no computing
+ * function, the rehearsal a timing owes, and one real question put to every implementation against a
+ * stand-in project.
  *
  * It throws nowhere along the way: a broken plugin comes back as a few lines of explanation. The tolerant
  * side of the same questions lives in `host.ts`, and both read the door contract out of `doors.ts`.
@@ -22,12 +23,15 @@ import type { PluginContext, PluginDeclaration, PluginFolder, PluginImplModule }
 
 /**
  * Every bad spot of the plugins: the shape and the references of each declaration, name conflicts, a missing
- * implementation entry and load failures, the two ways skills disagree, a claimed source with no computing
- * function, and one real question put to every implementation against a stand-in project. It hands back a list of
+ * implementation entry and load failures, the two ways skills disagree, a declared guide whose file is not on
+ * disk, a claimed source with no computing function, and one real question put to every implementation against a
+ * stand-in project. It hands back a list of
  * sentences and throws nowhere along the way — a broken plugin comes back as a few lines of explanation.
  */
 export async function verifyPlugins(folders: readonly PluginFolder[]): Promise<string[]> {
   const problems: string[] = [];
+  // The declared guides' file-on-disk question is asked inside `folderProblems` (the same list the
+  // runtime usability gate reads), so doctor reports a missing guide through it — one sentence, one place.
   for (const folder of folders) problems.push(...folderProblems(folder));
   problems.push(...conflicts(folders));
   // Loading comes first: the runtime problem table has to be filled before the checks below can read it.

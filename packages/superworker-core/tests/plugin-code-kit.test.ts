@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { knobSpecs, type KnobSpec } from '../src/config';
 import { open } from '../src/open';
-import { loadPlugins, usable } from '../src/plugins/registry';
+import { guidesOf, loadPlugins, resolveGuidePath, usable } from '../src/plugins/registry';
 
 /**
  * The shipped `code` kit plugin: three knobs (`code` / `test_tier` / `doc_sync`), each taking the
@@ -87,6 +87,26 @@ describe('the shipped code kit plugin', () => {
     expect(await superworker.config.get('doc_sync', { node })).toEqual({ value: 'off', source: 'node' });
     // The project layer file carries the write, so the answer travels with the project.
     expect(await superworker.config.get('test_tier', { global: true })).toEqual({ value: 'full', source: 'builtin' });
+  });
+
+  it('the kit carries its own docs as declared guides, and so does the pipeline plugin', async () => {
+    const scan = await loadPlugins(SHIPPED);
+    const kit = scan.folders.find((folder) => folder.name === 'code')!;
+    const guides = guidesOf(kit);
+    expect(guides.map((guide) => guide.key).sort()).toEqual(['code-kit', 'doc-sync']);
+    for (const guide of guides) {
+      // The shipped tree carries both languages; no wanted language resolves the fallback order.
+      const resolved = resolveGuidePath(kit.folder, guide.path);
+      expect(resolved, guide.key).toBeDefined();
+      expect(resolved!.includes(join('docs', 'zh')), guide.key).toBe(true);
+    }
+    const pipeline = scan.folders.find((folder) => folder.name === 'pipeline')!;
+    const pipelineGuides = guidesOf(pipeline);
+    expect(pipelineGuides.map((guide) => guide.key).sort()).toEqual(['review-fix', 'worktree']);
+    expect(pipelineGuides.map((guide) => guide.whenKnob).sort()).toEqual(['node_review_rounds', 'worktree_mode']);
+    for (const guide of pipelineGuides) {
+      expect(resolveGuidePath(pipeline.folder, guide.path), guide.key).toBeDefined();
+    }
   });
 
   it('test_tier keeps its vocabulary and the switches keep on/off: the kinds are the settings chain kinds', async () => {

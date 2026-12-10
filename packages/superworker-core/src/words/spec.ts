@@ -76,8 +76,9 @@ function optionsOf(row: WordRow): SpecAction[] {
  * The settings verbs whose one positional is the knob name. The list a settings verb accepts is read
  * at run time, out of the settings table in force — the core settings plus whatever an installed
  * plugin declares — so a table built with a plugin installed must not be printed in a project without it.
+ * `config describe` takes the names as a batch and refuses an unknown one at the same gate.
  */
-const CONFIG_KEY_WORDS = new Set(['config get', 'config set', 'config unset']);
+const CONFIG_KEY_WORDS = new Set(['config get', 'config set', 'config unset', 'config describe']);
 
 /**
  * One row as the printer / parser spec. `knobs` is the settings list in force for this call — handed

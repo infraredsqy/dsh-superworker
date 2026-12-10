@@ -18,12 +18,14 @@ import {
   PLUGIN_ACTIONS,
   PLUGIN_TIMINGS,
 } from './cells';
+import { guideRelativeCandidates, resolveGuidePath } from './guides';
 import { PLUGIN_DECLARATION_NAME, PLUGIN_IMPL_NAME } from './scan';
 import type { PluginAction, PluginDeclaration, PluginFolder, PluginTiming } from './types';
 import {
   COMMAND_CELL_KEYS,
   CORE_READING_SOURCES,
   DECLARATION_KEYS,
+  GUIDE_CELL_KEYS,
   KNOB_CELL_KEYS,
   MERGE_CELL_KEYS,
   METRIC_CELL_KEYS,
@@ -31,6 +33,7 @@ import {
   SOURCE_CELL_KEYS,
   TIMING_ACTION_CELLS,
 } from './types';
+import { guidesOf } from './tables';
 import { MERGE_STRATEGIES } from '../ledgermerge/generic';
 import { CHAIN_LAYERS, parseConfigValue } from '../config';
 
@@ -41,7 +44,7 @@ import { CHAIN_LAYERS, parseConfigValue } from '../config';
  * share (`conflicts`).
  *
  * A declaration is a pure data file: this reader asks no disk except in `folderProblems`, which asks
- * whether the implementation entry and the listed files are really there.
+ * whether the implementation entry, the listed files and the declared guides are really there.
  */
 
 /**
@@ -324,6 +327,49 @@ export function declarationProblems(folder: PluginFolder): string[] {
     }
   }
 
+  // guides: the documents a plugin ships beside itself and declares for `config describe` to hand out.
+  // Only the shape is the declaration's business: whether each named file is really on disk belongs to
+  // `folderProblems`, the way `files`' existence does there (both doctor and runtime usability read it).
+  const guides = record.guides;
+  if (guides !== undefined && guides !== null && (typeof guides !== 'object' || Array.isArray(guides))) {
+    out.push(`plugin ${JSON.stringify(name)}: guides must be a table of guide cells, got ${typeof guides}`);
+  }
+  for (const [key, raw] of Object.entries(group(decl, 'guides'))) {
+    const cell = cellOf(raw);
+    if (cell === null) {
+      out.push(`plugin ${JSON.stringify(name)}: guide ${JSON.stringify(key)} must be an object ` +
+        `(${GUIDE_CELL_KEYS.join(', ')})`);
+      continue;
+    }
+    out.push(...unknownKeyProblems(
+      `plugin ${JSON.stringify(name)}: guide ${JSON.stringify(key)}`,
+      cell,
+      GUIDE_CELL_KEYS,
+    ));
+    if (!isOneWord(key)) {
+      out.push(`plugin ${JSON.stringify(name)}: guide ${JSON.stringify(key)} is not a name (one word, ` +
+        'no blanks, not opening with a dash)');
+    }
+    const path = cell.path;
+    if (typeof path !== 'string' || path.trim() === '') {
+      out.push(`plugin ${JSON.stringify(name)}: guide ${JSON.stringify(key)} needs a path (where the ` +
+        'document sits inside its own folder; `{lang}` is the one placeholder the words layer resolves)');
+    } else if (!usableFiles([path]).includes(path)) {
+      out.push(`plugin ${JSON.stringify(name)}: guide ${JSON.stringify(key)} takes its path inside its ` +
+        `own folder, got ${JSON.stringify(path)}`);
+    }
+    const when = cell.when_knob;
+    if (when !== undefined && when !== null && !isOneWord(when)) {
+      out.push(`plugin ${JSON.stringify(name)}: guide ${JSON.stringify(key)} takes when_knob as the name ` +
+        'of one knob, whose value in force gates the guide');
+    }
+    const summary = cell.summary;
+    if (summary !== undefined && summary !== null && (typeof summary !== 'string' || summary.trim() === '')) {
+      out.push(`plugin ${JSON.stringify(name)}: guide ${JSON.stringify(key)} takes summary as one line of ` +
+        'description (drop the cell when the path alone says enough)');
+    }
+  }
+
   const enable = record.enable_knob;
   if (enable !== undefined && enable !== null && enable !== '') {
     const cell = cellOf(knobs[enable as string]);
@@ -365,7 +411,7 @@ export function declarationProblems(folder: PluginFolder): string[] {
   return out;
 }
 
-/** The complete problems of one folder: the declaration's problems, plus whether the implementation entry and the files the declaration lists are there (this one asks the disk). */
+/** The complete problems of one folder: the declaration's problems, plus whether the implementation entry, the files and the guides the declaration names are there (this one asks the disk). */
 export function folderProblems(folder: PluginFolder): string[] {
   const out = declarationProblems(folder);
   if (declOf(folder) === null) return out;
@@ -379,6 +425,17 @@ export function folderProblems(folder: PluginFolder): string[] {
       out.push(`plugin ${JSON.stringify(folder.name)}: ${entry} is not in its folder, and its declaration ` +
         `lists it under "files"`);
     }
+  }
+  // A declared guide whose document is nowhere on disk: a `{lang}` path counts as there when any
+  // fallback language's file is, a plain path is one file. The one existence question shared by the
+  // two readers of this list — the doctor reports the sentence, and usability gates on it like on the
+  // other missing files, so a plugin whose teaching text is wholly absent takes no part until a copy
+  // is back.
+  for (const guide of guidesOf(folder)) {
+    if (resolveGuidePath(folder.folder, guide.path) !== undefined) continue;
+    const looked = guideRelativeCandidates(guide.path).join(', ');
+    out.push(`plugin ${JSON.stringify(folder.name)}: guide ${JSON.stringify(guide.key)} names ${guide.path}, ` +
+      `and no language of it is in its folder (looked for ${looked})`);
   }
   return out;
 }

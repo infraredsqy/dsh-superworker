@@ -21,6 +21,12 @@ export function declOf(folder: PluginFolder): PluginDeclaration | null {
   return folder.decl;
 }
 
+/** The switch a declaration enables (`enable_knob`); undefined when it states none and is always on. */
+export function enableKnobOf(decl: PluginDeclaration): string | undefined {
+  const key = (decl as Record<string, unknown>).enable_knob;
+  return typeof key === 'string' && key !== '' ? key : undefined;
+}
+
 /** One name group of a declaration, tidied into a mapping (an absent or malformed one counts as an empty table). */
 export function group(decl: PluginDeclaration, key: string): Record<string, unknown> {
   const value = (decl as Record<string, unknown>)[key];

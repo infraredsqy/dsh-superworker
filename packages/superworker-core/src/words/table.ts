@@ -1336,6 +1336,64 @@ const GROUPS = {
         "summary": "Write one value into exactly one layer (the project layer by default)"
       },
       {
+        "word": "describe",
+        "prog": "config describe",
+        "description": "One scope's knobs in force, and the guides that hold here. With no keys: every knob active in the named scope -- its kind and legal values, default, accepted layers, the value in force with the layer it came from, and its one-line summary. Dormant knobs stay out of it (a host-disabled plugin's: its knobs are known but dormant, answered by name or listed with --all under the mark, never printed unprompted; a plugin whose `requires` parent is off, so `code = off` hides `test_tier` / `doc_sync`; `on_review_limit` under `node_review_rounds = 0`), while the top switch itself (`code`, `node_review_rounds`, `worktree_mode`) stays listed whatever it reads. Naming keys answers exactly those; an unknown key is refused, and a named key dormant here prints marked `(inactive: ...)` -- a host-disabled plugin's knob answers the same way, the reason naming the disabled plugin. `--all` lists every known knob. The `guides:` block at the end names the absolute paths of the guides in force with their summaries; none in force, no block.",
+        "positionals": [
+          {
+            "name": "key",
+            "dest": "key",
+            "required": false,
+            "nargs": "*",
+            "help": "The knob(s) to describe; unknown names are refused"
+          }
+        ],
+        "options": [
+          {
+            "flags": [
+              "--project"
+            ],
+            "metavar": "PROJECT",
+            "help": "Project root (default: current directory)",
+          },
+          {
+            "flags": [
+              "--cycle"
+            ],
+            "metavar": "CYCLE",
+            "help": "Read this line's layer too (a cycle id): what that line sees, its own policies included",
+          },
+          {
+            "flags": [
+              "--node"
+            ],
+            "metavar": "NODE",
+            "help": "Read this node's layer too (a node id): what that node's run sees",
+          },
+          {
+            "flags": [
+              "--global"
+            ],
+            "help": "Read the machine layer alone (~/.superworker/config.json): the person's own default, before any project states anything",
+          },
+          {
+            "flags": [
+              "--all"
+            ],
+            "help": "List every known knob, the dormant ones marked (inactive: ...)",
+          }
+        ],
+        "exclusive": [
+          [
+            "--global",
+            "--cycle",
+            "--node"
+          ]
+        ],
+        "group": "config",
+        "summary": "One scope's knobs in force (type, default, layers, value and source), plus the guides that hold"
+      },
+      {
         "word": "unset",
         "prog": "config unset",
         "description": null,

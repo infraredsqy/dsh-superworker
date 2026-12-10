@@ -63,6 +63,7 @@ export const DECLARATION_KEYS: readonly string[] = [
   'knobs',
   'readings',
   'metrics',
+  'guides',
   'merge',
 ];
 
@@ -74,6 +75,13 @@ export const READING_CELL_KEYS: readonly string[] = ['source', 'ask', 'when_knob
 
 /** The closed set of keys of a metric cell. */
 export const METRIC_CELL_KEYS: readonly string[] = ['line', 'method'];
+
+/**
+ * The closed set of keys of a guide cell: the path of one document the plugin ships beside itself
+ * (`{lang}` is the one placeholder the words layer resolves by language), the knob whose value in
+ * force gates the guide, and the one-line description `config describe` prints beside the path.
+ */
+export const GUIDE_CELL_KEYS: readonly string[] = ['path', 'when_knob', 'summary'];
 
 /** The closed set of keys of a source cell: a claimed source names the implementation function that computes this number. */
 export const SOURCE_CELL_KEYS: readonly string[] = ['by'];
@@ -129,6 +137,13 @@ export interface PluginSourceCell {
   readonly by?: unknown;
 }
 
+/** One declared guide cell: where the document sits inside the plugin folder, which knob gates it, and the one-line description. */
+export interface PluginGuideCell {
+  readonly path?: unknown;
+  readonly when_knob?: unknown;
+  readonly summary?: unknown;
+}
+
 /** One declared command: a one-line description (required), and whether the command word travels with argv (it does by default). */
 export interface PluginCommandCell {
   readonly summary?: unknown;
@@ -149,6 +164,7 @@ export interface PluginDeclaration {
   readonly knobs?: unknown;
   readonly readings?: unknown;
   readonly metrics?: unknown;
+  readonly guides?: unknown;
   readonly merge?: unknown;
 }
 
@@ -321,6 +337,15 @@ export interface PluginReadingEntry {
   readonly by: string;
   readonly ask: string;
   readonly whenKnob: string;
+}
+
+/** One declared guide of one plugin: its name, the document's path inside the plugin folder (`{lang}` as the placeholder), the knob gating it ('' = always), and the one-line description ('' = none). */
+export interface PluginGuideEntry {
+  readonly plugin: string;
+  readonly key: string;
+  readonly path: string;
+  readonly whenKnob: string;
+  readonly summary: string;
 }
 
 /** One cell of a plugin's own skill in the doctor listing: the language, the method name, the skill folder. */

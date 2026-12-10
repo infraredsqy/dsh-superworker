@@ -16,7 +16,7 @@
 import { answer, STARTER_PRESETS, STARTER_PRESET_NAMES, type Executor, type StarterPresetName, type WordsIO } from 'superworker-core'
 import type { RecordOutcome } from './failure.ts'
 import { hostGitRunner } from './git.ts'
-import { shippedPackageRoot, shippedPluginsDir } from './skill-paths.ts'
+import { DEFAULT_LANGUAGE, shippedPackageRoot, shippedPluginsDir } from './skill-paths.ts'
 
 /**
  * The seams one word line answers through, assembled in one place: the project
@@ -39,6 +39,9 @@ export function answerHandleOf(
     pluginsDir: shippedPluginsDir(),
     // Where this line is deployed: the words about the checkout print this, they do not guess it.
     packageRoot: shippedPackageRoot(),
+    // The language this half serves its reader: a declared guide's `{lang}` resolves wanted-first
+    // off it, so `config describe` names the documents in the reader's own language.
+    language: DEFAULT_LANGUAGE,
     git: hostGitRunner(),
     ...(opener === undefined ? {} : { executor: opener.executor, openerAvailable: true }),
     ...(disabledPlugins !== undefined && disabledPlugins.length > 0 ? { disabledPlugins } : {}),

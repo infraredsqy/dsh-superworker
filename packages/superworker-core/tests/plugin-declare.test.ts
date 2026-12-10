@@ -246,6 +246,36 @@ const CASES: readonly Case[] = [
     decl: closeInsertDecl({ requires: ['probe'] }),
     expect: 'requires names itself',
   },
+  {
+    name: 'guides is not a table of guide cells',
+    decl: closeInsertDecl({ guides: 'docs' }),
+    expect: 'guides must be a table of guide cells',
+  },
+  {
+    name: 'a guide cell with an unknown key',
+    decl: closeInsertDecl({ guides: { intro: { path: 'docs/intro.md', alias: 'x' } } }),
+    expect: 'unknown key(s) "alias"',
+  },
+  {
+    name: 'a guide cell that states no path',
+    decl: closeInsertDecl({ guides: { intro: { summary: 'the intro' } } }),
+    expect: 'needs a path',
+  },
+  {
+    name: 'a guide path that leaves its own folder',
+    decl: closeInsertDecl({ guides: { intro: { path: '../escape.md' } } }),
+    expect: 'takes its path inside its own folder',
+  },
+  {
+    name: 'a guide when_knob that is not one knob name',
+    decl: closeInsertDecl({ guides: { intro: { path: 'docs/intro.md', when_knob: 'two words' } } }),
+    expect: 'takes when_knob as the name of one knob',
+  },
+  {
+    name: 'a guide summary that states no line',
+    decl: closeInsertDecl({ guides: { intro: { path: 'docs/intro.md', summary: '   ' } } }),
+    expect: 'takes summary as one line',
+  },
 ];
 
 async function folderOf(lab: PluginLab, name: string, decl: unknown, files: Record<string, string>, omitImpl: boolean) {
@@ -277,6 +307,19 @@ describe('closed-set declaration checks: each class turns red', () => {
       expect(folderProblems(folder)).toEqual([]);
       expect(declarationProblems(folder)).toEqual([]);
       expect(usable(folder)).toBe(true);
+
+      // A declaration that carries guides beside everything else is legal too: the shape is all this
+      // gate asks, while the files on disk are `folderProblems`' question — with one fallback language
+      // on disk the folder is usable (plugin-guides.test.ts locks both sides of that gate).
+      const withGuides = await folderOf(
+        lab,
+        'probe2',
+        closeInsertDecl({ guides: { intro: { path: 'docs/{lang}/intro.md', when_knob: 'plugin_on', summary: 'the intro' } } }),
+        { 'docs/zh/intro.md': '# intro\n' },
+        false,
+      );
+      expect(declarationProblems(withGuides)).toEqual([]);
+      expect(usable(withGuides)).toBe(true);
     } finally {
       lab.cleanup();
     }

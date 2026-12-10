@@ -176,6 +176,28 @@ test('help layered on args: the tool\'s answer is byte-identical to the engine o
   }
 })
 
+test('The tool hands the host language to the engine, so a declared guide resolves in it', async () => {
+  const { answerHandleOf } = await import('../src/host/write.ts')
+  const { DEFAULT_LANGUAGE } = await import('../src/host/skill-paths.ts')
+  // The guides ride the kit's own switch: this project is born with the code-engineering preset
+  // explicitly, whatever the machine layer this runner carries names as its starter.
+  const root = mkdtempSync(join(tmpdir(), 'superworker-tool-guides-'))
+  try {
+    await open(root).ledger.init({ preset: 'code' })
+    // The one seam both the tool and the panel answer through carries the host's language cell.
+    assert.equal(answerHandleOf(root).language, DEFAULT_LANGUAGE)
+    // End to end: `config describe` answers through the tool, and the code kit's own guide comes
+    // back resolved at the host's language, not a bare `{lang}` path.
+    const tool = toolOver(root)
+    const out = await tool.execute({ word: 'config', args: ['describe', 'code'] }, { agent: { id: 'agent-tool' } })
+    assert.equal(out.code, 0, out.stderr)
+    assert.match(out.stdout, /plugins\/code\/docs\/zh\/code\.md/u)
+    assert.doesNotMatch(out.stdout, /\{lang\}/u)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('Every write the panel can do has a word the surface answers', async () => {
   const { COMMANDS, GROUPS, open } = await import('superworker-core')
   // The panel's write endpoints, and the line each one runs (the gateway spells them, this side).

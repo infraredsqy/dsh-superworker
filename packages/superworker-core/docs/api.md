@@ -89,7 +89,7 @@ usageError
 读不动记录同答这一档），`1` 是其余失败（引擎按普通 `Error` 抛出的记录类拒绝也走这一格）。带码的
 表只做「`1` 收紧成 `2`」一个方向：其余动词遇同样的读盘失败答 `1`，而从没有一格被它放低过。
 `io` 是本次调用的
-接缝（`WordsIO { root; executor?; git?; homeDir?; pluginsDir?; openerAvailable?; readInput?; packageRoot?; callerSession? }`）：`root`
+接缝（`WordsIO { root; executor?; git?; homeDir?; pluginsDir?; openerAvailable?; readInput?; packageRoot?; callerSession?; language? }`）：`root`
 替代「进程当前目录」这个隐含依赖（不接受 `--project` 的词读的就是它），`executor` /
 `git` 注入，`openerAvailable` 说出本调用能否真开会话（`dispatch` / `advance` 据此照实回答：开不出
 会话的进程里 `dispatch` 一个字节都不写就拒，`advance` 只钉节点、不落材料、不认领会话，两边都把
@@ -98,7 +98,10 @@ usageError
 `packageRoot` 是「这套东西部署在哪」那一格：`version` 与 `doctor` 的第一行印它，调用方知道就交进来，
 不给时按本模块所在的包根答（引擎产物的那个根）。`callerSession` 是调用方的会话身份（调用方是
 会话时才有）：创建或首次绑定线的动词把它记成那条线的路由会话锚点——验收轮从锚点链出它的会话
-源头；锚点是本机的佐证，不随记录走，也从不进词的答案。CLI 调用不交这一格，什么也不记。本进程自己的四个词（checkout 的 doctor、version、
+源头；锚点是本机的佐证，不随记录走，也从不进词的答案。CLI 调用不交这一格，什么也不记。
+`language` 是调用方服务读者的语言：声明指南路径里的 `{lang}` 占位符按它先解、再落到随包的两档
+回退语言，`config describe` 的 `guides:` 块据此递出读者自己语言的文档绝对路径；缺席时只走回退档。
+本进程自己的四个词（checkout 的 doctor、version、
 migrate、合并驱动的进程交接）与其余词一样在词面的表上、由词面路由——命令面的适配器要不要先抢着答是它自己的
 选择，不是这张表缺了词。`describe()` 交出词表的静态索引数据（`WordsIndex`：形状说明、三个
 自述词、动词与组的行、版式常数），顶层清单与 agent 面的帮助页渲染同一份；`topHelp(io)` 交出拼好的
@@ -648,7 +651,14 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 [../plugins/file-split/docs/design.md](../plugins/file-split/docs/design.md)）。
 
 - **闭集校验**：声明的顶层键与每格的键都过闭集，未知键拒绝；声明可以列旋钮、读数、度量、
-  来源、文件、命令、前置依赖与合并策略。`requires` 是前置依赖：一个非空的插件名表，
+  来源、文件、命令、指南、前置依赖与合并策略。指南（`guides`）是插件自带、随插件走的文档：
+  每格带自己的文件夹内路径（`{lang}` 是唯一的占位符，词面按调用方语言先解、再落到随包回退语言）、
+  可选 `when_knob`（旋钮在链上的生效值不在场、off 或 0 时指南不生效）与可选一句话简介；
+  `config describe` 把当前生效的指南绝对路径与简介附在答案尾部，全不生效时整段省略；
+  声明点名的指南文件过一次在盘检查（`{lang}` 解到任一档回退语言在场即算在），与 `files` 的在盘
+  检查同住一格（`folderProblems`，doctor 与运行期可用性都读它）——doctor 报出缺文件一条，可用性
+  同把它当门槛：全档缺文件整个插件暂不可用（旋钮与门都不出场），补回任一档回退语言即恢复。
+  `requires` 是前置依赖：一个非空的插件名表，
   引擎在装载与节点/线结算（`offer` / `check` 及其 `*_preview`）时逐一道问——任一前置插件没装
   （被禁用的插件不进装载表，读作没装）、声明读不动、或它自己的 `enable_knob` 在当前解析层级
   是 off，本插件这一轮就静默不触发，不报错也不留 WARNING（工作区不带那套套件是工作区的形状，

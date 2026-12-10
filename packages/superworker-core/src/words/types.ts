@@ -140,6 +140,13 @@ export interface WordsIO {
    * machine-local corroboration, never part of a word's answer.
    */
   readonly callerSession?: string;
+  /**
+   * The language the caller serves its reader, when it knows one: the placeholder in a declared
+   * guide's path resolves wanted-first (`{lang}` -> the shipped fallbacks) off this cell, so the
+   * paths `config describe` hands out name the documents in the reader's own language. Absent, the
+   * fallbacks answer alone.
+   */
+  readonly language?: string;
 }
 
 import type { Executor } from '../executor.ts';
