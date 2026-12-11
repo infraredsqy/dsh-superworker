@@ -220,7 +220,8 @@ const halfCellMeasuredRecord = () => ({
   '.superworker/issues/issues.json': json({ issues: {} }),
 })
 
-/** A record holding only lines that never measured anything — the plate must state no time at all. */const noneMeasuredRecord = () => ({
+/** A record holding only lines that never measured anything — the plate must state no time at all. */
+const noneMeasuredRecord = () => ({
   '.superworker/ideas.json': json({
     nodes: {
       a: { title: 'a cell', mode: 'auto', status: 'completed', created_at: '2026-03-01T00:00:00.000Z', completed_at: '2026-03-01T09:00:00.000Z', dependencies: [] },

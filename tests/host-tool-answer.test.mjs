@@ -65,19 +65,19 @@ test('Byte lock one: the tool description is ≤400 bytes', () => {
  * with it — a budget nobody ever raises is a budget that ends up forcing prose out of the page. */
 test('Byte lock two: the whole index is ≤2700 bytes, and it is the top-level listing text', async () => {
   const tool = toolOver('C:\\no-such-workspace')
-  const answer = await tool.execute({ help: true }, { agent: { id: 'agent-tool' } })
-  assert.equal(answer.code, 0, answer.stderr)
-  const bytes = Buffer.byteLength(answer.stdout, 'utf8')
+  const said = await tool.execute({ help: true }, { agent: { id: 'agent-tool' } })
+  assert.equal(said.code, 0, said.stderr)
+  const bytes = Buffer.byteLength(said.stdout, 'utf8')
   assert.ok(bytes <= 2700, `${bytes} bytes for the index`)
-  assert.match(answer.stdout, /superworker -- the agent pipeline/u)
+  assert.match(said.stdout, /superworker -- the agent pipeline/u)
 })
 
 test('Byte lock three: a word page is ≤4096 bytes (the largest page is locked too)', async () => {
   const tool = toolOver('C:\\no-such-workspace')
   for (const word of ['plan', 'settle', 'advance', 'dag', 'cycle', 'config', 'instruction', 'session', 'dispatch', 'handoff', 'init']) {
-    const answer = await tool.execute({ help: true, word }, { agent: { id: 'agent-tool' } })
-    assert.equal(answer.code, 0, `${word}: ${answer.stderr}`)
-    const size = Buffer.byteLength(answer.stdout, 'utf8')
+    const said = await tool.execute({ help: true, word }, { agent: { id: 'agent-tool' } })
+    assert.equal(said.code, 0, `${word}: ${said.stderr}`)
+    const size = Buffer.byteLength(said.stdout, 'utf8')
     assert.ok(size <= 4096, `${word}: ${size} bytes`)
   }
 })
@@ -121,9 +121,9 @@ test('In a project with no .superworker, word:"help" still answers the whole ind
   const bare = mkdtempSync(join(tmpdir(), 'superworker-tool-bare-'))
   try {
     const tool = toolOver(bare)
-    const answer = await tool.execute({ word: 'help' }, { agent: { id: 'agent-tool' } })
-    assert.equal(answer.code, 0, answer.stderr)
-    assert.match(answer.stdout, /superworker -- the agent pipeline/u)
+    const said = await tool.execute({ word: 'help' }, { agent: { id: 'agent-tool' } })
+    assert.equal(said.code, 0, said.stderr)
+    assert.match(said.stdout, /superworker -- the agent pipeline/u)
   } finally {
     rmSync(bare, { recursive: true, force: true })
   }
