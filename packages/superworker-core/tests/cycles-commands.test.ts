@@ -44,8 +44,18 @@ describe('create: making a cycle', () => {
     expect(plain.nodes).toBeUndefined();
     expect(plain.holding).toEqual([]);
     expect('kind' in plain).toBe(false);
-    // A kind key a hand-edited record carries is an unknown key: the read side skips it, and creating
-    // never writes one.
+    // Creating never writes one, and a record an older hand wrote still carrying one reads as
+    // usual: the retired word rides through the view as data, and the on-disk bytes keep it —
+    // a read neither throws nor takes it out of the record.
+    const statePath = join(root, '.superworker', 'state.json');
+    const state = JSON.parse(readFileSync(statePath, 'utf8'));
+    state.cycles[0].kind = 'legacy';
+    writeFileSync(statePath, JSON.stringify(state, null, 2));
+
+    const shown = await superworker.ledger.cycles.show('main');
+    expect(shown.kind).toBe('legacy');
+    expect((await superworker.ledger.cycles.policies('main')).when_shelved).toBe('stop');
+    expect(JSON.parse(readFileSync(statePath, 'utf8')).cycles[0].kind).toBe('legacy');
     const second = await superworker.ledger.cycles.create({ id: 'second' });
     expect('kind' in second).toBe(false);
   });

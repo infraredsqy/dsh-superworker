@@ -245,8 +245,19 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
     try {
       await lab.superworker.ledger.init();
       await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
-      await lab.superworker.config.set('talker_knob', 'on', { project: true }).catch(() => undefined);
+      // Before the plugin declares its knob, the project layer refuses the write as an unknown key:
+      // a setting nobody stated is not a setting at all.
+      await expect(lab.superworker.config.set('talker_knob', 'on', { project: true })).rejects.toThrow(
+        /unknown key/u,
+      );
       lab.plugin('talker', TALKER_DECL, { 'impl.mjs': TALKER_IMPL });
+      // Once it is declared, the same write lands on the project layer's config.json, and the knob
+      // reads `on` — the value its factory default already states, so the slot below is in force
+      // either way.
+      await lab.superworker.config.set('talker_knob', 'on', { project: true });
+      expect(JSON.parse(readFileSync(join(lab.root, '.superworker', 'config.json'), 'utf8'))).toMatchObject({
+        talker_knob: 'on',
+      });
 
       const form = await lab.superworker.conductor.handoffForm({ cycle: 'c1' });
       expect(form.cycle).toBe('c1');
