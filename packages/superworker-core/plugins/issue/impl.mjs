@@ -53,9 +53,11 @@
  *
  * `offer(ctx)` is the whole contract between this file and the engine: hand back the insertion this
  * pass wants (title, dedupe identity, body builder, a line of why), or `null` (the usual answer). It does not
- * land a byte, does not open a session, and does not stop for a number it cannot read: a project with
- * no line configured gets `null` here — so a close in a project that never configured a line stays
- * byte-for-byte what it was before this plugin existed.
+ * land a byte, does not open a session, and does not stop for a number it cannot read: a close whose
+ * metric has no readable number gets `null` here, which is where "a close without this plugin is the
+ * same bytes as before" comes from. The line itself carries a factory default in the declaration
+ * (40), so even a zero-config close reads the pool's weight and judges against 40; only a metric
+ * whose `default` is `null` closes unasked and unjudged.
  *
  * **The pool's weight is not reported by the session.** This plugin claims the source it takes the
  * number from (`sources` in `plugin.json`) and names the function below that computes it, so the
@@ -181,9 +183,10 @@ export async function offer(ctx) {
     if (value !== null && value !== undefined) lines[metric.line] = value;
   }
   if (Object.keys(lines).length === 0) {
-    // Nothing configured at all: the answer of this close is `null`, and the pool's command is not
-    // asked either. This is the regression floor: a project that never configured a line closes
-    // exactly as it did before this plugin existed.
+    // The declaration states the factory line (40), so even a zero-config close reads a line and
+    // judges against it; "never configured, never asked, never judged" is the shape of a metric
+    // whose `default` is `null`, not this one. This branch answers only when the knob cannot be
+    // read at all — a guard, not a live zero-config path.
     return null;
   }
   // The switch is not read here. `enable_knob` is the host's gate, in one place (`enabled()` in

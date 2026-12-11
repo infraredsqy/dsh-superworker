@@ -125,7 +125,7 @@ export interface LedgerInitOptions {
   /** The git capability; without it the git-side attachments are skipped and named in `warnings`. */
   readonly git?: GitRunner;
   /**
-   * The starter preset a fresh (or force-reset) `config.json` carries: its three fields land
+   * The starter preset a fresh (or force-reset) `config.json` carries: its fields land
    * explicitly, so the project is decoupled from the global starter preset from birth. Absent, the
    * machine's own setting answers (`starter_preset`, factory default: see `DEFAULT_STARTER_PRESET`).
    * An existing `config.json` is

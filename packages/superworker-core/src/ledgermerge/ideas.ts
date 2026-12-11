@@ -243,7 +243,7 @@ function contains(list: readonly unknown[], value: unknown): boolean {
   return list.some((item) => sameValue(item, value));
 }
 
-/** The three fields people write: both sides changed one, and the side with the later `updated_at` is the later write. */
+/** The fields people write: both sides changed one, and the side with the later `updated_at` is the later write. */
 const LATER_WRITE: NewerSideOptions = {
   stampOf: (node) => get(node, 'updated_at'),
   winnerNote: (label, key, winner) =>

@@ -4,11 +4,12 @@
  * against the preset in force.
  *
  * - **Two presets, written out whole.** `code` is the code-engineering starter, `general` the
- *   office / general one (the factory default: see `DEFAULT_STARTER_PRESET`). Each names the three
+ *   office / general one (the factory default: see `DEFAULT_STARTER_PRESET`). Each names the
  *   fields that say how the work runs —
- *   `code` (the kit switch), `node_review_rounds` (the per-node review ceiling) and `review_auto`
- *   (the drained-line acceptance) — and `general` also sets `worktree_mode` to `off` so office
- *   tasks work on the main tree without per-node worktrees; every other knob keeps its factory cell.
+ *   `code` (the kit switch), `node_review_rounds` (the per-node review ceiling), `review_auto`
+ *   (the drained-line acceptance) and `answer` (whether reports unfold concept names) — and
+ *   `general` also sets `worktree_mode` to `off` so office tasks work on the main tree without
+ *   per-node worktrees; every other knob keeps its factory cell.
  *   The tables are the one spelling of "what a starter carries": `init` lands them, the standing
  *   reads them, and a caller that shows the choices (`STARTER_PRESET_NAMES`) reads them here.
  * - **`init` lands the fields explicitly, once.** A fresh (or force-reset) `.superworker/config.json`
