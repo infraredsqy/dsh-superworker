@@ -134,8 +134,7 @@ async function openSection({ over = {} } = {}) {
   }
 }
 
-const moduleOf = (holder, id) => [...holder.querySelectorAll('.superworker-settings-mod')]
-  .find((mod) => [...mod.querySelectorAll('.superworker-settings-plugin-id')].some((span) => span.textContent === id))
+const moduleOf = (holder, id) => holder.querySelector(`.superworker-settings-mod[data-module="${id}"]`)
 
 const moduleByName = (holder, name) => [...holder.querySelectorAll('.superworker-settings-mod')]
   .find((mod) => mod.querySelector('.superworker-settings-label')?.textContent === name)
@@ -224,15 +223,20 @@ test('core module expands by whole-row click, validates node_review_rounds, and 
   }
 })
 
-test('code off grays dependent modules and locks their chevrons; toggling code on writes code=on', { skip: bundleSkip }, async () => {
+test('code off grays dependent modules while keeping chevrons expandable; toggling code on writes code=on', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
     for (const id of ['issue', 'file-split', 'test-audit']) {
       const mod = moduleOf(mounted.holder, id)
-      assert.notEqual(mod, undefined)
+      assert.notEqual(mod, null)
       assert.equal(mod.classList.contains('is-gated'), true, `${id} is gated when code=off`)
       assert.equal(mod.querySelector('.superworker-settings-switch')?.disabled, true)
-      assert.equal(mod.querySelector('.superworker-settings-mod-chevbtn')?.disabled, true)
+      assert.equal(mod.querySelector('.superworker-settings-mod-chevbtn')?.disabled, false)
+
+      await mounted.act(async () => { mod.querySelector('.superworker-settings-mod-head').click() })
+      await mounted.settle()
+      assert.ok(mod.querySelector('.superworker-settings-cap') !== null, `${id} expands to show capabilities`)
+      assert.equal(mod.querySelector('.superworker-settings-sub-row .superworker-settings-switch')?.disabled, true)
     }
 
     for (const id of ['instruction', 'spark']) {
@@ -245,6 +249,32 @@ test('code off grays dependent modules and locks their chevrons; toggling code o
     await mounted.act(async () => { kit.querySelector('.superworker-settings-switch').click() })
     await mounted.settle()
     assert.deepEqual(mounted.writes.slice(-1), [['set', 'code', 'on']])
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('settings page renders Core group header, hides internal ids, and expands instruction/spark capability strips', { skip: bundleSkip }, async () => {
+  const mounted = await openSection()
+  try {
+    const groups = [...mounted.holder.querySelectorAll('.superworker-settings-adv-group')].map((el) => el.textContent)
+    assert.equal(groups.includes(t('settings.advanced.group.core')), true)
+    assert.equal(mounted.holder.querySelectorAll('.superworker-settings-plugin-id').length, 0)
+    assert.equal(mounted.holder.querySelectorAll('.superworker-settings-plugin-scope').length, 0)
+
+    const inst = moduleOf(mounted.holder, 'instruction')
+    await mounted.act(async () => { inst.querySelector('.superworker-settings-mod-head').click() })
+    await mounted.settle()
+    assert.equal(inst.querySelector('.superworker-settings-cap-tab')?.textContent, t('view.notes'))
+    assert.deepEqual(
+      [...inst.querySelectorAll('.superworker-settings-cap-skill')].map((el) => el.textContent),
+      ['/sw-instruct'],
+    )
+
+    const spark = moduleOf(mounted.holder, 'spark')
+    await mounted.act(async () => { spark.querySelector('.superworker-settings-mod-head').click() })
+    await mounted.settle()
+    assert.equal(spark.querySelector('.superworker-settings-cap-tab')?.textContent, t('view.spark'))
   } finally {
     await mounted.unmount()
   }

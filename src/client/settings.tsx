@@ -67,6 +67,14 @@ function localizedOption(t: Translate, knob: string, option: string): string {
       fork: 'config.option.worktree_mode.fork',
       reuse: 'config.option.worktree_mode.reuse',
     },
+    when_shelved: {
+      stop: 'config.option.when_shelved.stop',
+      continue: 'config.option.when_shelved.continue',
+    },
+    test_audit_delete: {
+      conservative: 'config.option.test_audit_delete.conservative',
+      strict: 'config.option.test_audit_delete.strict',
+    },
   }
   const key = map[knob]?.[option]
   return key === undefined ? option : t(key)
@@ -396,10 +404,7 @@ function SubPickRow(props: {
   return (
     <div className={`superworker-settings-sub-row${props.disabled ? ' is-disabled' : ''}`}>
       <div className="superworker-settings-text">
-        <div className="superworker-settings-plugin-meta">
-          <span className="superworker-settings-label">{t(props.label)}</span>
-          <span className="superworker-settings-plugin-id">{props.knob}</span>
-        </div>
+        <span className="superworker-settings-sub-label">{t(props.label)}</span>
         <span className="superworker-settings-desc">{t(props.desc)}</span>
       </div>
       <span className="superworker-settings-pick">
@@ -448,10 +453,7 @@ function SubNumberRow(props: {
   return (
     <div className={`superworker-settings-sub-row${props.disabled ? ' is-disabled' : ''}`}>
       <div className="superworker-settings-text">
-        <div className="superworker-settings-plugin-meta">
-          <span className="superworker-settings-label">{t(props.label)}</span>
-          <span className="superworker-settings-plugin-id">{props.knob}</span>
-        </div>
+        <span className="superworker-settings-sub-label">{t(props.label)}</span>
         <span className="superworker-settings-desc" id={`superworker-settings-num-${props.knob}`}>{t(props.desc)}</span>
       </div>
       <fieldset className="superworker-settings-gate" disabled={props.disabled}>
@@ -501,10 +503,7 @@ function SubSwitchRow(props: {
   return (
     <div className={`superworker-settings-sub-row${props.disabled ? ' is-disabled' : ''}`}>
       <div className="superworker-settings-text">
-        <div className="superworker-settings-plugin-meta">
-          <span className="superworker-settings-label">{label}</span>
-          <span className="superworker-settings-plugin-id">{props.knob}</span>
-        </div>
+        <span className="superworker-settings-sub-label">{label}</span>
         <span className="superworker-settings-desc">{t(props.desc)}</span>
       </div>
       <SwitchButton
@@ -517,12 +516,17 @@ function SubSwitchRow(props: {
   )
 }
 
+interface ModuleCapability {
+  readonly tab?: WordKey | undefined
+  readonly skills?: readonly string[] | undefined
+}
+
 function CollapsibleModule(props: {
   readonly id: string
   readonly title: string
   readonly desc: string
-  readonly monoId?: string | undefined
-  readonly scopeTag?: string | undefined
+  readonly capability?: ModuleCapability | undefined
+  readonly notice?: WordKey | undefined
   readonly experimental?: boolean | undefined
   readonly gated?: boolean | undefined
   readonly canExpand: boolean
@@ -531,7 +535,10 @@ function CollapsibleModule(props: {
 }): React.ReactElement {
   const t = useT()
   const [expanded, setExpanded] = React.useState(false)
-  const isOpen = expanded && props.canExpand
+  const hasCap = props.capability !== undefined
+    && (props.capability.tab !== undefined || (props.capability.skills !== undefined && props.capability.skills.length > 0))
+  const hasBody = hasCap || props.notice !== undefined || props.children !== undefined
+  const isOpen = expanded && props.canExpand && hasBody
 
   const toggle = (event: React.MouseEvent<HTMLDivElement>): void => {
     if (!props.canExpand) return
@@ -541,7 +548,10 @@ function CollapsibleModule(props: {
   }
 
   return (
-    <div className={`superworker-settings-mod${isOpen ? ' is-open' : ''}${props.gated ? ' is-gated' : ''}`}>
+    <div
+      className={`superworker-settings-mod${isOpen ? ' is-open' : ''}${props.gated ? ' is-gated' : ''}`}
+      data-module={props.id}
+    >
       <div
         className={`superworker-settings-mod-head${props.canExpand ? ' is-clickable' : ''}`}
         onClick={toggle}
@@ -556,24 +566,44 @@ function CollapsibleModule(props: {
             if (props.canExpand) setExpanded((prev) => !prev)
           }}
         >
-          {props.children !== undefined ? <ChevronIcon /> : <span className="superworker-settings-mod-chev-spacer" />}
+          {props.canExpand ? <ChevronIcon /> : <span className="superworker-settings-mod-chev-spacer" />}
         </button>
         <div className="superworker-settings-text">
           <div className="superworker-settings-plugin-meta">
+            <span className="superworker-settings-label">{props.title}</span>
             {props.experimental === true
               ? <span className="superworker-settings-plugin-tag">{t('settings.plugin.experimental')}</span>
               : null}
-            <span className="superworker-settings-label">{props.title}</span>
-            {props.monoId !== undefined ? <span className="superworker-settings-plugin-id">{props.monoId}</span> : null}
-            {props.scopeTag !== undefined ? <span className="superworker-settings-plugin-scope">{props.scopeTag}</span> : null}
             {props.gated ? <span className="superworker-settings-tag">{t('settings.plugin.needs-kit')}</span> : null}
           </div>
           <span className="superworker-settings-desc">{props.desc}</span>
         </div>
         {props.rightControl !== undefined ? <div className="superworker-settings-mod-right">{props.rightControl}</div> : null}
       </div>
-      {isOpen && props.children !== undefined ? (
+      {isOpen ? (
         <div className="superworker-settings-mod-body" id={`superworker-settings-mod-${props.id}`}>
+          {hasCap && props.capability !== undefined ? (
+            <div className="superworker-settings-cap">
+              <span className="superworker-settings-cap-title">{t('settings.cap.label')}</span>
+              {props.capability.tab !== undefined ? (
+                <span className="superworker-settings-cap-item">
+                  <span className="superworker-settings-cap-key">{t('settings.cap.tab')}:</span>
+                  <span className="superworker-settings-cap-tab">{t(props.capability.tab)}</span>
+                </span>
+              ) : null}
+              {props.capability.skills !== undefined && props.capability.skills.length > 0 ? (
+                <span className="superworker-settings-cap-item">
+                  <span className="superworker-settings-cap-key">{t('settings.cap.skills')}:</span>
+                  {props.capability.skills.map((skill) => (
+                    <code key={skill} className="superworker-settings-cap-skill">{skill}</code>
+                  ))}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          {props.notice !== undefined ? (
+            <div className="superworker-settings-cap-note">{t(props.notice)}</div>
+          ) : null}
           {props.children}
         </div>
       ) : null}
@@ -629,11 +659,13 @@ function ModulesTree(props: {
 
   return (
     <div className="superworker-settings-modules">
+      <div className="superworker-settings-adv-group">{t('settings.advanced.group.core')}</div>
       <CollapsibleModule
         id="core"
         title={t('settings.core.name')}
         desc={t('settings.core.desc')}
-        canExpand={Object.keys(entries).length > 0}
+        capability={{ skills: ['/sw-route', '/sw-conduct'] }}
+        canExpand
         rightControl={<span className="superworker-settings-tag">{t('settings.core.badge')}</span>}
       >
         <SubPickRow
@@ -698,8 +730,8 @@ function ModulesTree(props: {
           id="code"
           title={t('settings.plugin.code.name')}
           desc={t('settings.plugin.code.desc')}
-          monoId="code"
-          canExpand={kitOn}
+          notice={!kitOn ? 'settings.cap.disabled' : undefined}
+          canExpand
           rightControl={(
             <SwitchButton
               checked={kitOn}
@@ -714,6 +746,7 @@ function ModulesTree(props: {
             desc="config.row.test_tier.caption"
             entry={entries['test_tier']}
             machine={props.machine}
+            disabled={!kitOn}
           />
           <SubSwitchRow
             knob="doc_sync"
@@ -721,6 +754,7 @@ function ModulesTree(props: {
             desc="config.row.doc_sync.caption"
             entry={entries['doc_sync']}
             machine={props.machine}
+            disabled={!kitOn}
           />
         </CollapsibleModule>
       ) : null}
@@ -730,10 +764,10 @@ function ModulesTree(props: {
         id="issue"
         title={t('settings.plugin.issue.name')}
         desc={t('settings.plugin.issue.desc')}
-        monoId="issue"
-        scopeTag={t('settings.plugin.issue.scope')}
+        capability={{ tab: 'view.issue', skills: ['/sw-issue-scan', '/sw-issue-discuss', '/sw-issue-repair'] }}
+        notice={issueGated ? 'settings.cap.gated' : !issueInstalled ? 'settings.cap.disabled' : undefined}
         gated={issueGated}
-        canExpand={issueInstalled && !issueGated && entries['issue_pool'] !== undefined}
+        canExpand
         rightControl={(
           <SwitchButton
             checked={issueInstalled}
@@ -749,6 +783,7 @@ function ModulesTree(props: {
           desc="settings.plugin.issue.act.desc"
           entry={entries['issue_pool']}
           machine={props.machine}
+          disabled={issueGated || !issueInstalled}
         />
         <SubNumberRow
           knob="issue_pool_weight_limit"
@@ -757,7 +792,7 @@ function ModulesTree(props: {
           entry={entries['issue_pool_weight_limit']}
           machine={props.machine}
           min={1}
-          disabled={!issuePoolOn}
+          disabled={issueGated || !issueInstalled || !issuePoolOn}
         />
       </CollapsibleModule>
 
@@ -765,9 +800,9 @@ function ModulesTree(props: {
         id="instruction"
         title={t('settings.plugin.instruction.name')}
         desc={t('settings.plugin.instruction.desc')}
-        monoId="instruction"
-        scopeTag={t('settings.plugin.instruction.scope')}
-        canExpand={false}
+        capability={{ tab: 'view.notes', skills: ['/sw-instruct'] }}
+        notice={disabledSet.has('instruction') ? 'settings.cap.disabled' : undefined}
+        canExpand
         rightControl={(
           <SwitchButton
             checked={!disabledSet.has('instruction')}
@@ -781,9 +816,9 @@ function ModulesTree(props: {
         id="spark"
         title={t('settings.plugin.spark.name')}
         desc={t('settings.plugin.spark.desc')}
-        monoId="spark"
-        scopeTag={t('settings.plugin.spark.scope')}
-        canExpand={false}
+        capability={{ tab: 'view.spark' }}
+        notice={disabledSet.has('spark') ? 'settings.cap.disabled' : undefined}
+        canExpand
         rightControl={(
           <SwitchButton
             checked={!disabledSet.has('spark')}
@@ -798,10 +833,10 @@ function ModulesTree(props: {
         id="review"
         title={t('settings.plugin.review.name')}
         desc={t('settings.plugin.review.desc')}
-        monoId="review"
-        scopeTag={t('settings.plugin.review.scope')}
+        capability={{ skills: ['/sw-review'] }}
+        notice={!reviewInstalled ? 'settings.cap.disabled' : undefined}
         experimental
-        canExpand={reviewInstalled && entries['review_auto'] !== undefined}
+        canExpand
         rightControl={(
           <SwitchButton
             checked={reviewInstalled}
@@ -816,6 +851,7 @@ function ModulesTree(props: {
           desc="settings.plugin.review.act.desc"
           entry={entries['review_auto']}
           machine={props.machine}
+          disabled={!reviewInstalled}
         />
         <SubNumberRow
           knob="max_review_rounds"
@@ -825,6 +861,7 @@ function ModulesTree(props: {
           machine={props.machine}
           min={0}
           allowUnlimited
+          disabled={!reviewInstalled}
         />
       </CollapsibleModule>
 
@@ -832,11 +869,11 @@ function ModulesTree(props: {
         id="file-split"
         title={t('settings.plugin.file-split.name')}
         desc={t('settings.plugin.file-split.desc')}
-        monoId="file-split"
-        scopeTag={t('settings.plugin.file-split.scope')}
+        capability={{ skills: ['/sw-split'] }}
+        notice={fileSplitGated ? 'settings.cap.gated' : !fileSplitInstalled ? 'settings.cap.disabled' : undefined}
         experimental
         gated={fileSplitGated}
-        canExpand={fileSplitInstalled && !fileSplitGated && entries['file_split'] !== undefined}
+        canExpand
         rightControl={(
           <SwitchButton
             checked={fileSplitInstalled}
@@ -852,6 +889,7 @@ function ModulesTree(props: {
           desc="settings.plugin.file-split.act.desc"
           entry={entries['file_split']}
           machine={props.machine}
+          disabled={fileSplitGated || !fileSplitInstalled}
         />
         <SubNumberRow
           knob="split_line_threshold"
@@ -860,7 +898,7 @@ function ModulesTree(props: {
           entry={entries['split_line_threshold']}
           machine={props.machine}
           min={1}
-          disabled={!fileSplitOn}
+          disabled={fileSplitGated || !fileSplitInstalled || !fileSplitOn}
         />
       </CollapsibleModule>
 
@@ -868,10 +906,10 @@ function ModulesTree(props: {
         id="test-audit"
         title={t('settings.plugin.test-audit.name')}
         desc={t('settings.plugin.test-audit.desc')}
-        monoId="test-audit"
-        scopeTag={t('settings.plugin.test-audit.scope')}
+        capability={{ skills: ['/sw-test-audit'] }}
+        notice={testAuditGated ? 'settings.cap.gated' : !testAuditInstalled ? 'settings.cap.disabled' : undefined}
         gated={testAuditGated}
-        canExpand={testAuditInstalled && !testAuditGated && entries['test_audit'] !== undefined}
+        canExpand
         rightControl={(
           <SwitchButton
             checked={testAuditInstalled}
@@ -887,6 +925,7 @@ function ModulesTree(props: {
           desc="settings.plugin.test-audit.act.desc"
           entry={entries['test_audit']}
           machine={props.machine}
+          disabled={testAuditGated || !testAuditInstalled}
         />
         <SubNumberRow
           knob="test_seconds_limit"
@@ -895,7 +934,7 @@ function ModulesTree(props: {
           entry={entries['test_seconds_limit']}
           machine={props.machine}
           min={1}
-          disabled={!testAuditOn}
+          disabled={testAuditGated || !testAuditInstalled || !testAuditOn}
         />
         <SubPickRow
           knob="test_audit_delete"
@@ -903,7 +942,7 @@ function ModulesTree(props: {
           desc="config.row.test_audit_delete.caption"
           entry={entries['test_audit_delete']}
           machine={props.machine}
-          disabled={!testAuditOn}
+          disabled={testAuditGated || !testAuditInstalled || !testAuditOn}
         />
         <SubSwitchRow
           knob="test_audit_split"
@@ -911,7 +950,7 @@ function ModulesTree(props: {
           desc="config.row.test_audit_split.caption"
           entry={entries['test_audit_split']}
           machine={props.machine}
-          disabled={!testAuditOn}
+          disabled={testAuditGated || !testAuditInstalled || !testAuditOn}
         />
       </CollapsibleModule>
 

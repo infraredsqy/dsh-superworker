@@ -64,6 +64,13 @@
 .superworker-settings-page .superworker-settings-label {
   font-size: 14px;
   line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-settings-page .superworker-settings-sub-label {
+  font-size: 13px;
+  line-height: 19px;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -195,59 +202,8 @@
   cursor: not-allowed;
 }
 
-.superworker-settings-page .superworker-settings-adv {
-  display: flex;
-  flex-direction: column;
-}
-
-.superworker-settings-page .superworker-settings-adv-trigger {
-  width: 100%;
-  background: transparent;
-  border: 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-  padding: 16px 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  text-align: left;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.superworker-settings-page .superworker-settings-adv-right {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.superworker-settings-page .superworker-settings-adv-summary {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.superworker-settings-page .superworker-settings-adv-chevron {
-  color: var(--dsw-alias-label-secondary);
-  transition: transform 150ms ease;
-}
-
-.superworker-settings-page .superworker-settings-adv-trigger[aria-expanded='true'] .superworker-settings-adv-chevron {
-  transform: rotate(180deg);
-}
-
-.superworker-settings-page .superworker-settings-adv-drawer {
-  margin-top: 12px;
-  background: var(--dsw-alias-bg-layer-1);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-md);
-  padding: 4px 16px 12px 16px;
-}
-
 .superworker-settings-page .superworker-settings-adv-group {
-  padding: 12px 0 6px 0;
+  padding: 16px 0 6px 0;
   font-size: 11.5px;
   line-height: 16px;
   font-weight: 500;
@@ -255,63 +211,11 @@
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
-/* One plugin with its optional action row: the two switches belong to one plugin, so the pair wears
- * one hairline under it rather than one each. The action row is stated by indentation alone — its
- * switch stays in the same column as the installation switch above it, which is what says the two
- * are one plugin; a rule drawn down the side would say the same thing a second time. */
-.superworker-settings-page .superworker-settings-plugin-group {
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-/* A plugin whose parent kit is off: the row dims and its switches stand dead (the buttons carry
- * their own disabled cursor), with the dependency word in the meta line saying why. The kit's own
- * switch above keeps its full ink — it is the one control that answers. */
-.superworker-settings-page .superworker-settings-plugin-group.is-gated {
-  opacity: 0.48;
-}
-
-.superworker-settings-page .superworker-settings-plugin-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 12px 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-.superworker-settings-page .superworker-settings-plugin-group .superworker-settings-plugin-row {
-  border-bottom: 0;
-}
-
-.superworker-settings-page .superworker-settings-plugin-row.is-action .superworker-settings-text {
-  padding-left: 16px;
-}
-
-.superworker-settings-page .superworker-settings-plugin-group:last-of-type {
-  border-bottom: 0;
-}
-
 .superworker-settings-page .superworker-settings-plugin-meta {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.superworker-settings-page .superworker-settings-plugin-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.superworker-settings-page .superworker-settings-plugin-scope {
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-bg-layer-2);
-  padding: 1px 7px;
-  border-radius: var(--dsw-radius-xs);
 }
 
 /* The mark on an inspection whose shape is still moving: the section's one "in play" blue, framed
@@ -509,11 +413,17 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px 0;
+  padding: 14px 6px;
+  margin: 0 -6px;
+  border-radius: var(--dsw-radius-xs);
 }
 
 .superworker-settings-page .superworker-settings-mod-head.is-clickable {
   cursor: pointer;
+}
+
+.superworker-settings-page .superworker-settings-mod-head.is-clickable:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .superworker-settings-page .superworker-settings-mod-chevbtn {
@@ -557,9 +467,78 @@
 }
 
 .superworker-settings-page .superworker-settings-mod-body {
-  padding: 0 0 12px 30px;
+  margin: 0 0 14px 28px;
+  padding: 0;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.superworker-settings-page .superworker-settings-cap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 10px 12px;
+  background: var(--dsw-alias-bg-layer-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.superworker-settings-page .superworker-settings-cap-title {
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-settings-page .superworker-settings-cap-item {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-settings-page .superworker-settings-cap-key {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-settings-page .superworker-settings-cap-tab {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--dsw-radius-xs);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.superworker-settings-page .superworker-settings-cap-skill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--dsw-radius-xs);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  font-family: var(--ds-font-family-code);
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-settings-page .superworker-settings-cap-note {
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-settings-page .superworker-settings-cap-note:first-child {
+  border-top: 0;
 }
 
 .superworker-settings-page .superworker-settings-sub-row {
@@ -567,8 +546,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 10px 0;
+  padding: 10px 12px;
   border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-settings-page .superworker-settings-sub-row:first-child {
+  border-top: 0;
 }
 
 .superworker-settings-page .superworker-settings-sub-row.is-disabled {
