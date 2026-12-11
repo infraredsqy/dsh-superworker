@@ -120,12 +120,40 @@ for (const file of [...panelFiles, { path: THEME_SHEET, rules: themeRules }]) {
 const CLIENT_SRC = join(ROOT, 'src', 'client')
 const optional = new Set()
 const styleKeyInSource = /['"](--[\w-]+)['"](?:\s+as\s+string)?\]?\s*:|setProperty\(\s*['"](--[\w-]+)['"]/g
+/* A comment is not a write: whole comment lines are dropped before the key regex runs, so a
+ * `'--x':`-shaped string inside one cannot vouch a token no client code writes. Comment lines
+ * only — a `//` line, a block comment's own lines, every line a block comment crosses — because
+ * a line that is code with a trailing comment still carries real keys, and a `//` inside a
+ * string literal (`'http://…'`) makes a character-level strip unsafe for them. */
+const withoutCommentLines = (text) => {
+  const kept = []
+  let inBlock = false
+  for (const line of text.split(/\r?\n/)) {
+    let rest = line
+    if (inBlock) {
+      const end = rest.indexOf('*/')
+      if (end < 0) continue
+      inBlock = false
+      rest = rest.slice(end + 2)
+    }
+    const trimmed = rest.trim()
+    if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue
+    if (trimmed.startsWith('/*')) {
+      if (!trimmed.includes('*/')) { inBlock = true; continue }
+      const tail = rest.slice(rest.indexOf('*/') + 2)
+      if (tail.trim() !== '' && !tail.trim().startsWith('//')) kept.push(tail)
+      continue
+    }
+    kept.push(rest)
+  }
+  return kept.join('\n')
+}
 const visitClient = (dir) => {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name)
     if (entry.isDirectory()) visitClient(path)
     else if (/\.[jt]sx?$/.test(entry.name)) {
-      for (const match of read(path).matchAll(styleKeyInSource)) optional.add(match[1] ?? match[2])
+      for (const match of withoutCommentLines(read(path)).matchAll(styleKeyInSource)) optional.add(match[1] ?? match[2])
     }
   }
 }
@@ -220,7 +248,13 @@ for (const name of [...panelTokens].sort()) {
 
 /* --------------------------------------------- radius scale, full-round pair */
 
-const themeTokens = new Set([...PALETTES.light.keys()])
+/* The scale is the theme's, and so is the token vocabulary a radius may spend. The tokens are read
+ * off the theme's own maps, not the cascade's — the same question the alias check above asks — so a
+ * radius token a sheet invents cannot vouch for itself through PALETTES; and the question covers
+ * every var() a radius value reads, the panel's own `--superworker-*` naming included, which the
+ * alias families never see: a `6px` hidden inside an invented token's own declaration would
+ * otherwise ride a radius property past the px bounds below unseen. */
+const themeTokens = new Set([...THEME_PALETTES.light.keys()])
 let radiusOffScale = 0
 let fullRoundUnpaired = 0
 const RADIUS_PROPERTY = /^(?:border(?:-[a-z]+)*?-radius|--dsl-[\w-]*radius)$/
@@ -230,7 +264,7 @@ for (const file of [...panelFiles, { path: THEME_SHEET, rules: themeRules }]) {
     for (const [property, value] of declarations) {
       if (!RADIUS_PROPERTY.test(property)) continue
       const offScale = [...value.matchAll(/\b(\d+(?:\.\d+)?)px\b/g)].some(([, n]) => Number(n) > 4 && Number(n) < 99)
-      const missingToken = varNames(value).some(n => n.startsWith('--dsw-radius-') && !themeTokens.has(n))
+      const missingToken = varNames(value).some(n => !themeTokens.has(n))
       if (offScale || missingToken) {
         radiusOffScale += 1
         fail('radius off the shared scale', `${rel(file.path)} ${rule.selectors.join(', ')} { ${property}: ${value} }`)
