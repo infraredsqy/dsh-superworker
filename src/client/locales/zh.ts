@@ -357,8 +357,8 @@ export const zh = {
   /* The starter-preset standing's two lines, above the project page's rows: which template the
    * project drifts from, and the older project's missing kit setting with its one press. */
   'config.preset.differs': '当前项目配置与全局起手模板（{preset}）不一致，以项目配置为准。',
-  'config.preset.legacy': '旧版项目未显式声明 code 设置，依赖代码工程套件的巡检插件不会触发。',
-  'config.preset.complete': '按起手模板补齐',
+  'config.preset.legacy': '旧版项目未显式声明 code 设置，当前沿用默认工程配置（代码工程套件启用）。',
+  'config.preset.complete': '按「{preset}」补齐',
   'config.unlimited': '不限制',
   /* A line's limit rows read the chain, so their empty box names the layer the value comes from. */
   'config.threshold.inherit': '继承项目',

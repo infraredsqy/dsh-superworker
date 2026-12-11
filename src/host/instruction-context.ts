@@ -120,6 +120,7 @@ export const PRESET_DIFFERENCE_NOTICE =
  * the old-project shape the notice exists for — and this function only carries it.
  */
 export function presetNoticeOf(standing: StarterPresetStanding): string {
+  if (standing.configUnreadable) return ''
   return standing.differsFromGlobal ? PRESET_DIFFERENCE_NOTICE : ''
 }
 

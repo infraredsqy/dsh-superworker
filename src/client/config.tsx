@@ -283,7 +283,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
    * names a line and says nothing about the project whole. */
   const standing = scopeNow === 'project' && reading !== null && reading.ok ? reading.preset ?? null : null
   const notice = standing === null ? null : presetStandingWords(t, standing)
-  const canComplete = standing !== null && standing.missingCode
+  const canComplete = standing !== null && !standing.configUnreadable && standing.missingCode
   /* The one press of the legacy bar: the preset's fields land on the project layer through the
    * host's own backfill road — one call, run against the engine's full declaration, so a field
    * naming a plugin this machine has not installed still lands instead of stopping the run short
@@ -292,7 +292,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
    * success takes the pane's last word back, a refusal says why, and the re-read shows what
    * actually landed either way. */
   const completeStarter = React.useCallback((): void => {
-    if (standing === null || !standing.missingCode) return
+    if (standing === null || standing.configUnreadable || !standing.missingCode) return
     send(() => port.backfillProjectPreset(sessionId, workspaceRoot, standing.globalPreset))
   }, [standing, port, sessionId, workspaceRoot, send])
 

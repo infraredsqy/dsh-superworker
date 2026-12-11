@@ -98,8 +98,6 @@ export interface SuperworkerCycle {
   readonly policies?: Readonly<Record<string, unknown>>
   /** The subgraph this cycle colors in: the ids it may schedule. Absent when nothing was colored into it. */
   readonly nodes?: readonly string[]
-  /** The work kind the cycle declared (`code`／`art`／`doc`／`none`); absent reads as the default `code`. */
-  readonly kind?: string
   /** The explicit pause bit; absent means the cycle is not paused. */
   readonly paused?: boolean
   /** Who is working it: the list-of-holdings spelling. */

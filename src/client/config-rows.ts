@@ -434,6 +434,11 @@ function takesLineLayer(entry: ConfigEntry | undefined): boolean {
   return entry?.layers?.includes('cycle') ?? false
 }
 
+/** Whether this key's declaration lets the project layer carry it; an unreadable declaration keeps the row so nothing is dropped. */
+function takesProjectLayer(entry: ConfigEntry | undefined): boolean {
+  return entry?.layers === undefined || entry.layers.includes('project')
+}
+
 /**
  * Whether a reading states a value at all: the tool prints its own dash for an unset cell, and a free
  * word can also be the empty string; both say "nobody on this chain said anything".
@@ -658,7 +663,7 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
   }
   const settings = rowsOfKeys(PROJECT_SETTINGS_KEYS, entries, (key) => KNOWN_CONFIG_ROWS[key])
   const leftovers = Object.entries(entries)
-    .filter(([key]) => !placed.has(key))
+    .filter(([key, entry]) => !placed.has(key) && takesProjectLayer(entry))
     .map(([key, entry]) => leftoverRowOf(key, entry, scope))
   const rows = [...settings, ...leftovers]
   return {

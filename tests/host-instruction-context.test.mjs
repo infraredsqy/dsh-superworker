@@ -717,3 +717,16 @@ test('patching by name touches only its own contribution', () => {
   const foreign = { sections: [], contexts: [{ name: 'working-directory:current', text: 'here' }], tools: [], variables: {} }
   assert.equal(withPresetNotice(foreign, 'anything'), foreign, 'an assembly without this contribution is handed back untouched')
 })
+
+test('presetNoticeOf stays silent when project config is unreadable', () => {
+  assert.equal(
+    presetNoticeOf({
+      globalPreset: 'general',
+      projectPreset: null,
+      differsFromGlobal: true,
+      missingCode: true,
+      configUnreadable: true,
+    }),
+    '',
+  )
+})

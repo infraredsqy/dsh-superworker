@@ -40,6 +40,7 @@ import {
   UNLIMITED_VALUE,
 } from '../src/client/config-rows.ts'
 import { createLocalePort } from '../src/client/locale.ts'
+import { presetStandingWords } from '../src/client/words.ts'
 
 /** The zh translator the panel itself stands on before any language service attaches: the words a reader actually sees. */
 const t = createLocalePort().getSnapshot().t
@@ -556,4 +557,32 @@ test('the plugin pairing names the knobs the table describes, so no pair is a wo
     assert.notEqual(KNOWN_CONFIG_ROWS[plugin.limit], undefined, `${plugin.limit} has no description`)
     assert.equal(KNOWN_CONFIG_ROWS[plugin.limit].kind, 'num', `${plugin.limit} is a numeric limit`)
   }
+})
+
+test('global-only knobs such as starter_preset are excluded from the project page', () => {
+  const page = projectPageOf({
+    model: { value: 'openai/gpt-5', layer: 'default', layers: ['cycle', 'project', 'global'] },
+    starter_preset: { value: 'general', layer: 'global', options: ['code', 'general'], layers: ['global'] },
+  })
+  const allKeys = [
+    ...page.common,
+    ...page.kit,
+    ...page.review,
+    ...page.plugins,
+    ...page.advanced.rows,
+    ...page.advanced.thresholds,
+  ].map((row) => row.key)
+  assert.equal(allKeys.includes('starter_preset'), false)
+  assert.equal(allKeys.includes('model'), true)
+})
+
+test('presetStandingWords honors configUnreadable and names the target preset on legacy backfill', () => {
+  assert.equal(
+    presetStandingWords(t, { globalPreset: 'general', differsFromGlobal: true, missingCode: true, configUnreadable: true }),
+    null,
+  )
+  const legacy = presetStandingWords(t, { globalPreset: 'general', differsFromGlobal: true, missingCode: true })
+  assert.ok(legacy !== null)
+  assert.ok(legacy.said.includes('code'))
+  assert.ok(legacy.complete !== null && legacy.complete.includes(t('common.preset.general')))
 })
