@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createConductorNamespace, warningsOf } from '../src/conductor';
 import { readRouteSession, recordRouteSession } from '../src/sessions';
-import { makeLab, type PluginLab } from './helpers/plugin-lab';
+import { makeLab, putSignal, stageCycle, type PluginLab } from './helpers/plugin-lab';
 
 /**
  * End to end for the review plugin: the copy installed into the temp project's plugin dir is the
@@ -42,41 +42,13 @@ function putForkGrounds(
   }
 }
 
-/** Drop a finished handoff ticket for one cell: the verdict the settle gate reads. */
-function putSignal(root: string, cycle: string, node: string): void {
-  const path = join(root, '.superworker', 'signals', cycle, `${node}.json`);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(
-    path,
-    JSON.stringify({ cycle, node, status: 'completed', summary: 'delivered', outputs: {}, timestamp: '2020-01-01T00:00:03Z' }, null, 2),
-    'utf8',
-  );
-}
+/** The claim moment the staged line carries, and the moment each walked round ended. */
+const SINCE = '2020-01-01T00:00:02Z';
+const ROUND_ENDED_AT = '2020-01-01T00:00:03Z';
 
-/**
- * Lay the line down in state.json as the close is about to find it: the walked rounds behind it,
- * the one cell in hand (the settle closes it and the drain seam is asked on that state).
- */
-function drainedCycle(
-  root: string,
-  id: string,
-  walked: readonly string[],
-  holding: string,
-  options: {
-    readonly reviewPolicy?: boolean;
-  } = {},
-): void {
-  const record: Record<string, unknown> = {
-    id,
-    title: `cycle ${id}`,
-    holding: [{ id: holding, since: '2020-01-01T00:00:02Z' }],
-    path: walked.map((node) => ({ node, started_at: null, ended_at: '2020-01-01T00:00:03Z', result: 'completed' })),
-    nodes: [...walked, holding],
-    created_at: '2020-01-01T00:00:00Z',
-    updated_at: '2020-01-01T00:00:03Z',
-  };
-  if (options.reviewPolicy === true) record.policies = { review_auto: 'on' };
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
+/** The walked rounds behind the line, as the staged record spells them. */
+function walkedPath(walked: readonly string[]) {
+  return walked.map((node) => ({ node, started_at: null, ended_at: ROUND_ENDED_AT, result: 'completed' }));
 }
 
 /** A review node on the graph: the record a landed round carries, completed when asked. */
@@ -116,7 +88,14 @@ async function seeded(
   }
   await lab.superworker.ledger.dag.setStatus(work, 'completed');
   putSignal(lab.root, 'c1', work);
-  drainedCycle(lab.root, 'c1', walked, work, { reviewPolicy: options.reviewPolicy });
+  // The line as the close is about to find it: the walked rounds behind it, the one cell in hand
+  // (the settle closes it and the drain seam is asked on that state).
+  stageCycle(lab.root, 'c1', [work], {
+    since: SINCE,
+    nodes: [...walked, work],
+    path: walkedPath(walked),
+    policies: options.reviewPolicy === true ? { review_auto: 'on' } : undefined,
+  });
   if (options.projectKnobs !== undefined) {
     writeFileSync(
       join(lab.root, '.superworker', 'config.json'),
@@ -179,7 +158,7 @@ describe('the drain inserts an acceptance round', () => {
       await lab.superworker.ledger.dag.setStatus(tail, 'completed');
       await lab.superworker.ledger.dag.setStatus(side, 'completed');
       putSignal(lab.root, 'c1', tail);
-      drainedCycle(lab.root, 'c1', [head, tail, side], tail);
+      stageCycle(lab.root, 'c1', [tail], { since: SINCE, nodes: [head, tail, side], path: walkedPath([head, tail, side]) });
       putForkGrounds(lab, 'c1');
       installShipped(lab);
       await closer(lab).close({ cycle: 'c1', node: tail });
@@ -249,7 +228,7 @@ describe('a passed round archives: the drain without a new insert is the archive
       await lab.superworker.ledger.dag.setStatus(work, 'completed');
       putSignal(lab.root, 'c1', round);
       // The work walked first, the review round last and in hand: the work was judged and passed.
-      drainedCycle(lab.root, 'c1', [work], round);
+      stageCycle(lab.root, 'c1', [round], { since: SINCE, nodes: [work, round], path: walkedPath([work]) });
       // No grounds at all — the passed check answers before the grounds would be asked.
       installShipped(lab);
       const line = await closer(lab).close({ cycle: 'c1', node: round });

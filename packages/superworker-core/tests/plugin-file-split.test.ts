@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { createConductorNamespace, warningsOf } from '../src/conductor';
 import { pluginBase } from '../src/plugins/base';
 import { git, makeRepo } from './helpers/git-runner';
-import { makeLab, type PluginLab } from './helpers/plugin-lab';
+import { makeLab, putSignal, stageCycle, type PluginLab } from './helpers/plugin-lab';
 import { SLOW } from './helpers/slow';
 import {
   DEFAULT_EXCLUDE_DIRS,
@@ -55,43 +55,8 @@ function closer(lab: PluginLab) {
   return createConductorNamespace(lab.root, undefined, { homeDir: lab.home });
 }
 
-/** Lay a `code` line down in state.json: what it holds, what its subgraph colors, an optional policy cell. */
-function holdingCycle(
-  root: string,
-  id: string,
-  holding: readonly string[],
-  options: { readonly nodes?: readonly string[]; readonly policies?: Record<string, unknown> } = {},
-): void {
-  const record: Record<string, unknown> = {
-    id,
-    title: `cycle ${id}`,
-    status: 'active',
-    holding: holding.map((node) => ({ id: node, since: '2020-01-01T00:00:02Z' })),
-    path: [],
-    created_at: '2020-01-01T00:00:02Z',
-    updated_at: '2020-01-01T00:00:02Z',
-  };
-  if (options.nodes !== undefined) record.nodes = options.nodes;
-  if (options.policies !== undefined) record.policies = options.policies;
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
-}
-
-/** Drop a finished handoff; `result` is one of the three verdict words. */
-function putSignal(
-  root: string,
-  cycle: string,
-  node: string,
-  result: 'completed' | 'failed' | 'stopped' = 'completed',
-): void {
-  const outputs = { deliverable: `.superworker/nodes/${node}/sw-conduct.md`, touched: [] };
-  const path = join(root, '.superworker', 'signals', cycle, `${node}.json`);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(
-    path,
-    JSON.stringify({ cycle, node, status: result, summary: 'the round ended', outputs, timestamp: '2020-01-01T00:00:03Z' }, null, 2),
-    'utf8',
-  );
-}
+/** The claim moment the staged line carries: the one clock the no-repository scenes measure files by. */
+const SINCE = '2020-01-01T00:00:02Z';
 
 /** The split nodes this plugin inserted (titles open with `Split:`). */
 async function insertedRows(lab: PluginLab) {
@@ -403,8 +368,8 @@ async function seededVetoScene(
   const specPath = join(lab.root, '.superworker', 'nodes', nodeId, 'spec.md');
   mkdirSync(dirname(specPath), { recursive: true });
   writeFileSync(specPath, '# File split node\n\n- target: src/big.ts\n', 'utf8');
-  holdingCycle(lab.root, 'c1', [nodeId]);
-  putSignal(lab.root, 'c1', nodeId, options.result);
+  stageCycle(lab.root, 'c1', [nodeId], { since: SINCE });
+  putSignal(lab.root, 'c1', nodeId, { status: options.result });
   if (options.memory !== undefined) {
     mkdirSync(dirname(join(lab.root, '.superworker', 'file-split', 'veto.json')), { recursive: true });
     const vetoed: Record<string, unknown> = {};
@@ -480,8 +445,8 @@ describe('the veto exit at the close: the memory grows and shrinks, nothing is i
     const lab = makeLab('sw-file-split-veto-');
     await lab.superworker.ledger.init({ preset: 'code' });
     const nodeId = (await lab.superworker.ledger.dag.add({ title: 'hand-made split', inserted_by: IDENTITY })).id;
-    holdingCycle(lab.root, 'c1', [nodeId]);
-    putSignal(lab.root, 'c1', nodeId, 'failed');
+    stageCycle(lab.root, 'c1', [nodeId], { since: SINCE });
+    putSignal(lab.root, 'c1', nodeId, { status: 'failed' });
     installShipped(lab);
     try {
       await closer(lab).close({ cycle: 'c1', node: nodeId });
@@ -501,8 +466,8 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     const lab = makeLab(prefix);
     await lab.superworker.ledger.init({ preset: 'code' });
     const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
-    holdingCycle(lab.root, 'c1', [nodeId]);
-    putSignal(lab.root, 'c1', nodeId, 'completed');
+    stageCycle(lab.root, 'c1', [nodeId], { since: SINCE });
+    putSignal(lab.root, 'c1', nodeId);
     installShipped(lab);
     if (options.config !== undefined) {
       writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify(options.config), 'utf8');
@@ -516,8 +481,8 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     await lab.superworker.ledger.init({ preset: 'code' });
     await makeRepo(lab.root);
     const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
-    holdingCycle(lab.root, 'c1', [nodeId]);
-    putSignal(lab.root, 'c1', nodeId, 'completed');
+    stageCycle(lab.root, 'c1', [nodeId], { since: SINCE });
+    putSignal(lab.root, 'c1', nodeId);
     installShipped(lab);
     if (options.config !== undefined) {
       writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify(options.config), 'utf8');
@@ -538,7 +503,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
   async function holdAnother(lab: PluginLab): Promise<string> {
     const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
     await lab.superworker.ledger.cycles.hold('c1', nodeId);
-    putSignal(lab.root, 'c1', nodeId, 'completed');
+    putSignal(lab.root, 'c1', nodeId);
     return nodeId;
   }
 
@@ -644,7 +609,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       const open = (await lab.superworker.ledger.dag.add({ title: 'open split', inserted_by: IDENTITY })).id;
-      holdingCycle(lab.root, 'c1', [nodeId], { nodes: [nodeId, open] });
+      stageCycle(lab.root, 'c1', [nodeId], { since: SINCE, nodes: [nodeId, open] });
       const worktree = await forkWorktree(lab, nodeId);
       await growUncommitted(worktree, 'src/big.ts', 1500, 1650);
       await closer(lab).close({ cycle: 'c1', node: nodeId });
@@ -712,7 +677,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
       expect(specText).toContain('300 lines or by 30%');
       expect(specText).not.toContain('`dag revive');
       // The split node's own close, verdict "cohesive, do not split": the memory takes the snapshot.
-      putSignal(lab.root, 'c1', splitId, 'completed');
+      putSignal(lab.root, 'c1', splitId);
       await closer(lab).close({ cycle: 'c1', node: splitId });
       expect(memoryOnDisk(lab.root)).toEqual({ 'src/big.ts': { lines: 1650 } });
     } finally {

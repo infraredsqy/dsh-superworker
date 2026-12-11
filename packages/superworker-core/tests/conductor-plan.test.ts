@@ -1,6 +1,6 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { NextPlan } from '../src/conductor';
@@ -10,6 +10,7 @@ import { pluginBase } from '../src/plugins/base';
 import { projectRootOf } from '../src/words/out';
 import { replayCase } from './helpers/corpus';
 import { hashDirectory } from './helpers/hash-dir.ts';
+import { putSignal } from './helpers/plugin-lab';
 
 /**
  * `conductor.next`: a plan that can be read, explained and not executed.
@@ -33,21 +34,6 @@ function freshRoot(): string {
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-
-/** Lay down a handoff signal (the write side has no verb for it yet, so the test lays it itself). */
-function putSignal(root: string, cycle: string, node: string, status: string, summary = 'done'): void {
-  const path = join(root, '.superworker', 'signals', cycle, `${node}.json`);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(
-    path,
-    JSON.stringify(
-      { cycle, node, status, summary, outputs: {}, timestamp: '2026-01-01T00:00:03Z' },
-      null,
-      2,
-    ),
-    'utf8',
-  );
-}
 
 /** The plan's action word, narrowed for the tests that read node_id / reason off the plan. */
 function actionOf(plan: NextPlan): string {
@@ -228,7 +214,7 @@ describe('planning: when to stop', () => {
     await superworker.ledger.dag.add({ title: 'next' });
     await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.hold('c1', slips.id);
-    putSignal(root, 'c1', slips.id, 'failed', 'it broke');
+    putSignal(root, 'c1', slips.id, { status: 'failed', summary: 'it broke', outputs: {} });
     const plan = await open(root).conductor.next({ after: slips.id });
     expect(actionOf(plan)).toBe('stop_pipeline');
     if (plan.action !== 'stop_pipeline') return;
@@ -246,7 +232,7 @@ describe('planning: when to stop', () => {
     await superworker.ledger.cycles.attach('c1', [slips.id, next.id]);
     await superworker.ledger.cycles.hold('c1', slips.id);
     await superworker.ledger.cycles.setPolicy('c1', 'when_shelved', 'continue');
-    putSignal(root, 'c1', slips.id, 'failed', 'it broke');
+    putSignal(root, 'c1', slips.id, { status: 'failed', summary: 'it broke', outputs: {} });
     const plan = await open(root).conductor.next({ after: slips.id });
     expect(actionOf(plan)).toBe('open_node');
     if (plan.action !== 'open_node') return;
@@ -276,7 +262,7 @@ describe('planning: when to stop', () => {
     // behind it, and nothing else is held — the closing answer is the same body, with no tail of its own.
     const closed = await superworker.ledger.dag.add({ title: 'the node being closed' });
     await superworker.ledger.cycles.hold('c1', closed.id);
-    putSignal(root, 'c1', closed.id, 'completed');
+    putSignal(root, 'c1', closed.id, { summary: 'done', outputs: {} });
     const settled = await open(root).conductor.next({ after: closed.id });
     expect(actionOf(settled)).toBe('stop_pipeline');
     if (settled.action !== 'stop_pipeline') return;
@@ -292,7 +278,7 @@ describe('planning: when to stop', () => {
     await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.attach('c1', [round.id, next.id]);
     await superworker.ledger.cycles.hold('c1', round.id);
-    putSignal(root, 'c1', round.id, 'completed');
+    putSignal(root, 'c1', round.id, { summary: 'done', outputs: {} });
     const stopped = await open(root).conductor.next({ after: round.id });
     expect(actionOf(stopped)).toBe('stop_pipeline');
     if (stopped.action === 'stop_pipeline') {
@@ -326,7 +312,7 @@ describe('planning: when to stop', () => {
     /* The gate and one other cell in hand: one slot sits open while the gate closes. */
     await superworker.ledger.cycles.hold('c1', round.id);
     await superworker.ledger.cycles.hold('c1', sibling.id);
-    putSignal(root, 'c1', round.id, 'completed');
+    putSignal(root, 'c1', round.id, { summary: 'done', outputs: {} });
     const stopped = await open(root).conductor.next({ after: round.id });
     expect(actionOf(stopped)).toBe('stop_pipeline');
     if (stopped.action === 'stop_pipeline') {
@@ -355,7 +341,7 @@ describe('planning: when to stop', () => {
     await superworker.ledger.cycles.close('c1', { node: first.id, result: 'completed' });
     await superworker.ledger.dag.setStatus(first.id, 'completed');
     await superworker.ledger.cycles.hold('c1', second.id);
-    putSignal(root, 'c1', second.id, 'completed');
+    putSignal(root, 'c1', second.id, { summary: 'done', outputs: {} });
     // A boundary entry written through the plugin's own command surface: it is on disk, and the plan does not read it.
     await instruction(
       ['add', '--text', 'mind the edges', '--scope', 'global', '--target', 'boundary'],
@@ -383,7 +369,7 @@ describe('planning: when to stop', () => {
 
     // 1. Unapproved checkpoint blocks pickNext & advance until dag.approve is called.
     await superworker.ledger.cycles.hold('c1', gate.id);
-    putSignal(root, 'c1', gate.id, 'completed');
+    putSignal(root, 'c1', gate.id, { summary: 'done', outputs: {} });
     await superworker.conductor.settle({ cycle: 'c1', node: gate.id });
     const blockedCp = await superworker.conductor.next({ cycle: 'c1' });
     expect(actionOf(blockedCp)).toBe('stop_pipeline');
@@ -399,7 +385,7 @@ describe('planning: when to stop', () => {
 
     // 2. Shelved stop blocks pickNext & advance until dag.revive (or when_shelved=continue).
     await superworker.ledger.cycles.hold('c1', flaky.id);
-    putSignal(root, 'c1', flaky.id, 'failed');
+    putSignal(root, 'c1', flaky.id, { status: 'failed', summary: 'done', outputs: {} });
     await superworker.conductor.settle({ cycle: 'c1', node: flaky.id });
     const blockedShelved = await superworker.conductor.next({ cycle: 'c1' });
     expect(actionOf(blockedShelved)).toBe('stop_pipeline');
@@ -428,7 +414,7 @@ describe('planning: read only', () => {
     const next = await superworker.ledger.dag.add({ title: 'next', mode: 'checkpoint' });
     await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.hold('c1', slips.id);
-    putSignal(root, 'c1', slips.id, 'completed');
+    putSignal(root, 'c1', slips.id, { summary: 'done', outputs: {} });
     const before = hashDirectory(join(root, '.superworker'));
     const plan = await open(root).conductor.next();
     await open(root).conductor.next({ after: slips.id });
@@ -447,7 +433,7 @@ describe('planning: read only', () => {
     const slips = await superworker.ledger.dag.add({ title: 'slips' });
     await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.hold('c1', slips.id);
-    putSignal(root, 'c1', slips.id, 'completed');
+    putSignal(root, 'c1', slips.id, { summary: 'done', outputs: {} });
     const before = hashDirectory(join(root, '.superworker'));
     const rehearsal = await superworker.conductor.next({ cycle: 'c1', after: slips.id });
     expect(rehearsal.cycle).toBe('c1');

@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import { SimulatedExecutor } from '../src/executor';
@@ -32,21 +32,6 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     },
   };
 });
-
-/** A ticket of one cell, laid down the way the handoff verb would. */
-function putSignal(root: string, cycle: string, node: string, status = 'completed'): void {
-  const path = join(root, '.superworker', 'signals', cycle, `${node}.json`);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(
-    path,
-    JSON.stringify(
-      { cycle, node, status, summary: 'done', outputs: {}, timestamp: '2026-01-01T00:00:03Z' },
-      null,
-      2,
-    ),
-    'utf8',
-  );
-}
 
 /** The titles on the graph. */
 async function titlesOf(lab: ReturnType<typeof makeLab>): Promise<string[]> {

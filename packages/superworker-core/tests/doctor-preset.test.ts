@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
+import { expectDoctorChecks } from './helpers/doctor';
 
 /**
  * The two starter-preset migration cells of doctor: a line record still carrying the retired `kind`
@@ -57,9 +58,7 @@ describe('the config-code cell: only an init-ed project whose config lacks an ex
     // A hint is not a red: the workspace works.
     expect(report.ok).toBe(true);
     // The cell sits with the record face, before the migration cells.
-    expect(report.checks.map((entry) => entry.name)).toEqual([
-      'plugins', 'knobs', 'commands', 'records', 'graph', 'cycles', 'config-code', 'merge-driver',
-    ]);
+    expectDoctorChecks(report, 'config-code');
   });
 
   it('a project config that cannot be parsed earns no hint: a guess over unreadable bytes is not a migration fact', async () => {
@@ -133,9 +132,7 @@ describe('the cycle-kind cell: only a line record still carrying the retired key
       }],
     }, null, 2), 'utf8');
     const report = await open(root, { homeDir: home }).conductor.doctor();
-    expect(report.checks.map((entry) => entry.name)).toEqual([
-      'plugins', 'knobs', 'commands', 'records', 'graph', 'cycles', 'cycle-kind', 'config-code', 'merge-driver',
-    ]);
+    expectDoctorChecks(report, 'cycle-kind', 'config-code');
     expect(report.checks.find((entry) => entry.name === 'cycle-kind')!.detail).toBe(LEGACY_KIND_HINT);
     expect(report.checks.find((entry) => entry.name === 'config-code')!.detail).toBe(MISSING_CODE_HINT);
     expect(report.ok).toBe(true);

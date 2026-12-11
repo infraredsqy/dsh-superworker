@@ -11,6 +11,7 @@ import { readGraphSnapshot } from '../src/graph';
 import { loadPlugins } from '../src/plugins/registry';
 import { recordPaths } from '../src/paths';
 import { closeInsertDecl, dispatchBlockDecl, makeLab } from './helpers/plugin-lab';
+import { expectDoctorChecks } from './helpers/doctor';
 
 /**
  * Runtime tolerance for bad plugins, and the strict side of doctor: at runtime a bad plugin degrades
@@ -371,9 +372,7 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
       const report = await lab.superworker.conductor.doctor();
       expect(report.ok).toBe(false);
       // Three plugin-side checks plus four record-side checks (the merge-driver cell is among them, not asked here): a bad plugin gets neither fewer nor more checks than any other.
-      expect(report.checks.map((check) => check.name)).toEqual([
-        'plugins', 'knobs', 'commands', 'records', 'graph', 'cycles', 'merge-driver',
-      ]);
+      expectDoctorChecks(report);
     } finally {
       lab.cleanup();
     }

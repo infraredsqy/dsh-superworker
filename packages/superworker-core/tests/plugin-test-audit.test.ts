@@ -1,5 +1,5 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createConductorNamespace, warningsOf } from '../src/conductor';
@@ -7,7 +7,7 @@ import { createContext } from '../src/plugins/context';
 import { implOf, loadPlugins } from '../src/plugins/registry';
 import type { PluginContext } from '../src/plugins/types';
 import { CORE_COMMAND_WORDS } from '../src/words/core-words';
-import { makeLab, type PluginLab } from './helpers/plugin-lab';
+import { makeLab, putSignal, stageCycle, type PluginLab } from './helpers/plugin-lab';
 
 /**
  * End to end for the test-audit plugin (the first real plugin in this repo): what gets installed
@@ -38,47 +38,8 @@ function installShipped(lab: PluginLab): string {
   return folder;
 }
 
-/** Lay a cycle down in state.json: the cycle-layer knob takes the given value (`line: 'unset'` means nothing configured). */
-function holdingCycle(
-  root: string,
-  id: string,
-  nodes: readonly string[],
-  options: { readonly line?: number | 'unset' } = {},
-): void {
-  const record: Record<string, unknown> = {
-    id,
-    title: `cycle ${id}`,
-    status: 'active',
-    holding: nodes.map((node) => ({ id: node, since: '2020-01-01T00:00:02Z' })),
-    path: [],
-    created_at: '2020-01-01T00:00:02Z',
-    updated_at: '2020-01-01T00:00:02Z',
-  };
-  if (options.line !== 'unset') record.policies = { test_seconds_limit: options.line ?? 300 };
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
-}
-
-/** Drop a finished handoff; when `reading` is not given the whole cell stays out (this round had no such number). */
-function putSignal(
-  root: string,
-  cycle: string,
-  node: string,
-  reading?: Record<string, unknown>,
-): void {
-  const outputs: Record<string, unknown> = { deliverable: `.superworker/nodes/${node}/sw-conduct.md`, touched: [] };
-  if (reading !== undefined) outputs.reading = reading;
-  const path = join(root, '.superworker', 'signals', cycle, `${node}.json`);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(
-    path,
-    JSON.stringify(
-      { cycle, node, status: 'completed', summary: 'delivered', outputs, timestamp: '2020-01-01T00:00:03Z' },
-      null,
-      2,
-    ),
-    'utf8',
-  );
-}
+/** The claim moment the staged line carries. */
+const SINCE = '2020-01-01T00:00:02Z';
 
 /** A handle for closing out: home walled into the temp project root, the plugin dir at the default `<root>/plugins`. */
 function closer(lab: PluginLab) {
@@ -96,8 +57,13 @@ async function seeded(
   const lab = makeLab(prefix);
   await lab.superworker.ledger.init({ preset: 'code' });
   const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
-  holdingCycle(lab.root, 'c1', [nodeId], { line: options.line });
-  putSignal(lab.root, 'c1', nodeId, options.reading);
+  stageCycle(lab.root, 'c1', [nodeId], {
+    since: SINCE,
+    policies: options.line === 'unset' ? undefined : { test_seconds_limit: options.line ?? 300 },
+  });
+  // When the reading is not given the whole cell stays out (this round had no such number).
+  if (options.reading === undefined) putSignal(lab.root, 'c1', nodeId);
+  else putSignal(lab.root, 'c1', nodeId, { outputs: { reading: options.reading } });
   installShipped(lab);
   return { lab, nodeId };
 }
@@ -277,7 +243,7 @@ describe('a metric whose declared reading names no source is not judged', () => 
   beforeEach(async () => {
     lab = makeLab('sw-test-audit-offer-');
     await lab.superworker.ledger.init({ preset: 'code' });
-    holdingCycle(lab.root, 'c1', [], { line: 600 });
+    stageCycle(lab.root, 'c1', [], { since: SINCE, policies: { test_seconds_limit: 600 } });
     installWithoutSource(lab);
     warnings = [];
   });
