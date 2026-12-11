@@ -41,7 +41,7 @@ export function TourDialog(props: {
   /* `from` is the screen being left, which is the only one that gets an exit shift: without it
    * every screen behind the front one would slide out in the entering screen's own direction. */
   const [nav, setNav] = React.useState({ step: 0, from: 0, dir: 1 })
-  const [picked, setPicked] = React.useState<'code' | 'general' | null>(null)
+  const [picked, setPicked] = React.useState<'code' | 'general'>('code')
   const next = React.useRef<HTMLButtonElement | null>(null)
   const start = React.useRef<HTMLButtonElement | null>(null)
 
@@ -53,6 +53,7 @@ export function TourDialog(props: {
     })
   }, [])
 
+  const first = nav.step === 0
   const last = nav.step === SCREENS - 1
 
   React.useEffect(() => {
@@ -88,11 +89,11 @@ export function TourDialog(props: {
          * into a document whose constructors are not this realm's own. */
         const target = event.target as { closest?: (selector: string) => unknown } | null
         if (target !== null && typeof target.closest === 'function' && target.closest('button') !== null) return
-        if (!last) go(nav.step + 1)
+        if (!first && !last) go(nav.step + 1)
       }}
     >
       <div
-        className="superworker-tour"
+        className={`superworker-tour${first ? ' is-first' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`superworker-tour-title-${nav.step}`}
@@ -109,7 +110,6 @@ export function TourDialog(props: {
               onPick={(name) => {
                 setPicked(name)
                 props.onPreset?.(name)
-                go(nav.step + 1)
               }}
             />
             <TourSceneWelcome state={sceneState(1)} />
@@ -170,14 +170,6 @@ export function TourDialog(props: {
                 <br />
                 {t('tour.s5.body2')}
               </p>
-              {/* The "?" is the panel's own help button, so the note about it is drawn beside one. */}
-              <span className="superworker-tour-hint">
-                {t('tour.s5.hint.lead')}
-                {' '}
-                <b>?</b>
-                {' '}
-                {t('tour.s5.hint.tail')}
-              </span>
             </div>
             <button
               type="button"
@@ -200,6 +192,14 @@ export function TourDialog(props: {
                 />
               </svg>
             </button>
+            {/* The "?" is the panel's own help button, so the note about it is drawn beside one. */}
+            <span className="superworker-tour-hint">
+              {t('tour.s5.hint.lead')}
+              {' '}
+              <b>?</b>
+              {' '}
+              {t('tour.s5.hint.tail')}
+            </span>
           </div>
         </div>
 

@@ -65,6 +65,9 @@ test('the card walks six screens and the first is the starter choice', { skip: b
     for (const choice of choices) {
       assert.equal(choice.disabled, false, 'a choice answers on this seat')
     }
+    assert.equal(choiceOf(card, 'code').classList.contains('is-picked'), true, 'engineering starts highlighted by default')
+    assert.equal(choiceOf(card, 'code').getAttribute('aria-checked'), 'true', 'engineering is checked by default')
+    assert.equal(choiceOf(card, 'general').getAttribute('aria-checked'), 'false', 'document mode is unchecked by default')
     assert.equal(writes.length, 0, 'opening the card has written nothing yet')
     assert.deepEqual(mounted.consoleErrors, [])
   } finally {
@@ -72,7 +75,7 @@ test('the card walks six screens and the first is the starter choice', { skip: b
   }
 })
 
-test('choosing a preset writes starter_preset on the machine layer and moves the card on', { skip: bundleSkip }, async () => {
+test('choosing a preset writes starter_preset on the machine layer without auto-advancing', { skip: bundleSkip }, async () => {
   const { mounted, card, writes } = await openFirstRun()
   try {
     assert.equal(shownWords(card), 0, 'the choice screen is in front')
@@ -80,7 +83,16 @@ test('choosing a preset writes starter_preset on the machine layer and moves the
 
     await press(mounted, choiceOf(card, 'general'))
     assert.deepEqual(writes, [['starter_preset', 'general']], 'the choice wrote the starter knob, and nothing else')
-    assert.equal(shownWords(card), 1, 'the card advanced to the welcome screen')
+    assert.equal(choiceOf(card, 'general').classList.contains('is-picked'), true, 'the chosen card is highlighted')
+    assert.equal(choiceOf(card, 'general').getAttribute('aria-checked'), 'true', 'the chosen card is checked')
+    assert.equal(choiceOf(card, 'code').getAttribute('aria-checked'), 'false', 'the other card is unchecked')
+    assert.equal(shownWords(card), 0, 'clicking a preset stays on the choice screen')
+
+    await press(mounted, card.querySelector('.superworker-tour-stage'))
+    assert.equal(shownWords(card), 0, 'clicking blank space on screen 0 does not advance')
+
+    await press(mounted, card.querySelector('.superworker-tour-arrow--next'))
+    assert.equal(shownWords(card), 1, 'the next rail advances to the welcome screen')
 
     await press(mounted, card.querySelector('.superworker-tour-arrow--prev'))
     assert.equal(shownWords(card), 0, 'stepping back returns to the choice screen')

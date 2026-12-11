@@ -278,7 +278,7 @@ test('a project whose preset fields differ from the machine says so in one line,
   try {
     const notice = pane(mounted).querySelector('.superworker-cfgnotice')
     assert.notEqual(notice, null, 'the standing line stands above the rows')
-    assert.ok(notice.textContent.includes('文档与办公'), 'it names the template the project drifts from')
+    assert.ok(notice.textContent.includes('文档办公'), 'it names the template the project drifts from')
     assert.equal(notice.querySelector('button'), null, 'a difference is annotated, not acted on')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {

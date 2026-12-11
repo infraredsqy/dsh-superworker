@@ -17,9 +17,9 @@
 }
 .superworker-page .superworker-tour-mask.is-hidden { opacity: 0; visibility: hidden; }
 .superworker-page .superworker-tour {
-  position: relative; width: 680px; max-width: 100%; cursor: pointer;
+  position: relative; width: 760px; max-width: 100%; cursor: pointer;
   /* The stage is a fixed frame and the arrows hang off its centre line; both read from here. */
-  --stage-h: 224px;
+  --stage-h: 268px;
   --body-pad: 24px;
   /* The wash over the stage is a mood, not a paint job: on a dark surface it can glow, on white it
    * has to stay a whisper or the popup reads as stained. One weight is stated for both palettes —
@@ -35,6 +35,7 @@
   overflow: hidden;
   animation: tour-in .26s var(--ds-ease-in-out);
 }
+.superworker-page .superworker-tour.is-first { cursor: default; }
 /* Scale in place from its own centre on entry — one of the law's three motion origins. */
 @keyframes tour-in { from { opacity: 0; transform: scale(.96); } }
 .superworker-page .superworker-tour-mask.is-hidden .superworker-tour { animation: none; }
@@ -78,9 +79,10 @@
 .superworker-page .superworker-tour-words.is-on { display: block; animation: copy-in .32s var(--ds-ease-in-out); }
 /* The closing screen puts its call to action beside the words instead of on a lonely line
  * under them; the copy keeps its own column so the paragraph never re-wraps. */
-.superworker-page .superworker-tour-words--end.is-on { display: flex; align-items: center; gap: 24px; }
+.superworker-page .superworker-tour-words--end.is-on { display: flex; flex-wrap: wrap; align-items: center; column-gap: 24px; row-gap: 10px; }
 .superworker-page .superworker-tour-words-main { flex: 1 1 auto; min-width: 0; }
 .superworker-page .superworker-tour-words--end .superworker-tour-btn.is-primary { flex: none; }
+.superworker-page .superworker-tour-words--end .superworker-tour-hint { flex: 1 0 100%; margin-top: 0; }
 @keyframes copy-in { from { opacity: 0; transform: translateY(4px); } }
 .superworker-page .superworker-tour-words h2 { margin: 0 0 8px; font: var(--dsw-font-l-20); color: var(--dsw-alias-label-primary); }
 .superworker-page .superworker-tour-words p { margin: 0; font: var(--dsw-font-s-14); color: var(--dsw-alias-label-secondary); }
@@ -118,13 +120,14 @@
  * circle's centre (measured 0.00px in both themes). The value is unitless, so it tracks the
  * badge's font size instead of pinning a pixel offset. */
 .superworker-page .superworker-tour-hint {
-  display: flex; align-items: center; white-space: pre;
-  margin-top: 10px; font: var(--dsw-font-xxs-12); color: var(--superworker-ink-3);
+  display: flex; align-items: center; justify-content: flex-end; width: 100%; white-space: pre;
+  margin-top: 10px; font: var(--dsw-font-xxs-12);
+  color: color-mix(in srgb, var(--superworker-ink-3) 72%, transparent);
 }
 .superworker-page .superworker-tour-hint b {
   display: grid; place-items: center; flex: none; width: 15px; height: 15px; margin: 0 2px;
-  font-size: 10px; font-weight: 600; line-height: 1; color: var(--superworker-ink-2);
-  border: 0.5px solid var(--dsw-alias-border-l3); border-radius: 50%; corner-shape: round;
+  font-size: 10px; font-weight: 600; line-height: 1; color: inherit;
+  border: 0.5px solid color-mix(in srgb, var(--superworker-ink-3) 45%, transparent); border-radius: 50%; corner-shape: round;
 }
 .superworker-page .superworker-tour-cmd {
   white-space: nowrap;
@@ -267,7 +270,7 @@
   position: absolute; inset: 0;
   background: radial-gradient(50% 70% at 50% 46%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent), transparent 100%);
 }
-.superworker-page .superworker-tour-s1-flow { position: absolute; left: 0; right: 0; top: 54px; height: 120px; }
+.superworker-page .superworker-tour-s1-flow { position: absolute; left: 0; right: 0; top: 74px; height: 120px; }
 .superworker-page .superworker-tour-s1-node {
   position: absolute; top: 0; width: 140px; margin-left: -70px;
   display: flex; flex-direction: column; align-items: center; gap: 10px;
@@ -336,12 +339,12 @@
 }
 .superworker-page .superworker-tour-sp-tracks {
   position: absolute; inset: 18px 20px;
-  display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
 }
 .superworker-page .superworker-tour-sp-track {
   appearance: none; font: inherit; text-align: left; cursor: pointer;
-  display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
-  min-width: 0; padding: 14px 16px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  min-width: 0; padding: 16px 18px;
   background: var(--dsw-alias-bg-layer-1);
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md);
@@ -366,80 +369,80 @@
 }
 .superworker-page .superworker-tour-sp-track:disabled { opacity: .45; cursor: default; }
 .superworker-page .superworker-tour-sp-head {
-  display: flex; align-items: center; gap: 8px; width: 100%;
+  display: flex; align-items: center; gap: 10px; width: 100%;
 }
 .superworker-page .superworker-tour-sp-badge {
-  flex: none; display: grid; place-items: center; width: 26px; height: 26px;
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px;
   color: var(--sp-c);
   background: color-mix(in srgb, var(--sp-c) 12%, transparent);
   border: 0.5px solid color-mix(in srgb, var(--sp-c) 30%, transparent);
   border-radius: var(--dsw-radius-sm);
 }
 .superworker-page .superworker-tour-sp-name {
-  font: var(--dsw-font-xs-strong-13); color: var(--superworker-ink-1); font-weight: 600;
+  font: var(--dsw-font-s-strong-14); color: var(--superworker-ink-1); font-weight: 600;
 }
-.superworker-page .superworker-tour-sp-check {
-  margin-left: auto; flex: none; display: grid; place-items: center; width: 16px; height: 16px;
-  border-radius: 50%; corner-shape: round;
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  color: transparent;
-  transition: border-color .16s ease, background .16s ease, color .16s ease;
-}
-.superworker-page .superworker-tour-sp-track.is-picked .superworker-tour-sp-check {
-  border-width: 1px;
-  border-color: var(--sp-c);
-  background: var(--sp-c);
-  color: var(--dsw-alias-bg-base);
-}
-.superworker-page .superworker-tour-sp-flow {
-  display: flex; align-items: center; width: 100%; padding: 14px 4px 2px;
-}
-.superworker-page .superworker-tour-sp-desc {
-  font: var(--dsw-font-xxxs-11); color: var(--superworker-ink-3); line-height: 1.45;
-}
-.superworker-page .superworker-tour-sp-orb {
-  position: relative; flex: none; display: grid; place-items: center; width: 22px; height: 22px;
-  color: var(--sp-c);
-  background: color-mix(in srgb, var(--sp-c) 12%, var(--dsw-alias-bg-layer-2));
-  border: 1px solid color-mix(in srgb, var(--sp-c) 38%, transparent);
-  border-radius: 50%; corner-shape: round;
-}
-.superworker-page .superworker-tour-sp-orb.is-done {
-  color: var(--dsw-alias-state-success-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, var(--dsw-alias-bg-layer-2));
-  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 42%, transparent);
-}
-.superworker-page .superworker-tour-sp-loop-arc {
-  position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); margin-bottom: 1px;
-  color: var(--sp-c); opacity: .75;
+.superworker-page .superworker-tour-sp-visual {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 64px; padding: 0 18px;
 }
 .superworker-page .superworker-tour-sp-wire {
-  position: relative; flex: 1 1 auto; height: 1px; margin: 0 4px;
+  flex: 1 1 auto; height: 1px;
   background: linear-gradient(90deg, var(--superworker-ink-4) 50%, transparent 0) 0 0 / 6px 1px repeat-x;
 }
-.superworker-page .superworker-tour-sp-spark {
-  position: absolute; top: -2.5px; left: 0; width: 5px; height: 5px; margin-left: -2.5px;
-  background: var(--sp-c); box-shadow: 0 0 6px var(--sp-c);
-  border-radius: 50%; corner-shape: round; opacity: 0;
-  animation: sp-run 3.6s ease-in-out infinite;
+.superworker-page .superworker-tour-sp-node-wrap {
+  position: relative; flex: none; display: grid; place-items: center;
+  width: 56px; height: 56px; margin: 0 8px;
 }
-.superworker-page .superworker-tour-sp-wire.is-delayed .superworker-tour-sp-spark {
-  animation-delay: 1.5s;
+.superworker-page .superworker-tour-sp-node {
+  position: relative; display: grid; place-items: center;
+  width: 34px; height: 34px; border-radius: 50%; corner-shape: round;
+  color: var(--sp-c);
+  background: color-mix(in srgb, var(--sp-c) 13%, var(--dsw-alias-bg-layer-2));
+  border: 1px solid color-mix(in srgb, var(--sp-c) 40%, transparent);
 }
-.superworker-page .superworker-tour-sp-wire.is-long .superworker-tour-sp-spark {
-  animation: sp-run-fast 2.8s ease-in-out infinite;
+.superworker-page .superworker-tour-sp-halo {
+  position: absolute; inset: -7px; border-radius: 50%; corner-shape: round;
+  border: 1px solid color-mix(in srgb, var(--sp-c) 32%, transparent);
+  opacity: .35;
+  animation: sp-breathe 3.2s ease-in-out infinite;
+  animation-play-state: paused;
 }
-@keyframes sp-run {
-  0%, 10% { left: 0; opacity: 0; }
-  16% { opacity: 1; }
-  46% { left: 100%; opacity: 1; }
-  52%, 100% { left: 100%; opacity: 0; }
+.superworker-page .superworker-tour-sp-track.is-picked .superworker-tour-sp-halo {
+  animation-play-state: running;
 }
-@keyframes sp-run-fast {
-  0%, 8% { left: 0; opacity: 0; }
-  14% { opacity: 1; }
-  64% { left: 100%; opacity: 1; }
-  72%, 100% { left: 100%; opacity: 0; }
+@keyframes sp-breathe {
+  0%, 100% { transform: scale(.94); opacity: .35; }
+  50% { transform: scale(1.1); opacity: .85; }
+}
+.superworker-page .superworker-tour-sp-orbit {
+  position: absolute; width: 56px; height: 56px;
+  color: var(--sp-c);
+  opacity: .45;
+  transition: opacity .2s ease;
+  animation: sp-orbit-spin 4.4s linear infinite;
+  animation-play-state: paused;
+}
+.superworker-page .superworker-tour-sp-track.is-picked .superworker-tour-sp-orbit {
+  animation-play-state: running;
+  opacity: 1;
+}
+@keyframes sp-orbit-spin { to { transform: rotate(360deg); } }
+.superworker-page .superworker-tour-sp-bullets {
+  margin: 0; padding: 0; list-style: none;
+  display: flex; flex-direction: column; gap: 5px;
+  font: var(--dsw-font-xxs-12); color: var(--superworker-ink-2);
+}
+.superworker-page .superworker-tour-sp-bullets li {
+  position: relative; padding-left: 13px;
+}
+.superworker-page .superworker-tour-sp-bullets li::before {
+  content: ''; position: absolute; left: 1px; top: 7px;
+  width: 4px; height: 4px; border-radius: 50%; corner-shape: round;
+  background: var(--superworker-ink-3);
+  transition: background .16s ease;
+}
+.superworker-page .superworker-tour-sp-track.is-picked .superworker-tour-sp-bullets li::before {
+  background: var(--sp-c);
 }
 
 /* ============================================================================
@@ -447,11 +450,11 @@
  * ========================================================================== */
 .superworker-page .superworker-tour-s2-ghost { opacity: .55; }
 .superworker-page .superworker-tour-s2-ghost i {
-  display: block; height: 5px; margin: 10px 12px 0; border-radius: 99px; corner-shape: round;
+  display: block; height: 5px; margin: 12px 14px 0; border-radius: 99px; corner-shape: round;
   background: var(--superworker-ink-4);
 }
 .superworker-page .superworker-tour-s2-fab {
-  position: absolute; right: 14px; bottom: 14px;
+  position: absolute; right: 16px; bottom: 16px;
   display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
 }
 .superworker-page .superworker-tour-s2-door {
@@ -496,13 +499,13 @@
 }
 @keyframes s2-ripple { 0%, 32% { opacity: 0; transform: scale(.7); } 33% { opacity: .8; transform: scale(.8); } 48%, 100% { opacity: 0; transform: scale(2.1); } }
 .superworker-page .superworker-tour-s2-hint {
-  position: absolute; right: 54px; bottom: 19px;
+  position: absolute; right: 56px; bottom: 21px;
   font: var(--dsw-font-xxxs-11); color: var(--superworker-ink-3);
   animation: s2-hint 6s ease infinite;
 }
 @keyframes s2-hint { 0%, 8% { opacity: 0; } 14%, 28% { opacity: 1; } 33%, 100% { opacity: 0; } }
 .superworker-page .superworker-tour-s2-toast {
-  position: absolute; left: 50%; top: 46px; display: flex; align-items: center; gap: 6px;
+  position: absolute; left: 50%; top: 52px; display: flex; align-items: center; gap: 6px;
   padding: 5px 12px; font: var(--dsw-font-xxxs-11); white-space: nowrap;
   color: var(--dsw-alias-toast-label); background: var(--dsw-alias-tooltip-bg);
   border-radius: 99px; corner-shape: round; opacity: 0; transform: translateX(-50%);
@@ -512,33 +515,33 @@
 @keyframes s2-toast { 0%, 76% { opacity: 0; transform: translate(-50%, -4px); } 80%, 90% { opacity: 1; transform: translate(-50%, 0); } 95%, 100% { opacity: 0; transform: translate(-50%, 0); } }
 .superworker-page .superworker-tour-s2 .superworker-tour-cursor { animation: s2-cursor 6s var(--ds-ease-in-out) infinite; }
 @keyframes s2-cursor {
-  0% { opacity: 0; transform: translate(290px, 120px); }
-  6% { opacity: 1; transform: translate(290px, 120px); }
-  29% { transform: translate(552px, 188px); }
-  32% { transform: translate(552px, 188px) scale(.82); }
-  35% { transform: translate(552px, 188px); }
-  44% { transform: translate(552px, 188px); }
-  56% { transform: translate(518px, 126px); }
-  70% { transform: translate(518px, 126px); }
-  72% { transform: translate(518px, 126px) scale(.82); }
-  75% { opacity: 1; transform: translate(518px, 126px); }
-  92% { opacity: 0; transform: translate(518px, 126px); }
-  100% { opacity: 0; transform: translate(290px, 120px); }
+  0% { opacity: 0; transform: translate(330px, 140px); }
+  6% { opacity: 1; transform: translate(330px, 140px); }
+  29% { transform: translate(632px, 234px); }
+  32% { transform: translate(632px, 234px) scale(.82); }
+  35% { transform: translate(632px, 234px); }
+  44% { transform: translate(632px, 234px); }
+  56% { transform: translate(596px, 172px); }
+  70% { transform: translate(596px, 172px); }
+  72% { transform: translate(596px, 172px) scale(.82); }
+  75% { opacity: 1; transform: translate(596px, 172px); }
+  92% { opacity: 0; transform: translate(596px, 172px); }
+  100% { opacity: 0; transform: translate(330px, 140px); }
 }
 
 /* ============================================================================
  * Screen 4 — 当前: the main agent and its sub-agents at work
  * ========================================================================== */
-.superworker-page .superworker-tour-s3-main { left: 16px; top: 44px; width: 238px; height: 164px; padding: 10px 12px; }
-.superworker-page .superworker-tour-s3-whead { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; font: var(--dsw-font-xxxs-strong-11); color: var(--superworker-ink-1); }
+.superworker-page .superworker-tour-s3-main { left: 20px; top: 50px; width: 274px; height: 194px; padding: 12px 14px; }
+.superworker-page .superworker-tour-s3-whead { display: flex; align-items: center; gap: 7px; margin-bottom: 10px; font: var(--dsw-font-xxxs-strong-11); color: var(--superworker-ink-1); }
 .superworker-page .superworker-tour-s3-role {
   flex: none; padding: 0 5px; font-size: 9px; font-weight: 400; line-height: 15px;
   color: var(--superworker-ink-3); background: var(--dsw-alias-interactive-bg-hover);
   border-radius: var(--dsw-radius-xs);
 }
 .superworker-page .superworker-tour-s3-whead code { margin-left: auto; font-size: 9.5px; font-weight: 400; font-family: var(--ds-font-family-code); color: var(--superworker-ink-3); }
-.superworker-page .superworker-tour-s3-row { display: flex; align-items: center; gap: 7px; height: 24px; font-size: 10.5px; color: var(--superworker-ink-2); opacity: 0; }
-.superworker-page .superworker-tour-s3-row code { font-family: var(--ds-font-family-code); font-size: 10px; color: var(--superworker-ink-2); }
+.superworker-page .superworker-tour-s3-row { display: flex; align-items: center; gap: 7px; height: 28px; font-size: 11px; color: var(--superworker-ink-2); opacity: 0; }
+.superworker-page .superworker-tour-s3-row code { font-family: var(--ds-font-family-code); font-size: 10.5px; color: var(--superworker-ink-2); }
 .superworker-page .superworker-tour-s3-tag {
   flex: none; padding: 1px 6px; font-size: 9.5px; line-height: 13px; color: var(--superworker-ink-3);
   background: var(--dsw-alias-interactive-bg-hover); border-radius: var(--dsw-radius-xs);
@@ -552,10 +555,10 @@
 @keyframes s3-r2 { 0%, 18% { opacity: 0; transform: translateY(3px); } 22%, 92% { opacity: 1; transform: none; } 97%, 100% { opacity: 0; } }
 @keyframes s3-r3 { 0%, 32% { opacity: 0; transform: translateY(3px); } 36%, 92% { opacity: 1; transform: none; } 97%, 100% { opacity: 0; } }
 @keyframes s3-r4 { 0%, 46% { opacity: 0; transform: translateY(3px); } 50%, 92% { opacity: 1; transform: none; } 97%, 100% { opacity: 0; } }
-.superworker-page .superworker-tour-s3-child { left: 330px; width: 236px; height: 66px; padding: 10px 12px; }
-.superworker-page .superworker-tour-s3-child.superworker-tour-c1 { top: 48px; }
-.superworker-page .superworker-tour-s3-child.superworker-tour-c2 { top: 134px; }
-.superworker-page .superworker-tour-s3-bar { position: relative; height: 4px; margin-top: 10px; overflow: hidden; background: var(--dsw-alias-interactive-bg-hover); border-radius: 99px; corner-shape: round; }
+.superworker-page .superworker-tour-s3-child { left: 374px; width: 270px; height: 78px; padding: 12px 14px; }
+.superworker-page .superworker-tour-s3-child.superworker-tour-c1 { top: 56px; }
+.superworker-page .superworker-tour-s3-child.superworker-tour-c2 { top: 158px; }
+.superworker-page .superworker-tour-s3-bar { position: relative; height: 4px; margin-top: 12px; overflow: hidden; background: var(--dsw-alias-interactive-bg-hover); border-radius: 99px; corner-shape: round; }
 .superworker-page .superworker-tour-s3-bar::after {
   content: ''; position: absolute; inset: 0; transform-origin: left center;
   background: color-mix(in srgb, var(--superworker-state-run) 70%, transparent);
@@ -563,7 +566,7 @@
 }
 @keyframes s3-fill { 0% { transform: scaleX(.15); } 90% { transform: scaleX(.85); } 100% { transform: scaleX(.15); } }
 .superworker-page .superworker-tour-s3-badge {
-  display: inline-flex; align-items: center; gap: 5px; margin-top: 8px; padding: 2px 8px;
+  display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; padding: 2px 8px;
   font-size: 10px; line-height: 14px; color: var(--superworker-state-gate);
   background: color-mix(in srgb, var(--superworker-state-gate) 13%, transparent);
   border-radius: 99px; corner-shape: round;
@@ -599,9 +602,9 @@
 .superworker-page .superworker-tour-s4-count .superworker-tour-run b { color: var(--superworker-state-run); }
 .superworker-page .superworker-tour-s4-count .superworker-tour-gate b { color: var(--superworker-state-gate); }
 .superworker-page .superworker-tour-s4-map, .superworker-page .superworker-tour-s4-list { position: absolute; left: 0; right: 0; top: 64px; bottom: 0; }
-.superworker-page .superworker-tour-s4-map { top: 76px; }
+.superworker-page .superworker-tour-s4-map { top: 84px; }
 .superworker-page .superworker-tour-s4-map { animation: s4-map 8s ease infinite; }
-.superworker-page .superworker-tour-s4-list { opacity: 0; padding: 12px 16px; background: var(--dsw-alias-bg-base); animation: s4-list 8s ease infinite; }
+.superworker-page .superworker-tour-s4-list { opacity: 0; padding: 16px 18px; background: var(--dsw-alias-bg-base); animation: s4-list 8s ease infinite; }
 @keyframes s4-map { 0%, 42% { opacity: 1; } 45%, 82% { opacity: 0; } 85%, 100% { opacity: 1; } }
 @keyframes s4-list { 0%, 43% { opacity: 0; transform: scale(.98); } 47%, 81% { opacity: 1; transform: none; } 84%, 100% { opacity: 0; } }
 .superworker-page .superworker-tour-node {
@@ -616,8 +619,8 @@
 .superworker-page .superworker-tour-hollow { flex: none; width: 8px; height: 8px; border-radius: 50%; corner-shape: round; border: 1px solid var(--superworker-ink-3); }
 .superworker-page .superworker-tour-s4-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .superworker-page .superworker-tour-ach {
-  display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; margin-bottom: 6px;
-  font-size: 10.5px; color: var(--superworker-ink-1);
+  display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; margin-bottom: 8px;
+  font-size: 11px; color: var(--superworker-ink-1);
   border: 0.5px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-sm);
 }
 .superworker-page .superworker-tour-ach small { margin-left: auto; font-size: 9.5px; color: var(--superworker-ink-3); }
@@ -633,17 +636,17 @@
 }
 .superworker-page .superworker-tour-s4 .superworker-tour-cursor { animation: s4-cursor 8s var(--ds-ease-in-out) infinite; }
 @keyframes s4-cursor {
-  0% { opacity: 0; transform: translate(320px, 150px); }
-  8% { opacity: 1; transform: translate(320px, 150px); }
+  0% { opacity: 0; transform: translate(360px, 180px); }
+  8% { opacity: 1; transform: translate(360px, 180px); }
   37% { transform: translate(94px, 48px); }
   41% { transform: translate(94px, 48px) scale(.82); }
   44% { transform: translate(94px, 48px); }
-  60% { transform: translate(240px, 150px); }
+  60% { transform: translate(260px, 175px); }
   77% { transform: translate(36px, 48px); }
   81% { transform: translate(36px, 48px) scale(.82); }
   84% { opacity: 1; transform: translate(36px, 48px); }
   94% { opacity: 0; transform: translate(36px, 48px); }
-  100% { opacity: 0; transform: translate(320px, 150px); }
+  100% { opacity: 0; transform: translate(360px, 180px); }
 }
 
 /* ============================================================================
@@ -659,7 +662,7 @@
   font-family: var(--dsw-font-family-brand); font-size: 9.5px; letter-spacing: .12em;
   color: var(--superworker-ink-3);
 }
-.superworker-page .superworker-tour-s5-chat { position: absolute; left: 0; right: 0; top: 30px; bottom: 58px; display: flex; flex-direction: column; gap: 8px; padding: 12px 18px; }
+.superworker-page .superworker-tour-s5-chat { position: absolute; left: 0; right: 0; top: 30px; bottom: 58px; display: flex; flex-direction: column; gap: 8px; padding: 16px 20px; }
 .superworker-page .superworker-tour-bubble {
   max-width: 76%; padding: 6px 12px; font-size: 11px; line-height: 16px;
   opacity: 0; transform: translateY(4px); transition: opacity .25s ease, transform .25s ease;
@@ -708,7 +711,7 @@
   .superworker-page .superworker-tour-s1-star { opacity: .6; }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 780px) {
   .superworker-page .superworker-tour-copy { padding: 18px 22px 0; }
   .superworker-page .superworker-tour-body { display: block; padding: 20px 16px 0; }
   .superworker-page .superworker-tour-arrow { display: none; }

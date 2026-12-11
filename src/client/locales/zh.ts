@@ -146,7 +146,7 @@ export const zh = {
    * with. The two presets' names are shared words (`common.preset.*`), said the same way on the
    * panel's own configuration page and in the tour. */
   'settings.preset.label': '新工作区默认起手方式',
-  'settings.preset.desc': '新工作区初始化时使用的起手模板：「软件工程」启用代码工程套件、节点复审与整线终验收；「文档与办公」面向调研、写作与日常办公，上述工程项默认关闭。已有项目不受影响。',
+  'settings.preset.desc': '新工作区初始化时使用的起手模板：「软件工程」启用代码工程套件、节点复审与整线终验收；「文档办公」面向调研、写作与日常办公，上述工程项默认关闭。已有项目不受影响。',
   /* The folded drawer's machine defaults: the per-node review's two knobs, named by the same words
    * the project configuration page uses, with a machine-flavored sentence under each. */
   'settings.defaults.label': '通用默认项',
@@ -205,7 +205,7 @@ export const zh = {
   /* The two starter presets' names, said the same way wherever the choice stands: the settings
    * page's row, the panel's preset line, and the tour's choice step. */
   'common.preset.code': '软件工程',
-  'common.preset.general': '文档与办公',
+  'common.preset.general': '文档办公',
 
   /* ── The node board: one reading, three drawings ──────────────────────────────────────────── */
   /* The band over the drawings says which one is in front, and its right end counts what is in
@@ -617,16 +617,21 @@ export const zh = {
   /* The six screens' words, in the order the card walks them. The two-line bodies are two keys
    * each: the break is layout, not phrasing, so it does not belong inside a translated string. */
   'guide.door': '快速开始',
-  'tour.s1.title': '把想法交出来，剩下的交给管线',
-  'tour.s1.body1': '超级工坊会先帮你敲定细节，再把任务拆到子会话中推进，只在关键处请你拍板。',
-  'tour.s1.body2': '花一分钟，看看怎么用吧！',
+  'tour.s1.title': '欢迎来到超级工坊！🎉',
+  'tour.s1.body1': '把想法交给超级工坊，它会先与你敲定细节，再将任务拆解到子会话中并行推进，只在关键节点请你拍板。',
+  'tour.s1.body2': '接下来一分钟，带你快速上手核心流程。',
   /* The choice step: the two presets' names come from the shared words (`common.preset.*`), so this
-   * screen only owns its title, its sentence, the muted settings hint, and the two cards' one-liners. */
-  'tour.preset.title': '欢迎来到超级工坊！🎉',
-  'tour.preset.body': '先选一个你常用的工作模式，我们为新工作区配好合适的默认流程。',
-  'tour.preset.hint': '之后随时可在「工坊配置」中修改',
-  'tour.preset.code.desc': '面向代码开发与工程项目，开启测试、复审与终验收',
-  'tour.preset.general.desc': '面向调研、写作与日常办公，直通执行不打扰',
+   * screen only owns its title, its sentence, the muted settings hint, and the two cards' bullets. */
+  'tour.preset.title': '先挑一个你常用的工作模式吧！✨',
+  'tour.preset.body': '选好后超级工坊会按你的习惯配好默认流程，上手更顺手。',
+  'tour.preset.hint': '* 后续可随时在「工坊配置」中调整',
+  'tour.preset.group.aria': '默认工作模式',
+  'tour.preset.general.b1': '适用于调研、写作与日常任务',
+  'tour.preset.general.b2': '流程精简，直通执行不打扰',
+  'tour.preset.general.b3': '工程插件与自检修复默认关闭',
+  'tour.preset.code.b1': '适用于代码开发与标准工程项目',
+  'tour.preset.code.b2': '默认开启节点复审与终验收',
+  'tour.preset.code.b3': '工程插件与测试修复默认启用',
   'tour.s2.title': '从右下角的 + 开始',
   'tour.s2.lead': '点开 +，调用最关键的两个技能：',
   'tour.s2.route': '将你的想法变为计划；',
@@ -641,7 +646,7 @@ export const zh = {
   'tour.s5.title': '准备好了吗？🚀',
   'tour.s5.body1': '更多有趣的内置功能，询问 AI 即可了解。',
   'tour.s5.body2': '现在就把你的想法告诉 AI，开启工坊吧！',
-  'tour.s5.hint.lead': '随时点右上角',
+  'tour.s5.hint.lead': '* 随时点右上角',
   'tour.s5.hint.tail': '重温本教程',
   'tour.prev': '上一步',
   'tour.next': '下一步',

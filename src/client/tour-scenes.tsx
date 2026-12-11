@@ -51,7 +51,7 @@ export function TourSceneWelcome(props: { readonly state: SceneState }): React.R
 export function TourScenePreset(props: {
   readonly state: SceneState
   readonly canPreset: boolean
-  readonly picked: 'code' | 'general' | null
+  readonly picked: 'code' | 'general'
   readonly onPick: (name: 'code' | 'general') => void
 }): React.ReactElement {
   const t = useT()
@@ -62,14 +62,15 @@ export function TourScenePreset(props: {
       aria-hidden={!active || undefined}
     >
       <div className="superworker-tour-sp-glow" aria-hidden="true" />
-      <div className="superworker-tour-sp-tracks">
+      <div className="superworker-tour-sp-tracks" role="radiogroup" aria-label={t('tour.preset.group.aria')}>
         <button
           type="button"
           className={`superworker-tour-sp-track is-general${props.picked === 'general' ? ' is-picked' : ''}`}
           data-preset="general"
+          role="radio"
+          aria-checked={props.picked === 'general'}
           disabled={!props.canPreset}
           tabIndex={active ? 0 : -1}
-          aria-pressed={props.picked === 'general'}
           onClick={() => props.onPick('general')}
         >
           <div className="superworker-tour-sp-head">
@@ -80,31 +81,34 @@ export function TourScenePreset(props: {
               </svg>
             </div>
             <b className="superworker-tour-sp-name">{t('common.preset.general')}</b>
-            <span className="superworker-tour-sp-check" aria-hidden="true">
-              <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M2.6 6.2 5 8.6l4.4-4.8" />
-              </svg>
-            </span>
           </div>
-          <div className="superworker-tour-sp-flow" aria-hidden="true">
-            <span className="superworker-tour-sp-orb" />
-            <span className="superworker-tour-sp-wire is-long"><i className="superworker-tour-sp-spark" /></span>
-            <span className="superworker-tour-sp-orb is-done">
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3.8 8.3 6.6 11.1 12.2 5.2" />
-              </svg>
+          <div className="superworker-tour-sp-visual" aria-hidden="true">
+            <span className="superworker-tour-sp-wire" />
+            <span className="superworker-tour-sp-node-wrap">
+              <span className="superworker-tour-sp-node">
+                <span className="superworker-tour-sp-halo" />
+                <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3.8 8.3 6.6 11.1 12.2 5.2" />
+                </svg>
+              </span>
             </span>
+            <span className="superworker-tour-sp-wire" />
           </div>
-          <span className="superworker-tour-sp-desc">{t('tour.preset.general.desc')}</span>
+          <ul className="superworker-tour-sp-bullets">
+            <li>{t('tour.preset.general.b1')}</li>
+            <li>{t('tour.preset.general.b2')}</li>
+            <li>{t('tour.preset.general.b3')}</li>
+          </ul>
         </button>
 
         <button
           type="button"
           className={`superworker-tour-sp-track is-code${props.picked === 'code' ? ' is-picked' : ''}`}
           data-preset="code"
+          role="radio"
+          aria-checked={props.picked === 'code'}
           disabled={!props.canPreset}
           tabIndex={active ? 0 : -1}
-          aria-pressed={props.picked === 'code'}
           onClick={() => props.onPick('code')}
         >
           <div className="superworker-tour-sp-head">
@@ -115,29 +119,29 @@ export function TourScenePreset(props: {
               </svg>
             </div>
             <b className="superworker-tour-sp-name">{t('common.preset.code')}</b>
-            <span className="superworker-tour-sp-check" aria-hidden="true">
-              <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M2.6 6.2 5 8.6l4.4-4.8" />
-              </svg>
-            </span>
           </div>
-          <div className="superworker-tour-sp-flow" aria-hidden="true">
-            <span className="superworker-tour-sp-orb" />
-            <span className="superworker-tour-sp-wire"><i className="superworker-tour-sp-spark" /></span>
-            <span className="superworker-tour-sp-orb is-loop">
-              <svg className="superworker-tour-sp-loop-arc" viewBox="0 0 36 20" width="36" height="20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-                <path d="M7 15a11 11 0 0 1 22 0" />
-                <path d="M25.5 12.5 29 15.2l2.2-3.4" />
+          <div className="superworker-tour-sp-visual" aria-hidden="true">
+            <span className="superworker-tour-sp-wire" />
+            <span className="superworker-tour-sp-node-wrap">
+              <svg className="superworker-tour-sp-orbit" viewBox="0 0 56 56">
+                <circle cx="28" cy="28" r="24" fill="none" stroke="currentColor" strokeOpacity="0.22" strokeWidth="1.2" strokeDasharray="3 4" />
+                <path d="M28 4 A24 24 0 0 1 52 28" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                <circle cx="52" cy="28" r="2.6" fill="currentColor" />
               </svg>
+              <span className="superworker-tour-sp-node">
+                <svg viewBox="0 0 18 18" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6.5 6 3.5 9l3 3" />
+                  <path d="M11.5 6l3 3-3 3" />
+                </svg>
+              </span>
             </span>
-            <span className="superworker-tour-sp-wire is-delayed"><i className="superworker-tour-sp-spark" /></span>
-            <span className="superworker-tour-sp-orb is-done">
-              <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3.8 8.3 6.6 11.1 12.2 5.2" />
-              </svg>
-            </span>
+            <span className="superworker-tour-sp-wire" />
           </div>
-          <span className="superworker-tour-sp-desc">{t('tour.preset.code.desc')}</span>
+          <ul className="superworker-tour-sp-bullets">
+            <li>{t('tour.preset.code.b1')}</li>
+            <li>{t('tour.preset.code.b2')}</li>
+            <li>{t('tour.preset.code.b3')}</li>
+          </ul>
         </button>
       </div>
     </section>
@@ -154,8 +158,8 @@ export function TourScenePlus(props: { readonly state: SceneState }): React.Reac
         <div className="superworker-tour-mini-tabs"><span>{t('view.overview')}</span><span>{t('view.nodes')}</span><span>{t('view.issue')}</span><span>{t('tabs.more')}{' ▾'}</span></div>
         <div className="superworker-tour-mini-icons"><i></i><i></i></div>
       </div>
-      <div className="superworker-tour-win superworker-tour-s2-ghost" style={{ left: 22, top: 48, width: 200, height: 110 }}><i style={{ width: '50%' }}></i><i style={{ width: '78%' }}></i><i style={{ width: '64%' }}></i><i style={{ width: '40%' }}></i></div>
-      <div className="superworker-tour-win superworker-tour-s2-ghost" style={{ left: 246, top: 48, width: 180, height: 60 }}><i style={{ width: '60%' }}></i><i style={{ width: '36%' }}></i></div>
+      <div className="superworker-tour-win superworker-tour-s2-ghost" style={{ left: 24, top: 52, width: 230, height: 132 }}><i style={{ width: '50%' }}></i><i style={{ width: '78%' }}></i><i style={{ width: '64%' }}></i><i style={{ width: '40%' }}></i></div>
+      <div className="superworker-tour-win superworker-tour-s2-ghost" style={{ left: 278, top: 52, width: 200, height: 74 }}><i style={{ width: '60%' }}></i><i style={{ width: '36%' }}></i></div>
       <span className="superworker-tour-s2-hint">{t('tour.stage.plus.hint')}</span>
       <div className="superworker-tour-s2-toast"><svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg><span>{t('tour.stage.plus.toast')}</span><code>{'/sw-route'}</code></div>
       <div className="superworker-tour-s2-fab">
@@ -182,9 +186,9 @@ export function TourSceneCurrent(props: { readonly state: SceneState }): React.R
         <div className="superworker-tour-mini-tabs"><span className="is-focus">{t('view.overview')}</span><span>{t('view.nodes')}</span><span>{t('view.issue')}</span><span>{t('tabs.more')}{' ▾'}</span></div>
         <div className="superworker-tour-mini-icons"><i></i><i></i></div>
       </div>
-      <svg className="superworker-tour-s3-links" viewBox="0 0 584 224" preserveAspectRatio="none">
-        <path className="superworker-tour-link is-live" d="M254 178 C292 178 292 81 330 81" />
-        <path className="superworker-tour-link is-live" d="M254 178 C292 178 292 167 330 167" />
+      <svg className="superworker-tour-s3-links" viewBox="0 0 664 268" preserveAspectRatio="none">
+        <path className="superworker-tour-link is-live" d="M294 200 C334 200 334 95 374 95" />
+        <path className="superworker-tour-link is-live" d="M294 200 C334 200 334 197 374 197" />
       </svg>
       <div className="superworker-tour-win superworker-tour-s3-main">
         <div className="superworker-tour-s3-whead"><span className="superworker-tour-ring"></span>{t('tour.stage.current.agent')}<code>{'/sw-conduct'}</code></div>
@@ -222,20 +226,20 @@ export function TourSceneOverview(props: { readonly state: SceneState }): React.
       <div className="superworker-tour-s4-map">
         {/* The viewBox height has to equal the map's own height (the stage minus the band), or the
             links get squashed and miss the node centres. */}
-        <svg className="superworker-tour-s4-links" viewBox="0 0 584 148" preserveAspectRatio="none">
-          <path className="superworker-tour-link is-done" d="M100 64 L124 64" />
-          <path className="superworker-tour-link is-done" d="M208 64 C222 64 222 32 236 32" />
-          <path className="superworker-tour-link is-done" d="M208 64 C222 64 222 96 236 96" />
-          <path className="superworker-tour-link is-live" d="M328 32 C342 32 342 64 356 64" />
-          <path className="superworker-tour-link is-done" d="M328 96 C342 96 342 64 356 64" />
-          <path className="superworker-tour-link is-idle" d="M448 64 L476 64" />
+        <svg className="superworker-tour-s4-links" viewBox="0 0 664 184" preserveAspectRatio="none">
+          <path className="superworker-tour-link is-done" d="M108 85 L136 85" />
+          <path className="superworker-tour-link is-done" d="M224 85 C243 85 243 47 262 47" />
+          <path className="superworker-tour-link is-done" d="M224 85 C243 85 243 123 262 123" />
+          <path className="superworker-tour-link is-live" d="M360 47 C379 47 379 85 398 85" />
+          <path className="superworker-tour-link is-done" d="M360 123 C379 123 379 85 398 85" />
+          <path className="superworker-tour-link is-idle" d="M496 85 L534 85" />
         </svg>
-        <div className="superworker-tour-node" style={{ left: 16, top: 51, width: 84 }}><svg className="superworker-tour-tick" viewBox="0 0 12 12" width="11" height="11"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{t('tour.stage.overview.node.scope')}</div>
-        <div className="superworker-tour-node" style={{ left: 124, top: 51, width: 84 }}><svg className="superworker-tour-tick" viewBox="0 0 12 12" width="11" height="11"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{t('tour.stage.overview.node.design')}</div>
-        <div className="superworker-tour-node is-run" style={{ left: 236, top: 19, width: 92 }}><span className="superworker-tour-ring"></span>{t('tour.stage.current.palette')}</div>
-        <div className="superworker-tour-node" style={{ left: 236, top: 83, width: 92 }}><svg className="superworker-tour-tick" viewBox="0 0 12 12" width="11" height="11"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{t('tour.stage.overview.node.toggle')}</div>
-        <div className="superworker-tour-node is-gate" style={{ left: 356, top: 51, width: 92 }}><span className="superworker-tour-s3-gatedot"></span>{t('tour.stage.overview.node.review')}</div>
-        <div className="superworker-tour-node is-idle" style={{ left: 476, top: 51, width: 84 }}><span className="superworker-tour-hollow"></span>{t('tour.stage.overview.node.release')}</div>
+        <div className="superworker-tour-node" style={{ left: 20, top: 72, width: 88 }}><svg className="superworker-tour-tick" viewBox="0 0 12 12" width="11" height="11"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{t('tour.stage.overview.node.scope')}</div>
+        <div className="superworker-tour-node" style={{ left: 136, top: 72, width: 88 }}><svg className="superworker-tour-tick" viewBox="0 0 12 12" width="11" height="11"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{t('tour.stage.overview.node.design')}</div>
+        <div className="superworker-tour-node is-run" style={{ left: 262, top: 34, width: 98 }}><span className="superworker-tour-ring"></span>{t('tour.stage.current.palette')}</div>
+        <div className="superworker-tour-node" style={{ left: 262, top: 110, width: 98 }}><svg className="superworker-tour-tick" viewBox="0 0 12 12" width="11" height="11"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{t('tour.stage.overview.node.toggle')}</div>
+        <div className="superworker-tour-node is-gate" style={{ left: 398, top: 72, width: 98 }}><span className="superworker-tour-s3-gatedot"></span>{t('tour.stage.overview.node.review')}</div>
+        <div className="superworker-tour-node is-idle" style={{ left: 534, top: 72, width: 88 }}><span className="superworker-tour-hollow"></span>{t('tour.stage.overview.node.release')}</div>
       </div>
       <div className="superworker-tour-s4-list">
         <div className="superworker-tour-ach"><span className="superworker-tour-medal"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>{t('tour.stage.overview.node.toggle')}<span className="superworker-tour-ach-state">{t('state.done')}</span><small>{t('tour.stage.overview.ago.now')}</small></div>
