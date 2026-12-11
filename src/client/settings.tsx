@@ -677,6 +677,13 @@ function ModulesTree(props: {
           min={1}
         />
         <SubPickRow
+          knob="when_shelved"
+          label="config.row.when_shelved.name"
+          desc="config.row.when_shelved.caption"
+          entry={entries['when_shelved']}
+          machine={props.machine}
+        />
+        <SubPickRow
           knob="worktree_mode"
           label="config.row.worktree_mode.name"
           desc="config.row.worktree_mode.caption"
@@ -888,6 +895,22 @@ function ModulesTree(props: {
           entry={entries['test_seconds_limit']}
           machine={props.machine}
           min={1}
+          disabled={!testAuditOn}
+        />
+        <SubPickRow
+          knob="test_audit_delete"
+          label="config.row.test_audit_delete.name"
+          desc="config.row.test_audit_delete.caption"
+          entry={entries['test_audit_delete']}
+          machine={props.machine}
+          disabled={!testAuditOn}
+        />
+        <SubSwitchRow
+          knob="test_audit_split"
+          label="config.row.test_audit_split.name"
+          desc="config.row.test_audit_split.caption"
+          entry={entries['test_audit_split']}
+          machine={props.machine}
           disabled={!testAuditOn}
         />
       </CollapsibleModule>

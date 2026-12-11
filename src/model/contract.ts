@@ -33,6 +33,8 @@ export interface RecordsAtMoment {
    * the reading says so rather than inventing a weight.
    */
   readonly poolWeights?: PoolWeights | null
+  /** Effective project/global fallback for `when_shelved` when a cycle states no policy of its own. */
+  readonly defaultWhenShelved?: 'stop' | 'continue'
   readonly at: Date
 }
 

@@ -295,7 +295,7 @@ export interface PluginContext {
    * `doctor` reports as unserved is not a number here either.
    */
   reading(key: string): Promise<number | null>;
-  /** The ids of the nodes still open (todo) that one plugin identity inserted (the `inserted_by` cell), handed back sorted. */
+  /** The ids of the unresolved nodes (`todo` or `shelved`) that one plugin identity inserted (the `inserted_by` cell), handed back sorted. */
   nodesInsertedBy(identity: string): string[];
   /** Run one plugin command in this process and hand back the text it answers; null when there is no answer (no such command, a failure, not text). */
   capture(argv: readonly string[]): Promise<string | null>;

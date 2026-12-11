@@ -131,13 +131,20 @@ export interface ConfigPlugin {
   readonly switches: readonly string[]
   /** The numeric limit the plugin fires on. */
   readonly limit: string
+  /** Optional secondary knobs owned by the plugin, rendered inline beside its limit when enabled. */
+  readonly extras?: readonly string[]
   /** The parent kit the plugin's declaration hangs it under; absent on a standalone inspection. */
   readonly parent?: string
 }
 
 export const CONFIG_PLUGINS: readonly ConfigPlugin[] = [
   { switches: ['issue_pool', 'issue_repair'], limit: 'issue_pool_weight_limit', parent: 'code' },
-  { switches: ['test_audit'], limit: 'test_seconds_limit', parent: 'code' },
+  {
+    switches: ['test_audit'],
+    limit: 'test_seconds_limit',
+    extras: ['test_audit_delete', 'test_audit_split'],
+    parent: 'code',
+  },
   { switches: ['review_auto'], limit: 'max_review_rounds' },
   { switches: ['file_split'], limit: 'split_line_threshold', parent: 'code' },
 ]
@@ -220,6 +227,7 @@ export interface ConfigAdvanced {
 export interface ConfigPluginPair {
   readonly switchRow: ConfigRow
   readonly limitRow: ConfigRow | null
+  readonly extraRows?: readonly ConfigRow[]
 }
 
 export interface ConfigModules {
@@ -321,6 +329,12 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     caption: 'config.row.parallel.caption',
     kind: 'num',
   },
+  when_shelved: {
+    key: 'when_shelved',
+    name: 'config.row.when_shelved.name',
+    caption: 'config.row.when_shelved.caption',
+    kind: 'pick',
+  },
   issue_repair: {
     key: 'issue_repair',
     name: 'config.row.issue_repair.name',
@@ -351,6 +365,18 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     caption: 'config.row.test_seconds_limit.caption',
     kind: 'num',
   },
+  test_audit_delete: {
+    key: 'test_audit_delete',
+    name: 'config.row.test_audit_delete.name',
+    caption: 'config.row.test_audit_delete.caption',
+    kind: 'pick',
+  },
+  test_audit_split: {
+    key: 'test_audit_split',
+    name: 'config.row.test_audit_split.name',
+    caption: 'config.row.test_audit_split.caption',
+    kind: 'toggle',
+  },
   review_auto: {
     key: 'review_auto',
     name: 'config.row.review_auto.name',
@@ -380,7 +406,7 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
 }
 
 /** The frequent rows of the project page, in the order readers meet them. */
-export const PROJECT_COMMON_KEYS: readonly string[] = ['model', 'parallel', 'max_agents']
+export const PROJECT_COMMON_KEYS: readonly string[] = ['model', 'parallel', 'when_shelved', 'max_agents']
 
 /** The code kit's own knobs, in the order readers meet them; the kit switch leads. */
 export const KIT_KNOB_KEYS: readonly string[] = ['code', 'test_tier', 'doc_sync']
@@ -439,6 +465,8 @@ const KNOWN_LINE_CAPTIONS: Readonly<Record<string, WordKey>> = {
   issue_pool_weight_limit: 'config.line.row.issue_pool_weight_limit.caption',
   test_audit: 'config.line.row.test_audit.caption',
   test_seconds_limit: 'config.line.row.test_seconds_limit.caption',
+  test_audit_delete: 'config.line.row.test_audit_delete.caption',
+  test_audit_split: 'config.line.row.test_audit_split.caption',
   review_auto: 'config.line.row.review_auto.caption',
   max_review_rounds: 'config.line.row.max_review_rounds.caption',
   file_split: 'config.line.row.file_split.caption',
@@ -674,7 +702,18 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
         } else {
           placed.add(reading.limitKey)
         }
-        kitPlugins.push({ switchRow, limitRow })
+        const extraRows: ConfigRow[] = []
+        for (const extraKey of plugin.extras ?? []) {
+          placed.add(extraKey)
+          const extraEntry = entries[extraKey]
+          if (reading.plug.on && extraEntry !== undefined) {
+            const rawExtra = leftoverRowOf(extraKey, extraEntry, scope)
+            const extraRow = reading.plug.gated ? { ...rawExtra, gate: { knob: plugin.parent } } : rawExtra
+            extraRows.push(extraRow)
+            thresholds.push(extraRow)
+          }
+        }
+        kitPlugins.push({ switchRow, limitRow, ...(extraRows.length > 0 ? { extraRows } : {}) })
       }
       continue
     }
@@ -773,8 +812,19 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
         limitRow = reading.plug.gated ? { ...rawLimit, gate: { knob: plugin.parent } } : rawLimit
         thresholds.push(limitRow)
       }
+      const extraRows: ConfigRow[] = []
+      for (const extraKey of plugin.extras ?? []) {
+        placed.add(extraKey)
+        const extraEntry = entries[extraKey]
+        if (reading.plug.on && extraEntry !== undefined && takesLineLayer(extraEntry)) {
+          const rawExtra = leftoverRowOf(extraKey, extraEntry, scope)
+          const extraRow = reading.plug.gated ? { ...rawExtra, gate: { knob: plugin.parent } } : rawExtra
+          extraRows.push(extraRow)
+          thresholds.push(extraRow)
+        }
+      }
       if (takesLineLayer(entries[switchKey])) {
-        kitPlugins.push({ switchRow, limitRow })
+        kitPlugins.push({ switchRow, limitRow, ...(extraRows.length > 0 ? { extraRows } : {}) })
       }
       continue
     }

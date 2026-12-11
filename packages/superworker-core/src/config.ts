@@ -244,8 +244,8 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
     kind: 'word',
     values: ['stop', 'continue'],
     default: 'stop',
-    layers: ['cycle'],
-    summary: 'what this line does when a node comes back not delivered: stop and wait for a person, or mark it shelved and carry on',
+    layers: ['cycle', 'project', 'global'],
+    summary: 'what this line does when a node comes back not delivered: stop and wait for a person, or mark it shelved and carry on; a line that states none inherits the project layer, then the machine layer',
   },
   parallel: {
     kind: 'integer',

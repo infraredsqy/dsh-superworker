@@ -8,7 +8,7 @@
  *
  *     await ctx.knob(name)      the effective value of one knob down the whole chain
  *     await ctx.reading(key)    the number one declared reading answers with (the one the ticket reports)
- *     ctx.nodesInsertedBy(id)   the ids of nodes still open (todo) that one dedupe identity inserted
+ *     ctx.nodesInsertedBy(id)   the ids of unresolved nodes (todo or shelved) that one dedupe identity inserted
  *     ctx.specPath(nodeId)      where one node's spec.md lands (this tree's own layout, not a guess here)
  *     ctx.cycle / ctx.nodeId / ctx.sig / ctx.dag / ctx.target
  *
@@ -63,14 +63,14 @@ function objectOf(value) {
 const PROSE = {
   test_seconds: {
     unit: 's',
-    subject: "the project test suite's full wall clock (seconds)",
+    subject: "the default single-round verification wall clock (seconds)",
     where:
       "the note's `outputs.reading.test_seconds` (measured by the session that ran the " +
-      'full verification)',
+      'default verification command: fast lane if split, otherwise full suite)',
     criterion: "the next closing note's `reading.test_seconds` must be **below**",
     remedy:
-      'run the full verification command the project docs settle on and **measure** it ' +
-      '(never estimate), then report the measured seconds in the note',
+      'run the default verification command the project docs settle on (fast lane if split, ' +
+      'otherwise full suite) and **measure** it (never estimate), then report the measured seconds in the note',
   },
 };
 
@@ -270,6 +270,9 @@ function spec(hit, specPath, base) {
     `- \`method: ${hit.method}\` (how to run it: \`<dshHome>/skills/${hit.method}/SKILL.md\`, the ` +
     `skill root this tree places into, \`~/.dsh/skills\` unless the deployment pins \`DSH_HOME\`; ` +
     'that skill declares who runs it, and this spec only points at it)\n' +
+    '- respect the active `test_audit_delete` (`conservative` / `strict`) and `test_audit_split` (`on` / `off`) ' +
+    'knobs; if those constraints prevent pulling the reading under the line, report `failed` with the measured ' +
+    'seconds and leave this debt out in the open.\n' +
     '\n' +
     '## Completion rule (mechanically judgeable)\n' +
     '\n' +

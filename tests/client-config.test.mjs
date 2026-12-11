@@ -60,6 +60,7 @@ function projectReading(over = {}) {
     model: entry('-', 'default', { layers: ['cycle', 'project'] }),
     max_agents: entry('3', 'default', wide),
     parallel: entry('1', 'default', chain),
+    when_shelved: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
     worktree_mode: entry('fork', 'default', { ...wide, options: ['off', 'fork', 'reuse'] }),
     code: entry('on', 'default', chain),
     test_tier: entry('full', 'default', { ...wide, options: ['full', 'minimal'] }),
@@ -71,6 +72,8 @@ function projectReading(over = {}) {
     issue_pool_weight_limit: entry('-', 'default', { ...dependent, plugin: 'issue', recommended: 40 }),
     test_audit: entry('on', 'default', { ...dependent, plugin: 'test-audit' }),
     test_seconds_limit: entry('-', 'default', { ...dependent, plugin: 'test-audit', recommended: 10 }),
+    test_audit_delete: entry('conservative', 'default', { ...dependent, plugin: 'test-audit', options: ['conservative', 'strict'] }),
+    test_audit_split: entry('on', 'default', { ...dependent, plugin: 'test-audit' }),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
     file_split: entry('on', 'default', { ...dependent, plugin: 'file-split' }),
@@ -85,7 +88,7 @@ function lineReading(over = {}) {
   return {
     parallel: entry('2', 'cycle', chain),
     model: entry('-', 'default', { layers: ['cycle', 'project'] }),
-    when_shelved: entry('stop', 'cycle', { layers: ['cycle'], options: ['stop', 'continue'] }),
+    when_shelved: entry('stop', 'cycle', { ...chain, options: ['stop', 'continue'] }),
     code: entry('on', 'default', chain),
     test_tier: entry('full', 'default', { ...wide, options: ['full', 'minimal'] }),
     doc_sync: entry('on', 'default', chain),
@@ -149,8 +152,8 @@ test('the project page: common rows in the table order, the kit\'s block, the pe
   assert.deepEqual(page.advanced.rows.map((row) => row.key), PROJECT_SETTINGS_KEYS,
     'the initialisation settings are folded, and nothing else is')
   assert.deepEqual(page.advanced.thresholds.map((row) => row.key),
-    ['issue_pool_weight_limit', 'test_seconds_limit', 'max_review_rounds', 'split_line_threshold'],
-    'every enabled plugin states its limit row, in the declaration order')
+    ['issue_pool_weight_limit', 'test_seconds_limit', 'test_audit_delete', 'test_audit_split', 'max_review_rounds', 'split_line_threshold'],
+    'every enabled plugin states its limit and policy rows, in the declaration order')
 })
 
 test('the two review groups never share a block: the node\'s cap and the line\'s acceptance read apart', () => {

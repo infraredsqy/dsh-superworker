@@ -460,6 +460,10 @@ function localizedConfigOption(t: Translate, knob: string, option: string): stri
       stop: 'config.option.when_shelved.stop',
       continue: 'config.option.when_shelved.continue',
     },
+    test_audit_delete: {
+      conservative: 'config.option.test_audit_delete.conservative',
+      strict: 'config.option.test_audit_delete.strict',
+    },
   }
   const key = map[knob]?.[option]
   return key === undefined ? option : t(key)
@@ -556,9 +560,13 @@ function PluginPairRows(props: {
   readonly scope: ConfigScope
   readonly write: Write
 }): React.ReactElement {
-  const { switchRow, limitRow } = props.pair
+  const { switchRow, limitRow, extraRows = [] } = props.pair
   const switchEntry = props.entries[switchRow.key]
-  const showInlineLimit = limitRow !== null && switchEntry?.value === 'on'
+  const inlineRows = [
+    ...(limitRow !== null ? [limitRow] : []),
+    ...extraRows,
+  ]
+  const showInline = inlineRows.length > 0 && switchEntry?.value === 'on'
   return (
     <div className="superworker-cfgmod-pair">
       <Row
@@ -571,18 +579,21 @@ function PluginPairRows(props: {
         scope={props.scope}
         write={props.write}
       />
-      {showInlineLimit ? (
+      {showInline ? (
         <div className="superworker-cfgmod-inline-sub">
-          <Row
-            row={limitRow}
-            entry={props.entries[limitRow.key]}
-            globalEntry={props.globalEntries?.[limitRow.key]}
-            routes={props.routes}
-            revision={props.revision}
-            idPrefix="cfg-note"
-            scope={props.scope}
-            write={props.write}
-          />
+          {inlineRows.map((subRow) => (
+            <Row
+              key={subRow.key}
+              row={subRow}
+              entry={props.entries[subRow.key]}
+              globalEntry={props.globalEntries?.[subRow.key]}
+              routes={props.routes}
+              revision={props.revision}
+              idPrefix="cfg-note"
+              scope={props.scope}
+              write={props.write}
+            />
+          ))}
         </div>
       ) : null}
     </div>
@@ -615,7 +626,11 @@ function ModulesSection(props: {
   const kitKeys = [
     ...(kitSwitch ? [kitSwitch.key] : []),
     ...modules.kitKnobs.map((row) => row.key),
-    ...modules.kitPlugins.flatMap((pair) => (pair.limitRow ? [pair.switchRow.key, pair.limitRow.key] : [pair.switchRow.key])),
+    ...modules.kitPlugins.flatMap((pair) => [
+      pair.switchRow.key,
+      ...(pair.limitRow ? [pair.limitRow.key] : []),
+      ...(pair.extraRows ?? []).map((row) => row.key),
+    ]),
   ]
   const kitOverrideCount = props.scope === 'line'
     ? countOverriddenKeys(kitKeys, props.entries, props.scope, props.globalEntries)

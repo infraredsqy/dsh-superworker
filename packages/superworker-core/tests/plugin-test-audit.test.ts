@@ -115,7 +115,7 @@ describe('insertion at close: only over the line, one live node per cycle', () =
       const rows = await insertedRows(lab);
       expect(rows).toHaveLength(1);
       expect(rows[0]!.title).toBe(
-        "Maintenance: the project test suite's full wall clock (seconds) = 900s, over the line 300s",
+        "Maintenance: the default single-round verification wall clock (seconds) = 900s, over the line 300s",
       );
       expect(rows[0]!.unassigned).toBeUndefined(); // it colored into c1's subgraph
       const record = await lab.superworker.ledger.dag.get(rows[0]!.id);
@@ -177,6 +177,25 @@ describe('insertion at close: only over the line, one live node per cycle', () =
       // That debt stays on the graph by itself, waiting to be closed.
       const open = (await lab.superworker.ledger.dag.list()).find((row) => row.title === 'already open audit debt');
       expect(open!.status).toBe('todo');
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('no duplicate when shelved: a shelved audit node blocks re-insertion until resolved, and completed allows a new insert', async () => {
+    const { lab, nodeId } = await seeded('sw-test-audit-', { reading: { test_seconds: 900 } });
+    try {
+      const debt = (await lab.superworker.ledger.dag.add({ title: 'shelved audit debt', inserted_by: DEDUPE_IDENTITY })).id;
+      await lab.superworker.ledger.dag.setStatus(debt, 'shelved');
+      await closer(lab).close({ cycle: 'c1', node: nodeId });
+      expect(await insertedRows(lab)).toEqual([]);
+
+      // Once resolved (completed), a subsequent crossing inserts a new maintenance node normally.
+      await lab.superworker.ledger.dag.setStatus(debt, 'completed');
+      holdingCycle(lab.root, 'c1', [nodeId]);
+      putSignal(lab.root, 'c1', nodeId, { test_seconds: 900 });
+      await closer(lab).close({ cycle: 'c1', node: nodeId });
+      expect(await insertedRows(lab)).toHaveLength(1);
     } finally {
       lab.cleanup();
     }
@@ -303,5 +322,39 @@ describe('a metric whose declared reading names no source is not judged', () => 
     };
     expect(await impl.offer(ctx)).toBeNull();
     expect(warnings).toEqual([]);
+  });
+});
+
+describe('test-audit policy knobs: test_audit_delete and test_audit_split', () => {
+  it('declares test_audit_delete (conservative/strict, default conservative) and test_audit_split (on/off, default on)', async () => {
+    const lab = makeLab('sw-test-audit-knobs-');
+    try {
+      await lab.superworker.ledger.init({ preset: 'code' });
+      installShipped(lab);
+      const { folders } = await loadPlugins(join(lab.root, 'plugins'));
+      const ctx = createContext({
+        coreWords: CORE_COMMAND_WORDS,
+        root: lab.root,
+        folders,
+        homeDir: lab.home,
+        warnings: [],
+      });
+      expect(await ctx.knob('test_audit_delete')).toBe('conservative');
+      expect(await ctx.knob('test_audit_split')).toBe('on');
+
+      await lab.superworker.config.set('test_audit_delete', 'strict', { project: true });
+      await lab.superworker.config.set('test_audit_split', 'off', { project: true });
+      const updated = createContext({
+        coreWords: CORE_COMMAND_WORDS,
+        root: lab.root,
+        folders,
+        homeDir: lab.home,
+        warnings: [],
+      });
+      expect(await updated.knob('test_audit_delete')).toBe('strict');
+      expect(await updated.knob('test_audit_split')).toBe('off');
+    } finally {
+      lab.cleanup();
+    }
   });
 });

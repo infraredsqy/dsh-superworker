@@ -457,6 +457,19 @@ export async function cycleParallel(
 }
 
 /**
+ * What one line does when a node comes back not delivered, read off the same chain (`resolveConfig`):
+ * the line's own slot when named, then the project layer, the machine layer, and `'stop'` underneath.
+ */
+export async function cycleWhenShelved(
+  root: string,
+  options: CycleChainOptions & { cycle?: string } = {},
+): Promise<'stop' | 'continue'> {
+  const readings = await resolveConfig(root, { homeDir: options.homeDir, cycle: options.cycle });
+  const value = readings['when_shelved']?.value;
+  return value === 'continue' ? 'continue' : 'stop';
+}
+
+/**
  * The model route one line's sessions open with, read off the same chain: the line's own slot when named,
  * then the project layer; nothing anywhere leaves it `undefined`, and the call that opens a session is
  * then the one that decides (`conductor.modelOf`).
@@ -736,10 +749,12 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
    * anywhere" is the absence of the key, which is exactly how a caller reads it.
    */
   async function policySetOf(record: CycleRecord, id: string): Promise<CyclePolicySet> {
+    const whenShelved = await cycleWhenShelved(root, { homeDir: options.homeDir, cycle: id });
     const parallel = await cycleParallel(root, { homeDir: options.homeDir, cycle: id });
     const model = await cycleModel(root, { homeDir: options.homeDir, cycle: id });
     return {
       ...cyclePolicy(record),
+      when_shelved: whenShelved,
       parallel,
       ...(model === undefined ? {} : { model }),
     };

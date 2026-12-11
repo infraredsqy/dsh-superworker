@@ -253,6 +253,23 @@ describe('planning: when to stop', () => {
     expect(plan.node_id).toBe(next.id);
   });
 
+  it('when_shelved=continue inherited from project layer: keeps picking when cycle states no policy', async () => {
+    const root = freshRoot();
+    const superworker = open(root);
+    await superworker.ledger.init();
+    const slips = await superworker.ledger.dag.add({ title: 'slips' });
+    const next = await superworker.ledger.dag.add({ title: 'next' });
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.ledger.cycles.attach('c1', [slips.id, next.id]);
+    await superworker.ledger.cycles.hold('c1', slips.id);
+    await superworker.config.set('when_shelved', 'continue', { project: true });
+    putSignal(root, 'c1', slips.id, 'failed', 'it broke');
+    const plan = await open(root).conductor.next({ after: slips.id });
+    expect(actionOf(plan)).toBe('open_node');
+    if (plan.action !== 'open_node') return;
+    expect(plan.node_id).toBe(next.id);
+  });
+
   it('the plan and the close say the same sentence when the subgraph waits on a dependency, each with its own tail', async () => {
     // One body, one home: the closing answer is the sentence alone, and the plan's stop reason is that
     // same sentence plus what unblocks the pick. A second copy would let the two drift apart.
