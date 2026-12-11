@@ -263,6 +263,23 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
       lab.cleanup();
     }
   });
+
+  it('a when_knob reading off is out of force like an unset one: the slot is not asked', async () => {
+    const lab = makeLab('superworker-add-form-off-');
+    try {
+      await lab.superworker.ledger.init();
+      await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
+      lab.plugin('talker', TALKER_DECL, { 'impl.mjs': TALKER_IMPL });
+      // The knob is written off on the project layer: one in-force rule serves every when_knob
+      // gate, so `off` silences the slot the same way it silences the guides' gate.
+      await lab.superworker.config.set('talker_knob', 'off', { project: true });
+
+      const form = await lab.superworker.conductor.handoffForm({ cycle: 'c1' });
+      expect(form.readings).toEqual([]);
+    } finally {
+      lab.cleanup();
+    }
+  });
 });
 
 describe('conductor.prepare: one dispatch material landed, and no session opened', () => {

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import { SimulatedExecutor } from '../src/executor';
 import { isRecordError } from '../src/errors';
@@ -16,6 +16,22 @@ import { makeLab } from './helpers/plugin-lab';
  * What is locked is the criterion, not the wording: which seam is asked when, what state the line
  * reads as afterwards, and which door refuses until what.
  */
+
+/** How many times each path was read through `fs/promises.readFile` (the mock only counts; it delegates). */
+const readFileProbe = vi.hoisted(() => ({ counts: new Map<string, number>() }));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const realReadFile = actual.readFile as (path: string, options?: unknown) => Promise<Uint8Array>;
+  return {
+    ...actual,
+    readFile: async (path: string, options?: unknown) => {
+      const key = String(path);
+      readFileProbe.counts.set(key, (readFileProbe.counts.get(key) ?? 0) + 1);
+      return realReadFile(path, options);
+    },
+  };
+});
 
 /** A ticket of one cell, laid down the way the handoff verb would. */
 function putSignal(root: string, cycle: string, node: string, status = 'completed'): void {
@@ -357,6 +373,37 @@ describe('the settle four steps: close inserts first, the drain seam behind them
       expect(after.action).toBe('dispatch');
     } finally {
       rmSyncOf(root);
+    }
+  });
+});
+
+describe('one settle, one scan of the plugin directory', () => {
+  it('the drain seam reads the scan the close seam made: the folder is not read a second time in one settle', async () => {
+    const lab = makeLab('superworker-drain-scan-');
+    try {
+      await lab.superworker.ledger.init();
+      const node = (await lab.superworker.ledger.dag.add({ title: 'the last work' })).id;
+      await lab.superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
+      await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done' });
+      lab.plugin('drain', {
+        name: 'drain',
+        summary: 'inserts when the subgraph drains',
+        timing: 'cycle_drain',
+        action: 'insert',
+      }, {
+        'impl.mjs': 'export function offer() { return { title: "drain insert", spec_of: () => "s" }; }\n',
+      });
+      readFileProbe.counts.clear();
+      await lab.superworker.conductor.close({ cycle: 'c1', node });
+      // The close seam and the drain seam sit in one transaction under one lock: the second seam
+      // hands the first seam's assembly over, so a declaration is read once for the whole settle —
+      // not once per seam.
+      const declaration = join(lab.root, 'plugins', 'drain', 'plugin.json');
+      expect(readFileProbe.counts.get(declaration)).toBe(1);
+      // And the round answers as it always did: the drain seam really is asked, and inserts.
+      expect(await titlesOf(lab)).toContain('drain insert');
+    } finally {
+      lab.cleanup();
     }
   });
 });

@@ -469,6 +469,9 @@ export function parse(spec: WordSpec, argv: readonly string[]): ParsedLine {
     const rest = positionalWords.slice(wordAt);
     const verb = rest[0];
     if (verb === undefined) {
+      // The flags the line named are answered before the missing verb is: a `--help` in front of a
+      // verb that never came is the group's own page, and only a flag-less line is the refusal.
+      if (help) return { help: true, values };
       return {
         error: `the following arguments are required: ${subparsers.cellName}`,
       };

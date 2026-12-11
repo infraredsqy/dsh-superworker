@@ -242,35 +242,40 @@ async function runRow(spec: WordSpec, parsed: any, io: WordsIO) {
   return handler(call);
 }
 
-/** The name a group's refusal prints for its sub-command: the group's own `dest`, spelled per group. */
-function groupDestOf(subparsers: any): string {
-  return subparsers.dest ?? subparsers.cellName;
-}
-
 /** One group word: the group's own listing, or the verb it names — then that verb's own line. */
 async function runGroupWord(groupSpec: WordSpec, rest: readonly string[], io: WordsIO) {
   const subparsers = groupSpec.actions().find((action) => action.kind === 'subparsers');
+  // The words in front of the verb are the group line's own: they go through the group row's own
+  // parse, so a `--help` before the verb answers — the verb's page when one is named, the group's
+  // listing when none is — and a flag the group does not take is refused as unrecognized instead of
+  // being silently dropped in front of the verb's own parse. The words after the verb belong to the
+  // verb's own line, as they always did.
   const at = rest.findIndex((word) => !word.startsWith('-'));
+  const headWords = at < 0 ? rest : rest.slice(0, at);
+  const head = headWords.length > 0 ? parse(groupSpec, headWords) : undefined;
+  if (head?.help === true) {
+    const named = at < 0 ? undefined : subparsers?.commands?.find((entry) => entry.word === rest[at]);
+    return { stdout: helpText(named ?? groupSpec) };
+  }
+  if (head?.error !== undefined) return { code: 2, stderr: usageError(groupSpec, head.error) };
   if (at < 0) {
-    if (rest.some((word) => HELP_WORDS.includes(word))) return { stdout: helpText(groupSpec) };
     return {
       code: 2,
-      stderr: usageError(groupSpec, `the following arguments are required: ${subparsers!.cellName}`),
+      stderr: usageError(groupSpec, `the following arguments are required: ${subparsers?.cellName}`),
     };
   }
-  const command = subparsers!.commands!.find((entry) => entry.word === rest[at]);
+  const command = subparsers?.commands?.find((entry) => entry.word === rest[at]);
   if (command === undefined) {
     return {
       code: 2,
       stderr: usageError(
         groupSpec,
-        `argument ${groupDestOf(subparsers)}: invalid choice: '${rest[at]}' ` +
-          `(choose from ${subparsers!.commands!.map((entry) => `'${entry.word}'`).join(', ')})`,
+        `argument ${subparsers?.dest ?? subparsers?.cellName}: invalid choice: '${rest[at]}' ` +
+          `(choose from ${(subparsers?.commands ?? []).map((entry) => `'${entry.word}'`).join(', ')})`,
       ),
     };
   }
-  const parsed = parse(command, rest.slice(at + 1));
-  return runRow(command, parsed, io);
+  return runRow(command, parse(command, rest.slice(at + 1)), io);
 }
 
 /**

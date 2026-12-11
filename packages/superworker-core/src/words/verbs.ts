@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobSpecs, type ConfigLayer, type ConfigLayerName, type KnobSpec } from '../config';
+import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobInForce, knobSpecs, mootOf, type ConfigLayer, type ConfigLayerName, type KnobSpec } from '../config';
 import { readNodeTable } from '../graph';
 import type { DagAddManyRow, LedgerMigrateOptions } from '../ledger';
 import { runMergeDriver } from '../ledgermerge/driver';
@@ -1076,16 +1076,6 @@ function defaultText(spec: KnobSpec, root: string): string {
 }
 
 /**
- * Whether a `when_knob` value in force lets a guide (or any gated cell) through: present on the
- * chain, not `off`, not 0 — the three spellings of "this knob is dormant" across the kinds the
- * settings chain carries (a switch reads off, a count reads 0, an unset-everywhere knob with no
- * factory value reads null).
- */
-function inForce(value: unknown): boolean {
-  return value !== undefined && value !== null && value !== 'off' && value !== 0;
-}
-
-/**
  * `config describe [key ...] [--cycle <id>] [--node <id>] [--global] [--all]`: one scope's knobs in
  * force, and the guides that hold here.
  *
@@ -1172,10 +1162,9 @@ export const configDescribeVerb = run("config describe", async (call) => {
   const dormantOf = (key: string): string | undefined => {
     const holder = owner.get(key);
     if (holder === undefined) {
-      if (key === 'on_review_limit' && effective['node_review_rounds']?.value === 0) {
-        return 'node_review_rounds = 0';
-      }
-      return undefined;
+      // A built-in's dormancy is the engine's own moot rule, read off the same chain reading the
+      // whole word answers from (`on_review_limit` sleeps while `node_review_rounds = 0`).
+      return mootOf(key, effective);
     }
     // A host-disabled plugin's knob is dormant by the disable itself, before any chain question: the
     // plugin is not loaded this round, so nothing of it holds however the layers read.
@@ -1234,9 +1223,9 @@ export const configDescribeVerb = run("config describe", async (call) => {
     const decl = folder.decl;
     if (decl === null || !usable(folder) || chainReasonOf(folder) !== undefined) continue;
     const own = enableKnobOf(decl);
-    if (own !== undefined && !inForce(effective[own]?.value)) continue;
+    if (own !== undefined && !knobInForce(effective[own]?.value)) continue;
     for (const guide of guidesOf(folder)) {
-      if (guide.whenKnob !== '' && !inForce(effective[guide.whenKnob]?.value)) continue;
+      if (guide.whenKnob !== '' && !knobInForce(effective[guide.whenKnob]?.value)) continue;
       const path = resolveGuidePath(folder.folder, guide.path, io.language);
       if (path === undefined) continue;
       guideLines.push(`  ${posix(path)}${guide.summary === '' ? '' : ` — ${guide.summary}`}`);

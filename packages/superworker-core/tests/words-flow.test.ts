@@ -337,3 +337,25 @@ describe('the word table: the listing and the route table are the same words', (
     expect(Object.keys(table)).not.toContain('GROUPS');
   });
 });
+
+describe('the group line: the words in front of the verb are the group\'s own', () => {
+  it('`cycle --help create` answers the verb\'s own page, and a group-level --help with no verb answers the group', async () => {
+    const { io } = project();
+    const helped = await answer(['cycle', '--help', 'create'], io);
+    expect(helped.code).toBe(0);
+    expect(helped.stdout).toContain('usage: cycle create');
+    const group = await answer(['cycle', '--help'], io);
+    expect(group.code).toBe(0);
+    expect(group.stdout).toContain('usage: cycle');
+    expect(group.stdout).toContain('create');
+  });
+
+  it('a flag the group does not take is refused in front of the verb, not silently dropped', async () => {
+    const { io } = project();
+    const refused = await answer(['cycle', '--bogus', 'create', 'x'], io);
+    expect(refused.code).toBe(2);
+    expect(refused.stderr).toContain('unrecognized arguments: --bogus');
+    // The verb was not run: nothing answered for `create`.
+    expect(refused.stdout).toBe('');
+  });
+});

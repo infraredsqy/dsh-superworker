@@ -732,8 +732,10 @@ export function createConductorNamespace(
           let inserted = 0;
           let current = await cycles.show(cycleId);
           // ── step 2: the node-level close seam, asked and landed inside this same lock ──
+          // The seam's assembly is kept for the drain seam below: one transaction, one scan of the
+          // plugin directory — the two seams of a settle read the same folders.
+          const seam = await pluginContext({ cycle: current, nodeId, sig: gate.ticket });
           {
-            const seam = await pluginContext({ cycle: current, nodeId, sig: gate.ticket });
             warnings = seam.warnings;
             const offers = await collectOffers('close', seam.ctx, seam.folders, seam.warnings, false, seam.assembly);
             await landOffers(cycleId, offers, { closed: nodeId, target }, warnings, () => {
@@ -750,7 +752,7 @@ export function createConductorNamespace(
               // of the subgraph instead, so a landed round is the delivered bundle's downstream — the line
               // judged as one — and the map draws it off the line's ends rather than adrift.
               const sinks = cycleSinkIds(current, nodesNow);
-              const drain = await pluginContext({ cycle: current, nodeId: null });
+              const drain = await pluginContext({ cycle: current, nodeId: null }, seam.assembly);
               const drainOffers = await collectOffers('cycle_drain', drain.ctx, drain.folders, drain.warnings, false, drain.assembly);
               warnings = [...warnings, ...drain.warnings];
               await landOffers(cycleId, drainOffers, { closed: sinks, target: null }, warnings, () => {
