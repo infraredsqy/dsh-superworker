@@ -458,6 +458,20 @@ export function requiresOf(folder: PluginFolder): readonly string[] {
     : [];
 }
 
+/**
+ * Whether a plugin's gate reads on with one switch reading: the literal word `off` reads off, every
+ * other reading — `0`, `null`, an unstated one — reads on. The one named reading both gate walks share
+ * (the runtime door in `host.ts` and the ticket walk in `prepare.ts` `mayAsk`), so "is the plugin
+ * switched on" has exactly one spelling.
+ *
+ * Not `config.ts`'s `knobInForce`: that one asks whether a slot is in force *now* (`off`, `0`, and an
+ * unstated value all sleep it — the `when_knob`/guides/describe reading); this one asks only whether
+ * the plugin is on. Two different questions, and neither may stand in for the other.
+ */
+export function pluginGateOn(value: unknown): boolean {
+  return value !== 'off';
+}
+
 function claimedNames(
   folders: readonly PluginFolder[],
   groupKey: string,

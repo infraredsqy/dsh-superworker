@@ -1,7 +1,7 @@
 import type { NormalizedOffer, PluginContext, PluginFolder, PluginTiming } from './types';
 import type { PluginAssembly } from './assembly';
 import { warnLine } from './context';
-import { requiresOf, usable } from './declare';
+import { pluginGateOn, requiresOf, usable } from './declare';
 import { doorOf, doorWarningLine, noDoor, noneThisRound } from './doors';
 import { implOf } from './scan';
 
@@ -43,7 +43,7 @@ async function enabled(folder: PluginFolder, ctx: PluginContext, warnings: strin
   const key = (folder.decl as Record<string, unknown> | null)?.enable_knob;
   if (typeof key !== 'string' || key === '') return true;
   try {
-    return (await ctx.knob(key)) !== 'off';
+    return pluginGateOn(await ctx.knob(key));
   } catch (error) {
     warnings.push(warnLine(folder.name, `could not read its switch ${JSON.stringify(key)}`, error));
     return false;
@@ -88,7 +88,7 @@ async function dependenciesHold(
       warnings.push(warnLine(folder.name, `could not read its parent's switch ${JSON.stringify(parentKey)}`, error));
       return false;
     }
-    if (value === 'off') return false;
+    if (!pluginGateOn(value)) return false;
   }
   return true;
 }

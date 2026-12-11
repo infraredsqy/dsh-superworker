@@ -242,7 +242,7 @@ export function knobOwnersOf(folders: readonly PluginFolder[]): Map<string, Knob
     for (const key of Object.keys(declaredKnobSpecs([folder]))) {
       if (Object.hasOwn(BUILTIN_KNOBS, key)) continue
       if (out.has(key)) continue
-      out.set(key, { plugin: folder.name, requires: requiresOf(decl) ?? [] })
+      out.set(key, { plugin: folder.name, requires: requiresOf(decl as Record<string, unknown>) })
     }
   }
   return out
@@ -270,12 +270,29 @@ export interface KnobOwner {
   readonly requires: readonly string[]
 }
 
-/** The parent plugins one declaration names, as the words it lists; `undefined` when the cell is not that (the engine's own gate judges the shape; this half only bridges it). */
-function requiresOf(decl: { readonly requires?: unknown }): readonly string[] | undefined {
-  const requires = decl.requires
-  if (!Array.isArray(requires)) return undefined
-  const words = requires.filter((word): word is string => typeof word === 'string')
-  return words.length > 0 ? words : undefined
+/**
+ * The parent plugin names one declaration's `requires` cell states, read structurally: an absent or
+ * misshapen cell names none, an empty word inside the list is dropped — the shape the engine's own
+ * reader keeps (`superworker-core` `declare.ts` `requiresOf`), spelled once on the host side here and
+ * shared by both host readers of a decl (the settings reading below, and the skills provider's gate in
+ * `skills/provider.ts`), so one decl answers the same parents whichever door reads it. The engine's own
+ * gate still judges the cell's shape; this half only bridges it.
+ */
+export function requiresOf(decl: Record<string, unknown>): readonly string[] {
+  const requires = decl['requires']
+  return Array.isArray(requires)
+    ? requires.filter((word): word is string => typeof word === 'string' && word !== '')
+    : []
+}
+
+/**
+ * The switch a declaration names as its own (`enable_knob`), when it names one; `undefined` when it
+ * states none and is always on. The one host-side spelling of this decl-unit reading, shared with the
+ * skills provider's gate the same way `requiresOf` above is.
+ */
+export function enableKnobOf(decl: Record<string, unknown>): string | undefined {
+  const key = decl['enable_knob']
+  return typeof key === 'string' && key !== '' ? key : undefined
 }
 
 /**

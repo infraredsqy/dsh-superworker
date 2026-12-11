@@ -11,7 +11,7 @@ import { launchPromptPath, nodeRunDocPath, nodeSpecPath, recordPaths } from './p
 import type { RecordPaths } from './paths';
 import { planNext, promptTextOf, pyList, short } from './planner';
 import { pluginAssemblyOf, type PluginAssembly } from './plugins/assembly';
-import { requiresOf, usable } from './plugins/declare';
+import { pluginGateOn, requiresOf, usable } from './plugins/declare';
 import { declaredKnobSpecs, readingsOf } from './plugins/tables';
 import type { PluginFolder } from './plugins/types';
 import type { CycleRecord, NodeRecord } from './types';
@@ -189,6 +189,10 @@ export async function ticketReadings(
   // The dependency answers are worked out once per plugin: the walk from one declaration visits every
   // ancestor it names, so two slots of one line do not walk the same chain twice.
   const holds = new Map<string, boolean>();
+  // Push-line gate rule ≠ teaching-page supply rule (src/host/skills/provider.ts `foldersInForce`):
+  // this walk asks every visited folder's own switch and gates on `usable` (which asks the disk);
+  // the teaching page asks a folder's own switch only when another present plugin requires it, and
+  // never asks the disk. Two rules on purpose — they keep their separate walks.
   const mayAsk = (name: string): boolean => {
     const known = holds.get(name);
     if (known !== undefined) return known;
@@ -210,7 +214,7 @@ export async function ticketReadings(
         break;
       }
       const key = switchKeyOf(folder);
-      if (key !== '' && effective[key]?.value === 'off') {
+      if (key !== '' && !pluginGateOn(effective[key]?.value)) {
         answer = false;
         break;
       }
