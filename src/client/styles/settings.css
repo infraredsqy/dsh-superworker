@@ -307,39 +307,8 @@
   color: var(--dsw-alias-label-primary);
 }
 
-/* ---- the folded block ----------------------------------------------------------------------
- * A bordered box, one hairline and the shared soft corner: the head is the control (a full-width
- * button), and its body unfolds in place under it. The head never moves when the body does. */
-.superworker-page .superworker-cfgsec.is-advanced {
-  border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm);
-  overflow: hidden;
-}
-
-.superworker-page .superworker-cfgadvhead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
-  padding: 12px 16px;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-
-.superworker-page .superworker-cfgadvhead:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.superworker-page .superworker-cfgadvtext {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
+/* The module card's title words: the name and its one sentence under it. The name is shared by the
+ * row's own label and the card's head, and the warning word rides the card's end. */
 .superworker-page .superworker-cfgadvname {
   font: var(--dsw-font-s-14);
   font-weight: 500;
@@ -359,51 +328,10 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.superworker-page .superworker-cfgadvend {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex: none;
-}
-
 /* The closed block says a limit is missing: the fold must not hide the warning. */
 .superworker-page .superworker-cfgadvwarn {
   font: var(--dsw-font-xxs-12);
   color: var(--superworker-state-gate);
-}
-
-.superworker-page .superworker-cfgchev {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: var(--dsw-alias-label-tertiary);
-  stroke-width: 1.6;
-  transition: transform 0.15s ease;
-}
-
-.superworker-page .superworker-cfgchev.is-open {
-  transform: rotate(180deg);
-}
-
-.superworker-page .superworker-cfgadvbody {
-  padding: 0 16px 6px;
-}
-
-/* The block's own divisions: 项目设定 then the enabled plugins' limits on the project page, the
- * limits alone on a line. The rule between divisions is the only line the body adds. */
-.superworker-page .superworker-cfgsubhead {
-  margin-top: 6px;
-  padding: 12px 0 2px;
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
-  font: var(--dsw-font-xxs-12);
-  font-weight: 500;
-  color: var(--dsw-alias-label-caption);
-}
-
-.superworker-page .superworker-cfgadvbody > .superworker-cfgsubhead:first-child {
-  margin-top: 0;
-  border-top: 0;
 }
 
 /* The state word beside the line picker: which line is in hand, and whether it is in service. In

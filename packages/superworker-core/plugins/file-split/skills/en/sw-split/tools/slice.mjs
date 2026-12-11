@@ -89,10 +89,13 @@ for (let i = 1; i < parts.length; i++) {
     fail(`ranges overlap: ${parts[i - 1].label} [${parts[i - 1].a}, ${parts[i - 1].b}] and ${parts[i].label} [${parts[i].a}, ${parts[i].b}]`);
   }
 }
+// Windows / macOS file systems are case-insensitive: duplicate targets compare lower-cased, so
+// Parser.mjs and parser.mjs count as the same target.
 const seen = new Set();
 for (const p of parts) {
-  if (seen.has(p.file)) fail(`duplicate target file: ${p.file} (one file takes one range; to cut two ranges, split first and join after)`);
-  seen.add(p.file);
+  const key = p.file.toLowerCase();
+  if (seen.has(key)) fail(`duplicate target file: ${p.file} (one file takes one range; to cut two ranges, split first and join after)`);
+  seen.add(key);
 }
 
 const outRoot = join(dirname(sourcePath), plan.outDir);

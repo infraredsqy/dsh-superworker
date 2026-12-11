@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { open, type Superworker } from '../../src/open';
@@ -20,13 +20,95 @@ export interface PluginLab {
   /** Write one plugin folder: a declaration (object or raw text) plus any number of accompanying files. */
   plugin(name: string, decl: unknown, files?: Record<string, string>): string;
   /**
-   * Set up one active cycle in state.json: the items it holds come along, and (unless `nodes` is
-   * given) they are its subgraph too. Pass `nodes` to color more work in (a successor the close will
-   * refill the slot with, for one). The `status` key stays legacy on purpose: the reading must
-   * tolerate a record that carries it.
+   * Stage one line record in state.json — `stageCycle` on this lab's root. The items it holds come
+   * along and (unless `nodes` says otherwise, passed as an array the way earlier cases did) they are
+   * its subgraph too; an options object carries the rest (`since`, `policies`, `path`). The `status`
+   * key stays legacy on purpose: the reading must tolerate a record that carries it.
    */
-  cycle(id: string, holding: string[], nodes?: string[]): void;
+  cycle(id: string, holding: readonly string[], extra?: readonly string[] | CycleStageOptions): void;
   cleanup(): void;
+}
+
+/** One walked step of a line's path, as a staged record spells it. */
+export interface StagedPathStep {
+  readonly node: string;
+  readonly started_at?: string | null;
+  readonly ended_at: string;
+  readonly result: string;
+}
+
+/** The cells a staged line can carry beyond its holding: its subgraph, its claim moment, its tags, its line-layer knobs, its walked path. */
+export interface CycleStageOptions {
+  /** The subgraph the line colors in (default: its holding). */
+  readonly nodes?: readonly string[];
+  /** The claim moment on every holding entry (default: null — the record carries no claim). */
+  readonly since?: string | null;
+  /** The line's tags (default: none). */
+  readonly tags?: readonly string[];
+  /** The line-layer knobs in force for this line. */
+  readonly policies?: Record<string, unknown>;
+  /** The walked rounds behind the line (default: none). */
+  readonly path?: readonly StagedPathStep[];
+}
+
+/**
+ * Lay one line record down in state.json: a record with the same id is replaced, the rest of the
+ * table stays, so a scene can stage several lines one after another. The `status` key stays legacy
+ * on purpose: the reading must tolerate a record that carries it.
+ */
+export function stageCycle(
+  root: string,
+  id: string,
+  holding: readonly string[],
+  options: CycleStageOptions = {},
+): void {
+  const record: Record<string, unknown> = {
+    id,
+    title: `cycle ${id}`,
+    status: 'active',
+    holding: holding.map((node) => ({ id: node, since: options.since ?? null })),
+    path: options.path ?? [],
+    created_at: '2020-01-01T00:00:00Z',
+    updated_at: '2020-01-01T00:00:00Z',
+  };
+  const colored = options.nodes ?? holding;
+  if (colored.length > 0) record.nodes = [...colored];
+  if (options.tags !== undefined) record.tags = [...options.tags];
+  if (options.policies !== undefined) record.policies = options.policies;
+  const path = join(root, '.superworker', 'state.json');
+  const data = existsSync(path)
+    ? (JSON.parse(readFileSync(path, 'utf8')) as { cycles: unknown[] })
+    : { cycles: [] };
+  const rest = data.cycles.filter((entry) => (entry as { id?: unknown } | null)?.id !== id);
+  writeFileSync(path, JSON.stringify({ cycles: [...rest, record] }, null, 2), 'utf8');
+}
+
+/** The cells one dropped ticket can state beyond the default: the verdict word, the words that go with it, and the outputs table as it stands. */
+export interface SignalOptions {
+  readonly status?: 'completed' | 'failed' | 'stopped';
+  readonly summary?: string;
+  readonly outputs?: Record<string, unknown>;
+}
+
+/**
+ * Drop one finished handoff ticket (`signals/<line>/<node>.json`) — the verdict sheet the settle
+ * gate reads. A finished round's ticket answers `completed`, the delivered words, and the delivered
+ * outputs (the node's deliverable path and an empty touched list); pass `status` / `summary` /
+ * `outputs` to lay down a different verdict — given cells stand as spelled, nothing merges under.
+ */
+export function putSignal(root: string, cycle: string, node: string, options: SignalOptions = {}): void {
+  const outputs = options.outputs ?? { deliverable: `.superworker/nodes/${node}/sw-conduct.md`, touched: [] };
+  const path = join(root, '.superworker', 'signals', cycle, `${node}.json`);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(
+    path,
+    JSON.stringify(
+      { cycle, node, status: options.status ?? 'completed', summary: options.summary ?? 'delivered', outputs, timestamp: '2020-01-01T00:00:03Z' },
+      null,
+      2,
+    ),
+    'utf8',
+  );
 }
 
 export function makeLab(prefix: string): PluginLab {
@@ -50,19 +132,8 @@ export function makeLab(prefix: string): PluginLab {
       }
       return folder;
     },
-    cycle(id, holding, nodes) {
-      const colored = nodes ?? holding;
-      const record: Record<string, unknown> = {
-        id,
-        title: `cycle ${id}`,
-        status: 'active',
-        holding: holding.map((node) => ({ id: node, since: null })),
-        path: [],
-        created_at: '2020-01-01T00:00:00Z',
-        updated_at: '2020-01-01T00:00:00Z',
-      };
-      if (colored.length > 0) record.nodes = colored;
-      writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
+    cycle(id, holding, extra) {
+      stageCycle(root, id, holding, Array.isArray(extra) ? { nodes: extra } : extra);
     },
     cleanup() {
       rmSync(root, { recursive: true, force: true });

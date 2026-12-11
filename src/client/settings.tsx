@@ -14,13 +14,13 @@ import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
 import { bridgedSessions } from './session-bridge.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
-import { KIT_DEPENDENT_IDS, UNLIMITED_VALUE } from './config-rows.ts'
+import { KIT_DEPENDENT_IDS, localizedConfigOption, UNLIMITED_VALUE } from './config-rows.ts'
 import { failureOf } from './failure.ts'
 import type { Failure } from './failure.ts'
 import type { Load as LoadOf } from './outcome.ts'
 import { serviceAt } from './data.ts'
 import { injectAt, report, serveOn, type SlotsService } from './context.ts'
-import { localeOf, LOCALE_NS, LocaleProvider, useT, type LocaleSource, type Translate } from './locale.ts'
+import { localeOf, LOCALE_NS, LocaleProvider, useT, type LocaleSource } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 import { failureWord } from './words.ts'
 import { SETTINGS_STYLE_ID, dropStyleTag, ensureStyleTag } from './style-tags.ts'
@@ -46,30 +46,6 @@ export interface SettingsSectionProps {
   readonly source?: PrefsSource | undefined
   readonly locale?: LocaleSource | undefined
   readonly port?: PanelPort | undefined
-}
-
-function localizedOption(t: Translate, knob: string, option: string): string {
-  const map: Readonly<Record<string, Readonly<Record<string, WordKey>>>> = {
-    answer: {
-      plain: 'config.option.answer.plain',
-      technical: 'config.option.answer.technical',
-    },
-    on_review_limit: {
-      stop: 'config.option.on_review_limit.stop',
-      continue: 'config.option.on_review_limit.continue',
-    },
-    test_tier: {
-      full: 'config.option.test_tier.full',
-      minimal: 'config.option.test_tier.minimal',
-    },
-    worktree_mode: {
-      off: 'config.option.worktree_mode.off',
-      fork: 'config.option.worktree_mode.fork',
-      reuse: 'config.option.worktree_mode.reuse',
-    },
-  }
-  const key = map[knob]?.[option]
-  return key === undefined ? option : t(key)
 }
 
 export function SettingsSection(props: SettingsSectionProps): React.ReactElement {
@@ -388,7 +364,7 @@ function SubPickRow(props: {
             <option value="">{t('settings.core.worktree.auto')}</option>
           ) : null}
           {candidates.map((option) => (
-            <option key={option} value={option}>{localizedOption(t, props.knob, option)}</option>
+            <option key={option} value={option}>{localizedConfigOption(t, props.knob, option)}</option>
           ))}
         </select>
       </span>

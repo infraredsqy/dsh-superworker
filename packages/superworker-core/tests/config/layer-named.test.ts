@@ -75,6 +75,27 @@ describe('the layer a write names: one, and never defaulted', () => {
     }
   });
 
+  it('a knob narrowed to a narrow layer alone: a wide read refuses naming that layer\'s own flag', async () => {
+    const { root, config } = await makeProject({
+      node_switch: { kind: 'switch', default: 'on', layers: ['node'], summary: 'declared knob narrowed to the node layer' },
+    });
+    try {
+      // The hint is read off the knob's own accepted layers: a node-layer knob names --node,
+      // never the line layer's word.
+      const refusal = await refusalOf(() => config.get('node_switch'));
+      expect(refusal.code).toBe('layer_not_allowed');
+      expect(refusal.message).toContain('takes only the node layer');
+      expect(refusal.message).toContain('--node <id> names the node');
+      expect(refusal.message).not.toContain('--cycle');
+      // The engine's one cycle-only knob keeps its own word: the hint follows the knob, not a fixed text.
+      const cycleRefusal = await refusalOf(() => config.get('when_shelved'));
+      expect(cycleRefusal.message).toContain('--cycle <id> names the line');
+      expect(cycleRefusal.message).not.toContain('--node');
+    } finally {
+      cleanup(root);
+    }
+  });
+
   it('a name not on the list: get / set / unset all refuse, and the refusal names the keys that can be configured', async () => {
     const { root, config } = await makeProject(DECLARED);
     try {

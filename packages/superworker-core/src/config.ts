@@ -348,6 +348,30 @@ export function acceptedLayers(spec: KnobSpec): readonly ConfigLayerName[] {
 }
 
 /**
+ * Whether a knob's value in force lets a gated cell through — a guide's `when_knob`, a plugin's own
+ * switch: stated on the chain, and neither the switch's `off` nor the count's `0` nor the "nobody
+ * said anything" `null` of a knob without a factory value. Those are the three spellings of "this
+ * knob is dormant" across the kinds the settings chain carries, judged here so every reader keeps
+ * the one rule.
+ */
+export function knobInForce(value: ConfigValue | null | undefined): boolean {
+  return value !== undefined && value !== null && value !== 'off' && value !== 0;
+}
+
+/**
+ * Why one engine knob's cell is moot given the chain's values in force — the reason a dormancy mark
+ * spells, or `undefined` when the knob governs. The engine declares one such rule itself: a review
+ * ceiling of 0 skips the review-fix loop (`node_review_rounds`' summary says so), so
+ * `on_review_limit` — what a node does when the capped rounds end with a critical still open — has
+ * nothing left to govern. The describe listing, the run doc's settings lines and any other reader
+ * of that dormancy ask here, so the rule lives once.
+ */
+export function mootOf(key: string, chain: Readonly<Record<string, ConfigReading>>): string | undefined {
+  if (key === 'on_review_limit' && chain['node_review_rounds']?.value === 0) return 'node_review_rounds = 0';
+  return undefined;
+}
+
+/**
  * One knob of a merged list: only a name the table owns counts. Every object inherits `constructor`,
  * `toString`, `__proto__` and the like, so a membership test that walks the prototype would read those
  * as settings and hand back a function where a value belongs; the table owns the knob list, and nothing
@@ -492,6 +516,15 @@ function layerNotAllowedRefusal(
     path,
     `${key} does not take the ${layer} layer (it takes: ${acceptedLayers(spec).join(', ')}); ${did}`,
   );
+}
+
+/**
+ * The flag spelling that names each narrow layer on a settings line: the hint a wide read's refusal
+ * prints when the knob asked takes no wide layer at all, read off the knob's own accepted layers —
+ * a declaration narrowed to one narrow layer gets that layer's word, never a fixed one.
+ */
+function narrowLayerHints(layers: readonly ConfigLayerName[]): readonly string[] {
+  return layers.map((layer) => (layer === 'cycle' ? '--cycle <id> names the line' : '--node <id> names the node'));
 }
 
 // ── the layer a verb points at ──────────────────────────────────────────────
@@ -1026,12 +1059,13 @@ export function createConfigNamespace(
       if (point === undefined && !acceptedLayers(spec).some((layer) => layer === 'project' || layer === 'global')) {
         // A wide read of a knob that only a narrow layer carries has no answer: the value in force
         // would always be the factory cell, and printing it would dress "not a wide setting" up as a
-        // reading. The refusal names the layer to name instead.
+        // reading. The refusal names the layer to name, in the spelling the knob's own accepted
+        // layers give.
         throw new RecordError(
           'layer_not_allowed',
           paths.configJson,
           `${key} takes only the ${acceptedLayers(spec).join(' / ')} layer: name it to read it ` +
-            '(--cycle <id> names the line).',
+            `(${narrowLayerHints(acceptedLayers(spec)).join(' / ')}).`,
         );
       }
       await resolveReadNode(point, paths);

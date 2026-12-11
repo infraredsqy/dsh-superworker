@@ -31,7 +31,7 @@ When `code = on`, fold these rules into the Execute / Review / Fix supplement:
 
 - **Per-round checks (Execute / Fix)**: run **this project's fast-lane command** (from project docs, never copied from other projects) plus tests covering the files touched in this round; under `minimal`, run the project's defined checks or probes. Full-suite verification at node close belongs to the conductor—subagents do not run it.
 - **Parallel file-group edits**: edit only the assigned file group; do not build, run tests, or commit—leave that to the subsequent serial integration check.
-- **Test discipline**: follow the `full` / `minimal` test-writing rules above; **never weaken assertions or drop tests to bypass failures**. Commands that start services or spawn processes must avoid opening browsers, write temp output to the OS temp directory, and use test ports.
+- **Test discipline**: follow the `full` / `minimal` test-writing rules above; **never weaken assertions or drop tests to bypass failures**. Commands that start services or spawn processes must avoid opening console or popup windows, write temp output to the OS temp directory, and use test ports.
 - **Report item 2**: Execute lists added tests (write "none" under `minimal` if none added).
 
 ## Documentation Sync (`doc_sync`)

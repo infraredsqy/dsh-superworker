@@ -210,13 +210,10 @@ export async function starterPresetStanding(
     document === null || Object.entries(globalFields).some(([key, value]) => document[key] !== value);
   let projectPreset: StarterPresetName | null = null;
   if (document !== null) {
-    for (const name of STARTER_PRESET_NAMES) {
-      const table = STARTER_PRESETS[name];
-      if (Object.entries(table).every(([key, value]) => document[key] === value)) {
-        projectPreset = name;
-        break;
-      }
-    }
+    // The project side answers through the same matcher the global side reads — the guard that
+    // keeps a table carrying `worktree_mode` out of the code preset is the matcher's, so both
+    // sides of the standing give the same fields the same answer.
+    projectPreset = matchStarterPreset(document);
   }
   return { globalPreset, globalFields, projectPreset, differsFromGlobal, missingCode, configUnreadable: unreadable };
 }

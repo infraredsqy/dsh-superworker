@@ -130,6 +130,19 @@ describe('starterPresetStanding: the facts, read only', () => {
     expect(await globalStarterPreset(home)).toBe('general');
   });
 
+  it('the code table with worktree_mode pinned off reads custom on both sides: one matcher answers the project side and the global side alike', async () => {
+    // The global side really holds this shape (code on, worktree_mode pinned), and a project can
+    // state the same table. The matcher's own guard — a table carrying worktree_mode is not the
+    // code preset — has to be the one rule, or the same fields read `code` on one side and custom
+    // on the other and the standing contradicts itself.
+    writeHomeConfig({ starter_preset: 'code', worktree_mode: 'off' });
+    writeProjectConfig(JSON.stringify({ ...STARTER_PRESETS.code, worktree_mode: 'off' }));
+    const standing = await starterPresetStanding(root, { homeDir: home });
+    expect(standing.globalFields).toEqual({ ...STARTER_PRESETS.code, worktree_mode: 'off' });
+    expect(standing.globalPreset).toBeNull();
+    expect(standing.projectPreset).toBe(standing.globalPreset);
+  });
+
   it('the machine knob is the one fact in one place: what the settings chain writes, the standing reads', async () => {
     const config = createConfigNamespace(root, { homeDir: home });
     await config.set('starter_preset', 'code', { global: true });

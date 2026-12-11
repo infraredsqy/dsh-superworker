@@ -25,9 +25,11 @@
  *
  * `offer(ctx)` is the whole contract between it and the core: the insertion wanted right now (title,
  * dedupe identity, body builder, plus its own two lines), or `null` — the common one. It never writes a
- * file, never opens a session, and never throws because a number is missing: the close of a project with
- * no line configured gets `null` here, which is where "a close without the plugin is the same bytes as
- * before" comes from.
+ * file, never opens a session, and never throws because a number is missing: a close whose metric has
+ * no readable number gets `null` here, which is where "a close without the plugin is the same bytes as
+ * before" comes from. The line itself carries a factory default in the declaration (60), so even a
+ * zero-config close asks for the reading and judges against 60; only a metric whose `default` is
+ * `null` closes unasked and unjudged.
  *
  * **A number may be missing, and a number that cannot be read counts as "not known this pass".** The
  * line lives in its own knob (`knobs.test_seconds_limit` in the declaration, judged at whichever layer
@@ -140,8 +142,10 @@ export async function offer(ctx) {
     if (value !== null && value !== undefined) lines.set(metric.line, value);
   }
   if (lines.size === 0) {
-    // Nothing configured at all: the answer of the close is `null`. This is the regression floor: a
-    // project that never configured a line closes the old way.
+    // The declaration states the factory line (60), so even a zero-config close reads a line and
+    // judges against it; "never configured, never asked, never judged" is the shape of a metric
+    // whose `default` is `null`, not this one. This branch answers only when the knob cannot be
+    // read at all — a guard, not a live zero-config path.
     return null;
   }
 

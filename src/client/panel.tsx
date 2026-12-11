@@ -1080,7 +1080,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
 
       {guideOpen ? (
         <TourDialog
-          canStart={workspaceRoot !== null && !pickedNone}
+          canStart={workspaceRoot !== '' && !pickedNone}
           busy={consulting}
           canPreset={!pickedNone}
           onPreset={onGuidePreset}

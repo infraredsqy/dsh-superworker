@@ -44,6 +44,7 @@ import { CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../hos
 import type { CycleState } from '../model/contract.ts'
 import {
   configPageOf,
+  localizedConfigOption,
   overriddenOn,
   pickState,
   routeGroupsOf,
@@ -59,7 +60,7 @@ import {
 import type { PanelPort } from './data.ts'
 import { failureOf } from './failure.ts'
 import type { Outcome } from './failure.ts'
-import { useT, type Translate } from './locale.ts'
+import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 import { lineHover, lineName } from './nodes.ts'
 import type { Load as LoadOf, Note } from './outcome.ts'
@@ -435,34 +436,6 @@ function Section(props: {
       </div>
     </section>
   )
-}
-
-function localizedConfigOption(t: Translate, knob: string, option: string): string {
-  const map: Readonly<Record<string, Readonly<Record<string, WordKey>>>> = {
-    answer: {
-      plain: 'config.option.answer.plain',
-      technical: 'config.option.answer.technical',
-    },
-    on_review_limit: {
-      stop: 'config.option.on_review_limit.stop',
-      continue: 'config.option.on_review_limit.continue',
-    },
-    test_tier: {
-      full: 'config.option.test_tier.full',
-      minimal: 'config.option.test_tier.minimal',
-    },
-    worktree_mode: {
-      off: 'config.option.worktree_mode.off',
-      fork: 'config.option.worktree_mode.fork',
-      reuse: 'config.option.worktree_mode.reuse',
-    },
-    when_shelved: {
-      stop: 'config.option.when_shelved.stop',
-      continue: 'config.option.when_shelved.continue',
-    },
-  }
-  const key = map[knob]?.[option]
-  return key === undefined ? option : t(key)
 }
 
 function countOverriddenKeys(

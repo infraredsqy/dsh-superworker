@@ -6,6 +6,7 @@ import { createConductorNamespace } from '../src/conductor';
 import type { DoctorReport } from '../src/conductor';
 import type { GitResult, GitRunner } from '../src/git';
 import { git, gitRunner as realGit } from './helpers/git-runner';
+import { expectDoctorChecks } from './helpers/doctor';
 import { SLOW } from './helpers/slow';
 
 /**
@@ -219,9 +220,7 @@ describe('the bound on the questions the cell asks git', () => {
     // Bounded, not merely eventual: without the bound this call would never come back at all.
     expect(tookMs).toBeLessThan(2000);
     // The other cells are all there and were really computed, not left behind by the hanging question.
-    expect(report.checks.map((entry) => entry.name)).toEqual([
-      'plugins', 'knobs', 'commands', 'records', 'graph', 'cycles', 'merge-driver',
-    ]);
+    expectDoctorChecks(report);
     expect(report.checks.find((entry) => entry.name === 'records')!.detail).toContain('ledger.init');
     const answerless = report.checks.find((entry) => entry.name === 'merge-driver')!;
     expect(answerless.ok).toBe(false);

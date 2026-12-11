@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createContext } from '../src/plugins/context';
 import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { implOf, loadPlugins } from '../src/plugins/registry';
-import { makeLab, type PluginLab } from './helpers/plugin-lab';
+import { makeLab, stageCycle, type PluginLab } from './helpers/plugin-lab';
 import type { PluginContext } from '../src/plugins/types';
 
 /**
@@ -21,22 +21,6 @@ import type { PluginContext } from '../src/plugins/types';
  */
 
 const SHIPPED = fileURLToPath(new URL('../plugins/issue', import.meta.url));
-
-/** Lay a cycle down in state.json: a coding cycle with the pool line drawn at 5. */
-function holdingCycle(root: string, id: string): void {
-  const record = {
-    id,
-    title: `cycle ${id}`,
-    status: 'active',
-    holding: [],
-    path: [],
-    tags: ['coding'],
-    policies: { issue_pool_weight_limit: 5 },
-    created_at: '2020-01-01T00:00:02Z',
-    updated_at: '2020-01-01T00:00:02Z',
-  };
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
-}
 
 /** Install this repo's copy and take `source` out of the reading's declaration cell. */
 function installWithoutSource(lab: PluginLab): string {
@@ -58,7 +42,8 @@ describe('the issue plugin at the close: a metric with no declared source is not
   beforeEach(async () => {
     lab = makeLab('superworker-issue-offer-');
     await lab.superworker.ledger.init();
-    holdingCycle(lab.root, 'c1');
+    // A coding cycle with the pool line drawn at 5: the tags cell is the fact the close's line layer reads.
+    stageCycle(lab.root, 'c1', [], { tags: ['coding'], policies: { issue_pool_weight_limit: 5 } });
     installWithoutSource(lab);
     warnings = [];
   });

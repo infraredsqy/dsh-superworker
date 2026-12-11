@@ -1,12 +1,12 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isRecordError } from '../src/errors';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
 import { recordPaths } from '../src/paths';
 import { declarationProblems, loadPlugins, usable } from '../src/plugins/registry';
-import { closeInsertDecl, dispatchBlockDecl, makeLab } from './helpers/plugin-lab';
+import { closeInsertDecl, dispatchBlockDecl, makeLab, putSignal } from './helpers/plugin-lab';
 
 /**
  * End to end on two actions: close — the settlement (the verdict goes into path, the hold is
@@ -34,24 +34,6 @@ function greeterFiles(spec: string): Record<string, string> {
   };
 }
 
-/**
- * Lay down a terminal handoff signal (the on-disk shape of the write-side handoff verb; this scene
- * is staged without the public verb).
- */
-function putSignal(root: string, cycle: string, node: string, status = 'completed'): void {
-  const path = join(root, '.superworker', 'signals', cycle, `${node}.json`);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(
-    path,
-    JSON.stringify(
-      { cycle, node, status, summary: 'done', outputs: {}, timestamp: '2026-01-01T00:00:03Z' },
-      null,
-      2,
-    ),
-    'utf8',
-  );
-}
-
 async function seededLab(prefix: string, options: { readonly ticket?: boolean } = {}) {
   const lab = makeLab(prefix);
   await lab.superworker.ledger.init();
@@ -59,7 +41,7 @@ async function seededLab(prefix: string, options: { readonly ticket?: boolean } 
   lab.cycle('c1', [nodeId]);
   // Closing settles against a ticket that has said its result; the dispatch faces (blocked, green)
   // want a node that has not reported yet.
-  if (options.ticket !== false) putSignal(lab.root, 'c1', nodeId);
+  if (options.ticket !== false) putSignal(lab.root, 'c1', nodeId, { summary: 'done', outputs: {} });
   return { lab, nodeId };
 }
 

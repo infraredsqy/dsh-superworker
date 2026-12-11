@@ -74,7 +74,7 @@ Dispatch a removal subagent (default 1; split only for very large change surface
 - **Move**: move slow tests out of the fast lane per the criteria; if no fast/slow split exists and heavy tests cannot be sped up, create a slow lane.
 - **Split**: extract pure-logic fast assertions into the fast lane and keep environment-dependent parts in the slow lane.
 
-**Verification required**: compilation passes and remaining tests pass (or at least no new failures). Follow the `code` plugin's test-tier guide (returned by `config describe` when `code = on`) for commands and tier; when `test-audit` is installed standalone, read the tier via `config get test_tier` and run the project's verification commands. **Measured timings are mandatory**: always report the fast-lane duration (acceptance for compression); in pipeline-node mode, also report the full-suite duration (read by the maintenance-channel completion check). Missing timings means incomplete work.
+**Verification required**: compilation passes and remaining tests pass (or at least no new failures). Follow the `code` plugin's test-tier guide for commands and tier; the tier is always whatever `config describe` / `config get test_tier` answer with the `code` plugin installed—this plugin does not exist apart from the `code` kit. **Measured timings are mandatory**: always report the fast-lane duration (acceptance for compression); in pipeline-node mode, also report the full-suite duration (read by the maintenance-channel completion check). Missing timings means incomplete work.
 
 ### 5. Close out
 

@@ -64,6 +64,7 @@ import { DEFAULT_LANGUAGE, shippedPluginsDir } from '../skill-paths.ts'
 import { absent as persistentReadFailure } from './manifest.ts'
 import { SKILL_NAME, readSkillFile } from './frontmatter.ts'
 import { cleanLegacyPlacement } from './legacy.ts'
+import { enableKnobOf, requiresOf } from '../project-config.ts'
 
 /** The absent-path judgment, under this file's name for it: the one spelling lives in `manifest.ts`. */
 export { persistentReadFailure }
@@ -178,26 +179,17 @@ export function configWriteTouchesCode(argv: readonly string[]): boolean {
   return word === 'config' && (verb === 'set' || verb === 'unset') && key === 'code'
 }
 
-/** The parent plugin names one declaration's `requires` cell states, read structurally the way the reading side reads the same cell. */
-function requiresOf(decl: Record<string, unknown>): readonly string[] {
-  const requires = decl['requires']
-  return Array.isArray(requires)
-    ? requires.filter((word): word is string => typeof word === 'string' && word !== '')
-    : []
-}
-
-/** The switch a declaration names as its own, when it names one (`enable_knob`). */
-function enableKnobOf(decl: Record<string, unknown>): string | undefined {
-  const key = decl['enable_knob']
-  return typeof key === 'string' && key !== '' ? key : undefined
-}
-
 /**
  * The folders whose skills are in force at one workspace: declared folders, filtered by the
  * `requires` chain and — for a plugin another present plugin depends on — by its own switch. See
  * the module comment for the two rules and why they are not one rule.
  */
 function foldersInForce(folders: readonly PluginFolder[], knobs: ReadonlyMap<string, unknown>): readonly PluginFolder[] {
+  /* Teaching-page supply rule ≠ the engine's push-line gate rule (`prepare.ts` `mayAsk`, same reading
+   * as the runtime door in `plugins/host.ts`): this door asks a folder's own switch only when another
+   * present plugin requires it, and never asks the disk (`usable` is not walked here); the push-line
+   * gate asks every visited folder's own switch and gates on `usable`. Those two forks are the whole
+   * difference — the chain walk and the cycle rule below are the same one pass the engine walks. */
   const declared = folders.filter((folder) => folder.decl !== null)
   const byName = new Map(declared.map((folder) => [folder.name, folder] as const))
   const required = new Set(declared.flatMap((folder) => requiresOf(folder.decl as Record<string, unknown>)))

@@ -26,7 +26,7 @@
 - **Do not edit `intention.md` or `spec.md`**: Both are strictly read-only for execution; criteria belong to the conductor and Review.
 - **Do not dispatch subagents**: Execute only your assigned work. If a spec or method skill calls for batching, delegation, or rescoping, stop and return control to the conductor—batch boundaries, cross-round comparisons, and commit timing are conductor responsibilities.
 - **Do not `git commit` or `git push`**: Committing is handled by the conductor at close.
-- **Contain command side effects**: Commands or scripts must avoid opening browsers, write temp output to the OS temp directory, and use test ports when launching local services.
+- **Contain command side effects**: commands and temp-file writes must avoid opening console or popup windows (e.g., never open a browser automatically); write temp output to the OS temp directory, and use test ports when launching local services.
 
 ## Report Structure (Four Items)
 

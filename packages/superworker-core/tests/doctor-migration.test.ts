@@ -6,6 +6,7 @@ import { open } from '../src/open';
 import { RECORD_DIR_NAME } from '../src/paths';
 import { LEGACY_DIR_NAME, legacyRecordDir } from '../src/legacy';
 import { git, gitRunner as realGit } from './helpers/git-runner';
+import { expectDoctorChecks } from './helpers/doctor';
 import { SLOW } from './helpers/slow';
 
 /**
@@ -66,9 +67,7 @@ describe('the record-directory cell: only a recognizable old directory gets one'
     // Green advice is not a red report: the workspace works, it reads one directory only.
     expect(report.ok).toBe(true);
     // The cell sits with the record face, before the merge-driver cell.
-    expect(report.checks.map((entry) => entry.name)).toEqual([
-      'plugins', 'knobs', 'commands', 'records', 'graph', 'cycles', 'record-directory', 'merge-driver',
-    ]);
+    expectDoctorChecks(report, 'record-directory');
   });
 
   it('both directories on disk: the cell stays green, and the refusal is said out loud with an agent to consult', async () => {

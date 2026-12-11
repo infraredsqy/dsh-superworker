@@ -157,12 +157,8 @@ export const zh = {
   'settings.core.worktree.auto': '按仓库自动（有 .git 时 fork，否则 off）',
   /* The folded drawer's machine defaults: the per-node review's two knobs, named by the same words
    * the project configuration page uses, with a machine-flavored sentence under each. */
-  'settings.defaults.label': '通用默认项',
   'settings.defaults.review-rounds.desc': '单节点复审轮数的本机默认值：0 直通，不限则持续到无严重问题（可按项目或管线覆盖）。',
   'settings.defaults.review-limit.desc': '复审到顶仍有未解决项时的默认处理（可按项目或管线覆盖）。',
-  'settings.advanced.label': '高级设置',
-  'settings.advanced.desc': '按需启用或停用工坊内的功能模块。停用后将隐藏对应界面入口与技能，但不删除本地记录。',
-  'settings.advanced.group.kit': '代码工程套件',
   'settings.advanced.group.workspace': '工作区与记录',
   'settings.advanced.group.hooks': '自动巡检',
   'settings.advanced.footer': '更改立即生效；停用后仅隐藏入口与技能，保留已有记录。',
@@ -354,18 +350,9 @@ export const zh = {
   'config.section.node-review.desc': '单节点交付前的内部复审，以及整条管线排空后的终验收',
   'config.section.general': '通用设置',
   'config.section.general.desc': 'Worktree 隔离策略与汇报术语风格',
-  'config.section.auto': '自动巡检',
   'config.section.line.common': '管线常用',
   'config.section.line.modules': '覆写项目模块',
-  'config.section.line.auto': '自动巡检 / 整线终验收',
-  'config.section.advanced': '高级设置',
-  'config.section.advanced.caption': '初始化设定与已启用巡检插件的数值阈值',
-  'config.section.line.advanced': '管线覆盖',
-  'config.section.line.advanced.caption': '当前管线的套件、复审与巡检覆盖',
   'config.section.line.overridden': '已覆写 {count} 项',
-  'config.section.project-settings': '项目设定',
-  'config.section.thresholds': '巡检触发阈值',
-  'config.section.line.thresholds': '巡检阈值覆盖（留空即继承项目）',
   /* The mark's sentence is a hover title, never a second line under the switch: the row keeps one
    * height whether or not the plugin it shows is warning. */
   'config.warning.unset-threshold': '未设阈值，暂不触发',

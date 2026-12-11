@@ -146,7 +146,11 @@ const moduleByName = (holder, name) => [...holder.querySelectorAll('.superworker
 test('no injectInstructions toggle is rendered on the global settings page', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
-    assert.equal(mounted.holder.textContent.includes('向会话上下文注入生效指令'), false)
+    /* Read by field identity, not by wording: each row this page draws carries its key in the
+     * plugin-id marker, so the pref field's absence is judged off the rendered keys. */
+    const rowKeys = [...mounted.holder.querySelectorAll('.superworker-settings-plugin-id')]
+      .map((el) => el.textContent)
+    assert.equal(rowKeys.includes('injectInstructions'), false, 'no settings row is keyed to the injectInstructions pref')
   } finally {
     await mounted.unmount()
   }

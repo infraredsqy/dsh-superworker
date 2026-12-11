@@ -680,7 +680,7 @@ function spec(row, threshold, specPath, fine) {
     'file was evaluated and why it stays whole — the veto carries its conclusion on the ticket, ' +
     'and that close writes the veto memory, so the file stays quiet until it has grown past ' +
     "today's line count (by " + fine.regrowLines + ' lines or by ' + regrowPercent +
-    '%, the `split_regrow_lines` / `split_regrow_ratio` knobs in force). Reporting `completed` here is the designed ' +
+    '%, the `split_regrow_lines` / `split_regrow_ratio` keys in `.superworker/config.json`). Reporting `completed` here is the designed ' +
     'outcome of a "do not split" verdict: the node closes delivered either way, and the line ' +
     'stops for no one.\n' +
     '- **the split exit**: when the verdict is to split, follow the skill to the end — plan, slice, ' +

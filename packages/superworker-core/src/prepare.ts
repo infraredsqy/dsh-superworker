@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { resolveConfig, withNodeLayer } from './config';
+import { knobInForce, mootOf, resolveConfig, withNodeLayer } from './config';
 import type { ConfigReading, ConfigValue } from './config';
 import type { ConductorTarget } from './plan-types';
 import { createCyclesNamespace, cycleHoldingIds, cyclePolicy } from './cycles';
@@ -11,7 +11,7 @@ import { launchPromptPath, nodeRunDocPath, nodeSpecPath, recordPaths } from './p
 import type { RecordPaths } from './paths';
 import { planNext, promptTextOf, pyList, short } from './planner';
 import { pluginAssemblyOf, type PluginAssembly } from './plugins/assembly';
-import { requiresOf, usable } from './plugins/declare';
+import { pluginGateOn, requiresOf, usable } from './plugins/declare';
 import { declaredKnobSpecs, readingsOf } from './plugins/tables';
 import type { PluginFolder } from './plugins/types';
 import type { CycleRecord, NodeRecord } from './types';
@@ -160,10 +160,10 @@ export function handoffTemplate(
  *   is installed, usable, and on with its own switch. A workspace whose kit is off asks nobody to
  *   measure a code-engineering number: the slot's question would hang in a template no plugin of this
  *   line can judge, so `code = off` silences it with the rest.
- * - **The value is in force.** The `when_knob` gate follows `ticket_readings`' own rule: written on
- *   some layer, or the declaration gives a factory default — both count as "in force"; when nobody on
- *   the chain says anything and there is no default, measuring it would be judged by no one, so it is
- *   not asked.
+ * - **The value is in force.** The `when_knob` gate reads the settings chain's one in-force rule
+ *   (`config.ts` `knobInForce`): `off`, `0`, and an unstated value — no layer says anything and no
+ *   factory default stands under it — all leave the slot out, because measuring it would be judged
+ *   by no one.
  *
  * `chain` is the whole-chain reading the caller already resolved (a dispatch preparation reads the chain
  * once for all its slots): handed in, the chain is not read again here and only the named node's own layer
@@ -203,6 +203,10 @@ export async function ticketReadings(
   // The dependency answers are worked out once per plugin: the walk from one declaration visits every
   // ancestor it names, so two slots of one line do not walk the same chain twice.
   const holds = new Map<string, boolean>();
+  // Push-line gate rule ≠ teaching-page supply rule (src/host/skills/provider.ts `foldersInForce`):
+  // this walk asks every visited folder's own switch and gates on `usable` (which asks the disk);
+  // the teaching page asks a folder's own switch only when another present plugin requires it, and
+  // never asks the disk. Two rules on purpose — they keep their separate walks.
   const mayAsk = (name: string): boolean => {
     const known = holds.get(name);
     if (known !== undefined) return known;
@@ -224,7 +228,7 @@ export async function ticketReadings(
         break;
       }
       const key = switchKeyOf(folder);
-      if (key !== '' && effective[key]?.value === 'off') {
+      if (key !== '' && !pluginGateOn(effective[key]?.value)) {
         answer = false;
         break;
       }
@@ -237,8 +241,9 @@ export async function ticketReadings(
   for (const entry of entries) {
     if (!mayAsk(entry.plugin)) continue;
     if (entry.whenKnob !== '') {
-      const reading = effective[entry.whenKnob];
-      if (reading === undefined || reading.value === null || reading.value === undefined) continue;
+      // The one in-force rule the settings chain carries: `off` and `0` sleep a gate the same way
+      // an unstated value does (`config.ts` `knobInForce`).
+      if (!knobInForce(effective[entry.whenKnob]?.value)) continue;
     }
     out.push({ key: entry.key, ask: entry.ask });
   }
@@ -422,7 +427,11 @@ export async function prepareDispatch(
         // question, the workspace carrying code work is. Off or absent, the run doc carries no tier.
         test_tier: nodeChain['code']?.value === 'on' ? nodeChain['test_tier']?.value ?? null : null,
         node_review_rounds: nodeChain['node_review_rounds']?.value ?? null,
-        on_review_limit: nodeChain['node_review_rounds']?.value === 0 ? null : nodeChain['on_review_limit']?.value ?? null,
+        // The capped-rounds dormancy is the engine's own moot rule (`config.ts` `mootOf`): with the
+        // review ceiling at 0 the past-the-ceiling action has nothing to govern, so no line names it.
+        on_review_limit: mootOf('on_review_limit', nodeChain) !== undefined
+          ? null
+          : nodeChain['on_review_limit']?.value ?? null,
         worktree_mode: nodeChain['worktree_mode']?.value ?? null,
         max_agents: nodeChain['max_agents']?.value ?? null,
       },
