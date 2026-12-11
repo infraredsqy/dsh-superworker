@@ -81,7 +81,7 @@ disable-model-invocation: true
 - **凡影响最终交付物或运行时行为的改动一律进图**；仅注释、docstring、格式、纯文档整理等**零行为影响**的小改可走「现在就做」。
 - 当 `code = on` 且 `doc_sync = on` 时，依赖某节点完成后才能同步的工程文档归该节点收尾的 Doc-sync，不走「现在就做」。
 - 若「现在就做」的任务是新节点的前置（如可行性探针、文档追平现状），先执行完再落节点。
-- 决定在当前会话由指挥者带 subagent 直接做完的事**不要写进图**，避免图状态与实际脱节；过程临时文件放 `.tmp/` 或 `.superworker/nodes/<uuid>/temp/`（均已 gitignore）。
+- 决定在当前会话由指挥者带 subagent 直接做完的事**不要写进图**，避免图状态与实际脱节；过程临时文件放 `.tmp/` 或 `.superworker/nodes/<uuid>/temp/`（节点 temp/ 由引擎的 `.superworker/.gitignore` 盖住；`.tmp/` 依赖项目自己的忽略规则，没有时补一行或改用节点 temp/）。
 
 #### 落笔前压缩
 

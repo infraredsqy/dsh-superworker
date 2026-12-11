@@ -86,10 +86,12 @@ for (let i = 1; i < parts.length; i++) {
     fail(`range 重叠：${parts[i - 1].label} [${parts[i - 1].a}, ${parts[i - 1].b}] 与 ${parts[i].label} [${parts[i].a}, ${parts[i].b}]`);
   }
 }
+// Windows / macOS 文件系统不区分大小写：重名判定按小写归一比较，Parser.mjs 与 parser.mjs 算同一目标。
 const seen = new Set();
 for (const p of parts) {
-  if (seen.has(p.file)) fail(`目标文件重复：${p.file}（一个文件只吃一个 range，要拆两段就先切后并）`);
-  seen.add(p.file);
+  const key = p.file.toLowerCase();
+  if (seen.has(key)) fail(`目标文件重复：${p.file}（一个文件只吃一个 range，要拆两段就先切后并）`);
+  seen.add(key);
 }
 
 const outRoot = join(dirname(sourcePath), plan.outDir);

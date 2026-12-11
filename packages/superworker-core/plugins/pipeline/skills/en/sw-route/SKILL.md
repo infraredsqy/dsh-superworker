@@ -81,7 +81,7 @@ Check four things while splitting:
 - **All changes that affect final deliverables or runtime behavior must enter the graph.** Only zero-impact edits (comments, docstrings, formatting, pure doc tidy-ups) qualify for "do it now."
 - When `code = on` and `doc_sync = on`, docs that depend on a node finishing belong to that node's close-out Doc-sync, not "do it now."
 - If "do it now" items are prerequisites for new nodes (e.g., feasibility probes, catching docs up to current state), finish them before writing specs.
-- Work the conductor decides to finish in this session with subagents **must not enter the graph**, to avoid state drift; place temporary artifacts in `.tmp/` or `.superworker/nodes/<uuid>/temp/` (both gitignored).
+- Work the conductor decides to finish in this session with subagents **must not enter the graph**, to avoid state drift; place temporary artifacts in `.tmp/` or `.superworker/nodes/<uuid>/temp/` (the node `temp/` is covered by the engine's `.superworker/.gitignore`; `.tmp/` follows the project's own ignore rules—add an ignore line when it is missing, or use the node `temp/` instead).
 
 #### Pre-Write Compression
 
