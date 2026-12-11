@@ -9,6 +9,15 @@
  * the pool, and the text a person reads. The tables below (FLAGS, SPECS, VERB_ALIASES, RUNNERS,
  * WRITING_VERBS) are this plugin's data; the surface is assembled from them on first use.
  *
+ * One piece here is a copy that is named as one: the guard below — `baseOf` (the base the host hands
+ * in, named as absent when it is not), `usageError` (the refusal class bound to the assembled
+ * surface), and `surfaceOf`'s build-once cache — is written out again in the sibling command words
+ * `spark` and `instruction` (`plugins/spark/tools/commands.mjs`, `plugins/instruction/tools/
+ * commands.mjs`), differing only in the plugin's name. The convergence point is an engine-side seam
+ * (the record base handing each word its own shell), which does not exist yet; until it does the
+ * three stay worded alike and review holds them to it — the convergence is never one plugin
+ * importing the other's file.
+ *
  * A command answers text (what a person reads) or a number (the exit code it asks its caller to
  * leave with), and its two ways of ending are not the same ending: a **usage error** — an unknown
  * verb, a flag the verb does not take, the wrong number of positional arguments, a value outside a
@@ -186,14 +195,23 @@ function get(uid, data) {
   return issue;
 }
 
-/** Build a kebab-case id out of the module and the title (with `--auto-id`). */
-function autoId(item) {
+/**
+ * Build a kebab-case id out of the module and the title (with `--auto-id`). The slug keeps every
+ * Unicode letter or digit — a CJK title reads as words instead of washing away into `untitled` —
+ * and when a title still washes clean away (punctuation only) the id stamps its severity and day
+ * in, so two such findings stay distinguishable rather than sharing one `untitled` name.
+ */
+function autoId(item, moment) {
   const rawModule = pick(item, 'module', 'unknown');
   const mod = String(rawModule === '' ? 'unknown' : rawModule).split('/').join('-');
   const rawTitle = pick(item, 'title', 'untitled');
   const title = String(rawTitle === '' ? 'untitled' : rawTitle).toLowerCase();
-  const slug = title.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-  return slug ? `${mod}-${slug}` : `${mod}-untitled`;
+  const slug = title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  if (slug) return `${mod}-${slug}`;
+  // The batch's moment is the record shape's UTC spelling (`YYYY-MM-DDT…`): its first ten characters
+  // are the day, no clock arithmetic of a second kind.
+  const day = String(moment).slice(0, 10).replaceAll('-', '');
+  return `${mod}-untitled-${pick(item, 'severity', 'P3')}-${day}`;
 }
 
 /** `base`, or `base-2` / `base-3`… when this batch or the pool already holds it (two real findings in one scan, or one this scan is about to re-find). */
@@ -321,14 +339,14 @@ const OWED = new Set(['open', 'acknowledged', 'resolving']);
 /** Still pickable: `top` / `stale` read only these (`resolving` is already in someone's hands). */
 const PICKABLE = new Set(['open', 'acknowledged']);
 
-/** The filter set `list` and `search` share: each filter applies only when the caller spelled it. */
+/** The filter set `list` and `search` share: each filter applies only when the caller spelled it, and every cell is read through `cellOf` — the same reading a count and a printed row take. */
 function filterIssues(issues, options) {
   let out = issues;
-  if (options.status) out = out.filter((issue) => issue.status === options.status);
-  if (options.severity) out = out.filter((issue) => issue.severity === options.severity);
+  if (options.status) out = out.filter((issue) => cellOf(issue, 'status') === options.status);
+  if (options.severity) out = out.filter((issue) => cellOf(issue, 'severity') === options.severity);
   if (options.decision) out = out.filter((issue) => decisionOf(issue) === options.decision);
   if (options.source) out = out.filter((issue) => cellOf(issue, 'source') === options.source);
-  if (options.module) out = out.filter((issue) => String(issue.module ?? '').includes(options.module));
+  if (options.module) out = out.filter((issue) => String(cellOf(issue, 'module')).includes(options.module));
   return out;
 }
 
@@ -418,7 +436,7 @@ async function cmdAddFromFile(args, ctx) {
     let uid = item.id;
     if (!uid) {
       if (args.options.auto_id) {
-        const base = autoId(item);
+        const base = autoId(item, moment);
         uid = freeId(base, named);
         if (uid !== base) out.push(`Auto-id disambiguated: ${row} "${base}" -> "${uid}"`);
       } else {
@@ -919,7 +937,9 @@ async function cmdSearch(args, ctx) {
 
 async function cmdExportPlan(args, ctx) {
   const data = await readPool(ctx.root, ctx.base);
-  const ids = args.positional;
+  // The same reading of one line's ids every other multi-id verb takes: a repeat names one record
+  // once, so `export-plan a a` lays the plan out once.
+  const ids = uniqueIds(args.positional);
   if (ids.length === 0) throw new Error('specify issue IDs to export');
   const sevOrder = severityOrder();
   // One reading of a record's cells: the order and the printed rows both ask `cellOf`, so a cell

@@ -17,7 +17,7 @@ disable-model-invocation: true
 
 | 用户输入示例 | 处理方式 |
 |---|---|
-| 「hover 时高亮盖住了展开箭头」 | **记录**：生成 kebab-case id，执行 `add --severity P3 --decision unknown --source manual --title "<原话>"`，回复「已记：`<id>`」 |
+| 「hover 时高亮盖住了展开箭头」 | **记录**：生成 kebab-case id，执行 `add --id <kebab-case-id> --severity P3 --decision unknown --source manual --title "<原话>"`，回复「已记：`<id>`」 |
 | 「池子里现在有多少」 | **看现状**：执行 `status` + `top --limit 10`，报告总数及按严重度、`source` 的分布 |
 | 「那条修好了」 | **关闭**：用 `search` 定位后执行 `resolve <id>`；存在歧义时列出候选项请用户确认 |
 | 「陪我过一遍 external」 | **裁定**：先复核过滤，再逐批讨论 |

@@ -17,7 +17,7 @@ Pool commands and conventions live in [`../sw-issue-repair/pool.md`](../sw-issue
 
 | User input example | Action |
 |---|---|
-| "the highlight covers the expand arrow on hover" | **Record**: generate a kebab-case id, run `add --severity P3 --decision unknown --source manual --title "<user's words>"`, and reply `recorded: <id>` |
+| "the highlight covers the expand arrow on hover" | **Record**: generate a kebab-case id, run `add --id <kebab-case-id> --severity P3 --decision unknown --source manual --title "<user's words>"`, and reply `recorded: <id>` |
 | "how many issues are in the pool" | **Inspect status**: run `status` + `top --limit 10`, reporting the total and breakdowns by severity and `source` |
 | "that one is fixed" | **Resolve**: locate via `search` → `resolve <id>`; if ambiguous, list candidates for the user to pick |
 | "walk me through the external issues" | **Triage**: review and filter first, then discuss in batches |

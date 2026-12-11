@@ -9,6 +9,15 @@
  * The tables below (FLAGS, SPECS, RUNNERS, WRITING_VERBS) are this plugin's data; the surface is
  * assembled from them on first use.
  *
+ * One piece here is a copy that is named as one: the guard below — `baseOf` (the base the host hands
+ * in, named as absent when it is not), `usageError` (the refusal class bound to the assembled
+ * surface), and `surfaceOf`'s build-once cache — is written out again in the sibling command words
+ * `issue` and `instruction` (`plugins/issue/tools/commands.mjs`, `plugins/instruction/tools/
+ * commands.mjs`), differing only in the plugin's name. The convergence point is an engine-side seam
+ * (the record base handing each word its own shell), which does not exist yet; until it does the
+ * three stay worded alike and review holds them to it — the convergence is never one plugin
+ * importing the other's file.
+ *
  * A spark is **not graph work**: it carries no dependencies, buys no scheduling and never enters
  * `ideas.json`. `add` parks one; `promote` records what it turned into (a node id or a cycle name —
  * the target is the caller's word, stored verbatim; creating that node or cycle is the caller's

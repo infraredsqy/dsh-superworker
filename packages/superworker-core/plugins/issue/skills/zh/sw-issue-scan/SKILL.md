@@ -38,7 +38,7 @@ disable-model-invocation: true
 
 1. 读取所有 `.superworker/meta/scan/*.json`
 2. **去重合并**：若两条发现的 `files` 有交集，且（`functions` 有交集或 `description` 语义相近），合并为一条——保留描述更详细的一份，吸收另一份的 `files` 与 `functions`
-3. **批量入池**：执行 `add --from-file <合并后的>.json --auto-id`（行格式见 [`../sw-issue-repair/pool.md`](../sw-issue-repair/pool.md)「批量操作」一节，禁止逐条 `add`）；跨多文件且需设计新组件的条目另挂 `--plan-path .superworker/issues/specs/<id>.md`
+3. **批量入池**：执行 `add --from-file <合并后的>.json --auto-id`（行格式见 [`../sw-issue-repair/pool.md`](../sw-issue-repair/pool.md)「批量操作」一节，禁止逐条 `add`）；跨多文件且需设计新组件的条目在行文件的对应行写入 `plan_path` 字段
 4. **存活核对**：汇总各 scan 返回的 `alive_ids` → 执行 `mark <ids>`（仅累加 `check_count` 并报告 `candidates`，**绝不改状态**）。关闭条目只能逐条 `resolve <id> --reason`，且仅在该条目有 scan 明确的「三层定位均找不到」报告时执行；刚入库的新条目不在名单中属正常现象
 5. 清理 `.superworker/meta/scan/` 下的临时文件
 6. 汇报：新增 N 条（按严重度分布）、存活核对结果、`candidates` 名单

@@ -9,6 +9,15 @@
  * the text a person reads. The tables below (FLAGS, SPECS, RUNNERS) are this plugin's data; the
  * surface is assembled from them on first use.
  *
+ * One piece here is a copy that is named as one: the guard below — `baseOf` (the base the host hands
+ * in, named as absent when it is not), `usageError` (the refusal class bound to the assembled
+ * surface), and `surfaceOf`'s build-once cache — is written out again in the sibling command words
+ * `issue` and `spark` (`plugins/issue/tools/commands.mjs`, `plugins/spark/tools/commands.mjs`),
+ * differing only in the plugin's name. The convergence point is an engine-side seam (the record base
+ * handing each word its own shell), which does not exist yet; until it does the three stay worded
+ * alike and review holds them to it — the convergence is never one plugin importing the other's
+ * file.
+ *
  * A command answers text (what a person reads) or a number (the exit code it asks its caller to
  * leave with), and its two ways of ending are not the same ending: a **usage error** — a line that
  * names no verb, an unknown verb, a flag the verb does not take, the wrong number of positional
@@ -340,6 +349,15 @@ function retiredLine(count) {
   return `(${count} more entr${count === 1 ? 'y' : 'ies'} on this account carry a retired scope word: kept, read by no view. instruction rm <id> takes one off.)`;
 }
 
+/**
+ * The one line the account views append when a row that is not an entry at all (a `null`, or not an
+ * object) is sitting on the account: every read skips it the way `locate` does — no view
+ * dereferences it — and this is the one place its existence is said out loud.
+ */
+function malformedLine(count) {
+  return `(${count} row${count === 1 ? '' : 's'} on this account ${count === 1 ? 'is' : 'are'} not an entry at all — a null or a non-object, skipped by every read. No verb reaches it; clean the record by hand.)`;
+}
+
 /** One of the account views found nothing: say which of the four states this is. */
 function emptyAccountLines(total, scope, globalTotal) {
   if (total === 0) return NO_RECORD_LINES;
@@ -466,9 +484,20 @@ async function cmdList(args, ctx) {
   const data = await readInstructions(ctx.root, ctx.base);
   /* Retired rows leave every view here: they are not entries a reader could reach, and counting them
    * in a silence's sentence would say "there is something to read" about rows nothing can read. The
-   * account views below still say how many are sitting on the account. */
-  const rows = data.instructions.filter((entry) => !isRetired(entry));
-  const retiredCount = data.instructions.length - rows.length;
+   * account views below still say how many are sitting on the account. A row that is not an entry at
+   * all (a `null`, or not an object) is skipped the same way `locate` skips it — no view
+   * dereferences it — and its count is said out loud beside the retired rows' line below. */
+  const rows = [];
+  let retiredCount = 0;
+  let malformedCount = 0;
+  for (const entry of data.instructions) {
+    if (entry === null || typeof entry !== 'object') {
+      malformedCount += 1;
+      continue;
+    }
+    if (isRetired(entry)) retiredCount += 1;
+    else rows.push(entry);
+  }
   const accountView = all === true || live === true || scope !== undefined;
 
   if (!accountView) {
@@ -507,7 +536,10 @@ async function cmdList(args, ctx) {
   if (all !== true || live === true) cells = cells.filter((entry) => isLive(entry));
   if (scope !== undefined) cells = cells.filter((entry) => entryScope(entry) === scope);
   if (json === true) return jsonText(cells);
-  const tail = retiredCount > 0 ? [retiredLine(retiredCount)] : [];
+  const tail = [
+    ...(retiredCount > 0 ? [retiredLine(retiredCount)] : []),
+    ...(malformedCount > 0 ? [malformedLine(malformedCount)] : []),
+  ];
   if (cells.length === 0) {
     const total = rows.length;
     const globalTotal = rows.filter((entry) => entryScope(entry) === 'global').length;
@@ -515,7 +547,9 @@ async function cmdList(args, ctx) {
   }
   const lines = [];
   for (const entry of cells) {
-    const mark = STATE_MARKS[entry.state] ?? STATE_MARKS.withdrawn;
+    // The mark reads the state the way `isLive` reads it: an old row missing the state is in force,
+    // so it is marked live — the account view must not say ✗ about a row every other read holds live.
+    const mark = isLive(entry) ? STATE_MARKS.live : STATE_MARKS.withdrawn;
     const deliver = DELIVER_WORDS[entry.target] ?? '?';
     lines.push(`${mark} ${entry.id}  [${entry.scope}/${deliver}]  ${entry.text ?? ''}`);
     if (typeof entry.note === 'string' && entry.note !== '') lines.push(`      note: ${entry.note}`);
@@ -526,7 +560,10 @@ async function cmdList(args, ctx) {
 async function cmdResolve(args, ctx) {
   const id = args.positional[0];
   const data = await readInstructions(ctx.root, ctx.base);
-  const hit = data.instructions.find((entry) => entry.id === id);
+  // The same reading of a row `locate` takes: a row that is not an entry at all is skipped, not
+  // dereferenced — an id it cannot carry never existed on this account.
+  const hit = data.instructions
+    .find((entry) => entry !== null && typeof entry === 'object' && entry.id === id);
   if (hit === undefined) throw new Error(`no instruction ${JSON.stringify(id)}`);
   // Resolving touches the state and timestamp cells, plus the note when one is given: text, scope and
   // binding are all kept as they are, and a note that was never given is not cleared.
