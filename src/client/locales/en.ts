@@ -160,13 +160,13 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.plugin.spark.desc': 'Park ideas outside the graph until promoted into pipeline work.',
   'settings.plugin.spark.scope': 'Sparks tab',
   'settings.plugin.review.name': 'Final acceptance',
-  'settings.plugin.review.desc': 'Insert a review node when a line drains before archiving. Off by default; turn it on in Advanced.',
+  'settings.plugin.review.desc': 'Insert a review node when a line drains before archiving.',
   'settings.plugin.review.scope': '1 skill',
   'settings.plugin.file-split.name': 'File split',
-  'settings.plugin.file-split.desc': 'Insert a split node when changed source files exceed the line threshold. Off by default; turn it on in Advanced.',
+  'settings.plugin.file-split.desc': 'Insert a split node when changed source files exceed the line threshold.',
   'settings.plugin.file-split.scope': '1 skill',
   'settings.plugin.test-audit.name': 'Test duration audit',
-  'settings.plugin.test-audit.desc': 'Insert an optimization node when full test suite duration crosses the limit. Off by default; turn it on in Advanced.',
+  'settings.plugin.test-audit.desc': 'Insert an optimization node when full test suite duration crosses the limit.',
   'settings.plugin.test-audit.scope': '1 skill',
   /* The mark on an inspection whose shape is still moving: a word of the reader's language, so each
    * table names the state for itself. It says how settled the feature is, never whether it starts

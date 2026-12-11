@@ -193,13 +193,13 @@ export const zh = {
   'settings.plugin.spark.desc': '暂存图外想法，成熟后再手动转化为管线任务。',
   'settings.plugin.spark.scope': '灵感页',
   'settings.plugin.review.name': '整线终验收',
-  'settings.plugin.review.desc': '管线排空后自动插入验收节点，通过后再归档。默认关闭，在高级设置里开启。',
+  'settings.plugin.review.desc': '管线排空后自动插入验收节点，通过后再归档。',
   'settings.plugin.review.scope': '1 项技能',
   'settings.plugin.file-split.name': '大文件自动拆分',
-  'settings.plugin.file-split.desc': '改动文件超过行数阈值时，自动插入拆分节点。默认关闭，在高级设置里开启。',
+  'settings.plugin.file-split.desc': '改动文件超过行数阈值时，自动插入拆分节点。',
   'settings.plugin.file-split.scope': '1 项技能',
   'settings.plugin.test-audit.name': '测试耗时度量',
-  'settings.plugin.test-audit.desc': '全量测试耗时越线时，自动插入优化节点。默认关闭，在高级设置里开启。',
+  'settings.plugin.test-audit.desc': '全量测试耗时越线时，自动插入优化节点。',
   'settings.plugin.test-audit.scope': '1 项技能',
   /* The mark on an inspection whose shape is still moving: a word of the reader's language, so each
    * table names the state for itself. It says how settled the feature is, never whether it starts
