@@ -55,7 +55,8 @@
  * with the caller's differences hung on two hooks) — and they drop the record-facing halves (no
  * launch prompt to read, no note to write), because a workspace
  * with only the old record directory and one with nothing on its stage have neither to offer. The
- * migration consult's sentence is the engine's ({@link CONSULT_PROMPT}); the standing corner's two
+ * migration consult's sentence is the engine's ({@link CONSULT_PROMPT}), and so is the unassigned
+ * corner's ({@link UNASSIGNED_PROMPT}); the standing corner's two
  * doors open on bare skill invocations, spelled beside their openers.
  */
 import { randomUUID } from 'node:crypto'
@@ -65,7 +66,7 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentOptions, AgentRegistry, AgentSetup } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm/message'
-import { CONSULT_PROMPT, type Executor } from 'superworker-core'
+import { CONSULT_PROMPT, UNASSIGNED_PROMPT, type Executor } from 'superworker-core'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { LAUNCH_PROMPT_FILE, RECORD_LAUNCH } from './contract.ts'
 import type { RecordFailure, RecordRefusalCode } from './failure.ts'
@@ -548,18 +549,10 @@ export function openConductSession(
 }
 
 /**
- * Light-weight prompt for classifying unassigned nodes in the current workspace without pulling in
- * the full `/sw-route` planning skill. The workspace already injects the `superworker` tool entry.
- */
-const UNASSIGNED_PROMPT =
-  'Inspect the unassigned nodes in this workspace using the `superworker` tool (run `dag --help` / ' +
-  '`cycle --help` if needed, then `dag list` and `cycle list`). Review their titles, dependencies, ' +
-  'and existing cycles, and propose to the user how to handle each unassigned node — assign into an ' +
-  'existing cycle, open a new cycle, or shelve/remove it — and wait for user confirmation before ' +
-  'mutating the record.'
-
-/**
- * Open a consult session to classify unassigned nodes in the named workspace.
+ * Open a consult session to classify unassigned nodes in the named workspace: the engine's fixed
+ * unassigned sentence ({@link UNASSIGNED_PROMPT}) goes in as the session's first instruction, the
+ * same road as the migration consult — the sentence is the engine's, and this half carries no copy
+ * of it.
  */
 export function openUnassignedSession(
   ctx: Context,

@@ -53,6 +53,7 @@ import {
   disabledPluginsOf,
   loggerOf,
   logLineOf,
+  messageOf as messageText,
   recordRootOf,
   skillProviderRegistryOf,
   subscribeVolatile,
@@ -60,16 +61,20 @@ import {
 } from '../seams.ts'
 import { PANEL_PREF_FIELDS } from '../settings-fields.ts'
 import { DEFAULT_LANGUAGE, shippedPluginsDir } from '../skill-paths.ts'
+import { absent as persistentReadFailure } from './manifest.ts'
 import { SKILL_NAME, readSkillFile } from './frontmatter.ts'
 import { cleanLegacyPlacement } from './legacy.ts'
+
+/** The absent-path judgment, under this file's name for it: the one spelling lives in `manifest.ts`. */
+export { persistentReadFailure }
 
 /** The name this provider registers under in DSH's registry; a session's catalog read names it as the entries' provider. */
 export const PROVIDER_NAME = 'superworker'
 /** The discovery source the served entries carry: these skills ship inside this package, as DSH's own bundled providers' do. */
 export const SKILL_SOURCE = 'bundled'
 /**
- * The rank the served entries carry, set **below both user roots** — `<dshHome>/skills` at 400
- * (`SKILL_ROOT_RANK`, skill-paths.ts) and `<agentsHome>/skills` at 500 (`OLD_COPIES_RANK`) — so an
+ * The rank the served entries carry, set **below both user roots** — `<dshHome>/skills` at 400 and
+ * `<agentsHome>/skills` at 500, the two user roots' ranks — so an
  * unrecorded same-name copy in either user root loses to the served entry wherever both stand in
  * one registry layer. That restores the standing the replaced placement engineered on purpose: it
  * wrote its files into the 400 root precisely to beat the 500 hand-copies, and the served entries
@@ -256,12 +261,14 @@ async function knobValuesAt(
 }
 
 /**
- * The language one method is served in: the wanted language first, then the two shipped ones (the
- * fallback, then English), then whatever this method does ship — the placement's own rule, kept:
- * a skill in the wrong language is a reader's inconvenience, a missing one is a broken plugin.
+ * The language one method is served in: the default language first, then English, then whatever
+ * this method does ship. The fallback is written flat on purpose — this road carries no
+ * reader-language input (the served set is machine-wide, decided when the line loads), so there is
+ * no "wanted" to honor; the placement's own rule stands: a skill in the wrong language is a
+ * reader's inconvenience, a missing one is a broken plugin.
  */
-function languageOf(available: readonly string[], wanted: string): string | undefined {
-  for (const lang of [wanted, DEFAULT_LANGUAGE, 'en']) {
+function languageOf(available: readonly string[]): string | undefined {
+  for (const lang of [DEFAULT_LANGUAGE, 'en']) {
     if (available.includes(lang)) return lang
   }
   return available[0]
@@ -294,7 +301,7 @@ function chooseSkills(folders: readonly PluginFolder[]): ChosenSkill[] {
   const out: ChosenSkill[] = []
   for (const method of [...byMethod.keys()].sort()) {
     const candidates = byMethod.get(method) ?? []
-    const picked = candidates.find((candidate) => candidate.lang === languageOf(candidates.map((one) => one.lang), DEFAULT_LANGUAGE))
+    const picked = candidates.find((candidate) => candidate.lang === languageOf(candidates.map((one) => one.lang)))
     if (picked !== undefined) out.push(picked)
   }
   return out
@@ -308,11 +315,6 @@ function reportOnce(log: LogFace | undefined): (subject: string, line: string) =
     warned.set(subject, line)
     log?.write('warn', line)
   }
-}
-
-/** An error's own words, or its string form — the one spelling of "say what went wrong" in this half. */
-function messageText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /**
@@ -330,12 +332,15 @@ export function installSkillsProvider(ctx: Context, config?: unknown): SkillsPro
     afterConfigWrite: () => undefined,
     settled: Promise.resolve(),
   }
+  /* The line's settings are kept before the registration is asked for: the session-view diagnostic
+   * reads its disabled set off this keep even when the host answers no registry, so the served list
+   * it judges runs on the line's own settings, not on the factory defaults. */
+  lineConfigs.set(ctx, config ?? null)
   const registry = skillProviderRegistryOf(ctx)
   if (registry === undefined) {
     logLineOf(ctx, 'info', 'plugin skills not served — the host exposes no skill provider registration, so the catalog holds none of this line\'s skills')
     return noOp
   }
-  lineConfigs.set(ctx, config ?? null)
   const log = loggerOf(ctx)
   const report = reportOnce(log)
 
@@ -373,7 +378,7 @@ export function installSkillsProvider(ctx: Context, config?: unknown): SkillsPro
     log?.write('info', `plugin skills legacy placement taken back — ${cleanup.removed.length} file(s) removed; the catalog is served from the shipped folders now`)
   }
   if (cleanup.problems.length > 0) {
-    report('legacy-placement-problems', `plugin skills legacy placement not fully taken back — skill-place-failed: ${cleanup.problems.join('; ')}`)
+    report('legacy-placement-problems', `plugin skills legacy placement not fully taken back — ${cleanup.problems.join('; ')}`)
   }
 
   return {
@@ -431,11 +436,6 @@ function createSkillsProvider(
       return { ...summary, content: reading.value.content }
     },
   }
-}
-
-/** Whether one filesystem refusal says the file is simply not there — a skip that caches fine, unlike one a later read could clear. */
-export function persistentReadFailure(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')
 }
 
 /**

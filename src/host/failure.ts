@@ -57,28 +57,23 @@ export type RecordOutcome =
 export type RecordFailure = Extract<RecordOutcome, { readonly ok: false }>
 
 /**
- * Why installing the shipped plugin skills was refused, as a code rather than a sentence.
+ * Why a skills-layer reading or take-back was refused, as a code rather than a sentence.
  *
- * This is a second vocabulary, deliberately not part of {@link RecordRefusalCode}: that one is what the
- * panel spells, and it is decided while answering a request from a browser. Skills are placed once,
- * when the line loads, before any request exists — nobody reads these codes in a language of their
- * choosing, so they never reach the panel's word tables. What they must be is decidable: a caller
- * (or a log reader) can tell which of the facts went wrong without reading prose.
+ * Placement is gone: the provider registers when the line loads and serves the shipped folders, so
+ * what is left of this vocabulary names the two readings that can still refuse — the session-view
+ * diagnostic (`view.ts`: no registry to read back through, an unreadable catalog, a name shadowed
+ * by a nearer entry) and the legacy take-back (`legacy.ts`, through `manifest.ts`: a placement
+ * record that cannot be trusted, so nothing is overwritten or taken back). Skills serve before any
+ * request exists, so these codes never reach the panel's word tables; nobody reads them in a
+ * language of their choosing. What they must be is decidable: a caller (or a log reader) can tell
+ * which of the facts went wrong without reading prose.
  *
- * `detail` carries the names this half does not own: the plugins and skill names the engine reported,
- * the resolved paths, the two places a shadowed skill was found in.
+ * `detail` carries the names this half does not own: the two places a shadowed skill was found in,
+ * the resolved paths, or another program's own words.
  */
 export type SkillRefusalCode =
   /** The host exposes no skills service, so the session's own catalog view cannot be read. */
   | 'no-skill-registry'
-  /** The package's own plugin directory yields no plugin at all — the skills it should ship are not there. */
-  | 'skills-missing'
-  /** One skill name is shipped by two plugins (the engine's `skillProblems` refuses the set). */
-  | 'skill-conflict'
-  /** A shipped `SKILL.md` cannot be read as a skill, or does not carry the name its folder declares. */
-  | 'skill-unreadable'
-  /** The skill could not be written into the skill root; `detail` names the file and what the filesystem said. */
-  | 'skill-place-failed'
   /** The winning entry for a name, in the view that was read, is not the copy this line placed. */
   | 'skill-shadowed'
   /** The catalog could not be read, so the view's winners cannot be judged. */
@@ -92,28 +87,6 @@ export interface SkillRefusal {
   readonly code: SkillRefusalCode
   readonly detail: string
 }
-
-/**
- * What placing the shipped plugin skills hands back.
- *
- * The outcome says what was **placed**, never what a session sees: placing happens before any
- * session exists, so the only evidence this half can honestly carry is the skill root it wrote and
- * the manifest naming every file it wrote there. Whether the placed copy wins a name in a session's
- * own view is a separate reading ({@link SkillViewOutcome}), taken where a workspace is known.
- *
- * On refusal `detail` names what went wrong; a refusal leaves nothing placed by this attempt, so the
- * caller has no half state to reason about.
- */
-export type SkillsOutcome =
-  | {
-      readonly ok: true
-      readonly names: readonly string[]
-      /** The skill root the skills were placed in (`<dshHome>/skills`). */
-      readonly root: string
-      /** The manifest recording exactly what was placed, so unloading takes back only that. */
-      readonly manifest: string
-    }
-  | SkillRefusal
 
 /**
  * What one session-view diagnostic read of the placed skills returns.

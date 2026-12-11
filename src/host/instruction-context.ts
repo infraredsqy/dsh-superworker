@@ -429,12 +429,21 @@ export function installInstructionContext(ctx: Context, config?: unknown): () =>
         }
         return settled.then(async (result) => {
           let text = ''
-          try {
-            text = await instructionContextTextOf(holder.root, holder.id, disabledPluginsOf(config))
-          } catch {
-            /* The word threw (an unreadable account, a broken argv): carry nothing this step rather
-             * than break somebody else's request. */
-            text = ''
+          if (switchedOn(config)) {
+            try {
+              text = await instructionContextTextOf(holder.root, holder.id, disabledPluginsOf(config))
+            } catch {
+              /* The word threw (an unreadable account, a broken argv): carry nothing this step rather
+               * than break somebody else's request. */
+              text = ''
+            }
+          } else {
+            /* The provider's own gate, asked before the word: with the `instruction` plugin switched
+             * off the word is not run at all — no record open, no mark/view/recheck bracket — and the
+             * listing answers the empty string the provider hands back. The carried entry goes with
+             * it, so a request admission re-reading the provider holds the same nothing. The notice
+             * is this workspace's own fact, not the plugin's word, so it keeps its read below. */
+            carried.delete(carriedKeyOf(holder.root, holder.id))
           }
           let notice = ''
           try {

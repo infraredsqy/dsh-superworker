@@ -964,27 +964,6 @@ export function weightsFolderOf(ctx: unknown): string | null | undefined {
 }
 
 /**
- * Whether one panel preference reads as on, off the line's resolved settings.
- *
- * The panel's switch fields are volatile: on the real host the resolved config hands them over as a
- * stable reference whose `get()` answers the current snapshot (schemastery wraps a volatile field
- * with cosmokit's `createVolatile`, and `apply(ctx, config)` receives that reference) — read at the
- * call, so a flip lands on the next read without a reload. A plain boolean (stand-ins, older hosts
- * that lack `.volatile()`) reads as it is, and an absent surface or an absent field reads as on —
- * the factory default, which every switch in this section carries.
- *
- * This is the one spelling of that read: the injection switch is its one reader.
- */
-export function panelSwitchOn(config: unknown, field: keyof typeof PANEL_PREF_FIELDS): boolean {
-  if (config === null || typeof config !== 'object') return true
-  const held = (config as Record<string, unknown>)[PANEL_PREF_FIELDS[field]]
-  const value = held !== null && typeof held === 'object' && typeof (held as { get?: unknown }).get === 'function'
-    ? (held as { get: () => unknown }).get()
-    : held
-  return value !== false
-}
-
-/**
  * Normalize the list of disabled pluggable plugins off the line's resolved settings.
  * Unwraps a volatile reference when present and keeps only recognized plugin ids in canonical order.
  *

@@ -22,7 +22,8 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { executorOf, openConsultSession, openConductSession, openNodeSession, openRouteSession } from '../src/host/executor.ts'
+import { executorOf, openConsultSession, openConductSession, openNodeSession, openRouteSession, openUnassignedSession } from '../src/host/executor.ts'
+import { UNASSIGNED_PROMPT } from 'superworker-core'
 import { PER_ROOT_STATE_CAP } from '../src/host/bounded-map.ts'
 import { canonicalRootOf } from '../src/host/seams.ts'
 import { PANEL_PREF_DEFAULTS } from '../src/host/settings-fields.ts'
@@ -188,6 +189,24 @@ test('The standing corner: one session per door under this workspace, attached t
     existsSync(join(root, '.superworker', 'meta', 'sessions', 'n1.json')),
     false,
     'a consult names no cell, so it writes no note',
+  )
+})
+
+test('The unassigned door hands over the engine\'s own sentence, verbatim and same-source', async () => {
+  mkdirSync(join(tmpdir(), 'superworker-executor-'), { recursive: true })
+  const root = mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-'))
+  const agents = fakeAgents()
+  const { ctx } = context({ files: {}, agents: agents.registry, sessions: {} })
+
+  const outcome = await openUnassignedSession(ctx, 's1', root)
+
+  assert.equal(outcome.ok, true, JSON.stringify(outcome))
+  assert.equal(agents.created.length, 1, 'the unassigned door opens exactly one session')
+  assert.equal(agents.created[0].followups.length, 1, 'exactly one first instruction')
+  assert.equal(
+    agents.created[0].followups[0].content[0].text,
+    UNASSIGNED_PROMPT,
+    'the first instruction is the engine\'s exported sentence — the host spells no copy of it',
   )
 })
 

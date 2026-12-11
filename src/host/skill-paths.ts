@@ -14,11 +14,6 @@ import { fileURLToPath } from 'node:url'
 /** The language a method is placed in when this half cannot learn the reader's: the shipped tables' own. */
 export const DEFAULT_LANGUAGE = 'zh'
 
-/** The provider's own rank for `<dshHome>/skills` (`USER_DSH_RANK` in `dsh-skill-filesystem`). */
-export const SKILL_ROOT_RANK = 400
-/** The provider's own rank for `<agentsHome>/skills`, where the old hand-copied copies sit. */
-export const OLD_COPIES_RANK = 500
-
 /** The variable under which a deployment pins its DSH home; the provider reads the same one. */
 const DSH_HOME_ENV = 'DSH_HOME'
 /** The DSH home's directory name under the OS home: the provider's own default. */
@@ -48,7 +43,7 @@ export function dshHomeOf(): string {
   return join(homedir(), DSH_HOME_DIR)
 }
 
-/** The skill root this line places into: the provider's `user-dsh` root, rank {@link SKILL_ROOT_RANK}. */
+/** The skill root this line places into: the provider's `user-dsh` root (rank 400). */
 export function skillRootOf(dshHome: string = dshHomeOf()): string {
   return join(dshHome, 'skills')
 }

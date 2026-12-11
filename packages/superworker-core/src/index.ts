@@ -109,11 +109,13 @@ export type {
 
 /* The one module that still knows the old record directory: the facts a workspace that ran the
    pipeline before the rename can be asked — is one here, can it be recognised, may it move — plus
-   the fixed sentence the panel's link hands to an agent. Nothing else in the package spells that
-   directory; a reader that must act on it asks here. */
+   the two fixed sentences the panel hands to an agent (the migration consult's, and the unassigned
+   corner's). Nothing else in the package spells that directory; a reader that must act on it asks
+   here. */
 export {
   CONSULT_PROMPT,
   LEGACY_DIR_NAME,
+  UNASSIGNED_PROMPT,
   hasLegacyRecord,
   isRecognizableLegacyRecord,
   legacyRecordDir,

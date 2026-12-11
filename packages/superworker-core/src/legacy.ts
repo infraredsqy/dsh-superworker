@@ -175,3 +175,17 @@ export async function migrationPreconditions(
  */
 export const CONSULT_PROMPT =
   '/sw-route 本工作区的记录目录已由 .pf 更名为 .superworker。请先解释这次变更的影响，再完成迁移。';
+
+/**
+ * The standing corner's unassigned-classification sentence, spelled here beside the migration
+ * consult's so the panel carries no copy of it: one fixed instruction the host hands a fresh
+ * session when the overview's unassigned gate is pressed, naming the tool and the two reading
+ * words it may run. It judges nothing here — proposing how each unassigned node is handled is the
+ * session's own conversation with its reader.
+ */
+export const UNASSIGNED_PROMPT =
+  'Inspect the unassigned nodes in this workspace using the `superworker` tool (run `dag --help` / ' +
+  '`cycle --help` if needed, then `dag list` and `cycle list`). Review their titles, dependencies, ' +
+  'and existing cycles, and propose to the user how to handle each unassigned node — assign into an ' +
+  'existing cycle, open a new cycle, or shelve/remove it — and wait for user confirmation before ' +
+  'mutating the record.';

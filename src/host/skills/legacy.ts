@@ -26,6 +26,7 @@
  */
 import { rmSync, rmdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { messageOf as messageText } from '../seams.ts'
 import { MANIFEST_DIR, dshHomeOf, manifestPathOf, skillRootOf } from '../skill-paths.ts'
 import { absent, placedSkills, type PlacedSkill } from './manifest.ts'
 
@@ -51,11 +52,6 @@ function rmdirIfEmpty(dir: string, problems: string[]): void {
 /** A directory that could not be removed because something is still in it: nobody else's file is at fault, and nothing more can be taken back. */
 function notEmpty(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOTEMPTY'
-}
-
-/** An error's own words, or its string form — the one spelling of "say what went wrong" in this half. */
-function messageText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /**

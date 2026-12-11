@@ -6,7 +6,6 @@
  * rather than by a YAML library because the provider's vocabulary is flat: a `key: value` cell per
  * line, the two invocation keys honoured, everything else left alone.
  */
-import { readFileSync } from 'node:fs'
 
 /** The skill-name shape DSH's provider accepts: kebab-case, the name it keys the catalog by. */
 export const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
@@ -109,16 +108,5 @@ export function readSkillFile(text: string): SkillFileReading {
        * layer must not touch is the text the model will read. */
       content: lines.slice(closing + 1).join('\n'),
     },
-  }
-}
-
-/** One flat `.md` skill's name, read off a file; `undefined` when the file is not a skill this layer can name. */
-export function skillNameOfFile(file: string): string | undefined {
-  try {
-    const reading = readSkillFile(readFileSync(file, 'utf8'))
-    return reading.ok ? reading.value.name : undefined
-  } catch {
-    /* An unreadable file is not a skill this layer can name, so it cannot be a collision with one. */
-    return undefined
   }
 }

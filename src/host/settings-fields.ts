@@ -160,8 +160,8 @@ export const AUX_VIEW_IDS: readonly ViewId[] = TAB_VIEW_IDS.filter((id) => !ANCH
 /**
  * The shape before anything has been recorded.
  *
- * Six fields have no row in the settings page, for two reasons. `lastTab` is the
- * view the panel was last left on, which the panel writes back on every switch —
+ * Seven fields have no row in the settings page. Six by the standing rule:
+ * `lastTab` is the view the panel was last left on, which the panel writes back on every switch —
  * it is the panel's memory of where it was, not a choice to offer (a row for it
  * would be overwritten by the next click anyway), and `nodeMode` is the same
  * memory for the node page's two drawings; `guideSeen` is that kind of field
@@ -174,9 +174,11 @@ export const AUX_VIEW_IDS: readonly ViewId[] = TAB_VIEW_IDS.filter((id) => !ANCH
  * still get a factory default here and the answer survives a reload, exactly as
  * the map's lens does.
  *
- * The injection switch defaults to on: a workspace that holds standing
- * constraints carries them without anyone visiting the settings page first,
- * and the row is there for the one who wants silence.
+ * The seventh, `injectInstructions`, is a legacy no-op: the injection switch it
+ * once offered is retired — no row renders for it any more, and the host reads
+ * it as a gate nowhere (the instruction listing is governed by the instruction
+ * plugin's own switch, `disabledPlugins`). The field and its factory default stay
+ * only so an older settings document still loads.
  */
 export const PANEL_PREF_DEFAULTS = {
   lastTab: 'overview',
@@ -199,6 +201,8 @@ export const PANEL_PREF_DEFAULTS = {
   /* A spark that was turned into graph work or set aside is no longer a candidate for the next plan:
    * the pool opens on what still waits on a decision, and the history is the reader's ask. */
   showClosedSparks: false,
+  /* Legacy no-op: the injection switch is retired, and this cell only keeps an older settings
+   * document loadable. */
   injectInstructions: true,
   /* The three inspections that spend the reader's own tokens -- the acceptance review, the file
    * split and the test audit -- start uninstalled. Installing one is a machine-wide act (this

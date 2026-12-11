@@ -610,7 +610,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * directory is required.
    * @param workspaceRoot - The workspace root to resolve against; an empty string falls back to the session's root or home directory.
    */
-   async setGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string): Promise<RecordOutcome> {
+  async setGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string): Promise<RecordOutcome> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
     const root = await this.#globalRoot(sessionId, argument)
@@ -639,34 +639,95 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   }
 
   /**
+   * One stretch of settings lines, landed and read whole: every line is attempted, each landing is
+   * kept (and the `code` hook told, as any landed write is), and the read names both halves — the
+   * keys that landed and the keys the words layer refused, with its own words — so a refusal never
+   * strands a silent half state. The engine validates a line before it writes, so a refused line
+   * lands nothing of its own.
+   *
+   * A true private, like the write path's `#superworker`: the endpoint table's missing-registration
+   * scan reads the prototype, and this is no endpoint of its own.
+   * @param root - The root the lines answer at.
+   * @param lines - The word lines; each an ordinary `config set|unset <key> …`, so the key is the third cell.
+   */
+  async #landAll(root: string, lines: readonly (readonly string[])[]): Promise<{
+    readonly said: string
+    readonly landed: readonly string[]
+    readonly refused: readonly { readonly key: string; readonly detail: string }[]
+  }> {
+    const said: string[] = []
+    const landed: string[] = []
+    const refused: { key: string; detail: string }[] = []
+    for (const line of lines) {
+      const outcome = await runWords(root, line)
+      const key = line[2] ?? ''
+      if (outcome.ok) {
+        if (outcome.text.length > 0) said.push(outcome.text)
+        landed.push(key)
+        if (configWriteTouchesCode(line)) this.#afterConfigWrite?.(line)
+      } else {
+        refused.push({ key, detail: outcome.detail ?? '(the words layer said nothing)' })
+      }
+    }
+    return { said: said.join('\n'), landed, refused }
+  }
+
+  /**
+   * The refusal a partially landed stretch answers with: which keys landed, and what the words
+   * layer said about the keys it refused. The pump is stirred first — some keys did land, and the
+   * panel watching this root should see them now, not on its next own wake.
+   *
+   * A true private, like the write path's `#superworker`.
+   */
+  #landingRefused(
+    root: string,
+    landed: readonly string[],
+    refused: readonly { readonly key: string; readonly detail: string }[],
+  ): RecordOutcome {
+    this.#pump.stir(root)
+    const said = [
+      landed.length === 0 ? 'nothing landed' : `landed: ${landed.join(', ')}`,
+      `refused: ${refused.map((one) => `${one.key} — ${one.detail}`).join(', ')}`,
+    ]
+    return { ok: false, code: 'tool-refused', detail: said.join('; ') }
+  }
+
+  /**
    * Apply a starter preset (`code` or `general`) onto the machine's global layer, writing all
    * preset fields against the full declaration (including `review_auto` even if `review` is
    * uninstalled) and unsetting global `worktree_mode` when switching to `code`.
+   *
+   * The three preset gates share one policy: every field line is attempted, and the preset cell is
+   * the stretch's last word, not a step mid-way — it lands only when every field did. A refusal
+   * names the keys that already landed next to the ones the words layer refused, so a half state is
+   * never silent.
    */
   async applyGlobalPreset(sessionId: SessionId, workspaceRoot: string, preset: string): Promise<RecordOutcome> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
     if (!starterPresetNamed(preset)) return { ok: false, code: 'arg-not-allowed', detail: 'preset' }
     const root = await this.#globalRoot(sessionId, argument)
-    const lines: (readonly string[])[] = [
-      ...Object.entries(STARTER_PRESETS[preset]).map(([key, value]) => ['config', 'set', key, String(value), '--global']),
-      ['config', 'set', 'starter_preset', preset, '--global'],
-      ...(preset === 'code' ? [['config', 'unset', 'worktree_mode', '--global']] : []),
+    const fields = Object.entries(STARTER_PRESETS[preset]).map(([key, value]) => ['config', 'set', key, String(value), '--global'] as const)
+    const fieldsLanding = await this.#landAll(root, fields)
+    if (fieldsLanding.refused.length > 0) return this.#landingRefused(root, fieldsLanding.landed, fieldsLanding.refused)
+    const tail = [
+      ['config', 'set', 'starter_preset', preset, '--global'] as const,
+      ...(preset === 'code' ? [['config', 'unset', 'worktree_mode', '--global'] as const] : []),
     ]
-    const said: string[] = []
-    for (const line of lines) {
-      const outcome = await runWords(root, line)
-      if (!outcome.ok) return outcome
-      if (outcome.text.length > 0) said.push(outcome.text)
-      if (configWriteTouchesCode(line)) this.#afterConfigWrite?.(line)
+    const tailLanding = await this.#landAll(root, tail)
+    if (tailLanding.refused.length > 0) {
+      return this.#landingRefused(root, [...fieldsLanding.landed, ...tailLanding.landed], tailLanding.refused)
     }
     this.#pump.stir(root)
+    const said = [fieldsLanding.said, tailLanding.said].filter((text) => text.length > 0)
     return { ok: true, text: said.join('\n') }
   }
 
   /**
    * Reset all machine-layer overrides back to factory defaults (`config unset <key> --global`
-   * against the full declaration).
+   * against the full declaration). The three preset gates share one policy: every key is attempted
+   * and the per-key results collected, so a refusal names the keys whose unset landed beside the
+   * ones the words layer refused — a half reset is never silent.
    */
   async resetGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<RecordOutcome> {
     const argument = rootArgumentOf(workspaceRoot)
@@ -680,16 +741,11 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
         if (entry.layer === 'global') keys.add(key)
       }
     }
-    const said: string[] = []
-    for (const key of keys) {
-      const line = ['config', 'unset', key, '--global']
-      const outcome = await runWords(root, line)
-      if (!outcome.ok) return outcome
-      if (outcome.text.length > 0) said.push(outcome.text)
-      if (configWriteTouchesCode(line)) this.#afterConfigWrite?.(line)
-    }
+    const lines = [...keys].map((key) => ['config', 'unset', key, '--global'] as const)
+    const landing = await this.#landAll(root, lines)
+    if (landing.refused.length > 0) return this.#landingRefused(root, landing.landed, landing.refused)
     this.#pump.stir(root)
-    return { ok: true, text: said.join('\n') }
+    return { ok: true, text: landing.said }
   }
 
   /**
@@ -700,6 +756,10 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * so the facts and the write describe one config.
    *
    * The parameter list stays on one line with no trailing comma, same reason as `read`.
+   *
+   * The three preset gates share one policy here too: every field line is attempted, and a refusal
+   * names the fields that already landed beside the ones the words layer refused — a half backfill
+   * is never silent.
    * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
    * @param preset - The starter preset whose fields to land (`code`, `general`, or `custom`).
    */
@@ -711,15 +771,10 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     const lines = preset === 'custom'
       ? backfillProjectFieldsLines(await effectiveGlobalStarterFields())
       : backfillProjectPresetLines(preset)
-    const said: string[] = []
-    for (const line of lines) {
-      const outcome = await runWords(root, line)
-      if (!outcome.ok) return outcome
-      if (outcome.text.length > 0) said.push(outcome.text)
-      if (configWriteTouchesCode(line)) this.#afterConfigWrite?.(line)
-    }
+    const landing = await this.#landAll(root, lines)
+    if (landing.refused.length > 0) return this.#landingRefused(root, landing.landed, landing.refused)
     this.#pump.stir(root)
-    return { ok: true, text: said.join('\n') }
+    return { ok: true, text: landing.said }
   }
 
   /**
