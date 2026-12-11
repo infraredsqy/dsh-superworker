@@ -575,9 +575,13 @@
   opacity: 0.48;
 }
 
+/* 数字框的壳：fieldset 自带的框线和内边距摘掉，宽度只由里面那只定宽的计数框决定。`flex: none` 是这条
+ * 规则的要点——壳里子项的宽度是写死的，壳一旦被当成可压缩的弹性项分走收缩量，收缩只落在壳的边框盒
+ * 上，计数框就顶出壳外、越过整行的右缘（说明文字长的那行最先露出来）。让壳不参与收缩，收缩量全部归
+ * 说明文字那一列，与右侧是下拉框的那些行右缘对齐。 */
 .superworker-settings-page .superworker-settings-gate {
+  flex: none;
   border: 0;
   padding: 0;
   margin: 0;
-  min-width: 0;
 }
