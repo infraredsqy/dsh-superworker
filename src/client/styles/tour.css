@@ -15,7 +15,6 @@
   background: var(--dsw-alias-bg-mask-1);
   transition: opacity .2s ease, visibility 0s linear .2s;
 }
-.superworker-page .superworker-tour-mask.is-hidden { opacity: 0; visibility: hidden; }
 .superworker-page .superworker-tour {
   position: relative; width: 760px; max-width: 100%; cursor: pointer;
   /* The stage is a fixed frame and the arrows hang off its centre line; both read from here. */
@@ -27,7 +26,7 @@
    * either: the dark-tuned third stains white, the light-tuned one vanishes on the dark card. */
   background-color: var(--dsw-alias-bg-layer-2);
   background-image:
-    radial-gradient(62% 40% at 50% 0%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent) 0%, transparent 100%),
+    radial-gradient(62% 40% at 50% 0%, color-mix(in srgb, var(--superworker-state-business) 12%, transparent) 0%, transparent 100%),
     radial-gradient(40% 30% at 12% 2%, color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent) 0%, transparent 100%),
     radial-gradient(40% 30% at 88% 2%, color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent) 0%, transparent 100%);
   border-radius: var(--dsw-radius-lg);
@@ -38,7 +37,6 @@
 .superworker-page .superworker-tour.is-first { cursor: default; }
 /* Scale in place from its own centre on entry — one of the law's three motion origins. */
 @keyframes tour-in { from { opacity: 0; transform: scale(.96); } }
-.superworker-page .superworker-tour-mask.is-hidden .superworker-tour { animation: none; }
 
 /* The stage keeps its fixed frame so the modal never jumps between screens; its left and
  * right gutters belong to the arrow rails, so the reading column never gets pushed around. */
@@ -88,7 +86,6 @@
 .superworker-page .superworker-tour-words p { margin: 0; font: var(--dsw-font-s-14); color: var(--dsw-alias-label-secondary); }
 /* Page names never split across a line break: 「成就」 is one word, not two. */
 .superworker-page .superworker-tour-words .superworker-tour-nw { white-space: nowrap; }
-.superworker-page .superworker-tour-words em { font-style: normal; color: var(--dsw-alias-label-primary); font-weight: 500; }
 /* Two parallel skills read as a list, so each gets a marker. The marker hangs out in the
  * paragraph's own left gutter rather than indenting the item: the command chips then keep the
  * flush left edge shared by every other screen (and by the h2 above them), which is the edge the
@@ -204,7 +201,7 @@
 }
 .superworker-page .superworker-tour-dot:hover::before { background: var(--superworker-ink-3); }
 .superworker-page .superworker-tour-dot.is-on { width: 26px; }
-.superworker-page .superworker-tour-dot.is-on::before { width: 18px; background: var(--dsw-alias-state-business-primary); }
+.superworker-page .superworker-tour-dot.is-on::before { width: 18px; background: var(--superworker-state-business); }
 
 /* ============================================================================
  * Shared mini-panel parts (screens 2–4)
@@ -222,12 +219,12 @@
 .superworker-page .superworker-tour-mini-tabs span { padding: 3px 8px; border-radius: 99px; corner-shape: round; }
 .superworker-page .superworker-tour-mini-tabs span.is-focus {
   color: var(--dsw-alias-link);
-  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);
+  background: color-mix(in srgb, var(--superworker-state-business) 14%, transparent);
   animation: tab-glow 2.4s ease-in-out infinite;
 }
 @keyframes tab-glow {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--dsw-alias-state-business-primary) 0%, transparent); }
-  50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--superworker-state-business) 0%, transparent); }
+  50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--superworker-state-business) 16%, transparent); }
 }
 .superworker-page .superworker-tour-mini-icons { margin-left: auto; display: flex; gap: 6px; }
 .superworker-page .superworker-tour-mini-icons i {
@@ -268,7 +265,7 @@
  * ========================================================================== */
 .superworker-page .superworker-tour-s1-glow {
   position: absolute; inset: 0;
-  background: radial-gradient(50% 70% at 50% 46%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent), transparent 100%);
+  background: radial-gradient(50% 70% at 50% 46%, color-mix(in srgb, var(--superworker-state-business) 9%, transparent), transparent 100%);
 }
 .superworker-page .superworker-tour-s1-flow { position: absolute; left: 0; right: 0; top: 74px; height: 120px; }
 .superworker-page .superworker-tour-s1-node {
@@ -276,7 +273,7 @@
   display: flex; flex-direction: column; align-items: center; gap: 10px;
   text-align: center;
 }
-.superworker-page .superworker-tour-s1-node:nth-of-type(1) { left: 18%; --c: var(--dsw-alias-state-business-primary); }
+.superworker-page .superworker-tour-s1-node:nth-of-type(1) { left: 18%; --c: var(--superworker-state-business); }
 .superworker-page .superworker-tour-s1-node:nth-of-type(2) { left: 50%; --c: var(--dsw-alias-state-success-primary); }
 .superworker-page .superworker-tour-s1-node:nth-of-type(3) { left: 82%; --c: var(--dsw-alias-state-warn-primary); }
 .superworker-page .superworker-tour-s1-orb {
@@ -302,7 +299,7 @@
   position: absolute; top: -2.5px; left: 0; width: 6px; height: 6px; margin-left: -3px;
   border-radius: 50%; corner-shape: round; opacity: 0;
 }
-.superworker-page .superworker-tour-s1-wire.superworker-tour-a .superworker-tour-s1-spark { background: var(--dsw-alias-state-business-primary); box-shadow: 0 0 8px var(--dsw-alias-state-business-primary); animation: s1-run-a 4.8s ease-in-out infinite; }
+.superworker-page .superworker-tour-s1-wire.superworker-tour-a .superworker-tour-s1-spark { background: var(--superworker-state-business); box-shadow: 0 0 8px var(--superworker-state-business); animation: s1-run-a 4.8s ease-in-out infinite; }
 .superworker-page .superworker-tour-s1-wire.superworker-tour-b .superworker-tour-s1-spark { background: var(--dsw-alias-state-success-primary); box-shadow: 0 0 8px var(--dsw-alias-state-success-primary); animation: s1-run-b 4.8s ease-in-out infinite; }
 @keyframes s1-run-a { 0%, 8% { left: 0; opacity: 0; } 12% { opacity: 1; } 34% { left: 100%; opacity: 1; } 38%, 100% { left: 100%; opacity: 0; } }
 @keyframes s1-run-b { 0%, 42% { left: 0; opacity: 0; } 46% { opacity: 1; } 68% { left: 100%; opacity: 1; } 72%, 100% { left: 100%; opacity: 0; } }
@@ -319,10 +316,10 @@
 @keyframes s1-halo-2 { 0%, 36% { opacity: 0; transform: scale(.9); } 37% { opacity: .7; transform: scale(.9); } 52%, 100% { opacity: 0; transform: scale(1.25); } }
 @keyframes s1-halo-3 { 0%, 70% { opacity: 0; transform: scale(.9); } 71% { opacity: .8; transform: scale(.9); } 88%, 100% { opacity: 0; transform: scale(1.3); } }
 .superworker-page .superworker-tour-s1-star { position: absolute; color: var(--c); opacity: 0; animation: twinkle 3.2s ease-in-out infinite; }
-.superworker-page .superworker-tour-s1-star:nth-of-type(1) { left: 9%; top: 22%; --c: var(--dsw-alias-state-business-primary); }
+.superworker-page .superworker-tour-s1-star:nth-of-type(1) { left: 9%; top: 22%; --c: var(--superworker-state-business); }
 .superworker-page .superworker-tour-s1-star:nth-of-type(2) { left: 30%; top: 12%; --c: var(--dsw-alias-state-warn-primary); animation-delay: .8s; }
 .superworker-page .superworker-tour-s1-star:nth-of-type(3) { left: 68%; top: 14%; --c: var(--dsw-alias-state-success-primary); animation-delay: 1.6s; }
-.superworker-page .superworker-tour-s1-star:nth-of-type(4) { left: 91%; top: 26%; --c: var(--dsw-alias-state-business-primary); animation-delay: 2.3s; }
+.superworker-page .superworker-tour-s1-star:nth-of-type(4) { left: 91%; top: 26%; --c: var(--superworker-state-business); animation-delay: 2.3s; }
 .superworker-page .superworker-tour-s1-star:nth-of-type(5) { left: 46%; top: 84%; --c: var(--dsw-alias-state-warn-primary); animation-delay: 1.2s; }
 .superworker-page .superworker-tour-s1-star:nth-of-type(6) { left: 14%; top: 80%; --c: var(--dsw-alias-state-success-primary); animation-delay: 2s; }
 .superworker-page .superworker-tour-s1-star:nth-of-type(7) { left: 86%; top: 78%; --c: var(--dsw-alias-state-warn-primary); animation-delay: .4s; }
@@ -335,7 +332,7 @@
   position: absolute; inset: 0;
   background:
     radial-gradient(45% 65% at 28% 50%, color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent), transparent 100%),
-    radial-gradient(45% 65% at 72% 50%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent), transparent 100%);
+    radial-gradient(45% 65% at 72% 50%, color-mix(in srgb, var(--superworker-state-business) 9%, transparent), transparent 100%);
 }
 .superworker-page .superworker-tour-sp-tracks {
   position: absolute; inset: 18px 20px;
@@ -350,7 +347,7 @@
   border-radius: var(--dsw-radius-md);
   transition: border-color .16s ease, background .16s ease, transform .16s ease;
 }
-.superworker-page .superworker-tour-sp-track.is-code { --sp-c: var(--dsw-alias-state-business-primary); }
+.superworker-page .superworker-tour-sp-track.is-code { --sp-c: var(--superworker-state-business); }
 .superworker-page .superworker-tour-sp-track.is-general { --sp-c: var(--dsw-alias-state-success-primary); }
 .superworker-page .superworker-tour-sp-track:hover:not(:disabled),
 .superworker-page .superworker-tour-sp-track:focus-visible:not(:disabled) {
@@ -685,7 +682,7 @@
   background: var(--dsw-alias-bg-layer-1); border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md);
 }
-.superworker-page .superworker-tour-s5-input.is-focus { border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, transparent); }
+.superworker-page .superworker-tour-s5-input.is-focus { border-color: color-mix(in srgb, var(--superworker-state-business) 55%, transparent); }
 .superworker-page .superworker-tour-s5-text { flex: 1; min-width: 0; display: flex; align-items: center; font-size: 11.5px; color: var(--superworker-ink-1); white-space: nowrap; overflow: hidden; }
 .superworker-page .superworker-tour-s5-text .superworker-tour-ph { color: var(--superworker-ink-3); }
 .superworker-page .superworker-tour-s5-text .superworker-tour-slash { margin-right: 4px; padding: 1px 5px; font-family: var(--ds-font-family-code); font-size: 11px; color: var(--dsw-alias-link); background: color-mix(in srgb, var(--dsw-alias-link) 14%, transparent); border-radius: var(--dsw-radius-xs); }
@@ -696,7 +693,7 @@
   color: var(--superworker-ink-3); background: var(--dsw-alias-interactive-bg-hover);
   border-radius: 50%; corner-shape: round; transition: background .2s ease, color .2s ease, transform .15s ease;
 }
-.superworker-page .superworker-tour-s5-send.is-ready { color: var(--dsw-alias-toast-label); background: var(--dsw-alias-state-business-primary); }
+.superworker-page .superworker-tour-s5-send.is-ready { color: var(--dsw-alias-toast-label); background: var(--superworker-state-business); }
 .superworker-page .superworker-tour-s5-send.is-press { transform: scale(.86); }
 
 /* ============================================================================

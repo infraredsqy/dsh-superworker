@@ -58,6 +58,48 @@ export const SCOPE_WORDS: Readonly<Record<ConfigScope, WordKey>> = {
 export const UNLIMITED_VALUE = 'unlimited'
 
 /**
+ * The words a pick control's candidates read as, knob by knob: the engine's own option words are
+ * data (the reading hands them over with the declaration), and this table only says them in the
+ * reader's language. One table for every page that draws a candidate list — the project's and a
+ * line's settings, and the panel's section inside DSH's own settings — so the two can never grow
+ * a knob's words apart. A knob or an option the table does not know is a word out of the records,
+ * and it prints as it stands in every language.
+ */
+export const CONFIG_OPTION_WORDS: Readonly<Record<string, Readonly<Record<string, WordKey>>>> = {
+  answer: {
+    plain: 'config.option.answer.plain',
+    technical: 'config.option.answer.technical',
+  },
+  on_review_limit: {
+    stop: 'config.option.on_review_limit.stop',
+    continue: 'config.option.on_review_limit.continue',
+  },
+  test_tier: {
+    full: 'config.option.test_tier.full',
+    minimal: 'config.option.test_tier.minimal',
+  },
+  when_shelved: {
+    stop: 'config.option.when_shelved.stop',
+    continue: 'config.option.when_shelved.continue',
+  },
+  worktree_mode: {
+    off: 'config.option.worktree_mode.off',
+    fork: 'config.option.worktree_mode.fork',
+    reuse: 'config.option.worktree_mode.reuse',
+  },
+}
+
+/**
+ * One candidate's word, in the reader's language: the shared table's entry when it states one, the
+ * engine's own word otherwise. The translator comes in as the first argument rather than being
+ * reached for, the same discipline `rowWords` keeps.
+ */
+export function localizedConfigOption(t: Translate, knob: string, option: string): string {
+  const key = CONFIG_OPTION_WORDS[knob]?.[option]
+  return key === undefined ? option : t(key)
+}
+
+/**
  * The two starter presets' names, as this side spells them: the words the standing's facts carry,
  * and the keys `words.ts` reads the readers' names from. The field tables themselves live on the
  * engine alone — the completion press runs on the host, off the engine's own table — so this side

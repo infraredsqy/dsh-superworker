@@ -498,7 +498,7 @@ const MARKS = [
    * clear — so each is recorded with no floor, and what the table watches is the hue *and* the
    * weight it is laid at (`12%` moved to `20%` is a different surface). Read the three as one
    * surface treatment stated three times, which is why they carry no `above`/`notBelow` relation. */
-  { what: 'tour card · the business wash over its fill', where: '.superworker-tour', property: 'background-image', ink: 'color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent)', ground: '--dsw-alias-bg-layer-2', tier: null },
+  { what: 'tour card · the business wash over its fill', where: '.superworker-tour', property: 'background-image', ink: 'color-mix(in srgb, var(--superworker-state-business) 12%, transparent)', ground: '--dsw-alias-bg-layer-2', tier: null },
   { what: 'tour card · the delivered wash over its fill', where: '.superworker-tour', property: 'background-image', ink: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent)', ground: '--dsw-alias-bg-layer-2', tier: null },
   { what: 'tour card · the gate wash over its fill', where: '.superworker-tour', property: 'background-image', ink: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent)', ground: '--dsw-alias-bg-layer-2', tier: null },
   /* The delete dialog's alert zone: the bar is the mark, and the ground it is drawn on is the zone
