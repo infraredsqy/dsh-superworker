@@ -90,20 +90,24 @@ describe('the handle names the shipped plugin folder', () => {
     expect(await superworker.config.get('answer')).toEqual({ value: 'plain', source: 'builtin' });
   });
 
-  it('a knob narrowed to the line layer is a name the line layer takes, and the wide layers refuse it', async () => {
+  it('when_shelved takes the line layer and the wide layers: the chain answers for a line that states none', async () => {
     await handle(false).ledger.init();
     const superworker = handle(true);
-    // The line's own policies take the line layer alone: the wide vocabulary does not carry them, and
-    // naming `--cycle` is what widens `key` to them.
-    expect(await superworker.config.keys()).not.toContain('when_shelved');
+    expect(await superworker.config.keys()).toContain('when_shelved');
     expect(await superworker.config.keys({ cycle: 'c1' })).toContain('when_shelved');
+    expect(await superworker.config.get('when_shelved')).toEqual({ value: 'stop', source: 'builtin' });
 
-    await expect(superworker.config.set('when_shelved', 'continue', { project: true })).rejects.toThrow(
-      'when_shelved does not take the project layer (it takes: cycle); nothing was written',
-    );
-    await expect(superworker.config.get('when_shelved')).rejects.toThrow(
-      'when_shelved takes only the cycle layer: name it to read it',
-    );
+    await superworker.ledger.cycles.create({ id: 'c1' });
+    await superworker.config.set('when_shelved', 'continue', { global: true });
+    expect(await superworker.config.get('when_shelved')).toEqual({ value: 'continue', source: 'global' });
+    expect(await superworker.config.get('when_shelved', { cycle: 'c1' })).toEqual({ value: 'continue', source: 'global' });
+
+    await superworker.config.set('when_shelved', 'stop', { project: true });
+    expect(await superworker.config.get('when_shelved')).toEqual({ value: 'stop', source: 'project' });
+    expect(await superworker.config.get('when_shelved', { cycle: 'c1' })).toEqual({ value: 'stop', source: 'project' });
+
+    await superworker.config.set('when_shelved', 'continue', { cycle: 'c1' });
+    expect(await superworker.config.get('when_shelved', { cycle: 'c1' })).toEqual({ value: 'continue', source: 'cycle' });
   });
 
   it('the width knob takes the line layer and the wide layers: the chain answers for a line that states none', async () => {

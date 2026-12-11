@@ -278,6 +278,8 @@ function buildRunDoc(input: {
   readonly method: string | null;
   /** The width the chain answered for this line; the Policy line spells it with the folded set. */
   readonly parallel: number;
+  /** What this line does when a node comes back not delivered, read off the chain. */
+  readonly whenShelved: 'stop' | 'continue';
   /** The route the chain answered for this line; the Policy line spells it beside the width, and its absence there means the opener decides. */
   readonly model: string | undefined;
   readonly knobs: {
@@ -299,6 +301,7 @@ function buildRunDoc(input: {
   // part of the folded set.
   const policyText = Object.entries({
     ...cyclePolicy(cycle),
+    when_shelved: input.whenShelved,
     parallel: input.parallel,
     ...(input.model === undefined ? {} : { model: input.model }),
   })
@@ -374,6 +377,9 @@ export async function prepareDispatch(
     ...(earlyChain === null || typeof earlyChain['parallel']?.value !== 'number'
       ? {}
       : { parallel: earlyChain['parallel']!.value }),
+    ...(earlyChain === null
+      ? {}
+      : { whenShelved: earlyChain['when_shelved']?.value === 'continue' ? 'continue' : 'stop' }),
   });
   if (plan.action !== 'dispatch') {
     throw new Error(
@@ -417,6 +423,7 @@ export async function prepareDispatch(
       nodeId: entry.node_id,
       specPath,
       method,
+      whenShelved: nodeChain['when_shelved']?.value === 'continue' ? 'continue' : 'stop',
       parallel: typeof nodeChain['parallel']?.value === 'number' ? nodeChain['parallel']!.value : 1,
       model: typeof nodeChain['model']?.value === 'string' && nodeChain['model']!.value !== ''
         ? nodeChain['model']!.value as string

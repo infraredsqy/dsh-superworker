@@ -33,16 +33,18 @@ describe('the line layer: the policies of a line are knobs', () => {
     }
   });
 
-  it('the wide vocabulary carries the project-layer route, and naming the line widens `key` to the line-only policy', async () => {
+  it('when_shelved and model inherit wide layers, and naming the line overrides them', async () => {
     const { root, config } = await makeProject();
     try {
       seedCycle(root, 'c1');
-      // `when_shelved` takes the line layer alone: the wide reading has no word for it, and naming a
-      // line is what makes it writable.
-      expect(await config.keys()).not.toContain('when_shelved');
+      // `when_shelved` takes cycle, project, and global layers.
+      expect(await config.keys()).toContain('when_shelved');
       expect(await config.keys({ cycle: 'c1' })).toContain('when_shelved');
-      await expect(config.set('when_shelved', 'continue', { project: true }))
-        .rejects.toThrow('does not take the project layer');
+      await config.set('when_shelved', 'continue', { project: true });
+      expect(await config.get('when_shelved')).toEqual({ value: 'continue', source: 'project' });
+      expect(await config.get('when_shelved', { cycle: 'c1' })).toEqual({ value: 'continue', source: 'project' });
+      await config.set('when_shelved', 'stop', { cycle: 'c1' });
+      expect(await config.get('when_shelved', { cycle: 'c1' })).toEqual({ value: 'stop', source: 'cycle' });
       // `model` takes the project layer too, so the wide reading answers it and a project write lands.
       expect(await config.keys()).toContain('model');
       await config.set('model', 'zai/glm-5.4', { project: true });

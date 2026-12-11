@@ -20,6 +20,7 @@ import { starterPresetStanding, type StarterPresetName } from '../presets';
 import { recordPaths } from '../paths';
 import { handoffFieldSheet } from '../prepare';
 import { cycleDerivedState } from '../planner';
+import { cycleWhenShelved } from '../cycles';
 import { pluginAssemblyOf } from '../plugins/assembly';
 import { enableKnobOf, group } from '../plugins/cells';
 import { createContext } from '../plugins/context';
@@ -489,7 +490,8 @@ export const cycleListVerb = run("cycle list", async (call) => {
     let node = holding.length === 0 ? '-' : short(holding[0]!.id);
     if (holding.length > 1) node += `+${holding.length - 1}`;
     const steps = String((cycle.path ?? []).length);
-    const state = cycleDerivedState(cycle, nodes);
+    const whenShelved = await cycleWhenShelved(root, { cycle: String(cycle.id) });
+    const state = cycleDerivedState(cycle, nodes, whenShelved);
     lines.push(
       `${String(cycle.id).padEnd(22)} ${String(cycle.title ?? '?').padEnd(34)} ` +
         `${state.padEnd(12)} ${steps.padEnd(6)} ${node.padEnd(10)}`,
@@ -503,9 +505,12 @@ export const cycleCurrentVerb = run("cycle current", async (call) => {
   const { superworker, root } = call;
   const cycles = await superworker.ledger.cycles.list();
   const { nodes } = await readNodeTable(recordPaths(root));
-  const entries = cycles
-    .map((cycle) => ({ cycle, state: cycleDerivedState(cycle, nodes) }))
-    .filter(({ state }) => state !== 'idle' && state !== 'archived');
+  const entries: Array<{ cycle: (typeof cycles)[number]; state: ReturnType<typeof cycleDerivedState> }> = [];
+  for (const cycle of cycles) {
+    const whenShelved = await cycleWhenShelved(root, { cycle: String(cycle.id) });
+    const state = cycleDerivedState(cycle, nodes, whenShelved);
+    if (state !== 'idle' && state !== 'archived') entries.push({ cycle, state });
+  }
   if (entries.length === 0) return { stdout: 'No running cycles.' };
   const out: string[] = [];
   for (const { cycle, state } of entries) {

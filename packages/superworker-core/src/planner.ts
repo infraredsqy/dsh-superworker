@@ -13,7 +13,7 @@ import type {
 import {
   cycleHoldingIds,
   cycleParallel,
-  cyclePolicy,
+  cycleWhenShelved,
   cycleNodesOf,
   cycleEmptySubgraphReason,
   cyclePaused,
@@ -350,7 +350,8 @@ export async function pinSlots(
   const line = view.cycles.find((row) => String(row.id) === String(cycle.id)) ?? cycle;
   // A stop gate (an unapproved checkpoint, a shelved stop, the node count) or the explicit pause /
   // archive bits — any of them means this line claims nothing: the plan answers the stop itself.
-  if (lineStopGate(line, view.nodes) !== null) return [];
+  const whenShelved = await cycleWhenShelved(root, { ...options, cycle: String(line.id) });
+  if (lineStopGate(line, view.nodes, whenShelved) !== null) return [];
   if (cycleScheduleBlock(line, view.nodes) !== null) return [];
   return rankedReady(view.nodes, view.cycles, { limit: slots, scope: cycleNodesOf(line) });
 }
@@ -406,10 +407,15 @@ export interface LineStopGate {
   readonly reason: string;
 }
 
-export function lineStopGate(cycle: CycleRecord, nodes: NodeMap): LineStopGate | null {
+export function lineStopGate(
+  cycle: CycleRecord,
+  nodes: NodeMap,
+  whenShelved?: 'stop' | 'continue',
+): LineStopGate | null {
   const path = Array.isArray(cycle.path) ? cycle.path : [];
   const last = path[path.length - 1];
-  const policy = cyclePolicy(cycle);
+  const effectiveWhenShelved =
+    whenShelved ?? (cycle.policies?.when_shelved === 'continue' ? 'continue' : 'stop');
 
   if (last !== undefined && typeof last.node === 'string' && last.node !== '') {
     const node = nodes[last.node];
@@ -430,7 +436,7 @@ export function lineStopGate(cycle: CycleRecord, nodes: NodeMap): LineStopGate |
     }
     if (
       last.result !== 'completed' &&
-      policy.when_shelved !== 'continue' &&
+      effectiveWhenShelved !== 'continue' &&
       node !== undefined &&
       node.status === 'shelved'
     ) {
@@ -453,11 +459,15 @@ export function lineStopGate(cycle: CycleRecord, nodes: NodeMap): LineStopGate |
  * derived archive (its subgraph is fully delivered and nothing is held), holding nodes (`running`),
  * a human gate (`waiting`), and `idle` underneath.
  */
-export function cycleDerivedState(cycle: CycleRecord, nodes: NodeMap): CycleStateWord {
+export function cycleDerivedState(
+  cycle: CycleRecord,
+  nodes: NodeMap,
+  whenShelved?: 'stop' | 'continue',
+): CycleStateWord {
   if (cyclePaused(cycle)) return 'paused';
   if (cycleArchived(cycle, nodes)) return 'archived';
   if (cycleHoldingIds(cycle).length > 0) return 'running';
-  if (lineStopGate(cycle, nodes) !== null) return 'waiting';
+  if (lineStopGate(cycle, nodes, whenShelved) !== null) return 'waiting';
   return 'idle';
 }
 
@@ -801,10 +811,15 @@ async function readLedger(paths: RecordPaths): Promise<LedgerView> {
  * sentence, then whatever is ready inside the subgraph, then — nothing ready — the two honest reasons left:
  * another line holds the ready ones, or the unfinished ones still wait on their dependencies.
  */
-async function pickNext(cycle: CycleRecord, view: LedgerView, parallel: number): Promise<NextPlan> {
+async function pickNext(
+  cycle: CycleRecord,
+  view: LedgerView,
+  parallel: number,
+  whenShelved: 'stop' | 'continue',
+): Promise<NextPlan> {
   const blocked = cycleScheduleBlock(cycle, view.nodes);
   if (blocked !== null) return stopAction(view.nodes, cycle, blocked);
-  const gate = lineStopGate(cycle, view.nodes);
+  const gate = lineStopGate(cycle, view.nodes, whenShelved);
   if (gate !== null) {
     return stopAction(view.nodes, cycle, gate.reason, { nodeId: gate.nodeId });
   }
@@ -872,7 +887,8 @@ export async function settleClose(
 ): Promise<CloseSettlement> {
   const view = await readLedger(recordPaths(root));
   const parallel = await cycleParallel(root, { ...options, cycle: String(cycle.id) });
-  return settleAnswers(cycle, nodeId, signal, view, parallel);
+  const whenShelved = await cycleWhenShelved(root, { ...options, cycle: String(cycle.id) });
+  return settleAnswers(cycle, nodeId, signal, view, parallel, whenShelved);
 }
 
 /**
@@ -886,13 +902,13 @@ async function settleAnswers(
   signal: Record<string, unknown>,
   view: LedgerView,
   parallel: number,
+  whenShelved: 'stop' | 'continue',
 ): Promise<CloseSettlement> {
   const nodes = view.nodes;
   const delivered = signal.status === 'completed';
-  const policy = cyclePolicy(cycle);
-  // A non-delivered node is always shelved; whether the line goes on is decided separately by the line's own
-  // `when_shelved` (stop by default).
-  const policyCarries = policy.when_shelved === 'continue';
+  // A non-delivered node is always shelved; whether the line goes on is decided separately by `when_shelved`
+  // (resolved down the chain: cycle -> project -> global -> stop).
+  const policyCarries = whenShelved === 'continue';
   const carryOn = delivered || policyCarries;
   const others = cycleHoldingIds(cycle).filter((id) => id !== nodeId);
   let decision: 'continue' | 'stop' = carryOn ? 'continue' : 'stop';
@@ -1005,8 +1021,9 @@ async function closeOwnNode(
   signal: Record<string, unknown>,
   view: LedgerView,
   parallel: number,
+  whenShelved: 'stop' | 'continue',
 ): Promise<NextPlan> {
-  const settle = await settleAnswers(cycle, nodeId, signal, view, parallel);
+  const settle = await settleAnswers(cycle, nodeId, signal, view, parallel, whenShelved);
   const nodes = view.nodes;
   const several = parallel > 1;
   const others = cycleHoldingIds(cycle).filter((id) => id !== nodeId);
@@ -1055,7 +1072,7 @@ async function closeOwnNode(
 export async function planNext(
   root: string,
   query: NextQuery = {},
-  options: CycleChainOptions & { parallel?: number } = {},
+  options: CycleChainOptions & { parallel?: number; whenShelved?: 'stop' | 'continue' } = {},
 ): Promise<NextPlan> {
   const paths = recordPaths(root);
   const view = await readLedger(paths);
@@ -1086,10 +1103,13 @@ export async function planNext(
   const parallel =
     options.parallel ??
     (await cycleParallel(root, { homeDir: options.homeDir, cycle: String(cycle.id) }));
+  const whenShelved =
+    options.whenShelved ??
+    (await cycleWhenShelved(root, { homeDir: options.homeDir, cycle: String(cycle.id) }));
 
   // Nothing in hand: the line just opened, or everything it held is settled. Both cases ask the same question, and
   // the answer follows the same rule.
-  if (holding.length === 0) return pickNext(cycle, view, parallel);
+  if (holding.length === 0) return pickNext(cycle, view, parallel, whenShelved);
 
   if (selfVerified) {
     // A session's own close: settle the node that has already written its ticket. The other nodes the same line
@@ -1115,7 +1135,7 @@ export async function planNext(
         note: `${gate.reason}.`,
       };
     }
-    return closeOwnNode(cycle, closing, gate.ticket, view, parallel);
+    return closeOwnNode(cycle, closing, gate.ticket, view, parallel, whenShelved);
   }
 
   // Every node in hand already has a ticket in a terminal state: this batch is over, and the close is what consumes

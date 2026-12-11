@@ -337,7 +337,13 @@ export function createContext(options: ContextOptions): PluginContext {
     nodesInsertedBy(identity: string): string[] {
       const out: string[] = [];
       for (const [id, node] of Object.entries(context.dag.nodes)) {
-        if (node === null || typeof node !== 'object' || node.status !== 'todo') continue;
+        if (
+          node === null ||
+          typeof node !== 'object' ||
+          (node.status !== 'todo' && node.status !== 'shelved')
+        ) {
+          continue;
+        }
         if (node.inserted_by === identity) out.push(id);
       }
       return out.sort();

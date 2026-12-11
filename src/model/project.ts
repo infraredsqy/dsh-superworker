@@ -95,7 +95,7 @@ export function readProject(input: RecordsAtMoment): ProjectReading {
     throw new TypeError('read at: the input is not a moment')
   }
 
-  const cut = input.cycles.map((cycle) => cutCycle(cycle, at))
+  const cut = input.cycles.map((cycle) => cutCycle(cycle, at, input.defaultWhenShelved))
   const facts = readFacts(input.nodes, cut, at)
   const nodes = facts.map((item) => readNode(item, at))
   const nodeById = Object.fromEntries(nodes.map((node) => [node.id, node]))
@@ -120,7 +120,11 @@ export function readProject(input: RecordsAtMoment): ProjectReading {
   }
 }
 
-function cutCycle(cycle: SuperworkerCycle, at: Date): CutCycle {
+function cutCycle(
+  cycle: SuperworkerCycle,
+  at: Date,
+  defaultWhenShelved?: 'stop' | 'continue',
+): CutCycle {
   const id = text(cycle.id) ?? ''
   const steps: CutStep[] = []
   const path: StepReading[] = []
@@ -132,7 +136,7 @@ function cutCycle(cycle: SuperworkerCycle, at: Date): CutCycle {
     if (cut.reading.endedAt !== null) path.push(cut.reading)
   }
   const holding = readHolding(cycle, at)
-  const whenShelved = text(cycle.policies?.when_shelved)
+  const whenShelved = text(cycle.policies?.when_shelved) ?? defaultWhenShelved
   return {
     id,
     title: text(cycle.title),
