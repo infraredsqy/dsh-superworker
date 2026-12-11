@@ -49,7 +49,7 @@ describe('the two starter preset tables', () => {
   });
 
   it('the `general` preset is the office starter, field for field', () => {
-    expect(STARTER_PRESETS.general).toEqual({ code: 'off', node_review_rounds: 0, review_auto: 'off' });
+    expect(STARTER_PRESETS.general).toEqual({ code: 'off', node_review_rounds: 0, review_auto: 'off', worktree_mode: 'off' });
   });
 });
 

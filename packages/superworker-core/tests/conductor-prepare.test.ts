@@ -173,11 +173,11 @@ describe('dispatch preparation: the code items follow the kit switch', () => {
    * the kit's declaration is what makes `code` / `test_tier` nameable and the test-audit reading a
    * ticket slot, so the switch's word is what decides whether any of it is asked.
    */
-  async function stageKitScene(): Promise<{ root: string; superworker: ReturnType<typeof open> }> {
+  async function stageKitScene(): Promise<{ root: string; superworker: ReturnType<typeof open>; node: { id: string } }> {
     const root = freshRoot();
     const staged = await stageDispatchable(root);
     cpSync(join(SHIPPED, 'code'), join(root, 'plugins', 'code'), { recursive: true });
-    return { root, superworker: staged.superworker };
+    return { root, superworker: staged.superworker, node: staged.node };
   }
 
   const prepare = (root: string) =>
@@ -211,6 +211,19 @@ describe('dispatch preparation: the code items follow the kit switch', () => {
     expect(doc).toContain('- node_review_rounds=unlimited');
     expect(doc).toContain('- on_review_limit=stop');
     expect(prepared.nodes[0]!.handoff_template).toContain('"test_seconds":');
+  });
+
+  it('node layer override: run doc reflects node-level code=off and node_review_rounds=0', async () => {
+    const { root, superworker, node } = await stageKitScene();
+    await superworker.config.set('code', 'off', { node: node.id });
+    await superworker.config.set('node_review_rounds', 0, { node: node.id });
+    const prepared = await prepare(root);
+    const doc = readFileSync(prepared.nodes[0]!.run_doc, 'utf8');
+    expect(doc).toContain('- code=off');
+    expect(doc).not.toContain('test_tier');
+    expect(doc).toContain('- node_review_rounds=0');
+    expect(doc).not.toContain('on_review_limit');
+    expect(prepared.nodes[0]!.handoff_template).not.toContain('reading');
   });
 });
 

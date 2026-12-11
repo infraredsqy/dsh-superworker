@@ -341,12 +341,13 @@ export async function prepareDispatch(
   // preparation of many slots does not re-read the chain once per slot on top. The line named, the reading
   // happens here and the plan takes its width from it; the line unnamed, the plan names it first and the
   // reading happens after, with the line layer it named.
+  const declaredKnobs = declaredKnobSpecs(folders);
   const earlyChain =
     target.cycle === undefined || target.cycle === null
       ? null
       : await resolveConfig(root, {
           homeDir: options.homeDir,
-          declaredKnobs: declaredKnobSpecs(folders),
+          declaredKnobs,
           cycle: target.cycle,
         });
   const plan = await planNext(root, { cycle: target.cycle }, {
@@ -378,7 +379,7 @@ export async function prepareDispatch(
   const cycle = await createCyclesNamespace(root).show(plan.cycle);
   const chain = earlyChain ?? await resolveConfig(root, {
     homeDir: options.homeDir,
-    declaredKnobs: declaredKnobSpecs(folders),
+    declaredKnobs,
     cycle: plan.cycle,
   });
   const prepared: PreparedNode[] = [];
@@ -386,25 +387,30 @@ export async function prepareDispatch(
     const record = await dag.get(entry.node_id);
     const specPath = nodeSpecPath(paths, entry.node_id);
     const method = await readSpecMethod(specPath);
+    const nodeChain = await withNodeLayer(root, chain, {
+      homeDir: options.homeDir,
+      declaredKnobs,
+      node: entry.node_id,
+    });
     const doc = buildRunDoc({
       cycle,
       node: record,
       nodeId: entry.node_id,
       specPath,
       method,
-      parallel: typeof chain['parallel']?.value === 'number' ? chain['parallel']!.value : 1,
-      model: typeof chain['model']?.value === 'string' && chain['model']!.value !== ''
-        ? chain['model']!.value as string
+      parallel: typeof nodeChain['parallel']?.value === 'number' ? nodeChain['parallel']!.value : 1,
+      model: typeof nodeChain['model']?.value === 'string' && nodeChain['model']!.value !== ''
+        ? nodeChain['model']!.value as string
         : undefined,
       knobs: {
-        code: chain['code']?.value ?? null,
+        code: nodeChain['code']?.value ?? null,
         // The tier is named only while the kit is mounted and on: the knob's value alone is not the
         // question, the workspace carrying code work is. Off or absent, the run doc carries no tier.
-        test_tier: chain['code']?.value === 'on' ? chain['test_tier']?.value ?? null : null,
-        node_review_rounds: chain['node_review_rounds']?.value ?? null,
-        on_review_limit: chain['node_review_rounds']?.value === 0 ? null : chain['on_review_limit']?.value ?? null,
-        worktree_mode: chain['worktree_mode']?.value ?? null,
-        max_agents: chain['max_agents']?.value ?? null,
+        test_tier: nodeChain['code']?.value === 'on' ? nodeChain['test_tier']?.value ?? null : null,
+        node_review_rounds: nodeChain['node_review_rounds']?.value ?? null,
+        on_review_limit: nodeChain['node_review_rounds']?.value === 0 ? null : nodeChain['on_review_limit']?.value ?? null,
+        worktree_mode: nodeChain['worktree_mode']?.value ?? null,
+        max_agents: nodeChain['max_agents']?.value ?? null,
       },
     });
     // The run doc: exclusive creation — the first preparation lands it whole; one already on disk
@@ -423,8 +429,7 @@ export async function prepareDispatch(
     const readings = await ticketReadings(root, folders, {
       homeDir: options.homeDir,
       cycle: plan.cycle,
-      node: entry.node_id,
-      chain,
+      chain: nodeChain,
     });
     prepared.push({
       node_id: entry.node_id,

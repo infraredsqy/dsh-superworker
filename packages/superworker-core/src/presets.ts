@@ -6,11 +6,12 @@
  * - **Two presets, written out whole.** `code` is the code-engineering starter (the factory default),
  *   `general` the office / general one. Each names the three fields that say how the work runs —
  *   `code` (the kit switch), `node_review_rounds` (the per-node review ceiling) and `review_auto`
- *   (the drained-line acceptance) — and every other knob keeps its factory cell. The tables are the
- *   one spelling of "what a starter carries": `init` lands them, the standing reads them, and a
- *   caller that shows the choices (`STARTER_PRESET_NAMES`) reads them here.
+ *   (the drained-line acceptance) — and `general` also sets `worktree_mode` to `off` so office
+ *   tasks work on the main tree without per-node worktrees; every other knob keeps its factory cell.
+ *   The tables are the one spelling of "what a starter carries": `init` lands them, the standing
+ *   reads them, and a caller that shows the choices (`STARTER_PRESET_NAMES`) reads them here.
  * - **`init` lands the fields explicitly, once.** A fresh (or force-reset) `.superworker/config.json`
- *   carries the preset's three fields as ordinary settings, so the project is decoupled from the
+ *   carries the preset's fields as ordinary settings, so the project is decoupled from the
  *   global starter preset from birth: later switching the machine's default never reaches back into
  *   an existing project. An existing `config.json` is never touched by this landing — `config set`
  *   is the only writer afterwards.
@@ -56,7 +57,7 @@ type PresetValue = string | number;
  */
 export const STARTER_PRESETS: Readonly<Record<StarterPresetName, Readonly<Record<string, PresetValue>>>> = {
   code: { code: 'on', node_review_rounds: 'unlimited', review_auto: 'on' },
-  general: { code: 'off', node_review_rounds: 0, review_auto: 'off' },
+  general: { code: 'off', node_review_rounds: 0, review_auto: 'off', worktree_mode: 'off' },
 };
 
 /** The preset name a raw value stands for: one of the two words, or the factory default for anything else. */

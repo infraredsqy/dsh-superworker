@@ -578,7 +578,7 @@ test('The one-click backfill lands the preset\'s fields on the project layer, ke
     const write = await gateway.backfillProjectPreset('s1', '', 'general')
     assert.equal(write.ok, true, write.detail)
     assert.deepEqual(JSON.parse(readFileSync(join(stage.root, '.superworker', 'config.json'), 'utf8')), {
-      note: 'keep', code: 'off', node_review_rounds: 0, review_auto: 'off',
+      note: 'keep', code: 'off', node_review_rounds: 0, review_auto: 'off', worktree_mode: 'off',
     }, 'the preset\'s fields are the project layer\'s own settings now, and the cell they do not own stays')
 
     const reading = await gateway.readConfig('s1', '')
@@ -593,7 +593,7 @@ test('The one-click backfill lands the preset\'s fields on the project layer, ke
 test('The write lines are composed off the engine\'s own preset table, not respelled here', () => {
   assert.deepEqual(
     backfillProjectPresetLines('general').map((line) => line.join(' ')),
-    ['config set code off', 'config set node_review_rounds 0', 'config set review_auto off'],
+    ['config set code off', 'config set node_review_rounds 0', 'config set review_auto off', 'config set worktree_mode off'],
     'the fields are the starter preset\'s own, in the engine table\'s order',
   )
   assert.equal(starterPresetNamed('code'), true)
