@@ -56,3 +56,14 @@ export async function flush() {
   await turn()
   await turn()
 }
+
+/**
+ * A promise whose release the test holds: the case takes `promise` as the answer it is judging and
+ * calls `resolve(...)` when it wants the judged call to land — a door held open mid-flight, an
+ * action answered while its round is still out.
+ */
+export function defer() {
+  let resolve
+  const promise = new Promise((give) => { resolve = give })
+  return { promise, resolve }
+}

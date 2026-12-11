@@ -27,6 +27,7 @@ import { ANCHOR_VIEW_IDS, VIEW_IDS } from '../src/host/settings-fields.ts'
 import { zh } from '../src/client/locales/zh.ts'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
+import { json } from './helpers/record-fixtures.mjs'
 
 /** The word the locale table gives a key, so the copy is never pinned twice. */
 const word = (key) => zh[key]
@@ -64,8 +65,6 @@ const cardMomentOf = (container, id) => {
   const go = ` · ${word('map.card.go')}`
   return (said.endsWith(go) ? said.slice(0, -go.length) : said).split(' · ').slice(-1)[0]
 }
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
 /** A record with something in every one of the five sources: the panes draw content rather than an empty state. */
 const record = () => ({

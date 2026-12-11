@@ -24,9 +24,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
+import { json } from './helpers/record-fixtures.mjs'
 import { zh } from '../src/client/locales/zh.ts'
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
 /** The word the locale table gives a key, so the copy is never pinned twice. */
 const word = (key) => zh[key]

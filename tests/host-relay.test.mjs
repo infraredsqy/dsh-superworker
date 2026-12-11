@@ -16,7 +16,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, mkdirSync, promises as fsp, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, promises as fsp, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { randomUUID } from 'node:crypto'
@@ -29,6 +29,7 @@ import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
+import { layRecordTree } from './helpers/record-layout.mjs'
 import { clearPlacement, placeOneSkill } from './helpers/skill-placement.mjs'
 import { drainFor, until } from './helpers/wait.mjs'
 import { SLOW } from './helpers/slow.mjs'
@@ -43,19 +44,14 @@ test.after(pinned.restore)
 /** A real workspace root with a real `.superworker` in it: the four layout files, the graph, and one active line holding `holding`. Every id in `holding` is a node on the graph, so a case may hold as many cells as it means to run through. */
 function rigRecordRoot(holding) {
   const root = mkdtempSync(join(tmpdir(), 'superworker-relay-ws-'))
-  mkdirSync(join(root, '.superworker'), { recursive: true })
-  writeFileSync(join(root, '.superworker', '.gitignore'), '*\n')
-  writeFileSync(join(root, '.superworker', '.gitattributes'), '* text=auto\n')
-  writeFileSync(join(root, '.superworker', 'AGENTS.md'), '# records\n')
-  writeFileSync(join(root, '.superworker', 'config.json'), '{}\n')
   const nodes = {}
   for (const id of [...new Set(['n-1', 'n-2', ...holding])]) {
     nodes[id] = { status: 'todo', title: `cell ${id}`, mode: 'auto', dependencies: [] }
   }
-  writeFileSync(join(root, '.superworker', 'ideas.json'), JSON.stringify({ nodes }))
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({
+  layRecordTree(root, {
+    nodes,
     cycles: [{ id: 'c-1', holding: holding.map((id) => ({ id, since: '2026-10-18T00:00:00Z' })), path: [] }],
-  }))
+  })
   return root
 }
 

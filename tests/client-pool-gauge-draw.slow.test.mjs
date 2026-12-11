@@ -23,9 +23,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { json } from './helpers/record-fixtures.mjs'
 import { SEVERITY_WEIGHTS } from '../packages/superworker-core/plugins/issue/tools/storage.mjs'
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
 /** How many slots the pool weighs: the heaviest tier's own weight, taken from the plugin's constant. */
 const HEAVIEST = Math.max(...Object.values(SEVERITY_WEIGHTS))

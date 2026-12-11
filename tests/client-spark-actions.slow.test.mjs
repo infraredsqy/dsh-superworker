@@ -26,11 +26,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
-import { spark } from './helpers/record-fixtures.mjs'
+import { spark, json } from './helpers/record-fixtures.mjs'
+import { press, type } from './helpers/client-interact.mjs'
 
 /* ---- the pane itself, on the built panel ------------------------------------------------------ */
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
 /**
  * One line (`c1`) coloring two cells in and holding the second, one delivered line (`c-past`) whose
@@ -79,23 +78,6 @@ async function sparkPane(options = {}) {
 }
 
 const pane = (mounted) => mounted.container.querySelector('#pane-spark')
-
-/** Type into a field the way a real keypress lands: the native setter, then the input event. */
-const type = async (mounted, field, words) => {
-  const proto = field.tagName === 'TEXTAREA'
-    ? mounted.window.HTMLTextAreaElement.prototype
-    : mounted.window.HTMLInputElement.prototype
-  const setValue = Object.getOwnPropertyDescriptor(proto, 'value').set
-  await mounted.act(async () => {
-    setValue.call(field, words)
-    field.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
-  })
-}
-
-const press = async (mounted, control) => {
-  await mounted.act(async () => { control.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
-}
 
 /**
  * The park-one form, unfolded out of the pane's own corner: the disc pressed, the form it holds

@@ -19,9 +19,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { stageAt } from './helpers/client-interact.mjs'
+import { json } from './helpers/record-fixtures.mjs'
 import { zh } from '../src/client/locales/zh.ts'
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
 /** The word the locale table gives a source, so the copy is never pinned twice. */
 const word = (key) => zh[key]
@@ -117,14 +117,6 @@ const snapshot = () => ({
   ids: ['m1'],
   byId: { m1: { id: 'm1', running: true, retainedBy: { mainView: 1 }, displayTitle: 'the main conversation' } },
 })
-
-/** The stage the pane measures: jsdom has no layout engine, so the box is pinned per case. */
-const stageAt = async (mounted, width, height) => {
-  const body = mounted.container.querySelector('.superworker-overview')
-  Object.defineProperty(body, 'clientWidth', { value: width, configurable: true })
-  Object.defineProperty(body, 'clientHeight', { value: height, configurable: true })
-  await mounted.rerender()
-}
 
 /** Boot the stage, pin its box, and return the main window's readings line, or null when none is drawn. */
 async function nameplateReadings(record) {

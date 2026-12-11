@@ -18,8 +18,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
+import { json } from './helpers/record-fixtures.mjs'
+import { press } from './helpers/client-interact.mjs'
 
 /** A record with a cell: the panes have something to draw, and the panel's first run opens the card. */
 const record = () => ({
@@ -33,11 +33,6 @@ const record = () => ({
   '.superworker/issues/issues.json': json({ issues: {} }),
   '.superworker/sparks.json': json({ version: 1, sparks: {} }),
 })
-
-const press = async (mounted, control) => {
-  await mounted.act(async () => { control.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
-}
 
 /** Open the first-run card with the machine write stubbed, and hand the recorded writes back. */
 async function openFirstRun() {

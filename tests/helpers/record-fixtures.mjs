@@ -1,8 +1,11 @@
-/* The record fixtures the model-side tests share: the one legal default shape of each collection
- * plus the moment every fixture record is cut at. A case's deliberate wreck — a missing field, a
- * strange word, a shape the record should never carry — is made at the call site by breaking
- * fields on the defaults, never by copying a new body here.
+/* The record fixtures the model-side tests share: the one legal default shape of each collection,
+ * the moment every fixture record is cut at, and the spelling a record dict takes on the disk. A
+ * case's deliberate wreck — a missing field, a strange word, a shape the record should never carry
+ * — is made at the call site by breaking fields on the defaults, never by copying a new body here.
  */
+
+/** A record dict as it sits on the disk: two-space JSON with the trailing newline. */
+export const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
 /** The moment every fixture record is cut at. */
 export const AT = new Date('2026-03-10T12:00:00.000Z')

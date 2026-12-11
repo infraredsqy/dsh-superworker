@@ -31,7 +31,7 @@ import { PROVIDER_NAME, listSkillsAt } from '../src/host/skills/provider.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { pinHome } from './helpers/env.mjs'
-import { until, flush, drainFor } from './helpers/wait.mjs'
+import { defer, until, flush, drainFor } from './helpers/wait.mjs'
 import { SLOW } from './helpers/slow.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
@@ -49,13 +49,6 @@ const PROMPT = `${PROMPT_LINE}\n`
 
 /** The dict key the port reads the prompt from. */
 const promptPath = (cycle, node) => `.superworker/meta/launch/${cycle}/${node}/prompt.txt`
-
-/** A promise whose release the test holds. */
-function defer() {
-  let resolve
-  const promise = new Promise((give) => { resolve = give })
-  return { promise, resolve }
-}
 
 /**
  * Wait until the queued opens reach `count` creations, then turn the loop over once. The opener

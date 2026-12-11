@@ -16,8 +16,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
+import { json } from './helpers/record-fixtures.mjs'
 
 /**
  * One line (`c1`) coloring two cells in, one line (`c2`) holding three — no cell colored in by the

@@ -20,7 +20,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
-import { until } from './helpers/wait.mjs'
+import { across } from './helpers/client-interact.mjs'
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://127.0.0.1/', pretendToBeVisual: true })
 for (const name of ['window', 'document', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'localStorage', 'SVGElement', 'requestAnimationFrame', 'cancelAnimationFrame']) {
@@ -73,21 +73,6 @@ const during = async (station, ms) => {
     await new Promise((resolve) => setTimeout(resolve, ms))
   })
   return station
-}
-
-/**
- * Wait for a shed the way `client-overview`'s `across` does: while the poll runs, the flag that
- * names this a test-only act environment stands down — the shed the registry's own timer lands is
- * production work, not an act, and React would otherwise report the update as one outside the act.
- */
-const across = async (check, what) => {
-  const actEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT
-  globalThis.IS_REACT_ACT_ENVIRONMENT = false
-  try {
-    await until(check, what)
-  } finally {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = actEnvironment
-  }
 }
 
 test('a mark stands in the draw that arms it and sheds when its span has run', async () => {

@@ -7,7 +7,12 @@
  * cancelling the stream gives the workspace back. Nothing here polls: every wait is a fact arriving
  * (or, for the negative one, an honest stretch of "still nothing").
  *
- *   node --test tests/
+ * Whole-file slow: every case waits on the real watcher clock (or proves a stretch of "still
+ * nothing"), so `npm test` holds this file out of the fast lane (the `.slow.test.mjs` suffix) and
+ * `SW_SLOW=1 npm test` is the one tier that runs it — the per-case `{ skip: !SLOW }` gates stay for
+ * a direct `node --test` on the file without the switch.
+ *
+ *   SW_SLOW=1 node --test tests/host-pump.slow.test.mjs
  */
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'

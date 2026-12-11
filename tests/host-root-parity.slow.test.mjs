@@ -44,6 +44,7 @@ import { fakeAgents } from './helpers/agents-registry.mjs'
 import { pinHome } from './helpers/env.mjs'
 import { gitIn } from './helpers/git.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
+import { layRecordTree } from './helpers/record-layout.mjs'
 import { absentError, readPage } from './helpers/workspace-files-port.mjs'
 
 /* The engine reads this machine's layer during dispatch preparation, and the opener reads the
@@ -66,12 +67,11 @@ markSuperworkerVerbRun(SESSION)
 async function rigRecord() {
   const root = mkdtempSync(join(tmpdir(), 'superworker-parity-ws-'))
   await open(root).ledger.init()
-  writeFileSync(join(root, '.superworker', 'ideas.json'), JSON.stringify({
+  layRecordTree(root, {
+    layout: false,
     nodes: { 'n-1': { status: 'todo', title: 'first', mode: 'auto', dependencies: [] } },
-  }))
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({
     cycles: [{ id: 'c-1', holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] }],
-  }))
+  })
   return root
 }
 

@@ -22,27 +22,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
-import { flush, until } from './helpers/wait.mjs'
+import { across, stageAt } from './helpers/client-interact.mjs'
+import { json } from './helpers/record-fixtures.mjs'
+import { defer, flush } from './helpers/wait.mjs'
 import { SLOW } from './helpers/slow.mjs'
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
-
-/**
- * Wait through a mark's span the way the reader lives it: the shed timer fires in real time and the
- * draw it asks for lands. While it happens the flag that names this a test-only act environment
- * stands down — an update the pane's own timer schedules is production work, not an act, and the
- * act queue would otherwise hold the shed's render behind the wait (the shed never reaches the
- * drawing inside one).
- */
-const across = async (mounted, check, what) => {
-  const actEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT
-  globalThis.IS_REACT_ACT_ENVIRONMENT = false
-  try {
-    await until(check, what)
-  } finally {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = actEnvironment
-  }
-}
 
 /** The record: one node, one line, and the note that names m1 as that node's session. */
 const record = () => ({
@@ -135,14 +118,6 @@ function fakeSessionsService() {
 
 const said = (text, time) => ({ type: 'assistant/message', time, data: { message: { content: [{ type: 'text', text }] } } })
 const read = (path, time) => ({ type: 'tool/call', time, data: { name: 'read', callId: `r${time}`, arguments: JSON.stringify({ file_path: path }) } })
-
-/** The stage the pane measures: jsdom has no layout engine, so the box is pinned per case. */
-const stageAt = (mounted, width, height) => {
-  const body = mounted.container.querySelector('.superworker-overview')
-  Object.defineProperty(body, 'clientWidth', { value: width, configurable: true })
-  Object.defineProperty(body, 'clientHeight', { value: height, configurable: true })
-  return mounted.rerender()
-}
 
 /** The record a ghost comes from: the panel's own node delivered, and a second node the line is still
  * holding, whose launch cell was written and whose note names a session that is not running any more.
@@ -526,11 +501,11 @@ test('a fresh row wears its mark on the beat it lands, and sheds when the fresh 
     await mounted.act(async () => {
       service.set('c1', [read('a.ts', 300), read('b.ts', 400)])
     })
-    await across(mounted, () => container(mounted).querySelector('.superworker-orow.is-fresh') !== null, 'the landed row to wear its fresh mark')
+    await across(() => container(mounted).querySelector('.superworker-orow.is-fresh') !== null, 'the landed row to wear its fresh mark')
     const fresh = container(mounted).querySelector('.superworker-orow.is-fresh')
     assert.ok(fresh.className.includes('is-read'), 'the fresh mark stood on a row other than the one that landed')
 
-    await across(mounted, () => container(mounted).querySelector('.superworker-orow.is-fresh') === null, 'the fresh mark to shed when its span had run')
+    await across(() => container(mounted).querySelector('.superworker-orow.is-fresh') === null, 'the fresh mark to shed when its span had run')
   } finally {
     await mounted.unmount()
   }
@@ -558,9 +533,9 @@ test('a leaving pane folds for the leave span, then the room closes up and settl
 
     /* The fold runs its span before the page loses the pane, and the room closing up is raised in the
      * same breath as the loss — the render that drops the pane is the render that carries the settle. */
-    await across(mounted, () => container(mounted).querySelector('[data-window="c1"]') === null, 'the folded pane to leave the page when its span had run')
+    await across(() => container(mounted).querySelector('[data-window="c1"]') === null, 'the folded pane to leave the page when its span had run')
     assert.ok(field().className.includes('is-settle'), 'the room did not close up in the breath that lost the pane')
-    await across(mounted, () => !field().className.includes('is-settle'), 'the settle mark to shed when its span had run')
+    await across(() => !field().className.includes('is-settle'), 'the settle mark to shed when its span had run')
   } finally {
     await mounted.unmount()
   }
@@ -583,7 +558,7 @@ test('the stage\u2019s own arrival wears the entrance mark for the entrance span
     const field = () => container(mounted).querySelector('.superworker-ofield')
     assert.ok(field().className.includes('is-first'), 'the stage\u2019s own arrival carried no entrance mark')
 
-    await across(mounted, () => !field().className.includes('is-first'), 'the entrance mark to shed when the entrance span had run')
+    await across(() => !field().className.includes('is-first'), 'the entrance mark to shed when the entrance span had run')
   } finally {
     await mounted.unmount()
   }
@@ -620,8 +595,8 @@ test('a hand-over folds the page it handed on from and arrives by its own appear
     assert.ok(page.className.includes('is-main'), 'the step being worked was drawn as a child of the step it replaced')
     assert.ok(field().className.includes('is-first'), 'the hand-over did not arrive by the stage\u2019s own appearance')
 
-    await across(mounted, () => !field().className.includes('is-first'), 'the hand-over\u2019s entrance mark to shed when the entrance span had run')
-    await across(mounted, () => stageIs('m1') === null, 'the folded page to leave the stage when the leave span had run')
+    await across(() => !field().className.includes('is-first'), 'the hand-over\u2019s entrance mark to shed when the entrance span had run')
+    await across(() => stageIs('m1') === null, 'the folded page to leave the stage when the leave span had run')
   } finally {
     await mounted.unmount()
   }
@@ -646,7 +621,7 @@ test('an opening window wears the growth mark from its first beat, and sheds it 
 
     /* The growth is spent once: rows landed with the window, so the span ends one breath past the
      * growth itself — no row arrives again, and the mark does not wait past its own deadline. */
-    await across(mounted, () => !container(mounted).querySelector('[data-window="c1"]').className.includes('is-grow'), 'the growth mark to shed when the growth span had run')
+    await across(() => !container(mounted).querySelector('[data-window="c1"]').className.includes('is-grow'), 'the growth mark to shed when the growth span had run')
   } finally {
     await mounted.unmount()
   }
@@ -672,7 +647,7 @@ test('a joining window holds the field\u2019s join mark for the entrance span, t
     assert.notEqual(container(mounted).querySelector('[data-window="c1"]'), null, 'the joining child did not take the stage')
     assert.ok(field().className.includes('is-join'), 'the beat that seated a joiner carried no join mark')
 
-    await across(mounted, () => !field().className.includes('is-join'), 'the join mark to shed when the entrance span had run')
+    await across(() => !field().className.includes('is-join'), 'the join mark to shed when the entrance span had run')
   } finally {
     await mounted.unmount()
   }
@@ -761,13 +736,6 @@ function launchCorner(mounted) {
     route: corner.querySelector('.superworker-ofab-door.is-route'),
     conduct: corner.querySelector('.superworker-ofab-door.is-conduct'),
   }
-}
-
-/** A promise whose release the case holds: the action is judged while the call is still out. */
-function defer() {
-  let resolve
-  const promise = new Promise((give) => { resolve = give })
-  return { promise, resolve }
 }
 
 test('the standing corner: a press unfolds the doors, a door opens that door\'s session, and the corner stands down while the call is out', { skip: bundleSkip }, async () => {
@@ -942,8 +910,8 @@ test('under StrictMode the beat marks stand on their own first commit: the doubl
     await draw(join)
     assert.equal(field().className, held, 'a second draw of the same beat drew another stage')
 
-    await across(mounted, () => !field().className.includes('is-join'), 'the join mark to shed when the entrance span had run')
-    await across(mounted, () => !field().className.includes('is-first'), 'the arrival mark to shed when the entrance span had run')
+    await across(() => !field().className.includes('is-join'), 'the join mark to shed when the entrance span had run')
+    await across(() => !field().className.includes('is-first'), 'the arrival mark to shed when the entrance span had run')
   } finally {
     await act(async () => { root.unmount() })
     holder.remove()
@@ -1000,7 +968,7 @@ test('the stopwatch beat is the running window\'s alone: the board keeps the fra
     assert.notEqual(cellBefore, null, 'the running cell carries no span')
 
     /* One beat of the panel's own clock, no frame in between: the window's number follows it... */
-    await across(mounted, () => windowSpan() !== windowBefore, 'the running window\'s span to move with the stopwatch beat')
+    await across(() => windowSpan() !== windowBefore, 'the running window\'s span to move with the stopwatch beat')
     /* ...and the board's reading does not: it is measured to the frame's moment, which did not move. */
     assert.equal(cellSpan(), cellBefore, 'the board\'s own reading moved with the stopwatch beat')
   } finally {

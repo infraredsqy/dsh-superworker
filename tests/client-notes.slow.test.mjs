@@ -22,8 +22,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
+import { json } from './helpers/record-fixtures.mjs'
+import { pick, press, type } from './helpers/client-interact.mjs'
 
 /**
  * One line holding two cells, with a ledger to read: a global sentence in force, a newer one bound
@@ -61,32 +61,6 @@ async function notesPane(options = {}) {
 }
 
 const pane = (mounted) => mounted.container.querySelector('#pane-notes')
-
-/** Type into a field the way a real keypress lands: the native setter, then the input event. */
-const type = async (mounted, field, words) => {
-  const proto = field.tagName === 'TEXTAREA'
-    ? mounted.window.HTMLTextAreaElement.prototype
-    : mounted.window.HTMLInputElement.prototype
-  const setValue = Object.getOwnPropertyDescriptor(proto, 'value').set
-  await mounted.act(async () => {
-    setValue.call(field, words)
-    field.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
-  })
-}
-
-const press = async (mounted, control) => {
-  await mounted.act(async () => { control.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
-}
-
-/** Pick one scope on the picker the way a real change lands: the native setter, then the change event. */
-const pick = async (mounted, field, value) => {
-  const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLSelectElement.prototype, 'value').set
-  await mounted.act(async () => {
-    setValue.call(field, value)
-    field.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
-  })
-}
 
 /**
  * The record-one form, unfolded out of the pane's own corner: the disc pressed, the form it holds

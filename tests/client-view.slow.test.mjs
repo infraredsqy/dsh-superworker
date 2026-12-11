@@ -33,9 +33,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
+import { json } from './helpers/record-fixtures.mjs'
 import { flush } from './helpers/wait.mjs'
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
 
 /** A record with a cell and its line: enough for the panes to draw, so the tab row is on the page. */
 const record = () => ({

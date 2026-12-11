@@ -165,6 +165,20 @@ function finishSuite(label, detail, logPath, child, readingsOf) {
   return child.code
 }
 
+/**
+ * One lane whose explicit file list came up empty: the child is skipped, green, and one line here
+ * says so. The list exists because node's runner falls back to directory discovery from the working
+ * directory when it is given no positional files — and that discovery is exactly what this lane must
+ * not do (the fast lane would fold the `.slow` files back in). An empty list is therefore not an
+ * empty run: spawning the child would silently invert the tier. The reason is written where the
+ * run's output would have landed, and the suite reports zero files green.
+ */
+function skipEmptyLane(label, detail, logPath, reason) {
+  writeFileSync(logPath, `${reason}\n`)
+  console.log(`${'skip'.padEnd(13)} ${label.padEnd(13)} ${reason}`)
+  return finishSuite(label, detail, logPath, { code: 0, seconds: 0 }, () => ({ files: 0, cases: 0 }))
+}
+
 // The plugin suite's fast lane: node's own runner over the files `tests/` holds for this tier, TAP on
 // stdout so the summary lines are readable whether or not the console is a terminal. The files are
 // passed by name rather than as a directory, because the directory form would pick up the
@@ -199,33 +213,52 @@ else {
 announce('engine suite', 'pnpm --filter superworker-core test', engineLog)
 const phaseStart = process.hrtime.bigint()
 
-const pluginFinished = runChild(
-  process.execPath,
-  ['--test', '--test-reporter=tap', ...pluginFiles],
-  root,
-  pluginLog,
-).then((child) =>
-  finishSuite('plugin suite', 'node --test (fast tests/*.test.mjs)', pluginLog, child, () => ({
-    files: pluginFiles.length,
-    cases: summaryNumber(readFileSync(pluginLog, 'utf8'), 'tests') ?? 0,
-  })),
-)
+const pluginFinished =
+  pluginFiles.length === 0
+    ? Promise.resolve(
+        skipEmptyLane(
+          'plugin suite',
+          'node --test (fast tests/*.test.mjs)',
+          pluginLog,
+          `tests/ holds no fast test file: an empty list skips the child, because node --test with no positional files would rediscover tests from the directory — the ${SLOW_SUFFIX} files included`,
+        ),
+      )
+    : runChild(
+        process.execPath,
+        ['--test', '--test-reporter=tap', ...pluginFiles],
+        root,
+        pluginLog,
+      ).then((child) =>
+        finishSuite('plugin suite', 'node --test (fast tests/*.test.mjs)', pluginLog, child, () => ({
+          files: pluginFiles.length,
+          cases: summaryNumber(readFileSync(pluginLog, 'utf8'), 'tests') ?? 0,
+        })),
+      )
 
 // The plugin suite's slow tier: its own child, its own report line, its readings folded into the
 // total. Held out of the fast lane its line up above says so — the debt is named, not hidden.
-const slowFinished = slowTier
-  ? runChild(
-      process.execPath,
-      ['--test', '--test-reporter=tap', ...slowPluginFiles],
-      root,
-      slowLog,
-    ).then((child) =>
-      finishSuite('plugin slow', 'node --test (slow tests/*.slow.test.mjs)', slowLog, child, () => ({
-        files: slowPluginFiles.length,
-        cases: summaryNumber(readFileSync(slowLog, 'utf8'), 'tests') ?? 0,
-      })),
-    )
-  : Promise.resolve(0)
+const slowFinished = !slowTier
+  ? Promise.resolve(0)
+  : slowPluginFiles.length === 0
+    ? Promise.resolve(
+        skipEmptyLane(
+          'plugin slow',
+          'node --test (slow tests/*.slow.test.mjs)',
+          slowLog,
+          `tests/ holds no slow test file: an empty list skips the child, because node --test with no positional files would rediscover tests from the directory — the fast files included`,
+        ),
+      )
+    : runChild(
+        process.execPath,
+        ['--test', '--test-reporter=tap', ...slowPluginFiles],
+        root,
+        slowLog,
+      ).then((child) =>
+        finishSuite('plugin slow', 'node --test (slow tests/*.slow.test.mjs)', slowLog, child, () => ({
+          files: slowPluginFiles.length,
+          cases: summaryNumber(readFileSync(slowLog, 'utf8'), 'tests') ?? 0,
+        })),
+      )
 
 let engineFinished
 if (engineScript.reason !== undefined) {

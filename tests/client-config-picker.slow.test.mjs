@@ -19,8 +19,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
+import { json } from './helpers/record-fixtures.mjs'
+import { press, type } from './helpers/client-interact.mjs'
 
 /**
  * Two lines in play (one with a round in hand, one at rest) and one delivered line, every one of
@@ -113,26 +113,12 @@ const lineReading = (over = {}) => ({
   routes: [],
 })
 
-const press = async (mounted, control) => {
-  await mounted.act(async () => { control.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
-}
-
 /** Let the write loop's own re-read land: the pane's read effect fires on the tick, so a few render passes drain it. */
 const drain = async (mounted, rounds = 3) => {
   for (let round = 0; round < rounds; round += 1) {
     await mounted.act(async () => { await Promise.resolve() })
     await mounted.settle()
   }
-}
-
-/** Type into a field the way a real keypress lands: the native setter, then the input event. */
-const type = async (mounted, field, text) => {
-  const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLInputElement.prototype, 'value').set
-  await mounted.act(async () => {
-    setValue.call(field, text)
-    field.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
-  })
 }
 
 /** The typed word lands on Enter, the box's own commit beat. */

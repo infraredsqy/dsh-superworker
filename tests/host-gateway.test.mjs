@@ -22,6 +22,7 @@ import { declaredKnobs } from '../src/host/project-config.ts'
 import { starterPresetStanding } from 'superworker-core'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
+import { layRecordTree } from './helpers/record-layout.mjs'
 import { configOnDisk, project } from './helpers/superworker-project.mjs'
 import { absentError, fakeWorkspaceFiles, readPage } from './helpers/workspace-files-port.mjs'
 import { flush, until } from './helpers/wait.mjs'
@@ -59,27 +60,25 @@ const wired = await Promise.all([
 /** Build a minimal record: a little content in each of the four files, enough for a reading to pick up; plus one session note. */
 function syntheticWorkspace({ note = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'superworker-gateway-'))
-  mkdirSync(join(root, '.superworker', 'issues'), { recursive: true })
-  writeFileSync(join(root, '.superworker', 'ideas.json'), JSON.stringify({
+  layRecordTree(root, {
+    layout: false,
+    issues: true,
     nodes: { 'n-1': { id: 'n-1', title: 'one cell', status: 'todo', created_at: '2026-10-01T00:00:00Z' } },
     edges: [],
-  }))
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({
     cycles: [{ id: 'line-1', created_at: '2026-10-01T00:00:00Z', path: [], holding: [] }],
-  }))
-  writeFileSync(join(root, '.superworker', 'instructions.json'), JSON.stringify({
     instructions: [{ id: 'i-1', text: 'one sentence', scope: 'global', state: 'live', at: '2026-10-01T00:00:00Z' }],
-  }))
-  writeFileSync(join(root, '.superworker', 'issues', 'issues.json'), JSON.stringify({ issues: {} }))
-  if (note) {
-    mkdirSync(join(root, '.superworker', 'meta', 'sessions'), { recursive: true })
-    writeFileSync(join(root, '.superworker', 'meta', 'sessions', 'n-1.json'), JSON.stringify({
-      node: 'n-1',
-      v: 1,
-      discussion: [{ session: 'session-talk', at: '2026-10-01T00:00:00Z' }],
-      run: [{ session: 'session-run', at: '2026-10-02T00:00:00Z' }],
-    }))
-  }
+    notes: note
+      ? [{
+          node: 'n-1',
+          body: {
+            node: 'n-1',
+            v: 1,
+            discussion: [{ session: 'session-talk', at: '2026-10-01T00:00:00Z' }],
+            run: [{ session: 'session-run', at: '2026-10-02T00:00:00Z' }],
+          },
+        }]
+      : [],
+  })
   return root
 }
 
@@ -97,28 +96,18 @@ function syntheticWorkspace({ note = true } = {}) {
  */
 function recordTree(marker) {
   const root = mkdtempSync(join(tmpdir(), 'superworker-gateway-tree-'))
-  mkdirSync(join(root, '.superworker', 'issues'), { recursive: true })
-  writeFileSync(join(root, '.superworker', '.gitignore'), '*\n')
-  writeFileSync(join(root, '.superworker', '.gitattributes'), '* text=auto\n')
-  writeFileSync(join(root, '.superworker', 'AGENTS.md'), '# records\n')
-  writeFileSync(join(root, '.superworker', 'config.json'), '{}\n')
-  writeFileSync(join(root, '.superworker', 'ideas.json'), JSON.stringify({
+  layRecordTree(root, {
+    issues: true,
     nodes: { 'n-1': { status: 'todo', title: `the cell of ${marker}`, mode: 'auto', dependencies: [] } },
-  }))
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({
     cycles: [{ id: 'c-1', holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] }],
-  }))
-  writeFileSync(join(root, '.superworker', 'instructions.json'), JSON.stringify({
     instructions: [
       { id: 'i-1', text: `the live one of ${marker}`, scope: 'global', state: 'live', at: '2026-10-01T00:00:00Z' },
       { id: 'i-2', text: `the withdrawn one of ${marker}`, scope: 'global', state: 'withdrawn', at: '2026-10-01T00:00:00Z', resolved_at: '2026-10-02T00:00:00Z' },
     ],
-  }))
-  writeFileSync(join(root, '.superworker', 'issues', 'issues.json'), JSON.stringify({ issues: {} }))
-  /* The launch cell's prompt: a real open has something to hand the session, so `openNodeSession`
-   * answers `ok` on whichever tree it reaches — the branch that matters is the tree, not a refusal. */
-  mkdirSync(join(root, '.superworker', 'meta', 'launch', 'c-1', 'n-1'), { recursive: true })
-  writeFileSync(join(root, '.superworker', 'meta', 'launch', 'c-1', 'n-1', 'prompt.txt'), `/sw-conduct n-1 [${marker}]\n`)
+    /* The launch cell's prompt: a real open has something to hand the session, so `openNodeSession`
+     * answers `ok` on whichever tree it reaches — the branch that matters is the tree, not a refusal. */
+    prompts: [{ cycle: 'c-1', node: 'n-1', text: `/sw-conduct n-1 [${marker}]\n` }],
+  })
   return root
 }
 

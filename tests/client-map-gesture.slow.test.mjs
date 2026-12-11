@@ -20,8 +20,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
+import { json } from './helpers/record-fixtures.mjs'
 
 /** Two cells on one line, the first delivered: a drawing to pan and pinch. */
 const record = () => ({

@@ -16,8 +16,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
-
-const json = (value) => JSON.stringify(value, null, 2) + '\n'
+import { json } from './helpers/record-fixtures.mjs'
 
 /**
  * A record with one cell a line colors in, plus — when `free` — one cell no line colors in and nobody

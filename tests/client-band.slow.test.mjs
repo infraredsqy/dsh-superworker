@@ -13,7 +13,11 @@
  * Needs `lib/client.js`; `npm test` builds it first. Run `node --test tests/` without that build and
  * this file skips itself, saying so.
  *
- *   node --test tests/
+ * Whole-file slow: the one case here mounts the whole built panel (jsdom + the bundle), so `npm test`
+ * holds this file out of the fast lane (the `.slow.test.mjs` suffix) and `SW_SLOW=1 npm test` is the
+ * one tier that runs it — the `{ skip: bundleSkip || !SLOW }` gate stays for a direct run.
+ *
+ *   SW_SLOW=1 node --test tests/client-band.slow.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
