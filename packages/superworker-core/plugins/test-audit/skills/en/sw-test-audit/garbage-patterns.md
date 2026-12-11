@@ -49,6 +49,7 @@ The following verify real business invariants and are **not** garbage:
 - Boundary behavior (empty-collection queries not crashing, negative index clamping, concurrency guards)
 - Real serialization/persistence roundtrips (encode/write then decode/read back and verify semantic fidelity)
 - State-machine transition validity and side-effect invariants
+- Pass-through counters on real I/O (filesystem, network, database) that guard cache hits or prevent N+1 redundant read/write regressions (not A6 `pure-mock-wiring`)
 
 ## Return schema (`quality` object)
 

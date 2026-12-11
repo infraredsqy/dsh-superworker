@@ -75,6 +75,8 @@ Dispatch an apply subagent (default 1; split only for sweeping edits):
 - **Optimize**: enable runner parallelism, hoist heavy fixtures (`beforeEach` → `beforeAll`), replace blind sleeps with condition/readiness polling, and consolidate redundant process launches.
 - **Split / Demote** (only when `test_audit_split = on` and Tiers 1–2 still exceed the threshold): extract self-contained fast assertions into the default lane and move heavy cases to the slow lane, updating both lane entry points.
 
+**Post-deletion diff check**: Whenever full cases or large assertion blocks are removed, review `git diff` before finalizing to confirm three things—no exported function or public behavior lost its sole coverage, no `describe`/`it` title or comment still describes removed assertions, and no unused imports or helper variables remain.
+
 **Verification requirement**: verify build success and that all remaining tests pass across every active lane. Run the project's default single-round verification command (per the `code` kit guide or `config get test_tier`) and **measure actual wall-clock seconds**—estimating is never allowed.
 
 - **When policy constraints prevent clearing the line**: if `test_audit_delete = conservative` and `test_audit_split = off` (or irreducible core tests) leave the measured runtime above `test_seconds_limit`, **never delete valid business tests or bypass `split = off`**. Report the measured seconds, applied optimizations, and gray-area list honestly; in a pipeline node, report `failed` as required by `spec.md` so the debt stays visible for human decision.
