@@ -9,6 +9,10 @@
  *
  * Needs `lib/client.js`; `npm test` builds it first.
  *
+ * What is locked is behaviour and identity, never copy: the panel's own words are read off the
+ * locale table (`zh[key]`), so the copy can move without this file moving. The records' own words
+ * (a line's title) stay spelled here — those are data, shown verbatim.
+ *
  * Whole-file slow: every case mounts the whole built panel (693KB bundle + jsdom), so `npm test`
  * holds this file out of the fast lane (the `.slow.test.mjs` suffix) and `SW_SLOW=1 npm test` is
  * the one tier that runs it.
@@ -21,6 +25,10 @@ import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { press, type } from './helpers/client-interact.mjs'
+import { zh } from '../src/client/locales/zh.ts'
+
+/** The word the locale table gives a key, so the copy is never pinned twice. */
+const word = (key) => zh[key]
 
 /**
  * Two lines in play (one with a round in hand, one at rest) and one delivered line, every one of
@@ -134,7 +142,6 @@ const pane = (mounted) => mounted.container.querySelector('#pane-config')
 const countOf = (root, selector) => (root === null ? 0 : root.querySelectorAll(selector).length)
 const rowOf = (mounted, key) => pane(mounted).querySelector(`.superworker-cfgrow[data-key="${key}"]`)
 const blockOf = (mounted, block) => pane(mounted).querySelector(`.superworker-cfgsec[data-block="${block}"]`)
-const advancedOf = (mounted) => pane(mounted).querySelector('.superworker-cfgsec.is-advanced')
 const scopeButton = (mounted, scope) => [...pane(mounted).querySelectorAll('.superworker-cfgband .superworker-segbtn')]
   .find((one) => one.textContent === scope)
 
@@ -185,7 +192,7 @@ test('the page opens on the project scope with the band, the frequent rows, the 
 
     const band = pane(mounted).querySelector('.superworker-cfgband')
     assert.equal(band.querySelectorAll('.superworker-segbtn').length, 2, 'the band offers the two scopes')
-    assert.equal(scopeButton(mounted, '项目默认').getAttribute('aria-pressed'), 'true', 'the project scope stands first')
+    assert.equal(scopeButton(mounted, word('config.scope.project')).getAttribute('aria-pressed'), 'true', 'the project scope stands first')
     assert.equal(band.querySelector('.superworker-cfgband-path').textContent, '.superworker/config.json',
       'the band names the file this scope writes')
 
@@ -218,7 +225,7 @@ test('the kit off locks the kit card collapsed and keeps the kit switch alive in
     assert.equal(kit.querySelector('.superworker-cfgadvwarn'), null, 'the closed kit reports no warning when off')
     assert.equal(countOf(kit, '.superworker-cfgmod-body'), 0)
 
-    const offBtn = [...kit.querySelectorAll('.superworker-segbtn')].find((one) => one.textContent === '关')
+    const offBtn = [...kit.querySelectorAll('.superworker-segbtn')].find((one) => one.textContent === word('config.toggle.off'))
     assert.equal(offBtn.getAttribute('aria-pressed'), 'true')
     assert.deepEqual(writes, [])
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
@@ -233,7 +240,7 @@ test('the kit switch answers when its kit is off: the press writes the project l
   })
   try {
     const kit = moduleOf(mounted, 'kit')
-    await press(mounted, [...kit.querySelectorAll('.superworker-segbtn')].find((one) => one.textContent === '开'))
+    await press(mounted, [...kit.querySelectorAll('.superworker-segbtn')].find((one) => one.textContent === word('config.toggle.on')))
     assert.deepEqual(writes, [['set', 'code', 'on']], 'the press writes the kit switch, and nothing beside it')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
@@ -250,7 +257,7 @@ test('a project whose preset fields differ from the machine says so in one line,
   try {
     const notice = pane(mounted).querySelector('.superworker-cfgnotice')
     assert.notEqual(notice, null, 'the standing line stands above the rows')
-    assert.ok(notice.textContent.includes('文档办公'), 'it names the template the project drifts from')
+    assert.ok(notice.textContent.includes(word('common.preset.general')), 'it names the template the project drifts from')
     assert.equal(notice.querySelector('button'), null, 'a difference is annotated, not acted on')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
@@ -285,7 +292,7 @@ test('a line page carries no preset line: the standing is the project door\'s fa
     project: projectReading({}, { globalPreset: 'general', projectPreset: null, differsFromGlobal: true, missingCode: true }),
   })
   try {
-    await press(mounted, scopeButton(mounted, '单条管线'))
+    await press(mounted, scopeButton(mounted, word('config.scope.line')))
     assert.equal(pane(mounted).querySelector('.superworker-cfgnotice'), null,
       'the line page draws no standing line')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
@@ -297,9 +304,14 @@ test('a line page carries no preset line: the standing is the project door\'s fa
 test('the line page shows kit and review module cards directly without an outer wrapper fold', { skip: bundleSkip }, async () => {
   const { mounted } = await openSettings()
   try {
-    await press(mounted, scopeButton(mounted, '单条管线'))
-    assert.equal(countOf(pane(mounted), '.superworker-cfgadvhead'), 0)
+    await press(mounted, scopeButton(mounted, word('config.scope.line')))
     const modules = blockOf(mounted, 'modules')
+    /* No outer fold between section and cards: every module card hangs straight off the section's
+     * one wrapper, so the line page's two cards stand side by side and unfold on their own heads. */
+    const cards = [...modules.querySelectorAll('.superworker-cfgmod')]
+    assert.ok(cards.length > 0, 'the line page draws its module cards')
+    assert.ok(cards.every((mod) => mod.parentElement === cards[0].parentElement),
+      'the cards hang straight off one wrapper — no fold holds them')
     assert.deepEqual([...modules.querySelectorAll('.superworker-cfgmod')].map((mod) => mod.dataset.block), ['kit', 'review'])
     const kitBody = await unfold(mounted, 'kit')
     const reviewBody = await unfold(mounted, 'review')
@@ -440,20 +452,20 @@ test('switching to the line scope reads that line\'s chain and draws its own pag
   try {
     const pill = () => pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pill')
     assert.equal(countOf(pane(mounted), '.superworker-cfgband .superworker-lens-pill'), 0, 'the project scope asks no line')
-    await press(mounted, scopeButton(mounted, '单条管线'))
+    await press(mounted, scopeButton(mounted, word('config.scope.line')))
     assert.deepEqual(lineReads, ['live-line'], 'the in-service line is read for the line scope')
-    assert.equal(scopeButton(mounted, '单条管线').getAttribute('aria-pressed'), 'true')
+    assert.equal(scopeButton(mounted, word('config.scope.line')).getAttribute('aria-pressed'), 'true')
     assert.equal(pane(mounted).querySelector('.superworker-cfgband .superworker-cfgband-path').textContent, 'state.json · policies',
       'the band names the file the line scope writes')
     assert.notEqual(pill(), null, 'the line picker stands beside the scope switch')
     assert.equal(pill().textContent.includes('让角色动画的分段参数经得起看'), true, 'the pill names the picked line the record\'s way')
-    assert.equal(blockOf(mounted, 'common').querySelector('.superworker-cfgsecname').textContent, '管线常用')
+    assert.equal(blockOf(mounted, 'common').querySelector('.superworker-cfgsecname').textContent, word('config.section.line.common'))
     assert.deepEqual([...blockOf(mounted, 'common').querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
       ['model', 'parallel', 'when_shelved'], 'the line\'s frequent rows come first')
 
-    await press(mounted, scopeButton(mounted, '项目默认'))
+    await press(mounted, scopeButton(mounted, word('config.scope.project')))
     assert.equal(countOf(pane(mounted), '.superworker-cfgband .superworker-lens-pill'), 0, 'the project scope drops the line picker')
-    assert.equal(blockOf(mounted, 'common').querySelector('.superworker-cfgsecname').textContent, '运行参数')
+    assert.equal(blockOf(mounted, 'common').querySelector('.superworker-cfgsecname').textContent, word('config.section.common'))
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -467,12 +479,12 @@ test('an enabled plugin with no limit warns on its row, and the module head says
   try {
     const kit = moduleOf(mounted, 'kit')
     assert.equal(kit.querySelector('.superworker-cfgmod-head .superworker-cfgadvwarn').textContent,
-      '有启用项未设阈值', 'the closed module reports the warning on its head')
+      word('config.advanced.warning'), 'the closed module reports the warning on its head')
 
     await unfold(mounted, 'kit')
     const issue = rowOf(mounted, 'issue_pool')
     assert.notEqual(issue.querySelector('.superworker-cfgwarn'), null, 'the row carries the warning triangle')
-    assert.equal(issue.querySelector('.superworker-cfgwarn').getAttribute('aria-label'), '未设阈值，暂不触发')
+    assert.equal(issue.querySelector('.superworker-cfgwarn').getAttribute('aria-label'), word('config.warning.unset-threshold'))
     assert.equal(issue.querySelectorAll('.superworker-setcaption').length, 1)
     assert.equal(issue.querySelector('.superworker-setlabel').classList.contains('is-warning'), true)
 
@@ -491,14 +503,14 @@ test('the preset fills the declared recommendation through the project door, and
     const body = await unfold(mounted, 'kit')
     const preset = rowOf(mounted, 'issue_pool').querySelector('.superworker-cfgpreset')
     assert.notEqual(preset, null)
-    assert.equal(preset.textContent, '使用推荐值（40）')
+    assert.equal(preset.textContent, word('config.action.use-recommended').replace('{value}', '40'))
     assert.equal(preset.classList.contains('is-warning'), true)
     await press(mounted, preset)
     assert.deepEqual(writes, [['set', 'issue_pool_weight_limit', '40']])
 
     const limitRow = body.querySelector('.superworker-cfgrow[data-key="issue_pool_weight_limit"]')
     assert.notEqual(limitRow, null)
-    assert.equal(limitRow.querySelector('.superworker-cfgpreset').textContent, '使用推荐值（40）')
+    assert.equal(limitRow.querySelector('.superworker-cfgpreset').textContent, word('config.action.use-recommended').replace('{value}', '40'))
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -514,7 +526,7 @@ test('a plugin that is off hides its limit row, and turning it off leaves no war
     assert.equal(rowOf(mounted, 'issue_pool').querySelector('.superworker-cfgwarn'), null)
     assert.equal(countOf(body, '.superworker-cfgrow[data-key="issue_pool_weight_limit"]'), 0)
     assert.notEqual(body.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"]'), null)
-    assert.equal(moduleOf(mounted, 'kit').querySelector('.superworker-cfgadvwarn').textContent, '有启用项未设阈值')
+    assert.equal(moduleOf(mounted, 'kit').querySelector('.superworker-cfgadvwarn').textContent, word('config.advanced.warning'))
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -523,7 +535,7 @@ test('a plugin that is off hides its limit row, and turning it off leaves no war
 
 /* ── The current layer: the override ink and the plain text way off ─────────────────────────── */
 
-test('a project value on the project layer takes the link ink and a 重置 that writes the entry off', { skip: bundleSkip }, async () => {
+test('a project value on the project layer takes the link ink and a reset that writes the entry off', { skip: bundleSkip }, async () => {
   const { mounted, writes } = await openSettings({
     project: projectReading({ max_agents: entry('1', 'project', wide) }),
   })
@@ -534,7 +546,7 @@ test('a project value on the project layer takes the link ink and a 重置 that 
       'and its name wears the override ink')
     const reset = row.querySelector('.superworker-cfgreset')
     assert.notEqual(reset, null, 'the way off this layer stands beside the control')
-    assert.equal(reset.textContent, '重置')
+    assert.equal(reset.textContent, word('config.action.reset'))
     await press(mounted, reset)
     assert.deepEqual(writes, [['unset', 'max_agents']], 'the press drops the project entry, not a value it will rewrite')
 
@@ -546,14 +558,14 @@ test('a project value on the project layer takes the link ink and a 重置 that 
   }
 })
 
-test('a line value on the line layer takes the link ink and a 恢复继承 that writes the line entry off', { skip: bundleSkip }, async () => {
+test('a line value on the line layer takes the link ink and an inherit-restore that writes the line entry off', { skip: bundleSkip }, async () => {
   const { mounted, writes } = await openSettings({ line: lineReading({ parallel: entry('4', 'cycle', chain) }) })
   try {
-    await press(mounted, scopeButton(mounted, '单条管线'))
+    await press(mounted, scopeButton(mounted, word('config.scope.line')))
     const row = rowOf(mounted, 'parallel')
     assert.equal(row.hasAttribute('data-override'), true)
     const reset = row.querySelector('.superworker-cfgreset')
-    assert.equal(reset.textContent, '恢复继承', 'the line says what its reset restores')
+    assert.equal(reset.textContent, word('config.action.inherit'), 'the line says what its reset restores')
     await press(mounted, reset)
     assert.deepEqual(writes, [['unset-line', 'live-line', 'parallel']], 'the press lands on the picked line\'s layer')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
@@ -582,7 +594,7 @@ test('the review round cap reads "unlimited" as an empty box, and an empty commi
   }
 })
 
-test('a review cap read back as unlimited stands as an empty box saying 不限制', { skip: bundleSkip }, async () => {
+test('a review cap read back as unlimited stands as an empty box that says so', { skip: bundleSkip }, async () => {
   const { mounted } = await openSettings({
     project: projectReading({ max_review_rounds: entry('unlimited', 'project', chain) }),
   })
@@ -591,7 +603,7 @@ test('a review cap read back as unlimited stands as an empty box saying 不限�
     const row = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"]')
     const box = row.querySelector('.superworker-numin')
     assert.equal(box.value, '', 'the box holds no word it cannot print as a number')
-    assert.equal(box.getAttribute('placeholder'), '不限制', 'and says what that empty box means')
+    assert.equal(box.getAttribute('placeholder'), word('config.unlimited'), 'and says what that empty box means')
     assert.equal(row.hasAttribute('data-override'), true, 'the entry lives on the project layer, so it is an override')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
@@ -653,7 +665,7 @@ test('no row mutes its warning by a line kind any more, and the applicability no
     line: lineReading({ test_seconds_limit: entry('-', 'default', chain) }),
   })
   try {
-    await press(mounted, scopeButton(mounted, '单条管线'))
+    await press(mounted, scopeButton(mounted, word('config.scope.line')))
     const body = await unfold(mounted, 'kit')
     const switchRow = body.querySelector('.superworker-cfgrow[data-key="test_audit"]')
     assert.notEqual(switchRow, null, 'the switch is still a line statement')
@@ -667,21 +679,21 @@ test('no row mutes its warning by a line kind any more, and the applicability no
   }
 })
 
-test('a line\'s limit row says 继承项目 in its empty box, while an ordinary line number row and the project page keep 未设置', { skip: bundleSkip }, async () => {
+test('a line\'s limit row names the inherited layer in its empty box, while an ordinary line number row and the project page keep the unset word', { skip: bundleSkip }, async () => {
   const { mounted } = await openSettings({ line: lineReading({ parallel: entry('-', 'default', chain) }) })
   try {
     /* The project page's own limit rows inherit the factory's "unset": nothing sits below the
      * project layer, so the placeholder is the dictionary's own word. */
     const projectBody = await unfold(mounted, 'kit')
     assert.equal(projectBody.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"] .superworker-numin').getAttribute('placeholder'),
-      '未设置', 'the project page states the limit as unset, not as inherited')
+      word('common.unset'), 'the project page states the limit as unset, not as inherited')
 
-    await press(mounted, scopeButton(mounted, '单条管线'))
+    await press(mounted, scopeButton(mounted, word('config.scope.line')))
     const lineBody = await unfold(mounted, 'kit')
     assert.equal(lineBody.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"] .superworker-numin').getAttribute('placeholder'),
-      '继承项目', 'the line\'s limit row says whose value its empty box shows')
+      word('config.threshold.inherit'), 'the line\'s limit row says whose value its empty box shows')
     assert.equal(rowOf(mounted, 'parallel').querySelector('.superworker-numin').getAttribute('placeholder'),
-      '未设置', 'an ordinary line number row keeps the dictionary\'s word')
+      word('common.unset'), 'an ordinary line number row keeps the dictionary\'s word')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -693,13 +705,13 @@ test('a line\'s limit row says 继承项目 in its empty box, while an ordinary 
 test('the line picker is the lens pill: the pill names the line, the list groups the record, a pick re-reads that line', { skip: bundleSkip }, async () => {
   const { mounted, lineReads } = await openSettings()
   try {
-    await press(mounted, scopeButton(mounted, '单条管线'))
+    await press(mounted, scopeButton(mounted, word('config.scope.line')))
     assert.equal(countOf(pane(mounted), '.superworker-cfgband select'), 0,
       'the band carries no bare-id native select')
     const pill = pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pill')
     assert.notEqual(pill, null, 'the picker is the lens pill')
     assert.ok(pill.textContent.includes('让角色动画的分段参数经得起看'), 'the pill names the picked line by its record title')
-    assert.equal(pane(mounted).querySelector('.superworker-cfgband .superworker-linehead-state').textContent, '进行中',
+    assert.equal(pane(mounted).querySelector('.superworker-cfgband .superworker-linehead-state').textContent, word('config.line.state.running'),
       'the state word stands beside the pill')
 
     await press(mounted, pill)
@@ -709,7 +721,7 @@ test('the line picker is the lens pill: the pill names the line, the list groups
     assert.deepEqual(rows.map((one) => one.getAttribute('data-cycle')), ['live-line', 'rest-line', 'done-line'],
       'the work\'s lines lead in record order, the delivered line follows')
     const labels = [...pop.querySelectorAll('.superworker-lens-group')].map((one) => one.textContent)
-    assert.deepEqual(labels, ['在办', '已归档'], 'two readings stand in one list, so both groups are labelled')
+    assert.deepEqual(labels, [word('config.line.group.open'), word('config.line.group.archived')], 'two readings stand in one list, so both groups are labelled')
 
     await press(mounted, rows[2])
     assert.equal(countOf(pane(mounted), '.superworker-cfgband .superworker-lens-pop'), 0, 'the list closed with the pick')
@@ -731,7 +743,7 @@ test('a record with only work lines: the list stands unlabelled — one reading 
   trimmed['.superworker/state.json'] = json(state)
   const { mounted } = await openSettings({ record: trimmed })
   try {
-    await press(mounted, scopeButton(mounted, '单条管线'))
+    await press(mounted, scopeButton(mounted, word('config.scope.line')))
     await press(mounted, pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pill'))
     const pop = pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pop')
     assert.equal(pop.querySelectorAll('.superworker-lens-group').length, 0,
@@ -770,7 +782,7 @@ test('the project route row offers the host catalogue, grouped by provider, and 
       'one group per provider, in the host\'s order')
     const options = [...select.querySelectorAll('option')].map((option) => [option.value, option.textContent])
     assert.deepEqual(options, [
-      ['', '跟随 DSH 默认模型'],
+      ['', word('config.model.host-default')],
       ['zai/glm-5.4', 'GLM-5.4'],
       ['google/flash', 'Flash-Lite Latest (free tier)'],
     ], 'the value is the route the engine carries; the label is the provider\'s own name for the model')

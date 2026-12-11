@@ -24,6 +24,10 @@ import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { pick, press, type } from './helpers/client-interact.mjs'
+import { zh } from '../src/client/locales/zh.ts'
+
+/** The word the locale table gives a key, so the copy is never pinned twice. */
+const word = (key) => zh[key]
 
 /**
  * One line holding two cells, with a ledger to read: a global sentence in force, a newer one bound
@@ -203,7 +207,7 @@ test('the band over the column is the page\'s one filter: the full segment bring
     /* The band counts the same two buckets in either level: what is in force, and what is archived. */
     assert.deepEqual(
       [...pane(mounted).querySelectorAll('.superworker-band .superworker-pill')].map((pill) => pill.title),
-      ['生效', '已归档'],
+      [word('notes.state.live'), word('notes.archived-mark')],
       'the band counts the two buckets the filter separates',
     )
 
@@ -272,7 +276,7 @@ test('the foot\'s hands go up through the shell: archive lands on the record, de
 test('the shared corner stands on all three views: the doors, the instruction form, the park-one form', { skip: bundleSkip }, async () => {
   const mounted = await notesPane()
   try {
-    for (const [id, name] of [['pane-overview', '当前'], ['pane-notes', '指令'], ['pane-spark', '灵感']]) {
+    for (const [id, name] of [['pane-overview', word('view.overview')], ['pane-notes', word('view.notes')], ['pane-spark', word('view.spark')]]) {
       await mounted.openView(id)
       const pins = mounted.container.querySelectorAll(`#${id} .superworker-ofab-pin`)
       assert.equal(pins.length, 1, `${name}: exactly one corner disc`)

@@ -35,6 +35,10 @@ import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { flush } from './helpers/wait.mjs'
+import { zh } from '../src/client/locales/zh.ts'
+
+/** The word the locale table gives a key, so the copy is never pinned twice. */
+const word = (key) => zh[key]
 
 /** A record with a cell and its line: enough for the panes to draw, so the tab row is on the page. */
 const record = () => ({
@@ -626,7 +630,8 @@ test('first-run Quick Start tour opens once, walks to its last screen, and start
      * one — so the reader reaches it through the pager. */
     const dots = [...modal().querySelectorAll('.superworker-tour-dot')]
     await act(async () => { dots[dots.length - 1].dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
-    assert.equal(modal().querySelector('.superworker-tour-skip').textContent, '稍后再说', 'the last screen offers "later", not "skip"')
+    assert.equal(modal().querySelector('.superworker-tour-skip').textContent, word('tour.skip.last'),
+      'the last screen offers "later", not "skip"')
 
     const startBtn = modal().querySelector('.superworker-tour-btn.is-primary')
     await act(async () => { startBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
