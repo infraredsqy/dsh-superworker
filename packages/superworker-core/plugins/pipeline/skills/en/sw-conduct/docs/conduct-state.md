@@ -115,7 +115,7 @@ Each invariant below prevented a real production bug:
 **A plugin is a directory**: `plugins/<name>/` holds three parts:
 1. **Declaration (`plugin.json`)**: Pure data declaring timing, prerequisite plugins (`requires`), switch knob (`enable_knob`), registered knobs and readings, action type, dedupe method, and method skill names.
 2. **Implementation (`impl.mjs`)**: Executable code invoked at the declared timing, plus any helper files listed in `files`.
-3. **Bundled skills (`skills/<lang>/<method>/`)**: Installed by `installPluginSkills` in `src/host/skills.ts` by copying each method folder for the host's language into `<dshHome>/skills/<method>/` and recording the manifest at `<dshHome>/superworker/skills.json` so skills install and uninstall alongside the plugin.
+3. **Bundled skills (`skills/<lang>/<method>/`)**: Served dynamically per workspace by the host's native DSH `SkillProvider` (`src/host/skill-provider.ts`), filtering out skills whose declaring plugin is disabled or has unmet `requires` dependencies.
 
 The folder name is the plugin's identity: delete it to uninstall, restore it to reinstall, with zero core code changes.
 

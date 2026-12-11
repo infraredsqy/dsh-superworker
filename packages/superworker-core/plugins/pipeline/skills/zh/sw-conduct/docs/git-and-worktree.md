@@ -103,15 +103,15 @@ git worktree add .superworker/worktrees/<节点短id> -b sw/<节点短id>
    git -C .superworker/worktrees/<节点短id> commit -m "feat: <这个节点做了什么>"
    git -C .superworker/worktrees/<节点短id> merge <出口分支>
    ```
-   有冲突在 worktree 内解决并重跑快档。
+   有冲突在 worktree 内解决：若当前启用了 `code = on`，重跑快档验证；否则按 `spec.md` 的完成判定重新核验。
 2. **在主树 squash 合回成单次提交**：
    ```pwsh
    git merge --squash sw/<节点短id>
    git commit -m "feat: <同上>"
    ```
    若主树不在出口分支上、或 squash 仍冲突（期间他线合入了新提交），停手交用户。
-3. **主树跑全量**：
-   - 全量验证在主树上跑；报数前确认 `git log` 未新增他线提交，若有则重跑全量。
+3. **主树核验**：
+   - 若启用了 `code = on`，在主树上跑全量验证；报数前确认 `git log` 未新增他线提交，若有则重跑全量。否则按 `spec.md` 完成判定在主树核验交付物即可。
 4. **`settle` 之后再清理**（收尾第 6 步）：settle 成功、失败或中止都一样，清理之前不要跑 `advance`：
    ```pwsh
    git worktree remove .superworker/worktrees/<节点短id>

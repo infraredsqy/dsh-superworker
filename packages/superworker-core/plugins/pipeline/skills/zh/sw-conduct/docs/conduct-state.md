@@ -115,7 +115,7 @@ cycle 的身份、当前持有节点与执行路径全部保存在同一条 cycl
 **一个插件即一个目录**：`plugins/<name>/` 包含三类内容：
 1. **声明（`plugin.json`）**：纯数据，声明介入时机、前置插件依赖（`requires`）、开关旋钮（`enable_knob`）、注册的旋钮与读数名、产出的动作、去重方法名以及度量对应的技能方法名。
 2. **实现（`impl.mjs`）**：代码逻辑，在声明的时机被宿主调用；附带工具文件通过 `files` 字段声明。
-3. **随附技能（`skills/<lang>/<method>/`）**：由宿主 `src/host/skills.ts` 中的 `installPluginSkills` 按当前语言整目录拷贝至 `<dshHome>/skills/<method>/`，并在 `<dshHome>/superworker/skills.json` 记录清单，随插件同步安装与卸载。
+3. **随附技能（`skills/<lang>/<method>/`）**：由宿主 `src/host/skill-provider.ts` 的 DSH 原生技能提供器按当前工作区活跃插件动态向模型提供，被禁用或 `requires` 未满足的插件技能不会暴露。
 
 目录名即插件唯一身份：删除目录即彻底卸载，放回即恢复，无需修改任何核心代码。
 

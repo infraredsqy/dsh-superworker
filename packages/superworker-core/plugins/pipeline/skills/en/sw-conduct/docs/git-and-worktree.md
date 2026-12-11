@@ -103,15 +103,15 @@ Prerequisite: `run.md` (and Doc-sync when enabled) has landed. **Run all command
    git -C .superworker/worktrees/<node short id> commit -m "feat: <what this node did>"
    git -C .superworker/worktrees/<node short id> merge <exit branch>
    ```
-   Resolve any conflict inside the worktree and re-run the fast lane.
+   Resolve any conflict inside the worktree: if `code = on`, re-run the fast lane; otherwise re-verify against `spec.md`'s done criteria.
 2. **Squash-merge into the main tree as one commit**:
    ```pwsh
    git merge --squash sw/<node short id>
    git commit -m "feat: <same message>"
    ```
    If the main tree is not on the exit branch or squash still conflicts (another cycle merged meanwhile), stop and escalate to the user.
-3. **Run full verification on the main tree**:
-   - Run full verification on the main tree; before reporting numbers, check `git log` to ensure no other cycle merged after your merge-back (if so, re-run full verification).
+3. **Verify on the main tree**:
+   - If `code = on`, run full verification on the main tree; before reporting numbers, check `git log` to ensure no other cycle merged after your merge-back (if so, re-run full verification). Otherwise verify the deliverables on the main tree against `spec.md`'s done criteria.
 4. **Clean up after `settle`** (close Step 6): settle succeeds, fails, or is stopped — the cleanup is the same, and `advance` must not run before it:
    ```pwsh
    git worktree remove .superworker/worktrees/<node short id>

@@ -22,7 +22,7 @@
 
 **Debt-clearing nodes** (spec contains a `method:` line): Judge against the target standard stated in the spec (the batch reaches a terminal status, or the metric drops below threshold). Verify independently using the dedicated tool for that record (named in the corresponding method skill; `doctor` lists installed skills) rather than inspecting only the diff.
 
-**Baseline checks** (cover in the same round): deliverable completeness; a runnable, passing check for `spec.md`'s done criterion (if the conductor supplement specifies `code = on` `test_tier` rules, apply them too: `full` = fast lane all green, `minimal` = project-defined checks pass and **missing ordinary tests are not findings**). If the done criterion is unrunnable (e.g., "tune X" or "design Y"), report `critical`—delivery cannot be verified without a runnable criterion.
+**Baseline checks** (cover in the same round): deliverable completeness; a verifiable, passing check for `spec.md`'s done criterion (if the conductor supplement specifies `code = on` `test_tier` rules, apply them too: `full` = fast lane all green, `minimal` = project-defined checks pass and **missing ordinary tests are not findings**; for non-code/deliverable tasks, verify deliverables, counts, format, and checklist items directly). If the done criterion is vague and unverifiable (e.g., "tune X" or "design Y"), report `critical`—delivery cannot be verified without a concrete criterion.
 
 ## Requirements
 
