@@ -9,7 +9,7 @@ import { guidesOf, loadPlugins, resolveGuidePath, usable } from '../src/plugins/
 
 /**
  * The shipped `code` kit plugin: three knobs (`code` / `test_tier` / `doc_sync`), each taking the
- * whole chain, with the factory values on (on / full / on). `test_tier` moved here from the engine's
+ * whole chain, with the factory values off / full / on. `test_tier` moved here from the engine's
  * own table, so the builtin list no longer knows it and only a workspace that carries the kit does.
  * The kit occupies no timing and claims no command: its declaration alone is the product.
  */

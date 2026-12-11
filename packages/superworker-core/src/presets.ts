@@ -3,8 +3,9 @@
  * machine's own default, the tolerant read of that knob, and the read-only standing of one project
  * against the preset in force.
  *
- * - **Two presets, written out whole.** `code` is the code-engineering starter (the factory default),
- *   `general` the office / general one. Each names the three fields that say how the work runs —
+ * - **Two presets, written out whole.** `code` is the code-engineering starter, `general` the
+ *   office / general one (the factory default: see `DEFAULT_STARTER_PRESET`). Each names the three
+ *   fields that say how the work runs —
  *   `code` (the kit switch), `node_review_rounds` (the per-node review ceiling) and `review_auto`
  *   (the drained-line acceptance) — and `general` also sets `worktree_mode` to `off` so office
  *   tasks work on the main tree without per-node worktrees; every other knob keeps its factory cell.
@@ -15,8 +16,9 @@
  *   global starter preset from birth: later switching the machine's default never reaches back into
  *   an existing project. An existing `config.json` is never touched by this landing — `config set`
  *   is the only writer afterwards.
- * - **The machine's own default is one knob.** `starter_preset` (word: `code` / `general`, factory
- *   `code`) takes the machine layer alone; `config set starter_preset general --global` is how a
+ * - **The machine's own default is one knob.** `starter_preset` (word: `code` / `general`, the
+ *   factory default: see `DEFAULT_STARTER_PRESET`) takes the machine layer alone; `config set
+ *   starter_preset general --global` is how a
  *   person switches what *new* workspaces start with. Reading it for the landing tolerates a machine
  *   layer that cannot be read: `init` is the bottom line and does not refuse over it, so the raw
  *   read answers the factory default instead of throwing (the strict chain read answers the same for
@@ -35,7 +37,10 @@
 import { readJsonFile, jsonBytes, utf8Text } from './jsonio.ts';
 import { globalConfigPath, recordPaths } from './paths.ts';
 
-/** The names of the two starter presets, in display order (`code` first: the factory default). */
+/**
+ * The names of the two starter presets, in display order (`code` first); the factory default: see
+ * `DEFAULT_STARTER_PRESET`.
+ */
 export const STARTER_PRESET_NAMES = ['code', 'general'] as const;
 
 /** One starter preset's name. */
@@ -66,7 +71,8 @@ export function starterPresetNameOf(raw: unknown): StarterPresetName {
 
 /**
  * The machine's starter preset for new workspaces: the `starter_preset` word of the machine layer's
- * config (`<home>/.superworker/config.json`), factory `code`. A machine layer that is absent, cannot
+ * config (`<home>/.superworker/config.json`), factory default: see `DEFAULT_STARTER_PRESET`. A
+ * machine layer that is absent, cannot
  * be read, or does not parse states nothing here — the factory default answers — because the callers
  * of this read (`init` above all) must not refuse over the machine layer's own state.
  */

@@ -57,10 +57,10 @@ const LAYOUT_FILES = ['.gitignore', '.gitattributes', 'AGENTS.md', 'config.json'
 
 /**
  * The document a fresh (or force-reset) config.json lands with under the factory starter preset
- * (`code`, the machine's default for new workspaces): the preset's three fields, the record writers'
- * byte rule (two-space JSON, LF, no trailing newline).
+ * (`general`): the preset's five fields, the record writers' byte rule (two-space JSON, LF, no
+ * trailing newline).
  */
-const CODE_PRESET_CONFIG = [
+const GENERAL_PRESET_CONFIG = [
   '{',
   '  "code": "off",',
   '  "node_review_rounds": 0,',
@@ -97,7 +97,7 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
     // decoupled from the global starter preset from birth — in the one byte rule of a record
     // (`src/jsonio.ts`): two-space JSON, LF, no trailing newline.
     expect(report.preset).toEqual({ name: 'general', applied: 'written' });
-    expect(readFileSync(join(root, '.superworker', 'config.json'), 'utf8')).toBe(CODE_PRESET_CONFIG);
+    expect(readFileSync(join(root, '.superworker', 'config.json'), 'utf8')).toBe(GENERAL_PRESET_CONFIG);
     expect(readFileSync(join(root, '.superworker', 'AGENTS.md'), 'utf8')).toContain('# .superworker usage note');
     for (const name of LAYOUT_FILES) {
       expect(readFileSync(join(root, '.superworker', name), 'utf8'), name).not.toContain('\r\n');
@@ -260,7 +260,7 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
     const forced = await superworker.ledger.init({ force: true, homeDir: home });
     // Force is the repeat of the fresh act: the preset's fields land again, and what a person wrote
     // is gone.
-    expect(readFileSync(join(recordDir, 'config.json'), 'utf8')).toBe(CODE_PRESET_CONFIG);
+    expect(readFileSync(join(recordDir, 'config.json'), 'utf8')).toBe(GENERAL_PRESET_CONFIG);
     expect(forced.written).toEqual(['config.json']);
     expect(forced.preset).toEqual({ name: 'general', applied: 'written' });
     const before = hashTree(recordDir);

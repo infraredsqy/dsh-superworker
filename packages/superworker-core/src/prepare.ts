@@ -98,6 +98,28 @@ function shown(value: ConfigValue | null): string {
 }
 
 /**
+ * The field sheet of a handoff ticket: the three cells every ticket carries — `deliverable` /
+ * `acceptance` / `touched` — then one `reading` cell per named slot, in declaration order (nothing
+ * to measure means no `reading` cell). The one spelling of the sheet: `handoffTemplate` prints it
+ * inside its `outputs:` line, and the `handoff --form` word prints the same bytes inside the `-o`
+ * argument of the command line it shows.
+ */
+export function handoffFieldSheet(
+  readings: ReadonlyArray<{ readonly key: string; readonly ask: string }> = [],
+): string {
+  return (
+    '"deliverable":"<path to the thing this node is meant to produce>",' +
+    '"acceptance":["<key acceptance point 1>","<key acceptance point 2>"],' +
+    '"touched":["<files you changed under this node>"]' +
+    (readings.length > 0
+      ? ',"reading":{' +
+        readings.map((slot) => `"${slot.key}":<${slot.ask !== '' ? slot.ask : slot.key}>`).join(',') +
+        '}'
+      : '')
+  );
+}
+
+/**
  * The handoff template: the fields this line wants and the verdict words, as one block of text.
  *
  * The fields and verdict words follow the shape `handoff --form` prints, word for word (the three cells
@@ -117,15 +139,7 @@ export function handoffTemplate(
   nodeId?: string | null,
   readings: ReadonlyArray<{ readonly key: string; readonly ask: string }> = [],
 ): string {
-  const outputs =
-    '"deliverable":"<path to the thing this node is meant to produce>",' +
-    '"acceptance":["<key acceptance point 1>","<key acceptance point 2>"],' +
-    '"touched":["<files you changed under this node>"]' +
-    (readings.length > 0
-      ? ',"reading":{' +
-        readings.map((slot) => `"${slot.key}":<${slot.ask !== '' ? slot.ask : slot.key}>`).join(',') +
-        '}'
-      : '');
+  const outputs = handoffFieldSheet(readings);
   const who = nodeId ? ` (${nodeId})` : '';
   return (
     `the ticket this line (${cycleId}) asks for${who}:\n\n` +

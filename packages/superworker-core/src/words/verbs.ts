@@ -12,11 +12,13 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobSpecs, type ConfigLayer, type ConfigLayerName, type KnobSpec } from '../config';
+import { MISSING_CODE_HINT } from '../doctor';
 import { readNodeTable } from '../graph';
 import type { DagAddManyRow, LedgerMigrateOptions } from '../ledger';
 import { runMergeDriver } from '../ledgermerge/driver';
 import { starterPresetStanding, type StarterPresetName } from '../presets';
 import { recordPaths } from '../paths';
+import { handoffFieldSheet } from '../prepare';
 import { cycleDerivedState } from '../planner';
 import { pluginAssemblyOf } from '../plugins/assembly';
 import { enableKnobOf, group } from '../plugins/cells';
@@ -285,22 +287,12 @@ export const handoffVerb = run("handoff", async (call) => {
       return refuse('the form needs <cycle>: `handoff --form <cycle>`', EXIT.refused);
     }
     const form = await superworker.conductor.handoffForm({ cycle, ...(node === undefined ? {} : { node }) });
-    const fields = [
-      '"deliverable":"<path to the thing this node is meant to produce>"',
-      '"acceptance":["<key acceptance point 1>","<key acceptance point 2>"]',
-      '"touched":["<files you changed under this node>"]',
-    ];
-    if (form.readings.length > 0) {
-      fields.push(
-        `"reading":{${form.readings
-          .map((slot) => `"${slot.key}":<${slot.ask !== '' ? slot.ask : slot.key}>`)
-          .join(',')}}`,
-      );
-    }
     const lines = [
       `the ticket this line (${form.cycle}) asks for:`,
       '',
-      `handoff ${form.cycle} ${node ?? '<node id>'} completed -s "<one-line summary>" -o '{${fields.join(',')}}'`,
+      // The field sheet is `handoffTemplate`'s one spelling (`src/prepare.ts`): the same bytes that
+      // template prints inside `outputs:`, shown here inside the `-o` argument of the command line.
+      `handoff ${form.cycle} ${node ?? '<node id>'} completed -s "<one-line summary>" -o '{${handoffFieldSheet(form.readings)}}'`,
     ];
     if (form.readings.length > 0) {
       lines.push(
@@ -1248,7 +1240,9 @@ export const configDescribeVerb = run("config describe", async (call) => {
     if (standing.missingCode && !standing.configUnreadable) {
       lines.push(
         ...(lines.length > 0 ? [''] : []),
-        'notice: .superworker/config.json does not explicitly set `code` (currently inheriting global/factory defaults); confirm with the user whether this workspace is code-engineering (`code = on`) or general/office (`code = off`) and pin it with `config set`.',
+        // The fixed sentence the state has is `doctor`'s hint, byte for byte (`MISSING_CODE_HINT`);
+        // this word adds its own advice after it: confirm with the user before pinning.
+        `notice: ${MISSING_CODE_HINT} Confirm with the user whether this workspace is code-engineering (\`code = on\`) or general/office (\`code = off\`).`,
       );
     }
   }

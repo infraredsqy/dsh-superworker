@@ -135,8 +135,6 @@ describe('starterPresetStanding: the facts, read only', () => {
     await config.set('starter_preset', 'code', { global: true });
     expect(await globalStarterPreset(home)).toBe('code');
     expect(await config.get('starter_preset', { global: true })).toEqual({ value: 'code', source: 'global' });
-    // The two presets the knob names are the tables the landing lands.
-    expect(STARTER_PRESETS.general).toEqual({ code: 'off', node_review_rounds: 0, review_auto: 'off', answer: 'plain', worktree_mode: 'off' });
     expect(readFileSync(join(home, '.superworker', 'config.json'), 'utf8')).toContain('"starter_preset": "code"');
   });
 });

@@ -127,7 +127,8 @@ export interface LedgerInitOptions {
   /**
    * The starter preset a fresh (or force-reset) `config.json` carries: its three fields land
    * explicitly, so the project is decoupled from the global starter preset from birth. Absent, the
-   * machine's own setting answers (`starter_preset`, factory `code`). An existing `config.json` is
+   * machine's own setting answers (`starter_preset`, factory default: see `DEFAULT_STARTER_PRESET`).
+   * An existing `config.json` is
    * never touched by the landing — re-running `init` never overwrites it.
    */
   readonly preset?: StarterPresetName;
