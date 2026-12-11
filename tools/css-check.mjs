@@ -80,6 +80,11 @@ const panelFiles = panelSheets.map(path => ({ path, rules: parseRules(read(path)
 /* Both palettes, built by the shared walker in the cascade's own order: the theme's `:root` and
  * `body`, the dark block, then every shipped sheet's own declarations, last wins. */
 const PALETTES = palettesOf(themeRules, panelFiles)
+/* The theme's own two palettes, the shipped sheets' declarations left out: the alias checks ask
+ * what the THEME defines. A sheet declaring an alias-shaped name of its own must not answer that
+ * question for itself — read against the cascade's maps, an invented `--dsw-*`/`--ds-*` name the
+ * panel declares and reads would sit in both palettes and pass as "defined by the theme". */
+const THEME_PALETTES = palettesOf(themeRules, [])
 
 /* Section banners carry names, not numbers: the source's blocks are laid out by subject, not
  * in report order, and a number here would drift against the report's own index. The report
@@ -107,8 +112,24 @@ for (const file of panelFiles) {
 for (const file of [...panelFiles, { path: THEME_SHEET, rules: themeRules }]) {
   for (const rule of file.rules) for (const [property] of rule.declarations) if (property.startsWith('--')) declared.add(property)
 }
-/** Properties a page's script passes in, each with a fallback where it is read. */
-const optional = new Set([...[...panelFiles].flatMap(file => [...read(file.path).matchAll(/var\(\s*(--[\w-]+)\s*,/g)].map(([, name]) => name))])
+/** Properties a page's script passes in, each with a fallback where it is read. The names are
+ * collected from the client's own sources (style-object keys and `setProperty` calls), not from
+ * these sheets' fallbacks: a fallback written in a sheet vouches for itself, so a misspelled name
+ * read with a fallback used to file itself here and slip past both the family check and the
+ * declaration check below. */
+const CLIENT_SRC = join(ROOT, 'src', 'client')
+const optional = new Set()
+const styleKeyInSource = /['"](--[\w-]+)['"](?:\s+as\s+string)?\]?\s*:|setProperty\(\s*['"](--[\w-]+)['"]/g
+const visitClient = (dir) => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) visitClient(path)
+    else if (/\.[jt]sx?$/.test(entry.name)) {
+      for (const match of read(path).matchAll(styleKeyInSource)) optional.add(match[1] ?? match[2])
+    }
+  }
+}
+if (existsSync(CLIENT_SRC)) visitClient(CLIENT_SRC)
 /* Custom properties the client's TSX writes inline, so no sheet may declare a value for them:
  * the map's card box (`map.tsx`, from `map-layout.ts`'s `CARD_W` / `CARD_H`), and the overview
  * pane's own box (`overview.tsx`, from `overview-geom.ts` — the fold and the entrance are the one
@@ -164,7 +185,9 @@ for (const file of panelFiles) {
 
 /* --------------------------------------------------------- theme aliases */
 
-/* Both palettes have to define every alias the panel reads. */
+/* Both theme palettes have to define every alias-shaped name the panel reads — the theme's own
+ * maps, not the cascade's: a sheet declaring a `--dsw-*`/`--ds-*` name of its own is inventing a
+ * theme alias, and it fails here rather than vouching for itself through PALETTES. */
 const panelTokens = new Set()
 for (const file of panelFiles) {
   for (const rule of file.rules) for (const [, value] of rule.declarations) for (const name of varNames(value)) panelTokens.add(name)
@@ -173,7 +196,7 @@ let undefinedTokens = 0
 for (const name of [...panelTokens].sort()) {
   if (!name.startsWith('--dsw-') && !name.startsWith('--ds-')) continue
   for (const palette of ['light', 'dark']) {
-    if (!PALETTES[palette].has(name)) {
+    if (!THEME_PALETTES[palette].has(name)) {
       undefinedTokens += 1
       fail('alias not defined by the theme', `${name} (${palette})`)
     }
@@ -309,7 +332,7 @@ for (const file of panelFiles) {
   }
   for (const rule of file.rules) {
     for (const selector of rule.selectors) {
-      if (!/(^|[\s,>+~])a(?::|[\s,>+~.]|$)/.test(selector)) continue
+      if (!/(^|[\s,>+~])a(?::|\[|[\s,>+~.]|$)/.test(selector)) continue
       const colored = rule.declarations.some(([property, value]) => (property === 'color' || property.startsWith('border')) && value.includes('--dsw-alias-link'))
       if (!colored) fail('link selector without the link alias', `${rel(file.path)} ${selector}`)
     }
