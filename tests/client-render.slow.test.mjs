@@ -474,44 +474,41 @@ test('SettingsSection forwards port to its module rows and reads/writes global a
   assert.equal(holder.querySelectorAll('.superworker-settings-mod-body').length, 0,
     'folded, no card draws its rows')
 
-  /* The core card leads the modules tree, and its body holds the answer row: a pick that names the
-   * record's own key beside its label, the way every settings row states its knob. */
-  const core = holder.querySelector('.superworker-settings-mod')
+  /* The core card leads the modules tree, and its body holds the answer row: a pick addressed by
+   * its own label (the row's select carries the row's name as its aria-label), the way every
+   * settings row states its knob. */
+  const core = holder.querySelector('.superworker-settings-mod[data-module="core"]')
   await act(async () => { core.querySelector('.superworker-settings-mod-head').click() })
   await settle()
   const coreBody = core.querySelector('.superworker-settings-mod-body')
   assert.notEqual(coreBody, null, 'the press opens the core card')
-  const answerRow = [...coreBody.querySelectorAll('.superworker-settings-sub-row')]
-    .find((row) => row.querySelector('.superworker-settings-plugin-id')?.textContent === 'answer')
-  assert.notEqual(answerRow, undefined, 'the answer row states its key beside its name')
-  const select = answerRow.querySelector('.superworker-settings-pick select')
-  assert.notEqual(select, null, 'the answer row renders a select dropdown when port is connected')
-  assert.equal(select.value, 'plain')
-  assert.deepEqual([...select.options].map((o) => o.value), ['technical', 'plain'])
+  const answerSelect = coreBody.querySelector(`.superworker-settings-pick select[aria-label="${word('settings.answer.label')}"]`)
+  assert.notEqual(answerSelect, null, 'the answer row renders a select dropdown when port is connected')
+  assert.equal(answerSelect.value, 'plain')
+  assert.deepEqual([...answerSelect.options].map((o) => o.value), ['technical', 'plain'])
   assert.ok(calls.some((c) => c[0] === 'readGlobalConfig'), 'readGlobalConfig was called')
 
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set
-    setter.call(select, 'technical')
-    select.dispatchEvent(new window.Event('change', { bubbles: true }))
+    setter.call(answerSelect, 'technical')
+    answerSelect.dispatchEvent(new window.Event('change', { bubbles: true }))
   })
   await settle()
 
   assert.ok(calls.some((c) => c[0] === 'setGlobalConfig' && c[3] === 'answer' && c[4] === 'technical'), 'setGlobalConfig wrote technical')
-  assert.equal(select.value, 'technical')
+  assert.equal(answerSelect.value, 'technical')
 
   /* The issue pool's action switch lives under its own card, folded like the rest: open that card
    * and the row is there — the action switch of the one plugin that both keeps records and inserts. */
-  const issueMod = [...holder.querySelectorAll('.superworker-settings-mod')]
-    .find((mod) => mod.querySelector('.superworker-settings-mod-head .superworker-settings-plugin-id')?.textContent === 'issue')
-  assert.notEqual(issueMod, undefined, 'the issue pool\'s module card is on the page')
+  const issueMod = holder.querySelector('.superworker-settings-mod[data-module="issue"]')
+  assert.notEqual(issueMod, null, 'the issue pool\'s module card is on the page')
   await act(async () => { issueMod.querySelector('.superworker-settings-mod-head').click() })
   await settle()
   const actionRowOf = () => [...issueMod.querySelectorAll('.superworker-settings-sub-row')]
-    .find((row) => row.querySelector('.superworker-settings-plugin-id')?.textContent === 'issue_pool')
+    .find((row) => row.querySelector(`.superworker-settings-switch[aria-label="${word('settings.plugin.issue.act.name')}"]`) !== null)
   const actRow = actionRowOf()
   assert.notEqual(actRow, undefined, 'the action switch stands under the plugin it belongs to')
-  assert.notEqual(actRow.querySelector('.superworker-settings-label').textContent.length, 0,
+  assert.notEqual(actRow.querySelector('.superworker-settings-sub-label').textContent.length, 0,
     'the action row is named in the reader\'s language')
   assert.equal(actRow.querySelector('.superworker-settings-switch').getAttribute('aria-checked'), 'false',
     'the factory value of the action switch is off, though the plugin itself is installed')
@@ -534,8 +531,8 @@ test('SettingsSection forwards port to its module rows and reads/writes global a
 
 /**
  * The action switch belongs to the plugin above it: with the knob gone from the reading, the engine
- * scans no such folder, so the module card stays (the plugin itself is installed) but cannot open —
- * and the row it would stand on is not there, invented nowhere.
+ * scans no such folder, so the module card stays and opens on its capability strip (the plugin
+ * itself is installed) — and the row it would stand on is not there, invented nowhere.
  */
 test('a knob the reading does not hold stands on no row: its module card cannot open, and nothing is invented in its place', { skip: bundleSkip }, async () => {
   const mounted = await mountBuiltPanel({ record: record() })
@@ -568,16 +565,16 @@ test('a knob the reading does not hold stands on no row: its module card cannot 
   })
   await settle()
 
-  const issueMod = [...holder.querySelectorAll('.superworker-settings-mod')]
-    .find((mod) => mod.querySelector('.superworker-settings-mod-head .superworker-settings-plugin-id')?.textContent === 'issue')
-  assert.notEqual(issueMod, undefined, 'the issue pool\'s module card still stands: the plugin itself is installed')
-  const chev = issueMod.querySelector('.superworker-settings-mod-chevbtn')
-  assert.equal(chev.disabled, true, 'a card whose body would hold nothing cannot open')
-  assert.equal(chev.hasAttribute('aria-expanded'), false, 'and it states no expanded state at all')
-  assert.equal(holder.querySelector('.superworker-settings-mod-body'), null,
-    'no body is drawn for the row to stand in')
-  assert.equal([...holder.querySelectorAll('.superworker-settings-sub-row')]
-    .some((row) => row.querySelector('.superworker-settings-plugin-id')?.textContent === 'issue_pool'), false,
+  const issueMod = holder.querySelector('.superworker-settings-mod[data-module="issue"]')
+  assert.notEqual(issueMod, null, 'the issue pool\'s module card still stands: the plugin itself is installed')
+  /* The redesigned card always opens on its capability strip for an installed plugin; what the
+   * missing knob takes away is the row, not the card — nothing is invented in its place. */
+  await act(async () => { issueMod.querySelector('.superworker-settings-mod-head').click() })
+  await settle()
+  const body = issueMod.querySelector('.superworker-settings-mod-body')
+  assert.notEqual(body, null, 'the installed plugin\'s card opens on its capabilities')
+  assert.ok(body.querySelector('.superworker-settings-cap') !== null, 'the capability strip is the card\'s own body')
+  assert.equal(body.querySelector('.superworker-settings-sub-row'), null,
     'no action row is invented for a knob the reading does not hold')
 
   await act(async () => { root.unmount() })

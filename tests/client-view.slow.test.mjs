@@ -601,11 +601,18 @@ test('pressing an item folds the menu with focus handed back to the trigger, not
 })
 
 test('first-run Quick Start tour opens once, walks to its last screen, and starts from there', { skip: bundleSkip }, async () => {
+  /* The seat carries the workspace list the real deployment hands the panel: this session sits in
+   * one workspace, so the tour's Start has a root to name (a seat with no list stands Start down —
+   * that road is the tour-preset file's). */
+  const workspaceSnapshot = {
+    items: [{ workspaceId: 'w-render-check', path: 'C:\\workspace-for-the-render-check', title: 'the render-check workspace', sessionIds: ['render-check-session'] }],
+  }
   const consulted = []
   const mounted = await mountBuiltPanel({
     record: record(),
     guideSeen: false,
     onConsult: (call) => { consulted.push(call); return { ok: true, session: 's-guide' } },
+    workspaces: { getSnapshot: () => workspaceSnapshot, subscribe: () => () => undefined },
   })
   const { window, act, container } = mounted
   const door = () => container.querySelector('#superworker-guide-door')

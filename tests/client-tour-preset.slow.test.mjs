@@ -113,3 +113,31 @@ test('the rails and the pager never write a preset: skipping decides nothing', {
     await mounted.unmount()
   }
 })
+
+test('on a seat with no workspace list the last screen stands Start down: no session is named', { skip: bundleSkip }, async () => {
+  /* The tour's Start opens a session on a workspace root; a seat whose panel was handed no
+   * workspace list has no root to name (`workspaceRoot` reads ''), so the door stays shut —
+   * pressing it must neither consult nor close the card. This is the seat the Start gate is for:
+   * the gate reads the root, not a comparison that can never fail. */
+  const consulted = []
+  const mounted = await mountBuiltPanel({
+    record: record(),
+    guideSeen: false,
+    onConsult: (call) => { consulted.push(call); return { ok: true, session: 's-guard' } },
+  })
+  const { container } = mounted
+  try {
+    const card = () => container.querySelector('.superworker-tour')
+    const dots = [...container.querySelectorAll('.superworker-tour-dot')]
+    await press(mounted, dots[dots.length - 1])
+    const startBtn = container.querySelector('.superworker-tour-btn.is-primary')
+    assert.notEqual(startBtn, null, 'the last screen offers Start')
+    assert.equal(startBtn.disabled, true, 'Start stands down without a root to name')
+    await press(mounted, startBtn)
+    assert.notEqual(card(), null, 'the press left the card open')
+    assert.deepEqual(consulted, [], 'and the press consulted nothing')
+    assert.deepEqual(mounted.consoleErrors, [])
+  } finally {
+    await mounted.unmount()
+  }
+})

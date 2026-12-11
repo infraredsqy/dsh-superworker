@@ -158,8 +158,8 @@ describe('insertion at close: only over the line, one live node per cycle', () =
 
       // Once resolved (completed), a subsequent crossing inserts a new maintenance node normally.
       await lab.superworker.ledger.dag.setStatus(debt, 'completed');
-      holdingCycle(lab.root, 'c1', [nodeId]);
-      putSignal(lab.root, 'c1', nodeId, { test_seconds: 900 });
+      stageCycle(lab.root, 'c1', [nodeId]);
+      putSignal(lab.root, 'c1', nodeId, { outputs: { reading: { test_seconds: 900 } } });
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toHaveLength(1);
     } finally {

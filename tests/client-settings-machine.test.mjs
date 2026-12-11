@@ -145,11 +145,14 @@ const moduleByName = (holder, name) => [...holder.querySelectorAll('.superworker
 test('no injectInstructions toggle is rendered on the global settings page', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
-    /* Read by field identity, not by wording: each row this page draws carries its key in the
-     * plugin-id marker, so the pref field's absence is judged off the rendered keys. */
-    const rowKeys = [...mounted.holder.querySelectorAll('.superworker-settings-plugin-id')]
-      .map((el) => el.textContent)
-    assert.equal(rowKeys.includes('injectInstructions'), false, 'no settings row is keyed to the injectInstructions pref')
+    /* Read by field identity, not by wording: a row states its key as its controls' aria-label and
+     * its sub-label, and this legacy pref's identity is the raw key itself (no locale entry carries
+     * it), so a row bound to it would name that key somewhere on the page. */
+    const named = [
+      ...mounted.holder.querySelectorAll('[aria-label]'),
+      ...mounted.holder.querySelectorAll('.superworker-settings-sub-label'),
+    ].map((el) => el.getAttribute('aria-label') ?? el.textContent)
+    assert.equal(named.includes('injectInstructions'), false, 'no settings row is keyed to the injectInstructions pref')
   } finally {
     await mounted.unmount()
   }
