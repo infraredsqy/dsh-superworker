@@ -97,11 +97,7 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
 
   return (
     <div className="superworker-settings-page">
-      <PresetModeBar
-        machine={machine}
-        machineEntries={machineEntries}
-        disabledPlugins={prefs.disabledPlugins}
-      />
+      <PresetModeBar machine={machine} />
       <ModulesTree
         disabledPlugins={prefs.disabledPlugins}
         machine={machine}
@@ -192,40 +188,8 @@ function useMachineLayer(port: PanelPort | undefined): MachineLayer {
   }
 }
 
-type DerivedMode = 'code' | 'general' | 'custom'
-
-function deriveGlobalMode(
-  entries: Readonly<Record<string, ConfigEntry>>,
-  disabledPlugins: readonly PluggablePluginId[],
-): DerivedMode {
-  const reviewInstalled = !disabledPlugins.includes('review')
-  const code = entries['code']?.value
-  const rounds = entries['node_review_rounds']?.value
-  const answer = entries['answer']?.value
-  const worktree = entries['worktree_mode']
-  const reviewAuto = entries['review_auto']?.value
-
-  const matchesCode = code === 'on'
-    && rounds === 'unlimited'
-    && answer === 'technical'
-    && worktree?.layer !== 'global'
-    && (!reviewInstalled || reviewAuto === 'on')
-  if (matchesCode) return 'code'
-
-  const matchesGeneral = code === 'off'
-    && rounds === '0'
-    && answer === 'plain'
-    && (worktree?.value === 'off' || worktree?.layer !== 'global')
-    && (!reviewInstalled || reviewAuto === 'off')
-  if (matchesGeneral) return 'general'
-
-  return 'custom'
-}
-
 function PresetModeBar(props: {
   readonly machine: MachineLayer
-  readonly machineEntries: Readonly<Record<string, ConfigEntry>>
-  readonly disabledPlugins: readonly PluggablePluginId[]
 }): React.ReactElement {
   const t = useT()
   const [menuOpen, setMenuOpen] = React.useState(false)
@@ -244,11 +208,13 @@ function PresetModeBar(props: {
   }, [menuOpen])
 
   const landed = props.machine.load?.phase === 'ok' ? props.machine.load.reading : null
-  const ready = props.machine.connected && landed !== null && landed.ok
-  const mode: DerivedMode = ready ? deriveGlobalMode(props.machineEntries, props.disabledPlugins) : 'general'
-  const statusLabel = mode === 'code'
+  /* The machine's own preset answer, as the landed reading carries it off the engine's judgment:
+   * `code` / `general`, or `null` when the engine says the fields match neither table — custom.
+   * Nothing is re-derived here from a field table of this side's own. */
+  const presetMode = landed !== null && landed.ok ? landed.presetMode ?? null : null
+  const statusLabel = presetMode === 'code'
     ? t('common.preset.code')
-    : mode === 'general'
+    : presetMode === 'general'
       ? t('common.preset.general')
       : t('settings.preset.custom')
 
@@ -265,11 +231,13 @@ function PresetModeBar(props: {
           ? <p className="superworker-settings-msg">{t('settings.answer.no-session')}</p>
           : props.machine.load?.phase === 'failed'
             ? <p className="superworker-settings-msg">{failureWord(t, props.machine.load.failure)}</p>
-            : landed !== null && !landed.ok
-              ? <p className="superworker-settings-msg">{failureWord(t, landed.refusal ?? { code: 'config-unreadable' })}</p>
-              : (
+            : landed === null
+              ? null
+              : !landed.ok
+                ? <p className="superworker-settings-msg">{failureWord(t, landed.refusal ?? { code: 'config-unreadable' })}</p>
+                : (
                 <div className="superworker-settings-mode-ctrl" ref={menuRef}>
-                  <span className={`superworker-settings-mode-pill${mode === 'custom' ? ' is-custom' : ''}`}>
+                  <span className={`superworker-settings-mode-pill${presetMode === null ? ' is-custom' : ''}`}>
                     {statusLabel}
                   </span>
                   <button
@@ -287,10 +255,10 @@ function PresetModeBar(props: {
                         <button
                           key={candidate}
                           type="button"
-                          className={`superworker-settings-preset-opt${mode === candidate ? ' is-active' : ''}`}
+                          className={`superworker-settings-preset-opt${presetMode === candidate ? ' is-active' : ''}`}
                           onClick={() => {
                             setMenuOpen(false)
-                            if (mode === candidate) {
+                            if (presetMode === candidate) {
                               setPendingPreset(null)
                               return
                             }

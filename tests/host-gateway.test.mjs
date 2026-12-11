@@ -19,6 +19,7 @@ import { join } from 'node:path'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { RecordsPump } from '../src/host/pump.ts'
 import { declaredKnobs } from '../src/host/project-config.ts'
+import { starterPresetStanding } from 'superworker-core'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { configOnDisk, project } from './helpers/superworker-project.mjs'
@@ -1013,6 +1014,39 @@ test('A landed preset backfill reaches the entry: the preset\'s code line forwar
     assert.equal(onDisk.code, 'off', 'the backfill itself did not land the `code` field')
     assert.equal(String(onDisk.node_review_rounds), '0', 'the backfill did not land the preset\'s `node_review_rounds`')
     assert.equal(onDisk.review_auto, 'off', 'the backfill did not land the preset\'s `review_auto`')
+  } finally {
+    stage.done()
+  }
+})
+
+test('The machine reading carries the engine\'s preset answer: general, code, and a customized layer all agree', async () => {
+  /* The machine door's reading lays one more cell onto itself: the machine layer's own preset
+   * standing, read off the engine's judgment (`starterPresetStanding`'s global half) — never
+   * re-derived from a field table of this half's own. The assertion is the design's completion
+   * line: over each of the three shapes the machine layer can state, the reading's `presetMode`
+   * and the engine's own answer over the same config are one word (or one `null`). */
+  const stage = await project()
+  try {
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+    const machineConfig = join(pinned.home, '.superworker', 'config.json')
+    const cases = [
+      ['general', { starter_preset: 'general' }],
+      ['code', { starter_preset: 'code' }],
+      ['custom', { code: 'on', node_review_rounds: 3 }],
+    ]
+    for (const [expected, machine] of cases) {
+      mkdirSync(join(pinned.home, '.superworker'), { recursive: true })
+      writeFileSync(machineConfig, JSON.stringify(machine), 'utf8')
+      const reading = await gateway.readGlobalConfig('s1', '')
+      assert.equal(reading.ok, true, String(reading.refusal?.detail ?? ''))
+      const engine = await starterPresetStanding(stage.root)
+      assert.equal(
+        reading.presetMode,
+        engine.globalPreset,
+        `the reading and the engine answered different words over the same config (${expected})`,
+      )
+      assert.equal(reading.presetMode, expected === 'custom' ? null : expected, 'the fixture really stands in the shape it names')
+    }
   } finally {
     stage.done()
   }

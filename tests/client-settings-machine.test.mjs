@@ -17,12 +17,15 @@ const wide = { layers: ['project', 'global'] }
 const chain = { layers: ['node', 'cycle', 'project', 'global'] }
 const dependent = { ...chain, requires: ['code'] }
 
-function machineReading(over = {}) {
+function machineReading(over = {}, presetMode = null) {
   return {
     workspaceRoot: '',
     ok: true,
     text: '',
     refusal: null,
+    /* The machine layer's own preset answer, read off the landed reading the host hands over:
+     * `null` is the engine saying the fields match neither starter table — the custom pill. */
+    presetMode,
     entries: {
       answer: { value: 'plain', layer: globalLayer, options: ['technical', 'plain'], ...wide },
       code: { value: 'off', layer: globalLayer, ...chain },
@@ -149,11 +152,11 @@ test('no injectInstructions toggle is rendered on the global settings page', { s
   }
 })
 
-test('mode bar derives custom state and guards preset switching with inline confirmation', { skip: bundleSkip }, async () => {
+test('mode bar reads the landed standing as custom and guards preset switching with inline confirmation', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
     const pill = mounted.holder.querySelector('.superworker-settings-mode-pill')
-    assert.equal(pill?.textContent, t('settings.preset.custom'), 'mixed entries derive read-only custom pill')
+    assert.equal(pill?.textContent, t('settings.preset.custom'), 'the landed null answer reads as the custom pill')
 
     const switchBtn = [...mounted.holder.querySelectorAll('button')]
       .find((btn) => btn.textContent.includes(t('settings.preset.switch')))
@@ -178,6 +181,54 @@ test('mode bar derives custom state and guards preset switching with inline conf
     assert.deepEqual(mounted.writes, [['applyPreset', 'code']])
   } finally {
     await mounted.unmount()
+  }
+})
+
+test('the preset pill waits for the landed read: the first frame draws no control, the landed answer draws it', { skip: bundleSkip }, async () => {
+  const { client, window } = await loadSpecOnly()
+  const React = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const act = React.act
+
+  let release
+  const landed = machineReading({}, 'code')
+  const port = {
+    source: 'remote',
+    readGlobalConfig: () => new Promise((resolve) => { release = resolve }),
+    async setGlobalConfig() { return { ok: true, text: '' } },
+    async unsetGlobalConfig() { return { ok: true, text: '' } },
+    async applyGlobalPreset() { return { ok: true, text: '' } },
+    async resetGlobalConfig() { return { ok: true, text: '' } },
+  }
+
+  const holder = window.document.createElement('div')
+  window.document.body.appendChild(holder)
+  const root = createRoot(holder)
+  await act(async () => {
+    root.render(React.createElement(client.SettingsSection, { source: fakeSource(), port }))
+  })
+  try {
+    /* The read is still out (`load` is null, the failed shape's sibling): no pill and no switch —
+     * nothing draws a preset the record has not named yet, so no factory word flashes first. */
+    assert.equal(holder.querySelector('.superworker-settings-mode-pill'), null, 'no pill before the read lands')
+    assert.equal(
+      [...holder.querySelectorAll('button')].some((btn) => btn.textContent.includes(t('settings.preset.switch'))),
+      false,
+      'no preset switch before the read lands',
+    )
+
+    await act(async () => { release(landed) })
+    for (let round = 0; round < 3; round += 1) {
+      await act(async () => { await Promise.resolve() })
+    }
+
+    const pill = holder.querySelector('.superworker-settings-mode-pill')
+    assert.notEqual(pill, null, 'the landed read draws the pill')
+    assert.equal(pill.classList.contains('is-custom'), false, 'the engine named a preset, so the pill is not the custom one')
+  } finally {
+    await act(async () => { root.unmount() })
+    holder.remove()
   }
 })
 

@@ -592,6 +592,12 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * travels with the person reads this, and writes with
    * {@link setGlobalConfig}.
    *
+   * The reading also carries the machine layer's own preset standing, read off
+   * the engine's judgment the way {@link readConfig} carries a project's: the
+   * preset the machine's effective starter fields match (`starterPresetStanding`'s
+   * global half, `null` when customized), so the pill the panel draws answers
+   * from the engine and no client-side field table re-derives it.
+   *
    * The read still lands in a workspace: the words layer answers settings
    * verbs only where a record directory holds the plugins and the lock, so the
    * caller's session resolves the root, exactly as {@link readConfig} does.
@@ -600,7 +606,14 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async readGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<SuperworkerConfigReading> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    return this.#configReadingOf(await this.#globalRoot(sessionId, argument), ['config', 'list', '--global'])
+    const root = await this.#globalRoot(sessionId, argument)
+    /* The two reads are independent: the rows come off the words layer, the machine's own preset
+     * answer off the engine's judgment — one cell laid onto the reading, not a second door. */
+    const [reading, standing] = await Promise.all([
+      this.#configReadingOf(root, ['config', 'list', '--global']),
+      starterPresetStanding(root),
+    ])
+    return { ...reading, presetMode: standing.globalPreset }
   }
 
   /**

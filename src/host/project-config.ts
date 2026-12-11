@@ -28,7 +28,7 @@
  * the reading without a host or client change.
  */
 import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs, loadPlugins } from 'superworker-core'
-import type { PluginFolder, StarterPresetStanding } from 'superworker-core'
+import type { PluginFolder, StarterPresetName, StarterPresetStanding } from 'superworker-core'
 import { shippedPluginsDir } from './skill-paths.ts'
 import type { RecordRefusal } from './failure.ts'
 import type { ModelRoute } from './seams.ts'
@@ -152,6 +152,14 @@ export interface SuperworkerConfigReading {
    * facts about one.
    */
   readonly preset?: StarterPresetStanding
+  /**
+   * The machine layer's own starter-preset answer, read straight off the engine's judgment
+   * (`starterPresetStanding`'s global half): the preset the machine's effective global starter
+   * fields match whole — `code` / `general` — or `null` when they match neither table. Present on
+   * the machine door only: the project door carries the whole standing (`preset`), the line door
+   * names a line. The panel's preset pill reads this, and no client-side field table re-derives it.
+   */
+  readonly presetMode?: StarterPresetName | null
   /**
    * The machine's global layer entries (`config list --global`), read alongside the project config
    * so the project defaults pane can tell whether an explicit project value actually differs from
