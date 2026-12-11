@@ -15,7 +15,7 @@ import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobSpecs, type C
 import { readNodeTable } from '../graph';
 import type { DagAddManyRow, LedgerMigrateOptions } from '../ledger';
 import { runMergeDriver } from '../ledgermerge/driver';
-import type { StarterPresetName } from '../presets';
+import { starterPresetStanding, type StarterPresetName } from '../presets';
 import { recordPaths } from '../paths';
 import { cycleDerivedState } from '../planner';
 import { pluginAssemblyOf } from '../plugins/assembly';
@@ -1243,6 +1243,15 @@ export const configDescribeVerb = run("config describe", async (call) => {
     }
   }
   if (guideLines.length > 0) lines.push(...(lines.length > 0 ? [''] : []), 'guides:', ...guideLines);
+  if (at === undefined || 'project' in at) {
+    const standing = await starterPresetStanding(root, { homeDir: io.homeDir });
+    if (standing.missingCode && !standing.configUnreadable) {
+      lines.push(
+        ...(lines.length > 0 ? [''] : []),
+        'notice: .superworker/config.json does not explicitly set `code` (currently inheriting global/factory defaults); confirm with the user whether this workspace is code-engineering (`code = on`) or general/office (`code = off`) and pin it with `config set`.',
+      );
+    }
+  }
   return { stdout: lines.join('\n') };
 });
 

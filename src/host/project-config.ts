@@ -152,6 +152,12 @@ export interface SuperworkerConfigReading {
    * facts about one.
    */
   readonly preset?: StarterPresetStanding
+  /**
+   * The machine's global layer entries (`config list --global`), read alongside the project config
+   * so the project defaults pane can tell whether an explicit project value actually differs from
+   * the global value (blue override) or matches it (white).
+   */
+  readonly globalEntries?: Readonly<Record<string, ConfigEntry>>
 }
 
 /** Parse a layer name into a layer; `null` when unreadable. */

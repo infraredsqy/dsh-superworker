@@ -150,10 +150,11 @@ export {
   STARTER_PRESET_KNOB,
   STARTER_PRESET_NAMES,
   STARTER_PRESETS,
+  effectiveGlobalStarterFields,
   globalStarterPreset,
   starterPresetStanding,
 } from './presets';
-export type { StarterPresetName, StarterPresetStanding } from './presets';
+export type { PresetValue, StarterPresetName, StarterPresetStanding } from './presets';
 export type { SessionNoteRole, SessionNoteSummary, SessionShow, SessionsNamespace } from './sessions';
 export type { PreparedDispatch, PreparedNode } from './prepare';
 export type {

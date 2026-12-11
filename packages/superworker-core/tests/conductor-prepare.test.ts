@@ -54,7 +54,7 @@ afterEach(() => {
 /** Stage a scene that can be dispatched: init → one active cycle → one pinned node. */
 async function stageDispatchable(root: string): Promise<{ superworker: ReturnType<typeof open>; node: { id: string } }> {
   const superworker = open(root);
-  await superworker.ledger.init();
+  await superworker.ledger.init({ preset: 'code' });
   const node = await superworker.ledger.dag.add({ title: 'prepare the round' });
   await superworker.ledger.cycles.create({ id: 'c1' });
   await superworker.ledger.cycles.hold('c1', node.id);
@@ -231,7 +231,7 @@ describe('dispatch preparation: the settings chain is read once for the whole pr
   it('preparing three slots reads the machine and project layer files one time each, not once per slot', async () => {
     const root = freshRoot();
     const superworker = open(root);
-    await superworker.ledger.init();
+    await superworker.ledger.init({ preset: 'code' });
     const ids: string[] = [];
     for (const title of ['slot a', 'slot b', 'slot c']) {
       ids.push((await superworker.ledger.dag.add({ title })).id);
@@ -259,7 +259,7 @@ describe('dispatch preparation: only plans that dispatch', () => {
   it('the cycle holds no node (planning answers open_node): there is no material to prepare, said on the spot', async () => {
     const root = freshRoot();
     const superworker = open(root);
-    await superworker.ledger.init();
+    await superworker.ledger.init({ preset: 'code' });
     const node = await superworker.ledger.dag.add({ title: 'not pinned yet' });
     await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.attach('c1', node.id);
@@ -282,7 +282,7 @@ describe('dispatch preparation: only plans that dispatch', () => {
   it('a named node that is not on the dispatch list: it says so on the spot instead of quietly dispatching another', async () => {
     const root = freshRoot();
     const superworker = open(root);
-    await superworker.ledger.init();
+    await superworker.ledger.init({ preset: 'code' });
     const a = await superworker.ledger.dag.add({ title: 'slot a' });
     const b = await superworker.ledger.dag.add({ title: 'slot b' });
     await superworker.ledger.cycles.create({ id: 'c1' });

@@ -364,21 +364,22 @@ export interface PresetStandingWords {
 export function presetStandingWords(
   t: Translate,
   preset: {
-    readonly globalPreset: StarterPresetName
+    readonly globalPreset: StarterPresetName | null
     readonly differsFromGlobal: boolean
     readonly missingCode: boolean
     readonly configUnreadable?: boolean
   },
 ): PresetStandingWords | null {
   if (preset.configUnreadable) return null
+  const label = preset.globalPreset === null ? t('config.preset.custom') : starterPresetWord(t, preset.globalPreset)
   if (preset.missingCode) {
     return {
       said: t('config.preset.legacy'),
-      complete: t('config.preset.complete', { preset: starterPresetWord(t, preset.globalPreset) }),
+      complete: t('config.preset.complete', { preset: label }),
     }
   }
   if (preset.differsFromGlobal) {
-    return { said: t('config.preset.differs', { preset: starterPresetWord(t, preset.globalPreset) }), complete: null }
+    return { said: t('config.preset.differs', { preset: label }), complete: null }
   }
   return null
 }

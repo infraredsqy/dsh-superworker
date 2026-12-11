@@ -41,23 +41,22 @@ export const STARTER_PRESET_NAMES = ['code', 'general'] as const;
 /** One starter preset's name. */
 export type StarterPresetName = (typeof STARTER_PRESET_NAMES)[number];
 
-/** The starter preset a new workspace gets when nobody named one: the factory default. */
-export const DEFAULT_STARTER_PRESET: StarterPresetName = 'code';
+/** The starter preset a new workspace gets when nobody named one: the factory default (`general`). */
+export const DEFAULT_STARTER_PRESET: StarterPresetName = 'general';
 
 /** The knob that names the machine's starter preset for new workspaces (`config set starter_preset … --global`). */
 export const STARTER_PRESET_KNOB = 'starter_preset';
 
 /** The preset fields as raw config values (`string | number`), typed here so the table states its own shape. */
-type PresetValue = string | number;
+export type PresetValue = string | number;
 
 /**
  * The two starter presets, verbatim: what `init` lands into a fresh project config, and what the
- * standing compares the project's explicit fields against. Key order here is the order the fields
- * land in (`code`, `node_review_rounds`, `review_auto`).
+ * standing compares the project's explicit fields against.
  */
 export const STARTER_PRESETS: Readonly<Record<StarterPresetName, Readonly<Record<string, PresetValue>>>> = {
-  code: { code: 'on', node_review_rounds: 'unlimited', review_auto: 'on' },
-  general: { code: 'off', node_review_rounds: 0, review_auto: 'off', worktree_mode: 'off' },
+  code: { code: 'on', node_review_rounds: 'unlimited', review_auto: 'on', answer: 'technical' },
+  general: { code: 'off', node_review_rounds: 0, review_auto: 'off', answer: 'plain', worktree_mode: 'off' },
 };
 
 /** The preset name a raw value stands for: one of the two words, or the factory default for anything else. */
@@ -88,13 +87,84 @@ export function starterPresetBody(name: StarterPresetName): string {
   return utf8Text(jsonBytes(STARTER_PRESETS[name]));
 }
 
+/** Serialize an arbitrary starter-field map into the `.superworker/config.json` byte format. */
+export function starterFieldsBody(fields: Readonly<Record<string, PresetValue>>): string {
+  return utf8Text(jsonBytes(fields));
+}
+
+function isValidSwitch(value: unknown): value is 'on' | 'off' {
+  return value === 'on' || value === 'off';
+}
+
+function isValidRounds(value: unknown): value is 'unlimited' | number {
+  return value === 'unlimited' || (typeof value === 'number' && Number.isInteger(value) && value >= 0);
+}
+
+function isValidAnswer(value: unknown): value is 'plain' | 'technical' {
+  return value === 'plain' || value === 'technical';
+}
+
+function isValidWorktreeMode(value: unknown): value is 'off' | 'fork' | 'reuse' {
+  return value === 'off' || value === 'fork' || value === 'reuse';
+}
+
+/**
+ * Read the machine's effective starter fields from `<home>/.superworker/config.json`.
+ * Starts from the named `starter_preset` (or factory `general`), overlays any valid explicit
+ * global starter fields (`code`, `node_review_rounds`, `review_auto`, `answer`, `worktree_mode`),
+ * and omits `worktree_mode` when `code === 'on'` and `worktree_mode` is not explicitly pinned.
+ */
+export async function effectiveGlobalStarterFields(homeDir?: string): Promise<Record<string, PresetValue>> {
+  let raw: Record<string, unknown> | null = null;
+  try {
+    const read = await readJsonFile(globalConfigPath(homeDir), 'the machine layer config');
+    if (read.kind === 'present' && read.value !== null && typeof read.value === 'object' && !Array.isArray(read.value)) {
+      raw = read.value as Record<string, unknown>;
+    }
+  } catch {
+    // Unreadable global config falls back to factory defaults.
+  }
+  const baseName = raw !== null && raw[STARTER_PRESET_KNOB] !== undefined
+    ? starterPresetNameOf(raw[STARTER_PRESET_KNOB])
+    : DEFAULT_STARTER_PRESET;
+  const fields: Record<string, PresetValue> = { ...STARTER_PRESETS[baseName] };
+  if (raw !== null) {
+    if (isValidSwitch(raw['code'])) fields['code'] = raw['code'];
+    if (isValidRounds(raw['node_review_rounds'])) fields['node_review_rounds'] = raw['node_review_rounds'];
+    if (isValidSwitch(raw['review_auto'])) fields['review_auto'] = raw['review_auto'];
+    if (isValidAnswer(raw['answer'])) fields['answer'] = raw['answer'];
+    if (isValidWorktreeMode(raw['worktree_mode'])) {
+      fields['worktree_mode'] = raw['worktree_mode'];
+    } else if (fields['code'] === 'on') {
+      delete fields['worktree_mode'];
+    } else {
+      fields['worktree_mode'] = 'off';
+    }
+  }
+  return fields;
+}
+
+/** Match a field map against the two built-in starter presets, or `null` when custom. */
+export function matchStarterPreset(fields: Readonly<Record<string, unknown>>): StarterPresetName | null {
+  for (const name of STARTER_PRESET_NAMES) {
+    const table = STARTER_PRESETS[name];
+    const matchesTable = Object.entries(table).every(([key, value]) => fields[key] === value);
+    if (!matchesTable) continue;
+    if (name === 'code' && fields['worktree_mode'] !== undefined) continue;
+    return name;
+  }
+  return null;
+}
+
 /** The standing of one project's starter preset against the machine's own: the facts a host reads, plus the names behind them. */
 export interface StarterPresetStanding {
-  /** The starter preset the machine names for new workspaces (`starter_preset`, factory `code`). */
-  readonly globalPreset: StarterPresetName;
+  /** The starter preset the machine's effective global starter fields match, or `null` when customized. */
+  readonly globalPreset: StarterPresetName | null;
+  /** The machine's effective starter fields that new workspaces inherit on `init`. */
+  readonly globalFields: Readonly<Record<string, PresetValue>>;
   /** The starter preset whose whole field table this project's config states exactly; null when it states none. */
   readonly projectPreset: StarterPresetName | null;
-  /** The project's explicit preset fields differ from the current global starter preset's — a field the project does not state differs too. */
+  /** The project's explicit preset fields differ from the current global starter fields — a field the project does not state differs too. */
   readonly differsFromGlobal: boolean;
   /** The project config carries no explicit `code` setting: no key, or a value the switch kind does not take (`on` / `off` are the two). */
   readonly missingCode: boolean;
@@ -115,7 +185,7 @@ export interface StarterPresetStandingOptions {
 /**
  * The read-only standing of one project: the global starter preset in force, the preset this
  * project's config states (if either), and the facts a host acts on — the project's explicit preset
- * fields differing from that global preset, the project config lacking an explicit `code` setting
+ * fields differing from that global starter fields, the project config lacking an explicit `code` setting
  * (the legacy shape, the one the migration hint names), and whether the config file is there but
  * unreadable (the state over which no hint is honest). Nothing is written; a project config that is
  * absent, unreadable, or not an object reads as one stating nothing.
@@ -124,13 +194,13 @@ export async function starterPresetStanding(
   root: string,
   options: StarterPresetStandingOptions = {},
 ): Promise<StarterPresetStanding> {
-  const globalPreset = await globalStarterPreset(options.homeDir);
-  const fields = STARTER_PRESETS[globalPreset];
+  const globalFields = await effectiveGlobalStarterFields(options.homeDir);
+  const globalPreset = matchStarterPreset(globalFields);
   const { document, unreadable } = await projectConfigDocument(root);
   const code = document?.['code'];
   const missingCode = !(code === 'on' || code === 'off');
   const differsFromGlobal =
-    document === null || Object.entries(fields).some(([key, value]) => document[key] !== value);
+    document === null || Object.entries(globalFields).some(([key, value]) => document[key] !== value);
   let projectPreset: StarterPresetName | null = null;
   if (document !== null) {
     for (const name of STARTER_PRESET_NAMES) {
@@ -141,7 +211,7 @@ export async function starterPresetStanding(
       }
     }
   }
-  return { globalPreset, projectPreset, differsFromGlobal, missingCode, configUnreadable: unreadable };
+  return { globalPreset, globalFields, projectPreset, differsFromGlobal, missingCode, configUnreadable: unreadable };
 }
 
 /**

@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { bindTypertRemote, Remote } from '@deepseek-ai/dsh-typert-protocol'
 import type { TypertGatewayBinding } from '@deepseek-ai/dsh-typert-protocol'
-import { starterPresetStanding } from 'superworker-core'
+import { effectiveGlobalStarterFields, STARTER_PRESETS, starterPresetStanding } from 'superworker-core'
 import {
   instructionAddLine,
   instructionArchiveLine,
@@ -36,7 +36,7 @@ import { configWriteTouchesCode } from './skills/provider.ts'
 import { aliveAgentIds, disabledPluginsOf, modelRoutesOf, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
 import { sparkAddLine, sparkDropLine } from './spark-lines.ts'
-import { backfillProjectPresetLines, runWords, starterPresetNamed } from './write.ts'
+import { backfillProjectFieldsLines, backfillProjectPresetLines, runWords, starterPresetNamed } from './write.ts'
 
 /**
  * The word a panel scope is forwarded as: the vocabulary belongs to the instruction plugin
@@ -69,6 +69,9 @@ const REMOTE_METHODS: readonly string[] = [
   'unsetLineConfig',
   'readGlobalConfig',
   'setGlobalConfig',
+  'unsetGlobalConfig',
+  'applyGlobalPreset',
+  'resetGlobalConfig',
   'backfillProjectPreset',
   'readSessions',
   'openNodeSession',
@@ -487,11 +490,16 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     const root = await this.#rootOf(sessionId, argument)
     /* The two reads are independent: the rows come off the words layer, the facts off the engine's
      * own preset judgment — both at the tree this door answers from. */
-    const [reading, preset] = await Promise.all([
+    const [reading, globalReading, preset] = await Promise.all([
       this.#configReadingOf(root, ['config', 'list']),
+      this.#configReadingOf(root, ['config', 'list', '--global']),
       starterPresetStanding(recordRootOf(root)),
     ])
-    return { ...reading, preset }
+    return {
+      ...reading,
+      ...(globalReading.ok ? { globalEntries: globalReading.entries } : {}),
+      preset,
+    }
   }
 
   /**
@@ -615,30 +623,96 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   }
 
   /**
+   * Take one setting off the machine layer (`config unset --global`).
+   * @param workspaceRoot - The workspace root to resolve against; an empty string falls back to the session's root or home directory.
+   */
+  async unsetGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string): Promise<RecordOutcome> {
+    const argument = rootArgumentOf(workspaceRoot)
+    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    const root = await this.#globalRoot(sessionId, argument)
+    const outcome = await runWords(root, ['config', 'unset', key, '--global'], disabledPluginsOf(this.#config))
+    if (outcome.ok && configWriteTouchesCode(['config', 'unset', key, '--global'])) {
+      this.#afterConfigWrite?.(['config', 'unset', key, '--global'])
+    }
+    this.#pump.stir(root)
+    return outcome
+  }
+
+  /**
+   * Apply a starter preset (`code` or `general`) onto the machine's global layer, writing all
+   * preset fields against the full declaration (including `review_auto` even if `review` is
+   * uninstalled) and unsetting global `worktree_mode` when switching to `code`.
+   */
+  async applyGlobalPreset(sessionId: SessionId, workspaceRoot: string, preset: string): Promise<RecordOutcome> {
+    const argument = rootArgumentOf(workspaceRoot)
+    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    if (!starterPresetNamed(preset)) return { ok: false, code: 'arg-not-allowed', detail: 'preset' }
+    const root = await this.#globalRoot(sessionId, argument)
+    const lines: (readonly string[])[] = [
+      ...Object.entries(STARTER_PRESETS[preset]).map(([key, value]) => ['config', 'set', key, String(value), '--global']),
+      ['config', 'set', 'starter_preset', preset, '--global'],
+      ...(preset === 'code' ? [['config', 'unset', 'worktree_mode', '--global']] : []),
+    ]
+    const said: string[] = []
+    for (const line of lines) {
+      const outcome = await runWords(root, line)
+      if (!outcome.ok) return outcome
+      if (outcome.text.length > 0) said.push(outcome.text)
+      if (configWriteTouchesCode(line)) this.#afterConfigWrite?.(line)
+    }
+    this.#pump.stir(root)
+    return { ok: true, text: said.join('\n') }
+  }
+
+  /**
+   * Reset all machine-layer overrides back to factory defaults (`config unset <key> --global`
+   * against the full declaration).
+   */
+  async resetGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<RecordOutcome> {
+    const argument = rootArgumentOf(workspaceRoot)
+    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    const root = await this.#globalRoot(sessionId, argument)
+    const listed = await runWords(root, ['config', 'list', '--global'])
+    const keys = new Set<string>(['starter_preset'])
+    if (listed.ok) {
+      const parsed = parseConfigList(listed.text)
+      for (const [key, entry] of Object.entries(parsed)) {
+        if (entry.layer === 'global') keys.add(key)
+      }
+    }
+    const said: string[] = []
+    for (const key of keys) {
+      const line = ['config', 'unset', key, '--global']
+      const outcome = await runWords(root, line)
+      if (!outcome.ok) return outcome
+      if (outcome.text.length > 0) said.push(outcome.text)
+      if (configWriteTouchesCode(line)) this.#afterConfigWrite?.(line)
+    }
+    this.#pump.stir(root)
+    return { ok: true, text: said.join('\n') }
+  }
+
+  /**
    * Land a starter preset's fields onto the project layer — the one-click backfill for a workspace
    * whose config predates the presets and states no explicit `code` setting. Each field the preset
    * names is written as an ordinary `config set` on the project layer, through the engine's own
    * words, at the record-bearing tree: the same tree the preset standing of {@link readConfig} reads,
-   * so the facts and the write describe one config. The name is judged before the first write, so a
-   * word outside the two presets lands nothing at all; a write the engine refuses stops the rest, and
-   * nothing is reported as landed that did not.
+   * so the facts and the write describe one config.
    *
    * The parameter list stays on one line with no trailing comma, same reason as `read`.
    * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
-   * @param preset - The starter preset whose fields to land (`code` or `general`).
+   * @param preset - The starter preset whose fields to land (`code`, `general`, or `custom`).
    */
   async backfillProjectPreset(sessionId: SessionId, workspaceRoot: string, preset: string): Promise<RecordOutcome> {
     const argument = rootArgumentOf(workspaceRoot)
     if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    if (!starterPresetNamed(preset)) return { ok: false, code: 'arg-not-allowed', detail: 'preset' }
+    if (preset !== 'custom' && !starterPresetNamed(preset)) return { ok: false, code: 'arg-not-allowed', detail: 'preset' }
     const root = recordRootOf(await this.#rootOf(sessionId, argument))
+    const lines = preset === 'custom'
+      ? backfillProjectFieldsLines(await effectiveGlobalStarterFields())
+      : backfillProjectPresetLines(preset)
     const said: string[] = []
-    /* The lines run against the full declaration, not this machine's install list: the preset table
-     * is the engine's own vocabulary, and a field naming a plugin this machine has not installed yet
-     * (the panel's factory list keeps three uninstalled) is still the project's own standing — the
-     * setting persists in the config and takes effect when the plugin is installed, which is exactly
-     * the decoupling a backfilled project exists for. */
-    for (const line of backfillProjectPresetLines(preset)) {
+    for (const line of lines) {
       const outcome = await runWords(root, line)
       if (!outcome.ok) return outcome
       if (outcome.text.length > 0) said.push(outcome.text)

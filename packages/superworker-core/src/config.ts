@@ -209,7 +209,7 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
   },
   node_review_rounds: {
     kind: 'count',
-    default: 'unlimited',
+    default: 0,
     layers: CHAIN_LAYERS,
     summary: "how many independent review rounds one node may run inside itself: 0 skips the review-fix loop, unlimited keeps it until the criticals are gone",
   },

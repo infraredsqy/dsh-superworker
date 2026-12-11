@@ -186,7 +186,7 @@ test('Installing an inspection enables it everywhere: its knobs arrive already s
   assert.equal(installed['review_auto'] !== undefined, true)
   const scan = await loadPlugins(shippedPluginsDir())
   const specs = knobSpecs(declaredKnobSpecs(scan.folders))
-  assert.equal(specs['review_auto']?.default, 'on', 'the switch is already on: the drawer toggle is not a second switch to flip')
+  assert.equal(specs['review_auto']?.default, 'off', 'factory default is general/off')
   assert.equal(specs['max_review_rounds']?.default, 1, 'the line is already numbered: the review round happens at once')
 })
 
@@ -292,9 +292,9 @@ test('A read answers `config list` at this workspace root; the table is the line
     assert.deepEqual(
       reading.entries['worktree_mode'],
       {
-        value: 'off', layer: 'default', options: (await declaredKnobs())['worktree_mode'].options, layers: (await declaredKnobs())['worktree_mode'].layers,
+        value: 'off', layer: 'project', options: (await declaredKnobs())['worktree_mode'].options, layers: (await declaredKnobs())['worktree_mode'].layers,
       },
-      'unset means the factory default, and the declaration\'s cells ride along',
+      'init lands general preset fields on project layer, and the declaration\'s cells ride along',
     )
     assert.equal(reading.entries['max_agents']?.layer, 'default')
     assert.equal(reading.entries['max_agents']?.options, undefined, 'a key with no declared vocabulary carries no candidates')
@@ -437,16 +437,13 @@ test('The global door reads the machine layer alone, and the write lands in the 
     assert.equal(reading.entries['parallel']?.layer, 'default')
     assert.equal(reading.entries['answer']?.layer, 'default')
 
-    const write = await gateway.setGlobalConfig('s1', '', 'answer', 'technical')
+    const write = await gateway.setGlobalConfig('s1', '', 'max_agents', '5')
     assert.equal(write.ok, true, write.detail)
-    const knobs = await declaredKnobs()
     const after = await gateway.readGlobalConfig('s1', '')
-    assert.deepEqual(after.entries['answer'], {
-      value: 'technical', layer: 'global', options: knobs['answer'].options, layers: knobs['answer'].layers,
-      plugin: knobs['answer'].plugin,
+    assert.deepEqual(after.entries['max_agents'], {
+      value: '5', layer: 'global', layers: (await declaredKnobs())['max_agents'].layers,
     })
-    // The project file the workspace keeps stays out of it: the machine layer is the layer this door reads.
-    assert.equal((await gateway.readConfig('s1', '')).entries['answer']?.layer, 'global', 'the machine value shows through the wide reading too')
+    assert.equal((await gateway.readConfig('s1', '')).entries['max_agents']?.layer, 'global', 'the machine value shows through the wide reading too')
   } finally {
     stage.done()
   }
@@ -479,8 +476,8 @@ test('The project door carries the starter-preset facts, and a preset-born proje
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
     const reading = await gateway.readConfig('s1', '')
     assert.equal(reading.ok, true, reading.refusal?.detail)
-    assert.equal(reading.preset?.globalPreset, 'code', 'with no machine layer the factory starter is in force')
-    assert.equal(reading.preset?.projectPreset, 'code', 'init landed the preset fields, and the project states that preset whole')
+    assert.equal(reading.preset?.globalPreset, 'general', 'with no machine layer the factory starter is in force')
+    assert.equal(reading.preset?.projectPreset, 'general', 'init landed the preset fields, and the project states that preset whole')
     assert.equal(reading.preset?.differsFromGlobal, false, 'no difference is the ordinary reading')
     assert.equal(reading.preset?.missingCode, false, 'the explicit code setting is there')
   } finally {
@@ -492,12 +489,12 @@ test('The facts answer the machine layer: switching the starter preset turns the
   const stage = await project()
   try {
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
-    const write = await gateway.setGlobalConfig('s1', '', 'starter_preset', 'general')
+    const write = await gateway.applyGlobalPreset('s1', '', 'code')
     assert.equal(write.ok, true, write.detail)
 
     const reading = await gateway.readConfig('s1', '')
-    assert.equal(reading.preset?.globalPreset, 'general', 'the machine layer now names general')
-    assert.equal(reading.preset?.projectPreset, 'code', 'the project keeps the preset it was born with — a global change never reaches back')
+    assert.equal(reading.preset?.globalPreset, 'code', 'the machine layer now names code')
+    assert.equal(reading.preset?.projectPreset, 'general', 'the project keeps the preset it was born with — a global change never reaches back')
     assert.equal(reading.preset?.differsFromGlobal, true, 'the difference is the fact the session notice and the panel banner are spelled from')
     assert.equal(reading.preset?.missingCode, false, 'a difference is not a missing code setting: the two facts stand apart')
   } finally {
@@ -578,7 +575,7 @@ test('The one-click backfill lands the preset\'s fields on the project layer, ke
     const write = await gateway.backfillProjectPreset('s1', '', 'general')
     assert.equal(write.ok, true, write.detail)
     assert.deepEqual(JSON.parse(readFileSync(join(stage.root, '.superworker', 'config.json'), 'utf8')), {
-      note: 'keep', code: 'off', node_review_rounds: 0, review_auto: 'off', worktree_mode: 'off',
+      note: 'keep', code: 'off', node_review_rounds: 0, review_auto: 'off', answer: 'plain', worktree_mode: 'off',
     }, 'the preset\'s fields are the project layer\'s own settings now, and the cell they do not own stays')
 
     const reading = await gateway.readConfig('s1', '')
@@ -593,7 +590,7 @@ test('The one-click backfill lands the preset\'s fields on the project layer, ke
 test('The write lines are composed off the engine\'s own preset table, not respelled here', () => {
   assert.deepEqual(
     backfillProjectPresetLines('general').map((line) => line.join(' ')),
-    ['config set code off', 'config set node_review_rounds 0', 'config set review_auto off', 'config set worktree_mode off'],
+    ['config set code off', 'config set node_review_rounds 0', 'config set review_auto off', 'config set answer plain', 'config set worktree_mode off'],
     'the fields are the starter preset\'s own, in the engine table\'s order',
   )
   assert.equal(starterPresetNamed('code'), true)

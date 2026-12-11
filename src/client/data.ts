@@ -85,6 +85,12 @@ export interface PanelPort {
   readGlobalConfig(sessionId: string, workspaceRoot: string): Promise<SuperworkerConfigReading>
   /** Write one setting onto the machine layer. */
   setGlobalConfig(sessionId: string, workspaceRoot: string, key: string, value: string): Promise<Outcome>
+  /** Take one setting off the machine layer. */
+  unsetGlobalConfig(sessionId: string, workspaceRoot: string, key: string): Promise<Outcome>
+  /** Apply a starter preset onto the machine layer against the full declaration. */
+  applyGlobalPreset(sessionId: string, workspaceRoot: string, preset: string): Promise<Outcome>
+  /** Reset all machine-layer overrides back to factory defaults. */
+  resetGlobalConfig(sessionId: string, workspaceRoot: string): Promise<Outcome>
   /**
    * Land one starter preset's fields onto the project layer in one call: the host's own backfill
    * road, which writes the engine's full declaration — including a field naming a plugin this
@@ -280,6 +286,9 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   unsetLineConfig: ['sessionId', 'workspaceRoot', 'cycle', 'key'],
   readGlobalConfig: ['sessionId', 'workspaceRoot'],
   setGlobalConfig: ['sessionId', 'workspaceRoot', 'key', 'value'],
+  unsetGlobalConfig: ['sessionId', 'workspaceRoot', 'key'],
+  applyGlobalPreset: ['sessionId', 'workspaceRoot', 'preset'],
+  resetGlobalConfig: ['sessionId', 'workspaceRoot'],
   backfillProjectPreset: ['sessionId', 'workspaceRoot', 'preset'],
   openNodeSession: ['sessionId', 'workspaceRoot', 'cycle', 'node'],
   consultMigration: ['sessionId', 'workspaceRoot'],
@@ -456,6 +465,21 @@ const PANEL_FACE = {
     endpoint: 'setGlobalConfig',
     unfold: 'refuse',
     args: (sessionId: string, workspaceRoot: string, key: string, value: string) => ({ sessionId, workspaceRoot, key, value }),
+  },
+  unsetGlobalConfig: {
+    endpoint: 'unsetGlobalConfig',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, key: string) => ({ sessionId, workspaceRoot, key }),
+  },
+  applyGlobalPreset: {
+    endpoint: 'applyGlobalPreset',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, preset: string) => ({ sessionId, workspaceRoot, preset }),
+  },
+  resetGlobalConfig: {
+    endpoint: 'resetGlobalConfig',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string) => ({ sessionId, workspaceRoot }),
   },
   backfillProjectPreset: {
     endpoint: 'backfillProjectPreset',

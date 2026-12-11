@@ -77,8 +77,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { answerHandleOf } from './write.ts'
 import { recordPresentAt } from './records.ts'
-import { PANEL_PREF_FIELDS } from './settings-fields.ts'
-import { agentIdOf, busOf, disabledPluginsOf, panelSwitchOn, promptContextPortOf, recordRootOf, workspaceRootOf } from './seams.ts'
+import { agentIdOf, busOf, disabledPluginsOf, promptContextPortOf, recordRootOf, workspaceRootOf } from './seams.ts'
 
 /** The contribution's name: unique among the runtime contexts this host assembles. */
 export const INSTRUCTION_CONTEXT_NAME = 'superworker:instructions'
@@ -289,19 +288,9 @@ export async function instructionContextTextOf(
   return instructionTextViewOf(view, mark, recheck)
 }
 
-/**
- * Whether the panel switch is on: absent surface or absent field both read as on — the factory
- * default is "carry them". The reading itself is the one spelling this half states (`panelSwitchOn`
- * in `seams.ts`). Both contributions answer to this one switch: one switch, the workspace facts it
- * governs.
- */
-function panelOn(config: unknown): boolean {
-  return panelSwitchOn(config, PANEL_PREF_FIELDS.injectInstructions)
-}
-
-/** Whether the instruction listing specifically is carried: the panel switch, and the `instruction` plugin itself not disabled — the listing is the plugin's own word, the preset notice is not. */
+/** Whether the instruction listing specifically is carried: governed solely by whether the `instruction` plugin is enabled. */
 function switchedOn(config: unknown): boolean {
-  return panelOn(config) && !disabledPluginsOf(config).includes('instruction')
+  return !disabledPluginsOf(config).includes('instruction')
 }
 
 /** The session a step is asked for, as both the provider and the assembly listener read it: the agent's id, and the workspace root it lives in. */
@@ -400,13 +389,11 @@ export function installInstructionContext(ctx: Context, config?: unknown): () =>
       order: INSTRUCTION_CONTEXT_ORDER,
       text: (context: unknown) => (switchedOn(config) ? carriedTextOf(context, carried) : ''),
     }))
-    /* The notice is the panel switch's to silence, not the instruction plugin's: it is this
-     * workspace's own fact, and a session without the plugin's listing still stands on a config
-     * worth naming. */
+    /* The preset notice is always active for workspaces whose config differs from the global starter. */
     disposers.push(prompt.context({
       name: PRESET_CONTEXT_NAME,
       order: PRESET_CONTEXT_ORDER,
-      text: (context: unknown) => (panelOn(config) ? carriedTextOf(context, presetCarried) : ''),
+      text: (context: unknown) => carriedTextOf(context, presetCarried),
     }))
   } catch {
     /* A host that refuses a registration (a duplicate name, an assembly already in flight) has no
@@ -426,7 +413,6 @@ export function installInstructionContext(ctx: Context, config?: unknown): () =>
     ? undefined
     : bus.on(ASSEMBLE_EVENT, (_assembly: unknown, context: unknown, next: () => Promise<unknown>) => {
         const settled = next()
-        if (!panelOn(config)) return settled.then((result) => withCarriedTexts(result, '', ''))
         const holder = holderOf(ctx, context)
         if (holder === undefined) return settled.then((result) => withCarriedTexts(result, '', ''))
         /* The record is looked for where the word would look: a linked worktree's checkout resolves to

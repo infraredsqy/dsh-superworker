@@ -45,26 +45,38 @@ function setGlobalPreset(name: string): void {
 
 describe('the two starter preset tables', () => {
   it('the `code` preset is the code-engineering starter, field for field', () => {
-    expect(STARTER_PRESETS.code).toEqual({ code: 'on', node_review_rounds: 'unlimited', review_auto: 'on' });
+    expect(STARTER_PRESETS.code).toEqual({ code: 'on', node_review_rounds: 'unlimited', review_auto: 'on', answer: 'technical' });
   });
 
   it('the `general` preset is the office starter, field for field', () => {
-    expect(STARTER_PRESETS.general).toEqual({ code: 'off', node_review_rounds: 0, review_auto: 'off', worktree_mode: 'off' });
+    expect(STARTER_PRESETS.general).toEqual({ code: 'off', node_review_rounds: 0, review_auto: 'off', answer: 'plain', worktree_mode: 'off' });
   });
 });
 
 describe('init lands the starter preset into a fresh config.json', () => {
-  it('without a named preset or a global setting, the factory default (`code`) lands', async () => {
+  it('without a named preset or a global setting, the factory default (`general`) lands', async () => {
+    const report = await open(root).ledger.init({ homeDir: home });
+    expect(report.preset).toEqual({ name: 'general', applied: 'written' });
+    expect(projectConfig()).toEqual(STARTER_PRESETS.general);
+  });
+
+  it('the machine layer names the preset when the call names none', async () => {
+    setGlobalPreset('code');
     const report = await open(root).ledger.init({ homeDir: home });
     expect(report.preset).toEqual({ name: 'code', applied: 'written' });
     expect(projectConfig()).toEqual(STARTER_PRESETS.code);
   });
 
-  it('the machine layer names the preset when the call names none', async () => {
-    setGlobalPreset('general');
+  it('when the machine layer has custom starter fields, init snapshots those effective values', async () => {
+    mkdirSync(join(home, '.superworker'), { recursive: true });
+    writeFileSync(
+      join(home, '.superworker', 'config.json'),
+      JSON.stringify({ code: 'on', node_review_rounds: 2, answer: 'plain' }),
+      'utf8',
+    );
     const report = await open(root).ledger.init({ homeDir: home });
-    expect(report.preset).toEqual({ name: 'general', applied: 'written' });
-    expect(projectConfig()).toEqual(STARTER_PRESETS.general);
+    expect(report.preset).toEqual({ name: 'custom', applied: 'written' });
+    expect(projectConfig()).toEqual({ code: 'on', node_review_rounds: 2, review_auto: 'off', answer: 'plain' });
   });
 
   it('`sw init --preset general` lands the general fields and leaves the machine layer as it was', async () => {
@@ -92,7 +104,7 @@ describe('init lands the starter preset into a fresh config.json', () => {
 
   it('the words say when the preset landed and when it stayed out of the way', async () => {
     const first = await answer(['init'], { root, homeDir: home });
-    expect(first.stdout).toContain('Starter preset: code (landed into config.json');
+    expect(first.stdout).toContain('Starter preset: general (landed into config.json');
     const second = await answer(['init'], { root, homeDir: home });
     expect(second.stdout).toContain('Starter preset: not landed (config.json was already there');
   });

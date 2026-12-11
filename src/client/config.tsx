@@ -51,15 +51,15 @@ import {
   rowWords,
   SCOPE_WORDS,
   UNLIMITED_VALUE,
-  type ConfigAdvanced,
   type ConfigPage,
+  type ConfigPluginPair,
   type ConfigRow,
   type ConfigScope,
 } from './config-rows.ts'
 import type { PanelPort } from './data.ts'
 import { failureOf } from './failure.ts'
 import type { Outcome } from './failure.ts'
-import { useT } from './locale.ts'
+import { useT, type Translate } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 import { lineHover, lineName } from './nodes.ts'
 import type { Load as LoadOf, Note } from './outcome.ts'
@@ -134,9 +134,6 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
   const [scope, setScope] = React.useState<ConfigScope>('project')
   const [tick, setTick] = React.useState(0)
-  /* The advanced block starts closed on either scope, and each scope keeps its own fold: switching
-   * scope to read the other page must not unfold a block the reader left closed there. */
-  const [open, setOpen] = React.useState<Readonly<Record<ConfigScope, boolean>>>({ project: false, line: false })
   /* The line the line page reads: the reader's own pick. Derived beside the reading, not stored as
    * truth: the in-service line wins until the reader picks, and a line the record no longer has
    * falls back to the reading's own order instead of a stale id squatting in the state. */
@@ -274,26 +271,16 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const entries: Readonly<Record<string, ConfigEntry>> = scopeNow === 'line'
     ? (lineReading?.entries ?? {})
     : (reading?.entries ?? {})
+  const globalEntries = scopeNow === 'project' ? reading?.globalEntries : undefined
   const routes: readonly ModelRoute[] = scopeNow === 'line' ? (lineReading?.routes ?? []) : (reading?.routes ?? [])
   const write: Write = scopeNow === 'line' ? writeLine : writeProject
   const held = cycles.find((one) => one.id === line) ?? null
-  /* The project's standing against the machine's starter preset, in words: the difference sentence,
-   * or — where the project states no explicit `code` setting — the legacy sentence with the one
-   * press that fills the preset's fields in. Only the project door reads a standing; the line door
-   * names a line and says nothing about the project whole. */
   const standing = scopeNow === 'project' && reading !== null && reading.ok ? reading.preset ?? null : null
   const notice = standing === null ? null : presetStandingWords(t, standing)
   const canComplete = standing !== null && !standing.configUnreadable && standing.missingCode
-  /* The one press of the legacy bar: the preset's fields land on the project layer through the
-   * host's own backfill road — one call, run against the engine's full declaration, so a field
-   * naming a plugin this machine has not installed still lands instead of stopping the run short
-   * (the panel's factory list keeps three uninstalled, and the per-key setConfig road refuses
-   * exactly there). The note line's bookkeeping is the write loop's own (`send`): a silent
-   * success takes the pane's last word back, a refusal says why, and the re-read shows what
-   * actually landed either way. */
   const completeStarter = React.useCallback((): void => {
     if (standing === null || standing.configUnreadable || !standing.missingCode) return
-    send(() => port.backfillProjectPreset(sessionId, workspaceRoot, standing.globalPreset))
+    send(() => port.backfillProjectPreset(sessionId, workspaceRoot, standing.globalPreset ?? 'custom'))
   }, [standing, port, sessionId, workspaceRoot, send])
 
   return (
@@ -353,67 +340,20 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                     title={t(scopeNow === 'line' ? 'config.section.line.common' : 'config.section.common')}
                     rows={page.common}
                     entries={entries}
+                    globalEntries={globalEntries}
                     routes={routes}
                     revision={tick}
                     scope={scopeNow}
                     write={write}
                   />
                 ) : null}
-                {scopeNow === 'project' && page.kit.length > 0 ? (
-                  <Section
-                    block="kit"
-                    title={t('config.section.kit')}
-                    rows={page.kit}
-                    entries={entries}
-                    routes={routes}
-                    revision={tick}
-                    scope={scopeNow}
-                    write={write}
-                  />
-                ) : null}
-                {scopeNow === 'project' && page.review.length > 0 ? (
-                  <Section
-                    block="review"
-                    title={t('config.section.node-review')}
-                    rows={page.review}
-                    entries={entries}
-                    routes={routes}
-                    revision={tick}
-                    scope={scopeNow}
-                    write={write}
-                  />
-                ) : null}
-                {page.plugins.length > 0 ? (
-                  <Section
-                    block="plugin"
-                    title={t('config.section.auto')}
-                    rows={page.plugins}
-                    entries={entries}
-                    routes={routes}
-                    revision={tick}
-                    scope={scopeNow}
-                    write={write}
-                  />
-                ) : null}
-                <Advanced
-                  block={scopeNow === 'line' ? 'line-auto' : 'advanced'}
-                  title={t(scopeNow === 'line' ? 'config.section.line.advanced' : 'config.section.advanced')}
-                  caption={t(scopeNow === 'line' ? 'config.section.line.advanced.caption' : 'config.section.advanced.caption')}
-                  /* On the line page the third segment carries the plugin block's own caliber, so the
-                   * acceptance switch reads inside the inspection group and never under the per-node
-                   * review head beside it; the project page names its folded settings instead. */
-                  heading={scopeNow === 'line' ? t('config.section.line.auto') : t('config.section.project-settings')}
-                  thresholdsHeading={t(scopeNow === 'line' ? 'config.section.line.thresholds' : 'config.section.thresholds')}
-                  advanced={page.advanced}
-                  kit={scopeNow === 'line' ? page.kit : []}
-                  review={scopeNow === 'line' ? page.review : []}
-                  warning={page.warning}
+                <ModulesSection
+                  page={page}
                   entries={entries}
+                  globalEntries={globalEntries}
                   routes={routes}
                   revision={tick}
                   scope={scopeNow}
-                  open={open[scopeNow]}
-                  onToggle={() => setOpen((folded) => ({ ...folded, [scopeNow]: !folded[scopeNow] }))}
                   write={write}
                 />
               </React.Fragment>
@@ -466,6 +406,7 @@ function Section(props: {
   readonly title: string
   readonly rows: readonly ConfigRow[]
   readonly entries: Readonly<Record<string, ConfigEntry>>
+  readonly globalEntries?: Readonly<Record<string, ConfigEntry>> | undefined
   readonly routes: readonly ModelRoute[]
   readonly revision: number
   readonly scope: ConfigScope
@@ -483,6 +424,7 @@ function Section(props: {
             key={row.key}
             row={row}
             entry={props.entries[row.key]}
+            globalEntry={props.globalEntries?.[row.key]}
             routes={props.routes}
             revision={props.revision}
             idPrefix="cfg-note"
@@ -495,138 +437,339 @@ function Section(props: {
   )
 }
 
-/**
- * The folded block: a head that names what is inside, says in the warning ink when a limit is
- * missing, says in the override ink when a value inside was set on this scope, and unfolds the rows
- * in place. The head is a control, the rows are its body, and the fold moves nothing above it.
- */
-function Advanced(props: {
+function localizedConfigOption(t: Translate, knob: string, option: string): string {
+  const map: Readonly<Record<string, Readonly<Record<string, WordKey>>>> = {
+    answer: {
+      plain: 'config.option.answer.plain',
+      technical: 'config.option.answer.technical',
+    },
+    on_review_limit: {
+      stop: 'config.option.on_review_limit.stop',
+      continue: 'config.option.on_review_limit.continue',
+    },
+    test_tier: {
+      full: 'config.option.test_tier.full',
+      minimal: 'config.option.test_tier.minimal',
+    },
+    worktree_mode: {
+      off: 'config.option.worktree_mode.off',
+      fork: 'config.option.worktree_mode.fork',
+      reuse: 'config.option.worktree_mode.reuse',
+    },
+    when_shelved: {
+      stop: 'config.option.when_shelved.stop',
+      continue: 'config.option.when_shelved.continue',
+    },
+  }
+  const key = map[knob]?.[option]
+  return key === undefined ? option : t(key)
+}
+
+function countOverriddenKeys(
+  keys: readonly string[],
+  entries: Readonly<Record<string, ConfigEntry>>,
+  scope: ConfigScope,
+  globalEntries?: Readonly<Record<string, ConfigEntry>> | undefined,
+): number {
+  let count = 0
+  for (const key of keys) {
+    if (overriddenOn(entries[key], scope, globalEntries?.[key])) count += 1
+  }
+  return count
+}
+
+function ModuleChevron(): React.ReactElement {
+  return (
+    <svg className="superworker-cfgmod-chevron" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M6 4l4 4-4 4" />
+    </svg>
+  )
+}
+
+function ModuleCard(props: {
   readonly block: string
   readonly title: string
-  readonly caption: string
-  /** The sub-head over the ordinary rows; `null` where they need no name of their own. */
-  readonly heading: string | null
-  readonly thresholdsHeading: string
-  /** The kit's rows, each under the fold's own subhead; empty where the page draws them in the open. */
-  readonly kit: readonly ConfigRow[]
-  /** The per-node review rows, likewise folded where the page keeps them closed. */
-  readonly review: readonly ConfigRow[]
-  readonly advanced: ConfigAdvanced
-  readonly warning: boolean
+  readonly desc: string
+  readonly canExpand: boolean
+  readonly overrideCount?: number | undefined
+  readonly warning?: boolean | undefined
+  readonly rightControl?: React.ReactNode
+  readonly children?: React.ReactNode
+}): React.ReactElement {
+  const t = useT()
+  const [expanded, setExpanded] = React.useState(false)
+  const bodyId = React.useId()
+  const isOpen = expanded && props.canExpand
+
+  const onHeadClick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (!props.canExpand) return
+    const target = event.target as HTMLElement | null
+    if (target !== null && target.closest('button, input, select, a, label') !== null) return
+    setExpanded((open) => !open)
+  }
+
+  return (
+    <div className={`superworker-cfgmod${isOpen ? ' is-open' : ''}${!props.canExpand ? ' is-collapsed-locked' : ''}`} data-block={props.block}>
+      <div className={`superworker-cfgmod-head${props.canExpand ? ' is-clickable' : ''}`} onClick={onHeadClick}>
+        <button
+          type="button"
+          className="superworker-cfgmod-chevbtn"
+          aria-expanded={props.canExpand ? isOpen : undefined}
+          aria-controls={props.canExpand ? bodyId : undefined}
+          aria-label={props.title}
+          disabled={!props.canExpand}
+          onClick={() => {
+            if (props.canExpand) setExpanded((open) => !open)
+          }}
+        >
+          <ModuleChevron />
+        </button>
+        <div className="superworker-cfgmod-title">
+          <span className={`superworker-cfgadvname${props.warning ? ' is-warning' : ''}`}>{props.title}</span>
+          <span className="superworker-cfgadvcaption">{props.desc}</span>
+        </div>
+        <div className="superworker-cfgmod-end">
+          {props.warning ? <span className="superworker-cfgadvwarn">{t('config.advanced.warning')}</span> : null}
+          {props.overrideCount !== undefined && props.overrideCount > 0 ? (
+            <span className="superworker-cfgmod-override-pill">
+              {t('config.section.line.overridden', { count: String(props.overrideCount) })}
+            </span>
+          ) : null}
+          {props.rightControl}
+        </div>
+      </div>
+      {isOpen && props.children !== undefined ? (
+        <div className="superworker-cfgmod-body" id={bodyId}>
+          {props.children}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function PluginPairRows(props: {
+  readonly pair: ConfigPluginPair
   readonly entries: Readonly<Record<string, ConfigEntry>>
+  readonly globalEntries?: Readonly<Record<string, ConfigEntry>> | undefined
   readonly routes: readonly ModelRoute[]
   readonly revision: number
   readonly scope: ConfigScope
-  readonly open: boolean
-  readonly onToggle: () => void
+  readonly write: Write
+}): React.ReactElement {
+  const { switchRow, limitRow } = props.pair
+  const switchEntry = props.entries[switchRow.key]
+  const showInlineLimit = limitRow !== null && switchEntry?.value === 'on'
+  return (
+    <div className="superworker-cfgmod-pair">
+      <Row
+        row={switchRow}
+        entry={switchEntry}
+        globalEntry={props.globalEntries?.[switchRow.key]}
+        routes={props.routes}
+        revision={props.revision}
+        idPrefix="cfg-note"
+        scope={props.scope}
+        write={props.write}
+      />
+      {showInlineLimit ? (
+        <div className="superworker-cfgmod-inline-sub">
+          <Row
+            row={limitRow}
+            entry={props.entries[limitRow.key]}
+            globalEntry={props.globalEntries?.[limitRow.key]}
+            routes={props.routes}
+            revision={props.revision}
+            idPrefix="cfg-note"
+            scope={props.scope}
+            write={props.write}
+          />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ModulesSection(props: {
+  readonly page: ConfigPage
+  readonly entries: Readonly<Record<string, ConfigEntry>>
+  readonly globalEntries?: Readonly<Record<string, ConfigEntry>> | undefined
+  readonly routes: readonly ModelRoute[]
+  readonly revision: number
+  readonly scope: ConfigScope
   readonly write: Write
 }): React.ReactElement | null {
   const t = useT()
-  const bodyId = React.useId()
-  if (props.advanced.rows.length === 0 && props.advanced.thresholds.length === 0
-    && props.kit.length === 0 && props.review.length === 0) return null
-  const nameClass = props.warning ? ' is-warning' : props.advanced.touched ? ' is-override' : ''
-  return (
-    <section className="superworker-cfgsec is-advanced" data-block={props.block}>
-      <button
-        type="button"
-        className="superworker-cfgadvhead"
-        aria-expanded={props.open}
-        aria-controls={bodyId}
-        onClick={props.onToggle}
-      >
-        <span className="superworker-cfgadvtext">
-          <span className={`superworker-cfgadvname${nameClass}`}>{props.title}</span>
-          <span className="superworker-cfgadvcaption">{props.caption}</span>
-        </span>
-        <span className="superworker-cfgadvend">
-          {props.warning ? <span className="superworker-cfgadvwarn">{t('config.advanced.warning')}</span> : null}
-          <svg
-            className={`superworker-cfgchev${props.open ? ' is-open' : ''}`}
-            viewBox="0 0 16 16"
-            aria-hidden="true"
-          >
-            <path d="M4 6l4 4 4-4" />
-          </svg>
-        </span>
-      </button>
-      {props.open ? (
-        <div className="superworker-cfgadvbody" id={bodyId}>
-          <FoldedRows rows={props.kit} heading={t('config.section.kit')} entries={props.entries} routes={props.routes} revision={props.revision} scope={props.scope} write={props.write} />
-          <FoldedRows rows={props.review} heading={t('config.section.node-review')} entries={props.entries} routes={props.routes} revision={props.revision} scope={props.scope} write={props.write} />
-          {props.advanced.rows.length === 0 ? null : (
-            <React.Fragment>
-              {props.heading === null ? null : <div className="superworker-cfgsubhead">{props.heading}</div>}
-              <div className="superworker-cfgrows">
-                {props.advanced.rows.map((row) => (
-                  <Row
-                    key={row.key}
-                    row={row}
-                    entry={props.entries[row.key]}
-                    routes={props.routes}
-                    revision={props.revision}
-                    idPrefix="cfg-note"
-                    scope={props.scope}
-                    write={props.write}
-                  />
-                ))}
-              </div>
-            </React.Fragment>
-          )}
-          {props.advanced.thresholds.length === 0 ? null : (
-            <React.Fragment>
-              <div className="superworker-cfgsubhead">{props.thresholdsHeading}</div>
-              <div className="superworker-cfgrows">
-                {props.advanced.thresholds.map((row) => (
-                  <Row
-                    key={row.key}
-                    row={row}
-                    entry={props.entries[row.key]}
-                    routes={props.routes}
-                    revision={props.revision}
-                    idPrefix="cfg-note"
-                    scope={props.scope}
-                    write={props.write}
-                  />
-                ))}
-              </div>
-            </React.Fragment>
-          )}
-        </div>
-      ) : null}
-    </section>
-  )
-}
+  const { modules } = props.page
+  const hasKit = modules.kitSwitch !== null || modules.kitKnobs.length > 0 || modules.kitPlugins.length > 0
+  const hasReview = modules.reviewRows.length > 0 || modules.acceptance !== null
+  const hasGeneral = modules.generalRows.length > 0
+  if (!hasKit && !hasReview && !hasGeneral) return null
 
-/** One subheaded run of rows inside the fold: drawn only when it has rows to stand under the head — no head over nothing. */
-function FoldedRows(props: {
-  readonly rows: readonly ConfigRow[]
-  readonly heading: string
-  readonly entries: Readonly<Record<string, ConfigEntry>>
-  readonly routes: readonly ModelRoute[]
-  readonly revision: number
-  readonly scope: ConfigScope
-  readonly write: Write
-}): React.ReactElement | null {
-  if (props.rows.length === 0) return null
+  const kitSwitch = modules.kitSwitch
+  const kitEntry = kitSwitch === null ? undefined : props.entries[kitSwitch.key]
+  const kitOn = kitEntry === undefined || kitEntry.value === 'on'
+  const kitOverridden = kitSwitch !== null && overriddenOn(kitEntry, props.scope, props.globalEntries?.[kitSwitch.key])
+  const kitBodyCount = modules.kitKnobs.length + modules.kitPlugins.length
+  const kitWarning = modules.kitPlugins.some((pair) => pair.switchRow.plug?.warning === true)
+
+  const kitKeys = [
+    ...(kitSwitch ? [kitSwitch.key] : []),
+    ...modules.kitKnobs.map((row) => row.key),
+    ...modules.kitPlugins.flatMap((pair) => (pair.limitRow ? [pair.switchRow.key, pair.limitRow.key] : [pair.switchRow.key])),
+  ]
+  const kitOverrideCount = props.scope === 'line'
+    ? countOverriddenKeys(kitKeys, props.entries, props.scope, props.globalEntries)
+    : 0
+
+  const reviewKeys = [
+    ...modules.reviewRows.map((row) => row.key),
+    ...(modules.acceptance
+      ? (modules.acceptance.limitRow ? [modules.acceptance.switchRow.key, modules.acceptance.limitRow.key] : [modules.acceptance.switchRow.key])
+      : []),
+  ]
+  const reviewOverrideCount = props.scope === 'line'
+    ? countOverriddenKeys(reviewKeys, props.entries, props.scope, props.globalEntries)
+    : 0
+  const reviewWarning = modules.acceptance?.switchRow.plug?.warning === true
+  const roundsZero = props.entries['node_review_rounds']?.value === '0'
+
   return (
-    <React.Fragment>
-      <div className="superworker-cfgsubhead">{props.heading}</div>
-      <div className="superworker-cfgrows">
-        {props.rows.map((row) => (
-          <Row
-            key={row.key}
-            row={row}
-            entry={props.entries[row.key]}
-            routes={props.routes}
-            revision={props.revision}
-            idPrefix="cfg-note"
-            scope={props.scope}
-            write={props.write}
-          />
-        ))}
+    <section className="superworker-cfgsec" data-block="modules">
+      <header className="superworker-cfgsechead">
+        <h2 className="superworker-cfgsecname">
+          {t(props.scope === 'line' ? 'config.section.line.modules' : 'config.section.modules')}
+        </h2>
+        <span className="superworker-cfgserule" aria-hidden="true" />
+      </header>
+      <div className="superworker-cfgmods">
+        {hasKit ? (
+          <ModuleCard
+            block="kit"
+            title={t('config.section.kit')}
+            desc={t('config.section.kit.desc')}
+            canExpand={kitOn && kitBodyCount > 0}
+            overrideCount={kitOverrideCount}
+            warning={kitOn && kitWarning}
+            rightControl={kitSwitch === null ? undefined : (
+              <div className="superworker-cfgmod-kitctrl">
+                {kitOverridden ? (
+                  <button
+                    type="button"
+                    className="superworker-cfgreset"
+                    onClick={() => props.write(kitSwitch.key, null)}
+                  >
+                    {t(props.scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
+                  </button>
+                ) : null}
+                <Toggle
+                  row={kitSwitch}
+                  entry={kitEntry}
+                  noteId={`cfg-note-${kitSwitch.key}`}
+                  overridden={kitOverridden}
+                  write={props.write}
+                />
+              </div>
+            )}
+          >
+            {modules.kitKnobs.length > 0 ? (
+              <div className="superworker-cfgrows">
+                {modules.kitKnobs.map((row) => (
+                  <Row
+                    key={row.key}
+                    row={row}
+                    entry={props.entries[row.key]}
+                    globalEntry={props.globalEntries?.[row.key]}
+                    routes={props.routes}
+                    revision={props.revision}
+                    idPrefix="cfg-note"
+                    scope={props.scope}
+                    write={props.write}
+                  />
+                ))}
+              </div>
+            ) : null}
+            {modules.kitPlugins.map((pair) => (
+              <PluginPairRows
+                key={pair.switchRow.key}
+                pair={pair}
+                entries={props.entries}
+                globalEntries={props.globalEntries}
+                routes={props.routes}
+                revision={props.revision}
+                scope={props.scope}
+                write={props.write}
+              />
+            ))}
+          </ModuleCard>
+        ) : null}
+
+        {hasReview ? (
+          <ModuleCard
+            block="review"
+            title={t('config.section.node-review')}
+            desc={t('config.section.node-review.desc')}
+            canExpand
+            overrideCount={reviewOverrideCount}
+            warning={reviewWarning}
+          >
+            {modules.reviewRows.length > 0 ? (
+              <div className="superworker-cfgrows">
+                {modules.reviewRows.map((row) => (
+                  <Row
+                    key={row.key}
+                    row={row}
+                    entry={props.entries[row.key]}
+                    globalEntry={props.globalEntries?.[row.key]}
+                    routes={props.routes}
+                    revision={props.revision}
+                    idPrefix="cfg-note"
+                    scope={props.scope}
+                    dimmed={row.key === 'on_review_limit' && roundsZero}
+                    write={props.write}
+                  />
+                ))}
+              </div>
+            ) : null}
+            {modules.acceptance === null ? null : (
+              <PluginPairRows
+                pair={modules.acceptance}
+                entries={props.entries}
+                globalEntries={props.globalEntries}
+                routes={props.routes}
+                revision={props.revision}
+                scope={props.scope}
+                write={props.write}
+              />
+            )}
+          </ModuleCard>
+        ) : null}
+
+        {hasGeneral ? (
+          <ModuleCard
+            block="general"
+            title={t('config.section.general')}
+            desc={t('config.section.general.desc')}
+            canExpand
+          >
+            <div className="superworker-cfgrows">
+              {modules.generalRows.map((row) => (
+                <Row
+                  key={row.key}
+                  row={row}
+                  entry={props.entries[row.key]}
+                  globalEntry={props.globalEntries?.[row.key]}
+                  routes={props.routes}
+                  revision={props.revision}
+                  idPrefix="cfg-note"
+                  scope={props.scope}
+                  write={props.write}
+                />
+              ))}
+            </div>
+          </ModuleCard>
+        ) : null}
       </div>
-    </React.Fragment>
+    </section>
   )
 }
 
@@ -672,22 +815,25 @@ function presetOf(row: ConfigRow): string | null {
 function Row(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
+  readonly globalEntry?: ConfigEntry | undefined
   /** The host's live route list; empty on a host with no model registry, which types the route instead. */
   readonly routes: readonly ModelRoute[]
   readonly revision: number
   /** The prefix the control's description id wears: the two scopes name their rows separately. */
   readonly idPrefix: string
   readonly scope: ConfigScope
+  readonly dimmed?: boolean | undefined
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
   const { row, entry, scope } = props
   const noteId = `${props.idPrefix}-${row.key}`
   const words = rowWords(t, row)
-  const overridden = overriddenOn(entry, scope)
+  const overridden = overriddenOn(entry, scope, props.globalEntry)
   const plug = row.plug
   const preset = presetOf(row)
   const gate = row.gate
+  const disabled = gate !== undefined || props.dimmed === true
   const nameClass = plug?.warning ? ' is-warning' : overridden ? ' is-override' : ''
   const control = (
     <React.Fragment>
@@ -714,7 +860,7 @@ function Row(props: {
     </React.Fragment>
   )
   return (
-    <div className={`superworker-cfgrow${gate !== undefined ? ' is-gated' : ''}`} data-key={row.key} data-override={overridden ? '' : undefined}>
+    <div className={`superworker-cfgrow${disabled ? ' is-gated' : ''}`} data-key={row.key} data-override={overridden ? '' : undefined}>
       <div className="superworker-cfgrowname">
         {/* The key itself rides along as the hint: the name is the reader's word, the record's word is what the tool takes. */}
         <span className="superworker-cfgrowlabel">
@@ -727,7 +873,7 @@ function Row(props: {
       <div className="superworker-cfgrowvalue">
         {/* The grayed state is the browser's own disabled semantics: one fieldset carries it, so no
          * control learns about gating on its own. The fieldset's chrome is reset in the sheet. */}
-        {gate === undefined ? control : <fieldset className="superworker-cfggate" disabled>{control}</fieldset>}
+        {!disabled ? control : <fieldset className="superworker-cfggate" disabled>{control}</fieldset>}
       </div>
       {overridden ? (
         <button
@@ -763,7 +909,9 @@ function Pick(props: {
       >
         {/* No value: leave an empty slot for it to land on, so the browser does not pick the first option; this option is not offered for picking. */}
         {pick.value === '' ? <option value="" hidden /> : null}
-        {(props.row.options ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
+        {(props.row.options ?? []).map((option) => (
+          <option key={option} value={option}>{localizedConfigOption(t, props.row.key, option)}</option>
+        ))}
         {/* A value in the reading but not among the options: laid out as its own option, keeping the view consistent with the record. */}
         {pick.extra === null ? null : <option value={pick.extra}>{pick.extra}</option>}
       </select>

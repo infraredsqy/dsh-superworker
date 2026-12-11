@@ -11,6 +11,7 @@ import { cleanup, DECLARED, makeProject, refusalOf, seedProjectConfig } from './
 describe('the source stamp and factory defaults', () => {
   it('an empty chain reports factory defaults throughout; write one layer and the source changes with it', async () => {
     const { root, home, config } = await makeProject(DECLARED);
+    seedProjectConfig(root, '{}');
     try {
       const fresh = await resolveConfig(root, { homeDir: home, declaredKnobs: DECLARED });
       expect(fresh['max_agents']).toEqual({ value: 3, source: 'builtin' });
@@ -31,6 +32,7 @@ describe('the source stamp and factory defaults', () => {
 
   it('the default of worktree_mode follows the project: fork with a .git, off without one', async () => {
     const { root, config } = await makeProject();
+    seedProjectConfig(root, '{}');
     try {
       expect(await config.get('worktree_mode')).toEqual({ value: 'off', source: 'builtin' });
       mkdirSync(join(root, '.git'));
@@ -44,6 +46,7 @@ describe('the source stamp and factory defaults', () => {
 
   it('the mode read off the chain: off / fork come back as they are, a mode this engine does not have is refused', async () => {
     const { root, home } = await makeProject();
+    seedProjectConfig(root, '{}');
     try {
       expect(await worktreeModeOf(root, { homeDir: home })).toBe('off');
       // The factory default is worked out per project, so a `.git` flips the mode by itself.

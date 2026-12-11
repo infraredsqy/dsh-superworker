@@ -437,3 +437,122 @@
     border-top: 0;
   }
 }
+
+.superworker-page .superworker-cfgmods {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.superworker-page .superworker-cfgmod {
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  overflow: hidden;
+}
+
+.superworker-page .superworker-cfgmod.is-collapsed-locked .superworker-cfgmod-title {
+  opacity: 0.72;
+}
+
+.superworker-page .superworker-cfgmod-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.superworker-page .superworker-cfgmod-head.is-clickable {
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgmod-head.is-clickable:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-cfgmod-chevbtn {
+  appearance: none;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgmod-chevbtn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.superworker-page .superworker-cfgmod-chevron {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--dsw-alias-label-tertiary);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s ease;
+}
+
+.superworker-page .superworker-cfgmod.is-open .superworker-cfgmod-chevron {
+  transform: rotate(90deg);
+}
+
+.superworker-page .superworker-cfgmod-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.superworker-page .superworker-cfgmod-end {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.superworker-page .superworker-cfgmod-kitctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.superworker-page .superworker-cfgmod-override-pill {
+  font: var(--dsw-font-xxxs-11);
+  color: var(--superworker-state-run);
+  background: color-mix(in srgb, var(--superworker-state-run) 10%, transparent);
+  padding: 2px 8px;
+  border-radius: 999px;
+  corner-shape: round;
+}
+
+.superworker-page .superworker-cfgmod-body {
+  padding: 4px 16px 8px 46px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-cfgmod-pair {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-cfgmod-pair .superworker-cfgrow {
+  border-top: 0;
+}
+
+.superworker-page .superworker-cfgmod-inline-sub {
+  margin: 0 0 10px 16px;
+  padding-left: 12px;
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-page .superworker-cfgmod-inline-sub .superworker-cfgrow {
+  padding: 8px 0;
+}

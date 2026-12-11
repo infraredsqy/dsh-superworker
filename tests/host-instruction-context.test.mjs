@@ -252,17 +252,17 @@ test('the contributions: their own names, orders among the workspace facts, and 
   }
 })
 
-test('the switch: off means not one byte, on the assembly and on the provider alike', async () => {
+test('disabling the instruction plugin silences instruction listing on assembly and provider alike', async () => {
   const stage = await throwaway('superworker-instruction-context-')
   try {
-    await say(stage, 'a constraint the switch can silence')
+    await say(stage, 'a constraint the plugin switch can silence')
     markSuperworkerVerbRun('s1')
     const { ctx, registered, assemble } = contextWithPrompt(stage.root)
-    const off = installInstructionContext(ctx, { [PANEL_PREF_FIELDS.injectInstructions]: false })
+    const off = installInstructionContext(ctx, { [PANEL_PREF_FIELDS.disabledPlugins]: ['instruction'] })
     try {
       const patched = await assemble(freshAssembly())
-      assert.equal(patched.contexts[0].text, '', 'the switch off contributes nothing')
-      assert.equal(registered[0].text({ agent: { id: 's1' } }), '', 'and the provider says the same, so admission carries nothing either')
+      assert.equal(patched.contexts[0].text, '', 'disabled plugin contributes nothing')
+      assert.equal(registered[0].text({ agent: { id: 's1' } }), '', 'and the provider says the same')
     } finally {
       off()
     }
@@ -271,29 +271,25 @@ test('the switch: off means not one byte, on the assembly and on the provider al
   }
 })
 
-test('the switch in the shape the real host hands it: a volatile reference, read at the assembly', async () => {
+test('disabledPlugins in volatile reference shape is read per assembly', async () => {
   const stage = await throwaway('superworker-instruction-context-')
   try {
-    await say(stage, 'a constraint a reference-shaped switch can silence')
+    await say(stage, 'a constraint a reference-shaped plugin list can silence')
     markSuperworkerVerbRun('s1')
-    /* A volatile settings field is not a plain value: the resolved config carries it as a stable
-     * reference whose `get()` answers the current snapshot — the shape pinned for the relay switch in
-     * `tests/host-relay.test.mjs`. Only a plain boolean was fed here before, so a reference read as
-     * "not false" stayed on for every session whose switch the user had turned off. */
-    for (const snapshot of [false, true]) {
+    for (const enabled of [false, true]) {
       const { ctx, registered, assemble } = contextWithPrompt(stage.root)
       const off = installInstructionContext(ctx, {
-        [PANEL_PREF_FIELDS.injectInstructions]: { get: () => snapshot },
+        [PANEL_PREF_FIELDS.disabledPlugins]: { get: () => (enabled ? [] : ['instruction']) },
       })
       try {
         const patched = await assemble(freshAssembly())
-        if (snapshot) {
+        if (enabled) {
           const expected = (await readerView(stage.root)).replace(/\n+$/u, '')
-          assert.equal(patched.contexts[0].text, expected, 'a reference answering true carries the listing as before')
-          assert.equal(registered[0].text({ agent: { id: 's1' } }), expected, 'and admission re-reads the same text')
+          assert.equal(patched.contexts[0].text, expected)
+          assert.equal(registered[0].text({ agent: { id: 's1' } }), expected)
         } else {
-          assert.equal(patched.contexts[0].text, '', 'a reference answering false contributes nothing')
-          assert.equal(registered[0].text({ agent: { id: 's1' } }), '', 'and admission carries nothing either')
+          assert.equal(patched.contexts[0].text, '')
+          assert.equal(registered[0].text({ agent: { id: 's1' } }), '')
         }
       } finally {
         off()
@@ -606,7 +602,7 @@ test('a differing project carries the sentence; the same fact answers the pure j
   try {
     /* The project was born on the code preset; the machine layer now names general — the difference
      * the notice exists for, judged by the engine's own standing read. */
-    machineStarter(home.home, 'general')
+    machineStarter(home.home, 'code')
     const standing = await starterPresetStanding(stage.root)
     assert.equal(standing.differsFromGlobal, true, 'the fixture really stands in the differing shape')
 
@@ -635,7 +631,7 @@ test('the notice rides its own contribution: a disabled listing plugin silences 
   const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
   const stage = await throwaway('superworker-instruction-context-')
   try {
-    machineStarter(home.home, 'general')
+    machineStarter(home.home, 'code')
     const { ctx, registered, assemble } = contextWithPrompt(stage.root)
     const off = installInstructionContext(ctx, {
       [PANEL_PREF_FIELDS.injectInstructions]: true,
@@ -676,20 +672,19 @@ test('a workspace with no record directory carries no listing and no notice thro
   }
 })
 
-test('the panel switch off silences both contributions', async () => {
-  /* Pinned before the fixture, same as the notice cases above: otherwise the project is born on this
-   * machine's starter preset and the notice it is supposed to have would be absent for that reason
-   * rather than because the panel switch silenced it. */
+test('legacy injectInstructions: false no longer silences instruction listing or preset notice', async () => {
   const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
   const stage = await throwaway('superworker-instruction-context-')
   try {
-    machineStarter(home.home, 'general')
+    await say(stage, 'a constraint still carried when legacy flag is false')
+    markSuperworkerVerbRun('s1')
+    machineStarter(home.home, 'code')
     const { ctx, assemble } = contextWithPrompt(stage.root)
     const off = installInstructionContext(ctx, { [PANEL_PREF_FIELDS.injectInstructions]: false })
     try {
       const patched = await assemble(freshAssembly())
-      assert.equal(patched.contexts[0].text, '', 'the panel switch off silences the listing')
-      assert.equal(patched.contexts[1].text, '', 'and the notice with it: one switch governs both workspace facts')
+      assert.ok(patched.contexts[0].text.length > 0, 'instruction listing is governed by plugin enable, not legacy toggle')
+      assert.equal(patched.contexts[1].text, PRESET_DIFFERENCE_NOTICE, 'preset notice stays active')
     } finally {
       off()
     }

@@ -782,6 +782,8 @@ test('Session-side diagnostic: when a same-named copy elsewhere wins the name, t
   const name = 'sw-issue-repair'
   const served = join(shippedPluginsDir(), 'issue', 'skills', 'zh', name, 'SKILL.md')
   const rigging = rig()
+  mkdirSync(join(rigging.root, '.superworker'), { recursive: true })
+  writeFileSync(join(rigging.root, '.superworker', 'config.json'), JSON.stringify({ code: 'on' }), 'utf8')
   const projectCopy = join(rigging.root, '.dsh', 'skills', name, 'SKILL.md')
   const { ctx, lines } = rigWithCatalog(rigging, (options) => {
     /* The view a session reads: cwd named, the session's own scope passed through. */

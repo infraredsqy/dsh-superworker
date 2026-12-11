@@ -94,7 +94,7 @@ async function seeded(
   } = {},
 ) {
   const lab = makeLab(prefix);
-  await lab.superworker.ledger.init();
+  await lab.superworker.ledger.init({ preset: 'code' });
   const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
   holdingCycle(lab.root, 'c1', [nodeId], { line: options.line });
   putSignal(lab.root, 'c1', nodeId, options.reading);
@@ -276,7 +276,7 @@ describe('a metric whose declared reading names no source is not judged', () => 
 
   beforeEach(async () => {
     lab = makeLab('sw-test-audit-offer-');
-    await lab.superworker.ledger.init();
+    await lab.superworker.ledger.init({ preset: 'code' });
     holdingCycle(lab.root, 'c1', [], { line: 600 });
     installWithoutSource(lab);
     warnings = [];

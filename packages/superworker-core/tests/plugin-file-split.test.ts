@@ -397,7 +397,7 @@ async function seededVetoScene(
   },
 ) {
   const lab = makeLab(prefix);
-  await lab.superworker.ledger.init();
+  await lab.superworker.ledger.init({ preset: 'code' });
   const nodeId = (await lab.superworker.ledger.dag.add({ title: 'split node', inserted_by: IDENTITY })).id;
   writeProjectFile(lab.root, 'src/big.ts', bigLines(options.targetLines ?? 1620));
   const specPath = join(lab.root, '.superworker', 'nodes', nodeId, 'spec.md');
@@ -478,7 +478,7 @@ describe('the veto exit at the close: the memory grows and shrinks, nothing is i
 
   it('a split node whose spec names no target leaves the memory alone (a hand-made node, or an edited body)', async () => {
     const lab = makeLab('sw-file-split-veto-');
-    await lab.superworker.ledger.init();
+    await lab.superworker.ledger.init({ preset: 'code' });
     const nodeId = (await lab.superworker.ledger.dag.add({ title: 'hand-made split', inserted_by: IDENTITY })).id;
     holdingCycle(lab.root, 'c1', [nodeId]);
     putSignal(lab.root, 'c1', nodeId, 'failed');
@@ -499,7 +499,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
   /** A temp root with no repository: the shape a non-git project presents, where the root is the node's own tree. */
   async function plainScene(prefix: string, options: { readonly config?: Record<string, unknown> } = {}) {
     const lab = makeLab(prefix);
-    await lab.superworker.ledger.init();
+    await lab.superworker.ledger.init({ preset: 'code' });
     const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
     holdingCycle(lab.root, 'c1', [nodeId]);
     putSignal(lab.root, 'c1', nodeId, 'completed');
@@ -513,7 +513,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
   /** A temp root that is a real git repo: plugin installed, a held node with a ticket, no worktree yet. */
   async function gitScene(prefix: string, options: { readonly config?: Record<string, unknown> } = {}) {
     const lab = makeLab(prefix);
-    await lab.superworker.ledger.init();
+    await lab.superworker.ledger.init({ preset: 'code' });
     await makeRepo(lab.root);
     const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
     holdingCycle(lab.root, 'c1', [nodeId]);

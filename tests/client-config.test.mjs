@@ -470,11 +470,12 @@ test('routes fold into one group per provider, in the host\'s own order, and a r
 /* ── Empty and absent ──────────────────────────────────────────────────────────────────────── */
 
 test('a reading with nothing in it draws nothing at all — no head over nothing', () => {
+  const emptyModules = { kitSwitch: null, kitKnobs: [], kitPlugins: [], reviewRows: [], acceptance: null, generalRows: [] }
   assert.deepEqual(projectPageOf({}), {
-    scope: 'project', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, warning: false,
+    scope: 'project', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, modules: emptyModules, warning: false,
   })
   assert.deepEqual(linePageOf({}), {
-    scope: 'line', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, warning: false,
+    scope: 'line', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, modules: emptyModules, warning: false,
   })
 })
 
@@ -585,4 +586,11 @@ test('presetStandingWords honors configUnreadable and names the target preset on
   assert.ok(legacy !== null)
   assert.ok(legacy.said.includes('code'))
   assert.ok(legacy.complete !== null && legacy.complete.includes(t('common.preset.general')))
+})
+
+test('overriddenOn compares project entry against globalEntry so matching values stay white', () => {
+  assert.equal(overriddenOn(entry('off', 'project'), 'project', entry('off', 'global')), false)
+  assert.equal(overriddenOn(entry('on', 'project'), 'project', entry('off', 'global')), true)
+  assert.equal(overriddenOn(entry('on', 'project'), 'project', undefined), true)
+  assert.equal(overriddenOn(entry('off', 'cycle'), 'line', entry('off', 'global')), true)
 })

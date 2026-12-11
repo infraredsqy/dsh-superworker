@@ -103,7 +103,7 @@ async function seeded(
   } = {},
 ) {
   const lab = makeLab(prefix);
-  await lab.superworker.ledger.init();
+  await lab.superworker.ledger.init({ preset: 'code' });
   const work = (await lab.superworker.ledger.dag.add({ title: 'the work' })).id;
   // The line's real shape below the ceiling: each review round is followed by the follow-up work it
   // added; the cell in hand is the ordinary work the drain judges last.
@@ -118,7 +118,11 @@ async function seeded(
   putSignal(lab.root, 'c1', work);
   drainedCycle(lab.root, 'c1', walked, work, { reviewPolicy: options.reviewPolicy });
   if (options.projectKnobs !== undefined) {
-    writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify(options.projectKnobs, null, 2), 'utf8');
+    writeFileSync(
+      join(lab.root, '.superworker', 'config.json'),
+      JSON.stringify({ review_auto: 'on', ...options.projectKnobs }, null, 2),
+      'utf8',
+    );
   }
   putForkGrounds(lab, 'c1', { fork: options.fork, anchor: options.anchor });
   installShipped(lab);
@@ -166,7 +170,7 @@ describe('the drain inserts an acceptance round', () => {
   it('a drained line hangs the round behind every sink of its subgraph, not behind one step', async () => {
     const lab = makeLab('sw-review-sinks-');
     try {
-      await lab.superworker.ledger.init();
+      await lab.superworker.ledger.init({ preset: 'code' });
       const head = (await lab.superworker.ledger.dag.add({ title: 'the head' })).id;
       const tail = (await lab.superworker.ledger.dag.add({ title: 'the tail' })).id;
       const side = (await lab.superworker.ledger.dag.add({ title: 'the side branch' })).id;
@@ -239,7 +243,7 @@ describe('a passed round archives: the drain without a new insert is the archive
   it('the last walked node being a review node inserts nothing, whatever the grounds say', async () => {
     const lab = makeLab('sw-review-passed-');
     try {
-      await lab.superworker.ledger.init();
+      await lab.superworker.ledger.init({ preset: 'code' });
       const work = (await lab.superworker.ledger.dag.add({ title: 'the work' })).id;
       const round = await putReviewNode(lab, 'Review round 1: cycle c1', true);
       await lab.superworker.ledger.dag.setStatus(work, 'completed');
@@ -334,7 +338,7 @@ describe('the ceiling', () => {
   it('the chain carries the count contract: factory 1, write 0 and unlimited succeed, negatives and decimals are refused', async () => {
     const lab = makeLab('sw-review-chain-');
     try {
-      await lab.superworker.ledger.init();
+      await lab.superworker.ledger.init({ preset: 'code' });
       installShipped(lab);
       // The factory default reads off the chain with its source saying nobody stated it.
       expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
@@ -395,7 +399,7 @@ describe('the route-session anchor record', () => {
   it('first write wins: a later claimant changes nothing, and the answer says so', async () => {
     const lab = makeLab('sw-review-anchor-');
     try {
-      await lab.superworker.ledger.init();
+      await lab.superworker.ledger.init({ preset: 'code' });
       expect(await recordRouteSession(lab.root, 'c1', 'session-first')).toBe(true);
       expect(await recordRouteSession(lab.root, 'c1', 'session-second')).toBe(false);
       expect(await readRouteSession(lab.root, 'c1')).toBe('session-first');
@@ -407,7 +411,7 @@ describe('the route-session anchor record', () => {
   it('an anchor that was never recorded reads as none, and an unreadable file is an absence', async () => {
     const lab = makeLab('sw-review-anchor-none-');
     try {
-      await lab.superworker.ledger.init();
+      await lab.superworker.ledger.init({ preset: 'code' });
       expect(await readRouteSession(lab.root, 'c1')).toBeNull();
       const path = join(lab.root, '.superworker', 'meta', 'routes', 'c1.json');
       mkdirSync(dirname(path), { recursive: true });
@@ -424,7 +428,7 @@ describe('the route-session anchor record', () => {
   it('a line with no session identity never records an anchor', async () => {
     const lab = makeLab('sw-review-anchor-cli-');
     try {
-      await lab.superworker.ledger.init();
+      await lab.superworker.ledger.init({ preset: 'code' });
       await expect(recordRouteSession(lab.root, 'c1', '')).rejects.toThrow(/session id/);
       expect(existsSync(join(lab.root, '.superworker', 'meta', 'routes'))).toBe(false);
     } finally {

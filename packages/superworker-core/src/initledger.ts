@@ -3,7 +3,14 @@ import { join } from 'node:path';
 import type { GitResult, GitRunner } from './git.ts';
 import { messageOf } from './fs-helpers.ts';
 import { RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths.ts';
-import { globalStarterPreset, starterPresetBody, STARTER_PRESET_NAMES, type StarterPresetName } from './presets.ts';
+import {
+  effectiveGlobalStarterFields,
+  matchStarterPreset,
+  starterFieldsBody,
+  starterPresetBody,
+  STARTER_PRESET_NAMES,
+  type StarterPresetName,
+} from './presets.ts';
 import { syncExclude, type ExcludeReading } from './initledger/exclude.ts';
 import { probeCheckout, saysTracked, trackedDirArgs } from './initledger/git-facts.ts';
 import { writeLayoutFiles } from './initledger/layout.ts';
@@ -156,7 +163,7 @@ export type OwnRepoReading =
  * names now.
  */
 export interface InitPresetReading {
-  readonly name: StarterPresetName;
+  readonly name: StarterPresetName | 'custom';
   readonly applied: 'written' | 'kept';
 }
 
@@ -291,8 +298,8 @@ export async function initLedger(
   const paths = recordPaths(root);
   mkdirSync(paths.recordDir, { recursive: true });
 
-  const presetName = await starterPresetNameFor(options);
-  const written = await writeLayoutFiles(paths, options.force === true, starterPresetBody(presetName));
+  const landing = await starterLandingFor(options);
+  const written = await writeLayoutFiles(paths, options.force === true, landing.body);
 
   const warnings: string[] = [];
   const probe = await probeCheckout(root, options.git);
@@ -313,7 +320,7 @@ export async function initLedger(
     mergeDriver: mergeDriver.reading,
     mergeDriverCommand: mergeDriver.command,
     preset: {
-      name: presetName,
+      name: landing.name,
       applied: written.includes('config.json') ? 'written' : 'kept',
     },
     warnings,
@@ -321,18 +328,21 @@ export async function initLedger(
 }
 
 /**
- * The starter preset this init acts on: the one the caller named, else the machine's own
- * (`starter_preset`, factory `code` — the tolerant read, so `init` never refuses over the machine
- * layer's own state). A named preset that is not one of the two is a caller's mistake and is refused
- * on the spot.
+ * The starter configuration this init lands: the named preset when `--preset` was passed, else
+ * the machine's actual effective global starter fields (which may be a built-in preset or custom).
  */
-async function starterPresetNameFor(options: LedgerInitOptions): Promise<StarterPresetName> {
+async function starterLandingFor(
+  options: LedgerInitOptions,
+): Promise<{ readonly name: StarterPresetName | 'custom'; readonly body: string }> {
   const named = options.preset;
-  if (named === undefined) return globalStarterPreset(options.homeDir);
-  if (!STARTER_PRESET_NAMES.includes(named)) {
-    throw new TypeError(
-      `unknown starter preset ${JSON.stringify(named)}: the presets are ${STARTER_PRESET_NAMES.join(', ')}`,
-    );
+  if (named !== undefined) {
+    if (!STARTER_PRESET_NAMES.includes(named)) {
+      throw new TypeError(
+        `unknown starter preset ${JSON.stringify(named)}: the presets are ${STARTER_PRESET_NAMES.join(', ')}`,
+      );
+    }
+    return { name: named, body: starterPresetBody(named) };
   }
-  return named;
+  const fields = await effectiveGlobalStarterFields(options.homeDir);
+  return { name: matchStarterPreset(fields) ?? 'custom', body: starterFieldsBody(fields) };
 }

@@ -763,7 +763,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * same road the settings page's machine rows take, so a refusal says itself on the note line and
    * the read-again shows what landed. */
   const onGuidePreset = React.useCallback((name: 'code' | 'general') => {
-    void onWrite(() => port.setGlobalConfig(sessionId ?? '', workspaceRoot, 'starter_preset', name))
+    void onWrite(() => port.applyGlobalPreset(sessionId ?? '', workspaceRoot, name))
   }, [onWrite, port, sessionId, workspaceRoot])
 
   /* The three moves the row's arrangement takes, each writing the whole list back: the settings

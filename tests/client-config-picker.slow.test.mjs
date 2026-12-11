@@ -178,10 +178,13 @@ async function openSettings({ project = projectReading(), line = lineReading(), 
   return { mounted, writes, lineReads }
 }
 
-/** Unfold the advanced block on the scope in hand. */
-async function unfold(mounted) {
-  await press(mounted, advancedOf(mounted).querySelector('.superworker-cfgadvhead'))
-  return advancedOf(mounted).querySelector('.superworker-cfgadvbody')
+const moduleOf = (mounted, block) => pane(mounted).querySelector(`.superworker-cfgmod[data-block="${block}"]`)
+
+/** Unfold one module card on the scope in hand. */
+async function unfold(mounted, block = 'kit') {
+  const mod = moduleOf(mounted, block)
+  await press(mounted, mod.querySelector('.superworker-cfgmod-head'))
+  return mod.querySelector('.superworker-cfgmod-body')
 }
 
 /* ── The page's own shape: no left index, no source pills, no coverage count ─────────────────── */
@@ -201,18 +204,15 @@ test('the page opens on the project scope with the band, the frequent rows, the 
       'the band names the file this scope writes')
 
     assert.deepEqual([...blockOf(mounted, 'common').querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
-      ['model', 'max_agents', 'parallel'], 'the frequent rows lead, in their order')
-    assert.deepEqual([...blockOf(mounted, 'kit').querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
-      ['code', 'test_tier', 'doc_sync', 'issue_pool', 'test_audit', 'file_split'],
-      'the kit switch, its knobs and the three dependents stand together')
-    assert.deepEqual([...blockOf(mounted, 'review').querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
-      ['node_review_rounds', 'on_review_limit'], 'the per-node review rows stand in their own block')
-    assert.deepEqual([...blockOf(mounted, 'plugin').querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
-      ['review_auto'], 'the drained-line acceptance is the one standalone inspection switch')
-    const advanced = advancedOf(mounted)
-    assert.equal(advanced.querySelector('.superworker-cfgadvhead').getAttribute('aria-expanded'), 'false',
-      'the advanced block starts closed')
-    assert.equal(countOf(advanced, '.superworker-cfgadvbody'), 0, 'and its rows are not drawn while closed')
+      ['model', 'parallel', 'max_agents'], 'the frequent rows lead, in their order')
+    const modules = blockOf(mounted, 'modules')
+    assert.deepEqual([...modules.querySelectorAll('.superworker-cfgmod')].map((mod) => mod.dataset.block),
+      ['kit', 'review', 'general'], 'the three module cards stand in order')
+    for (const mod of modules.querySelectorAll('.superworker-cfgmod')) {
+      assert.equal(mod.querySelector('.superworker-cfgmod-chevbtn').getAttribute('aria-expanded'), 'false',
+        `${mod.dataset.block} starts closed`)
+      assert.equal(countOf(mod, '.superworker-cfgmod-body'), 0, `${mod.dataset.block} body not drawn while closed`)
+    }
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -221,34 +221,20 @@ test('the page opens on the project scope with the band, the frequent rows, the 
 
 /* ── The kit's gate: the parent off grays its rows, with the dependency word beside the name ── */
 
-test('the kit off grays its dependents behind a disabled fieldset and the dependency word, and the kit switch itself stays alive', { skip: bundleSkip }, async () => {
+test('the kit off locks the kit card collapsed and keeps the kit switch alive in its header', { skip: bundleSkip }, async () => {
   const { mounted, writes } = await openSettings({
     project: projectReading({ code: entry('off', 'project', chain) }),
   })
   try {
-    for (const key of ['test_tier', 'doc_sync', 'issue_pool', 'test_audit', 'file_split']) {
-      const row = rowOf(mounted, key)
-      assert.notEqual(row.querySelector('fieldset[disabled]'), null, `${key} draws behind the disabled fieldset`)
-      assert.equal(row.classList.contains('is-gated'), true, `${key} wears the gated row class`)
-      assert.ok(row.querySelector('.superworker-cfgrownote').textContent.includes('code'),
-        `${key} says which knob it waits for`)
-    }
-    const kitSwitch = rowOf(mounted, 'code')
-    assert.equal(kitSwitch.querySelector('fieldset[disabled]'), null, 'the kit switch never grays itself')
-    assert.equal(kitSwitch.classList.contains('is-gated'), false)
-    /* The disabled switch answers no press: turning the kit off stays a reader's own act at its row. */
-    const issueSwitch = rowOf(mounted, 'issue_pool').querySelector('.superworker-segbtn')
-    await press(mounted, issueSwitch)
-    assert.deepEqual(writes, [], 'a gated control writes nothing')
+    const kit = moduleOf(mounted, 'kit')
+    assert.equal(kit.classList.contains('is-collapsed-locked'), true)
+    assert.equal(kit.querySelector('.superworker-cfgmod-chevbtn').disabled, true)
+    assert.equal(kit.querySelector('.superworker-cfgadvwarn'), null, 'the closed kit reports no warning when off')
+    assert.equal(countOf(kit, '.superworker-cfgmod-body'), 0)
 
-    /* A gated plugin with a stated limit draws its threshold row gated inside the fold, and warns
-     * about nothing: the parent off is the reason it cannot fire, not a missing limit. */
-    const head = advancedOf(mounted).querySelector('.superworker-cfgadvhead')
-    assert.equal(head.querySelector('.superworker-cfgadvwarn'), null, 'the closed fold reports no warning')
-    const body = await unfold(mounted)
-    const limitRow = body.querySelector('.superworker-cfgrow[data-key="issue_pool_weight_limit"]')
-    assert.notEqual(limitRow, null, 'the gated plugin\'s limit is still drawn — grayed, not hidden')
-    assert.notEqual(limitRow.querySelector('fieldset[disabled]'), null, 'and it grays with its plugin')
+    const offBtn = [...kit.querySelectorAll('.superworker-segbtn')].find((one) => one.textContent === '关')
+    assert.equal(offBtn.getAttribute('aria-pressed'), 'true')
+    assert.deepEqual(writes, [])
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -260,8 +246,8 @@ test('the kit switch answers when its kit is off: the press writes the project l
     project: projectReading({ code: entry('off', 'project', chain) }),
   })
   try {
-    const kitSwitchRow = rowOf(mounted, 'code')
-    await press(mounted, [...kitSwitchRow.querySelectorAll('.superworker-segbtn')].find((one) => one.textContent === '开'))
+    const kit = moduleOf(mounted, 'kit')
+    await press(mounted, [...kit.querySelectorAll('.superworker-segbtn')].find((one) => one.textContent === '开'))
     assert.deepEqual(writes, [['set', 'code', 'on']], 'the press writes the kit switch, and nothing beside it')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
@@ -322,19 +308,23 @@ test('a line page carries no preset line: the standing is the project door\'s fa
   }
 })
 
-test('the line page folds the kit and the per-node review rows under their own subheads', { skip: bundleSkip }, async () => {
+test('the line page shows kit and review module cards directly without an outer wrapper fold', { skip: bundleSkip }, async () => {
   const { mounted } = await openSettings()
   try {
     await press(mounted, scopeButton(mounted, '单条管线'))
-    const body = await unfold(mounted)
-    const heads = [...body.querySelectorAll('.superworker-cfgsubhead')].map((one) => one.textContent)
-    assert.deepEqual(heads, ['代码工程套件', '单节点复审', '自动巡检 / 整线终验收', '巡检阈值覆盖（留空即继承项目）'],
-      'the fold names its kit block, its review block, the inspection block the acceptance switch stands in, and its thresholds — review_auto never reads under the per-node review head')
-    const kitRows = [...body.querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key)
-    assert.deepEqual(kitRows, ['code', 'doc_sync', 'issue_pool', 'test_audit', 'file_split',
-      'node_review_rounds', 'on_review_limit', 'review_auto',
-      'issue_pool_weight_limit', 'test_seconds_limit', 'max_review_rounds', 'split_line_threshold'],
-      'the fold\'s rows stand block by block — and no test_tier, which a line cannot state')
+    assert.equal(countOf(pane(mounted), '.superworker-cfgadvhead'), 0)
+    const modules = blockOf(mounted, 'modules')
+    assert.deepEqual([...modules.querySelectorAll('.superworker-cfgmod')].map((mod) => mod.dataset.block), ['kit', 'review'])
+    const kitBody = await unfold(mounted, 'kit')
+    const reviewBody = await unfold(mounted, 'review')
+    assert.deepEqual(
+      [...kitBody.querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
+      ['doc_sync', 'issue_pool', 'issue_pool_weight_limit', 'test_audit', 'test_seconds_limit', 'file_split', 'split_line_threshold'],
+    )
+    assert.deepEqual(
+      [...reviewBody.querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
+      ['node_review_rounds', 'on_review_limit', 'review_auto', 'max_review_rounds'],
+    )
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -477,7 +467,7 @@ test('switching to the line scope reads that line\'s chain and draws its own pag
 
     await press(mounted, scopeButton(mounted, '项目默认'))
     assert.equal(countOf(pane(mounted), '.superworker-cfgband .superworker-lens-pill'), 0, 'the project scope drops the line picker')
-    assert.equal(blockOf(mounted, 'common').querySelector('.superworker-cfgsecname').textContent, '常用')
+    assert.equal(blockOf(mounted, 'common').querySelector('.superworker-cfgsecname').textContent, '运行参数')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -486,24 +476,23 @@ test('switching to the line scope reads that line\'s chain and draws its own pag
 
 /* ── The warning, and the one press that clears it ──────────────────────────────────────────── */
 
-test('an enabled plugin with no limit warns on its row, and the fold\'s own head says so while closed', { skip: bundleSkip }, async () => {
+test('an enabled plugin with no limit warns on its row, and the module head says so while closed', { skip: bundleSkip }, async () => {
   const { mounted } = await openSettings()
   try {
+    const kit = moduleOf(mounted, 'kit')
+    assert.equal(kit.querySelector('.superworker-cfgmod-head .superworker-cfgadvwarn').textContent,
+      '有启用项未设阈值', 'the closed module reports the warning on its head')
+
+    await unfold(mounted, 'kit')
     const issue = rowOf(mounted, 'issue_pool')
     assert.notEqual(issue.querySelector('.superworker-cfgwarn'), null, 'the row carries the warning triangle')
-    assert.equal(issue.querySelector('.superworker-cfgwarn').getAttribute('aria-label'), '未设阈值，暂不触发',
-      'the mark says what is missing, as its hover title rather than a second line')
-    assert.equal(issue.querySelectorAll('.superworker-setcaption').length, 1,
-      'the row keeps its one caption: no second sentence under the switch')
-    assert.equal(issue.querySelector('.superworker-setlabel').classList.contains('is-warning'), true,
-      'the name wears the warning ink')
-    assert.equal(advancedOf(mounted).querySelector('.superworker-cfgadvhead .superworker-cfgadvwarn').textContent,
-      '有启用项未设阈值', 'the closed block reports the warning on its head')
+    assert.equal(issue.querySelector('.superworker-cfgwarn').getAttribute('aria-label'), '未设阈值，暂不触发')
+    assert.equal(issue.querySelectorAll('.superworker-setcaption').length, 1)
+    assert.equal(issue.querySelector('.superworker-setlabel').classList.contains('is-warning'), true)
 
-    assert.equal(rowOf(mounted, 'review_auto').querySelector('.superworker-cfgwarn'), null,
-      'a plugin whose factory limit stands warns about nothing')
-    assert.equal(rowOf(mounted, 'review_auto').querySelector('.superworker-cfgpreset'), null,
-      'and offers no preset — its declaration recommends none')
+    await unfold(mounted, 'review')
+    assert.equal(rowOf(mounted, 'review_auto').querySelector('.superworker-cfgwarn'), null)
+    assert.equal(rowOf(mounted, 'review_auto').querySelector('.superworker-cfgpreset'), null)
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -513,18 +502,16 @@ test('an enabled plugin with no limit warns on its row, and the fold\'s own head
 test('the preset fills the declared recommendation through the project door, and only where a limit is missing', { skip: bundleSkip }, async () => {
   const { mounted, writes } = await openSettings()
   try {
+    const body = await unfold(mounted, 'kit')
     const preset = rowOf(mounted, 'issue_pool').querySelector('.superworker-cfgpreset')
-    assert.notEqual(preset, null, 'the switch row offers the one-press fill while it warns')
-    assert.equal(preset.textContent, '使用推荐值（40）', 'the value offered is the declaration\'s own')
-    assert.equal(preset.classList.contains('is-warning'), true, 'and it wears the warning ink while the row warns')
+    assert.notEqual(preset, null)
+    assert.equal(preset.textContent, '使用推荐值（40）')
+    assert.equal(preset.classList.contains('is-warning'), true)
     await press(mounted, preset)
-    assert.deepEqual(writes, [['set', 'issue_pool_weight_limit', '40']],
-      'the press writes the limit key on the project layer — the switch itself is untouched')
+    assert.deepEqual(writes, [['set', 'issue_pool_weight_limit', '40']])
 
-    /* Opened, the limit row carries the same press beside its box. */
-    const body = await unfold(mounted)
     const limitRow = body.querySelector('.superworker-cfgrow[data-key="issue_pool_weight_limit"]')
-    assert.notEqual(limitRow, null, 'the enabled plugin\'s limit stands inside the fold')
+    assert.notEqual(limitRow, null)
     assert.equal(limitRow.querySelector('.superworker-cfgpreset').textContent, '使用推荐值（40）')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
@@ -537,15 +524,11 @@ test('a plugin that is off hides its limit row, and turning it off leaves no war
     project: projectReading({ issue_pool: entry('off', 'project', chain) }),
   })
   try {
-    const body = await unfold(mounted)
-    assert.equal(rowOf(mounted, 'issue_pool').querySelector('.superworker-cfgwarn'), null,
-      'an off switch asks for no limit, so it warns about nothing')
-    assert.equal(countOf(body, '.superworker-cfgrow[data-key="issue_pool_weight_limit"]'), 0,
-      'a closed plugin\'s threshold is not drawn')
-    assert.notEqual(body.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"]'), null,
-      'the plugins still on keep theirs')
-    assert.equal(advancedOf(mounted).querySelector('.superworker-cfgadvwarn').textContent, '有启用项未设阈值',
-      'the folded head still reports the plugin that is on and has no limit')
+    const body = await unfold(mounted, 'kit')
+    assert.equal(rowOf(mounted, 'issue_pool').querySelector('.superworker-cfgwarn'), null)
+    assert.equal(countOf(body, '.superworker-cfgrow[data-key="issue_pool_weight_limit"]'), 0)
+    assert.notEqual(body.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"]'), null)
+    assert.equal(moduleOf(mounted, 'kit').querySelector('.superworker-cfgadvwarn').textContent, '有启用项未设阈值')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -598,7 +581,7 @@ test('a line value on the line layer takes the link ink and a 恢复继承 that 
 test('the review round cap reads "unlimited" as an empty box, and an empty commit writes that word', { skip: bundleSkip }, async () => {
   const { mounted, writes } = await openSettings()
   try {
-    const body = await unfold(mounted)
+    const body = await unfold(mounted, 'review')
     const box = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"] .superworker-numin')
     assert.equal(box.value, '1', 'a stated round cap stands in the box')
     assert.equal(box.hasAttribute('placeholder'), true)
@@ -618,7 +601,7 @@ test('a review cap read back as unlimited stands as an empty box saying 不限�
     project: projectReading({ max_review_rounds: entry('unlimited', 'project', chain) }),
   })
   try {
-    const body = await unfold(mounted)
+    const body = await unfold(mounted, 'review')
     const row = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"]')
     const box = row.querySelector('.superworker-numin')
     assert.equal(box.value, '', 'the box holds no word it cannot print as a number')
@@ -633,7 +616,7 @@ test('a review cap read back as unlimited stands as an empty box saying 不限�
 test('a number that is not a whole number of the row\'s floor is refused on the spot, and nothing is written', { skip: bundleSkip }, async () => {
   const { mounted, writes } = await openSettings()
   try {
-    const body = await unfold(mounted)
+    const body = await unfold(mounted, 'review')
     const box = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"] .superworker-numin')
     /* A number box cannot hold a word at all; the words it can hold and the record must not take are
      * a fraction and a negative. */
@@ -655,7 +638,7 @@ test('the review round cap takes a native floor of 0, so 0 is written while a fr
      * count's floor stays 1. */
     assert.equal(rowOf(mounted, 'max_agents').querySelector('.superworker-numin').getAttribute('min'), '1',
       'an ordinary count keeps the count floor')
-    const body = await unfold(mounted)
+    const body = await unfold(mounted, 'review')
     const box = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"] .superworker-numin')
     assert.equal(box.getAttribute('min'), '0', 'the cap\'s box states the floor its page already accepts')
 
@@ -685,7 +668,7 @@ test('no row mutes its warning by a line kind any more, and the applicability no
   })
   try {
     await press(mounted, scopeButton(mounted, '单条管线'))
-    const body = await unfold(mounted)
+    const body = await unfold(mounted, 'kit')
     const switchRow = body.querySelector('.superworker-cfgrow[data-key="test_audit"]')
     assert.notEqual(switchRow, null, 'the switch is still a line statement')
     assert.notEqual(switchRow.querySelector('.superworker-cfgwarn'), null,
@@ -703,12 +686,12 @@ test('a line\'s limit row says 继承项目 in its empty box, while an ordinary 
   try {
     /* The project page's own limit rows inherit the factory's "unset": nothing sits below the
      * project layer, so the placeholder is the dictionary's own word. */
-    const projectBody = await unfold(mounted)
+    const projectBody = await unfold(mounted, 'kit')
     assert.equal(projectBody.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"] .superworker-numin').getAttribute('placeholder'),
       '未设置', 'the project page states the limit as unset, not as inherited')
 
     await press(mounted, scopeButton(mounted, '单条管线'))
-    const lineBody = await unfold(mounted)
+    const lineBody = await unfold(mounted, 'kit')
     assert.equal(lineBody.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"] .superworker-numin').getAttribute('placeholder'),
       '继承项目', 'the line\'s limit row says whose value its empty box shows')
     assert.equal(rowOf(mounted, 'parallel').querySelector('.superworker-numin').getAttribute('placeholder'),

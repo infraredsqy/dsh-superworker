@@ -43,8 +43,8 @@ const press = async (mounted, control) => {
 async function openFirstRun() {
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: fakeSettingsForm({}), guideSeen: false })
   const writes = []
-  mounted.port.setGlobalConfig = async (_session, _root, key, value) => {
-    writes.push([key, value])
+  mounted.port.applyGlobalPreset = async (_session, _root, preset) => {
+    writes.push([preset])
     return { ok: true, text: '' }
   }
   const card = mounted.container.querySelector('.superworker-tour')
@@ -82,7 +82,7 @@ test('choosing a preset writes starter_preset on the machine layer without auto-
     assert.notEqual(choiceOf(card, 'code'), null)
 
     await press(mounted, choiceOf(card, 'general'))
-    assert.deepEqual(writes, [['starter_preset', 'general']], 'the choice wrote the starter knob, and nothing else')
+    assert.deepEqual(writes, [['general']], 'the choice applied the starter preset')
     assert.equal(choiceOf(card, 'general').classList.contains('is-picked'), true, 'the chosen card is highlighted')
     assert.equal(choiceOf(card, 'general').getAttribute('aria-checked'), 'true', 'the chosen card is checked')
     assert.equal(choiceOf(card, 'code').getAttribute('aria-checked'), 'false', 'the other card is unchecked')

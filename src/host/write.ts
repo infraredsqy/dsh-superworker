@@ -87,3 +87,7 @@ export function starterPresetNamed(preset: unknown): preset is StarterPresetName
 export function backfillProjectPresetLines(preset: StarterPresetName): readonly (readonly string[])[] {
   return Object.entries(STARTER_PRESETS[preset]).map(([key, value]) => ['config', 'set', key, String(value)])
 }
+
+export function backfillProjectFieldsLines(fields: Readonly<Record<string, string | number>>): readonly (readonly string[])[] {
+  return Object.entries(fields).map(([key, value]) => ['config', 'set', key, String(value)])
+}

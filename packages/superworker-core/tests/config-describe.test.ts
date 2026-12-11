@@ -31,7 +31,7 @@ async function kitProject(): Promise<{ root: string; home: string }> {
   roots.push(root);
   const home = join(root, '_home');
   mkdirSync(home, { recursive: true });
-  await open(root).ledger.init({ homeDir: home });
+  await open(root).ledger.init({ homeDir: home, preset: 'code' });
   for (const name of KIT) cpSync(join(SHIPPED, name), join(root, 'plugins', name), { recursive: true });
   return { root, home };
 }
@@ -77,7 +77,7 @@ describe('the default listing: every active knob, each with its facts', () => {
     expect(out).toContain('code — whether this workspace, line or node carries');
     // A switch carries no vocabulary cell: the kind itself is its two legal values, the way the
     // doctor's listing spells it; a word knob names its own.
-    expect(out).toContain('  switch — default: on — layers: node, cycle, project, global');
+    expect(out).toContain('  switch — default: off — layers: node, cycle, project, global');
     expect(out).toMatch(/  value: on \(from project \.superworker\/config\.json\)/u);
     expect(out).toContain('test_tier — how this project is verified');
     expect(out).toContain('  word: full / minimal — default: full');
@@ -160,7 +160,7 @@ describe('a host-disabled plugin: its knobs are known but dormant', () => {
     expect(named).toMatch(/  value: minimal \(from project \.superworker\/config\.json\)/u);
     const own = (await askDescribe(root, home, ['code'], { disabledPlugins: ['code'] })).stdout;
     expect(own).toMatch(/^code \(inactive: plugin code disabled by the host\)(?: —|$)/mu);
-    expect(own).toContain('  switch — default: on');
+    expect(own).toContain('  switch — default: off');
   });
 
   it('--all lists a disabled plugin\'s knobs with the same mark', async () => {
@@ -301,5 +301,24 @@ describe('the guides block', () => {
     const out = (await askDescribe(root, home)).stdout;
     expect(out).toContain('plugins/code/docs/zh/code.md');
     expect(out).not.toContain('plugins/code/docs/zh/doc-sync.md');
+  });
+});
+
+describe('missing code notice', () => {
+  it('emits notice when .superworker/config.json omits explicit code on project/default scope', async () => {
+    const { root, home } = await kitProject();
+    writeFileSync(join(root, '.superworker', 'config.json'), '{}', 'utf8');
+    const out = (await askDescribe(root, home)).stdout;
+    expect(out).toContain('notice:');
+    expect(out).toContain('code = on');
+    // Does not emit on --global or --cycle scopes
+    const globalOut = (await answer(['config', 'describe', '--global'], io(root, home))).stdout;
+    expect(globalOut).not.toContain('notice:');
+  });
+
+  it('omits notice when code is explicitly set in .superworker/config.json', async () => {
+    const { root, home } = await kitProject();
+    const out = (await askDescribe(root, home)).stdout;
+    expect(out).not.toContain('notice:');
   });
 });

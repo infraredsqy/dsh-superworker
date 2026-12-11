@@ -72,6 +72,8 @@ describe('the handle names the shipped plugin folder', () => {
     // `answer` takes both wide layers: the machine layer is the person's own default, the project layer
     // the per-project override. It stays a name the settings verbs take either way.
     expect(await superworker.config.keys()).toContain('answer');
+    expect(await superworker.config.get('answer')).toEqual({ value: 'plain', source: 'project' });
+    await superworker.config.unset('answer', { project: true });
     expect(await superworker.config.get('answer')).toEqual({ value: 'plain', source: 'builtin' });
 
     await superworker.config.set('answer', 'technical', { global: true });

@@ -41,11 +41,12 @@ function writeHomeConfig(values: Record<string, unknown>): void {
 
 describe('starterPresetStanding: the facts, read only', () => {
   it('a project stating the global preset exactly: no drift, no missing code, and the preset named', async () => {
-    await open(root).ledger.init({ homeDir: home, preset: 'code' });
+    await open(root).ledger.init({ homeDir: home, preset: 'general' });
     const standing = await starterPresetStanding(root, { homeDir: home });
     expect(standing).toEqual({
-      globalPreset: 'code',
-      projectPreset: 'code',
+      globalPreset: 'general',
+      globalFields: STARTER_PRESETS.general,
+      projectPreset: 'general',
       differsFromGlobal: false,
       missingCode: false,
       configUnreadable: false,
@@ -53,21 +54,21 @@ describe('starterPresetStanding: the facts, read only', () => {
   });
 
   it('a project stating the other preset: drift is read, and the project still states its own preset whole', async () => {
-    await open(root).ledger.init({ homeDir: home, preset: 'general' });
+    await open(root).ledger.init({ homeDir: home, preset: 'code' });
     const standing = await starterPresetStanding(root, { homeDir: home });
-    expect(standing.globalPreset).toBe('code');
-    expect(standing.projectPreset).toBe('general');
+    expect(standing.globalPreset).toBe('general');
+    expect(standing.projectPreset).toBe('code');
     expect(standing.differsFromGlobal).toBe(true);
     expect(standing.missingCode).toBe(false);
   });
 
-  it('the drift follows the global preset in force: a machine switched to general matches a general project', async () => {
-    await open(root).ledger.init({ homeDir: home, preset: 'general' });
-    writeHomeConfig({ starter_preset: 'general' });
+  it('the drift follows the global preset in force: a machine switched to code matches a code project', async () => {
+    await open(root).ledger.init({ homeDir: home, preset: 'code' });
+    writeHomeConfig({ starter_preset: 'code' });
     const standing = await starterPresetStanding(root, { homeDir: home });
-    expect(standing.globalPreset).toBe('general');
+    expect(standing.globalPreset).toBe('code');
     expect(standing.differsFromGlobal).toBe(false);
-    expect(standing.projectPreset).toBe('general');
+    expect(standing.projectPreset).toBe('code');
   });
 
   it('an empty project config — the shape an older generation init left — differs and lacks the explicit code setting', async () => {
@@ -122,20 +123,20 @@ describe('starterPresetStanding: the facts, read only', () => {
   });
 
   it('a machine layer that is absent or unparsable answers the factory default', async () => {
-    expect(await globalStarterPreset(join(home, 'nowhere'))).toBe('code');
-    writeHomeConfig({ starter_preset: 'general' });
-    expect(await globalStarterPreset(home)).toBe('general');
-    writeFileSync(join(home, '.superworker', 'config.json'), '::{ broken', 'utf8');
+    expect(await globalStarterPreset(join(home, 'nowhere'))).toBe('general');
+    writeHomeConfig({ starter_preset: 'code' });
     expect(await globalStarterPreset(home)).toBe('code');
+    writeFileSync(join(home, '.superworker', 'config.json'), '::{ broken', 'utf8');
+    expect(await globalStarterPreset(home)).toBe('general');
   });
 
   it('the machine knob is the one fact in one place: what the settings chain writes, the standing reads', async () => {
     const config = createConfigNamespace(root, { homeDir: home });
-    await config.set('starter_preset', 'general', { global: true });
-    expect(await globalStarterPreset(home)).toBe('general');
-    expect(await config.get('starter_preset', { global: true })).toEqual({ value: 'general', source: 'global' });
+    await config.set('starter_preset', 'code', { global: true });
+    expect(await globalStarterPreset(home)).toBe('code');
+    expect(await config.get('starter_preset', { global: true })).toEqual({ value: 'code', source: 'global' });
     // The two presets the knob names are the tables the landing lands.
-    expect(STARTER_PRESETS.general).toEqual({ code: 'off', node_review_rounds: 0, review_auto: 'off', worktree_mode: 'off' });
-    expect(readFileSync(join(home, '.superworker', 'config.json'), 'utf8')).toContain('"starter_preset": "general"');
+    expect(STARTER_PRESETS.general).toEqual({ code: 'off', node_review_rounds: 0, review_auto: 'off', answer: 'plain', worktree_mode: 'off' });
+    expect(readFileSync(join(home, '.superworker', 'config.json'), 'utf8')).toContain('"starter_preset": "code"');
   });
 });

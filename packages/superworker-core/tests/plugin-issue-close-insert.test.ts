@@ -34,7 +34,7 @@ let superworker: Superworker;
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'superworker-issue-close-'));
   superworker = open(root);
-  await superworker.ledger.init();
+  await superworker.ledger.init({ preset: 'code' });
   cpSync(REPO_PLUGIN, join(root, 'plugins', 'issue'), { recursive: true });
   // The shipped child hangs off `requires: ["code"]: the kit has to be installed beside it.
   cpSync(REPO_CODE, join(root, 'plugins', 'code'), { recursive: true });
@@ -81,7 +81,7 @@ function row(id: string, overrides: Record<string, unknown> = {}): Record<string
 }
 
 function setConfig(values: Record<string, unknown>): void {
-  writeFileSync(join(root, '.superworker', 'config.json'), JSON.stringify(values, null, 2), 'utf8');
+  writeFileSync(join(root, '.superworker', 'config.json'), JSON.stringify({ code: 'on', ...values }, null, 2), 'utf8');
 }
 
 /**

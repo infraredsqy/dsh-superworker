@@ -71,7 +71,10 @@ async function shippedPlugins() {
 async function factoryMethods() {
   const scan = await loadPlugins(shippedPluginsDir(), [...PANEL_PREF_DEFAULTS.disabledPlugins])
   const methods = new Set()
-  for (const folder of scan.folders) for (const skill of skillFolders(folder)) methods.add(skill.method)
+  for (const folder of scan.folders) {
+    if (Array.isArray(folder.decl?.requires) && folder.decl.requires.includes('code')) continue
+    for (const skill of skillFolders(folder)) methods.add(skill.method)
+  }
   return [...methods].sort()
 }
 
@@ -342,20 +345,21 @@ test('A config write that flips code (the words the doors land) fires the invali
     await install.settled
 
     const namesAt = async (cwd) => (await state.provider.list({ cwd })).candidates.map((one) => one.name)
-    assert.ok((await namesAt(open)).includes('sw-issue-scan'), 'the premise is wrong: the machine default is not code = on')
+    assert.equal((await namesAt(open)).includes('sw-issue-scan'), false, 'factory default is code = off')
     assert.ok((await namesAt(keeps)).includes('sw-issue-scan'))
 
-    /* The flip lands through the engine's own words layer, the same layer the panel's door and the
-     * agent tool answer through — here onto the machine layer, which the stateless workspace reads. */
-    const landed = await runWords(open, ['config', 'set', 'code', 'off', '--global'])
+    /* Flip global code = on and verify open picks it up while explicit code = off stays off. */
+    const offWs = workspaceAt(base, 'states-code-off', { code: 'off' })
+    const landed = await runWords(open, ['config', 'set', 'code', 'on', '--global'])
     assert.equal(landed.ok, true, `the words layer refused the flip: ${landed.detail ?? ''}`)
 
     const before = state.invalidations
-    install.afterConfigWrite(['config', 'set', 'code', 'off', '--global'])
+    install.afterConfigWrite(['config', 'set', 'code', 'on', '--global'])
     assert.equal(state.invalidations, before + 1, 'the code write did not fire the invalidation')
 
-    assert.equal((await namesAt(open)).includes('sw-issue-scan'), false, 'the catalog did not follow the flip')
-    assert.ok((await namesAt(keeps)).includes('sw-issue-scan'), 'a workspace stating code = on lost its own standing')
+    assert.ok((await namesAt(open)).includes('sw-issue-scan'), 'the catalog did not follow the flip')
+    assert.equal((await namesAt(offWs)).includes('sw-issue-scan'), false, 'a workspace stating code = off lost its own standing')
+    assert.ok((await namesAt(keeps)).includes('sw-issue-scan'))
 
     /* A settings write that does not name code does not churn the catalog. */
     const held = state.invalidations

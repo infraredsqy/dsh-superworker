@@ -13,12 +13,12 @@ import { join } from 'node:path';
  */
 
 describe('node_review_rounds: the single-node review ceiling', () => {
-  it('the factory value is unlimited, and 0 / a positive integer / unlimited are all values in force', async () => {
+  it('the factory value is 0, and 0 / a positive integer / unlimited are all values in force', async () => {
     const { root, config } = await makeProject();
     try {
       // A fresh init lands the starter preset's fields at the project layer, so the knob's factory
       // word answers from there until a set or unset moves it.
-      expect(await config.get('node_review_rounds')).toEqual({ value: 'unlimited', source: 'project' });
+      expect(await config.get('node_review_rounds')).toEqual({ value: 0, source: 'project' });
       await config.set('node_review_rounds', 0, { project: true });
       expect(await config.get('node_review_rounds')).toEqual({ value: 0, source: 'project' });
       await config.set('node_review_rounds', 3, { project: true });
@@ -27,7 +27,7 @@ describe('node_review_rounds: the single-node review ceiling', () => {
       expect(await config.get('node_review_rounds')).toEqual({ value: 'unlimited', source: 'project' });
       // Unset is the way back to the factory cell.
       await config.unset('node_review_rounds', { project: true });
-      expect(await config.get('node_review_rounds')).toEqual({ value: 'unlimited', source: 'builtin' });
+      expect(await config.get('node_review_rounds')).toEqual({ value: 0, source: 'builtin' });
     } finally {
       cleanup(root);
     }
@@ -43,7 +43,7 @@ describe('node_review_rounds: the single-node review ceiling', () => {
       }
       // A hand-edited layer file carrying an impossible count states nothing: the factory answers.
       seedProjectConfig(root, '{\n  "node_review_rounds": -1\n}');
-      expect(await config.get('node_review_rounds')).toEqual({ value: 'unlimited', source: 'builtin' });
+      expect(await config.get('node_review_rounds')).toEqual({ value: 0, source: 'builtin' });
     } finally {
       cleanup(root);
     }

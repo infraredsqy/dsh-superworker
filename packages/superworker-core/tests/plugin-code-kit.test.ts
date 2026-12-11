@@ -52,7 +52,7 @@ describe('the shipped code kit plugin', () => {
     const superworker = await kitProject();
     // `code` reads from the project layer: the starter preset init lands states it explicitly (the
     // same value the kit declares as its factory), so the project is decoupled from the default.
-    expect(await superworker.config.get('code')).toEqual({ value: 'on', source: 'project' });
+    expect(await superworker.config.get('code')).toEqual({ value: 'off', source: 'project' });
     expect(await superworker.config.get('test_tier')).toEqual({ value: 'full', source: 'builtin' });
     expect(await superworker.config.get('doc_sync')).toEqual({ value: 'on', source: 'builtin' });
     // The engine's own table alone no longer carries test_tier: without the kit installed the name

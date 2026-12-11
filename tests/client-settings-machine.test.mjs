@@ -1,15 +1,7 @@
-/* The settings page's machine layer: the starter-preset row, the per-node review defaults, and the
- * dependency state the code kit's switch puts on the plugins that hang under it.
+/* The settings page's machine layer: the guarded mode bar, unified collapsible modules,
+ * dependency gating when code = off, and guarded factory reset.
  *
- * The page is rendered off the built bundle the way DSH's settings tree renders it — the section is
- * its own tree, so it takes a preferences source and a port directly. The reads and writes are
- * stubbed at the port (the real roads shell out to the engine); what is pinned is what could
- * silently drift: a machine knob the reading does not hold drawing a row of its own, the preset
- * choice writing the wrong key, a dependent plugin promising an effect its parent's gate refuses,
- * the kit switch graying itself — installed children and uninstalled ones alike — the described-by
- * of the number box pointing at a real element, and an install toggle followed by a fresh read.
- *
- * Needs `lib/client.js`; run `npm run bundle:client` first, or this file skips itself with the reason.
+ * Needs `lib/client.js`; run `npm run bundle:client` first, or this file skips itself.
  *
  *   node --test tests/client-settings-machine.test.mjs
  */
@@ -18,7 +10,6 @@ import assert from 'node:assert/strict'
 import { bundleSkip, loadSpecOnly } from './helpers/client-shell.mjs'
 import { createLocalePort } from '../src/client/locale.ts'
 
-/** The zh translator the section itself falls back to: rows are found by their keys' words, never by pinned copy. */
 const t = createLocalePort().getSnapshot().t
 
 const globalLayer = 'global'
@@ -26,7 +17,6 @@ const wide = { layers: ['project', 'global'] }
 const chain = { layers: ['node', 'cycle', 'project', 'global'] }
 const dependent = { ...chain, requires: ['code'] }
 
-/** A machine-layer reading at its factory values, with the kit off so the gated state is visible. */
 function machineReading(over = {}) {
   return {
     workspaceRoot: '',
@@ -34,20 +24,26 @@ function machineReading(over = {}) {
     text: '',
     refusal: null,
     entries: {
-      starter_preset: { value: 'code', layer: globalLayer, options: ['code', 'general'], layers: ['global'] },
-      answer: { value: 'plain', layer: globalLayer, options: ['plain', 'technical'], ...wide },
+      answer: { value: 'plain', layer: globalLayer, options: ['technical', 'plain'], ...wide },
       code: { value: 'off', layer: globalLayer, ...chain },
+      test_tier: { value: 'full', layer: globalLayer, options: ['full', 'minimal'], ...chain },
+      doc_sync: { value: 'on', layer: globalLayer, ...chain },
       node_review_rounds: { value: 'unlimited', layer: globalLayer, ...chain },
       on_review_limit: { value: 'stop', layer: globalLayer, options: ['stop', 'continue'], ...chain },
+      max_agents: { value: '3', layer: 'default', ...wide },
+      parallel: { value: '1', layer: 'default', ...chain },
+      worktree_mode: { value: 'off', layer: globalLayer, options: ['off', 'fork', 'reuse'], ...wide },
       issue_pool: { value: 'on', layer: globalLayer, ...dependent },
+      issue_pool_weight_limit: { value: '40', layer: globalLayer, ...dependent },
       file_split: { value: 'on', layer: globalLayer, ...dependent },
+      split_line_threshold: { value: '1500', layer: globalLayer, ...dependent },
       test_audit: { value: 'on', layer: globalLayer, ...dependent },
+      test_seconds_limit: { value: '60', layer: globalLayer, ...dependent },
       ...over,
     },
   }
 }
 
-/** The page's preferences source: a ready document, so the section draws its rows. */
 function fakeSource() {
   const snapshot = {
     prefs: {
@@ -73,7 +69,6 @@ function fakeSource() {
   return { subscribe: () => () => {}, getSnapshot: () => snapshot, write: async () => true }
 }
 
-/** Mount the settings section with its machine layer stubbed, and hand the recorded writes back. */
 async function openSection({ over = {} } = {}) {
   const { client, window } = await loadSpecOnly()
   const React = await import('react')
@@ -91,10 +86,21 @@ async function openSection({ over = {} } = {}) {
       return reading
     },
     async setGlobalConfig(_session, _root, key, value) {
-      writes.push([key, value])
-      /* The write lands: the re-read the page always follows with answers the new value, the way
-       * the engine would. */
-      if (reading.entries[key] !== undefined) reading.entries[key] = { ...reading.entries[key], value }
+      writes.push(['set', key, value])
+      if (reading.entries[key] !== undefined) reading.entries[key] = { ...reading.entries[key], value, layer: 'global' }
+      return { ok: true, text: '' }
+    },
+    async unsetGlobalConfig(_session, _root, key) {
+      writes.push(['unset', key])
+      if (reading.entries[key] !== undefined) reading.entries[key] = { ...reading.entries[key], value: 'off', layer: 'default' }
+      return { ok: true, text: '' }
+    },
+    async applyGlobalPreset(_session, _root, preset) {
+      writes.push(['applyPreset', preset])
+      return { ok: true, text: '' }
+    },
+    async resetGlobalConfig() {
+      writes.push(['resetAll'])
       return { ok: true, text: '' }
     },
   }
@@ -105,7 +111,6 @@ async function openSection({ over = {} } = {}) {
   await act(async () => {
     root.render(React.createElement(client.SettingsSection, { source: fakeSource(), port }))
   })
-  /* The machine read lands one microtask deep; a second pass draws it. */
   for (let round = 0; round < 3; round += 1) {
     await act(async () => { await Promise.resolve() })
   }
@@ -115,7 +120,6 @@ async function openSection({ over = {} } = {}) {
     act,
     holder,
     writes,
-    /** How many times the machine layer was read so far. */
     reads: () => reads,
     consoleErrors: [],
     settle: async () => {
@@ -130,201 +134,141 @@ async function openSection({ over = {} } = {}) {
   }
 }
 
-const switchRows = (holder) => [...holder.querySelectorAll('.superworker-settings-plugin-group')]
-const rowNamed = (holder, word) => [...holder.querySelectorAll('.superworker-settings-row, .superworker-settings-plugin-row')]
-  .find((row) => row.querySelector('.superworker-settings-label')?.textContent === word)
-/** One plugin's group, found by the pluggable id the row prints beside its name. */
-const groupOf = (holder, id) => switchRows(holder)
-  .find((group) => [...group.querySelectorAll('.superworker-settings-plugin-id')].some((span) => span.textContent === id))
-/** The preset row's select, found by the row key's own word — the answer row's select must never answer for it. */
-const presetSelect = (holder) => holder.querySelector(`select[aria-label="${t('settings.preset.label')}"]`)
+const moduleOf = (holder, id) => [...holder.querySelectorAll('.superworker-settings-mod')]
+  .find((mod) => [...mod.querySelectorAll('.superworker-settings-plugin-id')].some((span) => span.textContent === id))
 
-test('the preset row reads the machine layer and the choice writes starter_preset there', { skip: bundleSkip }, async () => {
+const moduleByName = (holder, name) => [...holder.querySelectorAll('.superworker-settings-mod')]
+  .find((mod) => mod.querySelector('.superworker-settings-label')?.textContent === name)
+
+test('no injectInstructions toggle is rendered on the global settings page', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
-    const select = presetSelect(mounted.holder)
-    assert.notEqual(select, null, 'the preset row stands at the top level')
-    assert.equal(select.value, 'code', 'the machine layer answers which preset is in force')
-    assert.deepEqual([...select.options].map((option) => option.textContent), ['软件工程', '文档办公'],
-      'the candidates carry the reader\'s names for the two presets')
-
-    const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLSelectElement.prototype, 'value').set
-    await mounted.act(async () => {
-      setValue.call(select, 'general')
-      select.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
-    })
-    await mounted.settle()
-    assert.deepEqual(mounted.writes, [['starter_preset', 'general']], 'the choice writes the starter knob, and nothing else')
-    assert.deepEqual(mounted.consoleErrors, [])
+    assert.equal(mounted.holder.textContent.includes('向会话上下文注入生效指令'), false)
   } finally {
     await mounted.unmount()
   }
 })
 
-test('the machine defaults stand in the fold: the review cap reads unlimited as an empty box, and a fraction never reaches the machine layer', { skip: bundleSkip }, async () => {
+test('mode bar derives custom state and guards preset switching with inline confirmation', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
-    await mounted.act(async () => { mounted.holder.querySelector('.superworker-settings-adv-trigger').click() })
+    const pill = mounted.holder.querySelector('.superworker-settings-mode-pill')
+    assert.equal(pill?.textContent, t('settings.preset.custom'), 'mixed entries derive read-only custom pill')
+
+    const switchBtn = [...mounted.holder.querySelectorAll('button')]
+      .find((btn) => btn.textContent.includes(t('settings.preset.switch')))
+    assert.notEqual(switchBtn, undefined)
+    await mounted.act(async () => { switchBtn.click() })
     await mounted.settle()
 
-    const groups = [...mounted.holder.querySelectorAll('.superworker-settings-adv-group')].map((one) => one.textContent)
-    assert.equal(groups[0], '通用默认项', 'the machine defaults lead the drawer')
-    assert.equal(groups[1], '代码工程套件', 'and the kit\'s own switch follows')
+    const options = [...mounted.holder.querySelectorAll('.superworker-settings-preset-opt-title')]
+      .map((el) => el.textContent)
+    assert.deepEqual(options, [t('common.preset.code'), t('common.preset.general')], 'menu offers only the two presets, never custom')
 
-    const box = [...mounted.holder.querySelectorAll('.superworker-numin')][0]
-    assert.notEqual(box, undefined, 'the review cap draws as a number box')
-    assert.equal(box.getAttribute('placeholder'), '不限制', 'an unlimited reading says so in the empty box')
-    /* The box names its description, and the description answers: an aria-describedby that points at
-     * nothing describes with silence. */
-    const described = box.getAttribute('aria-describedby')
-    assert.ok(described, 'the number box names what describes it')
-    assert.notEqual(mounted.window.document.getElementById(described), null,
-      'the named description is a real element on the page')
+    await mounted.act(async () => {
+      mounted.holder.querySelectorAll('.superworker-settings-preset-opt')[0].click()
+    })
+    await mounted.settle()
+    assert.equal(mounted.writes.length, 0, 'selecting a preset opens confirmation instead of writing immediately')
+
+    const confirmBtn = mounted.holder.querySelector('.superworker-settings-btn-primary')
+    assert.notEqual(confirmBtn, null)
+    await mounted.act(async () => { confirmBtn.click() })
+    await mounted.settle()
+    assert.deepEqual(mounted.writes, [['applyPreset', 'code']])
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('core module expands by whole-row click, validates node_review_rounds, and unsets worktree_mode on auto', { skip: bundleSkip }, async () => {
+  const mounted = await openSection()
+  try {
+    const core = moduleByName(mounted.holder, t('settings.core.name'))
+    assert.notEqual(core, undefined)
+    await mounted.act(async () => { core.querySelector('.superworker-settings-mod-head').click() })
+    await mounted.settle()
+
+    const box = core.querySelector('.superworker-settings-numin')
+    assert.notEqual(box, null)
+    assert.equal(box.getAttribute('placeholder'), t('config.unlimited'))
+
     const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLInputElement.prototype, 'value').set
-
-    /* A typed whole number lands on the machine layer. */
     await mounted.act(async () => {
       setValue.call(box, '3')
       box.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
       box.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
     await mounted.settle()
-    assert.deepEqual(mounted.writes, [['node_review_rounds', '3']], 'the typed cap writes the machine layer')
+    assert.deepEqual(mounted.writes[0], ['set', 'node_review_rounds', '3'])
 
-    /* Clearing the box states the engine's own no-bound — a value, not a dropped entry. */
-    await mounted.act(async () => {
-      setValue.call(box, '')
-      box.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
-      box.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    })
-    await mounted.settle()
-    assert.deepEqual(mounted.writes, [['node_review_rounds', '3'], ['node_review_rounds', 'unlimited']],
-      'the empty box writes the no-bound word')
-
-    /* A fraction is refused on the spot: nothing is written, and the box holds the reading again. */
     await mounted.act(async () => {
       setValue.call(box, '1.5')
       box.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
       box.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
     await mounted.settle()
-    assert.equal(mounted.writes.length, 2, 'the refused number never reached the machine layer')
-    assert.equal(box.value, '', 'the box is back on the reading')
-    assert.deepEqual(mounted.consoleErrors, [])
+    assert.equal(mounted.writes.length, 1, 'fraction never writes')
+
+    const worktreeSelect = core.querySelector(`select[aria-label="${t('config.row.worktree_mode.name')}"]`)
+    assert.notEqual(worktreeSelect, null)
+    const setSelect = Object.getOwnPropertyDescriptor(mounted.window.HTMLSelectElement.prototype, 'value').set
+    await mounted.act(async () => {
+      setSelect.call(worktreeSelect, '')
+      worktreeSelect.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
+    })
+    await mounted.settle()
+    assert.deepEqual(mounted.writes[1], ['unset', 'worktree_mode'])
   } finally {
     await mounted.unmount()
   }
 })
 
-test('the kit off grays the plugins that declare it, and the kit switch itself stays alive', { skip: bundleSkip }, async () => {
+test('code off grays dependent modules and locks their chevrons; toggling code on writes code=on', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
-    await mounted.act(async () => { mounted.holder.querySelector('.superworker-settings-adv-trigger').click() })
-    await mounted.settle()
-
-    const dependents = ['settings.plugin.issue.name', 'settings.plugin.file-split.name', 'settings.plugin.test-audit.name']
-      .map((key) => t(key))
-    for (const row of switchRows(mounted.holder)) {
-      const name = row.querySelector('.superworker-settings-label').textContent
-      const gated = row.classList.contains('is-gated')
-      const dead = row.querySelector('.superworker-settings-switch')?.disabled === true
-      if (dependents.includes(name)) {
-        assert.equal(gated, true, `${name} grays while its parent reads off`)
-        assert.equal(dead, true, `${name}'s switch stands dead`)
-        assert.ok(row.textContent.includes(t('settings.plugin.needs-kit')), `${name} says what it waits for`)
-      } else {
-        assert.equal(gated, false, `${name} is nobody's dependent`)
-        assert.equal(dead, false, `${name}'s switch answers`)
-      }
-    }
-
-    /* The kit's own row: off, alive, and its press writes the kit knob. */
-    const kitRow = rowNamed(mounted.holder, '代码工程套件')
-    assert.notEqual(kitRow, undefined, 'the kit switch stands in its own group')
-    assert.equal(kitRow.querySelector('.superworker-settings-switch').getAttribute('aria-checked'), 'false')
-    await mounted.act(async () => { kitRow.querySelector('.superworker-settings-switch').click() })
-    await mounted.settle()
-    assert.deepEqual(mounted.writes.slice(-1), [['code', 'on']], 'the press writes the kit knob on the machine layer')
-    assert.deepEqual(mounted.consoleErrors, [])
-  } finally {
-    await mounted.unmount()
-  }
-})
-
-test('a machine reading that predates the kit and the review defaults draws neither group, and gates nothing', { skip: bundleSkip }, async () => {
-  const mounted = await openSection({
-    over: {
-      starter_preset: undefined,
-      code: undefined,
-      node_review_rounds: undefined,
-      on_review_limit: undefined,
-      /* The older declarations carry no dependency cell either: nothing gates, nothing grays. */
-      issue_pool: { value: 'on', layer: globalLayer, ...chain },
-      file_split: { value: 'on', layer: globalLayer, ...chain },
-      test_audit: { value: 'on', layer: globalLayer, ...chain },
-    },
-  })
-  try {
-    await mounted.act(async () => { mounted.holder.querySelector('.superworker-settings-adv-trigger').click() })
-    await mounted.settle()
-
-    const groups = [...mounted.holder.querySelectorAll('.superworker-settings-adv-group')].map((one) => one.textContent)
-    assert.deepEqual(groups, [t('settings.advanced.group.workspace'), t('settings.advanced.group.hooks')],
-      'no group stands over knobs the reading does not hold')
-    assert.equal(presetSelect(mounted.holder), null, 'no preset row over a knob the reading does not hold')
-    for (const row of switchRows(mounted.holder)) {
-      assert.equal(row.classList.contains('is-gated'), false, 'nothing gates when no kit switch was ever printed')
-    }
-  } finally {
-    await mounted.unmount()
-  }
-})
-
-test('the kit off grays its children even when they are not installed: the switch is the only witness left', { skip: bundleSkip }, async () => {
-  /* The factory shape: `review`, `file-split` and `test-audit` start uninstalled, so the engine
-   * prints no knob of theirs — the reading holds only the kit's switch, and that switch is off.
-   * A plugin that is not loaded cannot speak through a `requires` cell of its own; the kit switch
-   * is what holds the door on it. */
-  const mounted = await openSection({
-    over: { file_split: undefined, test_audit: undefined },
-  })
-  try {
-    await mounted.act(async () => { mounted.holder.querySelector('.superworker-settings-adv-trigger').click() })
-    await mounted.settle()
-
     for (const id of ['issue', 'file-split', 'test-audit']) {
-      const group = groupOf(mounted.holder, id)
-      assert.notEqual(group, undefined, `${id} draws a group of its own`)
-      assert.equal(group.classList.contains('is-gated'), true, `${id} grays while the kit reads off, installed or not`)
-      assert.equal(group.querySelector('.superworker-settings-switch')?.disabled, true, `${id}'s switch stands dead`)
-      assert.ok(group.textContent.includes(t('settings.plugin.needs-kit')), `${id} says what it waits for`)
+      const mod = moduleOf(mounted.holder, id)
+      assert.notEqual(mod, undefined)
+      assert.equal(mod.classList.contains('is-gated'), true, `${id} is gated when code=off`)
+      assert.equal(mod.querySelector('.superworker-settings-switch')?.disabled, true)
+      assert.equal(mod.querySelector('.superworker-settings-mod-chevbtn')?.disabled, true)
     }
-    /* Nobody's dependent stays alive: the drawer gates by the kit, not by installation. */
+
     for (const id of ['instruction', 'spark']) {
-      const group = groupOf(mounted.holder, id)
-      assert.equal(group.classList.contains('is-gated'), false, `${id} is nobody's dependent`)
-      assert.equal(group.querySelector('.superworker-settings-switch')?.disabled, false, `${id}'s switch answers`)
+      const mod = moduleOf(mounted.holder, id)
+      assert.equal(mod.classList.contains('is-gated'), false)
+      assert.equal(mod.querySelector('.superworker-settings-switch')?.disabled, false)
     }
-    assert.deepEqual(mounted.consoleErrors, [])
+
+    const kit = moduleOf(mounted.holder, 'code')
+    await mounted.act(async () => { kit.querySelector('.superworker-settings-switch').click() })
+    await mounted.settle()
+    assert.deepEqual(mounted.writes.slice(-1), [['set', 'code', 'on']])
   } finally {
     await mounted.unmount()
   }
 })
 
-test('toggling an install switch re-reads the machine layer, so the reading follows the knobs an install moves', { skip: bundleSkip }, async () => {
+test('toggling an install switch refreshes the machine layer, and factory reset confirms before resetting', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
-    await mounted.act(async () => { mounted.holder.querySelector('.superworker-settings-adv-trigger').click() })
-    await mounted.settle()
     const first = mounted.reads()
-    assert.ok(first > 0, 'the page reads the machine layer to draw')
-
-    const group = groupOf(mounted.holder, 'instruction')
-    await mounted.act(async () => { group.querySelector('.superworker-settings-switch').click() })
+    const inst = moduleOf(mounted.holder, 'instruction')
+    await mounted.act(async () => { inst.querySelector('.superworker-settings-switch').click() })
     await mounted.settle()
+    assert.equal(mounted.reads(), first + 1)
 
-    assert.equal(mounted.reads(), first + 1, 'the toggle is followed by one fresh machine-layer read')
-    assert.deepEqual(mounted.consoleErrors, [])
+    const resetBtn = [...mounted.holder.querySelectorAll('.superworker-settings-reset')]
+      .find((btn) => btn.textContent === t('settings.advanced.reset'))
+    assert.notEqual(resetBtn, undefined)
+    await mounted.act(async () => { resetBtn.click() })
+    await mounted.settle()
+    const confirmReset = mounted.holder.querySelector('.superworker-settings-btn-primary')
+    assert.notEqual(confirmReset, null)
+    await mounted.act(async () => { confirmReset.click() })
+    await mounted.settle()
+    assert.deepEqual(mounted.writes.slice(-1), [['resetAll']])
   } finally {
     await mounted.unmount()
   }

@@ -370,3 +370,214 @@
   opacity: 0.35;
   cursor: default;
 }
+
+.superworker-settings-page .superworker-settings-mode-block {
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-settings-page .superworker-settings-mode-block .superworker-settings-row {
+  border-bottom: 0;
+}
+
+.superworker-settings-page .superworker-settings-mode-ctrl {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.superworker-settings-page .superworker-settings-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  corner-shape: round;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-settings-page .superworker-settings-mode-pill.is-custom {
+  color: color-mix(in srgb, var(--dsw-alias-link) 78%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-link) 8%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-link) 45%, transparent);
+}
+
+.superworker-settings-page .superworker-settings-preset-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  min-width: 240px;
+  padding: 4px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.superworker-settings-page .superworker-settings-preset-opt {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  padding: 8px 10px;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.superworker-settings-page .superworker-settings-preset-opt:hover,
+.superworker-settings-page .superworker-settings-preset-opt.is-active {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-settings-page .superworker-settings-preset-opt-title {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-settings-page .superworker-settings-preset-opt-desc {
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-settings-page .superworker-settings-confirm-bar {
+  margin: 0 0 12px 0;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md);
+  background: color-mix(in srgb, var(--dsw-alias-link) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-link) 35%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.superworker-settings-page .superworker-settings-confirm-text {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+  flex: 1 1 240px;
+}
+
+.superworker-settings-page .superworker-settings-confirm-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.superworker-settings-page .superworker-settings-btn-primary {
+  appearance: none;
+  background: var(--dsw-alias-link);
+  color: var(--dsw-alias-label-primary);
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  padding: 4px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.superworker-settings-page .superworker-settings-modules {
+  display: flex;
+  flex-direction: column;
+}
+
+.superworker-settings-page .superworker-settings-mod {
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-settings-page .superworker-settings-mod.is-gated .superworker-settings-mod-head {
+  opacity: 0.48;
+}
+
+.superworker-settings-page .superworker-settings-mod-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 0;
+}
+
+.superworker-settings-page .superworker-settings-mod-head.is-clickable {
+  cursor: pointer;
+}
+
+.superworker-settings-page .superworker-settings-mod-chevbtn {
+  appearance: none;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.superworker-settings-page .superworker-settings-mod-chevbtn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.superworker-settings-page .superworker-settings-mod-chevron {
+  transition: transform 140ms ease;
+}
+
+.superworker-settings-page .superworker-settings-mod.is-open .superworker-settings-mod-chevron {
+  transform: rotate(90deg);
+}
+
+.superworker-settings-page .superworker-settings-mod-chev-spacer {
+  width: 12px;
+  height: 12px;
+}
+
+.superworker-settings-page .superworker-settings-mod-right {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.superworker-settings-page .superworker-settings-mod-body {
+  padding: 0 0 12px 30px;
+  display: flex;
+  flex-direction: column;
+}
+
+.superworker-settings-page .superworker-settings-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 10px 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-settings-page .superworker-settings-sub-row.is-disabled {
+  opacity: 0.48;
+}
+
+.superworker-settings-page .superworker-settings-gate {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}

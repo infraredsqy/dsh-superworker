@@ -22,7 +22,7 @@
  * The names a row carries are dictionary KEYS, never the words themselves: which language they read
  * in is decided where the row is drawn, by the translator handed to {@link rowWords}.
  */
-import type { ConfigEntry, ConfigLayer } from '../host/project-config.ts'
+import type { ConfigEntry } from '../host/project-config.ts'
 import type { ModelRoute } from '../host/seams.ts'
 import type { Translate } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
@@ -217,6 +217,20 @@ export interface ConfigAdvanced {
   readonly touched: boolean
 }
 
+export interface ConfigPluginPair {
+  readonly switchRow: ConfigRow
+  readonly limitRow: ConfigRow | null
+}
+
+export interface ConfigModules {
+  readonly kitSwitch: ConfigRow | null
+  readonly kitKnobs: readonly ConfigRow[]
+  readonly kitPlugins: readonly ConfigPluginPair[]
+  readonly reviewRows: readonly ConfigRow[]
+  readonly acceptance: ConfigPluginPair | null
+  readonly generalRows: readonly ConfigRow[]
+}
+
 /** One scope's page, as the view draws it. */
 export interface ConfigPage {
   readonly scope: ConfigScope
@@ -229,6 +243,8 @@ export interface ConfigPage {
   /** The standalone inspection switches, in their own block. Empty on the line page, which folds them into `advanced`. */
   readonly plugins: readonly ConfigRow[]
   readonly advanced: ConfigAdvanced
+  /** Structured module cards for the Project Defaults and Single Pipeline views. */
+  readonly modules: ConfigModules
   /** A plugin is on, asked, and states no limit: the folded head warns while a limit is missing. */
   readonly warning: boolean
 }
@@ -364,7 +380,7 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
 }
 
 /** The frequent rows of the project page, in the order readers meet them. */
-export const PROJECT_COMMON_KEYS: readonly string[] = ['model', 'max_agents', 'parallel']
+export const PROJECT_COMMON_KEYS: readonly string[] = ['model', 'parallel', 'max_agents']
 
 /** The code kit's own knobs, in the order readers meet them; the kit switch leads. */
 export const KIT_KNOB_KEYS: readonly string[] = ['code', 'test_tier', 'doc_sync']
@@ -453,9 +469,16 @@ function unstated(value: string | undefined): boolean {
  * @param entry - The row's reading; undefined when the reading does not hold the key.
  * @param scope - The page in hand: `project` edits the project layer, `line` the picked line's.
  */
-export function overriddenOn(entry: ConfigEntry | undefined, scope: ConfigScope): boolean {
-  const layer: ConfigLayer = scope === 'project' ? 'project' : 'cycle'
-  return entry !== undefined && entry.layer === layer
+export function overriddenOn(
+  entry: ConfigEntry | undefined,
+  scope: ConfigScope,
+  globalEntry?: ConfigEntry | undefined,
+): boolean {
+  if (entry === undefined) return false
+  if (scope === 'line') return entry.layer === 'cycle'
+  if (entry.layer !== 'project') return false
+  if (globalEntry !== undefined && entry.value === globalEntry.value) return false
+  return true
 }
 
 /** What one plugin's two rows read off the chain, before either is drawn. */
@@ -629,6 +652,8 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
   const plugins: ConfigRow[] = []
   const thresholds: ConfigRow[] = []
   let warning = false
+  const kitPlugins: ConfigPluginPair[] = []
+  let acceptance: ConfigPluginPair | null = null
   for (const plugin of CONFIG_PLUGINS) {
     if (plugin.parent !== undefined) {
       /* A parented plugin's switch stands in the kit's block; its limit follows the same fate as any
@@ -636,36 +661,50 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
       const reading = pluginReadingOf(plugin, entries)
       if (reading !== null) {
         if (reading.plug.warning) warning = true
+        const switchRow = {
+          ...pluginSwitchRowOf(reading, scope),
+          ...(reading.plug.gated ? { gate: { knob: plugin.parent } } : {}),
+        }
+        let limitRow: ConfigRow | null = null
         if (reading.plug.on && reading.limitEntry !== undefined) {
           placed.add(reading.limitKey)
-          const row = pluginLimitRowOf(reading, scope)
-          thresholds.push(reading.plug.gated ? { ...row, gate: { knob: plugin.parent } } : row)
+          const rawLimit = pluginLimitRowOf(reading, scope)
+          limitRow = reading.plug.gated ? { ...rawLimit, gate: { knob: plugin.parent } } : rawLimit
+          thresholds.push(limitRow)
         } else {
           placed.add(reading.limitKey)
         }
+        kitPlugins.push({ switchRow, limitRow })
       }
       continue
     }
     const reading = pluginReadingOf(plugin, entries)
     if (reading === null) continue
     placed.add(reading.switchKey)
-    plugins.push(pluginSwitchRowOf(reading, scope))
+    const switchRow = pluginSwitchRowOf(reading, scope)
+    plugins.push(switchRow)
     if (reading.plug.warning) warning = true
     /* A switch that is off hides its limit: nothing is asked of a plugin that will not fire. The
      * key stays claimed either way, so an off plugin's limit is not misfiled as an unknown setting. */
+    let limitRow: ConfigRow | null = null
     if (!reading.plug.on) {
       placed.add(reading.limitKey)
-      continue
+    } else if (reading.limitEntry !== undefined) {
+      placed.add(reading.limitKey)
+      limitRow = pluginLimitRowOf(reading, scope)
+      thresholds.push(limitRow)
     }
-    if (reading.limitEntry === undefined) continue
-    placed.add(reading.limitKey)
-    thresholds.push(pluginLimitRowOf(reading, scope))
+    if (reading.switchKey === 'review_auto') {
+      acceptance = { switchRow, limitRow }
+    }
   }
   const settings = rowsOfKeys(PROJECT_SETTINGS_KEYS, entries, (key) => KNOWN_CONFIG_ROWS[key])
   const leftovers = Object.entries(entries)
     .filter(([key, entry]) => !placed.has(key) && takesProjectLayer(entry))
     .map(([key, entry]) => leftoverRowOf(key, entry, scope))
   const rows = [...settings, ...leftovers]
+  const kitSwitch = kit.find((row) => row.key === 'code') ?? null
+  const kitKnobs = kit.filter((row) => row.key === 'test_tier' || row.key === 'doc_sync')
   return {
     scope,
     common,
@@ -676,6 +715,14 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
       rows,
       thresholds,
       touched: anyOverridden([...rows, ...thresholds], entries, scope),
+    },
+    modules: {
+      kitSwitch,
+      kitKnobs,
+      kitPlugins,
+      reviewRows: review,
+      acceptance,
+      generalRows: rows,
     },
     warning,
   }
@@ -704,6 +751,8 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
   const rows: ConfigRow[] = []
   const thresholds: ConfigRow[] = []
   let warning = false
+  const kitPlugins: ConfigPluginPair[] = []
+  let acceptance: ConfigPluginPair | null = null
   for (const plugin of CONFIG_PLUGINS) {
     if (plugin.parent !== undefined) {
       const switchKey = switchKeyOf(plugin, entries)
@@ -711,17 +760,22 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
       const reading = pluginReadingOf(plugin, entries)
       if (reading === null) continue
       if (reading.plug.warning) warning = true
-      if (!reading.plug.on || reading.limitEntry === undefined) {
-        placed.add(reading.limitKey)
-        continue
+      const switchRow = {
+        ...pluginSwitchRowOf(reading, scope),
+        ...(reading.plug.gated ? { gate: { knob: plugin.parent } } : {}),
       }
-      if (!takesLineLayer(reading.limitEntry)) {
+      let limitRow: ConfigRow | null = null
+      if (!reading.plug.on || reading.limitEntry === undefined || !takesLineLayer(reading.limitEntry)) {
         placed.add(reading.limitKey)
-        continue
+      } else {
+        placed.add(reading.limitKey)
+        const rawLimit = pluginLimitRowOf(reading, scope)
+        limitRow = reading.plug.gated ? { ...rawLimit, gate: { knob: plugin.parent } } : rawLimit
+        thresholds.push(limitRow)
       }
-      placed.add(reading.limitKey)
-      const row = pluginLimitRowOf(reading, scope)
-      thresholds.push(reading.plug.gated ? { ...row, gate: { knob: plugin.parent } } : row)
+      if (takesLineLayer(entries[switchKey])) {
+        kitPlugins.push({ switchRow, limitRow })
+      }
       continue
     }
     const switchKey = switchKeyOf(plugin, entries)
@@ -729,20 +783,29 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
     const reading = pluginReadingOf(plugin, entries)
     if (reading === null) continue
     placed.add(reading.switchKey)
-    /* The line page folds the switches into the advanced block: setting a line's inspection
-     * statement is the rare errand, while reading the line's common knobs is the ordinary one. */
-    rows.push(pluginSwitchRowOf(reading, scope))
+    const switchRow = pluginSwitchRowOf(reading, scope)
+    rows.push(switchRow)
     if (reading.plug.warning) warning = true
     placed.add(reading.limitKey)
-    if (!reading.plug.on || reading.limitEntry === undefined) continue
-    if (!takesLineLayer(reading.limitEntry)) continue
-    thresholds.push(pluginLimitRowOf(reading, scope))
+    let limitRow: ConfigRow | null = null
+    if (reading.plug.on && reading.limitEntry !== undefined && takesLineLayer(reading.limitEntry)) {
+      limitRow = pluginLimitRowOf(reading, scope)
+      thresholds.push(limitRow)
+    }
+    if (reading.switchKey === 'review_auto') {
+      acceptance = { switchRow, limitRow }
+    }
   }
+  const leftovers: ConfigRow[] = []
   for (const [key, entry] of Object.entries(entries)) {
     if (placed.has(key) || !takesLineLayer(entry)) continue
     placed.add(key)
-    rows.push(leftoverRowOf(key, entry, scope))
+    const row = leftoverRowOf(key, entry, scope)
+    rows.push(row)
+    leftovers.push(row)
   }
+  const kitSwitch = kit.find((row) => row.key === 'code') ?? null
+  const kitKnobs = kit.filter((row) => row.key === 'test_tier' || row.key === 'doc_sync')
   return {
     scope,
     common,
@@ -753,6 +816,14 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
       rows,
       thresholds,
       touched: anyOverridden([...kit, ...review, ...rows, ...thresholds], entries, scope),
+    },
+    modules: {
+      kitSwitch,
+      kitKnobs,
+      kitPlugins,
+      reviewRows: review,
+      acceptance,
+      generalRows: leftovers,
     },
     warning,
   }
