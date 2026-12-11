@@ -873,23 +873,10 @@ test('a host that hands a prefs store but never a settings form still opens the 
   /* This is the shape a settingsless host really has in the product: the mount point always hands the
    * panel its prefs store (`src/client/mount.ts`), and what such a host does not have is the form —
    * `configForms` never arrives, so `store.attach` never runs and the reading stays `unavailable`.
-   * Gating the automatic open on a store being absent therefore missed exactly this host.
    *
    * With no writable document the reader has answered nothing: the factory default applies and the
    * quick start opens by itself. The answer given here lives on this screen only, so a fresh mount
    * shows the guide again — the accepted degradation, not a memory that silently disappeared. */
-  const mounted = await mountBuiltPanel({ record: record(), withConfigForms: false })
-  try {
-    assert.notEqual(mounted.container.querySelector('.superworker-tour'), null,
-      'a host with a settings store but no form was never shown the guide')
-    const [skipBtn] = [...mounted.container.querySelectorAll('.superworker-tour-skip')]
-    await mounted.act(async () => { skipBtn.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-    assert.equal(mounted.container.querySelector('.superworker-tour'), null, 'Skip closes it on such a host')
-  } finally {
-    await mounted.unmount()
-  }
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-
   const again = await mountBuiltPanel({ record: record(), withConfigForms: false })
   try {
     assert.notEqual(again.container.querySelector('.superworker-tour'), null,

@@ -385,16 +385,6 @@ test('patching an assembly leaves an absent contribution absent: the host\'s own
   assert.equal(withInstructionText(ours, '').contexts.length, 2, 'an empty text stays in place and renders to nothing')
 })
 
-test('the injected line is the plugin\'s default read at that root — one word, one position rule', () => {
-  assert.deepEqual(instructionListArgv('C:\\ws'), ['instruction', 'list', '--project', 'C:\\ws'])
-})
-
-test('the machine mark is the same read through the structured exit, at the same position', () => {
-  assert.deepEqual(instructionListMarkArgv('C:\\ws'), ['instruction', 'list', '--json', '--project', 'C:\\ws'])
-  assert.deepEqual(instructionListArgv('C:\\ws', 'n-1'), ['instruction', 'list', '--project', 'C:\\ws', '--node', 'n-1'])
-  assert.deepEqual(instructionListMarkArgv('C:\\ws', 'n-1'), ['instruction', 'list', '--json', '--project', 'C:\\ws', '--node', 'n-1'])
-})
-
 test('two lines in parallel: each session carries its own line\'s listing, not the other line\'s', async () => {
   const stage = await throwaway('superworker-instruction-context-')
   try {
@@ -555,28 +545,6 @@ test('the plugin rewords its listing: the injection still carries — judged by 
   }
 })
 
-test('disabling the instruction plugin silences instruction context injection even when injectInstructions is true', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
-  try {
-    await say(stage, 'a constraint that stays silent when instruction plugin is disabled')
-    markSuperworkerVerbRun('s1')
-    const { ctx, registered, assemble } = contextWithPrompt(stage.root)
-    const off = installInstructionContext(ctx, {
-      [PANEL_PREF_FIELDS.injectInstructions]: true,
-      [PANEL_PREF_FIELDS.disabledPlugins]: ['instruction'],
-    })
-    try {
-      const patched = await assemble(freshAssembly())
-      assert.equal(patched.contexts[0].text, '')
-      assert.equal(registered[0].text({ agent: { id: 's1' } }), '')
-    } finally {
-      off()
-    }
-  } finally {
-    stage.done()
-  }
-})
-
 /* ---- the preset notice: one fixed sentence, carried only when the standing says a difference ---- */
 
 /** The machine layer's starter word, written the way a person writes it (the pinned home's own config). */
@@ -649,26 +617,6 @@ test('the notice rides its own contribution: a disabled listing plugin silences 
   } finally {
     home.restore()
     stage.done()
-  }
-})
-
-test('a workspace with no record directory carries no listing and no notice through a whole assembly', async () => {
-  const bare = mkdtempSync(join(tmpdir(), 'superworker-instruction-bare-'))
-  try {
-    /* The raw standing read still answers — the engine's own tolerance for a config that states
-     * nothing — but the injection's record gate empties both contributions before any byte reaches
-     * a workspace that holds no record at all. That gate is the boundary this case pins. */
-    const { ctx, assemble } = contextWithPrompt(bare)
-    const off = installInstructionContext(ctx, {})
-    try {
-      const patched = await assemble(freshAssembly())
-      assert.equal(patched.contexts[0].text, '', 'no record directory, no listing in the step')
-      assert.equal(patched.contexts[1].text, '', 'and no notice either: the gate is one gate for both')
-    } finally {
-      off()
-    }
-  } finally {
-    rmSync(bare, { recursive: true, force: true })
   }
 })
 

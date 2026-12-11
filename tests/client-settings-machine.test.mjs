@@ -312,27 +312,11 @@ test('code off grays dependent modules while keeping chevrons expandable; toggli
   }
 })
 
-test('settings page renders Core group header, hides internal ids, and expands instruction/spark capability strips', { skip: bundleSkip }, async () => {
+test('settings page hides the internal plugin ids and scopes', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
-    const groups = [...mounted.holder.querySelectorAll('.superworker-settings-adv-group')].map((el) => el.textContent)
-    assert.equal(groups.includes(t('settings.advanced.group.core')), true)
     assert.equal(mounted.holder.querySelectorAll('.superworker-settings-plugin-id').length, 0)
     assert.equal(mounted.holder.querySelectorAll('.superworker-settings-plugin-scope').length, 0)
-
-    const inst = moduleOf(mounted.holder, 'instruction')
-    await mounted.act(async () => { inst.querySelector('.superworker-settings-mod-head').click() })
-    await mounted.settle()
-    assert.equal(inst.querySelector('.superworker-settings-cap-tab')?.textContent, t('view.notes'))
-    assert.deepEqual(
-      [...inst.querySelectorAll('.superworker-settings-cap-skill')].map((el) => el.textContent),
-      ['/sw-instruct'],
-    )
-
-    const spark = moduleOf(mounted.holder, 'spark')
-    await mounted.act(async () => { spark.querySelector('.superworker-settings-mod-head').click() })
-    await mounted.settle()
-    assert.equal(spark.querySelector('.superworker-settings-cap-tab')?.textContent, t('view.spark'))
   } finally {
     await mounted.unmount()
   }

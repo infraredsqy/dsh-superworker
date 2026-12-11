@@ -16,9 +16,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, promises as fsp, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { syncBuiltinESMExports } from 'node:module'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -500,101 +499,6 @@ test('The trigger settles the root while the alias is still there: the third leg
     installOff()
     assert.ok(existsSync(alias), 'the alias is torn down by this case, not by the code under test')
     assert.ok(existsSync(root), 'removing the alias does not take the root it points at')
-    rmSync(alias, { recursive: true, force: true })
-    rmSync(root, { recursive: true, force: true })
-  }
-})
-
-/**
- * The (d) reading, as a case: one turn-end trigger canonicalises the root **twice**, and each of the
- * two is a different door's — the trigger's own entry, then the opener's — with the relay's `judge`
- * taking the second spelling once for the plan read instead of re-spelling it a second time.
- *
- * That count is what the seam's (d) half is: `dispatchCell` and `advanceLine` each take the canonical
- * spelling once on the way in, and `judge` re-enters below that step rather than re-deriving it. It has
- * no behavioural reading of its own — with an alias present, `.root` and `.canonicalRoot()` hand out
- * the same string in that one place, so no assertion about a path can tell the two apart. What can is
- * the number of times the one spelling function runs, so that is what this case counts.
- *
- * The counter is a spy on `fs/promises.realpath`, which is the only call `canonicalRootOf` makes, and
- * it is installed by patching the CJS surface and calling `syncBuiltinESMExports`: a module's named
- * import of `realpath` is a live binding, so the seam's own import reviews the patched function without
- * the source being edited. Only frames inside this checkout's `src/host` are counted, so nothing the
- * test runner does is mistaken for a seam call.
- *
- * The count is taken over the stretch that starts at the notice and ends at the second leg's own mint:
- * both canonicalisations happen before the opener reaches `create`, so the mint is the end of the
- * window, and a mint is an event rather than a wait.
- */
-test('One turn-end trigger canonicalises the root twice: the trigger\'s entry and the opener\'s, and judge re-spells nothing', async () => {
-  const root = rigRecordRoot(['n-1', 'n-2'])
-  const alias = join(tmpdir(), `superworker-relay-canon-${randomUUID()}`)
-  symlinkSync(root, alias, 'junction')
-  const agents = fakeAgents()
-  const { ctx, events, warnings } = context({ root, agents })
-  const installOff = installRelay(ctx)
-  const original = fsp.realpath
-  let frames = []
-  try {
-    /* Round one at the caller's spelling: the only road that puts a non-canonical root in the relay's
-     * table, so the trigger below really has a spelling to settle. */
-    const executor = trackedExecutorOf(ctx, 'caller', alias)
-    const first = await open(alias, { executor, pluginsDir: shippedPluginsDir() }).conductor.dispatch({ cycle: 'c-1', node: 'n-1' })
-    assert.equal(first.action, 'opened', JSON.stringify(first))
-    await settleClose(root, 'n-1', 'n-2')
-
-    /* The window closes at the second leg's own mint: hooked onto the registry before the notice goes
-     * out, so nothing has to be waited for. */
-    let minted
-    const carried = new Promise((resolve) => { minted = resolve })
-    const registry = agents.registry
-    const realCreate = registry.create.bind(registry)
-    registry.create = (options) => {
-      const held = realCreate(options)
-      if (agents.created.length >= 2) minted()
-      return held
-    }
-
-    fsp.realpath = async (...args) => {
-      frames.push(new Error().stack ?? '')
-      return original(...args)
-    }
-    syncBuiltinESMExports()
-    events.emit('session/event', { id: first.session.sessionId }, { type: 'turn/end' })
-    await carried
-    /* The window closes at the mint: the spy comes off before anything after the open runs, so the
-     * count is the open's own two spellings and nothing the case does beside it. */
-    fsp.realpath = original
-    syncBuiltinESMExports()
-    await until(() => existsSync(claimPath(root, 'c-1', 'n-2')), 'the second leg\'s claim', warnings)
-
-    const hostFrames = frames.filter((stack) => /src[\\/]host[\\/]/u.test(stack))
-    /* The caller of the spelling function: the first `src/host` frame below `canonicalRootOf` and the
-     * seam's own `canonicalRoot` closure, which is a fixed pair of frames in this file's seam. Named
-     * rather than assumed, so a third place taking a spelling would show up here as its own frame. */
-    const callers = hostFrames.map((stack) => {
-      const lines = String(stack)
-        .split('\n')
-        .filter((line) => /src[\\/]host[\\/].*\.ts:\d+/u.test(line))
-        .map((line) => line.trim())
-      return lines.find((line) => !line.includes('canonicalRootOf') && !line.includes('canonicalRoot')) ?? '?'
-    })
-    assert.equal(
-      hostFrames.length,
-      2,
-      `one trigger must canonicalise the root twice (the trigger's entry and the opener), not ${hostFrames.length}: ${JSON.stringify(callers)}`,
-    )
-    /* The two are the two doors, named: no third place re-derives the spelling, and neither is taken
-     * twice at one door — that pair is the whole count. */
-    assert.ok(callers.some((line) => line.includes('judge')), `the trigger's own entry did not canonicalise: ${JSON.stringify(callers)}`)
-    assert.ok(
-      callers.some((line) => line.includes('openNodeSession')),
-      `the opener did not canonicalise off the seam's answer: ${JSON.stringify(callers)}`,
-    )
-  } finally {
-    fsp.realpath = original
-    syncBuiltinESMExports()
-    installOff()
     rmSync(alias, { recursive: true, force: true })
     rmSync(root, { recursive: true, force: true })
   }

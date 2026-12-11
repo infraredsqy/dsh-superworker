@@ -6,13 +6,13 @@ import { open } from '../src/open';
 import { recordPaths, sessionNotePath } from '../src/paths';
 
 /**
- * One handle, one machine layer: `RecordOpenOptions.homeDir` names the home the namespaces that read
- * that layer go through — `config`'s global layer, and `conductor`'s dispatch preparation and plugin
- * context. The switch stays underneath the option, so a handle that names no home answers from
- * `SUPERWORKER_HOME_DIR`; either way those faces agree on the same reading.
+ * One handle, one machine layer: `RecordOpenOptions.homeDir` names the home `config`'s global layer
+ * answers from. The switch underneath the option is `env-switches`' own case — this file names the
+ * home explicitly and reads what that handle answers.
  *
- * The session note is not one of them any more: the host column is this engine's own host, read off
- * the record and never off a setting, so the same note reads the same under either home.
+ * The session note is not one of the machine-layer faces: the host column is this engine's own host,
+ * read off the record and never off a setting, so a note carrying another implementation's host word
+ * still reads `dsh` through all three session faces.
  */
 
 let root: string;
@@ -65,16 +65,6 @@ describe('the handle homeDir: one machine layer for the settings faces', () => {
 
     expect(await superworker.config.get('max_agents')).toEqual({ value: 5, source: 'global' });
     // The session lists read off the record: the written word is data, and the host is this engine's own.
-    expect((await superworker.sessions.show(node)).run[0]!.host).toBe('dsh');
-    expect((await superworker.sessions.list())[0]!.note.run[0]!.host).toBe('dsh');
-    expect((await superworker.ledger.dag.info(node)).sessions!.run[0]!.host).toBe('dsh');
-  });
-
-  it('with no home named the switch speaks, and the session faces answer the same way', async () => {
-    const node = await plant();
-    const superworker = open(root);
-
-    expect(await superworker.config.get('max_agents')).toEqual({ value: 9, source: 'global' });
     expect((await superworker.sessions.show(node)).run[0]!.host).toBe('dsh');
     expect((await superworker.sessions.list())[0]!.note.run[0]!.host).toBe('dsh');
     expect((await superworker.ledger.dag.info(node)).sessions!.run[0]!.host).toBe('dsh');

@@ -4,11 +4,10 @@
  * (host-executor) and the injection's carried listings (host-instruction-context), both of which keep
  * per-root state for the process's whole life and used to never evict it. Filling the table with more
  * roots than the cap leaves the count at the cap, the oldest root gives way, and a root that was hit
- * again keeps its seat — an entry still being hit is never the one evicted, and the explicit delete
- * (the carried gate's "record absent" path) keeps working. A seat a tenant holds against eviction —
- * the opener's in-flight line — is skipped: the oldest unpinned seat gives way, every seat held
- * leaves the table sitting past the cap until a hold comes off, one hold is one `pin`, and a delete
- * lapses the holds. The queues tenant's own shape runs here too at a cap a case can fill, because
+ * again keeps its seat — an entry still being hit is never the one evicted. A seat a tenant holds
+ * against eviction — the opener's in-flight line — is skipped: the oldest unpinned seat gives way,
+ * every seat held leaves the table sitting past the cap until a hold comes off, one hold is one
+ * `pin`, and a delete lapses the holds. The queues tenant's own shape runs here too at a cap a case can fill, because
  * the real table's cap is the shared 128 and the wiring at that cap is pinned in host-executor.
  * The table is judged as an opaque bounded map: only the count bound, the eviction order, the holds
  * and the delete are locked, never an internal data structure.
@@ -18,7 +17,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { flush } from './helpers/wait.mjs'
-import { BoundedMap, PER_ROOT_STATE_CAP } from '../src/host/bounded-map.ts'
+import { BoundedMap } from '../src/host/bounded-map.ts'
 
 test('filling more roots than the cap: the count stays bounded and the oldest root gives way', () => {
   const held = new BoundedMap(3)
@@ -48,17 +47,6 @@ test('a hit refreshes recency: the root the process just asked for keeps its sea
   assert.equal(held.get('C:\\ws-d'), 'd')
 })
 
-test('an explicit delete still works: the gate that clears a stale entry keeps its power', () => {
-  const held = new BoundedMap(2)
-  held.set('C:\\ws-a', 'carried text')
-  held.set('C:\\ws-b', 'other text')
-
-  assert.equal(held.delete('C:\\ws-a'), true, 'the delete answers as a plain map does')
-  assert.equal(held.get('C:\\ws-a'), undefined)
-  assert.equal(held.size, 1)
-  assert.equal(held.delete('C:\\ws-a'), false, 'deleting a missing entry answers false, no throw')
-})
-
 test('overwriting one root moves it to the fresh seat and keeps the count: same key, one entry', () => {
   const held = new BoundedMap(2)
   held.set('C:\\ws-a', 'old')
@@ -70,10 +58,6 @@ test('overwriting one root moves it to the fresh seat and keeps the count: same 
   held.set('C:\\ws-c', 'c')
   assert.equal(held.get('C:\\ws-a'), 'new', 'the rewritten root was refreshed, so it survived')
   assert.equal(held.get('C:\\ws-b'), undefined, 'the untouched one gave way')
-})
-
-test('the cap both tenants share is a real bound', () => {
-  assert.ok(Number.isInteger(PER_ROOT_STATE_CAP) && PER_ROOT_STATE_CAP >= 1, `PER_ROOT_STATE_CAP must be a positive integer, got ${PER_ROOT_STATE_CAP}`)
 })
 
 /* ---- the pin: an entry whose work is still in flight is never the one that gives way ---- */

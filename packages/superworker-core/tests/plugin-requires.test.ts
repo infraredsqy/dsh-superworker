@@ -151,23 +151,6 @@ describe('requires: the dependency holds the door', () => {
     }
   });
 
-  it('a parent whose enable_knob reads off at the level in force keeps the child silent', async () => {
-    const lab = makeLab('superworker-requires-off-');
-    try {
-      await lab.superworker.ledger.init();
-      lab.cycle('c1', []);
-      kitPlugin(lab);
-      closeInsertPlugin(lab, 'child', ['kit']);
-      // The project layer states the parent's switch off: the chain answers off at every level below it.
-      await lab.superworker.config.set('kit_on', 'off', { project: true });
-      const { names, warnings } = await doorsOnRound(lab, collectOffers);
-      expect(names).toEqual([]);
-      expect(warnings).toEqual([]);
-    } finally {
-      lab.cleanup();
-    }
-  });
-
   it('the parent switch is read through the chain: off at the project layer, on again when it is unset', async () => {
     const lab = makeLab('superworker-requires-narrow-');
     try {

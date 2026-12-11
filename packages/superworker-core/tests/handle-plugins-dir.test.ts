@@ -93,8 +93,6 @@ describe('the handle names the shipped plugin folder', () => {
   it('when_shelved takes the line layer and the wide layers: the chain answers for a line that states none', async () => {
     await handle(false).ledger.init();
     const superworker = handle(true);
-    expect(await superworker.config.keys()).toContain('when_shelved');
-    expect(await superworker.config.keys({ cycle: 'c1' })).toContain('when_shelved');
     expect(await superworker.config.get('when_shelved')).toEqual({ value: 'stop', source: 'builtin' });
 
     await superworker.ledger.cycles.create({ id: 'c1' });

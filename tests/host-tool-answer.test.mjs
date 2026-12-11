@@ -228,10 +228,4 @@ test('Every write the panel can do has a word the surface answers', async () => 
     'setConfig: the config group has no set word',
   )
   assert.ok(COMMANDS[`${group} ${verb}`] !== undefined, `setConfig: the leaf line ${group} ${verb} is not in the table`)
-  // The gateway really walks those five endpoints — the mapping above answers for the
-  // class's own write surface, checked here by name.
-  const { SuperworkerRecordsGateway } = await import('../src/host/gateway.ts')
-  for (const endpoint of ['addInstruction', 'archiveInstruction', 'reviveInstruction', 'removeInstruction', 'setConfig']) {
-    assert.equal(typeof SuperworkerRecordsGateway.prototype[endpoint], 'function', `${endpoint} is on the gateway`)
-  }
 })

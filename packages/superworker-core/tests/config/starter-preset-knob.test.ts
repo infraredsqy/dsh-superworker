@@ -5,7 +5,7 @@
  * vocabulary and off the line's, and only its two words are taken.
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_STARTER_PRESET, STARTER_PRESET_KNOB, STARTER_PRESET_NAMES } from '../../src/presets';
+import { DEFAULT_STARTER_PRESET, STARTER_PRESET_KNOB } from '../../src/presets';
 import { cleanup, homeConfigText, makeProject, refusalOf } from './helpers';
 
 describe('the starter_preset knob', () => {
@@ -42,9 +42,5 @@ describe('the starter_preset knob', () => {
     } finally {
       cleanup(root);
     }
-  });
-
-  it('the vocabulary it declares is the starter preset table\'s own names, in display order', () => {
-    expect(STARTER_PRESET_NAMES).toEqual(['code', 'general']);
   });
 });

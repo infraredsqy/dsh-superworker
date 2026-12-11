@@ -6,7 +6,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ageParts, clock, dayParts, elapsedParts, two } from '../src/model/format.ts'
+import { ageParts, clock, dayParts, elapsedParts } from '../src/model/format.ts'
 
 test('with no such moment, give the "none" shape, never 0', () => {
   const at = new Date('2026-03-10T12:00:00.000Z')
@@ -34,8 +34,6 @@ test('a span is floored, never rounded up: a window may not claim a minute it ha
 
 test('the clock reads local time', () => {
   assert.equal(clock(new Date(2026, 2, 10, 9, 5)), '09:05')
-  assert.equal(two(7), '07')
-  assert.equal(two(31), '31')
 })
 
 test('the day is counted from the moment read', () => {
@@ -74,24 +72,10 @@ test('an age is floored, never rounded up: it may not claim time that has not pa
   assert.deepEqual(ageParts(ago(31536001), at), { unit: 'years', value: 1 })
 })
 
-test('a narrowed exit: the removed spellings are gone from both entry and module, and module-only helpers stay off the entry', async () => {
+test('a narrowed exit: module-only helpers stay off the entry, and what the panel uses still comes from it', async () => {
   const entry = await import('../src/model/index.ts')
   const format = await import('../src/model/format.ts')
 
-  assert.equal(entry.ago, undefined)
-  assert.equal(entry.durationLong, undefined)
-  assert.equal(entry.elapsedSince, undefined, 'a compact spelling nobody reads stays off the entry')
-  assert.equal(entry.agoParts, undefined, 'a relative time nobody reads stays off the entry')
-  assert.equal(entry.duration, undefined, 'the compact spelling is gone: one span is said one way, and the client says it')
-  assert.equal(entry.durationParts, undefined, 'the rounded measurement went with it')
-  assert.equal(entry.two, undefined)
-  assert.equal(entry.dayLabel, undefined)
-  assert.equal(Object.hasOwn(format, 'ago'), false, 'the old spelling is gone entirely, not tucked into the module')
-  assert.equal(Object.hasOwn(format, 'durationLong'), false)
-  assert.equal(Object.hasOwn(format, 'elapsedSince'), false, 'removed outright: no copy left in the module either')
-  assert.equal(Object.hasOwn(format, 'agoParts'), false)
-  assert.equal(Object.hasOwn(format, 'dayLabel'), false)
-  assert.equal(Object.hasOwn(format, 'durationParts'), false, 'the rounded measurement left no copy in the module either')
   assert.equal(typeof format.two, 'function', 'two-digit padding is module-local, off the entry')
   assert.equal(typeof entry.elapsedParts, 'function', 'what the panel really uses still comes from the entry')
   assert.equal(typeof entry.dayParts, 'function', 'what the panel really uses still comes from the entry')

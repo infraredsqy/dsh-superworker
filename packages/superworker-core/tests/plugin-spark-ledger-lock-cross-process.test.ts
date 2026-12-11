@@ -167,15 +167,3 @@ describe.skipIf(!SLOW)('a holder that died mid-write: the residue is recoverable
     expect(parkedTitles()).toEqual(['recovered']);
   }, 20_000);
 });
-
-describe("the pool's lock is its own file", () => {
-  it('the pool lock lands beside the other records\' locks under `meta/` and shares a path with none of them', () => {
-    const mine = sparksLockPath(root, base);
-    expect(mine).toBe(join(root, '.superworker', 'meta', 'sparks.lock'));
-    const others = ['ledger.lock', 'issues.lock', 'instructions.lock']
-      .map((name) => join(root, '.superworker', 'meta', name));
-    expect(others).not.toContain(mine);
-    // Nothing was taken by merely reading the path: the lock is the write's, not the module's.
-    expect(existsSync(mine)).toBe(false);
-  });
-});

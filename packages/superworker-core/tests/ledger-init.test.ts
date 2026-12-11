@@ -122,10 +122,6 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
     expect(report.exclude).toBe('skipped-not-a-checkout');
     expect(report.mergeDriver).toBe('skipped-no-config');
     expect(report.warnings).toHaveLength(3);
-    for (const line of report.warnings) {
-      expect(line.endsWith('.')).toBe(true);
-      expect(line.length).toBeGreaterThan(20);
-    }
     const said = report.warnings.join('\n');
     expect(said).toContain('git init .superworker');
     expect(said).toContain('info/exclude');

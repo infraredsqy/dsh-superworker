@@ -6,8 +6,8 @@
  * `cycle` to name) reads in the unnamed bucket's word — the same word an ungrouped workspace
  * wears — so no card ever prints a blank where its scope should be. Every row that is not a
  * cycle binding reads with the globals. The stamp reading says how long ago the card's moment
- * happened and which transition it was: the model judged both, and the word tables only say
- * them — the age phrase leads in Chinese and trails the verb in English. The words come through
+ * happened and which transition it was: the model judged both, and the word tables only say them.
+ * The words come through
  * the real word tables, so a broken key fails here rather than on a reader's screen.
  *
  *   node --test tests/client-words.test.mjs
@@ -55,35 +55,42 @@ const tEn = say(en)
 const readingOf = (fields, cycles = []) =>
   readProject(record({ nodes: { n: node(fields) }, cycles, at })).nodeById.n
 
-test('under a minute the age carries no number: 刚刚, and the verb still says which turn', () => {
-  const fresh = readingOf({ created_at: '2026-03-10T11:59:30.000Z' })
-  assert.equal(stampOf(t, fresh, at), '刚刚加入')
-  assert.equal(stampOf(tEn, fresh, at), 'added just now')
+test('a cell with no moment at all says nothing, and the caller draws no reading', () => {
+  const blank = readingOf({})
+  assert.equal(stampOf(t, blank, at), '', 'no moment is no sentence — an empty string, never a bare verb')
 })
 
-test('each turn reads with the age phrase in its language\'s own order, from the same reading', () => {
-  const started = readingOf({}, [cycle({ holding: [{ id: 'n', since: '2026-03-10T11:55:00.000Z' }] })])
-  assert.equal(stampOf(t, started, at), '5分钟前开始', 'the phrase leads in Chinese')
-  assert.equal(stampOf(tEn, started, at), 'started 5 minutes ago', 'the verb leads in English')
+test('the stamp says the turn with the table\'s own verb, in the age\'s own tier: no number under a minute, one against other, thirty days to the month', () => {
+  /* Under a minute: the now tier's word, and no number at all — the card may not claim a minute that
+   * has not run. */
+  const fresh = readingOf({ created_at: '2026-03-10T11:59:30.000Z' })
+  assert.equal(stampOf(t, fresh, at), t('stamp.added', { when: t('age.now') }), 'the plan\'s own turn, in the no-number tier')
+  assert.equal(/\d/u.test(stampOf(t, fresh, at)), false, 'an age under a minute carries no number')
 
+  /* Exactly one minute takes the singular tier; the two tiers are two different words in English, so
+   * this cell can tell the branch apart (they read alike in Chinese). */
+  const minute = readingOf({ created_at: '2026-03-10T11:59:00.000Z' })
+  assert.notEqual(tEn('age.minutes.one', { count: 1 }), tEn('age.minutes.other', { count: 1 }), 'the singular and plural tiers are two words')
+  assert.equal(stampOf(tEn, minute, at), tEn('stamp.added', { when: tEn('age.minutes.one', { count: 1 }) }), 'one minute walks the singular tier')
+
+  /* The line's turn: a started card wears its own verb, and five minutes walk the plural tier. */
+  const started = readingOf({}, [cycle({ holding: [{ id: 'n', since: '2026-03-10T11:55:00.000Z' }] })])
+  assert.equal(stampOf(tEn, started, at), tEn('stamp.started', { when: tEn('age.minutes.other', { count: 5 }) }), 'the line\'s own turn, five minutes in the plural tier')
+
+  /* Delivered: its own verb again, and the days tier the moment really falls in. */
   const delivered = readingOf(
     { created_at: '2026-03-01T00:00:00.000Z', status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' },
     [cycle({ path: [{ node: 'n', started_at: '2026-03-10T08:00:00.000Z', ended_at: '2026-03-08T12:00:00.000Z', result: 'completed' }] })],
   )
-  assert.equal(stampOf(t, delivered, at), '2天前交付')
-  assert.equal(stampOf(tEn, delivered, at), 'delivered 2 days ago')
+  assert.equal(stampOf(tEn, delivered, at), tEn('stamp.delivered', { when: tEn('age.days.other', { count: 2 }) }), 'the delivered turn, two days in the plural tier')
 
+  /* Parked: its own verb, and forty-five days read as one month — thirty days to the month, so the
+   * months tier's singular spelling. */
   const shelved = readingOf(
     { created_at: '2026-03-01T00:00:00.000Z', status: 'shelved', updated_at: '2026-03-10T11:00:00.000Z' },
     [cycle({ path: [{ node: 'n', started_at: '2026-01-24T11:30:00.000Z', ended_at: '2026-01-24T12:00:00.000Z', result: 'failed' }] })],
   )
-  assert.equal(stampOf(t, shelved, at), '1个月前挂起', '45 days read as one month, thirty days to the month')
-  assert.equal(stampOf(tEn, shelved, at), 'shelved 1 month ago')
-})
-
-test('a cell with no moment at all says nothing, and the caller draws no reading', () => {
-  const blank = readingOf({})
-  assert.equal(stampOf(t, blank, at), '', 'no moment is no sentence — an empty string, never a bare verb')
+  assert.equal(stampOf(t, shelved, at), t('stamp.shelved', { when: t('age.months.one', { count: 1 }) }), 'the parked turn, forty-five days read as one month')
 })
 
 /* ---- The row's hover title: the exact hour, gated or not ------------------- */

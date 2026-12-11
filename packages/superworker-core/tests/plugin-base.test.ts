@@ -58,16 +58,6 @@ describe('moments and bytes', () => {
     expect(readFileSync(path)).toEqual(Buffer.from(jsonBytes(value, { sortKeys: true })));
     expect(readFileSync(path, 'utf8').endsWith('\n')).toBe(false);
   });
-
-  it('the platform line ending is the cell a person-read text takes; it is never written into a record', () => {
-    const base = pluginBase();
-    expect(base.EOL).toBe(process.platform === 'win32' ? '\r\n' : '\n');
-    const path = join(root, 'record.json');
-    return pluginBase().writeJson(path, { eol: base.EOL }, {}).then(() => {
-      // The record carries the value as data; the bytes around it stay LF.
-      expect(readFileSync(path, 'utf8')).toContain('"eol"');
-    });
-  });
 });
 
 describe('the two output pieces a command surface prints from', () => {

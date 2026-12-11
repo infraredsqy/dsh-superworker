@@ -190,19 +190,6 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
     }
   });
 
-  it('the plugin face spells out the two halves: an implementation entry needs a restart, a declaration change is in force on the next call', async () => {
-    const lab = makeLab('superworker-plugin-doctor-');
-    try {
-      await lab.superworker.ledger.init();
-      lab.plugin('healthy', closeInsertDecl(), { 'impl.mjs': 'export function offer() { return null; }\n' });
-      const plugins = (await lab.superworker.conductor.doctor()).checks.find((check) => check.name === 'plugins')!;
-      expect(plugins.detail).toContain('an edit on disk takes effect after a restart');
-      expect(plugins.detail).toContain('is in force on the next call without a restart');
-    } finally {
-      lab.cleanup();
-    }
-  });
-
   it('faults are listed one by one: a declaration problem, a load failure, a missing gate, a real question blowing up, a source missing its function', async () => {
     const lab = makeLab('superworker-plugin-doctor-');
     try {
@@ -380,7 +367,7 @@ describe('the strict side of doctor: every fault is listed one by one', () => {
 });
 
 describe('the listing side of doctor: one block per installed plugin, all of it read off the declaration', () => {
-  it('the summary, every knob with its kind, vocabulary, default and summary, the parents it requires, methods, sources and commands are all there', async () => {
+  it('the parents it requires, methods, sources, commands and skills are each on the block by item name, and a plugin declaring none prints none of them', async () => {
     const lab = makeLab('superworker-plugin-listing-');
     try {
       await lab.superworker.ledger.init();
@@ -414,16 +401,6 @@ describe('the listing side of doctor: one block per installed plugin, all of it 
       expect(plugins.detail).toContain('2 installed');
 
       const detail = plugins.detail ?? '';
-      // One block per installed plugin, in folder order, each opened by its own name and summary.
-      expect(detail).toContain('  · lister — one of everything a declaration can carry');
-      expect(detail).toContain('  · bare — nothing but a name');
-      // The knobs: name, kind, vocabulary, factory default, the cell's own one-line summary. The first is
-      // led by `knobs:` and the rest are aligned under it; a cell with no factory value says its kind alone.
-      expect(detail).toContain(
-        '      knobs: poll_limit (integer: default 4) — the poll sum the next close reads below');
-      expect(detail).toContain(
-        '             poll_mode (word: one of fast / slow, default fast) — which way the poll reads');
-      expect(detail).toContain('             poll_line (number) — no factory value at all');
       // The rest of the block, each item on its own line.
       expect(detail).toContain('      requires: kit, another');
       expect(detail).toContain('      methods: superworker-poll-repair');

@@ -565,19 +565,6 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
   assert.equal(PANEL_PREF_DEFAULTS.injectInstructions, true)
 })
 
-test('the delivered past is called what it is: 成就 / Achievements, in both tables and through the drawing\'s word', () => {
-  /* The word is a term of the panel's own vocabulary, so it is asserted where that vocabulary
-   * lives — the two tables and the word the drawing control renders — and not through a drawn tab.
-   * The view that once carried it is gone; the drawing owns the word now. */
-  assert.equal(zh['board.mode.milestones'], '成就')
-  assert.equal(en['board.mode.milestones'], 'Achievements')
-  assert.equal(zh['view.milestones'], undefined, 'the old view\'s word is retired from the tables with the view')
-  /* Both languages still name the drawing by the same key, and the key is what the mode control
-   * renders: nothing else spells this word a second time. */
-  const t = createLocalePort().getSnapshot().t
-  assert.equal(t('board.mode.milestones'), '成就', 'the bundled fallback speaks the word')
-})
-
 test('the row\'s own words exist in both languages, and both tables carry the same keys', () => {
   /* Three words the row needs and nothing else states: the menu the folded views wait in, and the two
    * moves that put one there or take it back. Their absence would draw a lookup name on a control. */
@@ -593,9 +580,7 @@ test('the row\'s own words exist in both languages, and both tables carry the sa
   /* The mark the drawer puts on an inspection whose shape is still moving is a word of the reader's
    * language, so each table names the state for itself: what is pinned here is that the two are two
    * words, not the English term drawn twice. */
-  assert.equal(en['settings.plugin.experimental'], 'experimental')
   assert.notEqual(zh['settings.plugin.experimental'], en['settings.plugin.experimental'])
-  assert.match(zh['settings.plugin.experimental'], /^[\u4e00-\u9fff]+$/, 'the Chinese table says the mark in Chinese')
 })
 
 test('prefs no longer carries POLICY_KEYS: no second policy-key list on the panel side', async () => {

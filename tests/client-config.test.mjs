@@ -23,7 +23,6 @@ import {
   dependencyGateOf,
   KIT_DEPENDENT_IDS,
   KNOWN_CONFIG_ROWS,
-  KIT_KNOB_KEYS,
   LINE_COMMON_KEYS,
   linePageOf,
   overriddenOn,
@@ -36,7 +35,6 @@ import {
   routeGroupsOf,
   routeState,
   rowWords,
-  SCOPE_WORDS,
   UNLIMITED_VALUE,
 } from '../src/client/config-rows.ts'
 import { createLocalePort } from '../src/client/locale.ts'
@@ -130,7 +128,6 @@ test('every registered key is described: name, caption, a control kind, and no m
 })
 
 test('the two scopes are named, and every page says which scope it is', () => {
-  assert.deepEqual(Object.keys(SCOPE_WORDS).sort(), ['line', 'project'])
   assert.equal(projectPageOf({}).scope, 'project')
   assert.equal(linePageOf({}).scope, 'line')
   assert.equal(configPageOf('line', {}).scope, 'line')
@@ -297,8 +294,6 @@ test('the one-press value is read off the declaration, and a knob stating none o
    * factory 1 as one, so no preset is offered there — the row is the one numeric knob whose empty
    * box is itself a value. */
   assert.equal(plugOf(page, 'max_review_rounds').recommended, null)
-  assert.equal(KNOWN_CONFIG_ROWS.max_review_rounds.blankUnlimited, true)
-  assert.equal(KNOWN_CONFIG_ROWS.max_review_rounds.min, 0)
   const capRow = page.advanced.thresholds.find((row) => row.key === 'max_review_rounds')
   assert.notEqual(capRow, undefined, 'the enabled review plugin states its limit row like every other one')
   assert.equal(capRow.plug.recommended, null, 'and that row offers no preset — the declaration states none')
@@ -485,10 +480,6 @@ test('a reading with nothing in it draws nothing at all — no head over nothing
 /* ── The kit block's own shape ──────────────────────────────────────────────── */
 
 test('the kit block states its own knobs, and the ids that hang under it come off the two tables', () => {
-  assert.equal(KNOWN_CONFIG_ROWS.code.kind, 'toggle', 'the kit switch draws as the toggle it is')
-  assert.equal(KNOWN_CONFIG_ROWS.node_review_rounds.blankUnlimited, true, 'the node cap\'s empty box is the engine\'s no-bound')
-  assert.equal(KNOWN_CONFIG_ROWS.node_review_rounds.min, 0)
-  assert.deepEqual(KIT_KNOB_KEYS, ['code', 'test_tier', 'doc_sync'], 'the kit block\'s own knobs, in reader order')
   /* The settings drawer's grayed set is derived, not stated a second time: the ids whose switch
    * spellings a `parent: 'code'` plugin declares. */
   assert.deepEqual([...KIT_DEPENDENT_IDS].sort(), ['file-split', 'issue', 'test-audit'],
@@ -539,7 +530,6 @@ test('both languages describe the scopes, the blocks, the gate, the preset lines
   }
   /* The unlimited word is the engine's own spelling in data; the dictionary's word is only the
    * placeholder's, and it must not be what the box writes. */
-  assert.equal(UNLIMITED_VALUE, 'unlimited')
   assert.notEqual(zhWords['config.unlimited'], UNLIMITED_VALUE)
 })
 

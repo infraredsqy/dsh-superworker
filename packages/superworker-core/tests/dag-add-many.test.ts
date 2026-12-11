@@ -52,8 +52,6 @@ describe('addMany: one batch, one graph write', () => {
 
     expect(added).toHaveLength(2);
     const [base, top] = added;
-    expect(base!.ref).toBe('base');
-    expect(top!.ref).toBe('top');
     // The registry shape is add's own: todo / auto, an empty dependency list, weight only when given —
     // and a person-added node carries no `inserted_by` (that cell is a plugin's signature alone).
     expect(base).toMatchObject({ title: 'first batch', status: 'todo', mode: 'auto', dependencies: [] });

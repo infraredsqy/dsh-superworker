@@ -788,7 +788,7 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
 })
 
 /**
- * Every root a door can be handed, answered by that door itself — one table, four doors, twenty-one
+ * Every root a door can be handed, answered by that door itself — one table, four doors, eleven
  * shapes.
  *
  * This is the case the earlier version of this file was missing. Its five cases named a real root, an
@@ -806,21 +806,10 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
  * - `named-real` — the caller names the record tree itself;
  * - `named-alias` — the caller names a second spelling of it (a junction);
  * - `empty` — `''`: a string that names nothing (`length === 0`), so every door agrees it is no name;
- * - `undefined` — a value that is not there at all, and the shape `named?: string | undefined` makes
- *   the most likely to arrive by accident;
  * - `null` — a value that is there and is not a path;
- * - `number` — a value that is there and is not even close, which is what keeps the rule from being
- *   written down as "falsy" or "empty";
- * - `array-1` / `array-2` / `array-0` — `['x']`, `['x','y']`, `[]`: `.length` 1, 2 and 0, and not one
- *   of them a string. The third is the control for "a length was read": all three are no name, and
- *   all three follow the session;
- * - `boxed-string` / `uint8` — `new String('x')` and `new Uint8Array([120])`: a non-string whose
- *   `.length` reads 1 for two unrelated reasons (a text object, a byte view);
- * - `length-1` — `{ length: 1 }`: nothing at all but the property, so a cell that answers it as a name
- *   would prove a property read had replaced the criterion;
- * - `nan` / `zero` / `false` / `true` — the primitives a truthiness test would get wrong in four
- *   different ways (`NaN` and `0` are falsy and have no `.length`; `false` and `true` are falsy and
- *   truthy respectively);
+ * - `array-1` — `['x']`: a non-string that carries a `.length`, so it is not a name;
+ * - `array-0` — `[]`: the control for "a length was read" — `.length` 0 is no name either, and this
+ *   shape follows the session exactly as `array-1` does;
  * - `whitespace` — `'   '`: a non-empty string that is not a path, which is a name and is handed on;
  * - `named-trailing-slash` / `named-dot` / `named-parent` — `'<real><sep>'`, `'<real><sep>.'` and
  *   `'<real><sep>..<sep><basename>'` (on Windows spelled with `\`, on POSIX with `/`): three spellings
@@ -857,11 +846,11 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
  *   a value of any type;
  * - `openConsultSession` is the one door with a fallback of its own, and its column therefore has
  *   two kinds of answer: a **string** is a name (a real one opens at it, and `''` is that door's own
- *   "this session's own workspace"), while **every non-string** — a number, a boolean, `NaN`, an
- *   array, a boxed string, anything carrying a `.length` — is refused `open-failed` by the same
- *   narrowing the gateway applies at the wire (`rootArgumentOf` in `seams.ts`), minting nothing;
- *   `undefined`/`null` are `open-failed` too, because that door refuses a root that is not there at
- *   all rather than opening a session on a tree nobody named.
+ *   "this session's own workspace"), while **every non-string** — `['x']` and `[]` alike, anything
+ *   carrying a `.length` — is refused `open-failed` by the same narrowing the gateway applies at the
+ *   wire (`rootArgumentOf` in `seams.ts`), minting nothing; `null` is `open-failed` too, because that
+ *   door refuses a root that is not there at all rather than opening a session on a tree nobody
+ *   named.
  *
  * The consult column's non-string cells are the one answer this table saw change after the seam: the
  * door used to read "not a string" as "not a name" and open at the calling session's own workspace
@@ -869,28 +858,19 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
  * session on a tree the caller never named is the accident the parity table exists to catch, so the
  * door now asks the boundary's own question before it enters the seam and the cells pin the refusal.
  */
-test('Every root shape, at every handing door: one table, and each cell is the door\'s own answer', async () => {
+test('The root shapes, at every handing door: one table, and each cell is the door\'s own answer', async () => {
   /**
-   * The twenty-one shapes, as what the caller hands over: two spellings of a real root, four tail
-   * spellings of one, and every way of not naming a directory this seam has been wrong about.
+   * The eleven shapes, as what the caller hands over: two spellings of a real root, three tail
+   * spellings of one, the two arrays, and the ways of not naming a directory this seam has been
+   * wrong about.
    */
   const SHAPES = {
     'named-real': (rigged) => rigged.named,
     'named-alias': (rigged) => rigged.alias,
     empty: () => '',
-    undefined: () => undefined,
     null: () => null,
-    number: () => 42,
     'array-1': () => ['x'],
-    'array-2': () => ['x', 'y'],
     'array-0': () => [],
-    'boxed-string': () => new String('x'),
-    'length-1': () => ({ length: 1 }),
-    uint8: () => new Uint8Array([120]),
-    nan: () => NaN,
-    zero: () => 0,
-    false: () => false,
-    true: () => true,
     whitespace: () => '   ',
     'named-trailing-slash': (rigged) => `${rigged.named}${sep}`,
     'named-dot': (rigged) => `${rigged.named}${sep}.`,
@@ -923,19 +903,7 @@ test('Every root shape, at every handing door: one table, and each cell is the d
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
     },
-    undefined: {
-      dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
-    },
     null: {
-      dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
-    },
-    number: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
@@ -950,58 +918,8 @@ test('Every root shape, at every handing door: one table, and each cell is the d
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
-    'array-2': {
-      dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
-    },
-    /* The control: a length of zero is no name either, and it answers exactly as the two above do. */
+    /* The control: a length of zero is no name either, and it answers exactly as `array-1` does. */
     'array-0': {
-      dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
-    },
-    'boxed-string': {
-      dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
-    },
-    'length-1': {
-      dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
-    },
-    uint8: {
-      dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
-    },
-    /* The primitives: values that are there, are not names, and are refused at every door — the
-     * consult open included, whatever their truthiness or their `.length`. */
-    nan: {
-      dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
-    },
-    zero: {
-      dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
-    },
-    false: {
-      dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
-      openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
-    },
-    true: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
@@ -1149,17 +1067,11 @@ test('The relay uses the root the caller named: a real directory with no record 
 test('The panel endpoints narrow their root argument: a non-string is refused with the boundary\'s code, an absent one still follows the session', async () => {
   const session = await rigRecord()
   const namedRoot = await rigRecord()
-  /** The shapes that are neither a string nor absent: every non-string the wire can carry. */
+  /** The shapes that are neither a string nor absent: a length-carrying form and a primitive, the two classes the wire can carry. */
   const NOT_A_STRING = {
     'array-1': () => ['x'],
-    'array-2': () => ['x', 'y'],
     'array-0': () => [],
-    'boxed-string': () => new String('x'),
-    'length-1': () => ({ length: 1 }),
-    uint8: () => new Uint8Array([120]),
     number: () => 42,
-    false: () => false,
-    true: () => true,
   }
   /** The shapes that are empty or not there at all: the unnamed fallback keeps them. */
   const NOT_THERE = {

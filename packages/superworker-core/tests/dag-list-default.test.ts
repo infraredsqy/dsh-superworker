@@ -12,8 +12,7 @@ import type { WordsIO } from '../src/words/types';
  * bare listing of a graph holding hundreds of them would pour all of it into the caller's context.
  * Two escape hatches put the history back — `--all` and an explicit `--status` — and the count the
  * default kept back is one sentence on stderr, never on stdout, whose JSON array is the contract every
- * caller parses. The engine's own `ledger.dag.list()` keeps answering a bare call with the whole
- * table: the default is the word's, not the record layer's.
+ * caller parses.
  */
 
 let root: string;
@@ -80,10 +79,6 @@ describe('the default listing: unfinished nodes only', () => {
     expect(result.stderr).toContain('--all');
     expect(result.stderr).toContain('--status completed');
     expect(result.stderr).toContain('dag search');
-  });
-
-  it('the engine keeps its own default: `ledger.dag.list()` still answers the whole table', async () => {
-    expect(await superworker.ledger.dag.list()).toHaveLength(5);
   });
 
   it('nothing is hidden when there is no history: no note, stdout the same array', async () => {

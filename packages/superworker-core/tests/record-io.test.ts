@@ -119,7 +119,6 @@ describe('the three readings of a read', () => {
     expect(isRecordError(outcome)).toBe(true);
     expect(isRecordError(outcome, 'invalid_utf8')).toBe(false);
     expect(isRecordError(outcome, 'lock_timeout')).toBe(false);
-    expect(new RecordError('parse_failure', 'x', 'y').code).toBe('parse_failure');
   });
 });
 

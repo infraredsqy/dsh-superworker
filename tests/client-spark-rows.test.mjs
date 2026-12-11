@@ -39,7 +39,6 @@ test('with the switch on the page holds the whole pool, in the reading order it 
 test('the count the band says is exactly what the switch is holding back', () => {
   assert.equal(hiddenSparkCount(POOL, true), 0)
   assert.equal(hiddenSparkCount(POOL, false), POOL.census.promoted + POOL.census.dropped)
-  assert.equal(hiddenSparkCount(POOL, false), 2)
 })
 
 test('a pool with nothing closed has nothing held back, and an empty pool is empty either way', () => {

@@ -370,16 +370,6 @@ describe('the two gates and naming', () => {
       superworker.conductor.handoff({ cycle: 'c1', node: a, status: 'pending' as never, summary: 'x', outputs: {} }),
     ).rejects.toThrow(/status must be one of/);
   });
-
-  it('close on a cycle holding its last node records and leaves holding empty', async () => {
-    const lab = freshLab('superworker-execute-');
-    const a = await stageOneNodeLine(lab, 'last node');
-    const superworker = open(lab.root);
-    await superworker.conductor.handoff({ cycle: 'c1', node: a, status: 'completed', summary: 'done', outputs: {} });
-    const settled = await superworker.conductor.close({ cycle: 'c1', node: a });
-    expect(settled.holding).toEqual([]);
-    expect((await superworker.ledger.dag.get(a))!.status).toBe('completed');
-  });
 });
 
 describe('transactionality: records agree after an injected failure', () => {

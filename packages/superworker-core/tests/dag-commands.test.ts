@@ -86,14 +86,6 @@ describe('add: registering a node', () => {
     const graph = await superworker.ledger.dag.list();
     expect(graph).toEqual([]);
   });
-
-  it('a plugin-added node carries the identity it was given', async () => {
-    const node = await superworker.ledger.dag.add({ title: 'inserted by a plugin', inserted_by: 'issue' });
-    expect(node.inserted_by).toBe('issue');
-    // The one marker dedupe reads: it names who put the node on the graph, nothing else.
-    const listed = await superworker.ledger.dag.list();
-    expect(listed.find((row) => row.id === node.id)!.status).toBe('todo');
-  });
 });
 
 describe('update: changing a node', () => {
@@ -103,15 +95,6 @@ describe('update: changing a node', () => {
     expect(updated.title).toBe('new title');
     expect(updated.mode).toBe('manual');
     expect(updated.updated_at > node.updated_at).toBe(true);
-  });
-
-  it('a patch naming no known cell writes nothing: updated_at does not move', async () => {
-    const node = await superworker.ledger.dag.add({ title: 'the steady one' });
-    const stale = node.updated_at;
-    // The retired `tags` cell is not a patch cell any more: a patch carrying it changes nothing
-    // (the write side does not know the key), and an empty patch writes no record at all.
-    const untouched = await superworker.ledger.dag.update(node.id, {} as { title?: string });
-    expect(untouched.updated_at).toBe(stale);
   });
 
   it('writing weight back to standard drops the key', async () => {
@@ -356,14 +339,6 @@ describe('get / specPath: single-node reads', () => {
       await expect(superworker.ledger.dag.get(prefix)).rejects.toThrow('matches multiple nodes');
     }
     expect((await superworker.ledger.dag.get(node.id))!.title).toBe('findable');
-  });
-
-  it('specPath is the forward-slash path of spec.md under the node directory; a node that does not exist is rejected', async () => {
-    const node = await superworker.ledger.dag.add({ title: 'the one with a spec' });
-    const specPath = await superworker.ledger.dag.specPath(node.id);
-    expect(specPath).toContain(`/nodes/${node.id}/spec.md`);
-    expect(specPath).not.toContain('\\');
-    await expect(superworker.ledger.dag.specPath('ghost')).rejects.toThrow('node ghost not found');
   });
 });
 

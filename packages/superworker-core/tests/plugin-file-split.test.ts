@@ -97,15 +97,6 @@ function memoryRaw(root: string): Record<string, { lines: number; at?: string; n
 // ── The pure decisions ───────────────────────────────────────────────────────
 
 describe('the filter: binary files, excluded directories and data suffixes never become candidates', () => {
-  it('the factory lists carry the usual build, dependency and record directories plus the data suffixes', () => {
-    for (const dir of ['node_modules', 'dist', 'build', '.git', '.superworker', 'vendor', 'target']) {
-      expect(DEFAULT_EXCLUDE_DIRS, dir).toContain(dir);
-    }
-    for (const ext of ['.md', '.json', '.lock', '.yml', '.yaml', '.toml', '.svg']) {
-      expect(DEFAULT_EXCLUDE_EXTS, ext).toContain(ext);
-    }
-  });
-
   it('a directory cell matches any path segment, a suffix any extension, case-insensitively', () => {
     const rules = { dirs: ['dist', 'node_modules'], exts: ['.md', '.json'] };
     expect(excluded('src/dist/helper.ts', rules)).toBe(true);

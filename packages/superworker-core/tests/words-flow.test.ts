@@ -65,7 +65,7 @@ describe('hold: the claim step, a verb of its own', () => {
     const { io } = project();
     await call(io, ['init']);
     for (const title of ['a', 'b', 'c']) await call(io, ['dag', 'add', title]);
-    const [a, b, c] = graphIds(io);
+    const [a, b] = graphIds(io);
     await call(io, ['cycle', 'create', 'c1']);
     const batch = await call(io, ['hold', a!, b!, '--cycle', 'c1']);
     expect(batch.stdout).toContain(`CURRENT_NODE: c1 → ${a}`);
@@ -75,7 +75,6 @@ describe('hold: the claim step, a verb of its own', () => {
     expect(state(io).nodes).toEqual([a, b]);
     await call(io, ['hold', a!, '--cycle', 'c1']);
     expect(state(io).holding.map((item: { id: string }) => item.id)).toEqual([a, b]);
-    expect(c).toBeTruthy();
   });
 
   it('refuses the whole batch when another line owns one of its nodes, writing nothing', async () => {

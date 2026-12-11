@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { main as instruction } from '../plugins/instruction/tools/commands.mjs';
 import { UsageError } from '../src/plugins/verb-surface';
 import { pluginBase, type PluginBase } from '../src/plugins/base';
@@ -53,11 +53,26 @@ let superworker: ReturnType<typeof open>;
 /** The seconds shape: 2026-...T...:...:...Z. That is the only shape an instruction stamp takes. */
 const SECONDS_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
-beforeEach(async () => {
+/**
+ * One init-ed empty project, laid down once for the whole file: `init` writes the four layout files
+ * and nothing else, and every one of them is a constant (no stamp, no path of the root), so a copy
+ * of this tree is byte for byte the tree `init` would land in a fresh root. Each case still gets a
+ * root of its own — a case that writes cannot reach the next one.
+ */
+let pristineRoot: string;
+let pristine: string;
+
+beforeAll(async () => {
+  pristineRoot = mkdtempSync(join(tmpdir(), 'superworker-ins-pristine-'));
+  await open(pristineRoot).ledger.init();
+  pristine = join(pristineRoot, '.superworker');
+});
+
+beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'superworker-ins-cmd-'));
   ctx = { root, base: pluginBase(), projectRootOf };
+  cpSync(pristine, join(root, '.superworker'), { recursive: true });
   superworker = open(root);
-  await superworker.ledger.init();
 });
 
 afterEach(() => {
@@ -65,6 +80,10 @@ afterEach(() => {
   root = undefined!;
   ctx = undefined!;
   superworker = undefined!;
+});
+
+afterAll(() => {
+  rmSync(pristineRoot, { recursive: true, force: true });
 });
 
 /**
@@ -296,8 +315,27 @@ describe('the visibility matrix: scope x binding state x position', () => {
    * planted by hand — the verb no longer issues that scope word, so an old record is the only way
    * they exist — and they sit first, so every id the verb issues after them proves a retired row
    * still counts as an issued number.
+   *
+   * The scene is planted once and then reused: the first row builds it in that row's own root, and
+   * every later row copies the record tree it left behind into its own — the same bytes, without
+   * re-running the verbs that wrote them. Each row still starts from a record tree of its own (the
+   * per-case root), so a row that closes a line cannot reach the next one.
    */
+  let sceneTree: string | undefined;
+  let sceneIds: Record<string, string> | undefined;
+  let sceneNodes: { a: string; b: string } | undefined;
+
+  afterAll(() => {
+    if (sceneTree !== undefined) rmSync(sceneTree, { recursive: true, force: true });
+  });
+
   async function plantScenario(): Promise<{ ids: Record<string, string>; nodeA: string; nodeB: string }> {
+    if (sceneTree !== undefined && sceneIds !== undefined && sceneNodes !== undefined) {
+      rmSync(join(root, '.superworker'), { recursive: true, force: true });
+      cpSync(sceneTree, join(root, '.superworker'), { recursive: true });
+      superworker = open(root);
+      return { ids: { ...sceneIds }, nodeA: sceneNodes.a, nodeB: sceneNodes.b };
+    }
     const nodeA = (await superworker.ledger.dag.add({ title: 'A' })).id;
     const nodeB = (await superworker.ledger.dag.add({ title: 'B' })).id;
     const nodeC = (await superworker.ledger.dag.add({ title: 'C' })).id;
@@ -340,6 +378,11 @@ describe('the visibility matrix: scope x binding state x position', () => {
     await add('constraint taken away');
     ids.g2 = entries()[entries().length - 1]!.id;
     await out(['rm', ids.g2!]);
+    // The scene as it stands is the fixture every later row starts from.
+    sceneTree = join(mkdtempSync(join(tmpdir(), 'superworker-ins-matrix-')), 'record');
+    cpSync(join(root, '.superworker'), sceneTree, { recursive: true });
+    sceneIds = { ...ids };
+    sceneNodes = { a: nodeA, b: nodeB };
     return { ids, nodeA, nodeB };
   }
 

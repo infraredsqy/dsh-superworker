@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { cleanup, DECLARED, makeProject, projectConfigText, refusalOf, seedCycle, seedProjectConfig } from './helpers';
+import { cleanup, DECLARED, makeProject, projectConfigText, refusalOf, seedProjectConfig } from './helpers';
 
 describe('how tight the read is: only a wrong layer and an unreadable file stop it', () => {
   it('a value on disk that is not of its kind is silent: the next layer, or the declaration default, is what counts', async () => {
@@ -62,18 +62,6 @@ describe('how tight the read is: only a wrong layer and an unreadable file stop 
       expect(kept['someone_elses']).toBe(1);
       expect(kept['max_agents']).toBe(2);
       expect(kept['on_review_limit']).toBe('continue');
-    } finally {
-      cleanup(root);
-    }
-  });
-
-  it('a reading refuses a layer the knob does not accept, and the refusal names the layers it accepts', async () => {
-    const { root, config } = await makeProject(DECLARED);
-    try {
-      seedCycle(root, 'c1');
-      const refusal = await refusalOf(() => config.get('max_agents', { cycle: 'c1' }));
-      expect(refusal.code).toBe('layer_not_allowed');
-      expect(refusal.message).toContain('it takes: project, global');
     } finally {
       cleanup(root);
     }

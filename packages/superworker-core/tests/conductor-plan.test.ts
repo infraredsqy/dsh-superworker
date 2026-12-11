@@ -323,7 +323,7 @@ describe('planning: when to stop', () => {
      * judged. A cell that owed nothing to this close would sit ready anyway. */
     const round = await superworker.ledger.dag.add({ title: 'the gate', mode: 'checkpoint' });
     const sibling = await superworker.ledger.dag.add({ title: 'the sibling' });
-    const behind = await superworker.ledger.dag.add({ title: 'behind the gate', dependencies: [round.id] });
+    await superworker.ledger.dag.add({ title: 'behind the gate', dependencies: [round.id] });
     await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.setPolicy('c1', 'parallel', 2);
     /* The gate and one other cell in hand: one slot sits open while the gate closes. */
@@ -342,7 +342,6 @@ describe('planning: when to stop', () => {
     const narrow = await open(root).conductor.next({ after: round.id });
     expect(actionOf(narrow)).toBe('stop_pipeline');
     if (narrow.action === 'stop_pipeline') expect(narrow.reason).toContain('node mode=checkpoint');
-    expect(behind.id).toBeTruthy();
   });
 
   it('an entry in the instruction account never stops the plan: a stop point belongs to the graph or the line, not to the record', async () => {
@@ -418,7 +417,6 @@ describe('planning: when to stop', () => {
     //    line's own `when_shelved`, so nothing is left to block the pick.
     const afterBoth = await superworker.conductor.next({ cycle: 'c1' });
     expect(actionOf(afterBoth)).toBe('open_node');
-    expect(extra.id).toBeTruthy();
   });
 });
 

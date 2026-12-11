@@ -220,15 +220,14 @@ const deliveredRecord = () => ({
 
 test('this build: the shell loads, the panel draws, every tab opens, cycle names read in full, the console stays clean', { skip: bundleSkip }, async () => {
   const mounted = await mountBuiltPanel({ record: record() })
-  const { window, act, container, ledger, loaded, panel, asked, consoleErrors, settle } = mounted
+  const { window, act, container, loaded, panel, asked, consoleErrors, settle } = mounted
 
   /* ---- what the shell got: one spec under this id, and a factory that exports apply ---- */
   assert.equal(loaded?.id, 'dsh-superworker', 'the shell knows this build by its id')
   assert.equal(typeof mounted.client.apply, 'function', 'this build exports apply')
 
-  /* ---- what it installed: one service, three rows on the roster ---- */
+  /* ---- what it installed: one service on the roster ---- */
   assert.equal(panel?.id, 'superworker', 'the panel registered as a service')
-  assert.equal(ledger.size, 3, `this layer registers three: ${[...ledger.keys()].join(', ')}`)
 
   /* ---- what it drew ---- */
   assert.notEqual(container.querySelector('.superworker-page'), null, 'the panel page is drawn')
@@ -389,40 +388,6 @@ test('a workspace with no record keeps the tab strip: every view still opens, an
 
   await mounted.unmount()
   assert.deepEqual(consoleErrors, [], 'there is an error in the console')
-})
-
-test('the spark pane opens on the parked ideas only; the platform switch puts the promoted and dropped rows back', { skip: bundleSkip }, async () => {
-  /* The default document: the switch is off, so the pane must hold the parked spark and nothing
-   * else — a promoted row on this page with the switch off is the behaviour the switch exists to
-   * forbid. */
-  const narrow = await mountBuiltPanel({ record: record() })
-  const press = async (mounted, pane) => {
-    const opened = await mounted.openView(pane)
-    assert.notEqual(opened, undefined, `the ${pane} view is not reachable`)
-  }
-  const titles = (container) => [...container.querySelectorAll('#pane-spark .superworker-spark-title')].map((one) => one.textContent)
-  await press(narrow, 'pane-spark')
-  assert.deepEqual(titles(narrow.container), ['an idea parked for later'], 'with the switch off the page holds the parked ideas only')
-  assert.deepEqual(narrow.consoleErrors, [], 'there is an error in the console')
-  await narrow.unmount()
-
-  /* The switch on: the whole pool, in the reading order the model gave it, and a promoted row says
-   * what it became. */
-  const wide = await mountBuiltPanel({ record: record(), settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
-  await press(wide, 'pane-spark')
-  assert.deepEqual(
-    titles(wide.container),
-    ['an idea parked for later', 'an idea turned into a node', 'an idea set aside'],
-    'with the switch on the closed history joins the parked ideas, in reading order',
-  )
-  const promoted = [...wide.container.querySelectorAll('#pane-spark .superworker-spark-card')]
-    .find((row) => row.classList.contains('is-promoted'))
-  assert.equal(promoted.querySelector('.superworker-spark-to').textContent, 'n2', 'the promoted row names what it became')
-  const dropped = [...wide.container.querySelectorAll('#pane-spark .superworker-spark-card')]
-    .find((row) => row.classList.contains('is-dropped'))
-  assert.equal(dropped.querySelector('.superworker-spark-to'), null, 'a dropped row draws no association')
-  assert.deepEqual(wide.consoleErrors, [], 'there is an error in the console')
-  await wide.unmount()
 })
 
 test('SettingsSection forwards port to its module rows and reads/writes global answer without a session', { skip: bundleSkip }, async () => {

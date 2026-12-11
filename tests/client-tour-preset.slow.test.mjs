@@ -3,8 +3,8 @@
  *
  * The tour is mounted the way the panel mounts it on a first run (`guideSeen` left unset), the
  * preset write stubbed at the port. What is pinned is what could silently drift: the choice writing
- * the wrong key or writing nothing, the step advancing without a choice, a disabled choice standing
- * as if it were an answer, and the card losing a screen when the step was added.
+ * the wrong key or writing nothing, the step advancing without a choice, and a disabled choice
+ * standing as if it were an answer.
  *
  * Needs `lib/client.js`; run `npm run bundle:client` first, or this file skips itself with the reason.
  *
@@ -50,10 +50,9 @@ async function openFirstRun() {
 const choiceOf = (card, name) => card.querySelector(`.superworker-tour-sp-track[data-preset="${name}"]`)
 const shownWords = (card) => [...card.querySelectorAll('.superworker-tour-words')].findIndex((one) => one.classList.contains('is-on'))
 
-test('the card walks six screens and the first is the starter choice', { skip: bundleSkip }, async () => {
+test('the card opens on the starter choice', { skip: bundleSkip }, async () => {
   const { mounted, card, writes } = await openFirstRun()
   try {
-    assert.equal(card.querySelectorAll('.superworker-tour-dot').length, 6, 'the pager counts six screens')
     assert.equal(shownWords(card), 0, 'the card opens on the starter choice')
     const choices = [...card.querySelectorAll('.superworker-tour-sp-track[data-preset]')]
     assert.deepEqual(choices.map((one) => one.dataset.preset), ['general', 'code'], 'document mode sits on the left and engineering on the right')

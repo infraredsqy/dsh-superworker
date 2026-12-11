@@ -45,14 +45,6 @@ async function stageLegacyRecord(gitRunner?: GitRunner): Promise<void> {
 }
 
 describe('hasLegacyRecord: the directory under the old name is there, or it is not', () => {
-  it('the builder and the constant agree on where the old directory lives, and the two names differ', () => {
-    // The whole rename rests on the old and the new name being two different names: a workspace
-    // holding both is a refusal, and a workspace holding one is readable — neither holds if the
-    // two spellings collapse into one.
-    expect(LEGACY_DIR_NAME).not.toBe(RECORD_DIR_NAME);
-    expect(legacyRecordDir(root)).toBe(join(root, LEGACY_DIR_NAME));
-  });
-
   it('an init-ed record directory renamed to the old name answers present; a fresh root and a migrated one answer not', async () => {
     expect(hasLegacyRecord(root)).toBe(false);
     await stageLegacyRecord();

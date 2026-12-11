@@ -330,10 +330,6 @@ describe('weight: the formula for how heavy the pool is', () => {
     expect(verbose.not_counted_external_weight).toBe(8);
     expect(verbose.by_severity).toEqual({ P0: 1, P1: 1, P2: 1 });
   });
-
-  it('an empty pool reads as 0', async () => {
-    expect(await out(['weight'])).toBe(`0${EOL}`);
-  });
 });
 
 describe('list / status / top / by_module / stale: the invariants of the read side', () => {

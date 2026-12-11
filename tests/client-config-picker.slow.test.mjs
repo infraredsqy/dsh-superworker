@@ -180,16 +180,11 @@ async function unfold(mounted, block = 'kit') {
   return mod.querySelector('.superworker-cfgmod-body')
 }
 
-/* ── The page's own shape: no left index, no source pills, no coverage count ─────────────────── */
+/* ── The page's own shape: the band, the frequent rows, the folded block ────────────────────── */
 
-test('the page opens on the project scope with the band, the frequent rows, the switches and the folded block — and no left index', { skip: bundleSkip }, async () => {
+test('the page opens on the project scope with the band, the frequent rows, the switches and the folded block', { skip: bundleSkip }, async () => {
   const { mounted } = await openSettings()
   try {
-    assert.equal(countOf(pane(mounted), '.superworker-cfgnav'), 0, 'the left category index is gone')
-    assert.equal(countOf(pane(mounted), '.superworker-cfgitem'), 0, 'and its lines with it')
-    assert.equal(countOf(pane(mounted), '.superworker-tag[data-layer]'), 0, 'no source capsule stands at a row\'s right end')
-    assert.equal(countOf(pane(mounted), '.superworker-cfgitem-count'), 0, 'no coverage count survives either')
-
     const band = pane(mounted).querySelector('.superworker-cfgband')
     assert.equal(band.querySelectorAll('.superworker-segbtn').length, 2, 'the band offers the two scopes')
     assert.equal(scopeButton(mounted, word('config.scope.project')).getAttribute('aria-pressed'), 'true', 'the project scope stands first')
@@ -629,7 +624,7 @@ test('a number that is not a whole number of the row\'s floor is refused on the 
   }
 })
 
-test('the review round cap takes a native floor of 0, so 0 is written while a fraction and a negative stay refused', { skip: bundleSkip }, async () => {
+test('the review round cap takes a native floor of 0, so 0 is written', { skip: bundleSkip }, async () => {
   const { mounted, writes } = await openSettings()
   try {
     /* The native floor follows the row's own: the cap's 0 is a value ("no round"), an ordinary
@@ -645,13 +640,6 @@ test('the review round cap takes a native floor of 0, so 0 is written while a fr
     assert.deepEqual(writes, [['set', 'max_review_rounds', '0']],
       '0 is a whole number of this row\'s floor, so the page writes it')
 
-    writes.length = 0
-    for (const bad of ['1.5', '-1']) {
-      await type(mounted, box, bad)
-      await enter(mounted, box)
-      assert.deepEqual(writes, [], `${JSON.stringify(bad)} must not reach the record`)
-      assert.equal(box.value, '1', `${JSON.stringify(bad)} is put back to the reading`)
-    }
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()

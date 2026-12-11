@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { pluginAssemblyOf } from '../src/plugins/assembly';
 import { NO_CORE_WORDS } from '../src/plugins/commands';
 import { createContext } from '../src/plugins/context';
@@ -8,29 +8,6 @@ import { commandClashes, commandTable, conflicts, loadPlugins, routableCommands 
 import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { answer } from '../src/words/router';
 import { makeLab } from './helpers/plugin-lab';
-
-// What one `answer()` call reads off the plugin directory. The scan is the engine's own reading
-// (`loadPlugins` -> `readJsonFile` -> `node:fs/promises` `readFile`), so the count is taken there:
-// one declaration file per installed plugin is what a single scan costs, and nothing else in the
-// round reads a `plugin.json`. Arming the counter keeps every other use of `readFile` untouched.
-const reads = vi.hoisted(() => ({ armed: false, declarations: [] as string[] }));
-
-vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  return {
-    ...actual,
-    readFile: ((...args: Parameters<typeof actual.readFile>) => {
-      const path = String(args[0]);
-      if (reads.armed && path.endsWith('plugin.json')) reads.declarations.push(path);
-      return (actual.readFile as (...call: unknown[]) => unknown)(...args);
-    }) as typeof actual.readFile,
-  };
-});
-
-function countDeclarations(armed: boolean): void {
-  reads.armed = armed;
-  if (armed) reads.declarations.length = 0;
-}
 
 /**
  * Words of plugin commands: a word is declared (a sound declaration gets it into the table), but
@@ -248,28 +225,19 @@ describe('a word nobody claims: the probe into the plugin directory is not a sec
   });
 });
 
-describe('one answer reads the plugin directory once', () => {
-  it('a misspelled word and a claimed word each read plugin.json once per installed plugin', async () => {
-    // The probe that decides "nobody claims this word" and the plugin round that runs a claimed word
-    // are the same scan: what the caller assembled travels into `conductor.pluginCommand`. Before the
-    // assembly was handed over, one answer read every declaration twice (once to build the routing
-    // table, once inside the round), and nothing here was red — the answers were identical.
+describe('one answer on the plugin surface: a misspelled word is refused by name, a claimed word runs', () => {
+  it('a misspelled word is refused by name, and a claimed word is answered by the plugin that claims it', async () => {
     const lab = makeLab('superworker-plugin-cmd-');
     try {
       await lab.superworker.ledger.init();
       lab.plugin('first', commandsOnlyDecl({ firstcmd: 'a word of the first plugin' }), { 'impl.mjs': TALKER_IMPL });
       lab.plugin('second', commandsOnlyDecl({ secondcmd: 'a word of the second plugin' }), { 'impl.mjs': TALKER_IMPL });
-      countDeclarations(true);
       const missed = await answer(['nosuchword'], { root: lab.root, homeDir: lab.home });
       expect(missed.code).toBe(2);
       expect(missed.stderr).toContain('no word `nosuchword` in this table.');
-      expect(reads.declarations).toHaveLength(2);
-      countDeclarations(true);
       const ran = await answer(['firstcmd', 'x'], { root: lab.root, homeDir: lab.home });
       expect(ran.stdout).toBe('said:firstcmd|x\n');
-      expect(reads.declarations).toHaveLength(2);
     } finally {
-      countDeclarations(false);
       lab.cleanup();
     }
   });

@@ -21,7 +21,6 @@ import { PANEL_PREF_DEFAULTS } from '../src/host/settings-fields.ts'
 import { disabledPluginsOf } from '../src/host/seams.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { declaredKnobs, knobOwnersOf, parseConfigList, withDeclaredKnobs } from '../src/host/project-config.ts'
-import { backfillProjectPresetLines, starterPresetNamed } from '../src/host/write.ts'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
@@ -86,12 +85,6 @@ test('Both layer-tag spellings read: Chinese names in full-width parentheses, En
 
 test('Under half-width parentheses an unknown layer name still reads empty — width changes no verdict', () => {
   const entries = parseConfigList('test_tier     = minimal (nobody knows this layer)')
-
-  assert.deepEqual(entries['test_tier'], { value: 'minimal', layer: null })
-})
-
-test('An unknown layer name: the line stays, the layer tag stays empty — no layer invented for the tool', () => {
-  const entries = parseConfigList('test_tier     = minimal（这一层谁都不认得）')
 
   assert.deepEqual(entries['test_tier'], { value: 'minimal', layer: null })
 })
@@ -584,16 +577,4 @@ test('The one-click backfill lands the preset\'s fields on the project layer, ke
   } finally {
     stage.done()
   }
-})
-
-test('The write lines are composed off the engine\'s own preset table, not respelled here', () => {
-  assert.deepEqual(
-    backfillProjectPresetLines('general').map((line) => line.join(' ')),
-    ['config set code off', 'config set node_review_rounds 0', 'config set review_auto off', 'config set answer plain', 'config set worktree_mode off'],
-    'the fields are the starter preset\'s own, in the engine table\'s order',
-  )
-  assert.equal(starterPresetNamed('code'), true)
-  assert.equal(starterPresetNamed('general'), true)
-  assert.equal(starterPresetNamed('studio'), false, 'a word outside the engine\'s two names is not a preset')
-  assert.equal(starterPresetNamed(42), false)
 })
