@@ -83,9 +83,6 @@ const VALID_NODE_RESULTS: readonly NodeResult[] = ['completed', 'failed', 'stopp
  * a plugin knob that takes the line layer) is a chain knob: the chain reads it with its own fall-through
  * to the project layer, and it is not folded here — the verbs that print a whole set lay the chain's
  * answer on top (`cycleParallel`, `cycleModel`).
- *
- * The table is derived on first use rather than at import time: this module and `config.ts` import each
- * other, so a module-scope read of the knob list would run before that cell exists.
  */
 type PolicyKind = 'integer' | 'word';
 type PolicySpec = { kind: PolicyKind; values?: readonly string[]; default: string | number | null };
@@ -143,12 +140,10 @@ function policyDefaults(): Record<string, string | number> {
 
 /** The reading of state.json the whole engine shares: the whole document, and its `cycles` table normalized into line records. */
 export interface StateLedger {
-  /** The whole document object of state.json: the lines own only the `cycles` table, and every other top-level key is carried back as it was. */
   data: Record<string, unknown>;
   cycles: CycleRecord[];
 }
 
-/** Whether one cell of the `cycles` table is a line record: a JSON object (an array or a bare word is not). */
 function isCycleRecord(value: unknown): value is CycleRecord {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -160,15 +155,12 @@ function isCycleRecord(value: unknown): value is CycleRecord {
  *
  * The whole document is handed back (the lines own only the `cycles` table, every other top-level key
  * is carried back as it was), and the table is normalized in place: a missing or non-list `cycles` is
- * an empty table, and entries that are not line records are dropped. Those cells cannot be read as
- * lines, and the read side keeps that kind of silence everywhere else — dropping them here is what
- * keeps a hand-edited table from crashing one reader while the other looks past it.
+ * an empty table, and entries that are not line records are dropped — which keeps a hand-edited table
+ * from crashing one reader while the other looks past it.
  *
- * One shape is refused rather than normalized: a document whose top level is not a JSON object (an
- * array, a bare word, a number, `null`) is not a record at all. Reading it as an empty table would
- * hand every reader "nothing is held" from a document that says nothing of the kind — and a reader
- * that acts on that (the temp sweep) would delete what a line holds. So the gate is here, once: every
- * reader meets the same answer, and no reader has a reason to judge the shape a second time.
+ * One shape is refused rather than normalized: a document whose top level is not a JSON object is not
+ * a record at all. Reading it as an empty table would hand every reader "nothing is held", and a reader
+ * that acts on that (the temp sweep) would delete what a line holds — so the gate is here, once.
  */
 export async function readStateLedger(paths: RecordPaths): Promise<StateLedger> {
   const read = await readJsonFile(paths.stateJson, 'state.json');
@@ -404,14 +396,13 @@ export function holdingCycles(ledger: StateLedger, nodeId: string): CycleRecord[
   return ledger.cycles.filter((record) => holdingIds(record).includes(nodeId));
 }
 
-/** Parse one policy value by kind: whether a value belongs to its kind, and what it reads as in the record's own domain — `undefined` when it does not. The one gate both sides of the line layer come through: the read side (`cyclePolicy`) takes a value that fails as never written, the write side (`policyValueForRecord`) refuses with its own sentence — one judgement, two faces. Both branches are the settings chain's own gate (`parseConfigValue`), so the spellings a write takes are exactly the spellings a read takes. */
+/** Parse one policy value by kind, `undefined` when it does not parse: the one gate both sides of the line layer come through (the read side takes a failure as never written, the write side refuses), and both branches are the settings chain's own gate (`parseConfigValue`), so a write takes exactly the spellings a read takes. */
 function parsePolicyValue(kind: PolicyKind, value: unknown, values?: readonly string[]): string | number | undefined {
   if (kind === 'integer') {
     // The integer branch of the gate only ever answers a number (a boolean never becomes one); the wide
     // ConfigValue union is the settings chain's, not what this branch hands back.
     return parseConfigValue('integer', value) as number | null ?? undefined;
   }
-  // The word branch only ever answers a word of the vocabulary it was given.
   return parseConfigValue('word', value, values) as string | null ?? undefined;
 }
 
@@ -765,14 +756,10 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
     return readStateLedger(paths);
   }
 
-  /** Write state.json: the whole document is written back as it was (only the cycles table is changed), in construction order (state is not sorted). */
   async function writeState(ledger: StateLedger): Promise<void> {
     await writeStateLedger(paths, ledger);
   }
 
-  /**
-   * The block both set-up verbs share: the id must be unused, and no key beyond what was stated lands.
-   */
   function createEntry(ledger: StateLedger, input: CycleCreateInput, now: SecondsTimestamp): CycleRecord {
     if (ledger.cycles.some((record) => record.id === input.id)) {
       throw new Error(`cycle "${input.id}" already exists`);
@@ -917,9 +904,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
           policies.parallel = stated;
           entry.policies = policies;
         }
-        // The line's subgraph is exactly what it was told to color: ownership is explicit from birth.
         setNodes(entry, keys);
-        // The opening pins come out of that subgraph, ready ones first, as many as the width allows.
         const busy = nodesHeldElsewhere(ledger, null);
         const ranked = rankedReadyNodes(nodes, busy, keys).slice(0, cap);
         if (ranked.length === 0) {
@@ -929,12 +914,10 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
               'dependencies are delivered, or deliver the blockers first.',
           );
         }
-        // The nodes the starting line pins; the claim timestamp is the moment the line was set up.
         setHolding(
           entry,
           ranked.map((uid) => ({ id: uid, since: entry.created_at })),
         );
-        // The default-line pointer is explicit from here on: this line is where an unnamed call lands.
         ledger.data['current'] = entry.id;
         await writeState(ledger);
         return viewOf(entry);
@@ -1025,8 +1008,6 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
 
     async list(): Promise<CycleRecord[]> {
       const { cycles } = await readState();
-      // The reading hands back the canonical shape: the old bare-id holding shape reads as since null,
-      // and the on-disk bytes are not touched.
       return cycles.map((record) => viewOf(record));
     },
 
@@ -1034,7 +1015,6 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
       const ledger = await readState();
       const pick = resolveDefaultCycle(ledger);
       if (pick.kind === 'several') {
-        // Several lines holding nodes at once: it has to be named, never picked for the caller.
         throw new Error(`several running cycles: continue which one? ${JSON.stringify(pick.ids)}`);
       }
       if (pick.kind === 'none') return null;
@@ -1115,8 +1095,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
     },
 
     async hold(id: string, nodes: string | readonly string[]): Promise<CycleRecord> {
-      // One claim or a batch of them: the caller's own words are read the same way, and the write is
-      // one record either way. The whole batch lands or none of it does — a node another line holds,
+      // One claim or a batch: the whole batch lands or none of it does — a node another line holds,
       // or one colored into another line's subgraph, stops the call before anything is written.
       const wanted = (typeof nodes === 'string' ? [nodes] : [...nodes]).filter((node) => node !== '');
       if (wanted.length === 0) {

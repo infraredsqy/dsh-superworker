@@ -13,98 +13,81 @@ import type { CyclePolicies, CycleRecord } from './types.ts';
 
 /**
  * Settings: reading and writing along one resolution chain — the same set of knobs is written on the
- * narrower layer and resolved by the chain into the value in use.
- *
- * The layers of the chain, narrowest first; narrow overrides wide, whoever states it first wins:
+ * narrower layer and resolved by the chain into the value in use. The layers, narrowest first;
+ * narrow overrides wide, whoever states it first wins:
  *
  *     node      `<root>/.superworker/nodes/<id>/config.json`   one node's own round
- *     cycle     the `policies` slot of the line record one work line
- *     project   `<root>/.superworker/config.json`             travels with the project (init lands the starter preset's fields there)
- *     global    `<home>/.superworker/config.json`             travels with this machine (nobody generates it for you)
- *     builtin   the `default` of the knob list       where it lands when nobody said anything
+ *     cycle     the `policies` slot of the line record         one work line
+ *     project   `<root>/.superworker/config.json`              travels with the project (init lands the starter preset's fields there)
+ *     global    `<home>/.superworker/config.json`              travels with this machine (nobody generates it for you)
+ *     builtin   the `default` of the knob list                 where it lands when nobody said anything
  *
- * How the four verbs divide the work:
+ * The four verbs divide the work: `set` / `unset` land on exactly one layer **named by the caller** —
+ * there is no default layer, because a hidden default is the easiest way to change a setting in the
+ * wrong place; naming none, naming two, a line / node id that does not exist, or a layer the knob does
+ * not accept is refused on the spot (nothing is created for the caller; that refusal names the layers
+ * the knob does accept). `get` / `list` read the chain from the widest layer inward, stopping at the
+ * layer the caller named (`at`) — the two wide layers when nothing was named — and hand back
+ * `{ value, source }`: `source` says which layer the value in force came from, and `builtin` says
+ * nobody on the chain stated anything. A `{ node }` read resolves its id the way a write does
+ * (`node_not_found` off the graph) and is placed on the one line holding that node — no holder skips
+ * the line layer, and a record putting one node in two lines' hands is refused by name instead of
+ * guessed past; a node on the graph with no settings file of its own is no error, that layer states
+ * nothing and the reading goes on below it. Every verb takes an optional directory to work in; it has
+ * to hold a `.superworker` of its own and is never guessed upward to a wider directory — a fork-mode
+ * node's worktree carries no `.superworker` (the records stay out of every repository), so the agent
+ * there is told the directory is not a superworker project instead of being handed the main tree's
+ * settings. A relative path is resolved against the process's current directory.
  *
- * - `set` / `unset` land on exactly one layer, and that layer is **named** by the caller — there is no
- *   default layer, because a hidden default is the easiest way to change a setting in the wrong place.
- *   The four spellings are `{ project: true }`, `{ global: true }`, `{ cycle: '<line id>' }` and
- *   `{ node: '<node id>' }`; naming none, or naming two, is refused on the spot. A line id or a node id
- *   that does not exist is refused as well (nothing is created for the caller), and so is a layer the
- *   knob does not accept — that refusal names the layers it does accept.
- * - `get` reads one setting and hands back `{ value, source }`; `list` reads every setting and hands
- *   back the same pair per key. Both read the chain from the widest layer inward and stop at the layer
- *   the caller named (`at`), the two wide layers when nothing was named; `source` says which layer the
- *   value in force came from, and `builtin` says nobody on the chain stated anything (the declaration's
- *   default is in force — see the defaults rule below). The line layer sits between the project layer
- *   and a node's own: a `{ node }` read is placed on the one line holding that node — no holder means
- *   the node has no line-layer value and the line layer is skipped, and a record putting one node in
- *   two lines' hands is refused by name instead of guessed past. A `{ node }` read resolves its id the
- *   way a write does: an id that is not on the graph is refused `node_not_found`, while a node on the
- *   graph with no settings file of its own is no error — that layer states nothing and the reading goes
- *   on below it.
- * - Every verb takes an optional directory to work in. Left out, the handle's own project root is
- *   used; either way that directory has to hold a `.superworker` of its own — a directory that is not a superworker
- *   project root is refused outright, never guessed upward to a wider directory. A fork-mode node works
- *   in a worktree of its own, and that checkout carries no `.superworker` (the records stay out of every
- *   repository), so the agent there is told the directory is not a superworker project instead of being handed
- *   the main tree's settings. A relative path is resolved against the process's current directory.
+ * There are only five kinds: `number` (a positive numeric value), `integer` (a positive integer),
+ * `count` (a non-negative whole number, or the single word `unlimited` for "no bound at all"), `word`
+ * (a word from a vocabulary), `switch` (on / off). The read side and the write side go through the
+ * same gate (`parseConfigValue`, then the knob's `parseKnobValue`), so the boundary of a kind is
+ * written once: number / integer take positive values only (a layer file carrying 0 or a negative is
+ * skipped exactly as `set` refuses it); `count` is the one kind that takes 0 — the stated 0 is a
+ * value in force ("this many, and that is none"), never the alias of an absence, while `unset` stays
+ * the way a layer says nothing, so a count's 0, `unlimited` and unset are three different answers;
+ * for a non-switch kind writing `off` is refused just like any word outside the vocabulary — taking a
+ * layer off is the job of `unset`. A knob may raise its own floor above the kind's 0 (`floor` on its
+ * cell); the knob gate applies it wherever the kind gate runs, and a count with no floor carries the
+ * kind's three answers unchanged.
  *
- * There are only five kinds: `number` (a positive numeric value), `integer` (a positive integer), `count`
- * (a non-negative whole number, or the single word `unlimited` for "no bound at all"), `word` (a
- * word from a vocabulary), `switch` (on / off). The read side and the write side go through the same
- * `parseConfigValue` — a JSON value read from disk and a string handed in by a word pass the
- * same gate, so the boundary of a kind is written once, positivity included: number / integer take
- * positive values only (0 would put every reading over the bound), and a layer file carrying 0 or a
- * negative number is skipped on the read side exactly as `set` refuses it. `count` is the one kind
- * that takes 0: there the stated 0 is "this many, and that is none" — a value in force, never the
- * alias of an absence — and `unlimited` states a bound that is not there at all, while `unset` still
- * means "this layer says nothing" and falls through to the layer below or the factory default. The
- * write side has one extra
- * rule: `off` is a value for a switch, and for a non-switch kind writing `off` is refused just like
- * writing any other word outside the vocabulary — taking a layer off is the job of `unset`. A knob
- * may also raise its own floor above the kind's 0 (`floor` on its cell): the knob gate
- * (`parseKnobValue`) applies it wherever the kind gate runs, so a stated value below the floor is
- * refused on a write exactly as it is skipped on a read; a count with no floor carries the kind's
- * three answers unchanged.
+ * Which layers each knob accepts is stated in its own cell: a built-in setting governs the whole
+ * project or the whole machine, so it takes only the project / global layers; a knob a plugin declares
+ * is read along the whole chain, taking all four layers by default, and a declaration that narrows it
+ * is followed. `set` / `unset` refuse a layer the knob does not take, naming the layers it does take,
+ * and `get` refuses the same way; `list` has no key to refuse, so it shows the chain up to the named
+ * layer — a knob that does not take that layer is shown from the layer below it. The line record's own
+ * policy keys (`when_shelved` / `model`) ride in its `policies` slot and are written by
+ * `ledger.cycles.setPolicy`; `parallel` takes both wide layers as well, so the chain answers it and no
+ * fold sees it. This module does not know them.
  *
- * Which layers each knob accepts is stated in its own cell: a built-in setting governs the whole project
- * or the whole machine, so it takes only the project / global layers; a knob a plugin declares is read by
- * the host along the whole chain, taking all four layers by default, and a declaration that narrows it is
- * followed. `set` / `unset` refuse a layer the knob does not take, naming the layers it does take, and
- * `get` refuses the same way; `list` has no key to refuse, so it shows the chain up to the named layer — a
- * knob that does not take that layer is shown from the layer below it. The line record's own policy keys
- * (`when_shelved` / `model`) ride in its `policies` slot and are written by `ledger.cycles.setPolicy`;
- * `parallel` takes both wide layers as well, so the chain answers it and no fold sees it. This module
- * does not know them.
- *
- * Defaults: every setting the engine declares carries one — a literal, or a function of the project root
- * when the answer is worked out per project (the worktree mode follows whether the project has a `.git`).
- * A core declaration that carries none, or carries a `null`, is refused the moment the list is merged,
- * naming the setting, so no core reading runs into "not configured": the factory value is always there
- * and its source is `builtin`. A plugin declaration is not put through that gate, but its cells state a
- * default too: there `null` is the spelling for "no factory value", its way of saying "this line was never
- * set up", and `null` stays a reading (the plugin knob reader keeps that meaning); a cell that leaves the
- * key out is turned away where the declaration is read. A declared default that is not of its own
- * kind is a broken cell: the cell does not enter the list, the knob then reads as unknown, and — because a
- * broken cell is a declaration problem — the whole plugin it belongs to takes no part (its close-time work
- * is skipped) until the cell is fixed; doctor names the plugin and the knob. A malformed declaration never
- * stops a settings verb or a dispatch: the read side keeps answering for every knob that can be honoured.
+ * Defaults: every setting the engine declares carries one — a literal, or a function of the project
+ * root when the answer is worked out per project (the worktree mode follows whether the project has a
+ * `.git`). A core declaration that carries none, or carries a `null`, is refused the moment the list
+ * is merged, naming the setting, so no core reading runs into "not configured": the factory value is
+ * always there and its source is `builtin`. A plugin declaration is not put through that gate, but
+ * `null` in its cells is the spelling for "no factory value" and stays a reading; a declared default
+ * that is not of its own kind is a broken cell — the cell does not enter the list, the knob reads as
+ * unknown, and the whole plugin it belongs to takes no part until the cell is fixed (doctor names the
+ * plugin and the knob). A malformed declaration never stops a settings verb or a dispatch: the read
+ * side keeps answering for every knob that can be honoured.
  *
  * Only two kinds of thing stop a reading: the caller's pointer — a layer the knob does not accept, or
  * a line / node id that is not on the record — and a layer file that cannot be read or parsed.
  * Everything else about the files is silent, because none of it changes a reading: an unknown name (a
- * plugin was removed, a key was renamed), a known name sitting in a layer that does not take it, and a
- * value that is not of its kind are all skipped — the value that counts is the next layer's, or the
+ * plugin was removed, a key was renamed), a known name sitting in a layer that does not take it, and
+ * a value that is not of its kind are all skipped — the value that counts is the next layer's, or the
  * declaration's default. The write side is where those mistakes are caught: `set` refuses the wrong
- * layer, the unknown name and the value of the wrong kind, so a file carrying one of them was edited by
- * hand and the person who edited it knows which layer it went into.
+ * layer, the unknown name and the value of the wrong kind, so a file carrying one of them was edited
+ * by hand.
  *
- * Writing the line layer: the `policies` slot of `state.json` is written from this one place
- * (`ledger.cycles.setPolicy` goes through the same slot), read and rewritten as a whole document, holding
- * the record tree's lock throughout, past the init gate first. Writing the machine
- * layer is one record
- * file's write under the lock of the record directory it lives in (`<home>/.superworker/meta/ledger.lock`) — the
- * same protocol, its own file, never the project tree's.
+ * Writing the line layer goes through the `policies` slot of the line's record in `state.json` from
+ * this one place (`ledger.cycles.setPolicy` goes through the same slot), read and rewritten as a whole
+ * document, past the init gate first, holding the record tree's lock throughout. Writing the machine
+ * layer is one record file's write under the lock of the record directory it lives in
+ * (`<home>/.superworker/meta/ledger.lock`) — the same protocol, its own file, never the project
+ * tree's.
  */
 
 /** A setting value: word, number, true/false. */
@@ -297,17 +280,13 @@ function defaultFits(spec: KnobSpec): boolean {
 }
 
 /**
- * The declaration gate: a setting the engine declares carries a factory value, written down or worked
- * out from the project root. A declaration that leaves it out is refused right here, at the moment the
- * list is merged, and the refusal names the setting; a literal that is not of its own kind is refused
- * the same way. A `null` default is refused too — unless the knob's absence is itself a reading: a knob
- * that takes no wide layer has no wide reader to reach, and a free-word knob has no vocabulary to fall
- * back into (see `KnobSpec.default`).
- *
- * A plugin declaration is not put through that gate, but its cells state a default too — `null` is its
- * spelling for "no factory value" (see `KnobSpec.default`), and a cell that leaves the key out is turned
- * away where the declaration is read. The kind of a declared default is judged where the declaration is
- * read (`declaredKnobSpecs`): a cell that cannot be honoured keeps out of the list, and doctor says why.
+ * The declaration gate: a setting the engine declares carries a factory value — written down or
+ * worked out from the project root — and a declaration that leaves it out, states `null` (unless the
+ * knob's absence is itself a reading — see `KnobSpec.default`), or states a literal that is not of
+ * its own kind is refused right here, at the moment the list is merged, naming the setting. A plugin
+ * declaration is not put through this gate: `null` keeps its "no factory value" meaning, and the kind
+ * of a declared default is judged where the declaration is read (`declaredKnobSpecs`) — a cell that
+ * cannot be honoured keeps out of the list, and doctor says why.
  */
 export function assertDefault(
   name: string,
@@ -323,11 +302,9 @@ export function assertDefault(
   }
   if (stated === null) {
     if (declaredBy === 'plugin') return;
-    // Two shapes of absence are a reading rather than a gap. A knob that takes no wide layer has no
-    // wide reader at all, so "no factory value" never reaches one. A free-word knob — a vocabulary of
-    // any word — has no finite set to fall back into, so on every layer it takes, absence is the
-    // answer; the line's model route is the one such cell, and what is in force then comes from the
-    // call and the host's own default.
+    // Two shapes of absence are a reading rather than a gap (see `KnobSpec.default`): a knob that
+    // takes no wide layer has no wide reader to reach, and a free-word knob has no vocabulary to
+    // fall back into — the line's model route is the one such cell.
     if (!acceptedLayers(spec).some((layer) => layer === 'project' || layer === 'global')) return;
     if (spec.kind === 'word' && spec.values === undefined) return;
     throw new TypeError(
@@ -727,7 +704,7 @@ async function readLayerValues(
   return mergeLayerValues(data as Record<string, unknown>, specs, layer, read.numberLiterals);
 }
 
-/** The line layer: the knobs recognised in the `policies` slot, read loosely — an unrecognised value counts as unsaid (the old rule of the state record). */
+/** The line layer: the knobs recognised in the `policies` slot, read loosely — an unrecognised value counts as unsaid. */
 function cycleLayerValues(
   policies: unknown,
   specs: Readonly<Record<string, KnobSpec>>,
@@ -1156,8 +1133,7 @@ export interface WorktreeModeOptions {
 /**
  * This project's worktree mode right now: the `worktree_mode` knob read through the whole chain of
  * this module (the factory default is worked out per project — `fork` in a git project, `off`
- * otherwise). `reuse` is refused on the spot: this engine has the `off` and `fork` modes, and the
- * `reuse` mode is not built here yet — the mode is handed back instead of a pool being kept.
+ * otherwise). `reuse` is refused on the spot: this engine works in the `off` and `fork` modes.
  */
 export async function worktreeModeOf(
   root: string,

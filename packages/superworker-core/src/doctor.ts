@@ -36,14 +36,12 @@ import { starterPresetStanding } from './presets';
  * timing gates; the criteria here are this module's own.
  */
 
-/** One check of doctor. */
 export interface DoctorCheck {
   name: string;
   ok: boolean;
   detail?: string;
 }
 
-/** The check-up report of doctor. */
 export interface DoctorReport {
   ok: boolean;
   checks: DoctorCheck[];
@@ -301,7 +299,7 @@ export async function mergeDriverCheck(
 /**
  * The cells about which directory holds this workspace's records, and whether a move is possible.
  *
- * The pipeline's records used to live under another directory name. A workspace that has not been
+ * A workspace that has not been
  * moved forward is not broken — its records are all there — but this plugin reads one directory only,
  * so the panel is blank and the agent's words answer about records that are not the ones on disk. The
  * cell says which of the two situations the workspace is in and what moves it forward.
@@ -374,9 +372,8 @@ export const LEGACY_CYCLE_KIND_HINT =
   'Legacy cycle field "kind" detected; cycle.kind has been retired — manage code-engineering plugins via the "code" knob.';
 
 /**
- * The migration hint for a project config that states no explicit `code` setting — the shape a
- * project was born with before the starter presets existed. Fixed sentence, and again a hint: the
- * chain answers from the factory cells until the project states its own.
+ * The migration hint for a project config that states no explicit `code` setting. Fixed sentence,
+ * and again a hint: the chain answers from the factory cells until the project states its own.
  */
 export const MISSING_CODE_HINT =
   'Project config has no explicit "code" setting; set "code" (on/off) or apply a starter preset to decouple from global defaults.';

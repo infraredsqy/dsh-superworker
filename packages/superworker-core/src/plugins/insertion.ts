@@ -79,7 +79,6 @@ export async function applyInsertion(
 ): Promise<AppliedInsertion> {
   const paths: RecordPaths = recordPaths(root);
 
-  // The text is evaluated first: if the builder throws here, nothing has landed on the graph.
   const described = await offer.specOf(NEW_NODE);
   if (typeof described !== 'string') {
     throw new TypeError(`\`spec_of\` must return the node's text as a string, got ${typeof described}`);

@@ -93,13 +93,11 @@ export interface DagUpdateInput {
   weight?: NodeWeight;
 }
 
-/** The choices when removing a node. */
 export interface DagRemoveOptions {
   /** Force the removal even when other nodes depend on it (the dependency edges are torn down with it). */
   force?: boolean;
 }
 
-/** The filter of list: by status, by readiness, and a limit. */
 export interface DagListFilter {
   status?: NodeStatus[];
   /** Ready ones only (the node itself is todo and every dependency is completed). */
@@ -107,7 +105,6 @@ export interface DagListFilter {
   limit?: number;
 }
 
-/** The choices of search. */
 export interface DagSearchOptions {
   /** Search only nodes that are not finished. */
   activeOnly?: boolean;
@@ -167,7 +164,6 @@ export interface DagSearchHit {
   snippet?: string;
 }
 
-/** The report of validate: cycles, dangling references, duplicate edges and isolated nodes. */
 export interface DagValidationReport {
   ok: boolean;
   total: number;
@@ -184,7 +180,6 @@ export interface DagValidationReport {
  *  and without handing it back the caller cannot reach any following verb. */
 export type AddedNode = NodeRecord & { id: string };
 
-/** The choices of the node detail: whether the extended fields are read as well. */
 export interface DagInfoOptions {
   /** Read the extended fields too: the two timestamps and the status of every edge's other end. */
   verbose?: boolean;

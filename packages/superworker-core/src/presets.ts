@@ -1,39 +1,18 @@
 /**
- * The starter presets: the two field tables a new workspace is born with, the one knob naming the
- * machine's own default, the tolerant read of that knob, and the read-only standing of one project
- * against the preset in force.
+ * The starter presets: the two field tables a new workspace is born with, the machine knob naming the
+ * default one, and the read-only standing of one project against the preset in force.
  *
- * - **Two presets, written out whole.** `code` is the code-engineering starter, `general` the
- *   office / general one (the factory default: see `DEFAULT_STARTER_PRESET`). Each names the
- *   fields that say how the project's work runs —
- *   `code` (the kit switch) and `node_review_rounds` (the per-node review ceiling) — and
- *   `general` also sets `worktree_mode` to `off` so office tasks work on the main tree without
- *   per-node worktrees; every other knob (including `answer` and `review_auto`) keeps its own
- *   cell or factory default.
- *   The tables are the one spelling of "what a starter carries": `init` lands them, the standing
- *   reads them, and a caller that shows the choices (`STARTER_PRESET_NAMES`) reads them here.
+ * - **Two presets, written out whole.** `code` is the code-engineering starter, `general` the office /
+ *   general one (the factory default: see `DEFAULT_STARTER_PRESET`). The tables are the one spelling of
+ *   "what a starter carries": `init` lands them, the standing reads them, and a caller that shows the
+ *   choices (`STARTER_PRESET_NAMES`) reads them here.
  * - **`init` lands the fields explicitly, once.** A fresh (or force-reset) `.superworker/config.json`
- *   carries the preset's fields as ordinary settings, so the project is decoupled from the
- *   global starter preset from birth: later switching the machine's default never reaches back into
- *   an existing project. An existing `config.json` is never touched by this landing — `config set`
- *   is the only writer afterwards.
- * - **The machine's own default is one knob.** `starter_preset` (word: `code` / `general`, the
- *   factory default: see `DEFAULT_STARTER_PRESET`) takes the machine layer alone; `config set
- *   starter_preset general --global` is how a
- *   person switches what *new* workspaces start with. Reading it for the landing tolerates a machine
- *   layer that cannot be read: `init` is the bottom line and does not refuse over it, so the raw
- *   read answers the factory default instead of throwing (the strict chain read answers the same for
- *   a sound file).
- * - **The standing is read-only.** `starterPresetStanding` hands the structured facts a host
- *   needs — whether the project's explicit preset fields differ from the current global starter
- *   preset, whether the project config carries no explicit `code` setting, and whether the config
- *   file is there but no document could be taken from it — plus the two names (the global one in
- *   force, the preset the project states, if either). The facts are compared at
- *   the explicit layer: a field the project does not state differs from the preset's value, and an
- *   explicit `code` setting is one the switch kind honours (`on` / `off`). A project config that
- *   cannot be read or parsed states nothing — the same tolerance the settings chain's host-side
- *   readers keep — and says so (`configUnreadable`): a fact judged over a file nobody can read
- *   would misreport, so the readers that act on it ask this one first.
+ *   carries the preset's fields as ordinary settings, so the project is decoupled from the machine's
+ *   default from birth: later switching it never reaches back into an existing project. An existing
+ *   `config.json` is never touched by the landing — `config set` is the only writer afterwards.
+ * - **The machine's own default is one knob.** `starter_preset` takes the machine layer alone; reading
+ *   it for the landing tolerates a machine layer that cannot be read — `init` is the bottom line and
+ *   does not refuse over it, so the raw read answers the factory default instead of throwing.
  */
 import { readJsonFile, jsonBytes, utf8Text } from './jsonio.ts';
 import { globalConfigPath, recordPaths } from './paths.ts';

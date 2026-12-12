@@ -238,10 +238,6 @@ export async function updateExcludeFile(
   try {
     bytes = await readFile(excludePath);
   } catch (error) {
-    // Only a file that is not there yet means "no exclude file": that reading is correct, and the
-    // line then goes into a fresh file. Any other read failure is not — folding it to `''` and
-    // rewriting the file would drop every other project's line, the accident the rule above exists
-    // to prevent. So the read is named as a failure, and nothing is written.
     if (!isMissingPath(error)) {
       return {
         reading: 'failed',
@@ -254,10 +250,6 @@ export async function updateExcludeFile(
     try {
       current = utf8Text(bytes);
     } catch {
-      // The file is there, but its bytes are not valid UTF-8: decoding it leniently would turn them
-      // into replacement characters, and writing the result back would destroy the user's own
-      // lines. Bytes this engine cannot re-encode are bytes it must not rewrite, so the reading is
-      // `failed`, the warning names the encoding, and the file is left exactly as it was.
       return {
         reading: 'failed',
         warning: excludeFailure(options.wording, excludePath, 'bytes'),
@@ -269,9 +261,6 @@ export async function updateExcludeFile(
     try {
       await atomicWriteBytes(excludePath, utf8Bytes(next));
     } catch (error) {
-      // git was asked and answered: the checkout and the file were both found, so this is a write
-      // that failed, not a checkout this engine could not see. The reading says so and the warning
-      // names the file and the reason.
       return {
         reading: 'failed',
         warning: excludeFailure(options.wording, excludePath, 'write', messageOf(error)),

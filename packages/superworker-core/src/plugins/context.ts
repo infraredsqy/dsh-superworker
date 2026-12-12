@@ -25,30 +25,25 @@ const BASE = pluginBase();
 
 /**
  * The host context: everything a plugin can see at one timing, and nothing outside this surface.
- * The caller reads the scene and hands it in — the line record, the node in hand, the ticket, the graph
- * snapshot — so the plugin gets no path of the record directory and no gate that would read the records
- * again, and therefore cannot read behind the project.
+ * The caller reads the scene and hands it in (the line record, the node in hand, the ticket, the graph
+ * snapshot), so a plugin gets no path into the record directory and cannot read behind the project.
  *
- * The two kinds of gate each have their own tolerance: an unreadable knob answers null, a number that cannot
- * be computed answers null, and a command that produces no text answers null as well — each failure leaves one
- * WARNING line (data, not stderr) and the main flow goes on as usual. Whether a command ran at all is a
- * separate question from what text it answered: `run` tells the two apart (`false` for one that did not run),
- * and a command that ran and answered no text is a command that ran. A number asked a second time gets the
- * first answer (the computing function runs once per round); a self-question that goes round in circles is
- * named and then treated as "none this round".
+ * The gates are tolerant: an unreadable knob, an uncomputable number and a command that answers no text
+ * all read as null, each failure leaving one WARNING line (data, not stderr) while the main flow goes on.
+ * Whether a command ran is a separate question from what text it answered — `run` tells the two apart —
+ * and a number asked twice gets the first answer (one computation per round); a self-question going round
+ * in circles is named and treated as "none this round".
  *
- * **One routing, two readers.** A plugin command is routed here once — find the word in the routing table,
- * load the implementation, cut argv by `keep_name`, call `main`, and read what it answered into the four
- * cells `ran / text / code / error`. This context's `capture` / `run` and `conductor.pluginCommand` both
- * read that one answer, so neither of them has to explain "it did not run" or "it ran without a word".
+ * **One routing, two readers.** A plugin command is routed here once (find the word in the routing table,
+ * load the implementation, cut argv by `keep_name`, call `main`, read the answer into `ran / text / code /
+ * error`); this context's `capture` / `run` and `conductor.pluginCommand` both read that one answer, so
+ * neither has to explain "it did not run" or "it ran without a word".
  */
 
 /**
- * The one spelling of the WARNING line on the tolerant path: `WARNING: plugin <name> <what went wrong>: <detail>`.
- * The line itself is the door module's (`doors.warnLine`), cited here rather than written a second
- * time — the timing door's failure line and this layer's are the same line, so a door and the context
- * around it cannot describe the same fault two ways. Exported from here because the readers of this
- * layer are where they already look for it.
+ * The one spelling of the WARNING line (`WARNING: plugin <name> <what went wrong>: <detail>`), the door
+ * module's own (`doors.warnLine`), cited rather than re-written so a door and this context cannot describe
+ * the same fault two ways. Exported from here because this layer's readers already look for it here.
  */
 export { warnLine };
 
@@ -218,20 +213,15 @@ export function createContext(options: ContextOptions): PluginContext {
   const cycle = options.cycle ?? {};
   const nodeId = options.nodeId ?? null;
   // The merged tables are read once per context (a table should not shift within one timing); a context
-  // built on the round's assembly reads the assembly's own copy, which is one for the whole round.
-  //
-  // A context built on bare folders must be told the core's words here and now: refused before a single
-  // table is read, so the caller learns it on this call rather than on the first `capture` — and never
-  // quietly gets a routing table that subtracts nothing (`tablesOf` asks the same guard where it builds
-  // that table, which is what narrows the type).
+  // built on the round's assembly reads the assembly's own copy, one for the whole round. A context built
+  // on bare folders must be told the core's words here and now — refused before any table is read, so the
+  // caller learns it on this call rather than on the first `capture` (`tablesOf` asks the same guard).
   if (options.assembly === undefined) requiredCoreWords('createContext', options.coreWords);
   const tables = tablesOf(options);
 
-  // The names the declarations state, usable or not, come off the same table read above: the merged
-  // reading table has already dropped the ones whose source nobody serves, and `reading` has to tell a
-  // key nobody declared apart from one declared but unserved. One scan of one folder set — the
-  // assembly's when the round handed one in, the folders in hand otherwise — so the two sides cannot
-  // disagree about which folders answered.
+  // Off the same table read above: the merged reading table has dropped the keys nobody serves, and
+  // `reading` has to tell a key nobody declared apart from one declared but unserved — one scan of one
+  // folder set, so the two sides cannot disagree about which folders answered.
 
   // Knobs: the whole chain is read once and cached for this round (a value should not shift within one timing).
   let chain: Promise<Record<string, ConfigValue | null>> | null = null;
@@ -307,10 +297,8 @@ export function createContext(options: ContextOptions): PluginContext {
     sig: options.sig ?? null,
     dag: options.dag ?? { nodes: {} },
     target: options.target ?? null,
-    // Which project root a directory named on a command line acts on: the engine answers it in one
-    // place (`src/paths.ts`), and this is the one way a plugin's command surface reaches that
-    // answer. Nothing here re-spells the rule — a second copy would be the drift this seam exists to
-    // prevent.
+    // The engine answers "which project root does this directory act on" in one place (`src/paths.ts`);
+    // this cell is the one way a plugin's command surface reaches that answer — nothing here re-spells it.
     projectRootOf,
 
     async knob(name: string) {
@@ -322,11 +310,10 @@ export function createContext(options: ContextOptions): PluginContext {
     async reading(key: string) {
       if (key === '') return null;
       const cell = await cellFor(key);
-      // The ticket's own number is the answer for a key no declaration names at all: the caller is
-      // asking for the number the handoff carried under that name. A key a declaration does name but
-      // the registry took off (its `source` is not one the plugins serve) reads as unknown instead —
-      // the same reading `doctor` reports, so a shape gate cannot judge on a number doctor calls
-      // unserved. A ticket-sourced cell is the ticket's number by declaration.
+      // A key no declaration names at all answers the ticket's own number (what the handoff carried under
+      // that name); a key a declaration names but the registry took off (its `source` is unserved) reads as
+      // unknown — the same reading `doctor` reports, so a shape gate cannot judge on a number doctor calls
+      // unserved.
       if (cell === undefined) {
         return (await tables).declared.has(key) ? null : fromSig(options.sig ?? null, key);
       }

@@ -28,7 +28,6 @@ export interface SessionShow extends SessionNoteRecord {
   title: string;
 }
 
-/** The sessions namespace: reading session files and noting one, these three verbs. */
 export interface SessionsNamespace {
   /**
    * Every session file that can say something, by node, sorted by node id. A page that cannot be read
@@ -304,9 +303,9 @@ export function createSessionsNamespace(root: string): SessionsNamespace {
     },
 
     /*
-     * The one writer on the namespace. It takes the full node id as given: a prefix is an id a reader
-     * can say, and a note names the directory a node already has. Everything else — the lock, the
-     * carry-forward cleaning, the de-duplication by session id — belongs to `appendSessionNote`.
+     * The one writer on the namespace. It takes the full node id as given: a prefix is an id a
+     * reader can say, but a note names the directory a node already has. The lock, the
+     * carry-forward cleaning and the de-duplication by session id belong to `appendSessionNote`.
      */
     async note(node: string, role: SessionNoteRole, session: string): Promise<boolean> {
       return appendSessionNote(root, node, role, session);

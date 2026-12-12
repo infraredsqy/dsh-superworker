@@ -92,11 +92,9 @@ function mergeInstruction(
 }
 
 /**
- * One removal trace: the id, and the moment it left.
- *
- * A trace is the record of a fact, and nothing in the engine takes one back, so the fields follow the ordinary rules
- * and the timestamp takes the **earlier** side: two machines each removing the same entry differ only in the
- * timestamp, and whoever removed it first is when it left this record.
+ * One removal trace: the id, and the moment it left. A trace is the record of a fact, and nothing in
+ * the engine takes one back, so the fields follow the ordinary rules and the timestamp takes the
+ * **earlier** side (see the module note above).
  */
 function mergeTombstone(
   label: string,
@@ -133,7 +131,6 @@ const LATER_RESOLUTION: NewerSideOptions = {
       : 'resolved_at cannot order the two',
 };
 
-/** The resolution group: the side with the newer `resolved_at` wins the group as a whole; two timestamps that cannot be ordered need a person. */
 function resolution(
   label: string,
   key: string,

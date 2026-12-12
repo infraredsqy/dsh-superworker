@@ -5,9 +5,9 @@ import { TOP } from './table';
  * and group names the table's top carries, the two words about this process (`doctor`, `version`),
  * and the help word.
  *
- * A second copy of this list is how a plugin word the core really answers — `plan`, `cycle` — stayed in
- * the routing table while the router's own table answered it first: the word was swallowed in silence,
- * and doctor never reported the clash. One reader, one answer.
+ * A second copy of this list is how a plugin word the core really answers (`plan`, `cycle`) could
+ * stay in the routing table while the router's own table answers it first — swallowed in silence,
+ * never reported by doctor. One reader, one answer.
  *
  * Only the table's top is read here, never a single row: a row carries prose (descriptions, help), and
  * the host build inlines this layer into its own product — the words of the set are wanted, the prose

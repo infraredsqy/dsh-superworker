@@ -62,7 +62,6 @@ export function pyCompact(value: unknown): string {
   return `{${keys.map((key) => `${JSON.stringify(key)}: ${pyCompact(held[key])}`).join(', ')}}`;
 }
 
-/** One value in the two-space indented spelling. */
 export function pyIndented(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
@@ -83,15 +82,14 @@ export { messageOf };
 //
 // One table, in one place. `2` is "this line cannot be taken" — a usage refusal, a record that does
 // not fit the line, or a record that cannot be read at all (plan / settle / advance answer a read
-// failure here, as they always have); `3` is the session that could not be opened after the word
-// began (dispatch's failures after it began, a read failure included); `1` is everything else that
-// failed. A word's own code is the fallback. The code table only ever **tightens** a word's own
-// tier (`1` → `2`): it reaches the refusals the engine names with a `RecordError` code saying the line
-// does not fit, and it never lowers a word's own `2` or `3` into `1` — the four disk-failure codes
-// (`parse_failure`, `invalid_utf8`, `lock_timeout`, `invalid_config_file`) are deliberately absent
-// from it, so a record that cannot be read keeps the word's own tier. A failure the engine throws
-// as a plain `Error` (a record verb's "no such line", for one) never gets here either and keeps the
-// word's own code, so the same sentence can answer `2` from one word and `1` from another.
+// failure here); `3` is the session that could not be opened after the word began (dispatch's
+// failures after it began, a read failure included); `1` is everything else that failed. A word's own
+// code is the fallback. The code table only ever **tightens** a word's own tier (`1` → `2`), never
+// lowers it: the four disk-failure codes (`parse_failure`, `invalid_utf8`, `lock_timeout`,
+// `invalid_config_file`) are deliberately absent from it, and a failure the engine throws as a plain
+// `Error` (a record verb's "no such line", for one) never gets here either — so a record that cannot
+// be read keeps the word's own tier, and the same sentence can answer `2` from one word and `1` from
+// another.
 
 /** The three numbers this layer answers with. */
 export const EXIT = {
@@ -113,11 +111,8 @@ const WORD_EXIT_CODES: Readonly<Record<string, number>> = {
 };
 
 /**
- * The engine's own refusal codes → the code an answer takes. A line the record cannot accept is a
- * refusal like any other (`2`), even from a word whose own tier is `1`. The disk-failure codes are
- * absent on purpose: a record that cannot be read is not a refusal of the line — no line can be
- * taken at all — so those fall through to the word's own tier (`exitCodeOf` below), and the table
- * never answers below what the word itself answers.
+ * The engine's named-refusal codes → the code an answer takes. A line the record cannot accept is a
+ * refusal like any other (`2`), even from a word whose own tier is `1`.
  */
 const ERROR_EXIT_CODES: Readonly<Partial<Record<RecordErrorCode, number>>> = {
   unknown_key: EXIT.refused,
@@ -137,7 +132,7 @@ const ERROR_EXIT_CODES: Readonly<Partial<Record<RecordErrorCode, number>>> = {
 /**
  * The code one failed word answers with: the engine's named-refusal code when it has one (the table
  * above only tightens), else the word's own tier — a read failure of the records lands here, so
- * `plan` / `settle` / `advance` answer `2` and `dispatch` `3`, exactly as their catches used to.
+ * `plan` / `settle` / `advance` answer `2` and `dispatch` `3`.
  */
 export function exitCodeOf(verb: string, error: unknown): number {
   if (error instanceof RecordError) return ERROR_EXIT_CODES[error.code] ?? WORD_EXIT_CODES[verb] ?? EXIT.failed;
@@ -147,10 +142,9 @@ export function exitCodeOf(verb: string, error: unknown): number {
 // ── the one skeleton ────────────────────────────────────────────────────────
 
 /**
- * What one verb's body is handed: the parsed line, and the two things every word used to open for
- * itself — the project root it acts on and that project's engine handle. A word that answers without
- * a record (`version`, `dag help`, the merge driver) simply does not read them: opening a handle
- * touches no disk.
+ * What one verb's body is handed: the parsed line, the project root it acts on and that project's
+ * engine handle. A word that answers without a record (`version`, `dag help`, the merge driver)
+ * simply does not read them: opening a handle touches no disk.
  */
 export interface VerbScene extends VerbCall {
   /** The project root this word acts on: `--project`, else the caller's own (worktrees resolved). */
@@ -189,11 +183,6 @@ export function run(verb: string, body: VerbBody): VerbHandler {
   };
 }
 
-/**
- * The project root a word acts on: `paths.projectRootOf`, re-exported above — this layer's readers
- * import it from here, and the engine's package exit exports it from this module.
- */
-
 /** The engine handle of one project, opened on this call's own seams. */
 export function handleOf(root: string, io: WordsIO): Superworker {
   return open(root, {
@@ -206,8 +195,7 @@ export function handleOf(root: string, io: WordsIO): Superworker {
 
 /**
  * The word list of one cell that carries several words in one (`--on`, `--depends-on`, a batch row's
- * ids): comma-separated, empty words dropped. The name says what the cell is — the `tags` vocabulary
- * is retired, and nothing here filters by tag.
+ * ids): comma-separated, empty words dropped.
  */
 export function splitWords(text: unknown): string[] {
   return String(text).split(',').map((word) => word.trim()).filter((word) => word !== '');

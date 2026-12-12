@@ -106,7 +106,7 @@ const DEFAULT_MODE: NodeMode = 'auto';
 const DEFAULT_WEIGHT: NodeWeight = 'standard';
 const VALID_MODES: readonly NodeMode[] = ['auto', 'checkpoint', 'manual'];
 const VALID_WEIGHTS: readonly NodeWeight[] = ['light', 'standard'];
-/** The cells one batch row may carry; any other key is a typo the batch is refused for. Node-level tags are retired: a row carrying `tags` is one typo of that kind. */
+/** The cells one batch row may carry; any other key is a typo the batch is refused for. */
 const BATCH_ROW_KEYS: readonly string[] = ['ref', 'title', 'mode', 'weight', 'depends_on'];
 
 /** One row's string-array cell: anything but an array of strings is a bad row. */
@@ -825,10 +825,7 @@ export function createDagNamespace(root: string): DagNamespace {
         dependedBy.push(edge);
       }
 
-      // Both readings come off the graph layer's one ranking (the unfinished subgraph), exactly as
-      // `list` computes them; a shelved node is not ranked, so both read 0.
       const scores = rankScores(nodes, tables);
-      // A shelved node is out of play: it is not ranked and both readings are 0.
       const blocked = (node.status ?? 'todo') === 'shelved';
 
       const info: DagInfo = {
@@ -951,7 +948,6 @@ export function createDagNamespace(root: string): DagNamespace {
         if (body === null || !pattern.test(body)) continue;
         hits.push({ ...cells, match: 'spec', snippet: specSnippetOf(pattern, body) });
       }
-      // The default limit is 5, and a zero or negative one means no ceiling.
       const limit = options.limit ?? 5;
       return limit > 0 ? hits.slice(0, limit) : hits;
     },
@@ -1003,8 +999,8 @@ export function createDagNamespace(root: string): DagNamespace {
         .filter((entry) => filter.ready !== true || entry.ready);
 
       // The Eisenhower reading: importance first, urgency after; the ones with no score (completed
-      // and shelved) sink. The ordering itself is the graph layer's own; the cells it orders by are the
-      // ones the rows carry, so a row that emits no score ties at 0 like it always did.
+      // and shelved) sink. The ordering itself is the graph layer's own, run over the cells the rows
+      // carry, so a row that emits no score ties at 0.
       const orderScores: Pick<RankScores, 'urgency' | 'importance'> = {
         urgency: Object.create(null) as Record<string, number>,
         importance: Object.create(null) as Record<string, number>,

@@ -140,12 +140,7 @@ export function isBusyRemoval(error: unknown): boolean {
  * Remove a record file:
  * absent counts as removed already; on a standoff it backs off and retries at the step's
  * own cadence, and if the standoff is still there once the limit is reached the error is
- * handed out as it is.
- *
- * Both spellings of the standoff code are accepted, through the one reading above
- * (`isBusyRemoval`): some runtimes report "another process holds it" as a PermissionError
- * (EPERM/EACCES, the reading `isBusyPath` takes); Node on Windows spells the same share
- * violation EBUSY — taking only the former would not cover that brief standoff.
+ * handed out as it is. The standoff readings come from `isBusyRemoval` above.
  */
 export async function unlinkWithRetry(path: string): Promise<void> {
   for (let attempt = 1; ; attempt++) {

@@ -11,22 +11,16 @@ import { standInContext } from './standin';
 import type { PluginContext, PluginDeclaration, PluginFolder, PluginImplModule } from './types';
 
 /**
- * Doctor's strict face: every bad spot of the installed plugins, one sentence each — the shape and the
- * references of each declaration, name conflicts, a missing implementation entry and load failures, the
- * two ways skills disagree, a declared guide whose file is not on disk, a claimed source with no computing
- * function, the rehearsal a timing owes, and one real question put to every implementation against a
- * stand-in project.
- *
- * It throws nowhere along the way: a broken plugin comes back as a few lines of explanation. The tolerant
- * side of the same questions lives in `host.ts`, and both read the door contract out of `doors.ts`.
+ * Doctor's strict face: every bad spot of the installed plugins, one sentence each. It throws nowhere
+ * along the way — a broken plugin comes back as a few lines of explanation. The tolerant side of the
+ * same questions lives in `host.ts`, and both read the door contract out of `doors.ts`.
  */
 
 /**
  * Every bad spot of the plugins: the shape and the references of each declaration, name conflicts, a missing
  * implementation entry and load failures, the two ways skills disagree, a declared guide whose file is not on
  * disk, a claimed source with no computing function, and one real question put to every implementation against a
- * stand-in project. It hands back a list of
- * sentences and throws nowhere along the way — a broken plugin comes back as a few lines of explanation.
+ * stand-in project.
  */
 export async function verifyPlugins(folders: readonly PluginFolder[]): Promise<string[]> {
   const problems: string[] = [];

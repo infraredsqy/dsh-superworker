@@ -110,7 +110,6 @@ function cycleNodes(
   if (got !== UNDECIDED) return got;
   const ids = (value: unknown): string[] =>
     Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
-  // The one union rule (`unionList`): ids are compared by identity.
   const merged = unionList(ids(oursValue), ids(theirsValue), (mine, other) => mine === other);
   report.decide(`${label}: the colored subgraph takes the union (${merged.length} id(s))`);
   return merged;

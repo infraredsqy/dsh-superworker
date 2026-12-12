@@ -249,7 +249,7 @@ async function runGroupWord(groupSpec: WordSpec, rest: readonly string[], io: Wo
   // parse, so a `--help` before the verb answers — the verb's page when one is named, the group's
   // listing when none is — and a flag the group does not take is refused as unrecognized instead of
   // being silently dropped in front of the verb's own parse. The words after the verb belong to the
-  // verb's own line, as they always did.
+  // verb's own line.
   const at = rest.findIndex((word) => !word.startsWith('-'));
   const headWords = at < 0 ? rest : rest.slice(0, at);
   const head = headWords.length > 0 ? parse(groupSpec, headWords) : undefined;
@@ -398,8 +398,8 @@ export async function answer(argv: readonly string[], io: WordsIO): Promise<{ co
   // ── a word outside the table: an installed plugin may claim it ──────────────
   //
   // One scan of the plugin directory answers both questions this branch asks: whether the word is
-  // really a plugin's (it is then run through the plugin contract in this process, as a claimed word
-  // always was) and, when nobody claims it, the listing the refusal prints. A scan that cannot be
+  // really a plugin's (it is then run through the plugin contract in this process) and, when nobody
+  // claims it, the listing the refusal prints. A scan that cannot be
   // read — a plugins directory that will not open — answers "nothing installed", the same tolerance
   // the listing has, so the refusal below still answers instead of a throw leaving this layer: a
   // project whose own records are unreadable must not turn every misspelled word into a crash.
@@ -414,7 +414,7 @@ export async function answer(argv: readonly string[], io: WordsIO): Promise<{ co
   }
   const claimed = commandEntryOf(installed, verb);
   if (claimed !== undefined) {
-    // A claimed word runs exactly as it always did, its own failures included, through the same scan.
+    // A claimed word runs through the same scan, its own failures included.
     //
     // The engine's record read happens inside that run (the plugin's command gets a context built on
     // this project's graph), so a record that cannot be read arrives here as a throw. It is answered

@@ -24,9 +24,8 @@ export interface RecordOpenOptions {
   readonly homeDir?: string;
   /**
    * The plugin directory this handle scans: the option the call hands in wins over `SUPERWORKER_PLUGINS_DIR`,
-   * and both win over the default `<root>/plugins` (one folder per plugin). Left out, the reading is
-   * the one it has always been — the switch, then the project's own folder — so a caller that names
-   * nothing changes nothing.
+   * and both win over the default `<root>/plugins` (one folder per plugin). Left out: the switch, then
+   * the project's own folder — a caller that names nothing changes nothing.
    */
   readonly pluginsDir?: string;
   /** Plugin folder names disabled by the caller; omitted from scanning, hooks, commands, and knobs. */

@@ -11,31 +11,26 @@ import { implOf } from './scan';
  *     insertions(timing, ctx)   "is there anything to put into the graph now?" → a table of offers
  *     gates(timing, ctx)        "may the next step go?"                        → a table of reason sentences
  *
- * **Tolerant at runtime, strict in doctor.** A plugin that throws is not allowed to stop somebody else's
- * project: every failure turns into one WARNING line (data), that plugin produces nothing this round, and the
- * pipeline goes on as usual. `enable_knob` is gated here in one place: a switch that resolves to off skips this
- * plugin and nothing its implementation says counts; an unreadable switch counts as off — a plugin whose own
- * switch is broken is not a plugin that should be acting.
+ * Tolerant at runtime, strict in doctor: a plugin that throws is not allowed to stop somebody else's
+ * project — every failure turns into one WARNING line, that plugin produces nothing this round, and the
+ * pipeline goes on as usual. `enable_knob` is gated here in one place: a switch that resolves to off skips
+ * this plugin, and an unreadable switch counts as off — a plugin whose own switch is broken is not a
+ * plugin that should be acting.
  *
- * **`requires` is the dependency, gated in the same place, and it is transitive.** A declaration naming parent
- * plugins is asked only while every parent is installed (a disabled parent is not loaded, so it reads as
- * absent), usable, and on with its own `enable_knob` at the level in force — and the same question is walked
- * up the whole chain: a grandparent that is absent, broken, or off holds the door on the child just the same,
- * because a parent that cannot act this round is no parent to stand on. The walk carries a visited set, so a
- * `requires` cycle hand-written into two declarations ends after one pass instead of hanging the round. The
- * gate is silent — a dependency that does not hold skips the plugin this round without a word, because "the
- * workspace does not carry the code suite" is a shape of the workspace, not a fault of the plugin; only a
- * parent switch that cannot be *read* leaves a line, so the one anomaly worth naming is. The parent question
- * is asked **before** the plugin's own switch: a child whose dependency already fails never triggers its own
- * switch warning — the dependency is the reason it stayed silent, and no second line says otherwise.
+ * `requires` is the dependency, gated in the same place, and it is transitive: a parent that is absent
+ * (a disabled parent is not loaded, so it reads as absent), broken, or off holds the door on the child,
+ * and the same question is walked up the whole chain, with a visited set so a hand-written `requires`
+ * cycle ends after one pass. The gate is silent — the shape of the workspace is not a fault of the
+ * plugin; only a parent switch that cannot be read leaves a line. The parent question is asked before the
+ * plugin's own switch, so a child whose dependency already fails never triggers its own switch warning.
  *
- * An offer's shape is checked here, before the graph edit happens: a half offer that got into the edit would
- * only blow up in the edit once the close has landed, which is the one moment the pipeline cannot take back.
- * Each cell is checked by the type the edit will use, and one wrong cell spends this plugin's round (one
- * warning naming the cell), on the same footing as throwing.
+ * An offer's shape is checked here, before the graph edit happens: a half offer that got into the edit
+ * would only blow up in the edit once the close has landed, which is the one moment the pipeline cannot
+ * take back. Each wrong cell spends this plugin's round (one warning naming the cell), on the same
+ * footing as throwing.
  *
  * "None this round" is read from the door contract (`doors.ts`) — the same tolerance doctor's stand-in
- * question applies — so a plugin answering an empty table is silent at the real timing as well.
+ * question applies.
  */
 
 /** Whether a plugin is on this round: a plugin without an enable_knob is always on. */
@@ -51,17 +46,10 @@ async function enabled(folder: PluginFolder, ctx: PluginContext, warnings: strin
 }
 
 /**
- * Whether this plugin's dependencies hold this round: a declaration without `requires` has no parent (asked
- * on its own merits); one with it is asked only while every named parent — and every parent those name in
- * turn, the whole ancestor chain — is in the folder table (installed; a disabled parent is not loaded at
- * all, so it reads as absent), usable (a broken declaration is no parent), and on with its own
- * `enable_knob` at the level in force. A parent that states no switch of its own is always on. The gate is
- * silent by design; a parent switch that cannot be *read* is the one anomaly that leaves a line, naming the
- * child that stayed silent because of it.
- *
- * The chain is walked, not recursed, and every name is marked on the way in: a mutual `requires` between two
- * declarations (the closed-set check refuses a self-reference, not a pair) ends the walk after one pass
- * instead of looping the round to death.
+ * Whether this plugin's dependencies hold this round: the whole transitive `requires` chain must be in
+ * the folder table (installed), usable, and on with its own `enable_knob` at the level in force. The
+ * walk carries a visited set, so a mutual `requires` between two declarations (the closed-set check
+ * refuses a self-reference, not a pair) ends after one pass instead of looping the round to death.
  */
 async function dependenciesHold(
   folder: PluginFolder,
@@ -73,7 +61,7 @@ async function dependenciesHold(
   const pending = [...requiresOf(folder)];
   while (pending.length > 0) {
     const name = pending.pop()!;
-    if (visited.has(name)) continue; // a hand-written cycle costs one pass, not a hang
+    if (visited.has(name)) continue;
     visited.add(name);
     const parent = byName.get(name);
     if (parent === undefined) return false;

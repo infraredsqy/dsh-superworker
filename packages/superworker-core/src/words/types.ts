@@ -82,7 +82,6 @@ export interface SpecAction {
   readonly dest?: string;
   readonly cellName?: string;
   readonly commands?: readonly (WordSpec & { readonly word: string; readonly help?: string })[];
-  /** The action list the printer and the parser walk. */
 }
 
 /** One command as the printer and the parser read it: a row turned into an action list. */

@@ -376,18 +376,14 @@ function nodeRow(nodes: NodeMap, nodeId: string): NodeRecord & { id: string } {
 // ── the stopping criteria ────────────────────────────────────────────────────
 
 /**
- * (whether to stop, and why).
- *
  * Whether a line goes on is decided by this node's own `mode`, and the three gates each take one
- * position: `auto` has no human confirmation point (the close opens the next one itself), `manual`'s gate is
- * inside that node's session (the whole cell is the back-and-forth with the user, and `completed` is the user's
- * "done, go on", so the closing step adds no second gate), and `checkpoint`'s gate is at the closing step
- * itself (one round runs, then it stops once, and the next one opens only when a person says continue).
- *
- * The line's own `when_shelved` then says whether a round that did not deliver stops the line.
- *
- * Closing this node's own run follows the same reading: `--continue` cannot pry it open, and `--stop` can only
- * tighten it further.
+ * position: `auto` has no human confirmation point (the close opens the next one itself), `manual`'s
+ * gate is inside that node's session (`completed` is the user's "done, go on", so the closing step
+ * adds no second gate), and `checkpoint`'s gate is at the closing step itself (one round runs, then
+ * it stops once, and the next one opens only when a person says continue). The line's own
+ * `when_shelved` then says whether a round that did not deliver stops the line. Closing this node's
+ * own run follows the same reading: `--continue` cannot pry it open, and `--stop` can only tighten
+ * it further.
  */
 /**
  * A derived stop gate read off the line's path, its policies and the graph: whether this line is
@@ -851,28 +847,21 @@ async function pickNext(
 
 /**
  * The settlement answer of one close: the verdict word, the walk-or-stop decision, the slot-filling list, and
- * whether the line should be turned out of service.
- *
- * This is the one shape of the closing criteria: the planner (`closeOwnNode` → the closing rehearsal of `next`)
- * folds it into an action bag, and the write side (`conductor.close`) folds it into mechanical steps on the
- * records — both criteria come from the same place, and neither copies the other. The fields are fixed as
- * follows:
- *
- * - `outcome` is the ticket's own verdict word (the word landing in path; a non-delivered node lands `shelved` on
- *   the graph, which is a different thing);
- * - `filled` are the nodes the slots opened by this close were filled with (the precondition for filling: it was
- *   delivered, or the line's `when_shelved=continue` lets the line carry on, and no stop gate fired).
+ * whether the line should be turned out of service. The one shape of the closing criteria: the planner
+ * (`closeOwnNode` → the closing rehearsal of `next`) folds it into an action bag, and the write side
+ * (`conductor.close`) folds it into mechanical steps on the records — both criteria come from the same
+ * place, and neither copies the other.
  */
 export interface CloseSettlement {
   readonly cycleId: string;
   readonly nodeId: string;
-  /** The ticket's verdict word: completed / failed / stopped (the word landing in path). */
+  /** The ticket's verdict word: completed / failed / stopped (the word landing in path; a non-delivered node lands `shelved` on the graph, which is a different thing). */
   readonly outcome: 'completed' | 'failed' | 'stopped';
   /** Whether it was delivered (every verdict other than `completed` is not a delivery). */
   readonly delivered: boolean;
   /** The decision of this close: carry on (fill the slot) or stop. */
   readonly decision: 'continue' | 'stop';
-  /** The slot-filling list: the nodes the ordering picked after this close opened its slots. */
+  /** The slot-filling list: the nodes the ordering picked after this close opened its slots (filling needed the node delivered, or the line's `when_shelved=continue`, and no stop gate fired). */
   readonly filled: ReadonlyArray<{ id: string; title: string }>;
   /** The reason sentence for stopping (filled only in the stopping case). */
   readonly reason: string;

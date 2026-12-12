@@ -1,47 +1,45 @@
 /**
- * The body of the git merge driver: one three-way merge of one `.superworker` record.
- *
- * This file knows three things — which record this is, how to read the bytes of the three sides, and how the
- * merged result lands — and then hands the merge itself to the four engines beside it. It defines no merge rule
- * of its own.
+ * The body of the git merge driver: one three-way merge of one `.superworker` record. This file knows
+ * which record this is, how to read the bytes of the three sides, and how the merged result lands —
+ * it defines no merge rule of its own, the engines beside it do.
  *
  * Why a driver is needed
  * ----------------------
- * Two machines each run a pipeline and each hold the same record. Every writer rewrites the whole file from the
- * data in memory (two-space indent, sorted keys for `ideas.json`, LF on every platform, no trailing newline), so
- * two records that each changed one field differ on every line: a line-by-line merge reports a false conflict,
- * and worse, "cleanly" merges a mixture that neither side recognises. So the merge happens on the parsed record,
- * and the result is written back through **the same byte writer** (`jsonBytes` + `jsonOptionsForRecord`) — the
- * decision and the bytes come from one place, and the two formats cannot drift apart.
+ * Every writer rewrites the whole file from the data in memory (two-space indent, sorted keys for
+ * `ideas.json`, LF on every platform, no trailing newline), so two records that each changed one field
+ * differ on every line: a line-by-line merge reports a false conflict, and worse, "cleanly" merges a
+ * mixture neither side recognises. The merge therefore happens on the parsed record, and the result is
+ * written back through **the same byte writer** (`jsonBytes` + `jsonOptionsForRecord`) — the decision
+ * and the bytes come from one place, and the two formats cannot drift apart.
  *
  * Which record this is: the name first, then the shape
  * ---------------------------------------------------
- * Under git `<ours>` is often git's own temporary file, whose name cannot be recognised, so the driver
- * configuration passes `%P` (the path in the repository) as the fourth argument. When the name cannot be
- * recognised the shape decides: the three that carry a `nodes` / `cycles` / `instructions` collection key, a
- * handoff ticket ("it has a status, and no collection underneath"), and — last of all — a record nobody named
- * ("one collection key, every entry carrying its own `id`"), which the anonymous entry-wise rule merges
- * (`entries.ts`). That last shape is read across the three sides: they have to name the same collection key, since
- * two names would make the driver pick one side's spelling and carry the other side's table over — a disagreement
- * is refused with the rest. A file recognised by none of them is refused.
+ * Under git `<ours>` is often a temporary file whose name cannot be recognised, so the driver
+ * configuration passes `%P` (the path in the repository) as the fourth argument. When the name cannot
+ * be recognised the shape decides: a `nodes` / `cycles` / `instructions` collection key, a handoff
+ * ticket ("it has a status, and no collection underneath"), and — last of all — the anonymous
+ * entry-wise shape ("one collection key, every entry carrying its own `id`", merged by `entries.ts`).
+ * That last shape is read across the three sides: they have to name the same collection key, since
+ * picking one side's spelling would carry the other side's table over — a disagreement is refused with
+ * the rest. A file recognised by none of them is refused.
  *
- * Where the record tree is: git says so, the driver does not assume
- * -----------------------------------------------------------------
- * git runs a merge driver at the top of the working tree, and a project may sit several directories below that
- * (or a checkout may hold several projects). The record tree is therefore located from `%P` — the directory in
- * front of its `.superworker` segment, joined onto the driver's working directory, and confirmed to hold an init-ed
- * `.superworker` — and, when no `%P` came in, by walking up from the working directory to the nearest init-ed `.superworker`. When
- * neither locates one, the driver says plainly that no `.superworker` sits at that position instead of judging a conflict
- * it cannot place; a `%P` that names a position with no record tree is exactly that case, not "a record tree that
- * was never init-ed".
+ * Where the record tree is
+ * ------------------------
+ * git runs a merge driver at the top of the working tree, and a project may sit several directories
+ * below that (or a checkout may hold several projects). The record tree is therefore located from `%P`
+ * — the directory in front of its `.superworker` segment, joined onto the driver's working directory
+ * and confirmed to hold an init-ed `.superworker` — or, when no `%P` came in, by walking up from the
+ * working directory. When neither locates one, the driver says plainly that no `.superworker` sits at
+ * that position instead of judging a conflict it cannot place.
  *
  * The exit codes, and what git does with them
  * -------------------------------------------
  *   0  merged and written into `<ours>` (or nothing needed doing)
- *   1  needs a human decision (or the record tree's lock never came free): not one byte was written, so git
- *      keeps `<ours>` and records this merge as a conflict
- *   2  a usage or read error: the file does not read as a record (it does not parse, its shape is wrong), a side
- *      is there but cannot be read at all, or there is no record tree at the position git named
+ *   1  needs a human decision (or the record tree's lock never came free): not one byte was written, so
+ *      git keeps `<ours>` and records this merge as a conflict
+ *   2  a usage or read error: the file does not read as a record (it does not parse, its shape is
+ *      wrong), a side is there but cannot be read at all, or there is no record tree at the position
+ *      git named
  */
 
 import { readFile } from 'node:fs/promises';
@@ -209,7 +207,6 @@ export async function runMergeDriver(
     }
     merged = mergeByKind(kind, base?.value ?? null, oursValue, theirsValue, report);
   } else {
-    // Only one side has the file: that whole side is the result, and there is nothing to compare.
     merged = oursValue;
   }
 
@@ -254,8 +251,8 @@ export async function runMergeDriver(
   }
 
   const current = ours?.bytes ?? null;
-  // "The merged result is the bytes %A already holds" is the foundation's one byte reading
-  // (`fs-helpers.bytesEqual`) — the same strictness the layout repair judges a layout file by.
+  // Byte equality via the foundation's one reading (`fs-helpers.bytesEqual`) — the same strictness
+  // the layout repair judges a layout file by.
   if (current !== null && bytesEqual(current, payload)) return EXIT_OK;
 
   const root = request.root ?? recordRootOf(named, process.cwd());
@@ -308,7 +305,6 @@ const ENGINES: Record<MergeKind, Engine> = {
   [KIND_BY_ENTRY]: mergeEntryRecord,
 };
 
-/** Hand the record kind to its engine. */
 function mergeByKind(
   kind: MergeKind,
   base: unknown,
@@ -325,11 +321,11 @@ function mergeByKind(
  * The project root holding the record tree, located from information git gave:
  *
  * 1. `%P` (the path in the repository): the record tree is the directory in front of its `.superworker`
- *    segment, joined onto the driver's working directory (the top of the working tree). A project in
- *    a subdirectory of the repository is found this way, and so is one of several projects. The
- *    directory that comes out has to hold an **init-ed** `.superworker`, exactly as the walk-up arm requires:
- *    a `%P` under a tree with no record tree (or with one that was never init-ed) is not a located
- *    record tree, and answering it as one would judge the merge at a position git never named.
+ *    segment, joined onto the driver's working directory (the top of the working tree) — so a project
+ *    in a subdirectory of the repository is found, and so is one of several projects. The directory
+ *    that comes out has to hold an **init-ed** `.superworker`, exactly as the walk-up arm requires: a
+ *    `%P` over a tree with no record tree is not a located record tree, and answering it as one would
+ *    judge the merge at a position git never named.
  * 2. no usable `%P`: walk up from the working directory to the nearest init-ed `.superworker`.
  * 3. neither: null — the caller says plainly that no `.superworker` sits there.
  */
@@ -363,11 +359,6 @@ interface SideReading {
 /** Which side of the merge one path is: git's `%O` (the common ancestor), `%A` (this side) or `%B` (the other side). */
 type SideRole = 'base' | 'ours' | 'theirs';
 
-/**
- * How one side is named in a line a person reads: the side word once, then the file it was read
- * from. Building the sentence here is what keeps a side from being said twice (a file named after
- * its own side used to read "theirs theirs").
- */
 function sideLabel(side: SideRole, path: string): string {
   return `the ${side} side (${basename(path)})`;
 }
@@ -380,8 +371,8 @@ function sideLabel(side: SideRole, path: string): string {
  * reading it as absent would write the other side's record over it and let git call the merge
  * resolved, so it is a usage error with a line on stderr, and not a byte is written. Anything else
  * has to read as the record: a file that is only whitespace, carries a byte order mark, or is
- * written in UTF-16 does not get quietly dropped in favour of the other side — it is a parse error
- * with a decidable code (`recordValueOf`'s own, the one `readJsonFile` spells), and the human sees it.
+ * written in UTF-16 is a parse error (`recordValueOf`'s, the one `readJsonFile` spells), never a
+ * quiet drop in favour of the other side.
  *
  * The bytes are read **once** and the value is parsed out of those same bytes: the merge decides on
  * both (does the result differ from `%A`? what is the record?), and two reads could answer from two
@@ -392,8 +383,6 @@ async function readSide(path: string, side: SideRole, io: MergeDriverIo): Promis
   try {
     bytes = await readFile(path);
   } catch (error) {
-    // A path that is not there all along is the one reading that means "absent"; every other read
-    // failure is a usage error the human sees (exit 2 through the caller's catch).
     if (isMissingPath(error)) return { side: null };
     io.stderr(
       `merge-ledger: ${sideLabel(side, path)} is there but could not be read (${messageOf(error)}); ` +

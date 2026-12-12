@@ -3,12 +3,9 @@ import { cellOf, declOf, defaultFits, floorCell, group, isKnownKind, isOneWord, 
 import type { PluginDeclaration, PluginFolder, PluginGuideEntry, PluginReadingEntry } from './types';
 
 /**
- * The merged tables: what the declarations say, read the same way by every reader — the command words,
- * the method names (a metric's dedupe identities), the knobs folded into one settings table, the reading
- * table, and the listing printed one item per line.
- *
- * One table per reader, and one reader per table: the merged settings list and the listing walk the
- * same `knobSpecOf` gate, so the two never disagree about which cells are really knobs.
+ * The merged tables: the declarations read the same way by every reader — command words, metric method
+ * names, knobs, readings, and the listing. The merged settings list and the listing walk the same
+ * `knobSpecOf` gate, so the two never disagree about which cells are really knobs.
  */
 
 /** The command words one plugin declares, with both shape and description in place, in declaration order. */
@@ -40,9 +37,9 @@ export function methodsOf(folder: PluginFolder): string[] {
 }
 
 /**
- * One declared knob cell folded into a settings cell, or null when it cannot be honoured: the kind is
- * outside the four, or the stated default is not of its own kind. The one gate both the merged table and
- * the listing go through, so the two never disagree about which cells are really knobs.
+ * One declared knob cell folded into a settings cell, or null when it cannot be honoured — kind outside
+ * the known kinds, or a default not of its own kind or under its own floor. The one gate both the merged
+ * table and the listing go through.
  */
 function knobSpecOf(raw: unknown): KnobSpec | null {
   const cell = cellOf(raw);
@@ -126,7 +123,6 @@ export function sourcesOf(folder: PluginFolder): Array<{ name: string; by: strin
   return Object.entries(sourceCells(decl)).map(([name, cell]) => ({ name, by: cell.by }));
 }
 
-/** One declared knob as the listing writes it: the name, the kind with its vocabulary, its own floor and factory default, and the cell's own one-line summary. */
 function knobLine(name: string, spec: KnobSpec): string {
   const details: string[] = [];
   if (spec.values !== undefined && spec.values.length > 0) details.push(`one of ${spec.values.join(' / ')}`);
@@ -140,15 +136,10 @@ function knobLine(name: string, spec: KnobSpec): string {
 }
 
 /**
- * The listing of the installed plugins, one block per folder in folder order: the folder's name and its
- * own summary, the parents its `requires` names (never printed for a declaration without the cell — it
- * has no dependency), then the knobs it declares, its method names, the reading sources it computes and
- * the command words it claims. Everything here is data the declaration owns, which is why a listing
- * answers "how does this plugin work" without running any of it.
- *
- * The two readers walk one table: a knob whose cell cannot be honoured never enters the merged settings
- * list, so it is not printed here either, and a name an earlier folder already holds is not printed twice
- * (the first folder keeps it, exactly as the merged table and the routing table do).
+ * The listing of the installed plugins, one block per folder in folder order. A knob whose cell cannot be
+ * honoured never enters (the one `knobSpecOf` gate, as in the merged settings list), and a name an earlier
+ * folder already holds is not printed twice. Everything shown is data the declaration owns, which is why a
+ * listing answers "how does this plugin work" without running any of it.
  */
 export function pluginListing(
   folders: readonly PluginFolder[],
@@ -190,10 +181,9 @@ export function pluginListing(
 }
 
 /**
- * Every reading key some declaration names, whether or not the source it names is served: the raw side
- * of `readingsOf`, which keeps only the usable ones. The context's ticket fallback needs both sides —
- * a key nobody declares is the ticket's own number (the caller asked for that name), while a key a
- * declaration names with a source nobody serves is no number at all (`doctor` reports the claim).
+ * Every reading key some declaration names, served or not — the raw side of `readingsOf`, which keeps only
+ * the usable ones. The ticket fallback needs both sides: an undeclared key is the ticket's own number, while
+ * a declared key whose source nobody serves is no number at all (`doctor` reports the claim).
  */
 export function declaredReadingKeys(folders: readonly PluginFolder[]): Set<string> {
   const out = new Set<string>();
@@ -232,11 +222,9 @@ export function readingsOf(folders: readonly PluginFolder[]): PluginReadingEntry
 }
 
 /**
- * The declared guides of one folder, in declaration order: the path the document sits at inside the
- * plugin's own folder, the knob gating it, and the one-line description. The usable paths only (the
- * same `usableFiles` read `files` goes through) — a path that leaves the folder or states none is the
- * declaration's problem to name, and no reader of this table sees it; `whenKnob` keeps its word as
- * written, because the gate that judges it lives with the resolved settings chain.
+ * The declared guides of one folder, usable paths only (the same `usableFiles` gate `files` goes through):
+ * a path that leaves the folder is the declaration's problem to name, and no reader of this table sees it.
+ * `whenKnob` keeps its word as written, because the gate that judges it lives with the resolved settings chain.
  */
 export function guidesOf(folder: PluginFolder): PluginGuideEntry[] {
   const decl = declOf(folder);

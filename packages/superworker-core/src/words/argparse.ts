@@ -406,10 +406,8 @@ export function parse(spec: WordSpec, argv: readonly string[]): ParsedLine {
         // (`--status todo shelved`) takes every word after it until the next flag; the inline one
         // (`--status=todo shelved`) binds exactly the one value it carries, and whatever follows it is
         // the line's own positional — the same single word a single-value option's `=` spelling takes.
-        //
-        // The inline value still goes through the same list and the same check as the spaced spelling:
-        // a repeatable option declares its choices once, and dropping the `=` value here left
-        // `--status=bogus` silently accepted while `--status bogus` was refused.
+        // The inline value goes through the same list and the same choice check as the spaced
+        // spelling: a repeatable option declares its choices once.
         const collected: string[] = [];
         let j = i + 1;
         if (inline !== undefined) {
@@ -420,9 +418,8 @@ export function parse(spec: WordSpec, argv: readonly string[]): ParsedLine {
             j += 1;
           }
         }
-        // A repeatable option declares its choices once, so every word it collected is checked the
-        // same way a single value is: an illegal word is refused here, with the usage line above it,
-        // rather than silently matching nothing further down the word's own filter.
+        // An illegal word is refused here, with the usage line above it, rather than silently matching
+        // nothing further down the word's own filter.
         for (const word of collected) {
           if (action.choices !== undefined && !action.choices.includes(word)) {
             return { error: invalidChoice(flag, word, action.choices) };

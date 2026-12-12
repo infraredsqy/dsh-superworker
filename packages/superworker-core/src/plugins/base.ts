@@ -28,20 +28,15 @@ import {
 
 /**
  * The record base a plugin's own layer takes its mechanics from, handed in on the host context
- * (`ctx.base`): the byte format of a record on disk, the atomic landing, the reader with its three
- * readings, the cross-process record lock with its in-process queue, the two timestamp spellings,
- * the record directory's location, the project settings file's own reading, the one-copy mechanics of
- * a command surface (its parser, its usage page, its two output pieces), the plugin's own declaration
- * beside its entry, and — for a plugin whose word acts on the graph or on the lines — the node table
- * and the line table as the engine itself reads them, plus the two machine-local files the acceptance
- * review stands on (the host's capability statement, one line's route-session anchor). The engine owns
- * this foundation once — `src/jsonio.ts`, `src/ledgerlock.ts`, `src/clock.ts`, `src/paths.ts`,
- * `src/plugins/verb-surface.ts`, and the one reading of `ideas.json` in `src/graph.ts` together with
- * the one reading of `state.json` in `src/cycles.ts` — and a plugin's storage keeps only what belongs to
- * its own record: its landing path under that directory, its vocabulary, and the read and write of its
- * own fields. Nothing here is reachable by a plugin in any other way: a plugin folder is loaded by
- * path and imports nothing from the engine, so every one of these capabilities travels through the
- * context the host assembles (`src/plugins/context.ts`).
+ * (`ctx.base`): the engine's record IO, locking, clock, layout and command-surface mechanics, the
+ * plugin's own declaration beside its entry, and — for a plugin whose word acts on the graph or on
+ * the lines — the node table and the line table as the engine itself reads them, plus the two
+ * machine-local files the acceptance review stands on (the host's capability statement, one line's
+ * route-session anchor). Nothing here is reachable by a plugin in any other way: a plugin folder is
+ * loaded by path and imports nothing from the engine, so every one of these capabilities travels
+ * through the context the host assembles (`src/plugins/context.ts`). A plugin's storage keeps only
+ * what belongs to its own record: its landing path under the record directory, its vocabulary, and
+ * the read and write of its own fields.
  *
  * The object is stateless — every cell is a plain function over the engine's own modules, and the one
  * memo it keeps (a declaration parsed per file) is a property of a static file, not of a round — so one
@@ -253,8 +248,6 @@ export function pluginBase(): PluginBase {
     declaration: async (moduleUrl) => {
       let path: string;
       try {
-        // The declaration is the entry module's sibling: its own URL names the folder, and the file
-        // name is the one `plugins/scan.ts` spells.
         path = join(dirname(fileURLToPath(moduleUrl)), PLUGIN_DECLARATION_NAME);
       } catch {
         return null; // not a module URL this machine can turn into a path: no declaration either.

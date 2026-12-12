@@ -28,7 +28,6 @@ import { isDirectoryThere, isFileThere, toPosixSlashes } from './fs-helpers.ts';
  *       launch/<line>/<node>/started     the marker of a successful dispatch: this node's session is already running
  */
 
-/** The name of the record directory, hung under the project root. */
 export const RECORD_DIR_NAME = '.superworker';
 
 // ── which directory is the project root ──────────────────────────────────────
@@ -36,18 +35,17 @@ export const RECORD_DIR_NAME = '.superworker';
 /**
  * The project root a word acts on: the directory named, else the caller's own — as it is, with one
  * exception. Inside a linked worktree the ledger is not the worktree's own copy: in parallel mode a
- * node's code work goes into the main tree's `.superworker/worktrees/<short id>`, and that checkout holds a
- * copy of `.superworker/` as of the fork, so a recording command that accepted it would settle on a stale
- * snapshot. A worktree root is recognised by its `.git` being a **file** pointing at
- * `<main>/.git/worktrees/<name>`; that pointer leads back to the main tree, and only when the main
- * tree really has a `.superworker/`. Everything else — a subdirectory, a submodule (its `.git` file points at
- * `.git/modules/…`), a directory that is no project at all — is answered as the directory it is.
- * Nothing climbs to a repository root: the engine itself refuses a folder with no `.superworker` of its own
- * rather than trying one above it.
+ * node's code work goes into the main tree's `.superworker/worktrees/<short id>`, and the worktree
+ * holds a copy of `.superworker/` as of the fork, so a recording command that accepted it would
+ * settle on a stale snapshot. A worktree root is recognised by its `.git` being a **file** pointing
+ * at `<main>/.git/worktrees/<name>`; that pointer leads back to the main tree, and only when the
+ * main tree really has a `.superworker/`. Everything else — a subdirectory, a submodule (its `.git`
+ * file points at `.git/modules/…`), a directory that is no project at all — is answered as the
+ * directory it is. Nothing climbs to a repository root: the engine itself refuses a folder with no
+ * `.superworker` of its own rather than trying one above it.
  *
- * It lives here, beside the layout it resolves against: the words layer asks it before every verb and
- * a plugin's command surface reaches it through `ctx.projectRootOf`, so both sides read this one
- * function bottom-up rather than the plugin framework having to reach into `words/` for it.
+ * It lives here, beside the layout it resolves against: the words layer asks it before every verb
+ * and a plugin's command surface reaches it through `ctx.projectRootOf`.
  */
 export function projectRootOf(named: string | undefined, start: string): string {
   const base = named === undefined || named === '' ? start : resolve(named);
@@ -107,7 +105,6 @@ export interface RecordPaths {
   readonly sessionsDir: string;
 }
 
-/** Give every location of the record tree from the project root. */
 export function recordPaths(projectRoot: string): RecordPaths {
   const recordDir = join(projectRoot, RECORD_DIR_NAME);
   return {
@@ -127,9 +124,9 @@ export function recordPaths(projectRoot: string): RecordPaths {
 
 /**
  * The parallel-mode worktree area of one record directory: `<record>/worktrees/`. It takes the
- * record directory itself rather than a project root, because the readers of a record directory
- * under another name ask the same question — the old `.pf` a migration inspects for a checked-out
- * worktree — and the landing is spelled here once either way.
+ * record directory itself rather than a project root, so the readers of a record directory under
+ * another name (the legacy `.pf` a migration inspects for a checked-out worktree) ask the same
+ * question, and the landing is spelled here once either way.
  */
 export function worktreesIn(recordDir: string): string {
   return join(recordDir, 'worktrees');
@@ -147,18 +144,14 @@ export function configIn(home: string, dirName: string): string {
 
 /**
  * One node id is one directory or file name inside a record directory. An id carrying a path separator,
- * a `.` / `..` segment or nothing at all would join to a location outside that node's own place — the
- * empty string joins to the directory itself, `..` to the superworker directory, a separator to anywhere at all —
- * so it is refused here, at the one place an id becomes a path. Every builder below that takes a node id
- * runs it through this guard: the settings layer, spec, run doc and temp paths through `nodeDir`, and the
- * signal, session-file and launch paths on their own. A raw caller string is never handed to `join`.
- * Line ids are not guarded here: each caller of `signalPath` / `launchDir` takes its cycle id out of a
- * record the state reader has already resolved (`findCycle`, `resolveCycle`), so a line id that reaches
- * these builders is one the record holds.
+ * a `.` / `..` segment or nothing at all would join to a location outside that node's own place, so it
+ * is refused here, at the one place an id becomes a path. Every builder below that takes a node id
+ * runs it through this guard; a raw caller string is never handed to `join`. Line ids are not guarded
+ * here: each caller of `signalPath` / `launchDir` takes its cycle id out of a record the state reader
+ * has already resolved, so a line id that reaches these builders is one the record holds.
  *
- * Through the setting verbs an empty id never gets this far: the layer pointer (`layerPointOf`) drops an
- * empty `node` / `cycle` string, finds no layer named, and refuses the call as a `TypeError`. What those
- * verbs hand to `node_not_found` is the other spellings — a separator, or a `.` / `..` segment — and this
+ * Through the setting verbs an empty id never gets this far: the layer pointer (`layerPointOf`) drops
+ * an empty `node` / `cycle` string, finds no layer named, and refuses the call as a `TypeError`. This
  * guard's empty-id arm answers a caller that reaches a path builder directly.
  */
 function assertOneNodeId(paths: RecordPaths, nodeId: string): void {
@@ -265,7 +258,6 @@ export function startedMarkerPath(paths: RecordPaths, cycleId: string, nodeId: s
   return join(launchDir(paths, cycleId), nodeId, 'started');
 }
 
-/** The location of the cross-process lock: `<record>/meta/ledger.lock`. */
 export function ledgerLockPath(paths: RecordPaths): string {
   return ledgerLockIn(paths.recordDir);
 }
@@ -312,7 +304,6 @@ export interface RecordLocations {
   launchPrompt(cycleId: string, nodeId: string): string;
 }
 
-/** The record tree's locations of one project root, as one read. */
 export function recordLocations(projectRoot: string): RecordLocations {
   const paths = recordPaths(projectRoot);
   return {

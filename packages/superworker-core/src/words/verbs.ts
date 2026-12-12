@@ -62,13 +62,8 @@ import type { WordsIO } from './types';
  */
 export const initVerb = run("init", async (call) => {
   const { values, io, superworker } = call;
-  // The record tree's own locations are the engine's read: this layer prints them, it does not spell them.
   const { recordDir, configJson } = superworker.locations.paths;
-  // The record directory gets a repository of its own unless the line said `--no-own-repo`: that is
-  // the default, and `--own-repo` is the flag on the other side.
   const ownRepoAsked = values.no_own_repo !== true;
-  // `--preset` names the starter preset for this call; absent, the engine reads the machine's own
-  // setting. The parser's choices already narrow it to the two words.
   const preset = typeof values.preset === 'string' ? (values.preset as StarterPresetName) : undefined;
   const report = await superworker.ledger.init({
     ownRepo: ownRepoAsked,
@@ -83,8 +78,6 @@ export const initVerb = run("init", async (call) => {
       ? `Config file: ${configFile} (written with the ${report.preset.name} starter preset; \`config set\` is how to change one)`
       : `Config file: ${configFile} (already there, left alone; \`config set\` is how to change one)`,
   );
-  // The preset's own line: the fields landed explicitly (the project no longer follows the global
-  // starter preset), or the landing stayed out of the way because a config was already there.
   lines.push(
     report.preset.applied === 'written'
       ? `Starter preset: ${report.preset.name} (landed into config.json; later changes of the global starter preset never reach back)`
@@ -96,8 +89,6 @@ export const initVerb = run("init", async (call) => {
     failed: 'the ignore line could not be written',
   }[report.exclude];
   if (exclude !== undefined) lines.push(exclude);
-  // The two own-repo sentences printed when a repository was asked for (and nothing is printed for
-  // `--no-own-repo`, which is the caller saying "plain files on purpose").
   const ownRepo = ownRepoAsked
     ? ({
         created: `Gave ${recordDir} a repository of its own: local history starts here, and once a remote is attached to it, it can travel to another machine on its own.`,
@@ -113,7 +104,6 @@ export const initVerb = run("init", async (call) => {
   return { stdout: lines.join('\n') };
 });
 
-/** `register`: write the merge driver's two keys, nothing else. */
 export const registerVerb = run("register", async (call) => {
   const { io, superworker } = call;
   const command = await superworker.ledger.register({ git: io.git });
@@ -146,7 +136,6 @@ export const migrateVerb = run("migrate", async (call) => {
   const report = await superworker.ledger.migrate(generation, migrateOptions);
   if (values.json === true) return { stdout: pyIndented(report) };
   if (generation === undefined) {
-    // The listing question: the engine named what it can move and moved nothing.
     const lines = [
       'Known generations:',
       ...(report.known ?? []).map((entry) => `  ${entry.id} — ${entry.label}`),
@@ -249,7 +238,6 @@ async function poolPlanPathsOf(
   };
 }
 
-/** `clean-temp`: list (or with `--yes`, remove) every node's `temp/` directory. */
 export const cleanTempVerb = run("clean-temp", async (call) => {
   const { values, superworker } = call;
   const report = await superworker.ledger.cleanTemp({
@@ -279,7 +267,6 @@ export const cleanTempVerb = run("clean-temp", async (call) => {
   return { stdout: lines.join('\n') };
 });
 
-/** `handoff`: the ticket shape, or one ticket written. */
 export const handoffVerb = run("handoff", async (call) => {
   const { values, positionals, superworker } = call;
   const [cycle, node, status] = positionals.map((words) => words[0]);
@@ -325,7 +312,6 @@ export const handoffVerb = run("handoff", async (call) => {
   };
 });
 
-/** The `-o` cell: an inline object, `@path`, or the caller's own input source (`-`). */
 async function readOutputs(
   raw: unknown,
   io: WordsIO,
@@ -333,10 +319,9 @@ async function readOutputs(
   const text = raw === undefined ? '{}' : String(raw);
   let payload = text;
   if (text === '-') {
-    // The input comes in through the seam and nowhere else: this layer reads no stream of its own
-    // (`WordsIO` says so), because a call answered inside a long-lived process has no stdin whose
-    // end ever arrives — waiting on one is how `-o -` used to hang the whole call. A call that hands
-    // in no source is refused here, by name, instead of waiting.
+    // The input comes in through the seam and nowhere else (`WordsIO` says so): a call answered
+    // inside a long-lived process has no stdin whose end ever arrives, so a call that hands in no
+    // source is refused here, by name, instead of waiting.
     if (io.readInput === undefined) {
       return {
         error:
@@ -369,12 +354,10 @@ async function readOutputs(
 
 // ═══ cycle: one line of work ═════════════════════════════════════════════════
 
-/** The `CREATED:` line both creating words spell. */
 function createdLine(record: { id: unknown }): string {
   return `CREATED: cycle "${record.id}"`;
 }
 
-/** The `name=value` run both policy-printing words spell: the `POLICY:` echo and `cycle current`'s line. */
 function policyLine(policy: object): string {
   return Object.entries(policy).map(([name, held]) => `${name}=${pyScalar(held)}`).join(', ');
 }
@@ -395,7 +378,6 @@ async function noteRouteSession(call: { readonly root: string; readonly io: Word
   }
 }
 
-/** `cycle create`. */
 export const cycleCreateVerb = run("cycle create", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
@@ -407,7 +389,6 @@ export const cycleCreateVerb = run("cycle create", async (call) => {
   return { stdout: createdLine(record) };
 });
 
-/** `cycle start`: create the line, color its opening nodes in, pin the ready ones. */
 export const cycleStartVerb = run("cycle start", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
@@ -451,7 +432,6 @@ export const cycleAddVerb = run("cycle add", async (call) => {
   };
 });
 
-/** `cycle pause`: the explicit pause bit. */
 export const cyclePauseVerb = run("cycle pause", async (call) => {
   const { superworker } = call;
   const id = call.at(0)!;
@@ -459,7 +439,6 @@ export const cyclePauseVerb = run("cycle pause", async (call) => {
   return { stdout: `PAUSED: ${id} (it claims and opens nothing new; what it holds keeps settling)` };
 });
 
-/** `cycle resume`. */
 export const cycleResumeVerb = run("cycle resume", async (call) => {
   const { superworker } = call;
   const id = call.at(0)!;
@@ -467,7 +446,6 @@ export const cycleResumeVerb = run("cycle resume", async (call) => {
   return { stdout: `RESUMED: ${id}` };
 });
 
-/** `cycle rename`. */
 export const cycleRenameVerb = run("cycle rename", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
@@ -475,7 +453,6 @@ export const cycleRenameVerb = run("cycle rename", async (call) => {
   return { stdout: `RENAMED: "${record.id}" → "${record.title}"` };
 });
 
-/** `cycle list`. */
 export const cycleListVerb = run("cycle list", async (call) => {
   const { superworker, root } = call;
   const cycles = await superworker.ledger.cycles.list();
@@ -500,7 +477,6 @@ export const cycleListVerb = run("cycle list", async (call) => {
   return { stdout: lines.join('\n') };
 });
 
-/** `cycle current`: every line currently running, paused, or waiting on a human gate — the archived ones are history and stay out. */
 export const cycleCurrentVerb = run("cycle current", async (call) => {
   const { superworker, root } = call;
   const cycles = await superworker.ledger.cycles.list();
@@ -528,7 +504,6 @@ export const cycleCurrentVerb = run("cycle current", async (call) => {
   return { stdout: out.join('\n') };
 });
 
-/** `cycle show`: one node's standing in one line — the one word with a different meaning here. */
 export const cycleShowVerb = run("cycle show", async (call) => {
   const { positionals, superworker } = call;
   const [id, node] = positionals.map((words) => words[0]);
@@ -588,7 +563,6 @@ export const holdVerb = run("hold", async (call) => {
   return { stdout: lines.join('\n') };
 });
 
-/** `cycle close`. */
 export const cycleCloseVerb = run("cycle close", async (call) => {
   const { values, positionals, superworker } = call;
   const [id, node] = positionals.map((words) => words[0]);
@@ -598,10 +572,7 @@ export const cycleCloseVerb = run("cycle close", async (call) => {
   };
 });
 
-/**
- * `cycle retry`: the old ticket is taken down (and, with `--drop`, so is the claim). The two lines
- * name the ticket file, whose location is the engine's own read.
- */
+/** `cycle retry`: the old ticket is taken down; with `--drop`, the claim too. */
 export const cycleRetryVerb = run("cycle retry", async (call) => {
   const { values, positionals, superworker } = call;
   const [id, node] = positionals.map((words) => words[0]);
@@ -678,7 +649,7 @@ export const dagAddVerb = run("dag add", async (call) => {
   const title = titleWords[0] ?? '';
   if (values.from_file === undefined && titleWords.length === 0) {
     // The title cell is optional on the row because the file form carries the titles instead: a call
-    // with neither is refused with the same sentence the required cell used to answer with.
+    // with neither is refused with the sentence a required missing cell would answer with.
     return { code: 2, stderr: usageError(call.spec, 'the following arguments are required: title') };
   }
   if (values.from_file !== undefined) {
@@ -733,13 +704,9 @@ export const dagAddVerb = run("dag add", async (call) => {
 });
 
 /**
- * `dag split`: replace one node that has not started with a subgraph read from a row file — the same
- * rows `dag add --from-file` takes (a `ref` this file's own `depends_on` may name, and ids already on
- * the graph for anything else). The receipt names the batch the way add does (id and its `ref`, each
- * with its own node directory), and says what crossed the seam: the upstreams the entry rows
- * inherited, the downstreams the exit rows took over, and the line that colors the batch in instead. A
- * refused target (delivered, held, or already walked) is the engine's own sentence, and not one byte
- * moves.
+ * `dag split`: replace one not-yet-started node with a subgraph read from a row file — the same rows
+ * `dag add --from-file` takes. A refused target (delivered, held, or already walked) is the engine's
+ * own sentence, and not one byte moves.
  */
 export const dagSplitVerb = run("dag split", async (call) => {
   const { values, superworker, root } = call;
@@ -772,7 +739,6 @@ export const dagSplitVerb = run("dag split", async (call) => {
   return { stdout: lines.join('\n') };
 });
 
-/** `dag rm`. */
 export const dagRmVerb = run("dag rm", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
@@ -780,7 +746,6 @@ export const dagRmVerb = run("dag rm", async (call) => {
   return { stdout: `Removed ${id}` };
 });
 
-/** `dag update`. */
 export const dagUpdateVerb = run("dag update", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
@@ -789,8 +754,6 @@ export const dagUpdateVerb = run("dag update", async (call) => {
   if (values.mode !== undefined) patch.mode = values.mode;
   if (values.weight !== undefined) patch.weight = values.weight;
   if (Object.keys(patch).length === 0) {
-    // A call that names no change is a line this word cannot take, and it answers like one: the
-    // sentence on stderr, and the refusal's own code (never a success code with an error sentence).
     return refuse(
       'No changes: provide --title, --mode and/or --weight',
       EXIT.refused,
@@ -802,9 +765,8 @@ export const dagUpdateVerb = run("dag update", async (call) => {
 
 /**
  * `dag depend` / `dag undepend`: the edge edits. `--on` takes a comma-separated list: the whole list
- * is one batch and one graph write, so a missing id refuses every edge of it. One edge stays silent
- * as it always was; a list answers the receipt a batch needs, since the whole call is one write and
- * there is otherwise nothing to confirm it landed.
+ * is one batch and one graph write, so a missing id refuses every edge of it. A single edge stays
+ * silent; a list answers with a receipt, since one write otherwise has nothing to confirm it landed.
  */
 export const dagDependVerb = run("dag depend", async (call) => {
   const { values, superworker } = call;
@@ -830,7 +792,6 @@ export const dagUndependVerb = run("dag undepend", async (call) => {
   return { stdout: `UNLINKED: ${short(id)} → ${short(dependency)}` };
 });
 
-/** `dag status`. */
 export const dagStatusVerb = run("dag status", async (call) => {
   const { positionals, superworker } = call;
   const [id, status] = positionals.map((words) => words[0]);
@@ -838,7 +799,6 @@ export const dagStatusVerb = run("dag status", async (call) => {
   return { stdout: `STATUS: ${short(id)} → ${status}` };
 });
 
-/** `dag approve`. */
 export const dagApproveVerb = run("dag approve", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
@@ -846,7 +806,6 @@ export const dagApproveVerb = run("dag approve", async (call) => {
   return { stdout: `APPROVED: ${id} at ${node.approved_at ?? values.at}` };
 });
 
-/** `dag revive`. */
 export const dagReviveVerb = run("dag revive", async (call) => {
   const { superworker } = call;
   const id = call.at(0)!;
@@ -855,14 +814,10 @@ export const dagReviveVerb = run("dag revive", async (call) => {
 });
 
 /**
- * `dag list`: the rows as one JSON line (the compact spelling).
- *
- * The listing opens on the unfinished graph: `completed` nodes are history, they only pile up, and a
- * bare listing of a graph holding hundreds of them would pour all of it into the caller's context.
- * `--all` puts the history back, and an explicit `--status` names its own answer — the default only
- * shapes the line that says neither. The unfinished rows are kept back here rather than by the
- * engine's own status filter so that `--limit` still counts the rows this line shows; how many rows
- * the default kept back is one sentence on stderr, never on stdout, whose JSON array is what
+ * `dag list`: the rows as one JSON line (the compact spelling). The default listing keeps `completed`
+ * rows back here rather than by the engine's own status filter — completed nodes are history that
+ * would pour into the caller's context, and filtering here lets `--limit` count the rows this line
+ * shows; the hidden count is one sentence on stderr, never on stdout, whose JSON array is what
  * callers parse.
  */
 export const dagListVerb = run("dag list", async (call) => {
@@ -883,12 +838,10 @@ export const dagListVerb = run("dag list", async (call) => {
   return hidden > 0 ? { stdout, stderr: hiddenNote(hidden) } : { stdout };
 });
 
-/** The one line a default listing leaves when it kept `completed` nodes back. */
 function hiddenNote(hidden: number): string {
   return `(${hidden} completed node(s) hidden; pass --all or --status completed, or run dag search, to see them)`;
 }
 
-/** `dag list --verbose`: each row grows its two dependency lists, spelled the same way. */
 async function verboseList(superworker: Superworker, rows: readonly unknown[]): Promise<unknown[]> {
   const out: unknown[] = [];
   for (const row of rows) {
@@ -903,7 +856,6 @@ async function verboseList(superworker: Superworker, rows: readonly unknown[]): 
   return out;
 }
 
-/** `dag info`. */
 export const dagInfoVerb = run("dag info", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
@@ -911,14 +863,12 @@ export const dagInfoVerb = run("dag info", async (call) => {
   return { stdout: pyCompact(info) };
 });
 
-/** `dag context`. */
 export const dagContextVerb = run("dag context", async (call) => {
   const { superworker } = call;
   const id = call.at(0)!;
   return { stdout: pyCompact(await superworker.ledger.dag.context(id)) };
 });
 
-/** `dag search`. */
 export const dagSearchVerb = run("dag search", async (call) => {
   const { values, superworker } = call;
   const query = call.at(0)!;
@@ -930,14 +880,12 @@ export const dagSearchVerb = run("dag search", async (call) => {
   return { stdout: pyCompact(hits) };
 });
 
-/** `dag open`: the absolute spec path, forward slashes. */
 export const dagOpenVerb = run("dag open", async (call) => {
   const { superworker } = call;
   const id = call.at(0)!;
   return { stdout: posix(await superworker.ledger.dag.specPath(id)) };
 });
 
-/** `dag validate`: the two checks, then the count and the status histogram. */
 export const dagValidateVerb = run("dag validate", async (call) => {
   const { superworker } = call;
   const report = await superworker.ledger.dag.validate();
@@ -959,14 +907,12 @@ export const dagValidateVerb = run("dag validate", async (call) => {
   return { stdout: lines.join('\n'), ...(report.ok ? {} : { code: 1 }) };
 });
 
-/** `dag help`: the group's own listing, which is the full usage reference of this layer. */
 export const dagHelpVerb = run('dag help', async (call) => {
   return { stdout: call.helpText(call.specOf(call.groupFor('dag')!)) };
 });
 
 // ═══ config: one chain ═══════════════════════════════════════════════════════
 
-/** One layer's printed label. */
 function layerLabel(source: unknown, cycle: unknown, node: unknown): string {
   if (source === 'cycle') return `cycle ${typeof cycle === 'string' ? cycle : (cycle as { id?: unknown } | undefined)?.id ?? '?'}`;
   if (source === 'node') return `node ${short(node ?? '?')}`;
@@ -976,10 +922,8 @@ function layerLabel(source: unknown, cycle: unknown, node: unknown): string {
   return String(source);
 }
 
-/** One value as a line prints it: an unstated value is a dash. */
 const shownValue = (value: unknown): string => (value === null || value === undefined ? '-' : pyScalar(value));
 
-/** The layer a `set` / `unset` names, out of the line's own cells. */
 function targetLayer(values: Record<string, any>): { layer: string; at: ConfigLayer } {
   if (values.global === true) return { layer: 'global', at: { global: true } };
   if (values.cycle !== undefined) return { layer: 'cycle', at: { cycle: values.cycle } };
@@ -987,7 +931,7 @@ function targetLayer(values: Record<string, any>): { layer: string; at: ConfigLa
   return { layer: 'project', at: { project: true } };
 }
 
-/** The layer cells a read names, when the line names any: `undefined` reads the two wide layers, `--global` reads the machine layer alone (what the person's own default is, before any project states anything). */
+/** The layer cells a read names: `undefined` reads the two wide layers, `--global` the machine layer alone. */
 function readLayerOf(values: Record<string, any>): ConfigLayer | undefined {
   if (values.global === true) return { global: true };
   const at: Record<string, string> = {
@@ -997,7 +941,6 @@ function readLayerOf(values: Record<string, any>): ConfigLayer | undefined {
   return Object.keys(at).length === 0 ? undefined : (at as ConfigLayer);
 }
 
-/** `config list`. */
 export const configListVerb = run("config list", async (call) => {
   const { values, superworker } = call;
   const at = readLayerOf(values);
@@ -1011,7 +954,6 @@ export const configListVerb = run("config list", async (call) => {
   };
 });
 
-/** `config get`: one value, and nothing else. */
 export const configGetVerb = run("config get", async (call) => {
   const { values, superworker } = call;
   const key = call.at(0)!;
@@ -1019,7 +961,6 @@ export const configGetVerb = run("config get", async (call) => {
   return { stdout: shownValue(reading.value) };
 });
 
-/** `config set`: one value into exactly one layer, then the effective reading again. */
 export const configSetVerb = run("config set", async (call) => {
   const { values, positionals, superworker } = call;
   const [key, raw] = positionals.map((words) => words[0]);
@@ -1036,7 +977,6 @@ export const configSetVerb = run("config set", async (call) => {
   };
 });
 
-/** `config unset`. */
 export const configUnsetVerb = run("config unset", async (call) => {
   const { values, superworker } = call;
   const key = call.at(0)!;
@@ -1053,10 +993,7 @@ export const configUnsetVerb = run("config unset", async (call) => {
 
 // ── config describe: one scope's knobs in force, and the guides that hold ────
 
-/**
- * One knob's kind and legal values, the way the doctor's listing spells them (`switch: on / off`,
- * a bare kind when it has no vocabulary).
- */
+/** One knob's kind and legal values, spelled the way the doctor's listing does (`switch: on / off`). */
 function kindText(spec: KnobSpec): string {
   return spec.values !== undefined && spec.values.length > 0
     ? `${spec.kind}: ${spec.values.join(' / ')}`
@@ -1212,9 +1149,6 @@ export const configDescribeVerb = run("config describe", async (call) => {
     const reading = effective[key] ?? disabledReadings?.[key];
     lines.push(`  value: ${pyScalar(reading?.value ?? null)} (from ${layerLabel(reading?.source ?? 'builtin', values.cycle, values.node)})`);
   }
-  // The guides in force in this scope: the declaring plugin usable, its chain holding, its own switch
-  // on, the guide's `when_knob` in force, and the file on disk at the caller's language. Nothing in
-  // force, nothing printed — the block itself is left out.
   const guideLines: string[] = [];
   for (const folder of folders) {
     const decl = folder.decl;
@@ -1246,7 +1180,6 @@ export const configDescribeVerb = run("config describe", async (call) => {
 
 // ═══ session: a node's own conversations, on this machine only ═══════════════
 
-/** `session show`: one node's note; an empty note is an answer, not an error. */
 export const sessionShowVerb = run("session show", async (call) => {
   const { values, superworker } = call;
   const id = call.at(0)!;
@@ -1266,7 +1199,6 @@ export const sessionShowVerb = run("session show", async (call) => {
   return { stdout: lines.join('\n') };
 });
 
-/** `session list`: every note this machine holds, keyed by node id. */
 export const sessionListVerb = run("session list", async (call) => {
   const { values, superworker } = call;
   const notes = await superworker.sessions.list();
@@ -1276,7 +1208,6 @@ export const sessionListVerb = run("session list", async (call) => {
     // minting a cell, and the machine view would come back without that node.
     const table: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const row of notes) table[row.node] = { v: 1, discussion: row.note.discussion, run: row.note.run };
-    // The machine view stays a JSON object in every state, the empty one included.
     return { stdout: pyIndented(table) };
   }
   if (notes.length === 0) {
@@ -1326,12 +1257,10 @@ function standingLine(io: WordsIO): string {
     const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { name?: string; version?: string };
     return `${manifest.name ?? 'superworker-core'} ${manifest.version ?? '0.0.0'} at ${root}`;
   } catch {
-    // A tree with no readable manifest still answers where it stands.
     return `superworker-core 0.0.0 at ${root}`;
   }
 }
 
-/** `version`: which package this is, its version, and the directory it was read from. */
 export const versionVerb = run('version', async (call) => ({ stdout: standingLine(call.io) }));
 
 /**

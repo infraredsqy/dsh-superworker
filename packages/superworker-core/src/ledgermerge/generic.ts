@@ -415,7 +415,6 @@ export function threeWay(
   return UNDECIDED;
 }
 
-/** Did both sides change this field to different values? */
 export function bothChanged(baseValue: unknown, oursValue: unknown, theirsValue: unknown): boolean {
   return threeWay(baseValue, oursValue, theirsValue) === UNDECIDED;
 }

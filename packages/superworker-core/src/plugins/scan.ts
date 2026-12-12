@@ -51,8 +51,7 @@ function sortedNames(dir: string): string[] {
 
 /**
  * Load one plugin directory: one cell per folder (the name, the path, the declaration, the problems of reading the
- * declaration). One bad folder does not affect its neighbours; a directory starting with a dot or with `__` does
- * not count as a plugin (build output and odds and ends).
+ * declaration).
  */
 export async function loadPlugins(
   dir: string,

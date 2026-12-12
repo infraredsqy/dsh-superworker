@@ -62,8 +62,6 @@ function epochMicros(): number {
   }
   let us = anchorWallUs + Number((ns - anchorNs) / 1000n);
   if (Math.abs(wallMs * 1000 - us) > REANCHOR_TOLERANCE_US) {
-    // The monotonic reading drifted from the wall clock by more than a millisecond (clock set,
-    // machine woken up): re-anchor so timestamps stay close to the wall clock again.
     anchorWallUs = wallMs * 1000;
     anchorNs = ns;
     us = anchorWallUs;

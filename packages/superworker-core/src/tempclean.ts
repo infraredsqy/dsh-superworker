@@ -75,7 +75,6 @@ export async function cleanTemp(
   const held = await heldNodeIds(paths);
   const targets: CleanTempEntry[] = [];
   const running: CleanTempEntry[] = [];
-  // One node by name, or every node directory when none was named.
   const only =
     options.node === undefined || options.node === ''
       ? null

@@ -19,11 +19,8 @@ import type { RecordPaths } from './paths.ts';
 
 /**
  * `migrate`: the one act that moves a workspace's records from the old record directory to
- * `.superworker/`. The move is generation-labelled because a move is judged against the writer that
- * laid the records down, not guessed from the files: `0.1.0` is the one generation this engine
- * knows, the records 0.1.x wrote.
- *
- * The reading:
+ * `.superworker/`. A move is generation-labelled — judged against the writer that laid the records
+ * down, never guessed from the files; `0.1.0` is the one generation this engine knows.
  *
  * - **The refusals are not spelled here.** `migrationPreconditions` is the one reading of "may this
  *   workspace's records move", shared with `doctor`, so the two words cannot disagree about a
@@ -36,20 +33,17 @@ import type { RecordPaths } from './paths.ts';
  *   reader and line splicer (a file this engine cannot re-encode is not rewritten); the record
  *   directory's own `.gitattributes` is brought to the current constant bytes; the driver is
  *   re-registered in the absolute form; the machine layer's settings are **copied**, never moved (an
- *   install that has not moved yet keeps answering where it always did), and a settings file already
- *   at the new home is kept, because it is newer than anything migration may add.
+ *   install that has not moved yet keeps answering), and a settings file already at the new home is
+ *   kept, because it is newer than anything migration may add.
  * - **A record another module owns is handed to that module, never written from here.** The issue
  *   pool's `plan_path` values follow the directory, but the pool belongs to the issue plugin: the
  *   migration reads no byte of it and writes none, it hands the two directory names to the pool's own
- *   writer (the `poolPlanPaths` seam), which counts the values still naming the old one and repoints
- *   them under its own lock (`<record>/meta/issues.lock`). What comes back is reported: how many still
- *   named it, how many were repointed. The same reading keeps the machine layer out of the project
- *   tree's lock — the copy holds `<home>`'s own record lock, taken after the project tree's is released.
+ *   writer (the `poolPlanPaths` seam), which repoints them under its own lock
+ *   (`<record>/meta/issues.lock`) and reports the two counts back.
  * - **The migrated tree is a record tree like any other once it has moved.** The steps that write
  *   into it run under its own record lock, the same protocol every engine writer holds; the rename
- *   itself runs before that lock exists to hold, and the preconditions are what gate it. One operation
- *   never holds two locks: every step that acts on another record runs after this tree's lock is
- *   released, in sequence.
+ *   itself runs before that lock exists to hold. One operation never holds two locks: every step
+ *   that acts on another record runs after this tree's lock is released, in sequence.
  */
 
 /** One generation this engine can move: the word a person types, and the one line about what a workspace of that generation holds. */
@@ -89,7 +83,6 @@ export type PlanPathHandover = (change: {
   readonly to: string;
 }) => Promise<PlanPathHandoverReading>;
 
-/** The choices of `migrate`. */
 export interface LedgerMigrateOptions {
   /** The git capability; without it the two git-side attachments are skipped and named in `warnings`. */
   readonly git?: GitRunner;
@@ -103,7 +96,6 @@ export interface LedgerMigrateOptions {
   readonly poolPlanPaths?: PlanPathHandover;
 }
 
-/** How the exclude attachment read this time. */
 export type MigrationExcludeReading =
   /** The old line is out and the new one is in place (written now, or already there). */
   | 'written'
@@ -114,7 +106,6 @@ export type MigrationExcludeReading =
   /** The file was found and could not be rewritten; `warnings` names the file and the failure. */
   | 'failed';
 
-/** How the record directory's own `.gitattributes` read this time. */
 export type MigrationGitAttributesReading =
   /** The bytes differ from the current constant body, and the current body was written. */
   | 'rewritten'
@@ -138,7 +129,6 @@ export type MigrationDriverReading =
   /** No writable git config (no runner, or git refused); `warnings` names it. */
   | 'skipped-no-config';
 
-/** How the machine layer's settings read this time. */
 export type MigrationMachineLayerReading =
   /** The source was there, the target was not, and the copy landed. */
   | 'copied'
@@ -151,7 +141,7 @@ export type MigrationMachineLayerReading =
   /** The copy failed; the old machine layer is untouched, and `warnings` names why. */
   | 'failed';
 
-/** What `migrate` hands back: what it moved, what it skipped, and why — the same shape `init` reports in. */
+/** What `migrate` hands back — the same shape `init` reports in. */
 export interface MigrationReport {
   /** The generation this run acted on; empty when the call named none and nothing was done. */
   generation: string;
@@ -450,15 +440,11 @@ async function copyMachineLayer(homeDir?: string): Promise<Step<MigrationMachine
 // ── the issue pool's plan paths ──────────────────────────────────────────────
 
 /**
- * Hand the pool's `plan_path` step to the layer that owns that record and report what it answered.
- *
- * **No byte of `issues.json` is read or written here.** The pool belongs to the issue plugin: its
- * values name directories this migration is moving, so the change is handed to its own writer
- * (`LedgerMigrateOptions.poolPlanPaths`), which counts the values still naming the old directory and
- * repoints them in the pool's byte contract under `meta/issues.lock`. What the engine reports is that
- * reading: how many were pending, how many were repointed — and, when no writer was handed in or the
- * writer failed, one warning naming what the workspace is like without the step (a `plan_path` still
- * naming the old directory is a directory the pipeline would recreate).
+ * Hand the pool's `plan_path` step to the layer that owns that record and report what it answered:
+ * how many values were pending, how many were repointed (the seam's contract is `PlanPathHandover`'s
+ * own). When no writer was handed in or the writer failed, the answer is one warning naming what the
+ * workspace is like without the step (a `plan_path` still naming the old directory is a directory
+ * the pipeline would recreate).
  */
 async function handOverPlanPaths(handover: PlanPathHandover | undefined): Promise<PlanPathStep> {
   const consequence =

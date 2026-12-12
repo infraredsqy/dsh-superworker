@@ -61,7 +61,6 @@ export { DOCTOR_GIT_TIMEOUT_MS };
  */
 const warningsByResult = new WeakMap<object, readonly string[]>();
 
-/** Read the WARNING lines hung on the return value of a close / dispatch (an empty table when there are none). */
 export function warningsOf(result: object): readonly string[] {
   return warningsByResult.get(result) ?? [];
 }
@@ -200,7 +199,6 @@ export interface SettlePreview {
   readonly plan: NextPlan;
 }
 
-/** Write one handoff ticket: the verdict and a one-line account. */
 export interface ConductorHandoffInput {
   cycle: string;
   node: string;
@@ -209,20 +207,17 @@ export interface ConductorHandoffInput {
   outputs?: Record<string, unknown>;
 }
 
-/** One reading slot the ticket shape of a line asks for: the key, and the question the declaration carries. */
 export interface HandoffFormReading {
   key: string;
   ask: string;
 }
 
-/** The shape of the ticket this line asks for: which line, and which reading slots a worker is asked to report. */
 export interface HandoffForm {
   cycle: string;
   /** The reading slots (`source: ticket`) in force on this line; empty means nobody reports a number. */
   readings: HandoffFormReading[];
 }
 
-/** One routed plugin command: the word and the rest of the line. */
 export interface ConductorPluginCommandInput {
   word: string;
   argv?: readonly string[];
@@ -275,15 +270,10 @@ export interface ConductorNamespaceOptions {
   readonly pluginsDir?: string;
   /** Plugin folder names disabled by the caller. */
   readonly disabledPlugins?: readonly string[];
-  /**
-   * The bound on one git question the check-up asks (milliseconds); `DOCTOR_GIT_TIMEOUT_MS` by default.
-   * A caller that cannot wait out the default -- a test standing in a git that never answers -- hands in
-   * a much smaller one, the way a test shuts `homeDir` into a temporary directory.
-   */
+  /** The bound on one git question the check-up asks (milliseconds); `DOCTOR_GIT_TIMEOUT_MS` by default — a caller that cannot wait it out (a test standing in a git that never answers) hands in a much smaller one. */
   readonly gitTimeoutMs?: number;
 }
 
-/** The pipeline namespace: the group of actions that pushes a line along. */
 export interface ConductorNamespace {
   /** Read what the next step is: a plan (dispatch / pin / stop / wait / ask a person / no line yet). */
   next(input?: NextQuery): Promise<NextPlan>;
@@ -350,15 +340,10 @@ export interface ConductorNamespace {
 }
 
 /**
- * One line of the plugin face: how fresh a plugin reading is, in the two halves that behave apart.
- *
- * An implementation entry is loaded into this process once, and a copy of the declaration an
- * implementation reads for itself at that first load stays with it: an edit on disk on either reaches
- * a running process only after a restart. The declaration file itself is not read once — every scan
- * reads it off the folder again, so a plugin installed or removed, a knob, a command word or a
- * reading changed on disk is in force on the next call. Nothing else says this out loud, and a person
- * who changed a plugin and cannot see the change has nowhere to read it, so the check-up carries
- * both halves.
+ * Why the check-up carries this note: nothing else in the surface says how fresh a plugin reading is, and
+ * a person who changed a plugin without seeing the change take effect has nowhere else to read it. (The
+ * string below is the note itself: implementation entries load once per process, while plugin.json is
+ * re-read on every scan.)
  */
 const PLUGIN_LOAD_NOTE =
   "a plugin's implementation entry is read once, when the plugin first loads in this process, and a " +
@@ -368,63 +353,52 @@ const PLUGIN_LOAD_NOTE =
   'changed on disk, is in force on the next call without a restart';
 
 /**
- * Assemble the conductor namespace: how the ten verbs are wired:
+ * Assemble the conductor namespace: how the ten verbs are wired.
  *
- * - `prepare`'s **landing the material**: the same preparation `dispatch` does, without the session.
- *   The line is resolved (an id that is not on the record is refused the way every verb refuses one),
- *   the plan is read, and only a dispatch plan has material to land — a prompt at its location, the
- *   run doc in the node directory, the handoff template handed back with them. Any other plan is
- *   answered on the spot with not one byte written. This is the write-side half of the step that pins
- *   a node, so the shell in front of this package can land the prompt on the pinning call and start
- *   the session on the next one.
- * - `dispatch`'s **whole dispatch**: the claim of an earlier dispatch is read first — when this
- *   (line, node)'s `started` marker is already on disk the answer is `already_open`, with no executor
- *   call and not one byte written. Otherwise the line's own schedule gate is asked first — a paused
- *   or an archived line opens nothing new, the same one refusal every picking reading answers with —
- *   and then: the plugin blocking seam (a blocker lists every reason
- *   and throws `dispatch_blocked`) → dispatch preparation → build the `DispatchRequest` (the line's
- *   and the node's identity carried as they are, `role` carried by the request, the prompt being the
- *   one line preparation handed back) and give it to the injected executor → take the `OpenedSession`
- *   as the receipt and land the claim (`started`), after which the plan treats this cell as in flight
- *   and never dispatches it a second time. The preparation is skipped for a cell whose prompt is
- *   **already on disk**: that prompt is the one the pinning step landed, and a prompt on disk with no
- *   `started` stamp is a dispatch of its own (the dispatch gate), even while the plan is still
- *   waiting on the ticket — nothing is left to land, so no second prompt and no run doc are written.
- *   An executor that throws means no session was opened: no marker lands and no record moves. A claim
- *   that cannot be written is **not** a warning: the session is out and nothing on disk says so, so
- *   the call throws with the session id in the message (dispatching the same cell again would open a
- *   second session) — success is never handed back without the claim.
- * - `close`'s **closing settle**: the blockers refuse first (the ticket is missing or still `pending`, so
- *   there is no verdict to settle); the settling criteria are shared with the plan (`settleClose`) — the
- *   verdict goes into path, the claim is laid down, the node lands `completed` / `shelved`, the filled slots
- *   are pinned one by one, and a line decided to stop reads as parked (a derived reading; a stop records
- *   nothing on the line itself); the record tree's lock is held throughout, the records that moved get a byte
- *   snapshot first, and a mid-way failure puts them back by the snapshot (no half record is left); the close
- *   seams run inside that same lock, in the settle's four serial steps. A broken plugin's WARNING hangs on the
- *   returned line record (read with `warningsOf`).
- * - `handoff`'s **landing the ticket**: the line must exist and the node must be on its claim list (otherwise
- *   it refuses having written nothing), and the ticket's six keys land in `signals/<line>/<node>.json` in the
- *   fixed shape and key order (the write is atomic; a second ticket for the same node is legitimate and
- *   overwrites the whole file).
- * - `doctor`'s **strict plugin face**: the installed plugins are listed one by one first (each folder's
- *   name and its own summary, the knobs it declares with kind, default and summary, its requires,
- *   methods, sources and commands — all read off the declarations, none of it restated), then the bad spots are
- *   listed one by one (the declaration, loading the implementation, the skills, the sources, and a real
- *   question put to the implementation against a stand-in project), plus two tables — a knob shadowing a
- *   built-in name, a command claiming a core word; the
- *   **record face** has four more cells: whether `init`'s four layout files are there, whether the graph
- *   has cycles and dangling references, whether the nodes a line holds are still on the graph, and whether
- *   the merge driver's two keys are in this project's git config — that last cell is asked with the git
- *   handed in on this one call (`doctor({ git })`), never with one kept on the handle, and every question it
- *   puts to git carries a bound (`DOCTOR_GIT_TIMEOUT_MS`, narrowed through the namespace options for a caller
- *   that cannot wait it out): a question left unanswered reds that cell and names the question and the wait
- *   instead of holding the whole check-up open, while the other cells are computed all the same. Between
- *   the record cells and the migration cells sit the two starter-preset hints (a retired `kind` on a
- *   line record, a project config with no explicit `code`), each present only when the state it names
- *   is here.
+ * - `prepare` **lands the material** of one dispatch without the session — the write-side half of the step
+ *   that pins a node, so the shell can land the prompt on the pinning call and open the session on the
+ *   next one. The line is resolved (an id that is not on the record is refused like every verb), the plan
+ *   is read, and only a dispatch plan has material — the prompt at its location, the run doc in the node
+ *   directory, the handoff template with them; any other plan is answered on the spot with not one byte
+ *   written.
+ * - `dispatch` reads the claim of an earlier dispatch first: a `started` marker already on disk for this
+ *   (line, node) answers `already_open` with no executor call and no write. Otherwise the line's own
+ *   schedule gate is asked before any plugin gate (a paused or archived line opens nothing new), then:
+ *   the plugin blocking seam (a blocker lists every reason and throws `dispatch_blocked`) → dispatch
+ *   preparation → the `DispatchRequest` (identities carried as they are, `role` carried by the request,
+ *   the prompt being the one line preparation handed back) → the injected executor → the `OpenedSession`
+ *   as the receipt → the claim (`started`) landed, after which the plan treats the cell as in flight and
+ *   never dispatches it a second time. Preparation is skipped for a cell whose prompt is **already on
+ *   disk**: prompt there with no `started` stamp is a dispatch of its own (the dispatch gate), so only
+ *   the claim is written. An executor that throws means no session was opened — no marker lands, no
+ *   record moves. A claim that cannot be written is **not** a warning: the call throws with the session
+ *   id in the message (dispatching again would open a second session) — success is never handed back
+ *   without the claim.
+ * - `close` runs the closing settle and the applier's steps under the record tree's lock: the blockers
+ *   refuse first (no ticket, or one still `pending`), the criteria are shared with the plan
+ *   (`settleClose`) — the verdict into path, the claim laid down, the node `completed` / `shelved`, the
+ *   filled slots pinned one by one, a stopped line reading as parked (a derived reading; a stop records
+ *   nothing on the line itself); the records that moved get a byte snapshot first and a mid-way failure
+ *   puts them back (no half record is left); the close seams run inside that same lock, in the settle's
+ *   four serial steps. A broken plugin's WARNING hangs on the returned line record (read with
+ *   `warningsOf`).
+ * - `handoff` refuses, writing nothing, unless the line exists and the node is on its claim list; the
+ *   ticket's six keys land in `signals/<line>/<node>.json` in a fixed shape and key order (atomic write;
+ *   a second ticket for the same node is legitimate and overwrites the whole file).
+ * - `doctor` lists the installed plugins one by one (folder name, summary, knobs with kind and default,
+ *   requires, methods, sources, commands — all read off the declarations), then the bad spots one by
+ *   one (declaration, implementation load, skills, sources, a real question against a stand-in project),
+ *   plus two tables — a knob shadowing a built-in name, a command claiming a core word. The **record
+ *   face** has four cells (`init`'s four layout files, graph cycles and dangling references, held nodes
+ *   still on the graph, the merge driver's two git-config keys); that last cell is asked with the git
+ *   handed in on this one call (`doctor({ git })`), never one kept on the handle, and every git question
+ *   carries a bound (`DOCTOR_GIT_TIMEOUT_MS`, narrowed through the namespace options): an unanswered
+ *   question reds its cell and names the question and the wait instead of holding the check-up open.
+ *   Between the record cells and the migration cells sit the two starter-preset hints, each present
+ *   only when the state it names is here.
  *
- * The executor is taken on the green light path of `dispatch` only; `next` is still a read-only plan,
- * and `prepare` is the preparation half of a dispatch, which needs no executor at all.
+ * The executor is taken on the green-light path of `dispatch` only; `next` is still a read-only plan,
+ * and `prepare` needs no executor at all.
  */
 export function createConductorNamespace(
   root: string,
@@ -438,13 +412,10 @@ export function createConductorNamespace(
   const chainOptions = { homeDir: options.homeDir };
 
   /**
-   * The reading of a line record: name an id and find that line; without a name the line to act on is
-   * taken — the same criterion every unnamed line call reads by (`resolveDefaultCycle`): the explicit
-   * pointer first (`state.json`'s top-level `current`), the single line holding nodes underneath it;
-   * none refuses, several refuses naming the lines. The named reading refuses with the engine's one
-   * finding-and-refusing (`cycleRecordOrRefuse`). The table comes from the engine's one reading of
-   * `state.json` (`readStateLedger`) — normalized once, so a hand-edited entry cannot crash this reader
-   * while it is looked past elsewhere.
+   * The reading of a line record: the named id via the engine's one find-and-refuse (`cycleRecordOrRefuse`),
+   * or the default line via `resolveDefaultCycle` (explicit pointer first, then the single line holding
+   * nodes; none and several refuse). The table is `readStateLedger`'s — normalized once, so a hand-edited
+   * entry cannot crash this reader.
    */
   async function resolveCycle(targetCycle: string | undefined): Promise<CycleRecord> {
     const ledger = await readStateLedger(paths);
@@ -467,7 +438,6 @@ export function createConductorNamespace(
     return pick.cycle;
   }
 
-  /** The node this step works on: the named one when one is named, otherwise the line's claim; with neither it stops. */
   function heldNodeId(cycle: CycleRecord, targetNode: string | undefined): string {
     if (targetNode !== undefined && targetNode !== '') return targetNode;
     const [first] = cycleHoldingIds(cycle);
@@ -477,11 +447,7 @@ export function createConductorNamespace(
     );
   }
 
-  /**
-   * The ticket of one cell as it is on disk: the object when the file is there and holds one, `null` when it is
-   * absent or holds something else. The read side presumes no shape (pending is not in the frozen verdict
-   * vocabulary), so the caller asks what it needs off the returned table.
-   */
+  /** The ticket of one cell as it is on disk, or `null` when absent or not an object — the read side presumes no shape (`pending` is not a verdict). */
   async function ticketOf(cycleId: string, nodeId: string): Promise<Record<string, unknown> | null> {
     const read = await readJsonFile(signalPath(paths, cycleId, nodeId), `signals/${cycleId}/${nodeId}.json`);
     return read.kind === 'present' && read.value !== null && typeof read.value === 'object'
@@ -489,11 +455,7 @@ export function createConductorNamespace(
       : null;
   }
 
-  /**
-   * The refusal of a close with nothing to settle: the planner's gate said the ticket is absent, or it is the
-   * `pending` mark a re-run leaves. There is no verdict to settle, and not one byte moves. The criterion and its
-   * sentence come from that one gate (`settleGate`); this only folds the closed side into the refusal.
-   */
+  /** The refusal of a close with nothing to settle: no verdict on disk (absent ticket, or the `pending` mark a re-run leaves) — the criterion and sentence come from `settleGate`. */
   function nothingToSettle(cycleId: string, nodeId: string, reason: string): RecordError {
     return new RecordError(
       'nothing_to_settle',
@@ -508,10 +470,6 @@ export function createConductorNamespace(
     await atomicWriteBytes(startedMarkerPath(paths, cycleId, nodeId), textBytes(text));
   }
 
-  /**
-   * The failure of a claim write: the session is out and nothing on disk says so. It carries the
-   * session id and says the plain thing — dispatching the same cell again opens a second session.
-   */
   function claimMissingError(nodeId: string, session: OpenedSession, error: unknown): Error {
     const reason = messageOf(error);
     const opened = session.sessionId === undefined ? 'the session' : `session ${session.sessionId}`;
@@ -524,11 +482,9 @@ export function createConductorNamespace(
   }
 
   /**
-   * The opening of one dispatch-shaped call, read once for its three callers (the dispatch, its
-   * rehearsal and the settle scene): the line resolved, the node it acts on, the node's record on
-   * the graph, and the cell's disk facts. `node … not found` is the one refusal of a node absent
-   * from the graph, and the material is the planner's one cell reading — neither is spelled a
-   * second time by any of the three.
+   * The opening of one dispatch-shaped call, shared by the dispatch, its rehearsal and the settle scene:
+   * the line, the node, the node's graph record, and the cell's disk facts (`node … not found` is the one
+   * refusal of a node absent from the graph).
    */
   async function dispatchScene(input: ConductorTarget | undefined): Promise<{
     cycle: CycleRecord;
@@ -548,12 +504,11 @@ export function createConductorNamespace(
   }
 
   /**
-   * The line's own schedule gate, asked the way every picking reading asks it (`cycleScheduleBlock`):
-   * a paused or an archived line opens nothing new. A dispatch and its rehearsal ask it before any
-   * plugin gate — a landed prompt with no `started` stamp counts as a dispatch by the material gate,
-   * and without this question such a cell would pull a fresh session out of a line that has none to
-   * give. The block's own sentence is the refusal: it already names the way back (`cycle resume`,
-   * `cycle add` / `dag add --cycle`), so nothing is spelled a second time here.
+   * The line's own schedule gate (`cycleScheduleBlock`): a paused or an archived line opens nothing new.
+   * A dispatch and its rehearsal ask it before any plugin gate — a landed prompt with no `started` stamp
+   * counts as a dispatch by the material gate, and without this question such a cell would pull a fresh
+   * session out of a line that has none to give. The block's own sentence is the refusal (it already
+   * names the way back).
    */
   async function refuseBlockedSchedule(cycle: CycleRecord): Promise<void> {
     const block = cycleScheduleBlock(cycle, (await readGraphSnapshot(paths)).nodes);
@@ -661,7 +616,6 @@ export function createConductorNamespace(
             landed.push(id);
           },
         });
-        // The inserted node colors into this line's subgraph: it is this line's work now.
         await cycles.attach(cycleId, applied.nodeId);
       } catch (error) {
         // The aftermath of a half-landed insertion: the node is on the graph but uncolored, so the catch
@@ -707,14 +661,11 @@ export function createConductorNamespace(
       const ticket = await ticketOf(cycleId, nodeId);
       const gate = settleGate(cycleId, nodeId, ticket);
       if (!gate.ok) throw nothingToSettle(cycleId, nodeId, gate.reason);
-      // The settling criteria are shared with the plan (settleClose): the verdict word, whether the line carries
-      // on, the slot list its freed slots open, and whether it parks. The head of that list is the seam's target.
       const settle = await settleClose(root, line, nodeId, gate.ticket, { homeDir: options.homeDir });
       const target = settle.filled[0]?.id ?? null;
-      // Transactional: the two records the round writes are snapshotted before anything moves, and the node
-      // directories on disk are counted with them (the seams' `dag.add` sets directories and session notes up
-      // inside the transaction, and a byte snapshot does not carry them). A mid-way failure puts both back:
-      // `recordTransaction` restores the files and hands every name the round added to `discard`.
+      // Transactional: the records the round writes are snapshotted first — and the node directories are
+      // counted with them, because the seams' `dag.add` sets directories and session notes up inside the
+      // transaction and a byte snapshot does not carry them. A mid-way failure puts both back.
       return recordTransaction(
         {
           files: [paths.stateJson, paths.ideasJson],
@@ -743,14 +694,13 @@ export function createConductorNamespace(
             });
           }
           current = await cycles.show(cycleId);
-          // An insertion re-opens the subgraph: the four steps end here, and the drain seam is not asked.
           if (inserted === 0) {
             // ── step 3: the drain seam — only a finished subgraph with an empty hand reaches it ──
             const nodesNow = (await readGraphSnapshot(paths)).nodes;
             if (cycleDrainReady(current, nodesNow)) {
               // The drain has no "next node" to splice in front of: its insertions hang behind every sink
-              // of the subgraph instead, so a landed round is the delivered bundle's downstream — the line
-              // judged as one — and the map draws it off the line's ends rather than adrift.
+              // of the subgraph, so a landed round is downstream of the delivered bundle as a whole, not
+              // of one step.
               const sinks = cycleSinkIds(current, nodesNow);
               const drain = await pluginContext({ cycle: current, nodeId: null }, seam.assembly);
               const drainOffers = await collectOffers('cycle_drain', drain.ctx, drain.folders, drain.warnings, false, drain.assembly);
@@ -831,10 +781,6 @@ export function createConductorNamespace(
     },
 
     prepare: async (input) => {
-      // The line is resolved the way every verb resolves one — an id that is not on the record is refused
-      // here rather than as a plan answer, so the caller reads a line that is really there. The material
-      // itself is the same preparation `dispatch` runs; that one call is where "only a dispatch plan has
-      // material" is decided, and it writes nothing when it is not one.
       const cycle = await resolveCycle(input?.cycle);
       const cycleId = String(cycle.id ?? '');
       return prepareDispatch(
@@ -867,10 +813,9 @@ export function createConductorNamespace(
       if (outputs === null || typeof outputs !== 'object' || Array.isArray(outputs)) {
         throw new TypeError('conductor.handoff outputs must be a JSON object');
       }
-      // Two gates pass first, and the refusal writes nothing: the line must be on the account and the node must
-      // be on its claim list — a ticket vouching for work nobody ran is worse than no ticket (the same gate as
-      // handoff, read off the one shape-tolerant reader every reader of a claim goes through; the refusal is the
-      // one not_holding error the settle gate and the closing verb throw too).
+      // Two gates first, and the refusal writes nothing: the line must exist and the node must be on its
+      // claim list — a ticket vouching for work nobody ran is worse than no ticket. The refusal is the one
+      // not_holding error (`notHoldingError`).
       const cycle = await resolveCycle(cycleId);
       if (!cycleHoldingIds(cycle).includes(nodeId)) {
         throw notHoldingError(
@@ -896,8 +841,7 @@ export function createConductorNamespace(
     },
 
     dispatch: async (input) => {
-      // The cell's disk facts come off the one scene reading (the dispatch gate below calls them
-      // `cell`, as the plan does); the prompt material this call hands over stays `material`.
+      // The cell's disk facts come off the one scene reading; the prompt material this call hands over stays `material`.
       const { cycle, cycleId, nodeId, known, material: cell } = await dispatchScene(input);
       const nodeTitle = String(known.title ?? '');
       // The claim of an earlier dispatch, read first: this cell's session is out already, so there is
@@ -912,9 +856,6 @@ export function createConductorNamespace(
           prompt_text: promptTextOf(nodeId),
         };
       }
-      // The line's own schedule gate, before any plugin gate: a paused or an archived line opens
-      // nothing new, whatever the material on disk says (a landed prompt with no claim still counts
-      // as a dispatch — that is the leak this gate closes).
       await refuseBlockedSchedule(cycle);
       const {
         assembly,
@@ -934,13 +875,6 @@ export function createConductorNamespace(
       if (executor === undefined) {
         throw new Error('conductor.dispatch needs an injected executor (RecordOpenOptions.executor)');
       }
-      // The material this dispatch hands over. The prompt is the one line the step that pinned this node
-      // lands; when it is **already on disk** there is nothing left to land, and this call writes only
-      // the `started` claim below. That pair of disk facts — prompt there, no `started` stamp — is the
-      // dispatch gate, so a landed prompt is a dispatch even while the plan is still
-      // waiting on the ticket (a prompt an earlier round left behind).
-      // A cell with no prompt goes through the preparation, which lands the prompt, sets up the run doc,
-      // and says on its own spot when the plan hands back something other than a dispatch.
       const promptPath = launchPromptPath(paths, cycleId, nodeId);
       let material: { readonly prompt: string; readonly prompt_text: string };
       if (cell.prompt_on_disk) {
@@ -960,11 +894,6 @@ export function createConductorNamespace(
         }
         material = slot;
       }
-      // The request goes to the executor: the line's and the node's identity are carried as they are, role is
-      // carried by the request, and the prompt is the one line the material holds. What comes back is a
-      // receipt, not a result: the session is open, and the result will arrive as a ticket from the worker.
-      // Which model route this session opens on is one resolution chain (`modelOf`); the drill switch rides
-      // along the same seam.
       const model = await modelOf(cycle, input?.model);
       const dryRun = envSpawnDryRun();
       const request: DispatchRequest = {
@@ -979,11 +908,10 @@ export function createConductorNamespace(
         ...(dryRun ? { dryRun: true } : {}),
       };
       const session = await executor.dispatch(request);
-      // The claim of this dispatch: the session is out, so the marker lands and the plan stops counting this
-      // cell as dispatchable. Success is never handed back without it — a missing claim would let the next
-      // dispatch open a second session on a node that already has one, so a claim that cannot be written throws
-      // with the session id in the message instead of folding into a warning. A drill opens no session at all,
-      // so it claims nothing either: the cell stays dispatchable, and a rehearsal never has to be unwound.
+      // The claim lands only after the session is out: success is never handed back without it — a missing
+      // claim would let the next dispatch open a second session (a claim that cannot be written throws with
+      // the session id, instead of folding into a warning). A drill opens no session, so it claims nothing:
+      // the cell stays dispatchable and a rehearsal never has to be unwound.
       if (!dryRun) {
         try {
           await writeStartedMarker(cycleId, nodeId);
@@ -1011,13 +939,11 @@ export function createConductorNamespace(
      */
     dispatchPreview: async (input) => {
       const { cycle, cycleId, nodeId, known, material: cell } = await dispatchScene(input);
-      // The schedule gate the real dispatch asks first is part of what the rehearsal rehearses: it
-      // refuses the same way the real call would — the exception itself, not a row in `blocked`
-      // (the block is the line's own gate, not a plugin's reason).
+      // The schedule gate is part of what the rehearsal rehearses: it refuses the same way the real call
+      // would — the exception itself, not a row in `blocked` (the block is the line's own gate, not a
+      // plugin's reason).
       await refuseBlockedSchedule(cycle);
       const { assembly, folders, ctx, warnings } = await pluginContext({ cycle, nodeId, preview: true });
-      // Refusing is the thing being rehearsed: the reasons come back as data, in the same order the real gate
-      // would join them, instead of the refusal's exception.
       const blocked = await collectGates('dispatch', ctx, folders, warnings, true, assembly);
       const prompt = launchPromptPath(paths, cycleId, nodeId);
       const model = await modelOf(cycle, input?.model);
@@ -1036,14 +962,8 @@ export function createConductorNamespace(
       };
     },
 
-    /** The settle, on its own: record this node's end, mark the graph, run the close-time seam. */
     settle: async (input) => await settleNode(input),
 
-    /**
-     * The held nodes whose session is already out. The claim is the `started` marker the dispatch
-     * writes; a caller that needs to know whether a second dispatch would boot a second session asks
-     * here rather than reading that marker itself.
-     */
     startedHolding: async (input) => {
       assertLedgerInitialized(paths);
       const cycle = await resolveCycle(input?.cycle);
@@ -1051,11 +971,6 @@ export function createConductorNamespace(
       return cycleHoldingIds(cycle).filter((nodeId) => isFileThere(startedMarkerPath(paths, cycleId, nodeId)));
     },
 
-    /**
-     * The rehearsal of one settle: the two gates, the shared criteria and the close seam's own previews, answered
-     * without one record write — the step that would land in `path`, the graph mark, the slot the line would fill,
-     * what would be inserted in front of which node, and the plan the line would read afterwards.
-     */
     settlePreview: async (input) => {
       const { cycle, cycleId, nodeId, sig } = await settleScene(input);
       const { assembly, folders, ctx, warnings } = await pluginContext({ cycle, nodeId, sig, preview: true });
@@ -1085,10 +1000,6 @@ export function createConductorNamespace(
       };
     },
 
-    /**
-     * The settle plus the applier's steps, with no session opened: claim the freed slots, land nothing, park
-     * a stopped line. The caller that opens the sessions itself is `advance`.
-     */
     close: async (input) => {
       const settled = await settleNode(input);
       const cycleId = String(settled.id ?? '');
@@ -1107,14 +1018,10 @@ export function createConductorNamespace(
         answer.error = 'a plugin command needs a word';
         return answer;
       }
-      // The context is the same one a timing's door gets, through the one factory: the knobs' chain,
-      // the readings, the graph snapshot and the node layout. A plugin word run from
-      // outside the pipeline stands on no node and no line, so the scene hands both cells empty. A
-      // caller that already assembled the round hands it over (`input.assembly`), and the routing
-      // table this word is looked up in is that scan's own: nothing is read twice for one line.
+      // The context is the same one a timing's door gets, through the one factory. A plugin word run from
+      // outside the pipeline stands on no node and no line, so the scene hands both cells empty; a caller
+      // that already assembled the round hands its scan over (`input.assembly`), so nothing is read twice.
       const { assembly, folders, ctx, warnings } = await pluginContext({ cycle: null, nodeId: null }, input?.assembly);
-      // The one routing both readers take: this word is routed exactly the way `capture` / `run` route it, and
-      // its four cells (ran / text / code / error) are the same answer those two read.
       const route = await routeCommand(argv, folders, ctx, warnings, await assembly.routable());
       answer.plugin = route.plugin;
       answer.ran = route.ran;
@@ -1159,10 +1066,9 @@ export function createConductorNamespace(
         {
           name: 'plugins',
           ok: problems.length === 0,
-          // The count, then one block per installed plugin (its own summary, its knobs, requires,
-          // methods, sources and commands — all read off the declaration), then every bad spot one by one, then the
-          // freshness line: what is loaded stays loaded, so whoever changed a plugin can read here why the
-          // change is not in force yet.
+          // The count, then one block per installed plugin (read off its declaration), then every bad
+          // spot, then the freshness line: what is loaded stays loaded, so whoever changed a plugin can
+          // read here why the change is not in force yet.
           detail: [pluginDetail, ...pluginListing(folders, skillNamesOf), ...problems, ...(gaps.length === 0
             ? []
             : ['', 'rehearsal (a --dry-run skips these, one WARNING line each):', ...gaps]), PLUGIN_LOAD_NOTE].join('\n'),
@@ -1182,8 +1088,6 @@ export function createConductorNamespace(
             : clashes.join('\n'),
         },
         ...(await recordChecks(paths, dag)),
-        // The two starter-preset migration cells (a retired `kind` on a line record, a project config
-        // with no explicit `code`), each present only when the state it names is here.
         ...(await presetChecks(root, { homeDir: options.homeDir })),
         // The two cells about which directory holds these records: they share `migrate`'s own
         // preconditions, so the check-up and the word that moves the records cannot disagree.

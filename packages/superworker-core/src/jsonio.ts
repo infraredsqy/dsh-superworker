@@ -98,7 +98,6 @@ export function recordTextBytes(text: string): Uint8Array {
   return utf8Bytes(lfText(text));
 }
 
-/** The options of `jsonBytes` / `atomicWriteJson`. */
 export interface JsonBytesOptions {
   /** Sort keys deeply (compared by code point). */
   readonly sortKeys?: boolean;
@@ -178,7 +177,6 @@ export type JsonRead =
     }
   | { readonly kind: 'missing' };
 
-/** The options of `readJsonFile`. */
 export interface ReadJsonFileOptions {
   /**
    * Hand back the raw on-disk literal of every top-level JSON number as well. A JS number has

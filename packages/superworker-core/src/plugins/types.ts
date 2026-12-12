@@ -30,7 +30,7 @@ import type { PluginBase } from './base.ts';
  *   merges the record with the rule it has (see `src/ledgermerge/`).
  */
 
-/** The kind of a declared knob cell: the same four as the settings chain, plugins add no kind. */
+/** The kind of a declared knob cell: the settings chain's kinds; plugins add no kind. */
 export type PluginKnobKind = ConfigKind;
 
 /** The timing a plugin may act at: close (a node's settle) / dispatch / cycle_drain (the line's subgraph finished). */
@@ -315,7 +315,6 @@ export interface PluginContext {
    * timestamp spellings, and the command-surface mechanics. A plugin's own record layer takes its
    * mechanics from here instead of carrying a second implementation — the plugin names its own
    * record's landing path, its lock path and its command words, the engine owns the foundation.
-   * A plugin written before this cell existed never reads it and works as it always did.
    */
   readonly base: PluginBase;
 }

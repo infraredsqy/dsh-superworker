@@ -148,8 +148,8 @@ export async function writeMergeDriverKeys(
 }
 
 /**
- * Register the merge driver through `git config --local`: git owns the config file's locking,
- * atomicity and every other section in it, so the engine writes no config byte itself.
+ * Register the merge driver through `git config --local` (see `writeMergeDriverKeys` for why the
+ * engine writes no config byte itself).
  *
  * The registration is read first. One this machine really answers is left exactly as it is — an
  * existing working driver is not rewritten behind a person's back, and re-running `init` therefore

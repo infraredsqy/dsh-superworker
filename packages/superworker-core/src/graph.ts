@@ -84,10 +84,9 @@ export async function readGraphSnapshot(paths: RecordPaths): Promise<{ readonly 
 }
 
 // ── word-list cells ──────────────────────────────────────────────────────────
-// The one normalisation of a string-list cell (a node's dependencies, a line's subgraph): trim each
-// word, drop the empty ones, keep the given order, drop duplicates. The name says what the cell is —
-// a word list; node-level tags are retired, the graph record carries no filter vocabulary, and
-// ownership is the line's explicit subgraph.
+// The graph record's string-list cells — a node's dependencies, a line's subgraph — are the only
+// ones, and they share the one normalisation (`normalizeWordList`): the record carries no filter
+// vocabulary, and ownership is the line's explicit subgraph.
 
 /** Normalise a list of words: trim each word, drop the empty ones, keep the given order, drop duplicates. */
 export function normalizeWordList(raw: Iterable<unknown>): string[] {

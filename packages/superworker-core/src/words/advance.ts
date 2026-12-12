@@ -22,7 +22,6 @@ function openedAndSkipped(dispatches: readonly unknown[] | undefined): { opened:
   };
 }
 
-/** The cells one advance hands to the executor, as the receipt reads them. */
 function receiptText(receipt: Record<string, any>, spawnError?: string): string {
   const lines: string[] = ['action: advance', `cycle:  ${receipt.cycle}`];
   lines.push(`pinned: ${pyList((receipt.pinned ?? []) as string[])}`);

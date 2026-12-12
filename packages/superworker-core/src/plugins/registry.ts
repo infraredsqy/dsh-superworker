@@ -1,6 +1,6 @@
 /**
- * The plugin registry's export surface. The five jobs that used to live in this one file are now read
- * where they belong, and this module keeps the names their readers already import:
+ * The plugin registry's export surface: the names their readers already import, each answered from
+ * the module where the job lives:
  *
  * - `scan.ts` — the load scan: the plugin directory, the folder entries, the implementation loader;
  * - `declare.ts` — the closed-set validation of one declaration, and the names across plugins;

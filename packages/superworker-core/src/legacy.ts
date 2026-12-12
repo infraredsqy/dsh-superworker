@@ -1,11 +1,8 @@
 /**
- * The one module that still knows the old record directory.
- *
- * Every other module in the engine, the host half and the browser half spells the record directory
- * one way: {@link RECORD_DIR_NAME}, `.superworker`. A workspace that ran the pipeline before the
- * rename holds its records under `.pf` instead, and that spelling had to land somewhere or it would
- * have landed everywhere — so it lands here, once, and the three readers that must act on it ask
- * this module rather than spelling the directory themselves:
+ * The one module that still knows the old record directory: a workspace that ran the pipeline before
+ * the rename holds its records under `.pf`, and this module is the only place that spelling is
+ * written — the three readers that must act on it ask here rather than spelling the directory
+ * themselves:
  *
  * - the wake (`src/host/wake.ts`), because a workspace with only the old directory has to reach
  *   `migrate` and `doctor` before it can reach anything else;

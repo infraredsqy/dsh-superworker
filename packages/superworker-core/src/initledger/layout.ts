@@ -25,12 +25,12 @@ const GITIGNORE_BODY = [
  * `.superworker/.gitattributes`: the line endings of these files are ours, and every record under the directory
  * merges entry-wise rather than line by line.
  *
- * The record line is a pattern, not a list of names: a record the driver is handed is recognised by its own shape
- * (the four it names, then the anonymous one-collection-of-`id`-entries rule), so a record that changes hands — one
- * did, from the engine to a plugin — keeps merging without this file being edited again. The one file that steps out
- * is the layout's own settings: `config.json` is one setting, not a table of entries. Handed to the driver it is
- * none of the four records and not the anonymous one-collection shape either, so the driver rejects it (exit 2, not
- * a byte written); `-merge` steps it out here instead, and git leaves the two settings to a person.
+ * The record line is a pattern, not a list of names: a record is recognised by its own shape (the four it
+ * names, then the anonymous one-collection-of-`id`-entries rule), so a record that changes hands keeps
+ * merging without this file being edited again. The one file that steps out is the layout's own settings:
+ * `config.json` is one setting, not a table of entries. Handed to the driver it is none of the four records
+ * and not the anonymous shape either, so the driver rejects it (exit 2, not a byte written); `-merge` steps
+ * it out here instead, and git leaves the two settings to a person.
  */
 const GITATTRIBUTES_BODY = [
   '# The line endings of these files are ours: every record is written with LF, and no machine\'s',
@@ -154,21 +154,18 @@ async function bytesMatch(path: string, payload: Uint8Array): Promise<boolean> {
  * `configBody` is the document a fresh (or force-reset) `config.json` lands with — `init` hands in
  * the starter preset's fields, so a workspace is born with them stated (and stays decoupled from the
  * global starter preset afterwards); absent, the table's own empty object lands. The bytes rule is
- * the record writers' own either way, so the document `init` lays down and the one `config set`
- * rewrites are the same shape.
+ * the record writers' own either way.
  *
- * The config.json landing is a read → change → write of a record like any other, so it goes through the
- * record tree's lock, and whether the file is there is read **inside** that lock: a `config set` another
- * process is running right now is either finished (the file exists, and init leaves it alone) or not
- * started (the document lands first, and that write then queues behind). Without the lock, init could
- * look between a `set`'s read and its write and put the whole document back.
- *
- * The lock is taken only when this run really has that write to do: a run with nothing to land on
- * config.json (every second `init`) answers at once instead of queueing behind a `config set` that holds
- * the lock, or waiting out a lock file a dead holder left behind. The gate outside the lock is a plain
- * filesystem read; the one inside asks again, so the write acts on an answer that still holds. When the
- * lock is needed it is taken around the whole landing, so a lock nobody can get leaves no half of the
- * layout behind: nothing lands, and the directory does not read as init-ed.
+ * The config.json landing is a read → change → write of a record, so it goes through the record
+ * tree's lock, and whether the file is there is read **inside** that lock: a `config set` another
+ * process is running right now is either finished or not started — without the lock, init could look
+ * between the `set`'s read and its write and put the whole document back. The lock is taken only when
+ * this run really has that write to do: a run with nothing to land on config.json answers at once
+ * instead of queueing behind a `config set` that holds the lock, or waiting out a lock file a dead
+ * holder left behind. The gate outside the lock is a plain filesystem read; the one inside asks
+ * again, so the write acts on an answer that still holds. When the lock is needed it is taken around
+ * the whole landing, so a lock nobody can get leaves no half of the layout behind: nothing lands,
+ * and the directory does not read as init-ed.
  */
 export async function writeLayoutFiles(
   paths: RecordPaths,

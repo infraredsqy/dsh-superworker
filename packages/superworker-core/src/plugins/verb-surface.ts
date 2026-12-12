@@ -95,49 +95,38 @@ export interface VerbSurfaceTables<C> {
    * **before** that verb's lock is taken. They are the plugin's own reading of what a whole line
    * must carry (an `add` that names no sentence); a check throws whatever the word answers that
    * with. Nothing is read from or written to the record before them, so a line they refuse leaves
-   * no trace on disk — the lock's directory included — which is how a refusal read before this
-   * layer held the lock and the write together. The ordering is a gap the instruction migration
-   * exposed: a refused writing verb that reached the lock would leave `.superworker/meta/` behind
-   * (the lock's taking creates it), and that directory alone flips an unmigrated workspace's
-   * `migrate` from `ready` to `both-present`. Keyed by verb: a writing verb with no entry is
-   * left to its runner, inside the lock, exactly as before.
+   * no trace on disk — the lock's directory included: a lock taken for a refused verb would create
+   * `.superworker/meta/`, and that directory alone flips an unmigrated workspace's `migrate` from
+   * `ready` to `both-present`. Keyed by verb: a writing verb with no entry is left to its runner,
+   * inside the lock.
    */
   readonly lineChecks?: Readonly<Record<string, (parsed: ParsedVerbArgs, ctx: C) => void>>;
   /**
    * The context one parsed line runs under. The default is the one the caller handed in. A word
    * whose line can name another project rewrites it here — after the line is parsed and **before**
    * the writing lock is taken, so the lock lands on the record this line acts on rather than on the
-   * one its caller happened to stand in. A `--project` rewrite left to the runner is the gap the
-   * instruction migration exposed: the lock would land on the caller's own tree while the write
-   * lands on the named one.
+   * one its caller happened to stand in.
    */
   readonly contextOf?: (parsed: ParsedVerbArgs, ctx: C) => C;
   /**
    * The line ending of this word's text product — its usage page and the sentences it answers. The
    * default is the platform's (`jsonio.ts`), which is what a word whose text a person reads on this
-   * machine follows; a word whose answers were LF on every platform before this layer took them over
-   * declares `'\n'` here instead. This cell came out of the instruction migration: that word's page
-   * and answers are LF on every platform, and the platform default would have bent them CRLF on
-   * Windows.
+   * machine follows; a word whose answers are LF on every platform declares `'\n'` here instead —
+   * the platform default would bend them CRLF on Windows.
    */
   readonly eol?: string;
   /**
    * Whether a refusal puts the usage head in front of its sentence (`<head>`, a blank line, the
-   * sentence) — the default, and what a word whose refusals have always read that way answers.
-   * `false` leaves the sentence standing alone: `new UsageError(sentence).message` is the sentence,
-   * and the whole page when the sentence is the page. Both are defensible readings; the word that
-   * owns the refusals declares which. Another instruction-migration gap: that word's refusals are
-   * the bare sentence, and the head-first default would have prefixed a usage head they never
-   * carried.
+   * sentence) — the default. `false` leaves the sentence standing alone: `new
+   * UsageError(sentence).message` is the sentence, and the whole page when the sentence is the
+   * page. Both are defensible readings; the word that owns the refusals declares which.
    */
   readonly refusalHead?: boolean;
   /**
    * What a line that names no verb at all means for this word. `help` (the default) answers the
    * usage page as a success; `refuse` is a usage refusal — `code: 2`, the page as its sentence —
    * which is what a word whose caller reads "no verb named" as a refused line answers. The two are
-   * both defensible readings of the same empty line, so the word that owns it declares which. Also
-   * a gap the instruction migration exposed: an empty line is a `code: 2` refusal in that word,
-   * where the default answers the same line with the usage page as a success.
+   * both defensible readings of the same empty line, so the word that owns it declares which.
    */
   readonly emptyArgv?: 'help' | 'refuse';
 }
@@ -442,18 +431,13 @@ export function createVerbSurface<C>(tables: VerbSurfaceTables<C>): VerbSurface<
     if (runner === undefined) {
       throw usageErrorOf(`unrecognized command "${spoken}" (run \`${tables.name} help\`)`);
     }
-    // A trailing help flag is the help request: the last cell is exactly `--help` or `-h`, with something before it.
     if (args.length > 1 && (args[args.length - 1] === '--help' || args[args.length - 1] === '-h')) {
       return usage();
     }
     const spec = tables.specs[word]!;
     const parsed = parseArgs(normalizeShortFlags(args.slice(1), spec), spec);
-    // A word whose line can name another project rewrites the context here — after the line is
-    // parsed, before the lock is taken — so the write and its lock land on the record this line acts on.
     const target = tables.contextOf === undefined ? ctx : tables.contextOf(parsed, ctx);
     if (writingVerbs.has(word)) {
-      // What the line itself must carry is decided here, still outside the lock: a refused line
-      // reaches no record, so it cannot bring the lock's own directory into being on its way.
       tables.lineChecks?.[word]?.(parsed, target);
       return tables.withWrite!(target, async () => runner(parsed, target));
     }
