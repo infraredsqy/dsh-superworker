@@ -199,6 +199,13 @@ export const zh = {
    * table names the state for itself. It says how settled the feature is, never whether it starts
    * installed. */
   'settings.plugin.experimental': '实验性',
+  'settings.plugin.updated': '近期更新',
+  'settings.token.label': '预计 Token 消耗',
+  'settings.token.level.1': '低',
+  'settings.token.level.2': '中低',
+  'settings.token.level.3': '中',
+  'settings.token.level.4': '中高',
+  'settings.token.level.5': '高',
 
   /* ── Words shared across the panes ────────────────────────────────────────────────────────── */
   'common.settings': '设置',

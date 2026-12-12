@@ -462,3 +462,100 @@ test('settings modules are grouped into General and Code engineering', { skip: b
     await mounted.unmount()
   }
 })
+
+test('estimateTokenFootprint projects 5 levels and respects code kit gating', { skip: bundleSkip }, async () => {
+  const { client } = await loadSpecOnly()
+  const entry = (value) => ({ value, layer: 'global' })
+  const allOff = ['instruction', 'spark', 'review', 'issue', 'file-split', 'test-audit']
+
+  // Level 1: general preset / everything off
+  assert.equal(client.estimateTokenFootprint(allOff, { code: entry('off'), node_review_rounds: entry('0') }).level, 1)
+
+  // Level 2: general + node_review_rounds=2
+  assert.equal(client.estimateTokenFootprint(allOff, { code: entry('off'), node_review_rounds: entry('2') }).level, 2)
+
+  // Level 3: code preset default (code=on, doc_sync=on, node_review_rounds=2, instruction+issue on)
+  const codeDefaultEntries = {
+    code: entry('on'),
+    node_review_rounds: entry('2'),
+    doc_sync: entry('on'),
+    test_tier: entry('fast'),
+    issue_pool: entry('on'),
+  }
+  assert.equal(client.estimateTokenFootprint(['review', 'file-split', 'test-audit'], codeDefaultEntries).level, 3)
+
+  // Level 4: code preset + test-audit auto on
+  assert.equal(
+    client.estimateTokenFootprint(['review', 'file-split'], { ...codeDefaultEntries, test_audit: entry('on') }).level,
+    4,
+  )
+
+  // Level 5: code preset + test-audit + review auto
+  assert.equal(
+    client.estimateTokenFootprint(['file-split'], {
+      ...codeDefaultEntries,
+      test_audit: entry('on'),
+      review_auto: entry('on'),
+      max_review_rounds: entry('2'),
+    }).level,
+    5,
+  )
+
+  // Code kit off gates issue, file-split, and test-audit to 0 contribution
+  const gated = client.estimateTokenFootprint([], {
+    code: entry('off'),
+    node_review_rounds: entry('0'),
+    issue_pool: entry('on'),
+    file_split: entry('on'),
+    test_audit: entry('on'),
+  })
+  const minimal = client.estimateTokenFootprint(['issue', 'file-split', 'test-audit'], {
+    code: entry('off'),
+    node_review_rounds: entry('0'),
+  })
+  assert.equal(gated.pct, minimal.pct)
+})
+
+test('settings renders sticky token bar when connected and shows experimental/updated tags', { skip: bundleSkip }, async () => {
+  const mounted = await openSection({
+    over: {
+      code: { value: 'on', layer: globalLayer, ...chain },
+      node_review_rounds: { value: '2', layer: globalLayer, ...chain },
+      doc_sync: { value: 'on', layer: globalLayer, ...chain },
+      test_tier: { value: 'fast', layer: globalLayer, ...chain },
+      issue_pool: { value: 'on', layer: globalLayer, ...dependent },
+    },
+  })
+  try {
+    const bar = mounted.holder.querySelector('.superworker-settings-token-bar')
+    assert.notEqual(bar, null)
+    assert.equal(bar.dataset.level, '3')
+    assert.equal(bar.querySelector('.superworker-settings-token-level')?.textContent, t('settings.token.level.3'))
+
+    const tagOf = (id) => mounted.holder.querySelector(`.superworker-settings-mod[data-module="${id}"] .superworker-settings-plugin-tag`)
+    assert.equal(tagOf('review')?.textContent, t('settings.plugin.experimental'))
+    assert.equal(tagOf('review')?.classList.contains('is-updated'), false)
+    assert.equal(tagOf('file-split')?.textContent, t('settings.plugin.experimental'))
+    assert.equal(tagOf('test-audit')?.textContent, t('settings.plugin.updated'))
+    assert.equal(tagOf('test-audit')?.classList.contains('is-updated'), true)
+    assert.equal(tagOf('issue'), null)
+  } finally {
+    await mounted.unmount()
+  }
+
+  // Disconnected: token bar is omitted
+  const { client, window } = await loadSpecOnly()
+  const React = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const holder = window.document.createElement('div')
+  window.document.body.appendChild(holder)
+  const root = createRoot(holder)
+  await React.act(async () => { root.render(React.createElement(client.SettingsSection, { source: fakeSource() })) })
+  try {
+    assert.equal(holder.querySelector('.superworker-settings-token-bar'), null)
+  } finally {
+    await React.act(async () => { root.unmount() })
+    holder.remove()
+  }
+})

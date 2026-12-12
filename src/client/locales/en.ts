@@ -166,6 +166,13 @@ export const en: Readonly<Record<WordKey, string>> = {
    * table names the state for itself. It says how settled the feature is, never whether it starts
    * installed. */
   'settings.plugin.experimental': 'experimental',
+  'settings.plugin.updated': 'updated',
+  'settings.token.label': 'Estimated token use',
+  'settings.token.level.1': 'Low',
+  'settings.token.level.2': 'Low–Med',
+  'settings.token.level.3': 'Medium',
+  'settings.token.level.4': 'Med–High',
+  'settings.token.level.5': 'High',
 
   /* ── Words shared across the panes ────────────────────────────────────────────────────────── */
   'common.settings': 'Settings',

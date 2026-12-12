@@ -40,6 +40,7 @@ export {
   SETTINGS_CSS,
   SETTINGS_NAMESPACE,
   SettingsSection,
+  estimateTokenFootprint,
 } from './settings.tsx'
 
 /** The identities of the two Superworker spots, readable off the bundle. */

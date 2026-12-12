@@ -231,6 +231,114 @@
   white-space: nowrap;
 }
 
+.superworker-settings-page .superworker-settings-plugin-tag.is-updated {
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 78%, var(--dsw-alias-label-primary));
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 68%, var(--dsw-alias-label-primary));
+}
+
+.superworker-settings-page .superworker-settings-token-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: 0 -8px;
+  padding: 10px 8px;
+  background: var(--dsw-alias-bg-base);
+}
+
+.superworker-settings-page .superworker-settings-token-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 14px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-settings-page .superworker-settings-token-label {
+  flex: none;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-settings-page .superworker-settings-token-track {
+  position: relative;
+  flex: 1 1 auto;
+  height: 7px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-border-l2);
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.superworker-settings-page .superworker-settings-token-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: linear-gradient(
+    90deg,
+    var(--dsw-alias-state-success-primary) 0%,
+    var(--dsw-alias-state-warn-primary) 55%,
+    var(--dsw-alias-state-error-primary) 100%
+  );
+  clip-path: inset(0 calc(100% - var(--superworker-token-pct, 45%)) 0 0 round 999px);
+  transition: clip-path 380ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.superworker-settings-page .superworker-settings-token-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.superworker-settings-page .superworker-settings-token-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--dsw-alias-bg-layer-1);
+  opacity: 0.45;
+}
+
+.superworker-settings-page .superworker-settings-token-tick.is-t1 { left: 22%; }
+.superworker-settings-page .superworker-settings-token-tick.is-t2 { left: 38%; }
+.superworker-settings-page .superworker-settings-token-tick.is-t3 { left: 58%; }
+.superworker-settings-page .superworker-settings-token-tick.is-t4 { left: 78%; }
+
+.superworker-settings-page .superworker-settings-token-level {
+  flex: none;
+  min-width: 34px;
+  text-align: right;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-settings-page .superworker-settings-token-bar[data-level='1'] .superworker-settings-token-level,
+.superworker-settings-page .superworker-settings-token-bar[data-level='2'] .superworker-settings-token-level {
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 80%, var(--dsw-alias-label-primary));
+}
+
+.superworker-settings-page .superworker-settings-token-bar[data-level='3'] .superworker-settings-token-level {
+  color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 52%, var(--dsw-alias-state-success-primary));
+}
+
+.superworker-settings-page .superworker-settings-token-bar[data-level='4'] .superworker-settings-token-level {
+  color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 84%, var(--dsw-alias-label-primary));
+}
+
+.superworker-settings-page .superworker-settings-token-bar[data-level='5'] .superworker-settings-token-level {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 86%, var(--dsw-alias-label-primary));
+}
+
 .superworker-settings-page .superworker-settings-adv-footer {
   margin-top: 6px;
   padding-top: 10px;

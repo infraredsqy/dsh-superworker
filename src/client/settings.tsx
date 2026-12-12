@@ -68,6 +68,7 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   }
 
   const machine = useMachineLayer(props.port)
+  const machineReady = machine.connected && machine.load?.phase === 'ok' && machine.load.reading.ok
   const machineEntries = machine.load?.phase === 'ok' && machine.load.reading.ok
     ? machine.load.reading.entries
     : {}
@@ -75,6 +76,9 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   return (
     <div className="superworker-settings-page">
       <PresetModeBar machine={machine} />
+      {machineReady
+        ? <TokenFootprintBar disabledPlugins={prefs.disabledPlugins} entries={machineEntries} />
+        : null}
       <ModulesTree
         disabledPlugins={prefs.disabledPlugins}
         machine={machine}
@@ -163,6 +167,104 @@ function useMachineLayer(port: PanelPort | undefined): MachineLayer {
       setTick((round) => round + 1)
     },
   }
+}
+
+export type TokenLevel = 1 | 2 | 3 | 4 | 5
+
+export interface TokenFootprint {
+  readonly pct: number
+  readonly level: TokenLevel
+}
+
+const TOKEN_LEVEL_KEYS: Readonly<Record<TokenLevel, WordKey>> = {
+  1: 'settings.token.level.1',
+  2: 'settings.token.level.2',
+  3: 'settings.token.level.3',
+  4: 'settings.token.level.4',
+  5: 'settings.token.level.5',
+}
+
+function roundWeight(raw: string | undefined): number {
+  if (raw === undefined || raw === '0') return 0
+  if (raw === 'unlimited') return 3
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0
+  if (parsed === 1) return 1
+  if (parsed === 2) return 2
+  return 3
+}
+
+/**
+ * Pure projection of relative token cost across the active global plugins and knobs.
+ */
+export function estimateTokenFootprint(
+  disabledPlugins: readonly PluggablePluginId[],
+  entries: Readonly<Record<string, ConfigEntry>>,
+): TokenFootprint {
+  const disabled = new Set<PluggablePluginId>(disabledPlugins)
+  let score = 0
+
+  score += roundWeight(entries['node_review_rounds']?.value)
+
+  if (!disabled.has('instruction')) score += 0.5
+
+  if (!disabled.has('review')) {
+    if (entries['review_auto']?.value === 'on') {
+      score += entries['max_review_rounds']?.value === '1' ? 2 : 3
+    } else {
+      score += 0.5
+    }
+  }
+
+  const kitOn = entries['code'] === undefined || entries['code'].value === 'on'
+  if (kitOn) {
+    if (entries['doc_sync']?.value === 'on') score += 0.5
+    if (entries['test_tier']?.value === 'full') score += 0.5
+    if (!disabled.has('issue')) score += entries['issue_pool']?.value === 'on' ? 2 : 0.5
+    if (!disabled.has('file-split')) score += entries['file_split']?.value === 'on' ? 1.5 : 0.5
+    if (!disabled.has('test-audit')) score += entries['test_audit']?.value === 'on' ? 2 : 0.5
+  }
+
+  const pct = Math.min(100, Math.round(8 + (score / 12.5) * 92))
+  let level: TokenLevel = 5
+  if (pct <= 22) level = 1
+  else if (pct <= 38) level = 2
+  else if (pct <= 58) level = 3
+  else if (pct <= 78) level = 4
+
+  return { pct, level }
+}
+
+function TokenFootprintBar(props: {
+  readonly disabledPlugins: readonly PluggablePluginId[]
+  readonly entries: Readonly<Record<string, ConfigEntry>>
+}): React.ReactElement {
+  const t = useT()
+  const footprint = estimateTokenFootprint(props.disabledPlugins, props.entries)
+  const fillStyle = { '--superworker-token-pct': `${footprint.pct}%` } as React.CSSProperties
+
+  return (
+    <div className="superworker-settings-token-sticky">
+      <div
+        className="superworker-settings-token-bar"
+        data-level={String(footprint.level)}
+        role="status"
+        aria-label={t('settings.token.label')}
+      >
+        <span className="superworker-settings-token-label">{t('settings.token.label')}</span>
+        <div className="superworker-settings-token-track" aria-hidden="true">
+          <div className="superworker-settings-token-fill" style={fillStyle} />
+          <div className="superworker-settings-token-ticks">
+            <span className="superworker-settings-token-tick is-t1" />
+            <span className="superworker-settings-token-tick is-t2" />
+            <span className="superworker-settings-token-tick is-t3" />
+            <span className="superworker-settings-token-tick is-t4" />
+          </div>
+        </div>
+        <span className="superworker-settings-token-level">{t(TOKEN_LEVEL_KEYS[footprint.level])}</span>
+      </div>
+    </div>
+  )
 }
 
 function PresetModeBar(props: {
@@ -384,7 +486,7 @@ function CollapsibleModule(props: {
   readonly desc: string
   readonly capability?: ModuleCapability | undefined
   readonly notice?: WordKey | undefined
-  readonly experimental?: boolean | undefined
+  readonly tag?: 'experimental' | 'updated' | undefined
   readonly gated?: boolean | undefined
   readonly canExpand: boolean
   readonly rightControl?: React.ReactNode
@@ -428,9 +530,11 @@ function CollapsibleModule(props: {
         <div className="superworker-settings-text">
           <div className="superworker-settings-plugin-meta">
             <span className="superworker-settings-label">{props.title}</span>
-            {props.experimental === true
+            {props.tag === 'experimental'
               ? <span className="superworker-settings-plugin-tag">{t('settings.plugin.experimental')}</span>
-              : null}
+              : props.tag === 'updated'
+                ? <span className="superworker-settings-plugin-tag is-updated">{t('settings.plugin.updated')}</span>
+                : null}
             {props.gated ? <span className="superworker-settings-tag">{t('settings.plugin.needs-kit')}</span> : null}
           </div>
           <span className="superworker-settings-desc">{props.desc}</span>
@@ -620,7 +724,7 @@ function ModulesTree(props: {
         desc={t('settings.plugin.review.desc')}
         capability={{ skills: ['/sw-review'] }}
         notice={!reviewInstalled ? 'settings.cap.disabled' : undefined}
-        experimental
+        tag="experimental"
         canExpand
         rightControl={(
           <SwitchButton
@@ -727,6 +831,7 @@ function ModulesTree(props: {
         desc={t('settings.plugin.test-audit.desc')}
         capability={{ skills: ['/sw-test-audit'] }}
         notice={testAuditGated ? 'settings.cap.gated' : !testAuditInstalled ? 'settings.cap.disabled' : undefined}
+        tag="updated"
         gated={testAuditGated}
         canExpand
         rightControl={(
@@ -779,7 +884,7 @@ function ModulesTree(props: {
         desc={t('settings.plugin.file-split.desc')}
         capability={{ skills: ['/sw-split'] }}
         notice={fileSplitGated ? 'settings.cap.gated' : !fileSplitInstalled ? 'settings.cap.disabled' : undefined}
-        experimental
+        tag="experimental"
         gated={fileSplitGated}
         canExpand
         rightControl={(
