@@ -48,11 +48,7 @@ export function answerHandleOf(
   }
 }
 
-/**
- * Run one word line and collect its answer.
- * @param workspaceRoot - The project root the words answer at.
- * @param args - The word line, as the words layer spells it.
- */
+/** Run one word line and collect its answer. */
 export async function runWords(
   workspaceRoot: string,
   args: readonly string[],

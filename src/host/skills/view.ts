@@ -1,27 +1,24 @@
 /**
- * Reading the skills this line serves back through a catalog view — the read a session's own catalog
- * does — as a diagnostic, never as the judgement's verdict.
+ * Reading the skills this line serves back through a catalog view — the read a session's own
+ * catalog does — as a diagnostic, never the completion judgement's verdict.
  *
  * The view is `list({ cwd, scope })`, never a bare `list()`: what a session sees can differ from a
  * global read, so a read that names neither cannot stand as a reading of the session's catalog at
  * all. For every name the provider would serve this workspace (`listSkillsAt`, the same read its
- * own catalog entry is built from — the same disabled set, the same `code` chain), the winning
- * catalog entry is compared with the provider that owns it: a winner from anywhere else — a copy in
- * a nearer registry layer (a preset-layer filesystem provider outranks the global layer this
- * registers into, rank or no rank), a lower-ranked root (a project root's copy at 100/200, the
- * custom root at 300, a runtime contribution at 250), another provider entirely — comes back
- * as `skill-shadowed` naming both places. The served rank (350) sits below both user roots
- * (400/500), so a stale same-name copy there no longer wins a same-layer composition; what this
- * diagnostic names is what a rank cannot reach. A name the catalog does not list at all is
- * shadowing's other face, and is named the same way. That code is what the diagnostic saw, not a
- * refusal: nothing on disk changes and no session fails.
+ * catalog entry is built from — the same disabled set, the same `code` chain), the winning catalog
+ * entry is compared with the provider that owns it. A winner from anywhere else — a copy in a
+ * nearer registry layer (a preset-layer filesystem provider outranks the global layer this
+ * registers into, rank or no rank), a lower-ranked root (project root copies at 100/200, the
+ * custom root at 300, a runtime contribution at 250; the served rank 350 sits below the user roots
+ * at 400/500) — comes back as `skill-shadowed` naming both places, as does a name the catalog does
+ * not list at all. That code is what the diagnostic saw, not a refusal: nothing on disk changes
+ * and no session fails.
  *
- * Placing is gone; the provider registers when the line loads, before any session exists, so this
- * half can honestly hand back only *served* (the names and the shipped folders), never "the catalog
- * shows it". This module is the second reading, taken where a workspace is known, and it is left as
- * one logger line. It does not decide the completion judgement — that reading is the session's own
- * catalog. A project root's same-name copy is DSH's own per-workspace override and lies outside
- * this node's judgement: the diagnostic notes it, and stops there.
+ * The provider registers when the line loads, before any session exists, so this half can hand
+ * back only *served* (the names and the shipped folders), never "the catalog shows it" — that
+ * reading is the session's own catalog, and this module is the second one, taken where a workspace
+ * is known, left as one logger line. A project root's same-name copy is DSH's own per-workspace
+ * override and lies outside this node's judgement: the diagnostic notes it, and stops there.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SkillViewOutcome } from '../failure.ts'
@@ -107,12 +104,10 @@ export async function confirmSkillsForWorkspace(
  * Report one session-view read as a single logger line: the shadowed names with both places, or a
  * plain note that the served names are the winners in this view.
  *
- * This line is a diagnostic, not an acceptance reading: the completion judgement is answered by the
- * session's own catalog, not by anything this line can see, and nothing here can fail a session. A
- * shadowed skill is not a fault either — the entries are served from the shipped folders, and a
- * project root's same-name copy is DSH's own per-workspace override, outside this node's judgement.
- * The line exists so that a shadowed name is not silent: whoever reads the host's log sees both
- * places.
+ * A diagnostic, not an acceptance reading: the completion judgement is answered by the session's
+ * own catalog, and nothing here can fail a session. A shadowed skill is not a fault either — a
+ * project root's same-name copy is DSH's own per-workspace override. The line exists so a shadowed
+ * name is not silent: whoever reads the host's log sees both places.
  */
 export function reportSkillView(host: SkillHostContext, outcome: SkillViewOutcome): void {
   if (outcome.ok) {

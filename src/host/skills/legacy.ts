@@ -1,28 +1,28 @@
 /**
- * Taking back the old file placement, once, at the switch to the native provider.
+ * Taking back the legacy file placement, once.
  *
- * The placement this line used to do (`place.ts`, removed by the same change) wrote the shipped
- * skills into `<dshHome>/skills` and recorded every file it wrote in
- * `<dshHome>/superworker/skills.json`. With the skills served from the shipped folders, those
- * copies are stale from the moment the provider registers: a filesystem provider that still scans
- * the root would show them beside (or over) the served entries. This module is the take-back, and
- * the record is the whole of its authority:
+ * The old placement (`place.ts`, removed) wrote the shipped skills into
+ * `<dshHome>/skills` and recorded every file it wrote in
+ * `<dshHome>/superworker/skills.json`. With the skills served from the shipped
+ * folders, those copies are stale: a filesystem provider that still scans the
+ * root would show them beside (or over) the served entries. This module is the
+ * take-back, and the manifest is the whole of its authority:
  *
- * - **only what the manifest records goes.** A skill outside the manifest, a file inside a recorded
- *   skill's directory that the manifest does not list, a directory another file still lives in —
- *   all of it stays, exactly as the unloading path always read the manifest;
- * - **an unreadable manifest takes nothing back.** Overwriting a root whose contents we cannot
- *   enumerate is how somebody else's skill gets deleted; the refusal is handed back to the caller
- *   (one logger line) and nothing on disk changes;
- * - **a manifest that is not there means there is nothing of ours to take back** — a host that
- *   never ran the old placement, or one whose cleanup already ran. The second boot after the switch
- *   reads an absent manifest and removes nothing.
+ * - **only what the manifest records goes.** A skill outside the manifest, a
+ *   file inside a recorded skill's directory that the manifest does not list, a
+ *   directory another file still lives in — all of it stays;
+ * - **an unreadable manifest takes nothing back.** Overwriting a root whose
+ *   contents we cannot enumerate is how somebody else's skill gets deleted; the
+ *   refusal is handed back to the caller (one logger line) and nothing on disk
+ *   changes;
+ * - **an absent manifest means there is nothing of ours to take back** — a host
+ *   that never ran the old placement, or one whose cleanup already ran.
  *
- * After a clean take-back the manifest and its backup go too: the placement is not coming back, and
- * a record that names files that are no longer there would make the next read claim a placement
- * that does not exist. The backup a half-finished write of the old version may have left is read
- * back by `placedSkills` itself (the same restore it always did), so a machine interrupted
- * mid-upgrade still has its record accounted for before the removal walks it.
+ * After a clean take-back the manifest and its backup go too: a record naming
+ * files that are no longer there would make the next read claim a placement
+ * that does not exist. A backup a half-finished write may have left is read
+ * back by `placedSkills` itself, so a machine interrupted mid-upgrade still has
+ * its record accounted for before the removal walks it.
  */
 import { rmSync, rmdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'

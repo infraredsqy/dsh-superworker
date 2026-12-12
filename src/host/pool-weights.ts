@@ -45,12 +45,6 @@ const declarations = declarationOf<PoolWeights>('issue', (declared) => {
   return isWeights(table) ? { ...table } : null
 })
 
-/**
- * Read the weight table out of the issue plugin's own storage layer.
- *
- * @param folder - Where to look: absent means the shipped plugin folder, `null` means do not look.
- * @returns The table, or `null` when no table could be obtained.
- */
 export async function readPoolWeights(folder?: PoolWeightsFolder): Promise<PoolWeights | null> {
   return declarations.read(folder)
 }

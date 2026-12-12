@@ -108,7 +108,6 @@ export const RECORD_SIGNALS = `${RECORD_DIR}/${SIGNALS_DIR_NAME}`
  */
 export const LAUNCH_PROMPT_FILE = 'prompt.txt'
 
-/** Options that may accompany a read. */
 export interface SuperworkerReadOptions {
   readonly signal?: AbortSignal
 }
@@ -117,12 +116,11 @@ export interface SuperworkerReadOptions {
  * One push of the panel's reading: what the stream endpoint sends, and the one
  * shape every pane of this plugin draws from.
  *
- * The two halves are the two reads the panel used to make in two calls — the
- * five records, and the session side (notes, dispatch claims, the live roster) —
- * carried together because they are read at one moment and any pane reads across
- * both. One of them being unreadable is a frame that says so (`failure`), never a
- * frame that pretends: a half that could not be read stands `null`, and the panel
- * keeps showing the last reading it had rather than an invented empty one.
+ * The two halves — the five records, and the session side (notes, dispatch
+ * claims, the live roster) — travel in one frame because they are read at one
+ * moment and any pane reads across both. A half that could not be read stands
+ * `null` inside a frame that says so (`failure`); the panel keeps showing the
+ * last reading it had rather than an invented empty one.
  */
 export interface SuperworkerFrame {
   /** The absolute workspace root this frame reads. */
@@ -150,8 +148,5 @@ export interface SuperworkerFrame {
  * the session identity.
  */
 export interface SuperworkerRecords {
-  /**
-   * @param workspaceRoot - The workspace root to read, absolute; an empty string means this session's own root.
-   */
   read(sessionId: SessionId, workspaceRoot: string, options?: SuperworkerReadOptions): Promise<SuperworkerReading>
 }

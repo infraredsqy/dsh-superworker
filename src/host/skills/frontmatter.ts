@@ -10,7 +10,7 @@
 /** The skill-name shape DSH's provider accepts: kebab-case, the name it keys the catalog by. */
 export const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 
-/** One skill as this layer reads it out of a `SKILL.md`: what the placement needs, and nothing it does not. */
+/** One skill as this layer reads it out of a `SKILL.md`: what the provider serves, and nothing it does not. */
 export interface SkillFile {
   readonly name: string
   readonly description: string

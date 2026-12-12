@@ -26,7 +26,6 @@ import type {
 } from './contract.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
-/** Where to read from during a fetch. */
 export interface SuperworkerScope {
   /** Session identity; the workspace file gateway resolves paths by it. */
   readonly sessionId: SessionId

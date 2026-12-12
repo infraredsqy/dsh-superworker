@@ -70,7 +70,6 @@ const LAYER_HEADS: readonly (readonly [ConfigLayer, string])[] = [
  */
 const CONFIG_LINE = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*[（(]([^（）()]*)[）)]\s*$/u
 
-/** What one parsed line yields. */
 export interface ConfigEntry {
   /** The effective value as the tool printed it. */
   readonly value: string
@@ -159,7 +158,6 @@ export interface SuperworkerConfigReading {
   readonly globalEntries?: Readonly<Record<string, ConfigEntry>>
 }
 
-/** Parse a layer name into a layer; `null` when unreadable. */
 function layerOf(word: string): ConfigLayer | null {
   const head = LAYER_HEADS.find(([, text]) => word === text || word.startsWith(text))
   return head === undefined ? null : head[0]
@@ -297,8 +295,8 @@ export function enableKnobOf(decl: Record<string, unknown>): string | undefined 
  * a key the reading does not hold.
  *
  * The cells are handed in, not defaulted: a default would fall back to a partial declaration
- * without a word said, which is exactly how the plugin vocabularies went missing once — the caller
- * that has the reading makes the one call that reads the whole declaration.
+ * without a word said — the caller that has the reading makes the one call that reads the whole
+ * declaration.
  */
 export function withDeclaredKnobs(
   entries: Record<string, ConfigEntry>,

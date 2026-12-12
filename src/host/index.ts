@@ -58,31 +58,19 @@ export { Config }
 export { SuperworkerRecordsGateway }
 
 /**
- * Installs `ctx.superworker`. The service unloads with the fiber this plugin
- * lives on.
+ * Installs `ctx.superworker`. The service unloads with the fiber this plugin lives on.
  *
- * The skills the shipped superworker plugins carry are served to DSH's own skill registry by a
- * native provider (`installSkillsProvider`), registered once when the line loads — per workspace:
- * a lookup's `cwd` decides which plugins' skills are in force there, and the session's `/` menu
- * follows the workspace's `code` standing and this line's `disabledPlugins` without a restart. No
- * files are written anywhere: the entries are served straight from the shipped plugin folders, and
- * the skills step is an optional capability — a host that offers no provider registration gets one
- * line saying so and everything else here runs as it does. The one disk action the switch takes is
- * taking the old file placement's own files back out of `<dshHome>/skills`, exactly as the record
- * the old placement left behind names them (`skills/legacy.ts`). The registration and its
+ * The skills the shipped plugins carry are served to DSH's skill registry by a native provider
+ * (`installSkillsProvider`), registered once when the line loads — per workspace: a lookup's `cwd`
+ * decides which plugins' skills are in force there, and the session's `/` menu follows the
+ * workspace's `code` standing and this line's `disabledPlugins` without a restart. No files are
+ * written anywhere; the one disk action the switch takes is taking the old placement's recorded
+ * files back out of `<dshHome>/skills` (`skills/legacy.ts`). The registration and its
  * invalidation triggers hang on this line's own fiber, so an unload takes them back.
  *
- * The tool wake's listeners live here too: `installToolWake` registers the agent-facing
- * tool once, into this line's own context — the registry's global layer — with one condition the
- * registry asks on every step. Nothing is registered per agent, so the first request of every
- * session is judged like any other; a registration made inside a step proposal could only reach
- * the step after it. The two triggers that speak for an agent are the `skill` tool settling a load
- * and a user's `/sw-*` invocation being claimed for a step. What the tool's condition decides is
- * whether a step sees it: a workspace holding a record directory the pipeline recognizes — the one
- * it lays down today, or the older layer a workspace that has not migrated yet still holds, which
- * must reach `migrate` and `doctor` somehow, and the tool is how — or an agent a trigger has
- * spoken for. A session with no pipeline around it is asked every step and keeps the request
- * header it would have had without this plugin.
+ * The tool wake's listeners live here too: `installToolWake` registers the agent-facing tool once,
+ * into this line's own context, with one condition the registry asks on every step — what that
+ * condition reads and why the registration is global are `wake.ts`'s to say.
  *
  * @returns the skills install's own settled promise, so a caller (or a test) can wait for the
  * attempt to settle.

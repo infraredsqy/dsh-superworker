@@ -43,8 +43,9 @@
  *
  * **Four silences, and none of them is a box.** No record, a record whose entries cannot reach this
  * step, a record whose entries are all archived, and a host without the plugin each contribute
- * nothing at all — the reader view's own empty-state sentences are not injected, and no "暂无" is
- * written. With the switch off the contribution is the empty string too: not one byte.
+ * nothing at all — the reader view's own empty-state sentences are not injected, and no
+ * "nothing yet" placeholder is written. With the switch off the contribution is the empty string
+ * too: not one byte.
  *
  * **The provider is synchronous, the read is not.** DSH asks a context provider for its text
  * synchronously, both at assembly and again at request admission (`refreshContext`), so this module
@@ -56,7 +57,7 @@
  *
  * **The host's prompt service is optional.** Nothing here is a declared dependency: a deployment
  * without `systemPrompt` (a headless composition, an older host) registers nothing and the rest of
- * this half runs as it did. A failing word (no plugin installed, an unreadable record, a bad argv)
+ * this half runs unaffected. A failing word (no plugin installed, an unreadable record, a bad argv)
  * answers nothing rather than throwing into the assembly of somebody else's request.
  *
  * **A second contribution carries the workspace's preset standing.** When the project's explicit

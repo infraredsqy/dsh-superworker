@@ -68,7 +68,6 @@ export interface ReviewForkPlan {
 /** The two fields of a node record this plan reads: the identity it was laid down by, and when that round closed. */
 type ReviewForkNode = Pick<SuperworkerNode, 'inserted_by' | 'completed_at'>
 
-/** Whether one cell of a record names the identity: a string that equals it. */
 function namesIdentity(node: ReviewForkNode | undefined, identity: string): boolean {
   return node !== undefined && node.inserted_by === identity
 }

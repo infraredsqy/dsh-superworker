@@ -2,39 +2,30 @@
  * The wake: putting the agent-facing `superworker` tool in front of exactly the agents that have a
  * reason to see it, and nowhere else.
  *
- * One registration, made once, in this plugin's own context — the registry's global layer — carrying
- * one condition the registry asks on every step. Nothing is registered per agent, and nothing waits
+ * One registration, made once, in this plugin's own context — the registry's global layer —
+ * carrying one condition the registry asks on every step. Nothing registers per agent or waits
  * for a step proposal, because a step's tools are resolved before any per-step hook runs: a
- * registration made inside `agent/pre-step` can only reach the step after it. A global registration
- * exists before any agent does, so the first request of every session is judged by the condition
- * like every other one.
+ * registration made inside `agent/pre-step` can only reach the step after it.
  *
- * The condition is the same fact this line has always read, asked again every step: the workspace
- * holds a record directory the pipeline recognizes — the one it lays down today, or the older layer
- * a workspace that has not migrated yet still holds, which must reach `migrate` and `doctor` at all,
- * and the tool is how — or a trigger has spoken for this agent: the `skill` tool's settled call
- * result, or a user's `/sw-*` invocation. An agent with neither keeps exactly the request header it
- * would have without this plugin.
+ * The condition is the workspace holding a record directory the pipeline recognizes — today's
+ * layer, or the older one an unmigrated workspace still holds, which must reach `migrate` and
+ * `doctor` at all, and the tool is how — or a trigger having spoken for this agent: the `skill`
+ * tool's settled call result, or a user's `/sw-*` invocation. An agent with neither keeps exactly
+ * the request header it would have without this plugin.
  *
- * Registering unconditionally is safe *because* of the condition, and that is what the condition's
- * headless rule buys: asked per step, a record appearing mid-session arms the very next step and a
- * workspace the session walks out of takes the tool away.
+ * Registering unconditionally is safe *because* of the condition: asked per step, a record
+ * appearing mid-session arms the very next step, and a workspace the session walks out of takes
+ * the tool away.
  *
- * The two triggers land at different points on purpose. A user's `/sw-*` invocation is claimed from
- * the inbox *before* the step's tools are resolved, so it speaks for that very step: the request that
- * carries the skill's instructions carries the tool as well. The message that carries the gesture is
- * the user's own — the host's skill plugin reads the same `/name` token out of its text and injects
- * the body later, inside the step proposal, which is too late to speak for the step that carries it.
- * A skill the model loads through the `skill` tool can only speak for the next request, because that
- * request has already gone out — and by the time the skill's answer comes back, the next request
- * carries both.
+ * The two triggers land at different points on purpose: a `/sw-*` invocation is claimed from the
+ * inbox *before* the step's tools are resolved, so it speaks for that very step, while a skill
+ * the model loads through the `skill` tool can only speak for the next request — that request
+ * has already gone out, and the one after carries both.
  *
- * This module owns only that decision and its memory. The tool's face lives in `tool.ts`, the
- * record-presence reading is the shared one this half spells (`recordPresentAt` in `records.ts`,
- * asked with the legacy layer counted — this is the caller that must reach an unmigrated
- * workspace), and the opener seam travels on the host face it is handed (`SuperworkerToolHost`):
- * the wake depends on the face it registers, the seams it reads, and those facts, and it never
- * reaches the opener or the relay themselves.
+ * This module owns only that decision and its memory. The tool's face lives in `tool.ts`; the
+ * record-presence reading is the shared `recordPresentAt` (`records.ts`) asked with the legacy
+ * layer counted — this is the caller that must reach an unmigrated workspace; the opener seam
+ * travels on the host face it is handed (`SuperworkerToolHost`), never the opener or the relay.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { recordPresentAt } from './records.ts'
@@ -64,21 +55,19 @@ export function armAgent(agent: object): void {
 
 /**
  * The `/name` gesture the host's own skill plugin reads out of a user's text — the same pattern,
- * because this line has to recognize exactly the messages that plugin turns into a skill
+ * because this line must recognize exactly the messages that plugin turns into a skill
  * invocation. A user's `/sw-route` arrives as an ordinary `user` message carrying that text; the
- * message that names the skill in its `source` is the body the skill plugin injects afterwards,
- * inside the step proposal, which is too late to speak for the step that carries it.
+ * message that names the skill in its `source` is the body the plugin injects afterwards, inside
+ * the step proposal — too late to speak for the step that carries it.
  */
 const SKILL_GESTURE = /(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/gu
 
-/** Whether a message source names one of this pipeline's own skills. */
 function isPipelineSkillSource(source: unknown): boolean {
   if (source === null || typeof source !== 'object') return false
   const held = source as { kind?: unknown; name?: unknown }
   return held.kind === 'skill-invocation' && typeof held.name === 'string' && held.name.startsWith(SKILL_NAME_PREFIX)
 }
 
-/** Whether one claimed message is a user asking for one of this pipeline's skills in their own words. */
 function userAskedForPipelineSkill(message: unknown): boolean {
   if (message === null || typeof message !== 'object') return false
   const held = message as { source?: { kind?: unknown }; content?: unknown }
@@ -99,23 +88,20 @@ function userAskedForPipelineSkill(message: unknown): boolean {
  * Whether this workspace carries a pipeline record — the fact that offers a session the tool.
  *
  * **The root is resolved before anything is looked for.** The pipeline runs a node's work sessions
- * in linked worktrees (`fork` mode), and such a checkout carries no `.superworker/` of its own: the
- * account stays in the main tree, and the checkout's `.git` is the pointer git writes. The reading
- * below is therefore made at the one record-tree seam (`recordRootOf` in `seams.ts`, the same
- * function the panel's record doors and the injection's record gate resolve with). Asked of the raw
- * session root it answered "no" for every worktree session, so the tool never woke in exactly the
- * sessions this line exists for. In a plain project root the resolution answers the root itself, so
- * nothing changes there.
+ * in linked worktrees (`fork` mode), and such a checkout carries no `.superworker/` of its own:
+ * the account stays in the main tree, and the checkout's `.git` is the pointer git writes. The
+ * reading is therefore made at the one record-tree seam (`recordRootOf` in `seams.ts`, the same
+ * function the panel's record doors and the injection's record gate resolve with) — asked of the
+ * raw session root, every worktree session would answer "no". In a plain project root the
+ * resolution answers the root itself.
  *
  * **The legacy layer counts here, and that is this caller's call.** The shared reading
  * (`recordPresentAt`) is asked with it: a workspace holding only the older layer counts too, when
  * the engine recognizes it as one the pipeline laid down, so an unmigrated workspace reaches
- * `migrate` and `doctor` at all — the tool is how it reaches them. That recognition runs at
- * whatever root `recordRootOf` answered, and it leads back to a main tree only when that tree holds
- * today's `.superworker/`; a main tree carrying the older layer alone therefore leaves the reading
- * at the checkout itself, which is where it stood before this fix too. An old directory the engine
- * does not recognize is somebody else's directory that shares a name: it counts as nothing, and the
- * workspace keeps the header it would have had without this plugin.
+ * `migrate` and `doctor` at all — the tool is how. That recognition runs at whatever root
+ * `recordRootOf` answered, and it leads back to a main tree only when that tree holds today's
+ * `.superworker/`. An old directory the engine does not recognize is somebody else's directory
+ * that shares a name: it counts as nothing.
  */
 export function hasPipelineRecord(root: string | undefined): boolean {
   if (root === undefined) return false
@@ -132,27 +118,19 @@ export function hasPipelineRecord(root: string | undefined): boolean {
  *
  * **Total by contract.** The registry fails the whole step preparation on a condition that throws
  * (`ToolActivationError`), so every way of not knowing — no agent, no workspace, a session service
- * that throws, an unreadable root — answers `false` here: a step that cannot be judged carries no
- * tool, and no step is failed on this line's account.
- *
- * The two marks are independent: `armed` is what the triggers set, and the record reading is the
- * fact on disk, so a session that starts in a record-bearing workspace needs neither a skill nor a
- * word from the user.
+ * that throws, an unreadable root — answers `false` here: no step is failed on this line's
+ * account. The two marks are independent: `armed` is what the triggers set, the record reading is
+ * the fact on disk, so a session starting in a record-bearing workspace needs neither a skill nor
+ * a word from the user.
  */
 export function offersTool(ctx: Context, agent: object | undefined): boolean {
   try {
     if (agent === undefined || agent === null) return false
     if (armed.has(agent)) return true
-    /* The root question is the one seam's, and the two facts this door reads before any service is
-     * asked are its own: the cwd the step's agent carries, and the identity the session store is
-     * asked under. Asked synchronously — this runs inside a step proposal, before the request is
-     * assembled — so the seam answers from the live store and the sandbox policy only.
-     *
-     * A step carrying neither a cwd nor an identity is not a step this line can place, and
-     * `sessionless: 'none'` is that answer at the seam: no root rather than the sandbox policy's,
-     * which would offer the tool to a step whose workspace nobody named. That has been this door's
-     * answer since it read the two facts itself; it is a field of the question now, because cutting
-     * the order here would be this door carrying a fallback order of its own. */
+    /* Asked synchronously — this runs inside a step proposal, before the request is assembled —
+     * so the seam answers from the live store and the sandbox policy only. `sessionless: 'none'`
+     * is the answer for a step carrying neither a cwd nor an identity: no root rather than the
+     * sandbox policy's, which would offer the tool to a step whose workspace nobody named. */
     const cwd = (agent as { session?: { header?: { cwd?: unknown } } }).session?.header?.cwd
     const root = workspaceRootOf(ctx, { cwd, sessionId: agentIdOf(agent), synchronous: true, sessionless: 'none' })
     return hasPipelineRecord(root)
@@ -162,7 +140,6 @@ export function offersTool(ctx: Context, agent: object | undefined): boolean {
   }
 }
 
-/** Whether one settled tool call was this session loading a skill successfully. */
 function isSkillLoad(exec: { name?: unknown; agent?: unknown }, result: { isError?: unknown }): boolean {
   return exec.name === SKILL_TOOL_NAME && result.isError === false && typeof exec.agent === 'object' && exec.agent !== null
 }
@@ -173,9 +150,9 @@ function isSkillLoad(exec: { name?: unknown; agent?: unknown }, result: { isErro
  * The registration goes into this plugin's own context, which is what puts it in the registry's
  * global layer: visible to every agent, admitted per step by the condition. A host whose registry
  * cannot gate (no `resolve`, so `toolsOf` answers nothing) is left alone rather than handed a tool
- * every agent would see — the wake answers quietly instead of throwing into its caller, which is
- * the plugin's own apply. The listeners need an event surface; a host without one keeps the
- * record-based half of the wake and loses only the two triggers.
+ * every agent would see — the wake answers quietly instead of throwing into its caller. The
+ * listeners need an event surface; a host without one keeps the record-based half of the wake and
+ * loses only the two triggers.
  */
 export function installToolWake(host: SuperworkerToolHost): () => void {
   const registry = toolsOf<SuperworkerToolDefinition>(host.ctx)
@@ -183,8 +160,8 @@ export function installToolWake(host: SuperworkerToolHost): () => void {
   let disposeRegistration: () => void
   try {
     disposeRegistration = registry.register(defineSuperworkerTool(host), {
-      /* The step's own agent is the one the condition judges; a global registration serves every
-       * agent, so the question has to be asked of the step rather than of the registration. */
+      /* The condition judges the step's own agent: a global registration serves every agent, so
+       * the question is asked of the step rather than of the registration. */
       when: (step) => offersTool(host.ctx, step.agent),
     })
   } catch {

@@ -37,7 +37,6 @@ import {
   type PluggablePluginId,
 } from './settings-fields.ts'
 
-/** The three levels this half writes at. */
 export type LogLevel = 'info' | 'warn' | 'error'
 
 /** A logger as a host may carry it: every level optional, so a stand-in can offer only the one it uses. */
@@ -67,7 +66,6 @@ export interface ToolActivation {
   readonly agent: object
 }
 
-/** What one registration hands the registry besides the definition: the step-time condition. */
 export interface ToolRegistrationOptions {
   /** Asked once per step; `false` keeps the tool out of that step's declarations and dispatch. */
   when(context: ToolActivation): boolean | Promise<boolean>
@@ -77,9 +75,9 @@ export interface ToolRegistrationOptions {
  * A tool registry as an agent's own scope carries it, when it gates: one `register` answered with
  * the off function, and the per-step `resolve` that makes a condition mean anything.
  *
- * The `resolve` member is the capability line, read once here (0.2.1 hosts had a `register` that
- * took one argument and honored no condition; a silent extra argument would have left the tool
- * visible to every agent). A registry without `resolve` therefore reads as *absent* below, and the
+ * The `resolve` member is the capability line, read once here: a 0.2.1 host answers a `register`
+ * that takes one argument and honors no condition, so a silent extra argument would leave the tool
+ * visible to every agent. A registry without `resolve` therefore reads as *absent* below, and the
  * wake arms nothing rather than arming everyone: the stricter engine range is what keeps this line
  * off such a host in the first place.
  */
@@ -122,7 +120,6 @@ function serviceOf(ctx: unknown, name: string): Record<string, unknown> | undefi
   return held === null || typeof held !== 'object' ? undefined : (held as Record<string, unknown>)
 }
 
-/** The function member `name` of one held service, when it is a function; anything else is absent. */
 function memberOf(held: Record<string, unknown> | undefined, name: string): ((...args: unknown[]) => unknown) | undefined {
   const member = held?.[name]
   return typeof member === 'function' ? (member as (...args: unknown[]) => unknown) : undefined
@@ -391,8 +388,8 @@ export interface PromptContextPort {
  *
  * The injection is an optional contribution: a deployment without the service (a headless
  * composition, an older host) simply has no runtime context to add, and the rest of this half runs
- * as it did. Fetched structurally like every other service in this file — the plugin never declares
- * it as a requirement, so its absence cannot hold `apply` back.
+ * unaffected. Fetched structurally like every other service in this file — the plugin never
+ * declares it as a requirement, so its absence cannot hold `apply` back.
  */
 export function promptContextPortOf(ctx: Context): PromptContextPort | undefined {
   const held = serviceOf(ctx, 'systemPrompt')
@@ -500,17 +497,15 @@ interface NamedRoot {
  * `emptyNamed: 'root'` — the dispatch relay and the node opener — means "the thing I was handed is the
  * root", so **the field being present** is the whole criterion: never the value's type, and never its
  * usability. `''`, `null`, a number and an explicit `undefined` all ride verbatim into
- * {@link canonicalRootOf}, whose `realpath` refuses them, and that refusal is exactly what these doors
- * answered before this seam existed. Filtering on `typeof value === 'string'` is the one thing this
- * must never do: a value that is not a string would read as "nobody named a root", the order would fall
- * through to this session's own workspace, and a call that named no usable root would open a session
- * in — and land a claim on — a tree it never named.
+ * {@link canonicalRootOf}, whose `realpath` refuses them. Filtering on `typeof value === 'string'` is
+ * the one thing this must never do: a value that is not a string would read as "nobody named a root",
+ * the order would fall through to this session's own workspace, and a call that named no usable root
+ * would open a session in — and land a claim on — a tree it never named.
  *
  * The default `'unnamed'` reading — every door that was not handed its root unconditionally — is the
  * other way round: a name is a non-empty string, so anything else is not one and the order moves on to
- * `cwd` and the session side. That is the only criterion this half states: a door that needs a value
- * another type to count as a name would be a second rule for one fact, and the wire's non-strings are
- * refused at their own boundary before any door is asked (`gateway.ts`).
+ * `cwd` and the session side. The wire's non-strings are refused at their own boundary before any
+ * door is asked (`gateway.ts`).
  *
  * `absentNamed` then splits the one value the criterion cannot treat alike: a `named` that is `null` or
  * `undefined` is a value that is not there at all, as opposed to a value that is there and is not a
@@ -543,8 +538,7 @@ type HeaderLike = { readonly cwd?: unknown }
 export interface WorkspaceRoot {
   /**
    * The root the question's order lands on, in the spelling the question carried: the root a caller
-   * named, the cwd a session header holds, or the sandbox policy's root. A door that answered this
-   * spelling before still takes this half, so its answer is the same string it was.
+   * named, the cwd a session header holds, or the sandbox policy's root.
    */
   readonly root: string
   /**
@@ -600,8 +594,8 @@ export function recordRootOf(root: string): string {
  * The one question this half asks about a workspace root, and the one place its answer is settled.
  *
  * Every door asks it — the wake's step condition, the instruction injection, the gateway's endpoints,
- * the dispatch relay, the session opener and the agent-facing tool — and what used to be a fallback
- * order per door is now the fields below:
+ * the dispatch relay, the session opener and the agent-facing tool — and its knobs are the fields
+ * below:
  *
  * - a door that was handed a root names it in `named`, and a named root wins over everything read off
  *   the session: which workspace a reader is looking at has nothing to do with which one the session
@@ -609,9 +603,8 @@ export function recordRootOf(root: string): string {
  * - what an **empty** string in `named` is, is the door's own answer — not the seam's. The panel's
  *   endpoints read `''` as *not named* (the selector hands it back to mean "this session's own
  *   workspace"), while the dispatch relay and the node opener take the root they were handed as it
- *   came, empty included, and refuse an empty one exactly as they did before this seam existed. That
- *   difference is `emptyNamed` below; it is not a fallback order of its own and no door may spell it
- *   at its call site;
+ *   came, empty included, and refuse an empty one. That difference is `emptyNamed` below; it is not a
+ *   fallback order of its own and no door may spell it at its call site;
  * - what counts as a **name** in the first place has one answer here: a non-empty string. A door that
  *   needs another type to count as a name would be a second rule for one fact, and the wire's
  *   non-strings are refused at their own boundary before any door is asked (`gateway.ts`, and
@@ -644,8 +637,7 @@ export interface WorkspaceRootQuestion {
    * - `'unnamed'` (the default, and what the panel's endpoints answer): not a name at all, so the
    *   order moves on to `cwd` and the session side;
    * - `'root'` (the dispatch relay and the node opener): a root like any other, used as it came. An
-   *   empty string is then the empty root — what those doors were handed, and refused, before this
-   *   seam existed.
+   *   empty string is then the empty root, refused downstream by {@link canonicalRootOf}'s `realpath`.
    */
   readonly emptyNamed?: 'unnamed' | 'root'
   /**
@@ -653,11 +645,10 @@ export interface WorkspaceRootQuestion {
    * there and is not a path (`''`, `42`) — is worth at a door reading the default `'unnamed'` way:
    *
    * - `'fall-through'` (the default, and what the panel's endpoints answer): not a name, so the order
-   *   moves on to `cwd` and the session side, exactly as those doors read it before this seam;
-   * - `'refuse'` (the consult open): the open refuses, which is what that door answered before this
-   *   seam existed — it read `.length` off the value, and that read threw into the refusal it returns.
-   *   An open handed a root it cannot even read must not quietly open a session at the calling
-   *   session's workspace instead: that is a record written on a tree nobody named.
+   *   moves on to `cwd` and the session side;
+   * - `'refuse'` (the consult open): the open refuses. An open handed a root it cannot even read must
+   *   not quietly open a session at the calling session's workspace instead: that is a record written
+   *   on a tree nobody named.
    *
    * This is an axis of its own, never a third `emptyNamed`: `'unnamed'` still treats `''` and `42` as
    * "not a name" and moves on.
@@ -680,11 +671,10 @@ export interface SynchronousWorkspaceRootQuestion extends WorkspaceRootQuestion 
    * the store knows nothing about is not this case: it still falls through to the sandbox root.
    *
    * - `'sandbox'` (the default, and what the injection's provider answers): the order goes on to the
-   *   sandbox policy's root, as that door always read it;
+   *   sandbox policy's root;
    * - `'none'` (the wake's step condition): no root at all, because a step whose workspace nobody
-   *   named is not a step this line can place. That has been this door's answer since it read the
-   *   two facts itself; it is a field here rather than a guard at the call site, which would be one
-   *   door carrying a fallback order of its own.
+   *   named is not a step this line can place. It is a field here rather than a guard at the call
+   *   site, which would be one door carrying a fallback order of its own.
    */
   readonly sessionless?: 'sandbox' | 'none'
 }
@@ -708,12 +698,10 @@ export function workspaceRootOf(
   ctx: Context,
   question: WorkspaceRootQuestion & { readonly synchronous?: true; readonly sessionless?: 'sandbox' | 'none' },
 ): string | undefined | Promise<WorkspaceRoot> {
-  /* The two forms read the live session store differently, because they always have: the
-   * asynchronous doors ask the service this context provides (a host that carries none has its open
-   * refuse, which is an answer those doors already gave), while the synchronous ones read it
-   * structurally (a stand-in with no session service at all is a host that knows no session, not a
-   * broken one — and neither reader may throw into a step proposal or an assembly). Both forms were
-   * written that way before this seam existed, and neither is this change's to alter. */
+  /* The two forms read the live session store differently: the asynchronous doors ask the service
+   * this context provides (a host that carries none has its open refuse), while the synchronous
+   * ones read it structurally (a stand-in with no session service at all is a host that knows no
+   * session, not a broken one — and neither reader may throw into a step proposal or an assembly). */
   const synchronous = question.synchronous === true
   const side = sessionSideRootOf(ctx, question, synchronous)
   if (synchronous) {
@@ -723,7 +711,7 @@ export function workspaceRootOf(
     if (side.handed) return side.root
     /* Nothing from the cwd or the live header. `sessionless` speaks only for a question that named
      * no session at all; one that named a session the store cannot place keeps falling through to
-     * the sandbox root, which is where both synchronous readers have always ended. */
+     * the sandbox root. */
     if (question.sessionless === 'none' && question.sessionId === undefined) return undefined
     return sandboxRootIfAny(ctx)
   }
@@ -743,8 +731,8 @@ export function workspaceRootOf(
 function sessionSideRootOf(ctx: Context, question: WorkspaceRootQuestion, structural: boolean): SessionSideRoot {
   const named = namedRootOf(question)
   /* The cast is the one place the doors' `string` and the wire's any-value part: a handed root is
-   * kept verbatim, and the resolver refuses it downstream exactly as that door's own root was got
-   * before this seam. Naming it here keeps every door from spelling the same lie. */
+   * kept verbatim, and the resolver refuses it downstream. Naming it here keeps every door from
+   * spelling the same lie. */
   if (named.handed) return { handed: true, root: named.value as string, live: undefined }
   const spoken = nonEmpty(question.cwd)
   if (spoken !== undefined) return { handed: true, root: spoken, live: undefined }

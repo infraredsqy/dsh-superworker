@@ -1,7 +1,6 @@
 /**
  * The native skill provider: the shipped plugins' skills, served to DSH's skill registry per
- * workspace — the composition that replaces the global file copy (`place.ts`, removed by the same
- * change that added this file).
+ * workspace.
  *
  * The registry this registers with is DSH's own (`ctx.skills.registerProvider`, the seam
  * {@link skillProviderRegistryOf} reads structurally — never an `inject` requirement, so a host
@@ -16,9 +15,8 @@
  *   is the whole of the `code = off` rule: `code` is the kit's own switch, the three child plugins
  *   hang under it, and with the switch off the kit's sheet hides with its children's. A plugin
  *   nobody depends on keeps its sheet whatever its own switch says — its switch gates its round
- *   behavior (the engine's own gate), not the teaching text, which is the standing the file
- *   placement this replaces kept;
- * - **one language per method**, the same rule the placement spelled: the catalog keys a skill by
+ *   behavior (the engine's own gate), not the teaching text;
+ * - **one language per method**: the catalog keys a skill by
  *   the name in its frontmatter, so two languages would collide;
  * - the workspace's `code` state is read off the engine's own settings chain (`config.list()` on a
  *   handle over the record-bearing tree — a worktree checkout leads back to its main tree, the same
@@ -77,10 +75,8 @@ export const SKILL_SOURCE = 'bundled'
  * The rank the served entries carry, set **below both user roots** — `<dshHome>/skills` at 400 and
  * `<agentsHome>/skills` at 500, the two user roots' ranks — so an
  * unrecorded same-name copy in either user root loses to the served entry wherever both stand in
- * one registry layer. That restores the standing the replaced placement engineered on purpose: it
- * wrote its files into the 400 root precisely to beat the 500 hand-copies, and the served entries
- * hold the same beat by rank alone (DSH's own precedent: packaged content ranked to win over user
- * roots). Everything that outranked the old placement's 400 files still outranks this: the project
+ * one registry layer (packaged content ranked to win over user roots, DSH's own precedent).
+ * Everything that outranks the user roots still outranks this: the project
  * roots (100/200), the custom root (300) and runtime contributions (250) — a project-root copy is
  * DSH's own per-workspace override and keeps its win. Rank decides duplicate names only inside one
  * layer; this registers into the global layer (repository plugin), so a preset-layer filesystem
@@ -256,7 +252,7 @@ async function knobValuesAt(
  * The language one method is served in: the default language first, then English, then whatever
  * this method does ship. The fallback is written flat on purpose — this road carries no
  * reader-language input (the served set is machine-wide, decided when the line loads), so there is
- * no "wanted" to honor; the placement's own rule stands: a skill in the wrong language is a
+ * no "wanted" to honor; a skill in the wrong language is a
  * reader's inconvenience, a missing one is a broken plugin.
  */
 function languageOf(available: readonly string[]): string | undefined {

@@ -59,14 +59,14 @@ export type RecordFailure = Extract<RecordOutcome, { readonly ok: false }>
 /**
  * Why a skills-layer reading or take-back was refused, as a code rather than a sentence.
  *
- * Placement is gone: the provider registers when the line loads and serves the shipped folders, so
- * what is left of this vocabulary names the two readings that can still refuse — the session-view
- * diagnostic (`view.ts`: no registry to read back through, an unreadable catalog, a name shadowed
- * by a nearer entry) and the legacy take-back (`legacy.ts`, through `manifest.ts`: a placement
- * record that cannot be trusted, so nothing is overwritten or taken back). Skills serve before any
- * request exists, so these codes never reach the panel's word tables; nobody reads them in a
- * language of their choosing. What they must be is decidable: a caller (or a log reader) can tell
- * which of the facts went wrong without reading prose.
+ * The provider registers when the line loads and serves the shipped folders, so this vocabulary
+ * names the only readings that can still refuse — the session-view diagnostic (`view.ts`: no
+ * registry to read back through, an unreadable catalog, a name shadowed by a nearer entry) and the
+ * legacy take-back (`legacy.ts`, through `manifest.ts`: a placement record that cannot be trusted,
+ * so nothing is overwritten or taken back). Skills serve before any request exists, so these codes
+ * never reach the panel's word tables; nobody reads them in a language of their choosing. What
+ * they must be is decidable: a caller (or a log reader) can tell which of the facts went wrong
+ * without reading prose.
  *
  * `detail` carries the names this half does not own: the two places a shadowed skill was found in,
  * the resolved paths, or another program's own words.
@@ -74,7 +74,7 @@ export type RecordFailure = Extract<RecordOutcome, { readonly ok: false }>
 export type SkillRefusalCode =
   /** The host exposes no skills service, so the session's own catalog view cannot be read. */
   | 'no-skill-registry'
-  /** The winning entry for a name, in the view that was read, is not the copy this line placed. */
+  /** The winning entry for a name, in the view that was read, is not the copy this line serves. */
   | 'skill-shadowed'
   /** The catalog could not be read, so the view's winners cannot be judged. */
   | 'catalog-unreadable'
@@ -89,12 +89,12 @@ export interface SkillRefusal {
 }
 
 /**
- * What one session-view diagnostic read of the placed skills returns.
+ * What one session-view diagnostic read of the served skills returns.
  *
  * A view is a workspace's skill catalog as a session reads it (`list({ cwd, scope })`); the same
  * read a session's own catalog does. A refusal here is the diagnostic's finding, not a verdict on
- * the placement. An empty `names` means this line has nothing placed, so there is nothing to read
- * back — an empty outcome is not a claim of victory.
+ * what is served. An empty `names` means this line serves nothing for the workspace, so there is
+ * nothing to read back — an empty outcome is not a claim of victory.
  */
 export type SkillViewOutcome =
   | { readonly ok: true; readonly names: readonly string[] }

@@ -129,7 +129,7 @@ export interface SuperworkerToolHost {
   /**
    * The skills provider's config-write entry (`apply` wires it): a landed word line goes through
    * it, and the one that wrote `code` refreshes DSH's skill catalog without a restart. Absent on a
-   * host whose skills step is not served, and the tool answers as it always did.
+   * host whose skills step is not served; the tool answers as without it.
    */
   readonly onConfigWrite?: (argv: readonly string[]) => void
 }
@@ -190,8 +190,8 @@ export function defineSuperworkerTool(host: SuperworkerToolHost): SuperworkerToo
         // hands none in and records nothing.
         ...(sessionId.length > 0 ? { callerSession: sessionId } : {}),
         // The tool call carries its cells as argv and owns no stream: `-o -` has no source here, so
-        // it is answered with a named refusal instead of waiting on this process's stdin (which has
-        // no end coming inside the host, and used to hang the whole call).
+        // it is answered with a named refusal instead of waiting on this process's stdin, which
+        // has no end coming inside the host.
         readInput: () => Promise.reject(new Error('an agent tool call has no input stream')),
       })
       // A landed settings write that named `code` reaches the skills provider's one entry, so a

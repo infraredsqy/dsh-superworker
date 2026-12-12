@@ -1,14 +1,10 @@
 /**
  * The host half's session-note fetch: which sessions each node in this
- * workspace has opened, in the directory layer where the notes live.
- *
- * The notes live inside the record store's own directory layer, as small
- * per-node note files. Fetching goes
- * through the same gateway as the five records, read-only; this only moves
- * each file back verbatim — which files count as notes, which node they
- * belong to, and which to show are reading judgments, the model layer's pure
- * functions. When the directory layer cannot be fetched, an empty reading is
- * returned as usual.
+ * workspace has opened, in the record store's own directory layer, as small
+ * per-node note files. Fetching goes through the same gateway as the five
+ * records, read-only; this only moves each file back verbatim — which files
+ * count as notes and which to show are the model layer's reading judgments.
+ * When the directory layer cannot be fetched, an empty reading is returned.
  */
 import { RECORD_LAUNCH, RECORD_SESSIONS, RECORD_SIGNALS } from './contract.ts'
 import { isAbsent, readWholeFile, type SuperworkerScope, type WorkspaceDirectoryEntry, type WorkspaceFilesPort } from './records.ts'
@@ -43,11 +39,9 @@ export interface SuperworkerSessionsReading {
   /**
    * The handoff tickets on disk: which node handed a verdict in, valued by the
    * verdict word the ticket states. A cell absent here has not handed anything
-   * in — its ticket is missing, still `pending` (the mark a re-run leaves), or
-   * unreadable — and that absence is the fact the overview reads a stopped
-   * conversation against: a turn that closed itself with no ticket behind it
-   * stopped **before** handing its work in, which the log alone cannot say (its
-   * last `turn/end` is `completed` either way).
+   * in (missing, still `pending`, or unreadable) — the absence is how the
+   * overview tells a turn that stopped **before** handing its work in, which
+   * the log alone cannot say (its last `turn/end` is `completed` either way).
    */
   readonly tickets: Readonly<Record<string, string>>
 }
@@ -78,7 +72,7 @@ export async function readSessionNotes(
     try {
       notes[entry.name] = await readWholeFile(port, scope, `${RECORD_SESSIONS}/${entry.name}`, signal)
     } catch {
-      /* This file could not be fetched: one fewer note moved, and the reading side treats it as absent. */
+      /* This file could not be fetched: it is skipped, and the reading side treats it as absent. */
     }
   }
   return { ...reading, state: 'read', notes }
@@ -86,13 +80,11 @@ export async function readSessionNotes(
 
 /**
  * One walk down a line→cell directory, the shape both session-side readers share: list the lines,
- * list the cells each line holds, and carry what the cell's own reader hands back. The refusal
- * discipline lives here, once: the layer itself absent answers empty (the ordinary "never
- * dispatched here"), the layer itself refusing rethrows — an endpoint-level failure is not "no
- * claims", and a reading that failed is not a reading that came back empty — and a subtree that
- * cannot be listed is skipped quietly, the way an unreadable note is: one fewer cell moved, and the
- * reading side draws off exactly that absence. A cell whose own read fails answers `undefined` and
- * moves nothing; that skip is the cell reader's own judgment, not the walk's.
+ * list each line's cells, and carry what the cell's own reader hands back. The refusal discipline
+ * lives here, once: an absent layer answers empty (the ordinary "never dispatched here"), a
+ * refusing layer rethrows (an endpoint-level failure is not "no claims"), an unlistable subtree is
+ * skipped quietly, and a cell whose own read fails answers `undefined` and moves nothing — that
+ * skip is the cell reader's judgment, not the walk's.
  */
 async function collectLineCells(
   port: WorkspaceFilesPort,
@@ -127,12 +119,8 @@ async function collectLineCells(
 
 /**
  * Bring back the dispatch claims on disk: which node's launch cell carries a
- * `started` marker, valued by the line the cell sits under.
- *
- * The walk is the launch layer's own shape ({@link collectLineCells}); the
- * cell's own reading is this one: a cell that holds no `started` file carries
- * nothing, and the claim's own content is nobody's reading here — presence is
- * the whole fact.
+ * `started` marker, valued by the line the cell sits under. Presence is the
+ * whole fact — the marker's content is not read.
  */
 export async function readClaims(
   port: WorkspaceFilesPort,
@@ -153,18 +141,12 @@ export async function readClaims(
 
 /**
  * Bring back the handoff tickets on disk: which node handed a verdict in, and
- * which word it stated.
- *
- * The walk is the signals layer's own shape ({@link collectLineCells}); the
- * value is the ticket's own `status`, the one field every other reader of a
- * ticket goes through (`settleGate` in the engine, and the planner before it).
- *
- * A ticket still stating `pending` is **not** a handed-in verdict: it is the
- * mark a re-run leaves, and the engine's own gate refuses to settle one. So
- * `pending` is dropped rather than carried, and a cell present in this map is a
- * cell whose work was actually handed in. An unreadable or ill-shaped file is
- * dropped the same way — the absence of a venue is never read as a verdict, and
- * the reader on the other side draws a debt off exactly that absence.
+ * which word it stated — the ticket's `status`, the field every other reader
+ * goes through (`settleGate` in the engine, the planner before it). A ticket
+ * still stating `pending` is the mark a re-run leaves, not a handed-in verdict
+ * (the engine's gate refuses to settle one), so it is dropped: a cell present
+ * in this map has actually handed its work in. An unreadable or ill-shaped
+ * file is dropped the same way.
  */
 export async function readTickets(
   port: WorkspaceFilesPort,
@@ -186,14 +168,13 @@ export async function readTickets(
 
 /**
  * The session side of one root, assembled once: the notes, the dispatch claims
- * and the handoff tickets fetched together, and the live-agents half spread on
- * at the end — one {@link SuperworkerSessionsReading}. Both doors that carry
- * the session side (the watch frame and the session-notes endpoint) assemble
- * through here, so a session-side reading added later lands in this one place.
- * @param alive - The live-agents half, asked after the three reads land: the
- *   roster as of the moment the reading goes out, not as of the moment it
- *   started. It comes in as a reader because it is the host's own registry's
- *   answer, not a files-port read this module could make itself.
+ * and the handoff tickets fetched together, then the live-agents half spread
+ * on — one {@link SuperworkerSessionsReading}. Both doors that carry the
+ * session side (the watch frame and the session-notes endpoint) assemble
+ * through here.
+ * @param alive - Asked after the three reads land: the roster as of the moment
+ *   the reading goes out, not the moment it started. A reader because it is
+ *   the host registry's answer, not a files-port read this module could make.
  */
 export async function readSessionSide(
   port: WorkspaceFilesPort,
@@ -210,12 +191,9 @@ export async function readSessionSide(
 }
 
 /**
- * The verdict word one ticket states: its `status`, when it is a word that
- * actually hands work in.
- *
- * `pending` is the re-run's own mark and hands nothing in, and a shape that is
- * not a JSON object with a string `status` says nothing this reader may use.
- * Both answer `undefined`, which the caller reads as "no verdict here".
+ * The verdict word one ticket states: its `status`, when it actually hands
+ * work in. `pending` (the re-run's mark) and any shape without a string
+ * `status` answer `undefined`, which the caller reads as "no verdict here".
  */
 function verdictOf(raw: string): string | undefined {
   let parsed: unknown

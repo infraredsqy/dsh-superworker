@@ -14,7 +14,7 @@
  * 3. create the agent and its session under the workspace root, composed
  *    through the standing agent preset when the host carries a roster (the
  *    preset's mount is what gives the session its scoped world — tools and
- *    skills; without a roster the bare open stands, as before), attach the
+ *    skills; without a roster the bare open stands), attach the
  *    session to that workspace when the host carries a workspace service
  *    (`cwd` alone joins nothing) — a host that answers no attachable
  *    workspace, or refuses the attach after the session is minted, leaves the
@@ -365,9 +365,9 @@ export async function openNodeSession(
    * and writes below, the queue this open joins, the `create()` call and the workspace it is
    * attached to all name the same directory — whatever letters the caller used. The caller's root
    * rides as the seam's `named` field, read there as the root it is rather than as "not named"
-   * (`emptyNamed: 'root'`): an empty string is the empty root, and the prompt read below refuses it
-   * exactly as it did before this seam existed. The spelling is the seam's `canonicalRoot`, taken
-   * here once and then reused, so nothing below this line spells the root again. */
+   * (`emptyNamed: 'root'`): an empty string is the empty root, and the prompt read below refuses
+   * it. The spelling is the seam's `canonicalRoot`, taken here once and then reused, so nothing
+   * below this line spells the root again. */
   const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
 
   /* The prompt read takes a signal, and nothing here is cancellable: an open is a handful of local
@@ -445,8 +445,7 @@ async function openConsult(
   /* The boundary's own narrowing, asked here too (`rootArgumentOf`, `seams.ts`): a root that is not a
    * string is refused before the seam is entered, so an **in-process** caller meets exactly the answer
    * the panel's call meets — a refusal naming the value — instead of the order falling through to the
-   * calling session's workspace and opening a session on a tree nobody named. Reading it off the
-   * value's own type is what that fall-through was: `.length` on an object is a length, not a name. */
+   * calling session's workspace and opening a session on a tree nobody named. */
   const argument = rootArgumentOf(workspaceRoot)
   if (argument.verdict === 'refused') {
     return openFailure(`the workspace root handed to this open is ${argument.detail}: not a string, so no directory can be read from it`)

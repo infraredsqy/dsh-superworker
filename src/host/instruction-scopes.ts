@@ -3,12 +3,12 @@
  * instruction plugin's own storage layer, and this file is the only place that goes and gets it.
  *
  * The vocabulary decides what a retired scope word is, and a retired word decides which rows the
- * panel never sees: the node level was taken out of the account, so a row an older account carries
- * with that word is skipped at the one place records enter the reading (`readReading` in
- * `records.ts`) — the model layer never learns the word, and the plugin's own reads carry the same
- * judgement because both sides read this one constant. The panel's own write path judges one scope
- * word by the same list (`instructionAddLine` in `instruction-lines.ts`), so a word the plugin adds is
- * legal on the panel the moment it is declared. One table, one home; every reader derives from it.
+ * panel never sees: a row carrying a retired word is skipped at the one place records enter the
+ * reading (`readReading` in `records.ts`) — the model layer never learns the word, and the plugin's
+ * own reads carry the same judgement because both sides read this one constant. The panel's own
+ * write path judges one scope word by the same list (`instructionAddLine` in
+ * `instruction-lines.ts`), so a word the plugin adds is legal on the panel the moment it is
+ * declared. One table, one home; every reader derives from it.
  *
  * **Which folder to read, when, and how often is `plugin-declarations.ts`'s business**, shared with the
  * issue pool's weight table: the shipped folder is the default, a caller may name another, `null`
@@ -37,14 +37,11 @@ export interface InstructionScopes {
   readonly retired: readonly string[]
 }
 
-/** Whether a value is a list of scope words: an array of strings. */
 function isScopeList(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === 'string')
 }
 
 /**
- * Whether one scope word is retired, per the vocabulary handed in.
- *
  * `null` (the vocabulary could not be obtained) answers `false` for everything: the judgement an
  * installation cannot spell is not made, and the rows flow on as they sit on disk.
  */
@@ -64,12 +61,6 @@ const declarations = declarationOf<InstructionScopes>('instruction', (declared) 
   return { valid: [...valid], retired: [...retired] }
 })
 
-/**
- * Read the scope vocabulary out of the instruction plugin's own storage layer.
- *
- * @param folder - Where to look: absent means the shipped plugin folder, `null` means do not look.
- * @returns The vocabulary, or `null` when none could be obtained.
- */
 export async function readInstructionScopes(folder?: InstructionScopesFolder): Promise<InstructionScopes | null> {
   return declarations.read(folder)
 }

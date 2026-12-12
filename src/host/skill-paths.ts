@@ -1,11 +1,11 @@
 /**
- * Where the skills layer points: the DSH home, the skill root, the placement record, and the plugin
- * folder this package ships.
+ * Where the skills layer points: the DSH home, the skill root, the legacy placement record, and the
+ * plugin folder this package ships.
  *
- * A leaf on purpose — node's `path`, `os` and `url` and nothing else. Four modules need one of these
- * paths (the dispatch relay, the write surface, the agent-facing tool, the opener), and a path is not
- * a reason to drag the filesystem, the plugin scan and the placement logic into a caller that only
- * wanted to name a directory.
+ * A leaf on purpose — node's `path`, `os` and `url` and nothing else. Several modules need one of
+ * these paths (the dispatch relay, the write surface, the agent-facing tool, the opener, the skills
+ * layer), and a path is not a reason to drag the filesystem, the plugin scan and the legacy
+ * manifest's reading into a caller that only wanted to name a directory.
  */
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -21,19 +21,19 @@ const DSH_HOME_DIR = '.dsh'
 
 /** This line's own folder under the DSH home, out of the skill root's way so the provider never scans it. */
 export const MANIFEST_DIR = 'superworker'
-/** The manifest file naming every file this line placed. */
+/** The legacy manifest file, naming every file the old placement wrote. */
 export const MANIFEST_FILE = 'skills.json'
-/** The manifest format this file writes and reads; a manifest of another version is refused, not guessed at. */
+/** The manifest format this half reads; a manifest of another version is refused, not guessed at. */
 export const MANIFEST_VERSION = 1
 
 /**
  * The DSH home this host runs against: the variable a deployment pins, else `~/.dsh`.
  *
  * Exactly the resolution the filesystem provider applies to a config-less `dshHome`, so the root
- * written here is the root the provider scans — as long as no plugin config pins one. A deployment
+ * resolved here is the root the provider scans — as long as no plugin config pins one. A deployment
  * that pins `dshHome` in its own plugin config is outside this half's knowledge: this file reads the
- * environment, not the provider's config, so the placement lands under a root that provider never
- * scans and no catalog shows it. The manifest's root check cannot catch that mismatch: both sides of
+ * environment, not the provider's config, so the legacy take-back would look under a root the
+ * provider never scans. The manifest's root check cannot catch that mismatch: both sides of
  * its comparison are this same computation, so it catches a record carried to another home or edited
  * by hand, and stops there. The pin is a known gap, not a refusal.
  */
@@ -43,12 +43,12 @@ export function dshHomeOf(): string {
   return join(homedir(), DSH_HOME_DIR)
 }
 
-/** The skill root this line places into: the provider's `user-dsh` root (rank 400). */
+/** The provider's `user-dsh` skill root (rank 400): the root the legacy take-back removes from. */
 export function skillRootOf(dshHome: string = dshHomeOf()): string {
   return join(dshHome, 'skills')
 }
 
-/** Where the record of what this line placed lives. */
+/** Where the legacy placement's manifest lives. */
 export function manifestPathOf(dshHome: string = dshHomeOf()): string {
   return join(dshHome, MANIFEST_DIR, MANIFEST_FILE)
 }

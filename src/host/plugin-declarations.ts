@@ -2,11 +2,11 @@
  * One declaration a shipped plugin makes, read out of that plugin's own folder.
  *
  * Two readers in this half do exactly that — the issue pool's weight table (`pool-weights.ts`) and
- * the instruction account's scope vocabulary (`instruction-scopes.ts`) — and they were one file
- * written twice: resolve the folder, cache the promise per folder, dynamically import the plugin's
- * storage module, hand the exports to a shape judge, spell the file for a caller that has to name it.
- * The cache, the folder resolution and the path spelling are disciplines that must not be fixed in one
- * copy and forgotten in the other, so they live here once; each module keeps what is really its own —
+ * the instruction account's scope vocabulary (`instruction-scopes.ts`) — and they share the same
+ * disciplines: resolve the folder, cache the promise per folder, dynamically import the plugin's
+ * storage module, hand the exports to a shape judge, spell the file for a caller that has to name
+ * it. Those disciplines must not be fixed in one copy and forgotten in the other, so they live
+ * here once; each module keeps what is really its own —
  * the plugin's folder name and the shape judge, which also names the constants it reads (a plugin may
  * declare a pair that is only a declaration together, like an issued list and a retired one).
  *
@@ -40,7 +40,6 @@ export interface DeclarationReading<T> {
   /**
    * Read the declaration, cached per folder for the life of this process. A `null` is remembered as
    * an answer, not retried.
-   * @param folder - Where to look: absent means the shipped plugin folder, `null` means do not look.
    */
   read(folder?: DeclarationsFolder): Promise<T | null>
   /** The file the declaration is read from, for a caller that has to name it (a diagnostic, a refusal). */
@@ -62,7 +61,6 @@ export function declarationOf<T>(
   /** The per-folder answers already obtained, keyed by the resolved folder. The promise is cached, not the value, so two frames asking at once open the file once. */
   const cache = new Map<string, Promise<T | null>>()
 
-  /** Which folder a call really reads: the named one, the shipped one, or none at all. */
   const folderOf = (folder: DeclarationsFolder): string | null =>
     folder === null ? null : (folder ?? shippedPluginsDir())
 

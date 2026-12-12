@@ -12,10 +12,8 @@
  *
  * Three guarantees live here, and nowhere else:
  *
- * - **One path.** The button used to open a session directly, leaving no
- *   claim behind — a cell it opened was invisible to the plan. Both callers
- *   now walk `dispatchCell`, so a dispatch made by hand and one made by the
- *   relay leave the same marks on disk.
+ * - **One path.** Both callers walk `dispatchCell`, so a dispatch made by
+ *   hand and one made by the relay leave the same marks on disk.
  * - **Serial.** One dispatch at a time, process-wide, whatever triggered it:
  *   every call joins the same chain. The engine's own claim check is still
  *   the guard against a second session (two calls for one cell resolve to
@@ -93,11 +91,10 @@ let inFlight: Promise<unknown> = Promise.resolve()
 /**
  * The executor seam one dispatch runs through: the native opener, with every
  * session it mints remembered in this relay's table the moment it exists —
- * at the mint, not at the dispatch's return. Both are close together now that
- * an open answers as soon as the session is out, and the mint is still the
- * right place: the first instruction goes in after that point, so a turn that
- * ends early can reach this host's event bus before any caller has read the
- * dispatch's answer, and a registration made on the answer would lose it.
+ * at the mint, not at the dispatch's return: the first instruction goes in
+ * after the mint, so a turn that ends early can reach this host's event bus
+ * before any caller has read the dispatch's answer, and a registration made
+ * on the answer would lose it.
  *
  * The words layer's tool opens sessions through this same seam, which is why it
  * is exported: a cell opened from a tool call is as real to the plan — and to
@@ -175,9 +172,8 @@ async function runDispatch(
  * spy in `tests/host-relay.test.mjs` holds it at two, with the two caller frames named.
  *
  * The root this door was handed is the root it uses, empty included: `emptyNamed: 'root'` is what
- * says so at the seam, and an empty root stays empty here — the engine refuses it on the spot,
- * which is the answer this path gave before the seam existed. Spelling the check at this call site
- * instead would be one door carrying a fallback order of its own.
+ * says so at the seam, and an empty root stays empty here — the engine refuses it on the spot.
+ * Spelling the check at this call site instead would be one door carrying a fallback order of its own.
  */
 export function dispatchCell(
   ctx: Context,
@@ -260,7 +256,7 @@ async function carryLine(
  * a dispatch wrote the canonical spelling in, while a session the agent-facing tool opened was
  * remembered under the spelling its caller used. So the trigger settles it once, off the one seam,
  * before the plan read — and the advance below enters at that same spelling, with nothing
- * re-deriving it. That is one derivation per notice, where this file used to take it twice.
+ * re-deriving it.
  *
  * The table never holds an empty root (`remember` drops those), so `emptyNamed: 'root'` changes no
  * answer here; it states the same door as the two entries above, and keeps this trigger from being

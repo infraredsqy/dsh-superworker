@@ -150,10 +150,8 @@ export const ANCHOR_VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'issue']
 export const CONFIG_VIEW_ID: ViewId = 'config'
 
 /**
- * The views the row can hold: every view but the configuration page.
- *
- * The gear at the header's right end is the one doorway to that page, so it stands in no list: it
- * cannot be pinned, collapsed, or dragged.
+ * The views the row can hold: every view but the configuration page, whose one
+ * doorway is the gear at the header's right end.
  */
 export const TAB_VIEW_IDS: readonly ViewId[] = VIEW_IDS.filter((id) => id !== CONFIG_VIEW_ID)
 
@@ -169,30 +167,23 @@ export const AUX_VIEW_IDS: readonly ViewId[] = TAB_VIEW_IDS.filter((id) => !ANCH
  * The shape before anything has been recorded.
  *
  * Seven fields have no row in the settings page. Six by the standing rule:
- * `lastTab` is the view the panel was last left on, which the panel writes back on every switch —
- * it is the panel's memory of where it was, not a choice to offer (a row for it
- * would be overwritten by the next click anyway), and `nodeMode` is the same
- * memory for the node page's two drawings; `guideSeen` is that kind of field
- * too: whether the quick start has already been shown is an answer the reader
- * gave once, not a switch to offer back. The three list filters -- `showArchived`,
- * `showOtherStates`, `showClosedSparks` -- are read and written by each pane's
- * own band, the one control that shows what the filter does; a settings row beside
- * it would be a second hand on the same fact, with the pane's control standing
- * right where the effect is read. All six still live in this document, so all six
- * still get a factory default here and the answer survives a reload, exactly as
- * the map's lens does.
+ * they are memory or per-pane state, not choices to offer — `lastTab` (the
+ * panel writes it back on every switch), `nodeMode`, `guideSeen` (whether the
+ * quick start was already shown is an answer the reader gave once), and the
+ * three list filters `showArchived` / `showOtherStates` / `showClosedSparks`,
+ * which each pane's own band reads and writes right where the effect is. All
+ * six still live in this document and get a factory default here, so the
+ * answer survives a reload.
  *
- * The seventh, `injectInstructions`, is a legacy no-op: the injection switch it
- * once offered is retired — no row renders for it any more, and the host reads
- * it as a gate nowhere (the instruction listing is governed by the instruction
- * plugin's own switch, `disabledPlugins`). The field and its factory default stay
- * only so an older settings document still loads.
+ * The seventh, `injectInstructions`, is a legacy no-op: no row renders for it
+ * and the host reads it as a gate nowhere (the instruction listing is governed
+ * by the instruction plugin's own switch, `disabledPlugins`). The field and
+ * its factory default stay only so an older settings document still loads.
  */
 export const PANEL_PREF_DEFAULTS = {
   lastTab: 'overview',
-  /* The working set, in the order the panel opens on. A field whose default is a list needs the
-   * reader's own list to be read back verbatim — the default only says where a document that
-   * records nothing starts. */
+  /* The working set, in the order the panel opens on. The default only says where a document that
+   * records nothing starts, so the reader's own list is read back verbatim. */
   pinnedTabs: ANCHOR_VIEW_IDS,
   /* The map: it is the page's signature drawing, and the one that answers "where does this line
    * stand" without being read row by row. */

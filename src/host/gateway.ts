@@ -164,7 +164,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * The one entry the skills provider hands this boundary: a landed settings write that names
    * `code` goes through it, and the catalog follows the flip without a restart. `undefined` keeps
    * the boundary silent — a gateway built without the hook (a test, a host whose skills step is
-   * absent) answers exactly as it always did.
+   * absent) stays silent.
    */
   readonly #afterConfigWrite: ((argv: readonly string[]) => void) | undefined
 
@@ -325,8 +325,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param workspaceRoot - The root the stream resolved from the caller's argument, and the one the
    * frame names: the session side (notes, claims, tickets) reads here — where the dispatch writes
    * them — while the records half reads the record-bearing tree ({@link recordRootOf}), the same
-   * record the context injection reads. On a plain workspace the two roots are one string and the
-   * frame is what it always was.
+   * record the context injection reads. On a plain workspace the two roots are one string.
    * @param signal - The read's cancellation.
    */
   async #frameOf(sessionId: SessionId, workspaceRoot: string, signal: AbortSignal): Promise<SuperworkerFrame> {
@@ -344,12 +343,11 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
       readSessionSide(this.ctx.workspaceFiles, scope, signal, () => aliveAgentIds(this.ctx)),
     ])
     /* The frame's roster is sampled here — after the whole reading, records and session side alike,
-     * has landed: the moment this door sampled it before the session side moved into the assembly.
-     * The assembly asks after its own three reads, which can land while `readReading` is still out;
-     * that moment is `readSessions`' own, and its endpoint carries it. A frame that carried the
-     * assembly's sample would let agents starting or stopping inside that window reach the panel
-     * under a sampling moment the frame never stood for, so this path overwrites the slot with one
-     * taken now. */
+     * has landed. The assembly asks after its own three reads, which can land while `readReading` is
+     * still out; that moment is `readSessions`' own, and its endpoint carries it. A frame that
+     * carried the assembly's sample would let agents starting or stopping inside that window reach
+     * the panel under a sampling moment the frame never stood for, so this path overwrites the slot
+     * with one taken now. */
     return { workspaceRoot, at: Date.now(), reading, sessions: { ...sessions, alive: aliveAgentIds(this.ctx) } }
   }
 
@@ -867,11 +865,10 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * The parameter list stays on one line with no trailing comma, same reason as `read`.
    *
    * The root is narrowed once at the boundary ({@link rootArgumentOf}): a non-string, non-absent
-   * argument is refused before the open — the length-carrying value that used to ride into
-   * `create()` as the session's `cwd` stops here. A value that is not there at all passes on as it
-   * arrived, so the open answers it exactly as it always has (its own `open-failed`). These are
-   * session-opening doors: the root the caller named is the one the session opens at, and the open
-   * itself is where `''` and an absent value are told apart (`executor.ts`).
+   * argument is refused before the open. A value that is not there at all passes on as it arrived
+   * and answers with the open's own `open-failed`. These are session-opening doors: the root the
+   * caller named is the one the session opens at, and the open itself is where `''` and an absent
+   * value are told apart (`executor.ts`).
    * @param workspaceRoot - The workspace to open the session in, absolute; an empty string means this session's own root.
    */
   async consultMigration(sessionId: SessionId, workspaceRoot: string): Promise<SessionOpenOutcome> {

@@ -1,16 +1,16 @@
 /**
- * The placement record: what the old file placement (`place.ts`, removed by the same change that
- * added the native provider) wrote into a skill root, read back and taken back.
+ * The placement record: what the legacy file placement wrote into a skill root, read back and taken
+ * back.
  *
- * The manifest is the only thing the legacy take-back touches (`legacy.ts`). Every file the old
+ * The manifest is the only thing the legacy take-back touches (`legacy.ts`). Every file that
  * placement wrote was recorded (`<dshHome>/superworker/skills.json`, outside the skill root so the
  * provider never scanned it), so the take-back removes exactly those files: not a directory holding
- * somebody else's file, not the old hand-copied copies, not another root's skills. A missing
- * manifest is an empty placement, not a fault — a host that never saw the old placement has nothing
+ * somebody else's file, not old hand-copied copies, not another root's skills. A missing
+ * manifest is an empty placement, not a fault — a host that never saw that placement has nothing
  * of ours anywhere. A manifest that exists but cannot be trusted is a refusal: taking back files we
  * cannot enumerate is how somebody else's skill gets deleted. A write interrupted between its two
  * renames leaves the previous record as a backup, and the read restores the record from it — so a
- * crash never leaves the old placement's files on disk with no record to prove whose they are.
+ * crash never leaves that placement's files on disk with no record to prove whose they are.
  */
 import { readFileSync, renameSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
