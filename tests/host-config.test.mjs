@@ -567,7 +567,7 @@ test('The one-click backfill lands the preset\'s fields on the project layer, ke
     const write = await gateway.backfillProjectPreset('s1', '', 'general')
     assert.equal(write.ok, true, write.detail)
     assert.deepEqual(JSON.parse(readFileSync(join(stage.root, '.superworker', 'config.json'), 'utf8')), {
-      note: 'keep', code: 'off', node_review_rounds: 0, review_auto: 'off', answer: 'plain', worktree_mode: 'off',
+      note: 'keep', code: 'off', node_review_rounds: 0, worktree_mode: 'off',
     }, 'the preset\'s fields are the project layer\'s own settings now, and the cell they do not own stays')
 
     const reading = await gateway.readConfig('s1', '')

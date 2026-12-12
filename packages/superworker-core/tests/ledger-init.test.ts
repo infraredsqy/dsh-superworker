@@ -57,15 +57,13 @@ const LAYOUT_FILES = ['.gitignore', '.gitattributes', 'AGENTS.md', 'config.json'
 
 /**
  * The document a fresh (or force-reset) config.json lands with under the factory starter preset
- * (`general`): the preset's five fields, the record writers' byte rule (two-space JSON, LF, no
+ * (`general`): the preset's three fields, the record writers' byte rule (two-space JSON, LF, no
  * trailing newline).
  */
 const GENERAL_PRESET_CONFIG = [
   '{',
   '  "code": "off",',
   '  "node_review_rounds": 0,',
-  '  "review_auto": "off",',
-  '  "answer": "plain",',
   '  "worktree_mode": "off"',
   '}',
 ].join('\n');

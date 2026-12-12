@@ -15,8 +15,6 @@ import { useT } from './locale.ts'
 export const GLOBAL_PRESET_KEYS = [
   'code',
   'node_review_rounds',
-  'review_auto',
-  'answer',
   'worktree_mode',
   'starter_preset',
 ] as const

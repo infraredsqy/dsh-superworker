@@ -395,3 +395,70 @@ test('toggling an install switch refreshes the machine layer, and factory reset 
     await mounted.unmount()
   }
 })
+
+test('changing answer or review_auto globally does not trigger preset overwrite cost', { skip: bundleSkip }, async () => {
+  const { client, window } = await loadSpecOnly()
+  const React = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const act = React.act
+
+  const wide = { layers: ['project', 'global'] }
+  const chain = { layers: ['line', 'project', 'global'] }
+  const reading = machineReading({
+    answer: { value: 'technical', layer: 'global', options: ['technical', 'plain'], ...wide },
+    code: { value: 'off', layer: 'default', ...chain },
+    node_review_rounds: { value: '0', layer: 'default', ...chain },
+    review_auto: { value: 'on', layer: 'global', ...chain },
+    worktree_mode: { value: 'off', layer: 'default', options: ['off', 'fork', 'reuse'], ...wide },
+    starter_preset: { value: 'general', layer: 'default', ...wide },
+  }, 'general')
+  const writes = []
+  const port = {
+    source: 'remote',
+    async readGlobalConfig() { return reading },
+    async setGlobalConfig() { return { ok: true, text: '' } },
+    async unsetGlobalConfig() { return { ok: true, text: '' } },
+    async applyGlobalPreset(_session, _root, preset) { writes.push(['applyPreset', preset]); return { ok: true, text: '' } },
+    async resetGlobalConfig() { return { ok: true, text: '' } },
+  }
+  const holder = window.document.createElement('div')
+  window.document.body.appendChild(holder)
+  const root = createRoot(holder)
+  await act(async () => { root.render(React.createElement(client.SettingsSection, { source: fakeSource(), port })) })
+  for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
+  try {
+    const codeCard = holder.querySelector('.superworker-settings-preset-card[data-preset="code"]')
+    await act(async () => { codeCard.click() })
+    for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
+    assert.equal(holder.querySelector('.superworker-settings-confirm-bar'), null)
+    assert.deepEqual(writes, [['applyPreset', 'code']])
+  } finally {
+    await act(async () => { root.unmount() })
+    holder.remove()
+  }
+})
+
+test('settings modules are grouped into General and Code engineering', { skip: bundleSkip }, async () => {
+  const mounted = await openSection()
+  try {
+    const groups = [...mounted.holder.querySelectorAll('.superworker-settings-adv-group')]
+    assert.deepEqual(groups.map((el) => el.textContent), [
+      t('settings.advanced.group.general'),
+      t('settings.advanced.group.code'),
+    ])
+    const modules = [...mounted.holder.querySelectorAll('.superworker-settings-mod[data-module]')]
+    assert.deepEqual(modules.map((el) => el.dataset.module), [
+      'core',
+      'instruction',
+      'spark',
+      'review',
+      'code',
+      'issue',
+      'test-audit',
+      'file-split',
+    ])
+  } finally {
+    await mounted.unmount()
+  }
+})

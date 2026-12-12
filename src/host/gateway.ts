@@ -707,8 +707,8 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
 
   /**
    * Apply a starter preset (`code` or `general`) onto the machine's global layer, writing all
-   * preset fields against the full declaration (including `review_auto` even if `review` is
-   * uninstalled) and unsetting global `worktree_mode` when switching to `code`.
+   * preset fields (`code`, `node_review_rounds`, and `worktree_mode` for `general`) and unsetting
+   * global `worktree_mode` when switching to `code`.
    *
    * The three preset gates share one policy: every field line is attempted, and the preset cell is
    * the stretch's last word, not a step mid-way — it lands only when every field did. A refusal

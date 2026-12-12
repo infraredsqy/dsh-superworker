@@ -5,11 +5,11 @@
  *
  * - **Two presets, written out whole.** `code` is the code-engineering starter, `general` the
  *   office / general one (the factory default: see `DEFAULT_STARTER_PRESET`). Each names the
- *   fields that say how the work runs —
- *   `code` (the kit switch), `node_review_rounds` (the per-node review ceiling), `review_auto`
- *   (the drained-line acceptance) and `answer` (whether reports unfold concept names) — and
+ *   fields that say how the project's work runs —
+ *   `code` (the kit switch) and `node_review_rounds` (the per-node review ceiling) — and
  *   `general` also sets `worktree_mode` to `off` so office tasks work on the main tree without
- *   per-node worktrees; every other knob keeps its factory cell.
+ *   per-node worktrees; every other knob (including `answer` and `review_auto`) keeps its own
+ *   cell or factory default.
  *   The tables are the one spelling of "what a starter carries": `init` lands them, the standing
  *   reads them, and a caller that shows the choices (`STARTER_PRESET_NAMES`) reads them here.
  * - **`init` lands the fields explicitly, once.** A fresh (or force-reset) `.superworker/config.json`
@@ -61,8 +61,8 @@ export type PresetValue = string | number;
  * standing compares the project's explicit fields against.
  */
 export const STARTER_PRESETS: Readonly<Record<StarterPresetName, Readonly<Record<string, PresetValue>>>> = {
-  code: { code: 'on', node_review_rounds: 'unlimited', review_auto: 'on', answer: 'technical' },
-  general: { code: 'off', node_review_rounds: 0, review_auto: 'off', answer: 'plain', worktree_mode: 'off' },
+  code: { code: 'on', node_review_rounds: 'unlimited' },
+  general: { code: 'off', node_review_rounds: 0, worktree_mode: 'off' },
 };
 
 /** The preset name a raw value stands for: one of the two words, or the factory default for anything else. */
@@ -107,10 +107,6 @@ function isValidRounds(value: unknown): value is 'unlimited' | number {
   return value === 'unlimited' || (typeof value === 'number' && Number.isInteger(value) && value >= 0);
 }
 
-function isValidAnswer(value: unknown): value is 'plain' | 'technical' {
-  return value === 'plain' || value === 'technical';
-}
-
 function isValidWorktreeMode(value: unknown): value is 'off' | 'fork' | 'reuse' {
   return value === 'off' || value === 'fork' || value === 'reuse';
 }
@@ -118,7 +114,7 @@ function isValidWorktreeMode(value: unknown): value is 'off' | 'fork' | 'reuse' 
 /**
  * Read the machine's effective starter fields from `<home>/.superworker/config.json`.
  * Starts from the named `starter_preset` (or factory `general`), overlays any valid explicit
- * global starter fields (`code`, `node_review_rounds`, `review_auto`, `answer`, `worktree_mode`),
+ * global starter fields (`code`, `node_review_rounds`, `worktree_mode`),
  * and omits `worktree_mode` when `code === 'on'` and `worktree_mode` is not explicitly pinned.
  */
 export async function effectiveGlobalStarterFields(homeDir?: string): Promise<Record<string, PresetValue>> {
@@ -138,8 +134,6 @@ export async function effectiveGlobalStarterFields(homeDir?: string): Promise<Re
   if (raw !== null) {
     if (isValidSwitch(raw['code'])) fields['code'] = raw['code'];
     if (isValidRounds(raw['node_review_rounds'])) fields['node_review_rounds'] = raw['node_review_rounds'];
-    if (isValidSwitch(raw['review_auto'])) fields['review_auto'] = raw['review_auto'];
-    if (isValidAnswer(raw['answer'])) fields['answer'] = raw['answer'];
     if (isValidWorktreeMode(raw['worktree_mode'])) {
       fields['worktree_mode'] = raw['worktree_mode'];
     } else if (fields['code'] === 'on') {

@@ -516,7 +516,7 @@ function ModulesTree(props: {
 
   return (
     <div className="superworker-settings-modules">
-      <div className="superworker-settings-adv-group">{t('settings.advanced.group.core')}</div>
+      <div className="superworker-settings-adv-group">{t('settings.advanced.group.general')}</div>
       <CollapsibleModule
         id="core"
         title={t('settings.core.name')}
@@ -582,77 +582,6 @@ function ModulesTree(props: {
         />
       </CollapsibleModule>
 
-      {kitEntry !== undefined ? (
-        <CollapsibleModule
-          id="code"
-          title={t('settings.plugin.code.name')}
-          desc={t('settings.plugin.code.desc')}
-          notice={!kitOn ? 'settings.cap.disabled' : undefined}
-          canExpand
-          rightControl={(
-            <SwitchButton
-              checked={kitOn}
-              label={t('settings.plugin.code.name')}
-              onClick={() => props.machine.write('code', kitOn ? 'off' : 'on')}
-            />
-          )}
-        >
-          <SubPickRow
-            knob="test_tier"
-            label="config.row.test_tier.name"
-            desc="config.row.test_tier.caption"
-            entry={entries['test_tier']}
-            machine={props.machine}
-            disabled={!kitOn}
-          />
-          <SubSwitchRow
-            knob="doc_sync"
-            label="config.row.doc_sync.name"
-            desc="config.row.doc_sync.caption"
-            entry={entries['doc_sync']}
-            machine={props.machine}
-            disabled={!kitOn}
-          />
-        </CollapsibleModule>
-      ) : null}
-
-      <div className="superworker-settings-adv-group">{t('settings.advanced.group.workspace')}</div>
-      <CollapsibleModule
-        id="issue"
-        title={t('settings.plugin.issue.name')}
-        desc={t('settings.plugin.issue.desc')}
-        capability={{ tab: 'view.issue', skills: ['/sw-issue-scan', '/sw-issue-discuss', '/sw-issue-repair'] }}
-        notice={issueGated ? 'settings.cap.gated' : !issueInstalled ? 'settings.cap.disabled' : undefined}
-        gated={issueGated}
-        canExpand
-        rightControl={(
-          <SwitchButton
-            checked={issueInstalled}
-            label={t('settings.plugin.issue.name')}
-            disabled={issueGated}
-            onClick={() => togglePlugin('issue')}
-          />
-        )}
-      >
-        <SubSwitchRow
-          knob="issue_pool"
-          label="settings.plugin.issue.act.name"
-          desc="settings.plugin.issue.act.desc"
-          entry={entries['issue_pool']}
-          machine={props.machine}
-          disabled={issueGated || !issueInstalled}
-        />
-        <SubNumberRow
-          knob="issue_pool_weight_limit"
-          label="config.row.issue_pool_weight_limit.name"
-          desc="config.row.issue_pool_weight_limit.caption"
-          entry={entries['issue_pool_weight_limit']}
-          machine={props.machine}
-          min={1}
-          disabled={issueGated || !issueInstalled || !issuePoolOn}
-        />
-      </CollapsibleModule>
-
       <CollapsibleModule
         id="instruction"
         title={t('settings.plugin.instruction.name')}
@@ -685,7 +614,6 @@ function ModulesTree(props: {
         )}
       />
 
-      <div className="superworker-settings-adv-group">{t('settings.advanced.group.hooks')}</div>
       <CollapsibleModule
         id="review"
         title={t('settings.plugin.review.name')}
@@ -722,40 +650,74 @@ function ModulesTree(props: {
         />
       </CollapsibleModule>
 
+      <div className="superworker-settings-adv-group">{t('settings.advanced.group.code')}</div>
+      {kitEntry !== undefined ? (
+        <CollapsibleModule
+          id="code"
+          title={t('settings.plugin.code.name')}
+          desc={t('settings.plugin.code.desc')}
+          notice={!kitOn ? 'settings.cap.disabled' : undefined}
+          canExpand
+          rightControl={(
+            <SwitchButton
+              checked={kitOn}
+              label={t('settings.plugin.code.name')}
+              onClick={() => props.machine.write('code', kitOn ? 'off' : 'on')}
+            />
+          )}
+        >
+          <SubPickRow
+            knob="test_tier"
+            label="config.row.test_tier.name"
+            desc="config.row.test_tier.caption"
+            entry={entries['test_tier']}
+            machine={props.machine}
+            disabled={!kitOn}
+          />
+          <SubSwitchRow
+            knob="doc_sync"
+            label="config.row.doc_sync.name"
+            desc="config.row.doc_sync.caption"
+            entry={entries['doc_sync']}
+            machine={props.machine}
+            disabled={!kitOn}
+          />
+        </CollapsibleModule>
+      ) : null}
+
       <CollapsibleModule
-        id="file-split"
-        title={t('settings.plugin.file-split.name')}
-        desc={t('settings.plugin.file-split.desc')}
-        capability={{ skills: ['/sw-split'] }}
-        notice={fileSplitGated ? 'settings.cap.gated' : !fileSplitInstalled ? 'settings.cap.disabled' : undefined}
-        experimental
-        gated={fileSplitGated}
+        id="issue"
+        title={t('settings.plugin.issue.name')}
+        desc={t('settings.plugin.issue.desc')}
+        capability={{ tab: 'view.issue', skills: ['/sw-issue-scan', '/sw-issue-discuss', '/sw-issue-repair'] }}
+        notice={issueGated ? 'settings.cap.gated' : !issueInstalled ? 'settings.cap.disabled' : undefined}
+        gated={issueGated}
         canExpand
         rightControl={(
           <SwitchButton
-            checked={fileSplitInstalled}
-            label={t('settings.plugin.file-split.name')}
-            disabled={fileSplitGated}
-            onClick={() => togglePlugin('file-split')}
+            checked={issueInstalled}
+            label={t('settings.plugin.issue.name')}
+            disabled={issueGated}
+            onClick={() => togglePlugin('issue')}
           />
         )}
       >
         <SubSwitchRow
-          knob="file_split"
-          label="settings.plugin.file-split.act.name"
-          desc="settings.plugin.file-split.act.desc"
-          entry={entries['file_split']}
+          knob="issue_pool"
+          label="settings.plugin.issue.act.name"
+          desc="settings.plugin.issue.act.desc"
+          entry={entries['issue_pool']}
           machine={props.machine}
-          disabled={fileSplitGated || !fileSplitInstalled}
+          disabled={issueGated || !issueInstalled}
         />
         <SubNumberRow
-          knob="split_line_threshold"
-          label="config.row.split_line_threshold.name"
-          desc="config.row.split_line_threshold.caption"
-          entry={entries['split_line_threshold']}
+          knob="issue_pool_weight_limit"
+          label="config.row.issue_pool_weight_limit.name"
+          desc="config.row.issue_pool_weight_limit.caption"
+          entry={entries['issue_pool_weight_limit']}
           machine={props.machine}
           min={1}
-          disabled={fileSplitGated || !fileSplitInstalled || !fileSplitOn}
+          disabled={issueGated || !issueInstalled || !issuePoolOn}
         />
       </CollapsibleModule>
 
@@ -808,6 +770,43 @@ function ModulesTree(props: {
           entry={entries['test_audit_split']}
           machine={props.machine}
           disabled={testAuditGated || !testAuditInstalled || !testAuditOn}
+        />
+      </CollapsibleModule>
+
+      <CollapsibleModule
+        id="file-split"
+        title={t('settings.plugin.file-split.name')}
+        desc={t('settings.plugin.file-split.desc')}
+        capability={{ skills: ['/sw-split'] }}
+        notice={fileSplitGated ? 'settings.cap.gated' : !fileSplitInstalled ? 'settings.cap.disabled' : undefined}
+        experimental
+        gated={fileSplitGated}
+        canExpand
+        rightControl={(
+          <SwitchButton
+            checked={fileSplitInstalled}
+            label={t('settings.plugin.file-split.name')}
+            disabled={fileSplitGated}
+            onClick={() => togglePlugin('file-split')}
+          />
+        )}
+      >
+        <SubSwitchRow
+          knob="file_split"
+          label="settings.plugin.file-split.act.name"
+          desc="settings.plugin.file-split.act.desc"
+          entry={entries['file_split']}
+          machine={props.machine}
+          disabled={fileSplitGated || !fileSplitInstalled}
+        />
+        <SubNumberRow
+          knob="split_line_threshold"
+          label="config.row.split_line_threshold.name"
+          desc="config.row.split_line_threshold.caption"
+          entry={entries['split_line_threshold']}
+          machine={props.machine}
+          min={1}
+          disabled={fileSplitGated || !fileSplitInstalled || !fileSplitOn}
         />
       </CollapsibleModule>
 

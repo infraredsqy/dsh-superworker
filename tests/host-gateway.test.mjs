@@ -978,7 +978,7 @@ test('A landed preset backfill reaches the entry: the preset\'s code line forwar
     const onDisk = configOnDisk(stage.root)
     assert.equal(onDisk.code, 'off', 'the backfill itself did not land the `code` field')
     assert.equal(String(onDisk.node_review_rounds), '0', 'the backfill did not land the preset\'s `node_review_rounds`')
-    assert.equal(onDisk.review_auto, 'off', 'the backfill did not land the preset\'s `review_auto`')
+    assert.equal(onDisk.worktree_mode, 'off', 'the backfill did not land the preset\'s `worktree_mode`')
   } finally {
     stage.done()
   }

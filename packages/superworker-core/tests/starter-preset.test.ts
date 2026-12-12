@@ -45,7 +45,7 @@ function setGlobalPreset(name: string): void {
 
 describe('the two starter preset tables', () => {
   it('the `code` preset is the code-engineering starter, field for field', () => {
-    expect(STARTER_PRESETS.code).toEqual({ code: 'on', node_review_rounds: 'unlimited', review_auto: 'on', answer: 'technical' });
+    expect(STARTER_PRESETS.code).toEqual({ code: 'on', node_review_rounds: 'unlimited' });
   });
 
   it('the `general` preset is the office starter: its representative field', () => {
@@ -71,12 +71,24 @@ describe('init lands the starter preset into a fresh config.json', () => {
     mkdirSync(join(home, '.superworker'), { recursive: true });
     writeFileSync(
       join(home, '.superworker', 'config.json'),
-      JSON.stringify({ code: 'on', node_review_rounds: 2, answer: 'plain' }),
+      JSON.stringify({ code: 'on', node_review_rounds: 2, answer: 'technical', review_auto: 'on' }),
       'utf8',
     );
     const report = await open(root).ledger.init({ homeDir: home });
     expect(report.preset).toEqual({ name: 'custom', applied: 'written' });
-    expect(projectConfig()).toEqual({ code: 'on', node_review_rounds: 2, review_auto: 'off', answer: 'plain' });
+    expect(projectConfig()).toEqual({ code: 'on', node_review_rounds: 2 });
+  });
+
+  it('answer and review_auto in the machine layer do not affect starter preset matching', async () => {
+    mkdirSync(join(home, '.superworker'), { recursive: true });
+    writeFileSync(
+      join(home, '.superworker', 'config.json'),
+      JSON.stringify({ starter_preset: 'code', answer: 'plain', review_auto: 'off' }),
+      'utf8',
+    );
+    const report = await open(root).ledger.init({ homeDir: home });
+    expect(report.preset).toEqual({ name: 'code', applied: 'written' });
+    expect(projectConfig()).toEqual(STARTER_PRESETS.code);
   });
 
   it('`sw init --preset general` lands the general fields and leaves the machine layer as it was', async () => {
