@@ -16,9 +16,6 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SHEETS } from './lib/sheets.mjs'
-/* The cascade and the colour arithmetic both live in the shared library: the unit suite reads the
- * chronicle's two dots through the same functions, so "which of two inks is heavier" has one
- * implementation rather than two that can disagree. */
 import { palettesOf, inkOnGround, parseRules, resolveVars, varNames, winningDeclaration, inheritedDeclaration, colorOf } from './lib/palette.mjs'
 
 const argv = process.argv.slice(2)
@@ -115,8 +112,7 @@ for (const file of [...panelFiles, { path: THEME_SHEET, rules: themeRules }]) {
 /** Properties a page's script passes in, each with a fallback where it is read. The names are
  * collected from the client's own sources (style-object keys and `setProperty` calls), not from
  * these sheets' fallbacks: a fallback written in a sheet vouches for itself, so a misspelled name
- * read with a fallback used to file itself here and slip past both the family check and the
- * declaration check below. */
+ * would slip past both the family check and the declaration check below. */
 const CLIENT_SRC = join(ROOT, 'src', 'client')
 const optional = new Set()
 const styleKeyInSource = /['"](--[\w-]+)['"](?:\s+as\s+string)?\]?\s*:|setProperty\(\s*['"](--[\w-]+)['"]/g
@@ -488,9 +484,10 @@ const MARKS = [
   { what: 'detail row mark · running', where: '.superworker-row .superworker-state.is-run', decl: '.superworker-state.is-run', property: 'color', ink: 'var(--superworker-state-run)', ground: '--dsw-alias-bg-base', tier: null },
   { what: 'map card · running', where: '.superworker-mnode .superworker-state.is-run', decl: '.superworker-state.is-run', property: 'color', ink: 'var(--superworker-state-run)', ground: '--dsw-alias-bg-layer-2', tier: null },
   /* The map card's two words. The title is the page's reading ink for the day's work, and the one
-   * step down belongs to the record's past — a card 「全部」 draws and 「近期」 leaves out — so the two
-   * are recorded apart: a table with one row would not notice the day's work sliding into the quiet
-   * tier. The moment is the card's own clock, read at the quietest step that still reads. */
+   * step down belongs to the record's past — a card the "all" lens draws and the "recent" lens
+   * leaves out — so the two are recorded apart: a table with one row would not notice the day's
+   * work sliding into the quiet tier. The moment is the card's own clock, read at the quietest
+   * step that still reads. */
   { what: 'map card · the title of the day\'s work', where: '.superworker-mtitle', property: 'color', ink: 'var(--dsw-alias-label-primary)', ground: '--dsw-alias-bg-layer-1', tier: 'A' },
   { what: 'map card · the title of a card behind the day', where: '.superworker-mnode.is-behind .superworker-mtitle', property: 'color', ink: 'var(--dsw-alias-label-secondary)', ground: '--dsw-alias-bg-base', tier: 'A' },
   { what: 'map card · the moment it speaks of', where: '.superworker-mtime', property: 'color', ink: 'var(--dsw-alias-label-tertiary)', ground: '--dsw-alias-bg-layer-1', tier: 'A' },
@@ -595,7 +592,7 @@ const MARKS = [
    * `above` is the other half of that judgment, and the half a per-mark floor cannot make: the
    * emphasis is the page's one mark that must stand ahead of the routine deliveries beside it, so
    * its ink is compared with the routine dot's on the same ground. Two marks each clearing 3:1 can
-   * still be ordered backwards — which is exactly what happened once, and the floors said nothing. */
+   * still be ordered backwards. */
   { what: 'chronicle dot · a batch that stands apart', where: '.superworker-chron-entry.is-major .superworker-chron-dot', element: '.superworker-chron-entry.is-major .superworker-chron-dot', property: 'background', ink: 'var(--superworker-state-done-ink)', ground: '--dsw-alias-bg-base', tier: 'A', above: 'chronicle dot · a routine delivery' },
   { what: 'chronicle count · a batch that stands apart', where: '.superworker-chron-entry.is-major .superworker-chron-nodes', property: 'color', ink: 'var(--superworker-state-done-ink)', ground: '--dsw-alias-bg-layer-1', tier: 'A' },
   /* The routine delivery's dot is the ladder's quiet step: an ordinary closing is the page's common
@@ -624,7 +621,6 @@ const MARKS = [
    * so a surface that keeps darkening meets this row instead of a caption nobody can read. */
   { what: 'chronicle row caption · on the page\'s own base', where: '.superworker-rowtime', property: 'color', ink: 'var(--dsw-alias-label-caption)', ground: '--dsw-alias-bg-base', tier: null },
   { what: 'chronicle opened row · the moment caption', where: '.superworker-chron-rows .superworker-rowtime', property: 'color', ink: 'var(--dsw-alias-label-secondary)', ground: { patchOf: PATCH_ROW }, groundLabel: 'the opened entry\'s patch', under: 'var(--dsw-alias-bg-layer-1)', tier: null, notBelow: 'chronicle row caption · on the page\'s own base' },
-  /* The theme's own idle point (the basis of the 1.5 floor) */
 ]
 
 /* One accurate reading is enough for a mark: a declaration whose whole value is a colour (a
@@ -658,9 +654,6 @@ for (const mark of MARKS) {
       fail('mark ink moved', `${element} { ${mark.property}: ${won.value} } from ${rel(won.file)} — the table reads ${mark.ink} (${mark.what})`)
       continue
     }
-    /* What is measured is the colour, and some of these marks are declared inside a composite value
-     * (`box-shadow: inset 0 0 0 1px var(--ink-2)`): the winning declaration carrying the table's ink
-     * is the reading, and the ink the table names inside it is what the ratio is taken of. */
     ink = isColour(won.value) ? won.value : mark.ink
   }
   /* A row's ground is either a theme alias the table names (read as `var(…)`) or the rule that

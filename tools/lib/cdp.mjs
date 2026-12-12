@@ -1,7 +1,6 @@
 // cdp.mjs — the shared headless-Chrome-over-bare-CDP plumbing behind tools/cdp-shot.mjs and
-// tools/cdp-rec.mjs. Distilled from ~56 hand-rolled copies in the old `.tmp` dump
-// (.tmp/rec/record-panel.mjs was the best of them); every guard below cost a real
-// debugging session, so keep the comments when you change the code.
+// tools/cdp-rec.mjs. The guards below are load-bearing; keep the comments when you change the
+// code.
 //
 //   * Stale port file: `DevToolsActivePort` outlives the Chrome that wrote it. Delete it
 //     before launch, and refuse to share a profile whose port still answers — Chrome is
@@ -15,7 +14,7 @@
 //   * React-controlled `<select>` needs the prototype setter plus input/change events; a
 //     plain `el.value = x` updates the DOM but not the app state.
 //
-// No dependencies: plain Node (fetch + global WebSocket), like the originals.
+// No dependencies: plain Node (fetch + global WebSocket).
 
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, watch } from 'node:fs'

@@ -13,8 +13,7 @@
 # 1. Killing the listener on the web port KILLS the DSH instance that may be hosting an
 #    active conversation (the harness itself runs inside that process). This script must
 #    therefore only ever run DETACHED - via Win32_Process.Create (WMI) or a scheduled task -
-#    so it survives the process tree it tears down. History: on 2026-11-22 16:03 an in-session
-#    restart killed its own relauncher along with the tree; nothing came back up.
+#    so it survives the process tree it tears down.
 # 2. Never kill by image name. This script kills exactly one pid: the listener on $Port whose
 #    command line matches 'dsh'. Anything else -> ABORT. (taskkill /IM node.exe would kill the
 #    harness and every conversation on the machine.)
@@ -47,8 +46,7 @@ function Log($m) {
   try { Add-Content -LiteralPath $LogPath -Value ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) } catch {}
 }
 
-# 0. Trim stale history before this run appends anything: the log used to grow by the full
-#    profile dump (about 1800 lines) on every run. Keep only the last -LogKeepLines lines.
+# 0. Trim the log to its last -LogKeepLines lines before this run appends anything.
 $trimNote = ''
 if ($LogKeepLines -gt 0 -and (Test-Path -LiteralPath $LogPath)) {
   try {

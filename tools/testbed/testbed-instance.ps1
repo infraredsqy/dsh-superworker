@@ -1,7 +1,6 @@
-﻿# testbed-instance.ps1 —— the isolated instance end to end: the npm pack tarball (list and extract),
-# the profile built from the web template, the plugin install with its on-disk readings, the detached
-# start / readiness probe / verified stop, the stray-process and listener assertions, the HTTP calls on
-# the instance's own /api surface, and the per-criterion reading assembly that draws on those runs.
+﻿# testbed-instance.ps1 —— the isolated instance end to end: the npm pack tarball, the profile built
+# from the web template, the plugin install, the detached start / readiness probe / verified stop,
+# the stray-process and listener assertions, and the /api readings the criteria draw from.
 #
 # Loaded by tools/testbed/testbed-lib.ps1. Everything it creates lands under the caller's -Root; the
 # main home is never touched.
@@ -128,10 +127,8 @@ function New-TestbedProfile {
 
 # Whether the entries a config row points at exist on disk: resolve the package named by the row's
 # `name:` from the profile's own resolution location (the package.json in the profile directory),
-# plus the browser half's hand (`exports["./client"]`). Parsing only — no importing of plugin code,
-# no service started; the resolved paths are then verified on disk once more (require.resolve walks
-# real paths; symlinks are already resolved). The small generated .cjs is written into the testbed's
-# own root, touching nothing else.
+# plus the browser half's `exports["./client"]`. Parsing only — no plugin code imported, no service
+# started. The small generated .cjs is written into the testbed's own root, touching nothing else.
 function Resolve-PluginEntryFiles {
   param(
     [Parameter(Mandatory=$true)][string]$Root,
@@ -174,8 +171,6 @@ for (const spec of process.argv.slice(3)) {
 }
 
 
-# `exports[key]`, resolved to a path string: a string-valued export is its own default, an object
-# takes `.default`, and an absent key is ''. Read through the manifest rather than re-written here.
 function Get-ManifestExportPath {
   param([Parameter(Mandatory=$true)]$Manifest, [Parameter(Mandatory=$true)][string]$Key)
   if ($null -eq $Manifest.exports) { return '' }
@@ -219,10 +214,9 @@ function Get-PluginEntryRels {
 # readings on the spot.
 #
 # Both delivery forms are accepted:
-#   * a package directory (`-Plugin <this repo>`, the developer's own form) — pnpm records it as `link:`;
-#   * an npm pack tarball (`-Plugin <…>.tgz`, the form handed to strangers) — pnpm unpacks the
-#     package into the profile and the user side runs no build scripts. Both legs go through DSH's
-#     own entry `dsh plugin --profile <name> add <target>`.
+#   * a package directory (`-Plugin <this repo>`) — pnpm records it as `link:`;
+#   * an npm pack tarball (`-Plugin <…>.tgz`) — pnpm unpacks the package into the profile and the
+#     user side runs no build scripts. Both legs go through `dsh plugin --profile <name> add <target>`.
 #
 # Neither the package name nor the row id is hardcoded; both are read from the pointed-to package
 # itself: the name from its `package.json` `name` (the same word is the dependency key pnpm records,
@@ -245,14 +239,12 @@ function Install-TestbedPlugin {
 
   # What is installed is the **build output**: both runtime entries the package declares must be
   # present, otherwise what gets installed is a line that cannot start. Which two those are is read
-  # off the package's own manifest — `exports['.'].default` (falling back to `main`) for the host
-  # half, `exports['./client'].default` for the browser half — and never written out a second time
-  # here. Directory form: read the manifest, then check those two on disk. Tarball form: list the
-  # archive, pull `package.json` out, and then require the two entries it names to be members.
+  # off the package's own manifest (Get-PluginEntryRels), never written out a second time here.
+  # Directory form: read the manifest, then check those two on disk. Tarball form: list the
+  # archive, pull `package.json` out, and require the two entries it names to be members.
   #
-  # The two forms get their own sentence on purpose: only a checkout has build scripts. Telling
-  # someone who installed a `.tgz` to "run npm run bundle" points at a command the release has never
-  # carried.
+  # The two forms get their own error sentence on purpose: only a checkout has build scripts, so
+  # a `.tgz` installer must not be pointed at a build command the release never carried.
   $packageForm = 'directory'
   $tarballSha256 = ''
   $artifactBase = $PluginPath
@@ -312,8 +304,8 @@ function Install-TestbedPlugin {
     }
 
     # The composed config tree: the first top-level row under this package's own section
-    # (`# == <package name>`) is its row. Both id and name are read from the dump; no hardcoded
-    # names are matched. `--dump-config` only prints; it never starts a service.
+    # (`# == <package name>`) is its row; both id and name come from the dump, no hardcoded names.
+    # `--dump-config` only prints; it never starts a service.
     $composed = & $DshCmd $Profile --dump-config 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "dump-config failed after the install (exit $LASTEXITCODE): $composed" }
     $composedLines = $composed -split "`r?`n"
@@ -342,7 +334,6 @@ function Install-TestbedPlugin {
     }
     $rowText = ($rows -join ' | ').Trim()
     if ($rowText -match 'disabled:') { throw "the composed row for '$PluginId' is disabled: $rowText" }
-    # Every entry the row points at must be on disk: the host hand (`.`) and the browser hand (`./client`).
     $entries = @(Resolve-PluginEntryFiles -Root $Root -ProfileDir $profileDir -PluginName $PluginName -NodeExe $NodeExe)
     foreach ($entry in $entries) {
       if (-not $entry.exists) {
@@ -372,7 +363,6 @@ function Install-TestbedPlugin {
   return $reading
 }
 
-# Start a detached instance: returns immediately, PID recorded in <Root>\logs\instance.pid.
 function Start-TestbedInstance {
   param(
     [Parameter(Mandatory=$true)][string]$Root,
@@ -427,8 +417,6 @@ function Start-TestbedInstance {
   return $proc.Id
 }
 
-# Readiness probe: read the URL line from the instance's own output (with backoff and a cap); an
-# early process exit errors out immediately.
 function Wait-TestbedReady {
   param([Parameter(Mandatory=$true)][string]$Root, [Parameter(Mandatory=$true)][int]$ProcessId, [int]$TimeoutSeconds = 30)
   $log = Join-Path $Root 'logs\instance.out.log'
@@ -455,8 +443,7 @@ function Wait-TestbedReady {
       if (Test-Path -LiteralPath $errPath) { $errText = (Get-Content -LiteralPath $errPath -Raw) }
       throw "instance $ProcessId exited before printing its URL. stderr: $errText"
     }
-    # A child started by Start-Process offers only a log file, nothing to hang an event on; poll that
-    # file with backoff, capped at TimeoutSeconds.
+    # Nothing to hang an exit event on (a Start-Process child): poll the file, capped at TimeoutSeconds.
     Start-Sleep -Milliseconds $backoffMs
     if ($backoffMs -lt 500) { $backoffMs = $backoffMs * 2 }
   }
@@ -507,7 +494,6 @@ function Stop-TestbedInstance {
   }
   foreach ($proc in $targets) {
     & taskkill.exe /PID $proc.ProcessId /T /F 2>&1 | Out-Null
-    # Waiting for exit uses Wait-Process (the process-exit event), not polling.
     Wait-Process -Id $proc.ProcessId -Timeout 15 -ErrorAction SilentlyContinue
     if ($null -ne (Get-Process -Id $proc.ProcessId -ErrorAction SilentlyContinue)) {
       throw "instance $($proc.ProcessId) is still alive after taskkill"
@@ -528,7 +514,7 @@ function Test-TcpListener {
   } catch { return $false } finally { $client.Close() }
 }
 
-# A process's ancestor chain (up from the parent, at most 64 levels): used to exclude the caller itself from the teardown assertion.
+# A process's ancestor chain: used to exclude the caller itself from the teardown assertion.
 function Get-ProcessAncestorIds {
   param([Parameter(Mandatory=$true)][int]$ProcessId, [AllowEmptyCollection()]$ProcessTable = $null)
   $table = $(if ($null -ne $ProcessTable) { @($ProcessTable) } else { @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue) })
@@ -569,11 +555,9 @@ function Get-StrayTestbedProcess {
   )
   $launcher = Join-Path $Root ('logs\start-' + $Profile + '.cmd')
   $table = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
-  # Exclusion set = the caller itself (the pwsh running this cell) + its ancestor chain (its host processes).
   $excluded = New-Object System.Collections.Generic.HashSet[int]
   $null = $excluded.Add([int]$PID)
   foreach ($ancestor in (Get-ProcessAncestorIds -ProcessId $PID -ProcessTable $table)) { $null = $excluded.Add([int]$ancestor) }
-  # Identity core: the instance pids this fixture wrote down.
   $identityPids = New-Object System.Collections.Generic.HashSet[int]
   $pidFile = Join-Path $Root 'logs\instance.pid'
   if (Test-Path -LiteralPath $pidFile) {
@@ -581,7 +565,7 @@ function Get-StrayTestbedProcess {
     if ([int]::TryParse(((Get-Content -LiteralPath $pidFile -Raw).Trim()), [ref]$instancePid)) { $null = $identityPids.Add($instancePid) }
   }
   foreach ($id in @($InstancePids)) { $null = $identityPids.Add([int]$id) }
-  # Collect descendants level by level from the identity pids (orphans whose parent edge is broken are found too).
+  # Collect descendants to a fixpoint from the identity pids (orphans whose parent edge is broken are found too).
   $descendants = New-Object System.Collections.Generic.HashSet[int]
   foreach ($id in $identityPids) { $null = $descendants.Add([int]$id) }
   $grew = $true
@@ -623,9 +607,8 @@ function Connect-TestbedBrowser {
 # Two positive readings, on the running instance itself, that "the panel is really installed"
 # (neither reads the config tree off disk):
 #   * settings namespace: the line's id shows up in the `settings/describe` roster (a plugin line's
-#     id is the name of its settings namespace, and the `Config` the host half exposes hangs under it);
-#   * browser half: the boot manifest the instance hands the browser lists `<package name>/client.js` —
-#     the bundle the shell is to fetch.
+#     id is the name of its settings namespace);
+#   * browser half: the boot manifest the instance hands the browser lists `<package name>/client.js`.
 # Both must read back; missing either throws: installed but not serving is as broken as not installed.
 function Get-TestbedPanelMount {
   param(
@@ -700,14 +683,10 @@ function Invoke-TestbedApi {
 }
 
 # Completion criterion 1's "one command that prints the session list".
-#   * Only one shell is printed: the shell the entry point itself runs under (pwsh). The two shells
-#     quote differently (in cmd, single quotes are plain characters and %TEMP% expands; in pwsh the
-#     JSON inside single quotes goes out verbatim and $env:TEMP expands) — printing both side by
-#     side only invites pasting the wrong line.
-#   * What is printed is one line: paste it into pwsh as-is and hit enter, and the list prints
-#     (first segment takes the cookie, second prints the list).
-#   * curl carries -f: a non-zero exit code on HTTP 4xx/5xx, so "it was rejected but curl exited 0"
-#     cannot read as success.
+#   * Only the pwsh form is printed (the shell the entry point runs under): the two shells quote
+#     differently, and printing both side by side only invites pasting the wrong line.
+#   * It is one line: paste into pwsh as-is (first segment takes the cookie, second prints the list).
+#   * curl carries -f: non-zero exit on HTTP 4xx/5xx, so a rejected request cannot read as success.
 function Format-TestbedListCommand {
   param([Parameter(Mandatory=$true)][int]$Port, [Parameter(Mandatory=$true)][string]$Token)
   $body = '{"type":"client-request","rpcId":"list-1","method":"session/list","payload":{"args":{"_request":{}}}}'
@@ -721,8 +700,6 @@ function Format-TestbedListCommand {
 # ---------------------------------------------------------------------------
 # Provisioning, one instance cycle's readings, and the criterion lines drawn from them (1, 2, 3, 5)
 # ---------------------------------------------------------------------------
-# Print "one command that prints the session list". Only the pwsh form is printed, labeled as such;
-# the command is immediately followed by "what counts as passing".
 function Get-TestbedListCommandLines {
   param(
     [Parameter(Mandatory = $true)][int]$Port,
@@ -921,7 +898,7 @@ function Test-GroupingCriteria {
 }
 
 # Completion criterion 1's readings: the run's own summary lines, then the one command that prints
-# the session list (with what counts as passing, read from the same run). Verdict: Test-RunCriteria.
+# the session list (with what counts as passing, read from the same run).
 function Get-SessionListCriterion {
   param([Parameter(Mandatory=$true)]$Run)
   $lines = New-Object System.Collections.Generic.List[string]
@@ -932,8 +909,7 @@ function Get-SessionListCriterion {
 }
 
 # Completion criterion 2's readings: the two terms that make a session grouped rather than ungrouped,
-# printed one line each. Its own verdict (Test-GroupingCriteria) can turn red on its own while
-# criterion 1 stays green — it is not a share of criterion 1's full predicate.
+# printed one line each (verdict: Test-GroupingCriteria, which can turn red while criterion 1 stays green).
 function Get-GroupingCriterion {
   param([Parameter(Mandatory=$true)]$Run)
   $lines = New-Object System.Collections.Generic.List[string]
@@ -947,8 +923,7 @@ function Get-GroupingCriterion {
 }
 
 # Completion criterion 3's readings: the restarted instance's own run, printed the same way as
-# criterion 1's, with the pid it was started as. Verdict: the same Test-RunCriteria asked of that run
-# (it covers criteria 1 and 2 together).
+# criterion 1's, with the pid it was started as.
 function Get-RestartCriterion {
   param([Parameter(Mandatory=$true)]$Run, [Parameter(Mandatory=$true)][int]$ProcessId)
   $lines = New-Object System.Collections.Generic.List[string]

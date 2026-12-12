@@ -1,7 +1,6 @@
 # wsl-check.ps1 -- Linux precheck for a release: run the full `npm test` inside WSL2 before a release
 # tag is pushed. CI is the only other Linux gate and it fires only after the tag has already triggered
-# the publish, so posix-only failures must surface here instead. Both 2026-11 rc.1 burns (golden corpus,
-# host-root parity) were caught by CI alone, after the tag existed.
+# the publish, so posix-only failures must surface here instead.
 #
 # Usage:  pwsh -NoProfile -File tools/wsl-check.ps1 [-WslDirName <name>] [-NodeDirName <name>]
 #

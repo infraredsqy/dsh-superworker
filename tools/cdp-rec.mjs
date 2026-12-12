@@ -1,5 +1,4 @@
-// cdp-rec.mjs — headless-Chrome screencast recorder over bare CDP, distilled from the old
-// `.tmp/rec/record-panel.mjs` (the deepest instrument in the 56-copy dump).
+// cdp-rec.mjs — headless-Chrome screencast recorder over bare CDP.
 //
 //   node tools/cdp-rec.mjs --url http://127.0.0.1:3080/ --seconds 6 --out .tmp/rec/my-run
 //   node tools/cdp-rec.mjs --url page.html --seconds 30 --raw-frames --out .tmp/rec/fine
@@ -157,7 +156,7 @@ try {
     /* Bounded write path: exactly one pump owns a small ring of JPEGs; when write() returns
      * false it awaits the SINGLE next drain. Pictures are dropped and counted past MAX_QUEUE —
      * a drop costs temporal detail, never timing, because the timeline repeats the surviving
-     * picture. The naive per-write once('drain') version died with ENOMEM on a 60s run. */
+     * picture. */
     const MAX_QUEUE = 64
     const pump = async () => {
       if (pumping || ffmpeg === null) return

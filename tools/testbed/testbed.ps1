@@ -55,7 +55,6 @@ $ErrorActionPreference = 'Stop'
 
 if ($Root.Length -eq 0) { $Root = Join-Path $env:LOCALAPPDATA 'dsh-superworker-testbed' }
 if ($MainHome.Length -eq 0) { $MainHome = Join-Path $env:USERPROFILE '.dsh' }
-# The default plugin is this repo: two levels up from `tools\testbed\` is the project root.
 if ($Plugin.Length -eq 0) { $Plugin = Join-Path $PSScriptRoot '..\..' }
 # Normalize to an absolute path at the entry: the artifact pre-check and what goes to
 # `dsh plugin --profile … add` must be the same value. Otherwise each resolves the relative path
@@ -252,8 +251,7 @@ Add-Report ''
 #     testbed instance runs during a window, so paths that move inside one are positive evidence
 #     that other live writers exist and what they touch. Window 1 opens before provisioning;
 #     window 2 opens only after the instance is fully stopped at the end. The whole gate reads
-#     metadata only: it never hashes the main home's contents (that cost used to be two ~5-13 s
-#     full-content passes per check, scaling with the home — now it is the manual `fingerprint`
+#     metadata only: it never hashes the main home's contents (that is the manual `fingerprint`
 #     action's job).
 #   * The pre-run and post-run scans are compared: every change needs positive ownership evidence
 #     to be exempted, and the two kinds of evidence are unioned —

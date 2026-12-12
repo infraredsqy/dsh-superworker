@@ -6,12 +6,10 @@
 //   node tools/cdp-shot.mjs --url app.html --full-page --out full.png
 //   node tools/cdp-shot.mjs --url app.html --clip 120,80,600,400 --out crop.png --keep
 //
-// WHY THIS TOOL EXISTS: agents used to hand-roll this harness per task — the old `.tmp` dump
-// held 56 copies of the same spawn-chrome/find-port/capture loop. The traps those copies hit
-// are baked into tools/lib/cdp.mjs and cdp-auth.mjs (stale DevToolsActivePort file, the
-// boot-animation overlay that screenshots the compositor instead of the page, cookie jar
-// placement, waits on DOM facts instead of sleeps). Read those headers before changing the
-// launch or auth logic.
+// WHY THIS TOOL EXISTS: the traps hand-rolled capture loops keep hitting (the stale
+// DevToolsActivePort file, the boot-animation overlay that screenshots the compositor instead of
+// the page, cookie jar placement, waits on DOM facts instead of sleeps) are baked into
+// tools/lib/cdp.mjs and cdp-auth.mjs. Read those headers before changing the launch or auth logic.
 //
 // Flags:
 //   --url <file|url>     page to capture; http(s) kept as-is, anything else treated as a file path (required)

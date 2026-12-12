@@ -54,7 +54,6 @@ export function bareSelector(selector) {
  * third slot, because how loud a statement is decides who wins the cascade (below), not what the
  * statement says — a value carrying the flag would also never compare equal to the same value
  * without it.
- * @param {string} css - stylesheet text.
  * @returns {{selectors: string[], declarations: [string, string, boolean][], at: string}[]}
  */
 export const parseRules = (css) => cssBlocks(stripComments(css), { descend: 'all' })
@@ -316,8 +315,7 @@ export function colorOf(value) {
    * mask's *hue* at the average alpha, not 24% of black at full strength. Mixing the channels
    * straight and keeping the alpha overstates how dark the result lands — 203 where the browser
    * paints 240 — so the arithmetic here does what the browser does. When one side is transparent
-   * the two readings agree, which is why every mix this panel stated before the patch meant the
-   * same either way. */
+   * the two readings agree. */
   const parts = mix[3].toLowerCase() === 'transparent' ? { r: 0, g: 0, b: 0, a: 0 } : colorOf(mix[3])
   if (!parts) return undefined
   const share = 1 - weight

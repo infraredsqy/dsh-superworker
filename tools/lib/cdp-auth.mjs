@@ -1,13 +1,9 @@
 // cdp-auth.mjs — the durable key to this machine's `dsh web`, in one place. Shared by
-// tools/cdp-shot.mjs and tools/cdp-rec.mjs (distilled from the old .tmp/rec/auth.mjs +
-// session.mjs pair).
+// tools/cdp-shot.mjs and tools/cdp-rec.mjs.
 //
-// WHY THIS EXISTS: an early recorder deleted its own output directory on every run
-// (`rmSync(OUT)`), and the Chrome profile holding the auth cookie lived *inside* that
-// directory. So every run started cold, had to spend a launch token again, and looked like
-// "the token is single-use". It is not: a valid `GET /?token=…` mints a cookie and 303s to the
-// clean path, as often as you like. The token only changes when the `dsh web` process
-// restarts, and `dsh web` prints a fresh one into `~/.dsh/web-run.log` on every launch.
+// WHY THIS EXISTS: the launch token is not single-use — a valid `GET /?token=…` mints a cookie
+// and 303s to the clean path, as often as you like. The token only changes when the `dsh web`
+// process restarts, and `dsh web` prints a fresh one into `~/.dsh/web-run.log` on every launch.
 //
 // The cookie is long-lived: its signed payload carries an absolute expiry (a deployment-level
 // `cookieMaxAgeDays`), and its signing secret persists in `$DSH_HOME/.credentials.yaml`, so a
