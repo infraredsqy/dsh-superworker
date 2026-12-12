@@ -1,18 +1,21 @@
 #!/usr/bin/env node
-// split 的切分脚手架：按行段把源文件切成子目录里的多个新文件。
-// 源文件只读不改；没被任何 range 认领的行留在原文件（部分拆分即天然支持）。
+// Slice scaffolding: cut a source file into a subdirectory of new files, by line range.
+// The source file is read only and never rewritten; lines no range claims stay in the original
+// file (a partial split is the natural case).
 //
-// 用法：
-//   node slice.mjs --source <源文件> --plan <plan.json> [--dry-run]
+// Usage:
+//   node slice.mjs --source <source file> --plan <plan.json> [--dry-run]
 //
-// plan 格式：
+// Plan shape:
 //   {
-//     "outDir": "play",                 // 必填，产物子目录，相对源文件所在目录，自动创建
+//     "outDir": "play",                 // required, product subdirectory, relative to the source
+//                                       // file's directory, created as needed
 //     "parts": [
 //       {
-//         "range": [41, 210],           // 必填，1-based 闭区间
-//         "file": "parser.mjs",         // 必填，相对 outDir，一个文件只吃一个 range
-//         "header": "import { x } from './y.mjs';"  // 可选，字符串或字符串数组，写在产物开头
+//         "range": [41, 210],           // required, 1-based inclusive
+//         "file": "parser.mjs",         // required, relative to outDir; one file takes one range
+//         "header": "import { x } from './y.mjs';"  // optional, a string or a list of strings,
+//                                       // written at the top of the product
 //       }
 //     ]
 //   }
@@ -86,7 +89,8 @@ for (let i = 1; i < parts.length; i++) {
     fail(`range 重叠：${parts[i - 1].label} [${parts[i - 1].a}, ${parts[i - 1].b}] 与 ${parts[i].label} [${parts[i].a}, ${parts[i].b}]`);
   }
 }
-// Windows / macOS 文件系统不区分大小写：重名判定按小写归一比较，Parser.mjs 与 parser.mjs 算同一目标。
+// Windows / macOS file systems are case-insensitive: duplicate targets compare lower-cased, so
+// Parser.mjs and parser.mjs count as the same target.
 const seen = new Set();
 for (const p of parts) {
   const key = p.file.toLowerCase();

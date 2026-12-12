@@ -1,54 +1,37 @@
 /**
  * The instruction account's verbs: each verb is one entry of the command surface.
  *
- * **The surface's mechanics are the engine's one copy**, reached through the record base the host
- * hands in (`ctx.base.verbSurface`, see the engine's `src/plugins/verb-surface.ts`): splitting a
- * line into flags and positional arguments, the closed-set and positional-count refusals, the
- * usage page, the help spellings, and the lock the writing verbs run under. What is left here is
- * the account's own words: which flags and verbs exist, what each verb does to the account, and
- * the text a person reads. The tables below (FLAGS, SPECS, RUNNERS) are this plugin's data; the
- * surface is assembled from them on first use.
+ * The surface's mechanics are the engine's one copy, reached through the record base the host hands
+ * in (`ctx.base.verbSurface`, see the engine's `src/plugins/verb-surface.ts`): line parsing,
+ * closed-set and positional-count refusals, the usage page, the help spellings, and the lock the
+ * writing verbs run under. What is left here is the account's own words: which flags and verbs
+ * exist, what each verb does to the account, and the text a person reads. The tables below (FLAGS,
+ * SPECS, RUNNERS) are this plugin's data; the surface is assembled from them on first use.
  *
- * One piece here is a copy that is named as one: the guard below — `baseOf` (the base the host hands
- * in, named as absent when it is not), `usageError` (the refusal class bound to the assembled
- * surface), and `surfaceOf`'s build-once cache — is written out again in the sibling command words
- * `issue` and `spark` (`plugins/issue/tools/commands.mjs`, `plugins/spark/tools/commands.mjs`),
- * differing only in the plugin's name. The convergence point is an engine-side seam (the record base
- * handing each word its own shell), which does not exist yet; until it does the three stay worded
- * alike and review holds them to it — the convergence is never one plugin importing the other's
- * file.
+ * `baseOf`, `usageError` and `surfaceOf`'s build-once cache are written out again, worded alike, in
+ * the sibling command words `issue` and `spark` (differing only in the plugin's name): until an
+ * engine-side seam exists to converge them, review holds the three to the sameness — the
+ * convergence is never one plugin importing the other's file.
  *
- * A command answers text (what a person reads) or a number (the exit code it asks its caller to
- * leave with), and its two ways of ending are not the same ending: a **usage error** — a line that
- * names no verb, an unknown verb, a flag the verb does not take, the wrong number of positional
- * arguments, a value outside a flag's closed set, a flag the verb requires and the line left out —
- * carries `code: 2` and is answered with the usage page, the way the core's own words answer a
- * refused line; any other failure is thrown, and the host folds it into `main failed` with `code: 1`.
+ * A command answers text or an exit code. A **usage error** (no verb named, unknown verb, a flag
+ * the verb does not take, the wrong positional count, a value outside a flag's closed set, a
+ * required flag left out) carries `code: 2` and is answered with the usage page; any other failure
+ * is thrown, and the host folds it into `main failed` with `code: 1`.
  *
- * The five verbs are the account's whole surface, and the words they answer are the words this
- * account answered before this folder owned them: one verb, one operation — `add` appends one
- * sentence verbatim, `list` is the account read (the reader's view by default, the raw rows when
- * asked), `resolve` archives one, `revive` puts an archived one back, `rm` takes one away text and
- * all. The read side never takes the lock (a write lands atomically, so a read cannot see half an
- * entry).
+ * The account knows two levels — global, and one line (`cycle`) — and no third. A row carrying a
+ * retired scope word is skipped by every read (the level it named is gone); it stays on the account
+ * byte for byte, `rm` still takes it off, and the account views say how many are sitting there.
+ * `list --node` names a *position*, not a level: which node the reader holds, which pins the line
+ * the read stands on. No name, no position: the globals alone are visible. The read side never
+ * takes the lock (a write lands atomically, so a read cannot see half an entry).
  *
- * The account knows two levels — global, and one line (`cycle`) — and no third: the node level was
- * retired, and what one node needs is said in that node's own spec. A row an older account carries
- * with a retired scope word is skipped by every read (the level it named is gone); it stays on the
- * account byte for byte, `rm` still takes it off, and the account views say how many are sitting
- * there. `list` keeps `--node`, and it names a *position*, not a level: which node the reader holds,
- * which pins the line the read stands on when two lines run side by side. No name, no position: a
- * reader that cannot say which node it works stands on no line, and the globals alone are visible.
- *
- * Which cycle a new entry binds to is decided here, and it is the same decision as before:
- * take what the caller named (the named cycle has to be in the line account), otherwise take the
- * single active line; a cycle-scoped entry with nothing to bind to is refused, because an unbound
- * entry would be read as visible to everyone, forever, which is what the scope exists to prevent.
+ * Which cycle a new entry binds to: what the caller named (it must be in the line account),
+ * otherwise the single active line; a cycle-scoped entry with nothing to bind to is refused — an
+ * unbound entry would be read as visible to everyone, forever.
  *
  * The project a line acts on is `ctx.root` unless the line names one: `--project` goes through
- * `ctx.projectRootOf`, the engine's one resolution of "which project root does this directory mean" —
- * a linked worktree's checkout root leads back to the main tree that holds the account, and nothing of
- * that rule is written in this folder.
+ * `ctx.projectRootOf`, the engine's one resolution of "which project root does this directory mean";
+ * nothing of that rule is written in this folder.
  */
 import {
   EOL,
@@ -65,7 +48,6 @@ import {
   writeInstructions,
 } from './storage.mjs';
 
-/** The head of the usage page, and of every usage refusal. */
 const USAGE_HEAD = 'usage: instruction <verb> [options]';
 
 /** The two scopes as a reader sees them, spelled out (the account's own vocabulary). */
@@ -80,12 +62,7 @@ const REACH_WORDS = { stage: 'every node', boundary: 'read only at the close' };
 /** The account view's delivery cell: what each target means for somebody reading the raw rows. */
 const DELIVER_WORDS = { stage: 'visible while working', boundary: 'read only when closing out' };
 
-/**
- * The two sentences a project with no entries at all reads: the account is absent, and that state is
- * an answer rather than a failure. The same pair is printed by the reader's view and the account
- * views — both places say "no record", so a reader cannot mistake it for "there is a record and you
- * are not seeing it".
- */
+/** The two sentences a project with no entries at all reads; both views print the same pair, so "no record" cannot be mistaken for "there is a record and you are not seeing it". */
 const NO_RECORD_LINES = [
   'This project has no instruction record at all.',
   'That is not an error: work can start as usual.',
@@ -93,12 +70,6 @@ const NO_RECORD_LINES = [
 
 // ═══ The command surface, assembled from the engine's one copy ════════════════
 
-/**
- * The surface of this command word, built once per process from the tables below: the mechanics
- * (parsing, usage, refusals, writing-verb locking) are the engine's record base's; the tables are
- * this plugin's own words. The base arrives on the context the host hands in — a build of this
- * plugin run by an engine that hands none in is named as it is, instead of failing obscurely.
- */
 let surface = null;
 
 function baseOf(ctx) {
@@ -113,12 +84,7 @@ function baseOf(ctx) {
   return base;
 }
 
-/**
- * The resolution a `--project` line is answered with: the engine's one answer, handed in as
- * `ctx.projectRootOf` beside the record base. Read on every call that has to resolve a named root, so
- * a build of this plugin run by an engine that hands no such cell in is named as it is, instead of
- * failing with a bare `is not a function` the caller cannot act on.
- */
+/** The `--project` root resolution, the engine's one answer handed in as `ctx.projectRootOf`; read on every resolving call, so an engine without it is named as it is instead of failing with a bare `is not a function`. */
 function seamOf(ctx) {
   const seam = ctx === null || typeof ctx !== 'object' ? undefined : ctx.projectRootOf;
   if (typeof seam !== 'function') {
@@ -143,10 +109,9 @@ function surfaceOf(base) {
         'reaches: stage / boundary (when a worker reads it: while working, or only when closing out).',
       ],
       // This word's text is LF on every platform, unlike the seam's default (the platform's line
-      // ending): the answers and the page here were LF before this folder took them over.
+      // ending).
       eol: EOL,
-      // A refusal here is its sentence alone, not the head in front of it: that is how this word's
-      // refusals read before this layer owned them.
+      // A refusal here is its sentence alone, not the head in front of it.
       refusalHead: false,
       // A line naming no verb is a refused line for this word, not a help request: the page goes out
       // as the refusal, and the caller answers it with code 2.
@@ -154,8 +119,8 @@ function surfaceOf(base) {
       flags: FLAGS,
       specs: SPECS,
       runners: RUNNERS,
-      // `add`'s own reading of the line is decided before the lock is taken, as it was when this
-      // folder held the lock itself: a refused sentence must not bring the lock's directory into being.
+      // `add`'s own line checks run before the lock is taken: a refused sentence must not bring the
+      // lock's directory into being.
       lineChecks: { add: checkAddLine },
       writingVerbs: ['add', 'resolve', 'rm', 'revive'],
       withWrite: (ctxOf, body) => withInstructionsLock(ctxOf.root, body, ctxOf.base),
@@ -165,12 +130,6 @@ function surfaceOf(base) {
   return surface;
 }
 
-/**
- * The refusal about how the line was written: the class comes with the surface (bound on first
- * use, before any runner can run), and `code: 2` is what such a line answers with — the same 2
- * the core's own parser answers a usage error with. Everything else is a plain `Error`, which the
- * host answers with `code: 1`.
- */
 function usageError(sentence) {
   if (surface === null) {
     throw new Error('the instruction command surface is not assembled yet: run the tool through main');
@@ -180,16 +139,12 @@ function usageError(sentence) {
 
 // ═══ The shape of one entry ══════════════════════════════════════════════════
 
-/** Whether this counts as live: `live` is the only state word read, and an old entry missing the state reads as it. */
+/** `live` is the only state word read; an old entry missing the state reads as live. */
 function isLive(entry) {
   return (entry.state ?? LIVE_STATE) === LIVE_STATE;
 }
 
-/**
- * Whether this row carries a retired scope word. Not the same judgement as an unknown word: an
- * unknown word reads as `global` (erring towards visible), while a retired word says the level this
- * row was bound to is gone, so no read hands it to anybody. The row itself is never touched.
- */
+/** A retired scope word is not an unknown word: unknown reads as `global` (erring towards visible), retired says the level the row was bound to is gone, so no read hands it to anybody. The row itself is never touched. */
 function isRetired(entry) {
   return RETIRED_SCOPES.includes(entry.scope);
 }
@@ -206,14 +161,7 @@ function scopeBinding(entry) {
   return [null, null];
 }
 
-/**
- * The visibility decision (a pure function, THE one): whether an entry is visible from where the
- * reader stands. A position is the reader's own claim — the node it works, pinned to its line by
- * the holding — and the comparison is exact against the binding: a line's entries reach exactly
- * the sessions working that line's nodes, and nobody else. Without a position the cycle-bound rows
- * are held back, not read out: a working rule of one line is nobody else's business, and silence
- * costs the outside reader nothing.
- */
+/** The visibility decision (a pure function, THE one): an exact match against the binding — a line's entries reach exactly the sessions working that line's nodes. Without a reader position the cycle-bound rows are held back, not read out: a working rule of one line is nobody else's business. */
 function inScope(entry, readerCycle) {
   const [kind, bound] = scopeBinding(entry);
   if (kind === 'cycle') {
@@ -252,21 +200,12 @@ function locate(data, id) {
   return [null, null];
 }
 
-/**
- * The roster one line holds, as ids: the seam hands every line with its roster in the canonical
- * `[{id, since}]` shape (`base.readCycles` — the engine's one reading of both on-disk shapes), so this
- * file only takes the ids out of it and never judges a claim's shape.
- */
+/** The roster one line holds, as ids: the seam hands the canonical `[{id, since}]` shape (`base.readCycles`), so this file only takes the ids out and never judges a claim's shape. */
 function heldIds(record) {
   return record.holding.map((item) => item.id);
 }
 
-/**
- * Where the reader stands: `(line, node)`, both halves null when it cannot be given.
- * Only a named node pins a position — the unique line currently holding it. With no name there is
- * no position: the account does not invent one out of the running book, so a reader that cannot
- * say which node it works stands on no line, and the globals alone are visible.
- */
+/** Where the reader stands: `(line, node)`, both halves null when it cannot be given. Only a named node pins a position — the unique line currently holding it; the account does not invent one out of the running book. */
 function positionOf(cycles, namedNode) {
   if (namedNode === null) return { cycle: null, node: null };
   const hits = cycles.filter((record) => heldIds(record).includes(namedNode));
@@ -294,8 +233,8 @@ function bindingOf(options, cycles) {
     cycleId = typeof only === 'string' ? only : null;
   }
 
-  // The node half is provenance, never a level: where the sentence was said, taken from the line's
-  // own hand. Nothing binds to it — visibility reads the scope word and the cycle alone.
+  // The node half is provenance, never a level: where the sentence was said. Nothing binds to it —
+  // visibility reads the scope word and the cycle alone.
   let nodeId = null;
   if (cycleId !== null) {
     const record = cycles.find((entry) => entry.id === cycleId);
@@ -340,20 +279,12 @@ function nothingVisibleLines(total) {
   ];
 }
 
-/**
- * The one line the account views append when retired rows are sitting on the account: the only
- * place their existence is said out loud. The reader's view and the machine's view say nothing —
- * a retired row reaches nobody, and the injected listing is the reader's view.
- */
+/** The one line the account views append when retired rows sit on the account — the only place their existence is said out loud. The reader's and machine's views say nothing: a retired row reaches nobody. */
 function retiredLine(count) {
   return `(${count} more entr${count === 1 ? 'y' : 'ies'} on this account carry a retired scope word: kept, read by no view. instruction rm <id> takes one off.)`;
 }
 
-/**
- * The one line the account views append when a row that is not an entry at all (a `null`, or not an
- * object) is sitting on the account: every read skips it the way `locate` does — no view
- * dereferences it — and this is the one place its existence is said out loud.
- */
+/** The one line the account views append when a row that is not an entry at all (a `null`, or not an object) sits on the account — skipped by every read the way `locate` skips it, and said out loud only here. */
 function malformedLine(count) {
   return `(${count} row${count === 1 ? '' : 's'} on this account ${count === 1 ? 'is' : 'are'} not an entry at all — a null or a non-object, skipped by every read. No verb reaches it; clean the record by hand.)`;
 }
@@ -381,7 +312,6 @@ function emptyAccountLines(total, scope, globalTotal) {
 
 // ═══ The argument surface ════════════════════════════════════════════════════
 
-/** The flags each verb knows: long spelling, how it takes a value, and the closed set of values. */
 const FLAGS = {
   text: { long: '--text', kind: 'value' },
   scope: { long: '--scope', kind: 'value', choices: VALID_SCOPES },
@@ -398,11 +328,7 @@ const FLAGS = {
   state: { long: '--state', kind: 'value', choices: ['withdrawn'] },
 };
 
-/**
- * One verb's option table: which flags it knows, how many positional arguments, and which flag it
- * must have. `label` is the placeholder word this verb's usage row spells for its positionals — the
- * account's own word; the engine's usage page renders it as spelled here.
- */
+/** One verb's flags, positional bounds, and required flags. `label` is the placeholder the engine's usage page renders as spelled. */
 const SPECS = {
   add: {
     options: ['text', 'scope', 'cycle', 'target', 'said_by', 'note'],
@@ -423,14 +349,9 @@ const SPECS = {
 
 /**
  * What one `add` line must carry on its own, settled after the line is parsed and **before** the
- * account's lock is taken — the moment the wording has always been read at, when this folder held
- * the lock itself: a refused line names the vocabulary and reaches no disk, the lock's own directory
- * included. The three checks are the account's own reading of a whole line: the sentence, and the
- * two words a caller can name out of the surface's own parser (`--scope` / `--target` are closed
- * sets there already, and stand here as the account's reading of its own vocabulary, as they did).
- *
- * A sentence that is empty once trimmed is a failure of the run — the account will not take it —
- * not a malformed line: it is thrown plain, as it always was, and the host answers it with `code: 1`.
+ * account's lock is taken: a refused line names the vocabulary and reaches no disk, the lock's own
+ * directory included. An empty-after-trim sentence is a failure of the run — thrown plain, the host
+ * answers `code: 1` — not a malformed line.
  */
 function checkAddLine(args) {
   const { text, scope = 'global', target = 'stage' } = args.options;
@@ -445,8 +366,7 @@ function checkAddLine(args) {
 
 async function cmdAdd(args, ctx) {
   const { text, scope = 'global', target = 'stage' } = args.options;
-  // The wording was checked before this run took the lock (`checkAddLine`, declared on the surface):
-  // what this verb does is read the account, build the entry, and land it.
+  // The wording was checked before this run took the lock (`checkAddLine`, declared on the surface).
   const data = await readInstructions(ctx.root, ctx.base);
   const cycles = await ctx.base.readCycles(ctx.root);
   const binding = bindingOf({ ...args.options, scope, target }, cycles);
@@ -482,11 +402,9 @@ async function cmdAdd(args, ctx) {
 async function cmdList(args, ctx) {
   const { all, live, scope, node, json } = args.options;
   const data = await readInstructions(ctx.root, ctx.base);
-  /* Retired rows leave every view here: they are not entries a reader could reach, and counting them
-   * in a silence's sentence would say "there is something to read" about rows nothing can read. The
-   * account views below still say how many are sitting on the account. A row that is not an entry at
-   * all (a `null`, or not an object) is skipped the same way `locate` skips it — no view
-   * dereferences it — and its count is said out loud beside the retired rows' line below. */
+  /* Retired rows leave every view here: counting them in a silence's sentence would say "there is
+   * something to read" about rows nothing can read. A row that is not an entry at all (a `null`, or
+   * not an object) is skipped the same way `locate` skips it; both counts are said out loud below. */
   const rows = [];
   let retiredCount = 0;
   let malformedCount = 0;
@@ -512,8 +430,8 @@ async function cmdList(args, ctx) {
       return jsonText(visible.map(({ id, text, scope: rowScope, target }) => ({ id, text, scope: rowScope, target })));
     }
     if (visible.length === 0) {
-      // Two silences with two meanings: no record at all, or a record whose entries cannot reach this
-      // step. The account's own count is what tells them apart.
+      // Two silences with two meanings: no record at all, or a record whose entries cannot reach
+      // this step. The account's own count tells them apart.
       const total = rows.length;
       return (total === 0 ? NO_RECORD_LINES : nothingVisibleLines(total)).join(EOL);
     }
@@ -547,8 +465,8 @@ async function cmdList(args, ctx) {
   }
   const lines = [];
   for (const entry of cells) {
-    // The mark reads the state the way `isLive` reads it: an old row missing the state is in force,
-    // so it is marked live — the account view must not say ✗ about a row every other read holds live.
+    // The mark reads the state the way `isLive` reads it: an old row missing the state is marked
+    // live, not ✗ — the account view must not contradict every other read.
     const mark = isLive(entry) ? STATE_MARKS.live : STATE_MARKS.withdrawn;
     const deliver = DELIVER_WORDS[entry.target] ?? '?';
     lines.push(`${mark} ${entry.id}  [${entry.scope}/${deliver}]  ${entry.text ?? ''}`);
@@ -560,8 +478,8 @@ async function cmdList(args, ctx) {
 async function cmdResolve(args, ctx) {
   const id = args.positional[0];
   const data = await readInstructions(ctx.root, ctx.base);
-  // The same reading of a row `locate` takes: a row that is not an entry at all is skipped, not
-  // dereferenced — an id it cannot carry never existed on this account.
+  // A row that is not an entry at all is skipped, not dereferenced — an id it cannot carry never
+  // existed on this account.
   const hit = data.instructions
     .find((entry) => entry !== null && typeof entry === 'object' && entry.id === id);
   if (hit === undefined) throw new Error(`no instruction ${JSON.stringify(id)}`);
@@ -624,13 +542,7 @@ async function cmdRm(args, ctx) {
 
 const RUNNERS = { add: cmdAdd, list: cmdList, resolve: cmdResolve, rm: cmdRm, revive: cmdRevive };
 
-/**
- * The context one verb runs under: a named `--project` replaces the root the host handed in. Which
- * root that is has one home — the engine's `projectRootOf`, handed in as `ctx.projectRootOf`: a linked
- * worktree's checkout root leads back to the main tree that holds the account, and everything else is
- * the directory it is. None of that judgement is repeated in this folder. No name means the host's root
- * exactly as it came: `ctx.root` is already resolved by the host, and asking again could only move it.
- */
+/** The context one verb runs under: a named `--project` replaces the root via the engine's `projectRootOf` (a linked worktree's checkout root leads back to the main tree that holds the account). No name means `ctx.root` exactly as the host handed it — it is already resolved, and asking again could only move it. */
 function contextOf(args, ctx) {
   const named = args.options.project;
   if (named === undefined || named === '') return ctx;
@@ -638,16 +550,14 @@ function contextOf(args, ctx) {
 }
 
 /**
- * The command's entry point: the first cell of argv is the verb (the declaration says `keep_name: false`,
- * so the host takes the command word off). The line is parsed, its refusals decided, its project root
- * settled by `contextOf`, and a writing verb locked by the command surface assembled above — the
- * engine's one copy of the mechanics; this function only binds that surface to the context that
- * carries the record base, and hands the line over.
+ * The entry point: argv's first cell is the verb (the declaration says `keep_name: false`, so the
+ * host takes the command word off); the rest is the assembled surface's to parse, refuse, lock, and
+ * root via `contextOf`.
  *
  * A help flag in the last cell — exactly `--help` or `-h`, with something before it — asks the same
- * page the first-cell spelling asks. A help flag anywhere else reaches the verb's parser like any
- * other token. A line that names no verb is a refused line, not a help request: the page goes out as a
- * usage refusal, and the caller answers it with its exit code (2) on the stderr stream.
+ * page the first-cell spelling asks; anywhere else it reaches the verb's parser like any other
+ * token. A line that names no verb is a refused line, not a help request: the page goes out as a
+ * usage refusal, answered with the exit code 2.
  */
 export async function main(argv, ctx) {
   // The base is read on **every** call, not only on the one that assembles the surface: a caller

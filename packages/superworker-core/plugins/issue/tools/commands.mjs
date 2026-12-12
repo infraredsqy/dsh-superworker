@@ -1,33 +1,25 @@
 /**
  * The issue pool's verbs: each verb is one entry of the command surface.
  *
- * **The surface's mechanics are the engine's one copy**, reached through the record base the host
- * hands in (`ctx.base.verbSurface`, see the engine's `src/plugins/verb-surface.ts`): splitting a
- * line into flags and positional arguments, the closed-set and positional-count refusals, the
- * usage page, the help spellings, the old verb aliases, and the lock the writing verbs run under.
- * What is left here is the pool's own words: which flags and verbs exist, what each verb does to
- * the pool, and the text a person reads. The tables below (FLAGS, SPECS, VERB_ALIASES, RUNNERS,
- * WRITING_VERBS) are this plugin's data; the surface is assembled from them on first use.
+ * The surface's mechanics are the engine's one copy, reached through the record base the host hands
+ * in (`ctx.base.verbSurface`, see the engine's `src/plugins/verb-surface.ts`): line parsing,
+ * closed-set and positional-count refusals, the usage page, the help spellings, the old verb
+ * aliases, and the lock the writing verbs run under. What is left here is the pool's own words:
+ * which flags and verbs exist, what each verb does to the pool, and the text a person reads. The
+ * tables below (FLAGS, SPECS, VERB_ALIASES, RUNNERS, WRITING_VERBS) are this plugin's data; the
+ * surface is assembled from them on first use.
  *
- * One piece here is a copy that is named as one: the guard below — `baseOf` (the base the host hands
- * in, named as absent when it is not), `usageError` (the refusal class bound to the assembled
- * surface), and `surfaceOf`'s build-once cache — is written out again in the sibling command words
- * `spark` and `instruction` (`plugins/spark/tools/commands.mjs`, `plugins/instruction/tools/
- * commands.mjs`), differing only in the plugin's name. The convergence point is an engine-side seam
- * (the record base handing each word its own shell), which does not exist yet; until it does the
- * three stay worded alike and review holds them to it — the convergence is never one plugin
- * importing the other's file.
+ * `baseOf`, `usageError` and `surfaceOf`'s build-once cache are written out again, worded alike, in
+ * the sibling command words `spark` and `instruction` (differing only in the plugin's name): until
+ * an engine-side seam exists to converge them, review holds the three to the sameness — the
+ * convergence is never one plugin importing the other's file.
  *
- * A command answers text (what a person reads) or a number (the exit code it asks its caller to
- * leave with), and its two ways of ending are not the same ending: a **usage error** — an unknown
- * verb, a flag the verb does not take, the wrong number of positional arguments, a value outside a
- * flag's closed set, a flag the verb requires and the line left out, a value of the wrong shape (a
- * regex the engine cannot compile) — carries `code: 2` and is answered with the usage line, the
- * way the core's own words answer a refused line; any other failure is thrown, and the host folds
- * it into `main failed` with `code: 1` (at a timing's seam it becomes one WARNING line and "none
- * this round"). The text handed back on success ends with a newline, like a printed line; the two
- * sentences that would have gone to stderr (a skipped batch import, `No changes specified`) are
- * folded into that same text.
+ * A command answers text or an exit code. A **usage error** (unknown verb, a flag the verb does not
+ * take, the wrong positional count, a value outside a flag's closed set, a required flag left out,
+ * an uncompilable regex) carries `code: 2` and is answered with the usage line; any other failure
+ * is thrown, and the host folds it into `main failed` with `code: 1`. Success text ends with a
+ * newline, like a printed line; the two sentences that would have gone to stderr (a skipped batch
+ * import, `No changes specified`) are folded into it.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -50,12 +42,6 @@ const USAGE_HEAD = 'usage: issue <verb> [options]';
 
 // ═══ The command surface, assembled from the engine's one copy ════════════════
 
-/**
- * The surface of this command word, built once per process from the tables below: the mechanics
- * (parsing, usage, refusals, writing-verb locking) are the engine's record base's; the tables are
- * this plugin's own words. The base arrives on the context the host hands in — a build of this
- * plugin run by an engine that hands none in is named as it is, instead of failing obscurely.
- */
 let surface = null;
 
 function baseOf(ctx) {
@@ -72,8 +58,8 @@ function baseOf(ctx) {
 
 function surfaceOf(ctx) {
   if (surface === null) {
-    // The record directory's name in the usage page is the base's own layout (this folder spells no
-    // `.superworker` of its own anywhere): <root>/<that last segment>/issues/issues.json.
+    // The record directory's name in the blurb comes from the base's own layout (this folder spells
+    // no `.superworker` of its own): <root>/<last segment>/issues/issues.json.
     const recordName = basename(baseOf(ctx).recordDir(ctx.root));
     surface = baseOf(ctx).verbSurface({
       name: 'issue',
@@ -96,12 +82,6 @@ function surfaceOf(ctx) {
   return surface;
 }
 
-/**
- * The refusal about how the line was written: the class comes with the surface (bound on first
- * use, before any runner can run), and `code: 2` is what such a line answers with — the same 2
- * the core's own parser answers a usage error with. Everything else is a plain `Error`, which the
- * host answers with `code: 1`.
- */
 function usageError(sentence) {
   if (surface === null) {
     throw new Error('the issue command surface is not assembled yet: run the tool through main');
@@ -111,12 +91,7 @@ function usageError(sentence) {
 
 // ═══ The shape of a record ═══════════════════════════════════════════════════
 
-/**
- * The one construction of a pool record: both entry points (a single add and a batch file) land here.
- * The keys, the defaults and the four content checks (severity / decision / files / functions) are all
- * written in this one place. `where` names the row inside an error sentence; it is an empty string for
- * a single add.
- */
+/** The one construction of a pool record, shared by `add` and a `--from-file` batch; `where` prefixes the error sentence (empty for a single add). */
 function buildIssueRecord(source, uid, moment, where = '') {
   const severity = gate(source, 'severity', 'P3');
   if (!VALID_SEVERITIES.includes(severity)) {
@@ -134,9 +109,8 @@ function buildIssueRecord(source, uid, moment, where = '') {
     }
   }
   const title = pick(source, 'title', uid);
-  // Where the issue came from: one of the closed set, `scan` when nothing is stated. A single `add`
-  // has this flag's closed set checked by the argument surface; a `--from-file` row reaches this
-  // construction without passing a parser, so the set is read here, where every record is built.
+  // The closed set is checked here, where every record is built: a `--from-file` row arrives
+  // without an argument parser, so only `add` rows are checked by the surface.
   const origin = pick(source, 'source', 'scan');
   if (!VALID_SOURCES.includes(origin)) {
     throw new Error(`${where}invalid source "${origin}", valid: ${[...VALID_SOURCES].sort().join(', ')}`);
@@ -167,13 +141,12 @@ function describe(value) {
   return typeof value;
 }
 
-/** A text key: absent and `null` both count as "not given" and take the default; the arguments and the batch file are read the same way. */
 function pick(source, name, fallback) {
   const value = source[name];
   return value === undefined || value === null ? fallback : value;
 }
 
-/** Keys of the "given means it must be valid" kind (severity / decision / files / functions): a `null` in a batch row is handed to the checks as it is. */
+/** Unlike `pick`, a stated `null` is handed to the checks as it is: given means it must be valid. */
 function gate(source, name, fallback) {
   const value = source[name];
   if (value === undefined) return fallback;
@@ -188,19 +161,13 @@ function valueEqual(left, right) {
   return false;
 }
 
-/** One pool record: an id that is not in the pool is rejected at once. */
 function get(uid, data) {
   const issue = data.issues[uid];
   if (issue === undefined || issue === null) throw missingIssue(uid);
   return issue;
 }
 
-/**
- * Build a kebab-case id out of the module and the title (with `--auto-id`). The slug keeps every
- * Unicode letter or digit — a CJK title reads as words instead of washing away into `untitled` —
- * and when a title still washes clean away (punctuation only) the id stamps its severity and day
- * in, so two such findings stay distinguishable rather than sharing one `untitled` name.
- */
+/** Kebab-case id from the module and the title (`--auto-id`). The slug keeps every Unicode letter or digit — a CJK title reads as words, not `untitled`; when only punctuation remains, severity and day are stamped in so two such findings stay distinguishable. */
 function autoId(item, moment) {
   const rawModule = pick(item, 'module', 'unknown');
   const mod = String(rawModule === '' ? 'unknown' : rawModule).split('/').join('-');
@@ -208,13 +175,13 @@ function autoId(item, moment) {
   const title = String(rawTitle === '' ? 'untitled' : rawTitle).toLowerCase();
   const slug = title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
   if (slug) return `${mod}-${slug}`;
-  // The batch's moment is the record shape's UTC spelling (`YYYY-MM-DDT…`): its first ten characters
-  // are the day, no clock arithmetic of a second kind.
+  // The moment is the record shape's UTC spelling (`YYYY-MM-DDT…`): its first ten characters are
+  // the day.
   const day = String(moment).slice(0, 10).replaceAll('-', '');
   return `${mod}-untitled-${pick(item, 'severity', 'P3')}-${day}`;
 }
 
-/** `base`, or `base-2` / `base-3`… when this batch or the pool already holds it (two real findings in one scan, or one this scan is about to re-find). */
+/** `base`, or `base-2` / `base-3`… while the pool or this batch already holds it (two real findings in one scan). */
 function freeId(base, named) {
   let uid = base;
   let n = 2;
@@ -227,7 +194,6 @@ function freeId(base, named) {
 
 // ═══ The argument surface ════════════════════════════════════════════════════
 
-/** The flags each verb knows: long spelling, short spelling, how it takes a value (flag / value / int / list), and the closed set of values. */
 const FLAGS = {
   severity: { long: '--severity', kind: 'value', choices: VALID_SEVERITIES },
   decision: { long: '--decision', kind: 'value', choices: VALID_DECISIONS },
@@ -251,26 +217,17 @@ const FLAGS = {
   verbose: { long: '--verbose', short: '-v', kind: 'flag' },
 };
 
-/**
- * The pool cells `update` writes: the flags its argument surface takes and, exactly, the fields one
- * `--from-file` row may carry beside its `id`.
- */
+/** The cells `update` writes: also the flags its surface takes and, exactly, the fields a `--from-file` row may carry beside its `id`. */
 const UPDATE_FIELDS = ['severity', 'decision', 'status', 'module', 'title', 'description', 'suggestion', 'reason', 'files', 'functions', 'plan_path'];
 
 /**
- * The `add` flags that state a cell a `--from-file` row carries itself, the row's `id` included: a
- * line spelling one of them beside the file is refused rather than having the flag quietly dropped.
- * `--auto-id` is not on the list — it fills in what a row leaves out, which is the one thing a batch
- * cannot state for itself.
+ * The `add` flags a `--from-file` line must not also spell — a row carries these itself, `id`
+ * included — refused rather than quietly dropped. `--auto-id` stays off the list: it fills in
+ * what a row leaves out.
  */
 const ADD_ROW_FIELDS = ['id', 'severity', 'decision', 'source', 'module', 'title', 'description', 'suggestion', 'reason', 'files', 'functions', 'plan_path'];
 
-/**
- * One verb's option table: which flags it knows and how many positional arguments it takes.
- * `suppliedBy` names the option whose rows carry the positional arguments themselves (`--from-file`),
- * so a line taking that option needs none. `label` is the placeholder word the verb's usage row
- * spells for its positionals — the pool's own word; the engine's usage page renders it as spelled here.
- */
+/** One verb's flags and positional bounds. `suppliedBy` names the option whose rows carry the positionals themselves (`update --from-file` needs none); `label` is the placeholder the engine's usage page renders as spelled. */
 const SPECS = {
   add: { options: ['id', 'from_file', 'auto_id', 'severity', 'decision', 'source', 'module', 'title', 'description', 'suggestion', 'reason', 'files', 'functions', 'plan_path'], positional: { min: 0, max: 0 } },
   list: { options: ['status', 'severity', 'decision', 'source', 'module', 'all', 'limit', 'brief'], positional: { min: 0, max: 0 } },
@@ -290,18 +247,10 @@ const SPECS = {
   'export-plan': { options: [], positional: { min: 1, max: Number.POSITIVE_INFINITY, label: '<id…>' } },
 };
 
-/**
- * The verbs are spelled with hyphens (`open-plan`, `by-module`, `export-plan`): these are words a person
- * recites. The two underscore spellings the surface shipped with stay routable, on the same runner, so
- * a script already written against `by_module` / `export_plan` does not break; `issue help` prints them
- * beside the canonical spelling.
- */
+/** Hyphens are the canonical verb spelling; the underscore spellings stay routable on the same runner, so a script written against `by_module` / `export_plan` does not break. */
 const VERB_ALIASES = Object.freeze({ by_module: 'by-module', export_plan: 'export-plan' });
 
 // ═══ Small output pieces ═════════════════════════════════════════════════════
-// The JSON text and the platform line ending are the record base's one copy
-// (`ctx.base.jsonText` / `ctx.base.EOL`): one line of JSON and this machine's line ending are one
-// fact, so the pool does not spell either of them a second time.
 
 function sortedCounts(counts) {
   const out = {};
@@ -310,36 +259,26 @@ function sortedCounts(counts) {
 }
 
 // ═══ One pool table → filtered / ranked / counted ════════════════════════════
-// Every read verb is the same three moves over the same table: narrow it by the filters the caller
-// gave, put the rows in one order, then print them (or count them). Each move is written once here and
-// the verbs name it, so `list` and `search` cannot filter one record two ways.
+// Every read verb is the same three moves — filter, order, print or count — each written once here
+// so two reads cannot treat one record differently.
 
-/**
- * The vocabulary's default for a cell a hand-written record may leave out. One table, so a count, a
- * filter and a printed row cannot disagree about what an absent `severity` falls back to.
- */
+/** The default for a cell a hand-written record may leave out; one table, so a count, a filter and a printed row cannot disagree. */
 export const CELL_FALLBACK = { severity: '?', status: '?', module: 'unknown', source: 'scan' };
 
-/** One record's cell as every read prints it: the value it carries, or the vocabulary's default. A cell stated as null reads as the default too (`??`, not `=== undefined`), so `source: null` counts as `scan` everywhere the source is read. */
+/** One cell as every read of this pool sees it: the value, or the vocabulary's default — a `null` cell reads as the default too. */
 function cellOf(issue, field) {
   return issue[field] ?? CELL_FALLBACK[field];
 }
 
-/** The decision a record stands on: one not settled yet is `unknown`. */
 function decisionOf(issue) {
   return issue.decision ?? 'unknown';
 }
 
-/**
- * The rows still owed: what every default read answers. `list` opens on these, `status` counts them,
- * `weight` sums them and `by-module` splits them. A settled row stays in the pool as memory of a debt
- * already found (a later scan reads it back), not as work — `list --all` is the door to those rows.
- */
+/** The rows still owed — the default view of every read. A settled row stays in the pool as memory of a debt already found (a later scan reads it back), not as work; `list --all` is the door to those rows. */
 const OWED = new Set(['open', 'acknowledged', 'resolving']);
 /** Still pickable: `top` / `stale` read only these (`resolving` is already in someone's hands). */
 const PICKABLE = new Set(['open', 'acknowledged']);
 
-/** The filter set `list` and `search` share: each filter applies only when the caller spelled it, and every cell is read through `cellOf` — the same reading a count and a printed row take. */
 function filterIssues(issues, options) {
   let out = issues;
   if (options.status) out = out.filter((issue) => cellOf(issue, 'status') === options.status);
@@ -350,19 +289,16 @@ function filterIssues(issues, options) {
   return out;
 }
 
-/** The order the reads start from: newest discovery first. */
 function newestFirst(issues) {
   return [...issues].sort((a, b) => compareText(b.discovered, a.discovered));
 }
 
-/** One read's answer: the rows under the limit, printed in full or brief. */
 function printed(issues, options, base) {
   const limit = options.limit ?? 0;
   const rows = limit > 0 ? issues.slice(0, limit) : issues;
   return options.brief ? base.jsonText(rows.map(briefIssue), 0) : base.jsonText(rows);
 }
 
-/** How many issues each value of one cell accounts for, keys sorted (the vocabulary's default is a cell of its own). */
 function countsBy(issues, field) {
   const counts = {};
   for (const issue of issues) {
@@ -375,7 +311,6 @@ function countsBy(issues, field) {
 /** How often a scan must have seen an issue before it counts as stale: `status`'s ceiling and `stale`'s default, one number. */
 const STALE_CHECK_COUNT = 3;
 
-/** The issues at or over that ceiling: still pickable, and checked at least `threshold` times. */
 function staleIssues(issues, threshold) {
   return issues.filter((issue) => PICKABLE.has(issue.status) && (issue.check_count ?? 0) >= threshold);
 }
@@ -415,10 +350,9 @@ async function cmdAddFromFile(args, ctx) {
   const batch = readRowsFile(ctx.root, args.options.from_file);
 
   const out = [];
-  // First pass: fill in the missing ids and build every record (each one goes through the content
-  // checks on the spot). The pool's own ids sit in the same table as the batch's, so an auto id is
-  // free across the whole pool: a generated duplicate never comes back as a silent "already exists"
-  // skip on the second pass.
+  // First pass: resolve ids and build every record, content checks included. The pool's own ids sit
+  // in the same table as the batch's, so an auto id is free across the whole pool — a generated
+  // duplicate never comes back as a silent "already exists" skip on the second pass.
   const data = await readPool(ctx.root, ctx.base);
   const moment = ctx.base.nowMicro();
   const records = [];
@@ -465,31 +399,23 @@ async function cmdAddFromFile(args, ctx) {
   return `${out.join(ctx.base.EOL)}${ctx.base.EOL}`;
 }
 
-/**
- * The pool's rows as `list` answers them: the default view is what is still owed, because a settled
- * row is memory rather than work. `--all` puts the whole ledger back; `--status` narrows to one state
- * as it always has, so a caller who names a state has said which view they want.
- */
 async function cmdList(args, ctx) {
   const pool = Object.values((await readPool(ctx.root, ctx.base)).issues);
   const view = args.options.all || args.options.status ? pool : pool.filter((issue) => OWED.has(issue.status));
   const issues = filterIssues(view, args.options);
   const sevOrder = severityOrder();
-  // A stable sort: newest discovery first, then by severity.
   const rows = stableSort(newestFirst(issues), (issue) => sevOrder[issue.severity] ?? 99);
   return printed(rows, args.options, ctx.base);
 }
 
 // ═══ Update: one patch, one record or a batch ════════════════════════════════
 
-/** One update patch: the cells the argument surface or a batch row names; an absent cell stays out of the patch. */
 function updatePatch(source) {
   const patch = {};
   for (const field of UPDATE_FIELDS) patch[field] = source[field];
   return patch;
 }
 
-/** Apply one patch to one record in memory: an empty `plan_path` clears that cell; the fields that really changed come back as a set. */
 function applyUpdatePatch(issue, patch) {
   const changed = new Set();
   for (const field of UPDATE_FIELDS) {
@@ -502,7 +428,6 @@ function applyUpdatePatch(issue, patch) {
   return changed;
 }
 
-/** The plan directories a set of patches asks for: each distinct path once. */
 function ensurePatchPlanDirs(root, patches) {
   const wanted = new Set();
   for (const patch of patches) {
@@ -511,7 +436,6 @@ function ensurePatchPlanDirs(root, patches) {
   for (const planPath of wanted) ensurePlanDir(root, planPath);
 }
 
-/** Read the JSON array a `--from-file` spelling names; the path resolves from the project root. */
 function readRowsFile(root, spelling) {
   const path = resolveFrom(root, spelling);
   let text;
@@ -562,7 +486,6 @@ function validateUpdateRow(row, where) {
   }
 }
 
-/** The per-id answer of an update batch: a changed record lists its cells, an unchanged one is named once. */
 function updateLines(results) {
   const lines = [];
   for (const { id, changed } of results) {
@@ -576,10 +499,7 @@ function updateLines(results) {
   return lines;
 }
 
-/**
- * The ids one line names, each once and in the order given: `resolve a a` names one record, so it
- * answers one line and takes one write, the way `hold` treats a repeated id.
- */
+/** The ids one line names, each once and in the order given: `resolve a a` names one record, answers one line, takes one write. */
 function uniqueIds(positional) {
   const seen = new Set();
   const ids = [];
@@ -591,13 +511,7 @@ function uniqueIds(positional) {
   return ids;
 }
 
-/**
- * The one "change these rows and land the pool" walk both update entry points take: every id is
- * checked before anything changes, one moment stamps the batch, the plan directories are made once,
- * and one write lands the whole thing. The caller reads the pool and builds its entries first — one
- * shared patch on the ids the line named, or one patch per row of a `--from-file` file, validated
- * whole before this walk begins — and gets the per-row answer back for its own last lines.
- */
+/** The one "check every id, then change and land the pool" walk both update entry points share: one moment stamps the batch, the plan directories are made once, one write lands it all. The caller builds its entries — validated whole — before this walk begins. */
 async function updatePool(ctx, data, entries) {
   for (const entry of entries) get(entry.id, data);
   const moment = ctx.base.nowMicro();
@@ -656,13 +570,7 @@ async function cmdUpdateFromFile(args, ctx) {
   return `${lines.join(ctx.base.EOL)}${ctx.base.EOL}`;
 }
 
-/**
- * The one "mark these ids with a status" walk the three status verbs share: every id must be in the
- * pool before anything changes, one moment stamps the whole batch, a record whose line gave no
- * reason keeps the reason it had (`reject` hands its required reason straight through), one write
- * lands the batch, and each id answers one line. `verb` carries what one verb adds on top of the
- * mark: `beforeWrite` runs once after the ids check out, `each` once per record.
- */
+/** The "mark ids with a status" walk the three status verbs share: every id checked before anything changes, one moment for the batch, a line with no reason keeps the old one, one write, one answer line per id. `verb.beforeWrite` runs once after the ids check out; `verb.each` once per record. */
 async function markStatus(args, ctx, status, verb = {}) {
   const data = await readPool(ctx.root, ctx.base);
   const ids = uniqueIds(args.positional);
@@ -729,7 +637,7 @@ async function cmdStatus(args, ctx) {
   return ctx.base.jsonText(result);
 }
 
-/** The pool's own split of the work that is still outstanding: all of it, and the part somebody here can pay. */
+/** The owed rows, split: all of them (`actionable`), and the part this side can pay (`payable` — decision is not `external`). */
 function payableOf(data) {
   const actionable = Object.values(data.issues).filter((issue) => OWED.has(issue.status));
   return {
@@ -738,17 +646,11 @@ function payableOf(data) {
   };
 }
 
-/** The weight formula: the severity weights of the payable half, summed. */
 function weightOf(issues) {
   return issues.reduce((sum, issue) => sum + (SEVERITY_WEIGHTS[issue.severity] ?? 0), 0);
 }
 
-/**
- * How heavy this pool is, computed here for whoever asks the reading: the same walk `issue weight`
- * prints its number from, so a caller that computes an offer reads the pool instead of reading a
- * printed line back. It throws exactly what `readPool` throws (an unreadable pool is "not known this
- * pass", never 0).
- */
+/** The pool's weight, from the same walk `issue weight` prints its number from, exported for a caller that computes an offer. An unreadable pool throws like `readPool` — "not known this pass", never 0. */
 export async function poolWeight(root, base) {
   const data = await readPool(root, base);
   return weightOf(payableOf(data).payable);
@@ -782,18 +684,9 @@ async function cmdTop(args, ctx) {
   }, ctx.base);
 }
 
-/**
- * How the owed rows and their weight fall across modules: per module, how many rows are still owed
- * and how much of the pool's weighted sum they carry. The counts add up to the rows `status` counts
- * and the weights to the number `weight` prints (a row judged `external` is held back there and is
- * held back here too). Heaviest module first, and a count rather than the rows: a module owing forty
- * rows would otherwise answer with forty records.
- */
+/** Per module: how many rows are still owed and how much of the weighted sum they carry — the counts add up to `status` and the weights to `weight` (an `external` row is held back in both). Heaviest module first, counts rather than rows. */
 async function cmdByModule(args, ctx) {
   const data = await readPool(ctx.root, ctx.base);
-  // The two halves `weight` reads, split by module: the rows still owed (the count) and the ones this
-  // side can pay (the weight). Both rules — `OWED`, `decision !== external` — stay in `payableOf`, and
-  // the sum stays in `weightOf`, so this split can never disagree with the numbers it splits.
   const { actionable, payable } = payableOf(data);
   const counts = new Map();
   for (const issue of actionable) {
@@ -937,13 +830,9 @@ async function cmdSearch(args, ctx) {
 
 async function cmdExportPlan(args, ctx) {
   const data = await readPool(ctx.root, ctx.base);
-  // The same reading of one line's ids every other multi-id verb takes: a repeat names one record
-  // once, so `export-plan a a` lays the plan out once.
   const ids = uniqueIds(args.positional);
   if (ids.length === 0) throw new Error('specify issue IDs to export');
   const sevOrder = severityOrder();
-  // One reading of a record's cells: the order and the printed rows both ask `cellOf`, so a cell
-  // nobody stated falls back the way every other read of this pool spells it.
   const issues = stableSort(
     ids.map((uid) => get(uid, data)),
     (issue) => [sevOrder[cellOf(issue, 'severity')] ?? 99, issue.discovered ?? ''],
@@ -980,7 +869,6 @@ async function cmdExportPlan(args, ctx) {
 
 // ═══ Small helpers ═══════════════════════════════════════════════════════════
 
-/** The severity order: P0 is the heaviest; anything not in the table sorts last. */
 function severityOrder() {
   const out = {};
   [...VALID_SEVERITIES].sort().forEach((severity, index) => {
@@ -995,7 +883,6 @@ function compareText(left, right) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** A stable sort: ordered by key, items with the same key keeping their original order. */
 function stableSort(items, keyOf) {
   return items
     .map((item, index) => ({ item, index, key: keyOf(item) }))
@@ -1067,26 +954,21 @@ const RUNNERS = {
 };
 
 /**
- * The verbs whose "read → change → write" runs exclusively (`add` covers the batch file too, and
- * `update` may decide to write nothing — held either way, it is one command's turn). One process
- * can run two commands at once; a body that read the pool before another body's write landed would
- * write that write back out of the pool, so the writers hold the pool's own record lock: the
- * surface hands every writing verb through `withWrite`, which is `withPoolLock`. The reading verbs
- * stay out: a write lands atomically, so a read never needs the lock and must not wait behind one.
+ * The verbs whose read → change → write holds the pool's record lock (the surface hands them
+ * through `withWrite`, which is `withPoolLock`) — `add` covers its batch file too, and `update`
+ * holds even when it writes nothing. Two commands can run at once, and a body that read the pool
+ * before another's write landed would write that write back out. Reads stay unlocked: a write
+ * lands atomically, so a read never needs the lock.
  */
 const WRITING_VERBS = new Set(['add', 'update', 'resolve', 'reject', 'acknowledge', 'remove', 'mark']);
 
 /**
- * The command's entry point: the first entry of argv is the verb (the declaration says
- * `keep_name: false`, so the host takes the command word off). The line is parsed, its refusals
- * decided, and a writing verb locked by the command surface assembled above — the engine's one
- * copy of the mechanics; this function only binds that surface to the context that carries the
- * record base, and hands the line over.
+ * The entry point: argv's first entry is the verb (the declaration says `keep_name: false`, so the
+ * host takes the command word off); the rest is the assembled surface's to parse, refuse, and lock.
  *
  * A help flag in the last cell — exactly `--help` or `-h`, with something before it — asks the same
- * page the first-cell spelling asks. A help flag anywhere else is not that request: it reaches the
- * verb's parser like any other token, and a value-taking flag before it takes it as that value. A
- * value that must end the line with the flag's own spelling is attached instead: `--reason=--help`.
+ * page the first-cell spelling asks. Anywhere else it is just a token: a value-taking flag before
+ * it takes it as its value; use the attached spelling (`--reason=--help`) to end a line with it.
  */
 export async function main(argv, ctx) {
   return surfaceOf(ctx).main(argv, ctx);

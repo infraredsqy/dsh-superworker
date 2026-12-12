@@ -3,63 +3,18 @@
  * just-closed node actually changed, which of them cross the line-count line), the veto memory, and
  * the split node's own body.
  *
- * The core loads this file **by path**, so it is a module of its own: it and the `plugin.json`
- * beside it (this plugin's declaration) are the two things in one folder, and beyond that it
- * imports nothing from this repository — everything it can touch is in the `ctx` handed to it
- * (`PluginContext`):
- *
- *     await ctx.knob(name)      the effective value of one knob down the whole chain
- *     ctx.nodesInsertedBy(id)   the ids of nodes still open (todo) that one identity inserted
- *     ctx.base.readJson / writeJson / withLock / nowMicro   the engine's one record foundation
- *     ctx.root / ctx.cycle / ctx.nodeId / ctx.dag / ctx.specPath / ctx.preview
+ * The core loads this file **by path**, so it imports nothing from this repository: everything it
+ * can touch is in the `ctx` handed to it (`PluginContext`).
  *
  * **The judgement is a script, never a model.** No token is spent deciding whether a file is too
- * big: the changed-file list comes from `git diff --name-only` answers, the line count comes from
- * reading the bytes, and every threshold is a number. Whether a big file is *worth* splitting is
- * the sw-split node's own judgement, made with the veto exit in hand.
+ * big: the changed-file list comes from `git diff --name-only` answers, the line count from the
+ * bytes, every threshold is a number. Whether a big file is *worth* splitting is the sw-split
+ * node's own judgement, made with the veto exit in hand.
  *
- * The order of the questions, cheapest first:
- *
- * 1. the closed node was one of this plugin's own split nodes → the memory, never an insertion.
- *    Both exits of a finished evaluation close delivered (`completed`): the split exit shrank the
- *    target below the line and consumes its memory entry; the veto exit ("evaluated, cohesive,
- *    left whole") left it whole, and the close writes the file's line snapshot, which keeps it
- *    quiet until it has grown past that snapshot by either regrow door. A `failed` ticket (a split
- *    attempt that ran into trouble) writes the snapshot too, so the same file is not picked again
- *    on the very next close — a failing evaluation must not become a loop. A `stopped` ticket (the
- *    evaluation was interrupted, no verdict reached) and a ticket without a readable verdict touch
- *    nothing: a file nobody judged must not go quiet;
- * 2. a split node this cycle colored in is still open → wait (one live split evaluation per cycle);
- * 3. the changed files, from the one tree that is this node's own: its worktree when one stands —
- *    the uncommitted changes, the freshly created unstaged files (`ls-files --others`), and the
- *    committed ones (the branch's commits since the merge-base with the root's branch, so a worker
- *    that committed inside the worktree before the close is not invisible); with no worktree over a
- *    repository, nothing at all — a repository's main tree is nobody's tree, and the commits and
- *    bytes on it belong to whichever node landed them, so reading them is how a parallel line's
- *    work gets the blame; with no repository under the root (a project that works straight in it),
- *    the files whose mtime falls at or after the node's claim moment (`touchedSince`). Every answer
- *    that cannot be read contributes nothing: a close without readable facts inserts nothing;
- * 4. the filter: binary files, build/dependency directories, lockfiles and pure data / document
- *    suffixes are out; the survivors are counted, and only those at the line cross;
- * 5. the pick: at most `max_per_close` files (one by default), the heaviest first.
- *
- * The knobs `file_split` / `split_line_threshold` are declared in `plugin.json` and ride the whole
- * settings chain; the fine-grained values (the exclusion lists, the per-close cap, and the two
- * regrow doors a vetoed file must pass to trigger again — new lines and rise) are read out of this
- * project's settings document, which the base hands over (`ctx.base.projectSettings`) and are
- * deliberately not declared — they must not appear in the settings pane, only in the file. An
- * unreadable value reads as its factory default, never as an error: a typo in a hand-edited list
- * must not stop a close.
- *
- * The record directory the memory lives under is the layout's own (`ctx.base.recordDir`), and so is
- * each node's worktree area (`ctx.base.worktreeDir`): this folder spells no `.superworker` of its own
- * and no record-internal directory of the engine's, so a record tree that moves is one answer rather
- * than four.
- *
- * This file spawns `git` (never a shell, `windowsHide`, a fixed identity like the repo's own git
- * runner) because the changed-file facts live in the working tree, not in the records. Every call
- * is fail-soft: a non-zero exit is an answer, and a close without readable facts is the same bytes
- * as a close without this plugin.
+ * The knobs `file_split` / `split_line_threshold` are declared in `plugin.json`; the fine-grained
+ * values are deliberately not declared — see `fineValues`. This file spawns `git` (never a shell,
+ * `windowsHide`) because the changed-file facts live in the working tree, not in the records, and
+ * every call is fail-soft: a close without readable facts inserts nothing.
  */
 
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
@@ -73,10 +28,7 @@ export const IDENTITY = 'sw-split';
 const SNIFF_BYTES = 8000;
 
 // ── The factory defaults of the fine-grained values ──────────────────────────
-// Exclusions follow the shipped sw-split skill's own scan list: build and dependency directories,
-// plus the suffixes that carry data or prose rather than source. A directory cell matches any path
-// segment; a suffix cell matches the extension case-insensitively. Binary is a NUL byte in the
-// file's head.
+// Exclusions follow the shipped sw-split skill's own scan list.
 
 /** Directories whose contents are never candidates, by any path segment. */
 export const DEFAULT_EXCLUDE_DIRS = Object.freeze([
@@ -97,22 +49,15 @@ export const DEFAULT_MAX_PER_CLOSE = 1;
 
 /**
  * How much a vetoed file must grow past its snapshot before it may trigger again. Two doors, and
- * either one opens: the file has gained `regrowLines` lines over the vetoed count (300 at the
- * factory), or it has gained `regrowRatio` of it (30% at the factory) — the absolute door answers
- * small files the ratio door answers slowly, and both are configurable in this project's
- * `.superworker/config.json`.
+ * either one opens: `regrowLines` gained (the absolute door answers small files) or `regrowRatio`
+ * of the snapshot gained. Both configurable in the project's `.superworker/config.json`.
  */
 export const DEFAULT_REGROW_LINES = 300;
 export const DEFAULT_REGROW_RATIO = 0.3;
 
 // ── Small pure pieces ────────────────────────────────────────────────────────
 
-/**
- * The line count of one text buffer, in the plugin's own slicing reading: the lines a splitter would
- * hand out, so a last line without a trailing newline still counts as a line and an empty file has
- * none. This is deliberately not `wc -l` (that counts newline characters, so it answers one less for
- * a file whose last line carries no newline).
- */
+/** The line count in this plugin's own slicing reading: a last line without a trailing newline still counts, an empty file has none — deliberately not `wc -l`, which counts newline characters. */
 export function countLines(text) {
   if (text === '') return 0;
   const lines = text.split(/\r?\n/);
@@ -171,12 +116,11 @@ function intOf(value, min) {
 }
 
 /**
- * The fine-grained values of one project, from the project settings document the record base hands
- * over (`ctx.base.projectSettings`, which reads `.superworker/config.json` in the engine's one
- * spelling and answers `null` for a file that is absent, unreadable or not an object): the exclusion
- * lists, the per-close cap, the regrowth ratio. Only the project layer is read — these cells are not
- * declared knobs, they have no chain, and a value that does not fit its shape reads as the factory
- * default.
+ * The fine-grained values (the exclusion lists, the per-close cap, the two regrow doors), read only
+ * from the project settings document (`ctx.base.projectSettings`, i.e. `.superworker/config.json`):
+ * they are deliberately not declared knobs — they must not appear in the settings pane, only in the
+ * file — so there is no chain, and an ill-shaped value reads as the factory default, never as an
+ * error (a typo in a hand-edited list must not stop a close).
  */
 export function fineValues(settings) {
   const out = {
@@ -203,13 +147,7 @@ export function fineValues(settings) {
   return out;
 }
 
-/**
- * Where this close reads its facts: this node's own worktree when one stands, the project root
- * otherwise. The worktree area — and the short spelling a node's area is named by — is the record
- * layout's, so its landing comes from the base (`base.worktreeDir(root, nodeId)`, which cuts the id
- * itself and answers `null` when no id is in hand): this folder slices no id and spells no
- * record-internal directory of the engine's.
- */
+/** Where this close reads its facts: this node's own worktree when one stands, the project root otherwise. The worktree area is the record layout's, so it comes from the base (`base.worktreeDir`). */
 export function worktreeOf(root, nodeId, base) {
   const worktree = base.worktreeDir(root, nodeId);
   if (worktree !== null) {
@@ -261,13 +199,7 @@ async function isRepository(root) {
   return answer[0] === 'true';
 }
 
-/**
- * The files written at or after the claim moment, by the working tree's own clock: a project with no
- * repository has no history to ask and no second tree to compare against, and the root is the one
- * tree its nodes write, so a file's mtime is the fact that stays the node's own. Directories are
- * pruned by the same exclusion cells the filter uses; the suffixes, the binary sniff, the line count
- * and the veto door are the same chain as ever. A claim moment that cannot be read answers no facts.
- */
+/** The files written at or after the claim moment, by mtime: a project with no repository has no history to ask, and the root is the one tree its nodes write. Directories are pruned by the same exclusion cells the filter uses; an unreadable claim moment answers no facts. */
 export function touchedSince(root, since, dirs) {
   const floor = Date.parse(since);
   if (!Number.isFinite(floor)) return [];
@@ -301,19 +233,17 @@ export function touchedSince(root, since, dirs) {
 }
 
 /**
- * The files this close's node actually changed, from the one tree that is its own — never from a tree
- * that belongs to everybody:
+ * The files this close's node actually changed, from the one tree that is its own — never from a
+ * tree that belongs to everybody:
  *
- * - **its worktree still stands**: the uncommitted changes, the new files the worker created without
- *   staging them (`ls-files --others` answers those — a fresh text source nobody `git add`ed is
- *   still a file the node grew), and the commits the branch carries since its merge-base with the
- *   root's branch (a worker that committed before the close is not invisible);
- * - **no worktree over a repository**: nothing. A repository's main tree is nobody's tree — its
- *   commits and its bytes belong to whichever node landed them, so reading them is how a parallel
- *   line's work gets attributed to the wrong node. An empty answer inserts nothing, and a missed
- *   patrol is cheaper than a split node blaming the wrong close;
- * - **no repository under the root** (a project that works straight in it): the files written at or
- *   after the node's claim moment (`touchedSince` — see there for why the clock is the fact).
+ * - **its worktree still stands**: the uncommitted changes, the new unstaged files
+ *   (`ls-files --others`), and the branch's commits since its merge-base with the root's branch (a
+ *   worker that committed before the close is not invisible);
+ * - **no worktree over a repository**: nothing. The main tree's commits and bytes belong to
+ *   whichever node landed them — reading them is how a parallel line's work gets blamed on the
+ *   wrong node, and a missed patrol is cheaper than that;
+ * - **no repository under the root**: the files written at or after the node's claim moment
+ *   (`touchedSince`).
  *
  * Any question that cannot be answered contributes nothing; a tree with no readable facts at all
  * answers an empty table.
@@ -342,12 +272,10 @@ export async function changedFiles(root, nodeId, since, dirs, base) {
 }
 
 // ── The veto memory: this plugin's own record ────────────────────────────────
-// One record, one owner: the memory lives at `<record>/file-split/veto.json` under its own lock
-// (`<record>/meta/file-split-veto.lock`, deliberately not the record tree's ledger lock and not
-// the issue pool's), every byte through the engine's one record base. The record directory itself
-// is the layout's (`base.recordDir`), so this folder spells no `.superworker` of its own. The table
-// maps a project relative path to the line snapshot taken when its sw-split node closed not
-// delivered.
+// One record, one owner: `<record>/file-split/veto.json` under its own lock
+// (`<record>/meta/file-split-veto.lock`, deliberately not the ledger's or the issue pool's), every
+// byte through the engine's record base. The table maps a project-relative path to the line
+// snapshot taken when its sw-split node closed not delivered.
 
 export function vetoPath(root, base) {
   return join(base.recordDir(root), 'file-split', 'veto.json');
@@ -357,13 +285,7 @@ export function vetoLockPath(root, base) {
   return join(base.recordDir(root), 'meta', 'file-split-veto.lock');
 }
 
-/**
- * The memory, as it stands: absent file or unreadable bytes mean an empty memory — a typo'd or
- * corrupt record forgets, it never blocks. A record that parses but carries no table is empty too;
- * only a well-formed table is taken as it stands. Each entry answers its numeric `lines` snapshot
- * plus its origin cells (`at`, `node`) when those are well-formed — and since the write path
- * re-lands exactly what it read, a neighbour's upsert or remove never strips an entry's origin.
- */
+/** The memory as it stands: absent or unreadable bytes are an empty memory — a corrupt record forgets, it never blocks; only a well-formed table is kept. Entries carry their origin cells (`at`, `node`) when well-formed, and the write path re-lands what it read, so a neighbour's write never strips them. */
 export async function readVetos(root, base) {
   try {
     const reading = await base.readJson(vetoPath(root, base), 'file-split veto memory');
@@ -376,8 +298,6 @@ export async function readVetos(root, base) {
       if (cell === null || typeof cell !== 'object' || Array.isArray(cell)) continue;
       const lines = typeof cell.lines === 'number' && Number.isFinite(cell.lines) ? cell.lines : null;
       if (lines === null) continue;
-      // The origin cells ride along when they are well-formed: the memory keeps a snapshot **and**
-      // where it came from, and a write beside this entry must not wipe them.
       const at = typeof cell.at === 'string' ? cell.at : undefined;
       const node = typeof cell.node === 'string' ? cell.node : undefined;
       out[file] = at === undefined && node === undefined ? { lines } : { lines, at, node };
@@ -396,9 +316,7 @@ export async function writeVetos(root, base, upsert, remove) {
     if (remove !== null) delete held[remove];
     const clean = {};
     for (const [file, cell] of Object.entries(held).sort()) clean[file] = { lines: cell.lines, at: cell.at, node: cell.node };
-    // The directory this file lives in is set up by the write itself (`base.writeJson` lands through
-    // the engine's `landTemp`, whose first step is the mkdir): a second mkdir here would be a second
-    // reading of "what a write sets up", and the one that survives is the foundation's.
+    // No mkdir here: `base.writeJson` sets the file's directory up itself.
     await base.writeJson(vetoPath(root, base), { version: 1, vetoed: clean }, { sortKeys: true });
   });
 }
@@ -413,13 +331,7 @@ export function regrown(memory, file, lines, fine) {
 
 // ── The pick: which files cross, and which of them this close may name ───────
 
-/**
- * The candidates one close offers, from the changed files: through the filter, counted, at the
- * line, past their veto — heaviest first, at most `maxPerClose` of them. The pick is a pure
- * function over facts the caller read, so a rehearsal and a real close pick the same files.
- * `countOf` hands in the line count (the caller knows which tree a path is relative to); `null`
- * counts as "not readable as text", and such a file is never a candidate.
- */
+/** The candidates one close offers: through the filter, at the line, past their veto — heaviest first, at most `maxPerClose`. A pure function over the caller's facts, so a rehearsal and a real close pick the same files; a `null` count means unreadable as text, never a candidate. */
 export function pickCandidates(changed, options) {
   const { threshold, fine, memory, countOf } = options;
   const rows = [];
@@ -466,15 +378,7 @@ function targetLines(root, nodeId, file, base) {
   return countProjectFile(worktreeOf(root, nodeId, base), file);
 }
 
-/**
- * The line-count line in force, as the knob chain states it, or `null` when no readable line stands
- * anywhere on the chain.
- *
- * The declaration's own `default` is the last layer of that chain, so a project that states nothing
- * still reads the factory line here -- this file spells no line of its own. A chain that states
- * something unreadable (a word where a count belongs) is the same answer as a chain that states
- * nothing: no line, no judgement, the close reads as it did before this plugin was installed.
- */
+/** The line-count line in force from the knob chain (the declaration's `default` is its last layer), or `null` when no readable line stands anywhere on it: no line, no judgement, the close inserts nothing. */
 async function effectiveThreshold(ctx) {
   const knobThreshold = await ctx.knob('split_line_threshold');
   return typeof knobThreshold === 'number' && Number.isFinite(knobThreshold) && knobThreshold >= 1
@@ -482,14 +386,7 @@ async function effectiveThreshold(ctx) {
     : null;
 }
 
-/**
- * The moment this close's node began, as the records carry it: the walked path's own step carries
- * the claim moment forward (`started_at` is the claim's `since`) — at gate time the claim itself is
- * already laid down, so the path is where the moment lives. A node the line has not walked yet (a
- * rehearsal, a gate asked before the settle) reads the claim, then the node's creation moment. It is
- * the floor the working tree's own clock is read against when the project has no repository to ask
- * (see `changedFiles`): bytes written before the node began are not this node's work.
- */
+/** The moment this close's node began: the walked path's `started_at` step (at gate time the claim is already laid down), else the claim's `since`, else the node's creation moment. It is the mtime floor for `touchedSince`: bytes written before the node began are not this node's work. */
 function claimAnchorOf(cycle, nodeId, node) {
   const record = cycle !== null && typeof cycle === 'object' ? cycle : {};
   const path = Array.isArray(record.path) ? record.path : [];
@@ -505,13 +402,7 @@ function claimAnchorOf(cycle, nodeId, node) {
   return typeof created === 'string' && created !== '' ? created : undefined;
 }
 
-/**
- * The roster one line holds, in the one shape this file reads it in: the canonical `{ id, since }`
- * and the old on-disk bare id string — the same two shapes the instruction account's `holdingIds`
- * reads for the same record. A bare id carries no moment, so it reads as `since: null` instead of
- * being missed: the claim is recognised either way, and no moment is invented for the shape that
- * holds none (the anchor then falls back to the node's own creation moment).
- */
+/** The cycle's holding roster in the shape this file reads: the canonical `{ id, since }` and the bare id string still found on disk (the two shapes the instruction account's `holdingIds` reads too). A bare id reads as `since: null` — the claim is recognised, no moment is invented. */
 function holdingOf(record) {
   const holding = Array.isArray(record.holding) ? record.holding : [];
   const out = [];
@@ -532,16 +423,13 @@ function holdingOf(record) {
 /**
  * The insertion wanted right now, or `null`.
  *
- * The close of one of this plugin's own split nodes never inserts: it only tends the memory, and
- * a rehearsal tends nothing — the memory's bytes belong to the real timing. Both exits of a
- * finished evaluation close delivered now: the split exit shrank the file below the line (the
- * memory is consumed — used up), the veto exit left it whole (the snapshot keeps it quiet until it
- * has grown past today's count by either regrow door). The bytes tell the two apart; a file that
- * cannot be read counts as gone. A ticket that reports failure, or one that names a verdict
- * without reaching the line, writes the snapshot too — the evaluation ran into trouble and left
- * the file whole, and the same file must not be picked again on the very next close (a failing
- * evaluation must not become a loop). `stopped` (interrupted before any verdict) and a ticket that
- * names no readable verdict touch nothing: a file nobody judged must not go quiet.
+ * The close of one of this plugin's own split nodes never inserts — it only tends the memory (and a
+ * rehearsal tends nothing: the memory's bytes belong to the real timing). A `completed` evaluation
+ * that left the file at or over the line writes the snapshot (the veto exit keeps it quiet until
+ * regrowth); below the line, it consumes the entry. A `failed` ticket writes the snapshot too, so
+ * the same file is not picked again on the very next close — a failing evaluation must not become
+ * a loop. `stopped` (interrupted, no verdict) and a ticket without a readable verdict touch
+ * nothing: a file nobody judged must not go quiet.
  */
 export async function offer(ctx) {
   const closed = ctx.nodeId === null ? null : ctx.dag.nodes[ctx.nodeId];
@@ -600,9 +488,8 @@ export async function offer(ctx) {
 
   const row = picked[0];
   if (row === undefined) return null;
-  // One offer per close, the heaviest candidate: the door contract lands one node per offer, so
-  // the per-close cap is a ceiling to pick inside, never an amplifier — the spec's "one split node
-  // at most, even when many files crossed at once" is also the shape the door itself answers.
+  // One offer per close, the heaviest candidate: the door contract lands one node per offer, so the
+  // per-close cap is a ceiling to pick inside, never an amplifier.
   return {
     title: `Split: ${row.file} (${row.lines} lines)`,
     identity: IDENTITY,
@@ -617,14 +504,9 @@ export async function offer(ctx) {
   };
 }
 
-/**
- * The rehearsal of `offer`: every question this gate asks is a read (the knob chain, the git
- * facts, the bytes on disk) except the veto memory's write, which the veto exit skips on a
- * rehearsal — the same question answers the same way, and no bytes move.
- */
+/** The rehearsal of `offer`: the same questions answer the same way, and no bytes move — the veto exit's memory tending is skipped when `ctx.preview` is true. */
 export const offer_preview = offer;
 
-/** One file read as text, or `null` when it cannot be read. */
 function readFileSyncSafe(path) {
   try {
     return readFileSync(path, 'utf8');
@@ -635,13 +517,7 @@ function readFileSyncSafe(path) {
 
 // ── The node's own body ──────────────────────────────────────────────────────
 
-/**
- * The generated spec: why this node exists, the one file in scope, which skill owns it, and how
- * done is counted — including the veto exit, spelled as the mechanically judgeable rule it is.
- *
- * The line `- target: <file>` is this node's machine face: the close that settles this node reads
- * it back to tend the veto memory, so it must survive any edit.
- */
+/** The generated spec: why the node exists, the one file in scope, how done is counted. The `- target: <file>` line is the node's machine face — the settling close reads it back to tend the veto memory, so it must survive any edit. */
 function spec(row, threshold, specPath, fine) {
   const regrowPercent = Number((fine.regrowRatio * 100).toFixed(2));
   return (

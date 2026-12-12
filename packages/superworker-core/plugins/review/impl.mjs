@@ -108,10 +108,9 @@ export async function offer(ctx) {
   if (ctx.nodesInsertedBy(identity).length > 0) return null;
 
   // The ceiling (`max_review_rounds`, a count): `unlimited` = none; the declaration reads 1 and up.
-  // A chain that states anything else — the kind's 0 included, which this plugin no longer spells —
-  // is no line at all, and the answer is the unreadable answer: the drain stays silent, exactly as
-  // the other inspections stay silent when their line is unstated. Past the ceiling the line
-  // archives — the cap round was the last.
+  // A chain that states anything else — the kind's 0 included — is no line at all, and the answer
+  // is the unreadable answer: the drain stays silent, exactly as the other inspections stay silent
+  // when their line is unstated. Past the ceiling the line archives — the cap round was the last.
   const cap = await ctx.knob('max_review_rounds');
   if (cap !== 'unlimited' && !(typeof cap === 'number' && Number.isInteger(cap) && cap >= 1)) return null;
   const ceiling = cap === 'unlimited' ? null : cap;

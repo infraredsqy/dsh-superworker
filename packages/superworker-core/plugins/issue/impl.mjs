@@ -142,8 +142,6 @@ function objectOf(value) {
     : {};
 }
 
-/** Whether this plugin is asked at all is the host's business (its switch, and the declaration's `requires` against the installed parents), so no judgement of that lives in this file. */
-
 // ── Judgement ────────────────────────────────────────────────────────────────
 
 /**
