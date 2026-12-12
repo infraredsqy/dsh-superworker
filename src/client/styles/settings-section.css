@@ -241,9 +241,7 @@
   position: sticky;
   top: 0;
   z-index: 10;
-  margin: 0 -8px;
-  padding: 10px 8px;
-  background: var(--dsw-alias-bg-base);
+  padding: 8px 0;
 }
 
 .superworker-settings-page .superworker-settings-token-bar {
