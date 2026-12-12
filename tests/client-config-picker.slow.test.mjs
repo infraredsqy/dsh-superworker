@@ -222,8 +222,8 @@ test('the kit off locks the kit card collapsed and keeps the kit switch alive in
     assert.equal(kit.querySelector('.superworker-cfgadvwarn'), null, 'the closed kit reports no warning when off')
     assert.equal(countOf(kit, '.superworker-cfgmod-body'), 0)
 
-    const offBtn = [...kit.querySelectorAll('.superworker-segbtn')].find((one) => one.textContent === word('config.toggle.off'))
-    assert.equal(offBtn.getAttribute('aria-pressed'), 'true')
+    const offSwitch = kit.querySelector('.superworker-cfgswitch')
+    assert.equal(offSwitch.getAttribute('aria-checked'), 'false')
     assert.deepEqual(writes, [])
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
@@ -237,7 +237,7 @@ test('the kit switch answers when its kit is off: the press writes the project l
   })
   try {
     const kit = moduleOf(mounted, 'kit')
-    await press(mounted, [...kit.querySelectorAll('.superworker-segbtn')].find((one) => one.textContent === word('config.toggle.on')))
+    await press(mounted, kit.querySelector('.superworker-cfgswitch'))
     assert.deepEqual(writes, [['set', 'code', 'on']], 'the press writes the kit switch, and nothing beside it')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {

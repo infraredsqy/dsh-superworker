@@ -71,9 +71,6 @@ import { estimateTokenFootprint, TOKEN_LEVEL_KEYS } from './token-footprint.ts'
 import { presetStandingWords } from './words.ts'
 import { CommitNumberInput, Grip, LensControl, PaneFrame } from './widgets.tsx'
 
-/** The two words of the on / off control, as keys; the pressed one states the value the tool holds. */
-const SIDES: readonly (readonly [WordKey, boolean])[] = [['config.toggle.on', true], ['config.toggle.off', false]]
-
 /** The two scopes, in the order the band offers them: the project's defaults, then one line. */
 const SCOPES: readonly ConfigScope[] = ['project', 'line']
 
@@ -674,7 +671,6 @@ function ModulesSection(props: {
                   row={kitSwitch}
                   entry={kitEntry}
                   noteId={`cfg-note-${kitSwitch.key}`}
-                  overridden={kitOverridden}
                   write={props.write}
                 />
               </div>
@@ -860,7 +856,7 @@ function Row(props: {
         : row.kind === 'num'
           ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} scope={scope} overridden={overridden} write={props.write} />
           : row.kind === 'toggle'
-            ? <Toggle row={row} entry={entry} noteId={noteId} overridden={overridden} write={props.write} />
+            ? <Toggle row={row} entry={entry} noteId={noteId} write={props.write} />
             : row.kind === 'model' && props.routes.length > 0
               /* A host that can name routes offers them; one that cannot keeps the text box below, so
                * the route is never unreachable — a control with nothing in it is not drawn. */
@@ -1103,42 +1099,32 @@ function TextBox(props: {
 }
 
 /**
- * The on / off control: two buttons, the pressed one being the current value. A value the record
- * does not carry lights neither side; a line's own layer has a third state, so a value it inherits
- * lights the side it names while the row wears no override ink. Pressing the lit side takes this
- * page's entry off; pressing the other writes it.
+ * The on / off control: a switch in DSH's own shape — the same track and thumb the settings
+ * section's rows wear, the checked track the theme's link ink. The control is two-state, and the
+ * press writes the opposite of what the chain carries; the way off this layer is the row's reset
+ * button, which stands beside the control exactly while this layer holds a value, so one press
+ * never has to mean two things.
  */
 function Toggle(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly noteId: string
-  readonly overridden: boolean
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
-  const value = props.entry?.value
-  const on = value === 'on' ? true : value === 'off' ? false : null
+  const on = props.entry?.value === 'on'
   return (
-    <div className="superworker-seg" role="group" aria-label={rowWords(t, props.row).name}>
-      {SIDES.map(([word, flag]) => (
-        <button
-          key={word}
-          type="button"
-          className="superworker-segbtn"
-          aria-pressed={on === flag}
-          aria-describedby={props.noteId}
-          onClick={() => {
-            if (on === flag) {
-              if (props.overridden) props.write(props.row.key, null)
-              return
-            }
-            props.write(props.row.key, flag ? 'on' : 'off')
-          }}
-        >
-          {t(word)}
-        </button>
-      ))}
-    </div>
+    <button
+      type="button"
+      className="superworker-cfgswitch"
+      role="switch"
+      aria-checked={on}
+      aria-label={rowWords(t, props.row).name}
+      aria-describedby={props.noteId}
+      onClick={() => props.write(props.row.key, on ? 'off' : 'on')}
+    >
+      <span className="superworker-cfgswthumb" />
+    </button>
   )
 }
 

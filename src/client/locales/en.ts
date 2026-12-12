@@ -357,8 +357,6 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.line.state.paused': 'paused',
   'config.line.state.archived': 'archived',
   'config.line.state.idle': 'idle',
-  'config.toggle.on': 'On',
-  'config.toggle.off': 'Off',
   'config.unregistered-caption': 'No description available; value is validated by the engine',
   /* The code kit's rows: the kit switch leads its block, its two knobs follow, and the per-node
    * review knobs stand in a group of their own — the node's own convergence, never read as the

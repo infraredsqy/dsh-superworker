@@ -402,8 +402,6 @@ export const zh = {
   'config.line.state.paused': '已暂停',
   'config.line.state.archived': '已归档',
   'config.line.state.idle': '空闲',
-  'config.toggle.on': '开',
-  'config.toggle.off': '关',
   'config.unregistered-caption': '暂无说明，输入值由引擎校验',
   /* The code kit's rows: the kit switch leads its block, its two knobs follow, and the per-node
    * review knobs stand in a group of their own — the node's own convergence, never read as the
