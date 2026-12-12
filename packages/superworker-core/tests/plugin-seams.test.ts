@@ -56,7 +56,7 @@ describe('close: settlement and the insertion seam each land their own part', ()
       const graph = await lab.superworker.ledger.dag.list();
       const inserted = graph.find((row) => row.title === 'Greeter: say hello');
       expect(inserted).toBeDefined();
-      expect(inserted!.unassigned).toBeUndefined(); // it colored into c1's subgraph
+      expect(inserted!.unassigned).toBeUndefined();
       const record = await lab.superworker.ledger.dag.get(inserted!.id);
       expect(record).not.toBeNull();
       expect(record!.status).toBe('todo');
@@ -69,9 +69,9 @@ describe('close: settlement and the insertion seam each land their own part', ()
       ]);
       expect(record!.dependencies).toEqual([nodeId]);
       expect(readFileSync(join(recordPaths(lab.root).nodesDir, inserted!.id, 'spec.md'), 'utf8')).toBe(SPEC_A_BYTES);
-      // Settlement and insertion in one close: the verdict enters path, the closed node lands completed, and the
-      // freed slot is claimed for the inserted node — it is this line's work now (colored in), and it precedes
-      // the next pick in the ranking. The subgraph carries both: the closed node it walked, and the insertion.
+      // Settlement and insertion in one close: the verdict enters path, the closed node lands
+      // completed, and the freed slot is claimed for the inserted node — this line's work now,
+      // ahead of the next pick. The subgraph carries both.
       expect(returned.holding.map((item) => item.id)).toEqual([inserted!.id]);
       expect(returned.nodes).toEqual([nodeId, inserted!.id]);
       expect(returned.path).toHaveLength(1);
@@ -135,7 +135,6 @@ describe('close: settlement and the insertion seam each land their own part', ()
       const folder = scan.folders.find((row) => row.name === 'picker')!;
       expect(declarationProblems(folder).join('\n')).toContain('timing "pick" is not one of');
       expect(usable(folder)).toBe(false);
-      // A rejected declaration takes no part in the close, and the close settles as usual.
       const returned = await lab.superworker.conductor.close({ cycle: 'c1', node: nodeId });
       expect(returned.id).toBe('c1');
       const graph = await lab.superworker.ledger.dag.list();
@@ -175,9 +174,9 @@ describe('close: settlement and the insertion seam each land their own part', ()
   });
 
   it('a spec handed over in CRLF lands as LF, one break per line: a record does not follow the platform', async () => {
-    // A plugin's `spec_of` usually reads a template file, and a Windows-authored template is CRLF. The
-    // landing writes the record spelling: LF, with every spelling of a line break — `\r\n`, a doubled
-    // `\r\r\n`, a lone `\r` — read as one break and never doubled.
+    // A plugin's `spec_of` usually reads a template file, and a Windows-authored template is CRLF.
+    // The landing writes the record spelling (LF): every spelling of a break — `\r\n`, a doubled
+    // `\r\r\n`, a lone `\r` — reads as one break, never doubled.
     const { lab, nodeId } = await seededLab('superworker-plugin-seam-');
     try {
       lab.plugin('greeter', closeInsertDecl({ name: undefined }), greeterFiles('# Greeter spec\r\n\r\nline two\r\n'));
@@ -245,7 +244,6 @@ describe('blocked before dispatch: a block carries its reason, and only a green 
       const sim = new SimulatedExecutor();
       const superworker = open(lab.root, { executor: sim });
       await superworker.conductor.dispatch({ cycle: 'c1', node: nodeId });
-      // The dispatch went through (a block would have stopped it) and the session's marker is on disk.
       expect(readFileSync(
         join(lab.root, '.superworker', 'meta', 'launch', 'c1', nodeId, 'started'),
         'utf8',

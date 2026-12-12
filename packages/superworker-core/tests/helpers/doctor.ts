@@ -6,7 +6,7 @@ import type { DoctorReport } from '../../src/doctor';
  * cells, the three record-face cells, then whatever migration cells this state earned, then the
  * merge-driver cell. The full order is pinned here and nowhere else — a case passes only the
  * migration cells it cares about (each sits between `cycles` and `merge-driver`, in the order
- * given), and reads the same all-or-nothing answer the literal arrays used to spell.
+ * given), and the answer is all-or-nothing.
  */
 export function expectDoctorChecks(report: DoctorReport, ...migrationCells: string[]): void {
   expect(report.checks.map((check) => check.name)).toEqual([

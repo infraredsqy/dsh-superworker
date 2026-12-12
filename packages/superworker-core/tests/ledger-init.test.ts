@@ -20,10 +20,10 @@ import { recordPaths } from '../src/paths';
  * init without git: the bottom line, and the degraded attachments.
  *
  * Whatever the environment — no git, not a checkout, a `.git` nobody can ask about — `init` lays the
- * four layout files down and the directory is a superworker workspace when it returns. The four layout files
- * are LF on every platform (machine-read bytes must match across machines), the engine creates no
- * repository of `.superworker`'s own, and every attachment that did not happen is one sentence of `warnings`
- * instead of an exception.
+ * four layout files down and the directory is a superworker workspace when it returns. The layout
+ * files are LF on every platform (machine-read bytes must match across machines), the engine creates
+ * no repository of `.superworker`'s own, and every attachment that did not happen is one sentence of
+ * `warnings` instead of an exception.
  */
 
 /** The expected bytes of `.superworker/.gitignore` (the init constant verbatim, LF). */
@@ -127,9 +127,9 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
   });
 
   it('a `.git` directory on disk that nobody can ask about: "not a checkout", never guessed from the shape', async () => {
-    // The cell "the project is a checkout on disk, and git cannot answer": a real `.git` directory
-    // is there, no runner was handed in, so nothing may be inferred from the directory's shape —
-    // and nothing of that directory is touched.
+    // The cell "a checkout on disk, and git cannot answer": a real `.git` directory is there, no
+    // runner was handed in, so nothing may be inferred from the directory's shape — and nothing of
+    // that directory is touched.
     const gitDir = join(root, '.git');
     mkdirSync(join(gitDir, 'objects'), { recursive: true });
     writeFileSync(join(gitDir, 'HEAD'), 'ref: refs/heads/main\n', 'utf8');
@@ -142,16 +142,15 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
     expect(report.ownRepo).toBe('skipped-no-git');
     expect(report.written).toEqual(LAYOUT_FILES);
     expect(readFileSync(join(gitDir, 'HEAD'), 'utf8')).toBe(headBefore);
-    // No runner means no `git init .superworker` can be run either: the asked-for repository stays a reading and
-    // an advice, and no `.superworker/.git` appears.
+    // No runner means no `git init .superworker` either: the repository stays a reading and an advice.
     expect(existsSync(join(root, '.superworker', '.git'))).toBe(false);
     expect(readFileSync(join(root, '.superworker', '.gitignore'), 'utf8')).toBe(GITIGNORE);
   });
 
   it('a `.git` pointer file (a linked worktree) with no runner: the same reading, and the pointer is not followed', async () => {
-    // The other shape a checkout takes on disk: a `.git` file naming the real directory. Without a
-    // runner the engine still does not read that line — git knows where the checkout is, not this
-    // engine — so the reading is the same, and the pointer file keeps its bytes.
+    // The other checkout shape on disk: a `.git` file naming the real directory. Without a runner
+    // the engine does not read that line — git knows where the checkout is, not this engine — so
+    // the reading is the same, and the pointer keeps its bytes.
     const pointer = 'gitdir: /somewhere/else/.git/worktrees/w\n';
     writeFileSync(join(root, '.git'), pointer, 'utf8');
 
@@ -188,7 +187,7 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
 
     expect(second.written).toEqual([]);
     expect(elapsedMs).toBeLessThan(2_000);
-    // The lock was never taken: the stale file is still exactly where the dead holder left it.
+    // The lock was never taken: the stale file stands.
     expect(existsSync(lock)).toBe(true);
   });
 
@@ -215,9 +214,9 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
   });
 
   it('a layout written by an older generation is swept out: re-running init drops the per-name merge lines and the note naming that record', async () => {
-    // A project init-ed while the layout still named records one by one carries the old bytes: the layout is
-    // repaired whenever the bytes differ, so the next run puts the pattern line back and takes the per-name lines
-    // (and the note naming that record) out.
+    // The fixture stages the older per-name layout bytes: the layout is repaired whenever the
+    // bytes differ, so the next run puts the pattern line back and takes the per-name lines (and
+    // the note naming that record) out.
     const superworker = open(root);
     await superworker.ledger.init();
     const recordDir = join(root, '.superworker');
@@ -247,7 +246,7 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
     const untouched = await superworker.ledger.init({ homeDir: home });
     expect(readFileSync(join(recordDir, 'config.json'), 'utf8')).toBe('{"my_knob": 42}\n');
     expect(untouched.written).toEqual([]);
-    // Re-init on an existing project config keeps the preset out as well: the landing is the fresh
+    // Re-init on an existing config keeps the preset out as well: the landing is the fresh
     // workspace's act, not a repeat.
     expect(untouched.preset).toEqual({ name: 'general', applied: 'kept' });
 
@@ -263,7 +262,7 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
   });
 });
 
-/** Hash of the whole tree (relative path + content fed to sha256 one after another); the measure of byte-level idempotency. */
+/** Whole-tree sha256 over relative path + content in sequence; the byte-level idempotency measure. */
 function hashTree(dir: string): string {
   const hash = createHash('sha256');
   const walk = (current: string, prefix: string): void => {

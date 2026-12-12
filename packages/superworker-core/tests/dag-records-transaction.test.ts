@@ -5,15 +5,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { open } from '../src/open';
 
 /**
- * The transaction of the verbs that write both records — `dag rm`, `dag split`, and a batch born into
- * a line (`addMany` with `cycle`): the graph lands first, then the line account, and a second write
- * that fails puts both back by byte. Without it a removed node stayed colored and held (a split's old
- * node left the graph while the lines still named it; a batch stayed on the graph while its line read
- * the rows as unassigned), which `doctor` reports as a dangling record.
+ * The transaction of the verbs that write both records — `dag rm`, `dag split`, and a batch born
+ * into a line (`addMany` with `cycle`): the graph lands first, then the line account, and a second
+ * write that fails puts both back by byte — otherwise doctor would report the half state as a
+ * dangling record (a node colored and held while gone from the graph, a batch on the graph while
+ * its line reads the rows as unassigned).
  *
- * The mid-way failure is forced with a module double on the cycles namespace: `writeStateLedger` is
- * made to throw once, after the graph write has landed. Everything else goes through the real
- * implementation.
+ * The mid-way failure is forced with a module double on the cycles namespace: `writeStateLedger`
+ * throws once, after the graph write has landed; everything else is the real implementation.
  */
 
 const probe = vi.hoisted(() => ({ failNextStateWrite: false }));

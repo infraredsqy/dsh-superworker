@@ -20,14 +20,10 @@ import { SLOW } from './helpers/slow';
 /**
  * The three-way merge driver: it merges by record, not by line.
  *
- * The byte-for-byte half comes from `ledger-merge-cases.ts`: the expected bytes are what running
- * `git merge` in a temp git repo collected in that round (the rules are in that data's file
- * header). All this file does is lay the three sides into a temp project root, run the driver and
- * compare byte for byte; test time starts no process.
- *
- * The other cases pin the rules themselves: a tombstone is never lost, a deletion propagates, a
- * state takes the higher rank, an unknown shape is refused, not a byte lands when the record
- * directory was never init-ed, and the driver leaves a file alone when the merge result equals it.
+ * The byte-for-byte half replays `LEDGER_MERGE_CASES`: expected bytes collected from real
+ * `git merge` runs (the rules are in that data file's header). This file only lays the three
+ * sides into a temp project root, runs the driver and compares bytes; no process is started.
+ * The other describe blocks pin the merge rules themselves.
  */
 
 /** Record bytes are LF on every platform (machine-read bytes must match across machines). */
@@ -37,7 +33,7 @@ let root: string;
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'superworker-merge-'));
-  // The record directory is init-ed first: the two marks init lays down are the driver's write gate (the same shape as the `.superworker` in git).
+  // init lays the marks that act as the driver's write gate (same shape as git's `.superworker`).
   await open(root).ledger.init();
 });
 
@@ -71,14 +67,7 @@ interface Sides {
   readonly mtimes?: { readonly base?: Date; readonly ours?: Date; readonly theirs?: Date };
 }
 
-/**
- * Lay the three sides into a temp directory and run the driver once.
- *
- * The side file names deliberately take the git temp-file shape (`.merge_file_XXXX`): under git
- * that is exactly what the driver gets, so a record can only be named by `%P` (`path`) or by its
- * own shape. The sides are written in the order base, ours, theirs; a case that cares about file
- * age sets `mtimes` so it is not left to the write order.
- */
+/** Lay the three sides into a temp directory and run the driver once. */
 async function run(sides: Sides): Promise<MergeRun> {
   const names = sides.names ?? {
     base: '.merge_file_BASE',
@@ -129,7 +118,6 @@ async function run(sides: Sides): Promise<MergeRun> {
   };
 }
 
-/** The mtime of a side (ms); 0 when it is not a file. */
 function mtimeOf(path: string): number {
   try {
     return statSync(path).mtimeMs;
@@ -138,7 +126,6 @@ function mtimeOf(path: string): number {
   }
 }
 
-/** The bytes a piece of record text (LF spelling) has once it has landed. */
 function bytesOf(text: string): Buffer {
   return Buffer.from(text.replace(/\n/g, EOL), 'utf8');
 }
@@ -244,20 +231,16 @@ describe('one side has no such file', () => {
       const run1 = await run({ base: null, ours: bad, theirs: ideas, path: '.superworker/ideas.json' });
       expect(run1.code, `side text ${JSON.stringify(bad)}`).toBe(2);
       expect(run1.stderr).toContain('nothing is written');
-      // `%A` keeps its own bytes: nothing was written over them.
       expect(run1.oursBytes.equals(Buffer.from(bad, 'utf8'))).toBe(true);
     }
   });
 });
 
 /**
- * A side that is there but cannot be read is a usage error, never "this side has no record".
- *
- * git hands the driver its own temporary files; if one of them cannot be opened (a share-locked
- * handle on Windows, no permission on POSIX), reading it as absent would write the other side's
- * record over it and let git record the merge as resolved. The stand-in staged here — a directory
- * where a side file should be — is the same family of failure: the path exists, so the read error
- * is not ENOENT, which is the only code that means "absent".
+ * A side that is there but cannot be read is a usage error, never "this side has no record":
+ * only ENOENT means "absent", and reading a present-but-unopenable side as absent would write
+ * the other side's record over it and let git record the merge as resolved. Staging a directory
+ * where the side file should be reproduces exactly that failure family.
  */
 describe('a side that is present but unreadable: exit 2, a line on stderr, not a byte written', () => {
   const ideas = JSON.stringify(
@@ -277,7 +260,6 @@ describe('a side that is present but unreadable: exit 2, a line on stderr, not a
     2,
   );
 
-  /** The three side paths, with the one named side staged as a directory: present, and not readable as a file. */
   function stageSides(unreadable: 'ours' | 'theirs'): {
     readonly base: string;
     readonly ours: string;
@@ -311,7 +293,6 @@ describe('a side that is present but unreadable: exit 2, a line on stderr, not a
     const said = stderr.join('');
     expect(code).toBe(2);
     expect(said).toContain('is there but could not be read');
-    // The side is named once, then the file it was reading: one word per fact.
     expect(said).toContain('the theirs side (.merge_file_THEIRS) is there but could not be read');
     expect(readFileSync(paths.ours).equals(oursBefore)).toBe(true);
   });
@@ -333,9 +314,6 @@ describe('a side that is present but unreadable: exit 2, a line on stderr, not a
   });
 
   it('the side is said once even when the file itself is called after its side', async () => {
-    // A path whose file name is the side's own word: the line used to read "theirs theirs is there
-    // but could not be read", which looks like a broken template at the exact moment a person is
-    // being told the merge was not judged. One side word, then the file in parentheses.
     const dir = join(root, 'sides');
     mkdirSync(dir, { recursive: true });
     const paths = { base: join(dir, 'base'), ours: join(dir, 'ours'), theirs: join(dir, 'theirs') };
@@ -602,7 +580,6 @@ describe('the rules', () => {
     });
     const path = `.superworker/signals/superworker-core/${nodeA}.json`;
 
-    // Neither side carries a timestamp: there is nothing to order them by.
     const noStamp = await run({
       base: JSON.stringify(ticket('original report'), null, 2),
       ours: JSON.stringify(ticket('A-side report'), null, 2),
@@ -613,7 +590,6 @@ describe('the rules', () => {
     expect(noStamp.stderr).toContain('cannot be ordered');
     expect(JSON.parse(noStamp.oursBytes.toString('utf8'))).toMatchObject({ summary: 'A-side report' });
 
-    // Both carry the same timestamp: the two attempts happen at one moment, and nothing may be guessed.
     const sameStamp = await run({
       base: JSON.stringify(ticket('original report', '2026-02-01T00:00:00Z'), null, 2),
       ours: JSON.stringify(ticket('A-side report', '2026-02-01T03:00:00Z'), null, 2),
@@ -642,12 +618,9 @@ describe('the rules', () => {
 });
 
 /**
- * The remaining decision branches: each is its own stretch of the implementation, and only its
- * own case can pin it.
- *
- * Assertions land on visible results only — the exit code, the bytes of `%A`, the field a
- * conflict line names (the plain sentence in the words is not compared: its wording may be tuned
- * for readability, the rules will not move).
+ * Each remaining decision branch gets a case of its own. Assertions land on visible results
+ * only — the exit code, the bytes of `%A`, the field a conflict line names — never on message
+ * wording, which may be tuned for readability.
  */
 describe('the side branches of the decision: each branch has a case of its own', () => {
   const nodeA = 'aaaaaaaa-1111-4111-8111-111111111111';
@@ -684,7 +657,6 @@ describe('the side branches of the decision: each branch has a case of its own',
     };
   }
 
-  /** The whole instruction record: both sides write this one entry, and `removed` stays empty. */
   function instructionsText(state: string, resolved: string | null): string {
     return JSON.stringify(
       { instructions: [instruction(state, resolved)], removed: [] },
@@ -699,12 +671,11 @@ describe('the side branches of the decision: each branch has a case of its own',
     const late = instructionsText('withdrawn', '2026-02-01T02:00:00Z');
     const latest = instructionsText('withdrawn', '2026-02-01T03:00:00Z');
 
-    // The act on the other side is later: the state and resolved_at group comes from there whole.
     const laterTheirs = await run({ base, ours: early, theirs: late, path: '.superworker/instructions.json' });
     expect(laterTheirs.code).toBe(0);
     expect(laterTheirs.oursBytes.equals(bytesOf(late))).toBe(true);
 
-    // The other way round, with the later act on this side: the group comes from here whole (only the two runs together pin "take the newer side").
+    // Only the two runs together pin "take the newer side".
     const laterOurs = await run({ base, ours: latest, theirs: late, path: '.superworker/instructions.json' });
     expect(laterOurs.code).toBe(0);
     expect(laterOurs.oursBytes.equals(bytesOf(latest))).toBe(true);
@@ -718,7 +689,7 @@ describe('the side branches of the decision: each branch has a case of its own',
     const theirs = text('2026-02-01T03:00:00Z');
     const run1 = await run({ base, ours, theirs, path: '.superworker/instructions.json' });
     expect(run1.code).toBe(0);
-    // Whoever removed it first is the moment it left the record: the earlier timestamp stays in the result (two machines each removing the same entry).
+    // Earlier removal wins: two machines each removing the same entry.
     expect(run1.oursBytes.equals(bytesOf(text('2026-02-01T02:00:00Z')))).toBe(true);
   });
 
@@ -832,8 +803,7 @@ describe('the side branches of the decision: each branch has a case of its own',
       updated_at: '2026-02-01T00:10:00Z',
     });
     const base = JSON.stringify({ cycles: [cycle()] }, null, 2);
-    // Both sides colored work in; the retired tags cells disagree (they would conflict under the
-    // ordinary rule — the drop is what keeps an old ledger merging clean).
+    // The retired tags cells disagree; dropping them is what keeps an old ledger merging clean.
     const ours = JSON.stringify({ current: 'superworker-core', cycles: [cycle([nodeA, nodeB], ['coding'])] }, null, 2);
     const theirs = JSON.stringify({ cycles: [cycle([nodeB, nodeC], ['writing'])] }, null, 2);
     const run1 = await run({ base, ours, theirs, path: '.superworker/state.json' });
@@ -871,12 +841,10 @@ describe('the side branches of the decision: each branch has a case of its own',
 });
 
 /**
- * How a table is read off the three sides: one reading for every record, so a hand-written shape cannot be read one
- * way by the graph and another way by the lines.
- *
- * An entry without an identity is the case that tells the readings apart. The writers lay entries down in a table
- * keyed by their id, so only a hand-written list can carry `id: ''` — and keying that under nothing is how a conflict
- * line once read "Node  field (the whole record)": it named no node at all.
+ * One reading of a list-or-mapping shape for every record, so a hand-written shape cannot be
+ * read one way by the graph and another way by the lines. An entry without an identity is the
+ * case that tells the readings apart: the writers key entries by id, so only a hand-written
+ * list can carry `id: ''`.
  */
 describe('the tables: one reading of a list-or-mapping shape', () => {
   /** A graph node with the writer's fields, plus whatever a hand edit added. */
@@ -903,19 +871,16 @@ describe('the tables: one reading of a list-or-mapping shape', () => {
   });
 
   it('an empty identity newly added on one side only is left out too: no row keyed under nothing, and no decision line naming it', async () => {
-    // The variant the two cases above do not reach: the hand-written entry exists on one side only
-    // (ours added it; base and theirs never saw it). The old reading keyed it under `''` and then
-    // talked about it — the merge landed a row keyed by nothing and the dry-run's decision line
-    // said "Node : only ours has it -> take ours", naming a node that is no node. The writers never
-    // produce an empty identity, so this guards hand edits only.
+    // The variant the two cases above do not reach: the hand-written entry exists on one side
+    // only (ours added it; base and theirs never saw it). Writers never produce an empty
+    // identity, so this guards hand edits only.
     const base = JSON.stringify({ nodes: [] }, null, 2);
     const ours = JSON.stringify({ nodes: [idea('a hand-written entry', { id: '', uuid: '' })] }, null, 2);
     const theirs = JSON.stringify({ nodes: [] }, null, 2);
     const run1 = await run({ base, ours, theirs, path: '.superworker/ideas.json' });
     expect(run1.code).toBe(0);
     expect(JSON.parse(run1.oursBytes.toString('utf8'))).toEqual({ nodes: {} });
-    // The decision lines must not name the empty identity either — the dry-run is where a person
-    // reads them, and a line addressed to no node is the bug this table exists to keep out.
+    // The dry-run's decision lines must not name the empty identity either.
     const dry1 = await run({ base, ours, theirs, path: '.superworker/ideas.json', dryRun: true });
     expect(dry1.code).toBe(0);
     expect(dry1.stdout).toContain('(nothing to adjudicate');
@@ -1022,7 +987,6 @@ describe('the writing half of the driver: the record lock and the default landin
     );
   }
 
-  /** Lay the three sides into `<target>/sides/` under the git temp-file names and hand their paths back. */
   function laySides(
     target: string,
     sides: { readonly base: string; readonly ours: string; readonly theirs: string },
@@ -1056,11 +1020,10 @@ describe('the writing half of the driver: the record lock and the default landin
       stdout: () => {},
       stderr: () => {},
     });
-    // The lock is in someone else's hands, so nothing is written in this window (waiting for the lock has a limit, which is not reached here).
+    // The lock is held elsewhere: nothing is written in this window (the wait limit is not reached).
     await delay(300);
     expect(readFileSync(paths.ours, 'utf8')).toBe(bytesOf(oursText).toString('utf8'));
 
-    // The holder lets go: the driver takes over, writes the merged record in, and gives its own lock back too.
     rmSync(lock, { force: true });
     expect(await pending).toBe(0);
     const written = JSON.parse(readFileSync(paths.ours, 'utf8')) as {
@@ -1100,10 +1063,8 @@ describe('the writing half of the driver: the record lock and the default landin
   }, 5000);
 
   it('no root and no %P passed: the walk up from the working directory finds the init-ed record tree and merges', async () => {
-    // git starts a driver at the top of the working tree, but a person can also run it by hand from
-    // anywhere below the project. Here the process stands one directory under the record tree and
-    // no %P comes in, so only the walk up can place the record tree -- the branch the "nothing
-    // found" case below does not reach.
+    // No %P comes in and the process stands one directory below the record tree, so only the
+    // walk up can place it -- the branch the "nothing found" case below does not reach.
     await open(root).ledger.init();
     const oursText = ideasSide(nodeA, 'new node on the A side');
     const paths = laySides(root, {
@@ -1150,7 +1111,6 @@ describe('the writing half of the driver: the record lock and the default landin
       let code = -1;
       let said = '';
       try {
-        // No %P at all, and no init-ed `.superworker` anywhere above: the record tree cannot be located.
         code = await runMergeDriver({ ...paths }, {
           stdout: () => {},
           stderr: (text) => {
@@ -1169,10 +1129,9 @@ describe('the writing half of the driver: the record lock and the default landin
   }, 5000);
 
   it('a %P into a tree with no initialised .superworker: no record tree is located (exit 2), not "was never init-ed" (exit 1)', async () => {
-    // git named a position; the directory in front of that `.superworker` segment holds a `.superworker` directory
-    // but not one `init` ever set up. That is "there is no record tree at the position git named"
-    // -- the driver's own exit-2 answer -- and not a located tree whose records were never set up:
-    // the two readings send a person to two different places.
+    // The named position holds a `.superworker` directory `init` never set up: that is "no record
+    // tree at the position git named" (exit 2), not "located but never init-ed" (exit 1) -- the
+    // two readings send a person to two different places.
     const bare = mkdtempSync(join(tmpdir(), 'superworker-merge-uninit-'));
     try {
       mkdirSync(join(bare, '.superworker'), { recursive: true });
@@ -1206,7 +1165,6 @@ describe('the writing half of the driver: the record lock and the default landin
       expect(said).toContain('no .superworker sits at');
       expect(said).not.toContain('was never init-ed');
       expect(readFileSync(paths.ours, 'utf8')).toBe(oursText);
-      // Nothing was written into the record tree either.
       expect(readFileSync(join(bare, '.superworker', 'ideas.json'), 'utf8')).toBe(
         JSON.stringify({ nodes: {} }, null, 2),
       );
@@ -1217,16 +1175,14 @@ describe('the writing half of the driver: the record lock and the default landin
 });
 
 /**
- * A record the driver can name none of: all it has is the shape — one collection key, every entry carrying its own
- * `id` — and the one rule that shape supports, joining the entries on that id (`src/ledgermerge/entries.ts`, and
- * `docs/merge.md` for the rule's own words in prose).
- *
- * The real case is a plugin's own record: the driver has never heard of the plugin, and a merge is one process call
- * with no plugin loaded, so the shape is the whole of what it can be given. Nothing here pins how a named record
- * merges — those four keep their own domain rules.
+ * A record the driver can name none of: all it has is the shape — one collection key, every
+ * entry carrying its own `id` — and the one rule that shape supports, joining the entries on
+ * that id (`src/ledgermerge/entries.ts`; `docs/merge.md` for the prose). The real case is a
+ * plugin's own record: a merge is one process call with no plugin loaded, so the shape is the
+ * whole of what the driver can be given. Nothing here pins how a named record merges — those
+ * four keep their own domain rules.
  */
 describe('a record nobody named: one collection of id-carrying entries, joined on the id', () => {
-  /** One such record: the collection under `items`, plus whatever other fields the record carries. */
   function anonymous(
     entries: readonly unknown[],
     extra: Record<string, unknown> = {},
@@ -1234,13 +1190,11 @@ describe('a record nobody named: one collection of id-carrying entries, joined o
     return JSON.stringify({ ...extra, items: entries }, null, 2);
   }
 
-  /** The same record with the collection laid down as a table keyed by the id each entry carries. */
   function keyed(rows: readonly Record<string, unknown>[], extra: Record<string, unknown> = {}): string {
     const table = Object.fromEntries(rows.map((row) => [String(row['id']), row]));
     return JSON.stringify({ ...extra, items: table }, null, 2);
   }
 
-  /** The merged record as the driver left it in `%A`. */
   function mergedOf(bytes: Buffer): { readonly items: { id: string }[]; readonly [key: string]: unknown } {
     return JSON.parse(bytes.toString('utf8')) as { items: { id: string }[] };
   }
@@ -1261,7 +1215,6 @@ describe('a record nobody named: one collection of id-carrying entries, joined o
       theirs: theirsText,
     });
     expect(run1.code).toBe(0);
-    // This side's order, then the entries only the other side has: five rows, the shared one once.
     expect(mergedOf(run1.oursBytes).items.map((entry) => entry.id)).toEqual([
       'shared',
       'ours-1',
@@ -1298,13 +1251,11 @@ describe('a record nobody named: one collection of id-carrying entries, joined o
       path: '.superworker/notes.json',
     });
     expect(run1.code).toBe(1);
-    // Which record, which entry, which field, and what each side says.
     expect(run1.stderr).toContain('merge-ledger: conflict [.superworker/notes.json] entry shared field text:');
     expect(run1.stderr).toContain('ours="the framing must stay under eighty columns"');
     expect(run1.stderr).toContain('theirs="keep every line short"');
     expect(run1.stderr).toContain('] entry shared field state:');
     expect(run1.stderr).toContain('2 places need a human decision');
-    // Not a byte of the record moved.
     expect(run1.oursBytes.equals(bytesOf(oursText))).toBe(true);
   });
 
@@ -1316,9 +1267,9 @@ describe('a record nobody named: one collection of id-carrying entries, joined o
   });
 
   it('a table keyed by id is the same shape: the entries join on the id each one carries, and the table stays a table', async () => {
-    // The issue pool lays its entries down this way (the id repeated as the table key), so the two spellings of one
-    // collection read alike — the identity is the entry's own `id` either way. `issues-table-merge` in the collected
-    // cases above holds the pool's own file to this rule.
+    // The issue pool lays its entries down this way (the id repeated as the table key): the two
+    // spellings of one collection read alike, and `issues-table-merge` above holds the pool's own
+    // file to this rule.
     const shared = { id: 'shared', title: 'the same row on both machines' };
     const oursText = keyed(
       [shared, { id: 'ours-1', title: 'added on this side' }],
@@ -1353,7 +1304,6 @@ describe('a record nobody named: one collection of id-carrying entries, joined o
       path: '.superworker/notes.json',
     });
     expect(run1.code).toBe(1);
-    // Which record, which entry, which field, and what each side says.
     expect(run1.stderr).toContain('merge-ledger: conflict [.superworker/notes.json] entry shared field title:');
     expect(run1.stderr).toContain('ours="the title this side wrote"');
     expect(run1.stderr).toContain('theirs="the title the other side wrote"');
@@ -1362,8 +1312,8 @@ describe('a record nobody named: one collection of id-carrying entries, joined o
   });
 
   it('a table whose key is not the id its entry carries: one row under two names, refused rather than guessed', async () => {
-    // The file says the row is `row-a` and the row says it is `row-b`. Joining on either one would rename a row of
-    // a record the driver does not own, so the shape is not the one it merges, and it is left alone.
+    // The table key says `row-a`, the entry's own id says `row-b`: joining on either would rename
+    // a row of a record the driver does not own, so the shape is not merged and left alone.
     const twoNames = JSON.stringify(
       { items: { 'row-a': { id: 'row-b', title: 'which name addresses this row?' } } },
       null,
@@ -1395,10 +1345,9 @@ describe('a record nobody named: one collection of id-carrying entries, joined o
   });
 
   it('the sides name two different collection keys: one record, two identities, refused rather than half-merged', async () => {
-    // Each side calls its table something else — a plugin's schema change, or one hand-written refactor. Picking
-    // either name is a guess with a loss: this side's name would carry the other side's whole table over as an
-    // ordinary field and leave a record this driver no longer recognises, the other's would drop this side's
-    // entries. So the file is not the one shape the rule merges, and it is refused with the rest.
+    // Each side calls its table something else. Picking either name is a guess with a loss: one
+    // name would carry the other side's whole table over as an ordinary field, the other would
+    // drop this side's entries — so the file is refused with the rest.
     const oursText = JSON.stringify({ items: [{ id: 'a', text: 'this side kept the key' }] }, null, 2);
     const theirsText = JSON.stringify({ rows: [{ id: 'b', text: 'the other side renamed it' }] }, null, 2);
     const run1 = await run({
@@ -1408,7 +1357,6 @@ describe('a record nobody named: one collection of id-carrying entries, joined o
       path: '.superworker/notes.json',
     });
     expect(run1.code).toBe(2);
-    // The refusal names what each side said, so a person knows which side is the odd one out.
     expect(run1.stderr).toContain('ours names "items"');
     expect(run1.stderr).toContain('theirs names "rows"');
     expect(run1.stderr).toContain('not a byte is written');
@@ -1428,9 +1376,8 @@ describe('a record nobody named: one collection of id-carrying entries, joined o
   });
 
   it('into a record tree that was never init-ed: the usage error stands, and not a byte is written', async () => {
-    // The fallback merges a shape and never judges a position: a `.superworker` that `init` never set up stays
-    // "no record tree here" (exit 2), so a record recognised by its shape cannot carry a merge into a tree nobody
-    // prepared.
+    // The fallback merges a shape and never judges a position: a `.superworker` that `init` never
+    // set up stays "no record tree here" (exit 2).
     const bare = mkdtempSync(join(tmpdir(), 'superworker-merge-anonymous-uninit-'));
     try {
       mkdirSync(join(bare, '.superworker'), { recursive: true });
@@ -1496,15 +1443,13 @@ describe('the settings file is not the driver\'s to merge', () => {
 });
 
 /**
- * A top-level field that spells `__proto__` is the one own key whose assignment on a plain `{}`
- * accumulator sets the prototype instead of creating a cell, so that field used to vanish from the
- * merge result — the same family of defect the record IO's own key walk (`jsonio.sortDeep`) was
- * built against. The generic walk's accumulators are own-key tables now; the two runs here pin the
- * behaviour end to end: the ticket's engine reaches `mergeMapping`'s accumulator, the graph's
- * engine reaches `mergeCollection`'s `out` and then its `merged`.
+ * `__proto__` is the one own key whose assignment on a plain `{}` accumulator sets the prototype
+ * instead of creating a cell (the defect family the record IO key walk `jsonio.sortDeep` guards
+ * against). The generic walk's accumulators are own-key tables; these two runs pin the behaviour
+ * end to end: the ticket's engine reaches `mergeMapping`'s accumulator, the graph's engine
+ * reaches `mergeCollection`'s `out` and then its `merged`.
  */
 describe('a top-level own key named __proto__ stays in the merge result', () => {
-  /** The one field both sides wrote: a hand-written object, identical on the two sides. */
   const proto = { hand: 'written' };
 
   it('the ticket: the field both sides agree on is in the merged record', async () => {

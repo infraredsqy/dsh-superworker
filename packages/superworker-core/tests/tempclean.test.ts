@@ -21,21 +21,18 @@ import { rejection } from './helpers/rejection.ts';
  * holds (the `holding` in `state.json`) is skipped unless `force`; a list-only run changes not one
  * byte; an unreadable `state.json` makes the whole thing refuse.
  *
- * The area under `.superworker/worktrees/` is never entered. The records stay out of the project
- * repository — the one layout there is — so a worktree checkout of this project carries no
- * `.superworker` records at all, and the cell a checkout would never carry even then is a node's
- * `temp/` one, kept out of any repository by the record dir's own `.gitignore`.
- * So a `temp/` cell found under that area was not laid down by a checkout of ours, and the sweep's
- * one place stays the record tree it was handed: no cell under that area is swept — not even one
- * named like the short id of a node this project holds. That rule is what the delete pass hangs on,
- * so it is pinned here.
+ * The area under `.superworker/worktrees/` is never entered: records stay out of the project
+ * repository, so a worktree checkout carries no `.superworker` records at all, and a `temp/` cell
+ * found there was not laid down by a checkout of ours — no cell under that area is swept, not even
+ * one named like a short id this project holds. That rule is what the delete pass hangs on, so it
+ * is pinned here.
  */
 
 const NODE_A = 'aaaaaaaa-1111-4444-8888-000000000001';
 const NODE_B = 'bbbbbbbb-1111-4444-8888-000000000002';
 const NODE_C = 'cccccccc-1111-4444-8888-000000000003';
 const WORKTREE = 'aaaaaaaa';
-/** The name shape the old sweep accepted: eight hex characters. Spelled out because it is the case to beat. */
+/** A directory named like a node's short id (eight hex): the adversarial case the sweep must not touch. */
 const SHORT_ID_NAMED = 'deadbeef';
 
 let root: string;
@@ -75,8 +72,8 @@ beforeEach(() => {
   plant(join(nodeDir(paths, NODE_C), 'spec.md'), '# spec\n');
   plant(join(paths.metaDir, 'sessions', `${NODE_A}.json`), '{"v":1}\n');
   // The worktrees area: a directory shaped like a real node's short id that grew the same cell, a
-  // hand-made directory whose name is the old rule's accepted shape and carries its own `.superworker` tree,
-  // a scratch dir, and a `.superworker` nested deeper. None of them is a project root of ours.
+  // hand-made directory of that same name shape with its own `.superworker` tree, a scratch dir,
+  // and a `.superworker` nested deeper. None of them is a project root of ours.
   plant(join(worktreeTempDir(WORKTREE, NODE_A), 'wt.txt'), 'wt');
   plant(join(worktreeTempDir(SHORT_ID_NAMED, NODE_A), 'manual.txt'), 'manual');
   plant(join(paths.worktreesDir, SHORT_ID_NAMED, RECORD_DIR_NAME, 'nodes', NODE_A, 'spec.md'), '# spec by hand\n');
@@ -116,7 +113,6 @@ describe('listing', () => {
     expect(report.removed).toEqual([]);
     expect(report.targets[0]).toMatchObject({ node: NODE_A, worktree: null, files: 1, bytes: 10 });
     expect(report.running[0]).toMatchObject({ node: NODE_B, files: 2, bytes: 5 });
-    // A list-only run deletes nothing: not one byte of the tree changed.
     expect(snapshot(root)).toEqual(before);
   });
 
@@ -128,8 +124,8 @@ describe('listing', () => {
     // Only the main tree's cells are ever listed; no worktree row is produced at all.
     expect(report.targets.map((entry) => entry.worktree)).toEqual([null]);
     expect(report.removed.map((entry) => entry.name)).toEqual([NODE_A]);
-    // `deadbeef` carries the exact name shape the old sweep accepted, and its cell is the one that
-    // could be deleted: it survives byte for byte.
+    // `deadbeef` carries the exact short-id name shape, and its cell is the one that could be
+    // deleted: it survives byte for byte.
     expect(snapshot(join(paths.worktreesDir, SHORT_ID_NAMED))).toEqual(handMadeBefore);
     expect(existsSync(worktreeTempDir(SHORT_ID_NAMED, NODE_A))).toBe(true);
     expect(existsSync(join(paths.worktreesDir, 'scratch', 'temp', 'note.txt'))).toBe(true);

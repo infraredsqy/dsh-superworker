@@ -163,9 +163,7 @@ describe('the escape hatches: --all, -a, and an explicit --status', () => {
   });
 
   it('the `=` spelling is the same option: a word outside the choices is refused, and a legal one filters', async () => {
-    // `--status=bogus` used to drop its value on the floor: the list came out empty, the word's own
-    // filter matched everything, and the whole table was printed with code 0. The choices the row
-    // declares are checked for both spellings.
+    // The choices the row declares are checked for both spellings of the option.
     const refused = await answer(['dag', 'list', '--status=bogus'], io());
     expect(refused.code).toBe(2);
     expect(refused.stdout).toBe('');
@@ -179,10 +177,8 @@ describe('the escape hatches: --all, -a, and an explicit --status', () => {
     // An empty `=` value is no status either.
     expect((await answer(['dag', 'list', '--status='], io())).code).toBe(2);
 
-    // The `=` spelling binds exactly the value it carries: the word after it is the line's own
-    // positional, not a second value of the option. Only the spaced spelling collects the words that
-    // follow (`--status todo shelved` above), the same way a single-value option's two spellings take
-    // the same one word.
+    // The `=` spelling binds exactly the value it carries; the word after it is the line's own
+    // positional, not a second option value. Only the spaced spelling collects the words that follow.
     const bound = await answer(['dag', 'list', '--status=todo', 'shelved'], io());
     expect(bound.code).toBe(2);
     expect(bound.stderr).toContain('unrecognized arguments: shelved');
@@ -217,7 +213,6 @@ describe('the page', () => {
     expect(page.stdout).toContain('--all');
     expect(page.stdout).toContain('-a');
     expect(page.stdout).not.toContain('Includes `completed` nodes at the end by default');
-    // The usage line carries the new flag beside the others.
     expect(page.stdout).toMatch(/usage: dag list[\s\S]*?\[--all\]/u);
   });
 });

@@ -9,17 +9,14 @@ import { describe, expect, it } from 'vitest';
  * - src carries no wording about a host or about the network; execution can only come in through
  *   the injected executor seam.
  *
- * Note: `\bspawn\b` matches whole words only -- an older record may still carry a `spawner` field,
- * written there by a different implementation of this pipeline; that field is data read tolerantly
- * and is not a policy key of this engine's. The bare verb spawn may not appear even once in the
- * code or the comments of the source.
- * **String literals do not count as source**: the plan the planning step hands back carries copied
- * call text (things like `dispatch <cycle>`), which is deliverable body, a sentence
- * for a reader, and has nothing to do with whether the engine launches processes; the shape that
- * really must be blocked -- a `spawn(` call -- is checked separately, before literals are stripped.
- * Writing the function name into a string key (`(process as any)['spawn'](...)`) is the same thing
- * in another shape: after stripping literals that key is gone, so the shape `['spawn']` /
- * `["spawn"]` is checked against the raw text as well.
+ * The bare verb spawn may not appear even once in the code or the comments of the source.
+ * `\bspawn\b` matches whole words only, so a data-shaped name a reader may carry (a `spawner`
+ * record field, read tolerantly) does not trip it. **String literals do not count as source**: the
+ * plan the planning step hands back carries copied call text (things like `dispatch <cycle>`) —
+ * deliverable body for a reader, nothing to do with whether the engine launches processes. The
+ * shape that really must be blocked — a `spawn(` call — is checked separately, before literals are
+ * stripped; writing the name into a string key (`(process as any)['spawn'](...)`) is the same thing
+ * in another shape, so `['spawn']` / `["spawn"]` is checked against the raw text as well.
  */
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));

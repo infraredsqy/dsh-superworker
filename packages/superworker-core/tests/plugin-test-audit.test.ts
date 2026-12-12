@@ -10,11 +10,10 @@ import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { makeLab, putSignal, stageCycle, type PluginLab } from './helpers/plugin-lab';
 
 /**
- * End to end for the test-audit plugin (the first real plugin in this repo): what gets installed
- * into the plugin dir is the very copy under `plugins/test-audit/`, and the plugin works out its
- * verdict itself before offer -- all four situations (over the line, switch off, no reading,
- * already deduped) are walked here through the public handle; here the invariants a reader can
- * see are pinned.
+ * End to end for the test-audit plugin: what is installed into the plugin dir is the very copy under
+ * `plugins/test-audit/`, and the plugin works out its verdict itself before offer — all four
+ * situations (over the line, switch off, no reading, already deduped) are walked here through the
+ * public handle, pinning the invariants a reader can see.
  *
  * Engine operations all land in a temp project root; home is walled into `_home` inside that root,
  * so machine-wide settings never touch the real machine.
@@ -27,10 +26,9 @@ const SHIPPED_CODE = fileURLToPath(new URL('../plugins/code', import.meta.url));
 /** The dedupe identity this metric hangs on a node — `metrics.test_seconds.method` in the declaration, spelled the same as the `inserted_by` cell it lands as. */
 const DEDUPE_IDENTITY = 'sw-test-audit';
 
-/** The mark that identifies this plugin. */
 const TITLE_HEAD = 'Maintenance:';
 
-/** Install this repo's copy into the temp project root, its `code` parent beside it: one plugin folder is its whole identity. */
+/** Install this repo's copy into the temp project root, its `code` parent beside it. */
 function installShipped(lab: PluginLab): string {
   const folder = join(lab.root, 'plugins', 'test-audit');
   cpSync(SHIPPED, folder, { recursive: true });
@@ -41,7 +39,7 @@ function installShipped(lab: PluginLab): string {
 /** The claim moment the staged line carries. */
 const SINCE = '2020-01-01T00:00:02Z';
 
-/** A handle for closing out: home walled into the temp project root, the plugin dir at the default `<root>/plugins`. */
+/** A close handle: home walled into the temp root, plugin dir at the default `<root>/plugins`. */
 function closer(lab: PluginLab) {
   return createConductorNamespace(lab.root, undefined, { homeDir: lab.home });
 }
@@ -83,15 +81,14 @@ describe('insertion at close: only over the line, one live node per cycle', () =
       expect(rows[0]!.title).toBe(
         "Maintenance: the default single-round verification wall clock (seconds) = 900s, over the line 300s",
       );
-      expect(rows[0]!.unassigned).toBeUndefined(); // it colored into c1's subgraph
+      expect(rows[0]!.unassigned).toBeUndefined();
       const record = await lab.superworker.ledger.dag.get(rows[0]!.id);
       expect(record!.status).toBe('todo');
       expect(record!.mode).toBe('auto');
       expect(record!.dependencies).toEqual([nodeId]);
       // The dedupe identity is the landed node's `inserted_by` cell: one live node per identity.
       expect(record!.inserted_by).toBe(DEDUPE_IDENTITY);
-      // The record carries no cell for the body: the node's text lives in spec.md alone, where the
-      // self-reference is the real id while the offer spoke of the placeholder.
+      // The record carries no cell for the body: the node's text lives in spec.md alone.
       expect(Object.keys(record!).sort()).toEqual([
         'created_at', 'dependencies', 'inserted_by', 'mode', 'status', 'title', 'updated_at',
       ]);
@@ -101,7 +98,6 @@ describe('insertion at close: only over the line, one live node per cycle', () =
       expect(text).toContain('`method: sw-test-audit`');
       expect(text).toContain("must be **below** 300s");
       expect(text).toContain(rows[0]!.id);
-      // The inserted node is c1's work now: the line's subgraph colored it in.
       const line = JSON.parse(readFileSync(join(lab.root, '.superworker', 'state.json'), 'utf8'))
         .cycles.find((cycle: { id: string }) => cycle.id === 'c1');
       expect(line.nodes).toContain(rows[0]!.id);
@@ -140,7 +136,6 @@ describe('insertion at close: only over the line, one live node per cycle', () =
       await lab.superworker.ledger.dag.add({ title: 'already open audit debt', inserted_by: DEDUPE_IDENTITY });
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toEqual([]);
-      // That debt stays on the graph by itself, waiting to be closed.
       const open = (await lab.superworker.ledger.dag.list()).find((row) => row.title === 'already open audit debt');
       expect(open!.status).toBe('todo');
     } finally {
@@ -156,7 +151,6 @@ describe('insertion at close: only over the line, one live node per cycle', () =
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toEqual([]);
 
-      // Once resolved (completed), a subsequent crossing inserts a new maintenance node normally.
       await lab.superworker.ledger.dag.setStatus(debt, 'completed');
       stageCycle(lab.root, 'c1', [nodeId]);
       putSignal(lab.root, 'c1', nodeId, { outputs: { reading: { test_seconds: 900 } } });
@@ -170,8 +164,8 @@ describe('insertion at close: only over the line, one live node per cycle', () =
   it('no line stated anywhere: nothing judged and nothing asked, the close goes on (a third-party declaration that states no factory number is not touched by this plugin)', async () => {
     const { lab, nodeId } = await seeded('sw-test-audit-', { reading: { test_seconds: 900 }, line: 'unset' });
     try {
-      /* The shipped declaration states 60 seconds, so "unstated" is laid down by taking that cell
-       * out of the copied folder: the number a plugin judges against has its one home there. */
+      /* The shipped declaration states a number, so "unstated" is staged by taking that cell out
+       * of the copied folder: the judged-against number has its one home there. */
       const path = join(lab.root, 'plugins', 'test-audit', 'plugin.json');
       const decl = JSON.parse(readFileSync(path, 'utf8')) as { knobs: Record<string, { default: unknown }> };
       decl.knobs.test_seconds_limit.default = null;
@@ -197,9 +191,9 @@ describe('switch and missing reading: the whole thing steps aside, and a missing
   });
 
   it('no reading cell on the handoff: nothing inserted, and a line of 0 still does not turn the missing number into 0', async () => {
-    // A line written as 0 (the ordinary write path never takes 0; here the record is laid down
-    // directly) is the only scene that separates "fill a missing reading with 0" from the rest:
-    // were it read as 0, 0 >= 0 would insert.
+    // A line written as 0 (the ordinary write path never takes 0; the record is laid down
+    // directly) is the only scene separating "fill a missing reading with 0" from the rest:
+    // 0 >= 0 would insert.
     const { lab, nodeId } = await seeded('sw-test-audit-', { line: 0 });
     try {
       const returned = await closer(lab).close({ cycle: 'c1', node: nodeId });
@@ -239,8 +233,8 @@ describe('switch and missing reading: the whole thing steps aside, and a missing
  * The declaration cell the plugin's own gate reads: with the reading's `source` taken out the metric
  * is not judged at all, so no invented source picks the ticket's number up through the host's
  * fallback. Such a declaration is also a declaration problem, so a real close never asks this plugin
- * (the runtime gate skips a folder that is not usable); the question is put to `offer` directly, the
- * way doctor's stand-in does.
+ * (the runtime gate skips an unusable folder); the question is put to `offer` directly, the way
+ * doctor's stand-in does.
  */
 
 /** Install this repo's copy and take `source` out of the reading's declaration cell. */

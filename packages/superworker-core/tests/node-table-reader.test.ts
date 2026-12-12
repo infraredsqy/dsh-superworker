@@ -58,7 +58,7 @@ function ideasPath(): string {
   return join(root, '.superworker', 'ideas.json');
 }
 
-/** Plant the whole ideas.json document as raw text: a hand merge, or a hand edit, is how a bad shape gets here. */
+/** Plant the whole ideas.json document as raw text (how a hand merge or hand edit gets here). */
 function plantDocument(body: string): void {
   writeFileSync(ideasPath(), body, 'utf8');
 }
@@ -74,20 +74,17 @@ async function refusalCodeOf(call: () => Promise<unknown>): Promise<string | nul
 }
 
 /**
- * Every verb that needs the graph, each one asking it once: the six readers the one reading replaced,
- * the three remaining read verbs on the graph (`info` / `context` / `specPath`), the nine verbs that
- * change the graph (they read the table under the lock, so a bad document stops them at the same
- * gate), the planner, the settings chain's node layer, the session book, the line verbs and the
- * check-up's record face.
+ * Every verb that needs the graph, each asking it once: the six readers, the three remaining read
+ * verbs (`info` / `context` / `specPath`), the nine graph-changing verbs (they read the table under
+ * the lock, so a bad document stops them at the same gate), the planner, the settings chain's node
+ * layer, the session book, the line verbs and the check-up's record face.
  *
- * The exception is not a list of names but a criterion: **a verb that meets an earlier gate first — the
- * layer gate, the line gate — answers that gate's code, and this matrix does not collect it**, because
- * its answer says nothing about the node table's reading. The line-gated ones this file leaves out are
- * `conductor.prepare` / `conductor.dispatchPreview` / `conductor.settlePreview`: with no active line to
- * work on, the line gate answers `cycle_not_found` before the graph is ever asked. The settings verbs
- * below meet no such gate here, and that is the declaration this file makes — `DECLARED` takes the whole
- * chain including the node layer, so `{ node }` reaches the reading; hence the read and both writes are
- * all collected.
+ * The exception is a criterion, not a list: a verb that meets an earlier gate (the layer gate, the
+ * line gate) answers that gate's code and is not collected, because its answer says nothing about
+ * the node table's reading. `conductor.prepare` / `conductor.dispatchPreview` /
+ * `conductor.settlePreview` are left out — with no active line, the line gate answers
+ * `cycle_not_found` before the graph is ever asked. The settings verbs meet no such gate:
+ * `DECLARED` takes the whole chain, so `{ node }` reaches the reading.
  */
 function graphVerbs(): Array<[string, () => Promise<unknown>]> {
   const superworker = open(root);
@@ -127,10 +124,8 @@ describe('a bad document is one refusal, wherever the graph is read', () => {
   it.each(['[]', '"x"', '123', 'null'])(
     'ideas.json is valid JSON but not an object (%s): every verb refuses with the same code',
     async (body) => {
-      // One session note on the book, so the listing gets past "there is no note to title" and really
-      // reaches the graph — a listing with nothing to read is no test of the table's reading. The note is
-      // required, not decoration: with no note planted, the listing reads the notes directory first and
-      // answers `[]` without ever reaching the table.
+      // One session note is required, not decoration: with none planted, the listing answers `[]`
+      // off an empty notes directory and never reaches the table at all.
       mkdirSync(join(root, '.superworker', 'meta', 'sessions'), { recursive: true });
       writeFileSync(
         join(root, '.superworker', 'meta', 'sessions', 'a.json'),
@@ -138,15 +133,14 @@ describe('a bad document is one refusal, wherever the graph is read', () => {
         'utf8',
       );
       plantDocument(body);
-      // The six writers in the matrix refuse *before* they touch the document: a bad shape is not
-      // repaired into an empty graph and written back, so the bytes are the ones that were planted.
+      // The writers refuse *before* touching the document: a bad shape is not repaired into an
+      // empty graph and written back.
       const planted = readFileSync(ideasPath(), 'utf8');
       const codes = new Map<string, string | null>();
       for (const [verb, call] of graphVerbs()) codes.set(verb, await refusalCodeOf(call));
 
-      // One answer for every reader: the reading's own code, not six different guesses.
+      // One answer for every reader.
       for (const [verb, code] of codes) expect(code, verb).toBe('parse_failure');
-      // Not one byte written: a refused write leaves the document exactly as it was planted.
       expect(readFileSync(ideasPath(), 'utf8')).toBe(planted);
     },
   );
@@ -162,7 +156,7 @@ describe('what a missing key reads as: one table, so every verb sees the same gr
   it('an absent nodes table is an empty graph to every verb, never a crash', async () => {
     plantDocument('{"some_other_section": {"kept": true}}');
 
-    // The reading fills the table in and carries the rest of the document back as it was.
+    // The reading fills the table in and carries the rest of the document back.
     const read = await readNodeTable(recordPaths(root));
     expect(read.nodes).toEqual({});
     expect(read.data.some_other_section).toEqual({ kept: true });
@@ -170,11 +164,9 @@ describe('what a missing key reads as: one table, so every verb sees the same gr
     expect(await open(root).ledger.dag.list()).toEqual([]);
     expect(await open(root).ledger.dag.validate()).toMatchObject({ ok: true, total: 0 });
     expect(await createSessionsNamespace(root).list()).toEqual([]);
-    // A node nobody owns the id of is not on the graph (this is the node layer's own word for it).
     const config = createConfigNamespace(root, { homeDir: home, declaredKnobs: DECLARED });
     expect(await refusalCodeOf(() => config.get('proj_depth', { node: 'a' }))).toBe('node_not_found');
-    // And a line cannot be started on an empty graph: the graph's own reading answers first — the
-    // opening id resolves against nothing.
+    // The graph's own reading answers first: the opening id resolves against nothing.
     await expect(createCyclesNamespace(root).start({ id: 'c1', nodes: ['a'] }))
       .rejects.toThrow('not found');
   });
@@ -197,8 +189,8 @@ describe('what a missing key reads as: one table, so every verb sees the same gr
   });
 
   it('a nodes cell that is not a table at all reads as an empty graph (never as index-keyed nodes)', async () => {
-    // An array is the shape a hand merge is most likely to leave here: reading it as a table would mint
-    // nodes named "0", "1", … off cells that were never node records.
+    // An array is the likeliest hand-merge shape here: reading it as a table would mint nodes
+    // named "0", "1", … off cells that were never node records.
     plantDocument('{"nodes": [{"title": "a"}, {"title": "b"}]}');
     expect((await readNodeTable(recordPaths(root))).nodes).toEqual({});
     expect(await open(root).ledger.dag.list()).toEqual([]);
@@ -237,10 +229,10 @@ describe('the table owns its keys: an inherited name is no node', () => {
   });
 
   it('an own `__proto__` key is a node on every verb: the one spelling whose assignment is special', async () => {
-    // `__proto__` is the one own key whose *assignment* on a plain object sets the prototype instead
-    // of creating a key. The reading owns it; every derivative below it (the graph layer's adjacency,
-    // reverse adjacency, the score tables, the cycle colouring) rebuilds a keyed table, and any one of
-    // those that accumulated into a plain `{}` would lose this node while its neighbours kept it.
+    // `__proto__` is the one own key whose *assignment* on a plain object sets the prototype
+    // instead of creating a key. Every derivative below the reading (adjacency, reverse adjacency,
+    // score tables, cycle colouring) rebuilds a keyed table; one accumulating into a plain `{}`
+    // would lose this node while its neighbours kept it.
     plantDocument(JSON.stringify({
       nodes: {
         ['__proto__']: { title: 'owned proto', status: 'todo', mode: 'auto', dependencies: [] },
@@ -253,13 +245,12 @@ describe('the table owns its keys: an inherited name is no node', () => {
     const sessions = createSessionsNamespace(root);
     const cycles = createCyclesNamespace(root);
 
-    // The read itself owns it, and every read verb answers from it.
     expect(Object.hasOwn((await readNodeTable(recordPaths(root))).nodes, '__proto__')).toBe(true);
     expect(await dag.get('__proto__')).toMatchObject({ title: 'owned proto' });
     const info = await dag.info('__proto__');
     expect(info).toMatchObject({ id: '__proto__', title: 'owned proto' });
-    // The two readings are numbers, per the record contract: a score table that dropped this node
-    // would hand back the empty object it inherited instead.
+    // The two readings are numbers per the record contract: a score table that dropped this node
+    // would hand back the empty object it inherited.
     expect(typeof info.urgency_level).toBe('number');
     expect(typeof info.importance_score).toBe('number');
     // `context` walks the graph layer's reverse adjacency, and it must answer, not throw.
@@ -278,7 +269,7 @@ describe('the table owns its keys: an inherited name is no node', () => {
     expect(await dag.validate()).toMatchObject({ ok: true, total: 2, status_counts: { todo: 2 } });
     expect(await sessions.show('__proto__')).toMatchObject({ node: '__proto__', title: 'owned proto' });
     expect(await config.get('proj_depth', { node: '__proto__' })).toEqual({ value: 6, source: 'builtin' });
-    // A line colors and pins it like any other node: the ranking it picks through is the same score tables.
+    // A line colors and pins it like any other node — the ranking runs over the same score tables.
     const line = await cycles.start({ id: 'c1', nodes: ['__proto__', 'real'] });
     expect(line.holding.map((cell) => cell.id)).toContain('__proto__');
   });
@@ -312,8 +303,8 @@ describe('the table owns its keys: an inherited name is no node', () => {
   });
 
   it('a cycle running through an own `__proto__` key is caught, like the same cycle spelled with any other id', async () => {
-    // Coloring a DFS in a plain `{}` never marks this node, so a real cycle through it read `ok: true`:
-    // the check-up certified a graph it had not walked.
+    // A DFS over a plain `{}` never marks this node, so a real cycle through it would read
+    // `ok: true` — the check-up certifying a graph it had not walked.
     plantDocument('{"nodes": {' +
       '"__proto__": {"title": "p", "status": "todo", "mode": "auto", "dependencies": ["real"]},' +
       '"real": {"title": "r", "status": "todo", "mode": "auto", "dependencies": ["__proto__"]}}}');
@@ -330,9 +321,9 @@ describe('the table owns its keys: an inherited name is no node', () => {
   });
 
   it('a write over a document carrying an own `__proto__` key keeps that cell on disk', async () => {
-    // Landing a record sorts its keys deeply, rebuilding every table: a rebuild into a plain `{}`
-    // assigns this key onto the prototype, so the node vanished from disk while the verb reported
-    // success — the claim `cycles.start` had just written pointed at a node that was gone.
+    // Landing a record sorts its keys deeply, rebuilding every table; a rebuild into a plain `{}`
+    // assigns this key onto the prototype, so the node would vanish from disk while the verb
+    // reported success.
     plantDocument(JSON.stringify({
       nodes: {
         ['__proto__']: { title: 'owned proto', status: 'todo', mode: 'auto', dependencies: [] },
@@ -343,17 +334,15 @@ describe('the table owns its keys: an inherited name is no node', () => {
     const dag = open(root).ledger.dag;
     expect(await dag.setStatus('__proto__', 'completed')).toMatchObject({ title: 'owned proto' });
 
-    // On disk: the cell is still a key of the table, and its bytes carry the spelling.
+    // On disk the cell is still a key of the table.
     const landed = JSON.parse(readFileSync(ideasPath(), 'utf8')) as { nodes: Record<string, unknown>; note_top: unknown };
     expect(Object.keys(landed.nodes)).toContain('__proto__');
     expect(readFileSync(ideasPath(), 'utf8')).toContain('"__proto__"');
-    // And it is still readable as a node, with the status the verb just wrote.
     expect(await dag.get('__proto__')).toMatchObject({ title: 'owned proto', status: 'completed' });
     expect(await dag.validate()).toMatchObject({ ok: true, total: 2 });
-    // The rest of the document is carried back as it was.
     expect(landed.note_top).toEqual({ kept: true });
 
-    // The same for a creating write: the new node lands beside it, it does not replace it.
+    // A creating write lands beside it; it does not replace it.
     await dag.add({ title: 'delta' });
     const afterAdd = JSON.parse(readFileSync(ideasPath(), 'utf8')) as { nodes: Record<string, unknown> };
     expect(Object.keys(afterAdd.nodes)).toContain('__proto__');

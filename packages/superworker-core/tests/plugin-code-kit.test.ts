@@ -9,9 +9,9 @@ import { guidesOf, loadPlugins, resolveGuidePath, usable } from '../src/plugins/
 
 /**
  * The shipped `code` kit plugin: three knobs (`code` / `test_tier` / `doc_sync`), each taking the
- * whole chain, with the factory values off / full / on. `test_tier` moved here from the engine's
- * own table, so the builtin list no longer knows it and only a workspace that carries the kit does.
- * The kit occupies no timing and claims no command: its declaration alone is the product.
+ * whole chain, with the factory values off / full / on. The builtin knob list carries none of the
+ * three — only a workspace that carries the kit can configure them. The kit occupies no timing and
+ * claims no command: its declaration alone is the product.
  */
 
 const SHIPPED = fileURLToPath(new URL('../plugins', import.meta.url));
@@ -55,8 +55,8 @@ describe('the shipped code kit plugin', () => {
     expect(await superworker.config.get('code')).toEqual({ value: 'off', source: 'project' });
     expect(await superworker.config.get('test_tier')).toEqual({ value: 'full', source: 'builtin' });
     expect(await superworker.config.get('doc_sync')).toEqual({ value: 'on', source: 'builtin' });
-    // The engine's own table alone no longer carries test_tier: without the kit installed the name
-    // is not configurable (that is what "migrated" means — one home, not two).
+    // The builtin table carries none of the three names: without the kit installed they are not
+    // configurable (that is what "migrated" means — one home, not two).
     const bare = knobSpecs();
     expect(Object.hasOwn(bare, 'test_tier')).toBe(false);
     expect(Object.hasOwn(bare, 'code')).toBe(false);

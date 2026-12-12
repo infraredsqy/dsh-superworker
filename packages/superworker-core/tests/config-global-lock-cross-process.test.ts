@@ -9,37 +9,28 @@ import { globalConfigPath } from '../src/paths.ts';
 import { SLOW } from './helpers/slow';
 
 /**
- * The machine layer ( `<home>/.superworker/config.json` ) is one record file with one writer at a time, across
- * processes too — the same rule the project tree's records live under, on a file that belongs to no
- * project tree. Its lock is the machine record directory's own ledger lock
- * (`<home>/.superworker/meta/ledger.lock`): the same protocol and a file of its own, never the project's.
+ * The machine layer (`<home>/.superworker/config.json`) is one record file with one writer at a
+ * time, across processes too — the same rule the project tree's records live under, on a file that
+ * belongs to no project tree. Its lock is the machine record directory's own ledger lock
+ * (`<home>/.superworker/meta/ledger.lock`), never the project's.
  *
- * The overlap is brought about for real, and nothing here leans on a pause: a worker takes the
- * machine lock, snapshots `{}` — the stale reading — and announces `HELD`, and it will not write or
- * let go until this process tells it to. This process then runs its real `set --global` and, instead
- * of hoping it lands inside a fixed window, **waits for the write path to be refused by that lock**:
- * the stub below counts the `open(lock, 'wx')` attempts that come back `EEXIST`. Two refusals are a
- * whole retry cycle of the acquire loop, and they can only happen while the holder has the file — a
- * write that never asks the lock lands without a single refusal (that is the red side). Only then is
- * the holder told to write. Both keys in the file afterwards witness the ordering: the stale
- * snapshot went down first, and the second writer read the fresh file inside the lock instead of
- * rewriting its own stale reading over it.
+ * The overlap is real, nothing leans on a pause: a worker holds the lock with a stale `{}` snapshot
+ * and announces `HELD` until told to write, while this process's real `set --global` waits for the
+ * lock to refuse its `open(lock, 'wx')` twice — a whole retry cycle, possible only while the holder
+ * has the file. The keys left in the file afterwards witness the ordering: the stale snapshot went
+ * down first, and the second writer read the fresh file inside the lock.
  */
 
 const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
 
-// The worker loads src's .ts: --experimental-strip-types exists from 22.6 on (enough for TS that is
-// nothing but type annotations), 23.6+/24+ load it natively; only 22.0–22.5, which truly has no
-// flag, skips the case.
+// The worker loads src's .ts: native from 23.6+/24+, --experimental-strip-types from 22.6 on
+// (enough for TS that is nothing but type annotations); only 22.0–22.5 has no flag and skips.
 const workerLoadsTs = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 6);
 
 /**
- * Every `open(…, 'wx')` that was refused because the file was already there, in this process.
- *
- * The count lives here because the mock above is hoisted above every case; what a case waits on is
- * still its own — `beforeEach` empties this list, so "refused twice" can only ever be counted from
- * the case that is asking. Left across cases, a second case would start with the first one's
- * refusals in hand and read as blocked before it had waited at all.
+ * Every `open(…, 'wx')` refused with EEXIST, in this process. Lives here because the mock is
+ * hoisted above every case; `beforeEach` empties it so each case counts only its own refusals —
+ * carried over, a later case would read as blocked before it had waited at all.
  */
 const refusals = vi.hoisted(() => {
   const paths: string[] = [];
@@ -60,8 +51,8 @@ const refusals = vi.hoisted(() => {
   return { paths, waiters, notify, reset };
 });
 
-// The one seam this case needs: an exclusive creation meeting a file that is already there. It
-// records the refusal and then rethrows — nothing about the call itself is changed.
+// The one seam this needs: record an exclusive creation's EEXIST refusal, then rethrow — the
+// call itself is unchanged.
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   const open = actual.open as (path: string, flags?: string, mode?: number) => Promise<unknown>;
@@ -91,8 +82,6 @@ beforeEach(() => {
   mkdirSync(join(root, '.superworker'), { recursive: true });
   home = join(root, '_home');
   workers = [];
-  // Each case counts its own refusals: a list carried over from the case before would make the wait
-  // below answer for work this case never saw.
   refusals.reset();
 });
 
@@ -112,7 +101,6 @@ interface WorkerResult {
 }
 
 interface RunningWorker {
-  /** Settles when the process is gone. */
   readonly done: Promise<WorkerResult>;
   /** Resolves once the worker's stdout carries this text (the worker prints its own handshake). */
   readonly whenOutput: (needle: string) => Promise<void>;
@@ -121,8 +109,7 @@ interface RunningWorker {
 }
 
 function startWorker(args: string[]): RunningWorker {
-  // Below 24 a .ts file will not load without the flag (native support starts at 23.6+); from 22.6
-  // on, --experimental-strip-types is enough.
+  // Below 24 a .ts file will not load without the flag; from 22.6 on the strip-types flag is enough.
   const loadTsArgs = nodeMajor < 24 ? ['--experimental-strip-types'] : [];
   const child = spawn(process.execPath, [...loadTsArgs, workerPath, ...args], { windowsHide: true });
   workers.push(child);
@@ -172,15 +159,11 @@ function startWorker(args: string[]): RunningWorker {
   return { done, whenOutput, send };
 }
 
-/** The machine layer's lock file: the machine record directory's own ledger lock. */
 function machineLock(): string {
   return join(home, '.superworker', 'meta', 'ledger.lock');
 }
 
-/**
- * Resolve once the write path has been refused by `path` `count` times — the acquire loop ran a
- * whole retry cycle and is still waiting. Resolves to `'blocked'`.
- */
+/** Resolve once `path` has refused the write `count` times — a whole retry cycle, still waiting. */
 function whenLockRefuses(path: string, count: number): Promise<'blocked'> {
   const wanted = resolve(path);
   return new Promise<'blocked'>((done) => {
@@ -192,8 +175,8 @@ function whenLockRefuses(path: string, count: number): Promise<'blocked'> {
 describe.skipIf(!workerLoadsTs || !SLOW)('two processes writing the machine layer', () => {
   it('a write held through its read → write window makes the other process wait: both keys are in the file', async () => {
     const config = createConfigNamespace(root, { homeDir: home });
-    // The slow writer takes the machine lock, snapshots `{}`, and announces HELD; it writes its
-    // snapshot and lets go only when told to, so the window is as wide as this case needs.
+    // 'slow' takes the machine lock with a stale `{}` snapshot, announces HELD, and writes and
+    // releases only when told — the read→write window stays open as long as this case needs.
     const holder = startWorker(['slow', home]);
     await holder.whenOutput('HELD');
     // While it is held, the lock file is the machine record directory's own — not a project tree's.

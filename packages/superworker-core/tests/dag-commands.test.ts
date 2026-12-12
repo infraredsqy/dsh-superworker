@@ -38,7 +38,7 @@ describe('add: registering a node', () => {
       dependencies: [],
     });
     expect(plain.weight).toBeUndefined();
-    // A person-added node carries no `inserted_by`: that cell is a plugin's signature alone.
+    // A person-added node carries no `inserted_by`: that cell is a plugin's signature.
     expect(plain.inserted_by).toBeUndefined();
     expect(plain.created_at).toBe(plain.updated_at);
     expect(plain.created_at).toMatch(MICRO_SHAPE);
@@ -60,9 +60,9 @@ describe('add: registering a node', () => {
     const node = await superworker.ledger.dag.add({ title: 'the one with a directory' });
     const dir = join(root, '.superworker', 'nodes', node.id);
     expect(existsSync(dir)).toBe(true);
-    // The absence of the file is how "no requirements written yet" is expressed: add pre-creates no spec.md.
+    // Absence of the file expresses "no requirements written yet": add pre-creates no spec.md.
     expect(existsSync(join(dir, 'spec.md'))).toBe(false);
-    // The location is known before the file exists: specPath asks the layout, not the disk.
+    // specPath asks the layout, not the disk.
     const specPath = await superworker.ledger.dag.specPath(node.id);
     expect(specPath).toBe(join(dir, 'spec.md').split('\\').join('/'));
   });
@@ -78,8 +78,8 @@ describe('add: registering a node', () => {
 
   it('a dependency spelling that is only an inherited key (toString) is not a node: the add is refused and the graph keeps no trace', async () => {
     // The node table is a plain object: a membership test that walked the prototype would read
-    // `toString` as a member and let an edge to a phantom node land. The check owns the table, so
-    // the spelling refuses like any other name the graph has never heard of.
+    // `toString` as a member and let a phantom edge land; the check owns the table, so the
+    // spelling refuses like any unknown name.
     await expect(
       superworker.ledger.dag.add({ title: 'phantom edge', depends_on: ['toString'] }),
     ).rejects.toThrow('dependency toString not found');
@@ -149,7 +149,7 @@ describe('link / unlink: dependency edges', () => {
       superworker.ledger.dag.link(node.id, [first.id, 'missing']),
     ).rejects.toThrow('node missing not found');
     const afterRefusal = await superworker.ledger.dag.get(node.id);
-    // Nothing of the refused batch is written: not the timestamp, and not the edge that did resolve.
+    // Nothing of the refused batch is written — not the timestamp, not the edge that did resolve.
     expect(afterRefusal!.dependencies).toEqual([first.id, second.id]);
     expect(afterRefusal!.updated_at).toBe(stale);
   });
@@ -168,7 +168,7 @@ describe('link / unlink: dependency edges', () => {
     expect(after!.updated_at > b.updated_at).toBe(true);
 
     const stale = after!.updated_at;
-    await superworker.ledger.dag.unlink(b.id, a.id); // the edge is already gone and the node is still there: a no-op
+    await superworker.ledger.dag.unlink(b.id, a.id);
     const final = await superworker.ledger.dag.get(b.id);
     expect(final!.updated_at).toBe(stale);
   });
@@ -198,7 +198,8 @@ describe('setStatus / approve / revive: the three states and delivery', () => {
     const back = await superworker.ledger.dag.setStatus(node.id, 'todo');
     expect(back.status).toBe('todo');
     expect(back.completed_at).toBeUndefined();
-    // A key that was approved is not dropped by leaving completed: whether the approval still counts is for the criterion to say, not for the writing side.
+    // Leaving completed never drops approved_at: whether an approval still counts is the
+    // criterion's question, not the writer's.
     expect(back.approved_at).toBeUndefined();
   });
 
@@ -249,7 +250,6 @@ describe('remove: taking a node away', () => {
     await expect(superworker.ledger.dag.remove(a.id)).rejects.toThrow(
       new RegExp(`the following nodes depend on this node:\\s*${b.id}\\s+dependent`),
     );
-    // The graph as it was: both nodes are there, and so is the edge.
     expect(await superworker.ledger.dag.get(a.id)).not.toBeNull();
 
     await superworker.ledger.dag.remove(a.id, { force: true });
@@ -273,7 +273,7 @@ describe('remove: taking a node away', () => {
     await superworker.ledger.cycles.hold('line-rm', node.id);
     await superworker.ledger.dag.remove(node.id);
     const line = await superworker.ledger.cycles.show('line-rm');
-    // A line that colored nothing but this node keeps no `nodes` key at all: absent is the empty subgraph.
+    // Absent is the empty subgraph: a line that colored nothing keeps no `nodes` key.
     expect(line.nodes).toBeUndefined();
     expect(line.holding).toEqual([]);
   });
@@ -287,17 +287,16 @@ describe('remove: taking a node away', () => {
 
     await superworker.ledger.dag.remove(walked.id);
     const line = await superworker.ledger.cycles.show('line-path');
-    // The history is history, but a step naming a node the graph no longer holds is a reference to
-    // nothing: it goes with the node, and the record on disk does not cite the id any more.
+    // A path step naming a node the graph no longer holds is a reference to nothing: it goes with
+    // the node, and the record on disk does not cite the id any more.
     expect(line.path).toEqual([]);
     expect(readFileSync(join(root, '.superworker', 'state.json'), 'utf8')).not.toContain(walked.id);
   });
 
   it('a record that cannot be read refuses the whole call: the node stays, and the line account is not rewritten', async () => {
-    // Taking the id out of the subgraphs and rosters is part of taking the node away, so a line
-    // account that cannot be read refuses the call before a byte moves (the refusal is stated in
-    // `docs/api.md`). A node removed with its lines still naming it is the dangling record `doctor`
-    // goes on reporting.
+    // Taking the id out of the subgraphs and rosters is part of taking the node away, so an
+    // unreadable line account refuses the call before a byte moves (stated in `docs/api.md`);
+    // a node removed with lines still naming it is the dangling record `doctor` reports.
     const node = await superworker.ledger.dag.add({ title: 'kept because the lines cannot be read' });
     await superworker.ledger.cycles.create({ id: 'line-broken', title: 'the line' });
     await superworker.ledger.cycles.attach('line-broken', node.id);
@@ -333,7 +332,8 @@ describe('get / specPath: single-node reads', () => {
     const node = await superworker.ledger.dag.add({ title: 'findable' });
     expect((await superworker.ledger.dag.get(node.id.slice(0, 8)))!.title).toBe('findable');
     const other = await superworker.ledger.dag.add({ title: 'another' });
-    // Two ids sharing a prefix is very unlikely; if it really happens this case turns red by itself, and then the case gets another node.
+    // Two ids sharing a prefix is very unlikely; if it happens this case turns red on its own
+    // and gets another node.
     const prefix = commonPrefix(node.id, other.id);
     if (prefix.length > 0) {
       await expect(superworker.ledger.dag.get(prefix)).rejects.toThrow('matches multiple nodes');
@@ -358,7 +358,7 @@ describe('the init gate: a `.superworker` that was never init-ed gets not one by
 });
 
 describe('whole-file read-modify-write of ideas.json: other top-level keys stay as they are', () => {
-  /** Fold an outside top-level key into ideas.json by hand (the shape a hand merge or a stray section lands in). */
+  /** Plant an outside top-level key into ideas.json by hand (the shape a hand merge lands in). */
   async function plantForeignKey(): Promise<void> {
     const ideasJson = join(root, '.superworker', 'ideas.json');
     const data = JSON.parse(readFileSync(ideasJson, 'utf8')) as Record<string, unknown>;
@@ -386,7 +386,7 @@ describe('whole-file read-modify-write of ideas.json: other top-level keys stay 
     await superworker.ledger.dag.remove(node.id);
     expect(readIdeasFile().hand_merged).toEqual({ keep: 'me', nested: { v: 1 } });
 
-    // The nodes table is taken away whole (the shape a hand edit breaks it into): the next write puts it back and outside keys stay as they were.
+    // The nodes table taken away whole: the next write puts it back, outside keys stay.
     const ideasJson = join(root, '.superworker', 'ideas.json');
     const data = JSON.parse(readFileSync(ideasJson, 'utf8')) as Record<string, unknown>;
     delete data.nodes;

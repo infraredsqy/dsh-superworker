@@ -195,7 +195,7 @@ describe('start: make a cycle, color its opening nodes in, and pin the ready one
     const statePath = join(root, '.superworker', 'state.json');
     expect(JSON.parse(readFileSync(statePath, 'utf8')).current).toBe('main');
     expect((await superworker.ledger.cycles.current())!.id).toBe('main');
-    // The pointer names the line even when it holds nothing: the default is explicit now.
+    // The pointer names the line even when it holds nothing: the default is explicit.
     await superworker.ledger.cycles.close('main', { node: node.id, result: 'completed' });
     expect((await superworker.ledger.cycles.current())!.id).toBe('main');
     // A hand-edited pointer naming a line that is not there falls back to the derivation.
@@ -421,9 +421,8 @@ describe('policy: the cycle\'s own policies', () => {
   });
 
   it('the number spellings are one gate on both sides: 1_000 written lands as 1000 and reads back the same', async () => {
-    // The line policy's integer gate is the settings chain's own (`parseConfigValue`), so a write that
-    // takes a spelling is a read that takes it — `1_000` used to be refused on the write and skipped
-    // on the read, two grammars that could drift apart.
+    // The line policy's integer gate is the settings chain's own (`parseConfigValue`): a write
+    // that takes a spelling is a read that takes it.
     await superworker.ledger.cycles.create({ id: 'main' });
     expect(await superworker.ledger.cycles.setPolicy('main', 'parallel', '1_000')).toEqual({
       when_shelved: 'stop',

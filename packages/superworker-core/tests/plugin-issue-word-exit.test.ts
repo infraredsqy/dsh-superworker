@@ -12,13 +12,12 @@ import type { WordsIO } from '../src/words/types';
  * How one `issue …` line ends, at the words layer: the two endings the plugin's own header speaks of.
  *
  * A **usage error** — the verb is unknown, the flag is not one this verb takes, the positional count is
- * wrong, the value misses a closed set, a flag the verb requires was left out, the value is of the wrong
- * shape — carries `code: 2`, the same code the core's own parser answers a refused line with, and prints
- * the usage spelling instead of being folded into `main failed`. Any other failure is about the pool
- * rather than the line, carries no code, and keeps that fold at `1`.
- * Turning a thrown refusal into an exit code is this round's new seam: `main` could already hand a number
- * back, and now a thrown error carrying exactly `code: 2` does too — a number other than 2 is not a code
- * this seam carries, and folds to 1 the way a refusal with no code does.
+ * wrong, the value misses a closed set, a required flag left out, the value of the wrong shape —
+ * carries `code: 2`, the same code the core's own parser answers a refused line with, and prints the
+ * usage spelling instead of folding into `main failed`. Any other failure is about the pool rather
+ * than the line, carries no code, and keeps that fold at `1`. A refusal can also reach the exit as a
+ * thrown error carrying exactly `code: 2`; a number other than 2 is not a code this seam carries and
+ * folds to 1, the way a refusal with no code does.
  *
  * Engine work lands in a temp project root, with this repo's plugin copied into it as it is.
  */

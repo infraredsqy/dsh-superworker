@@ -44,8 +44,7 @@ async function station(io: WordsIO): Promise<string> {
   await call(io, ['dag', 'add', 'the first node']);
   await call(io, ['dag', 'add', 'the second node']);
   const ids = graphIds(io);
-  // The start colors both in and pins the ready head (the cap defaults to one): one in hand, one
-  // waiting in the subgraph for the close to refill the slot with.
+  // The start colors both in and pins the ready head (the cap defaults to one).
   await call(io, ['cycle', 'start', 'c1', '--nodes', ids.join(',')]);
   return ids[0]!;
 }
@@ -71,7 +70,6 @@ describe('hold: the claim step, a verb of its own', () => {
     expect(batch.stdout).toContain(`CURRENT_NODE: c1 → ${a}`);
     expect(batch.stdout).toContain(`HOLDING   : c1 → ${b}`);
     expect(state(io).holding.map((item: { id: string }) => item.id)).toEqual([a, b]);
-    // The claim colored both into the line's subgraph; c stays unassigned.
     expect(state(io).nodes).toEqual([a, b]);
     await call(io, ['hold', a!, '--cycle', 'c1']);
     expect(state(io).holding.map((item: { id: string }) => item.id)).toEqual([a, b]);
@@ -87,7 +85,6 @@ describe('hold: the claim step, a verb of its own', () => {
     await call(io, ['hold', a!, '--cycle', 'c1']);
     const refused = await answer(['hold', a!, b!, '--cycle', 'c2'], io);
     expect(refused.code).toBe(1);
-    // The claim colored it into c1's subgraph, and the refusal names that ownership.
     expect(refused.stderr).toMatch(/already (colored into|held by) cycle "c1"/);
     const c2 = JSON.parse(readFileSync(join(io.root, '.superworker', 'state.json'), 'utf8'))
       .cycles.find((cycle: { id: string }) => cycle.id === 'c2');
@@ -146,7 +143,7 @@ describe('the standard flow: plan, hold, dispatch', () => {
     expect(plan.action).toBe('open_node');
     await call(io, ['hold', plan.node_id, '--cycle', 'c1']);
     expect(state(io).holding.map((item: { id: string }) => item.id)).toEqual([plan.node_id]);
-    // The claim wrote the hand only: the material has not landed yet.
+    // The claim wrote the hand only: the material lands at dispatch.
     expect(existsSync(join(root, '.superworker', 'meta', 'launch', 'c1', plan.node_id, 'prompt.txt'))).toBe(false);
     await call(io, ['dispatch', 'c1']);
     const launch = join(root, '.superworker', 'meta', 'launch', 'c1', plan.node_id);
@@ -210,7 +207,7 @@ describe('a record that cannot be read: every word answers its own tier', () => 
     expect(advance.code).toBe(2);
     const dispatch = await answer(['dispatch', 'c1'], io);
     expect(dispatch.code).toBe(3);
-    // One corrupted record, four answers, and not one byte of it rewritten by any of the words.
+    // Not one byte of the corrupted record rewritten by any of the words.
     expect(readFileSync(join(root, '.superworker', 'state.json'), 'utf8')).toBe(broken);
   });
 });
@@ -222,8 +219,7 @@ describe('dag update: the word that names no change', () => {
     await call(io, ['dag', 'add', 'the first node']);
     const [id] = graphIds(io);
     const before = readFileSync(join(root, '.superworker', 'ideas.json'), 'utf8');
-    // No flag at all: a line this word cannot take. It is a refusal, never a success code carrying
-    // an error sentence (the shape this word used to answer with).
+    // No flag at all: a refusal with its own sentence, never a success code carrying an error.
     const refused = await answer(['dag', 'update', id!], io);
     expect(refused.stdout).toBe('');
     expect(refused.code).toBe(2);
@@ -238,9 +234,8 @@ describe('dag update: the word that names no change', () => {
     const [id] = graphIds(io);
     const refused = await answer(['dag', 'update', id!], io);
 
-    // The sentence's own option list, and the row the parser actually reads: one repair, one place. The
-    // list is derived from the table rather than restated, so a flag that leaves the word leaves the
-    // sentence with it — and a flag that only ever existed in the sentence (the retired `--desc`) has
+    // The sentence's option list is derived from the table the parser reads — one repair, one
+    // place: a flag that leaves the word leaves the sentence with it. The retired `--desc` has
     // nothing in the table to match.
     const named = [...refused.stderr.matchAll(/(?<![\w-])(--[a-z][a-z-]*)/gu)].map((match) => match[1]!);
     const carried = (COMMAND_ROWS['dag update']?.options ?? [])
@@ -263,7 +258,6 @@ describe('cycle add: taking an unassigned node in', () => {
     const line = state(io);
     expect(line.nodes).toEqual([a, b]);
     expect(line.holding).toEqual([]);
-    // The rows stopped reading unassigned: the line owns them now.
     const listed = JSON.parse((await call(io, ['dag', 'list'])).stdout) as Array<{ id: string; unassigned?: true }>;
     expect(listed.every((row) => row.unassigned === undefined)).toBe(true);
 
@@ -293,8 +287,8 @@ describe("the caller's session anchors the line", () => {
   it('an anchor that cannot land changes no answer: the word still speaks for its own work', async () => {
     const { root, io } = project();
     await call(io, ['init']);
-    // The anchor's folder taken by a file: the note cannot be written there, and the word's own
-    // answer — the line it created — is exactly what it says with the note landing.
+    // The anchor's folder taken by a file: the note cannot land, and the word's own answer is
+    // exactly what it says with the note landing.
     writeFileSync(join(root, '.superworker', 'meta', 'routes'), '', 'utf8');
     const said = await answer(['cycle', 'create', 'c2'], { ...io, callerSession: 'session-caller' });
     expect(said.code).toBe(0);
@@ -319,11 +313,10 @@ describe('the engine and the words agree', () => {
 
 describe('the word table: the listing and the route table are the same words', () => {
   it('every verb and group the top lists is a row the router answers, and no row goes unlisted', () => {
-    // The listing prints the top; the router routes the rows. The flat rows spell a group's verb
-    // with a space, so the space-less keys are the top verbs. The two self words (`doctor`,
-    // `version`) are rows without a verbs line of their own (the `the tool itself:` block prints
-    // them), so the guard reads those rows with the two taken out. A word added to the rows but
-    // not the top fails here instead of routing in silence.
+    // Flat rows spell a group's verb with a space, so the space-less keys are the top verbs; the
+    // two self words (`doctor`, `version`) are rows without a verbs line of their own and are read
+    // with those taken out. A word added to the rows but not the top fails here instead of routing
+    // in silence.
     const selfWords = CORE_SELF_VERBS.map(([word]) => word);
     const routed = Object.keys(COMMAND_ROWS).filter((word) => !word.includes(' ') && !selfWords.includes(word));
     expect([...routed].sort()).toEqual([...TABLE_TOP.verbs].sort());
@@ -354,7 +347,6 @@ describe('the group line: the words in front of the verb are the group\'s own', 
     const refused = await answer(['cycle', '--bogus', 'create', 'x'], io);
     expect(refused.code).toBe(2);
     expect(refused.stderr).toContain('unrecognized arguments: --bogus');
-    // The verb was not run: nothing answered for `create`.
     expect(refused.stdout).toBe('');
   });
 });

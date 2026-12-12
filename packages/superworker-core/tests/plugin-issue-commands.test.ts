@@ -528,9 +528,9 @@ describe('mark / search / export_plan: the three helpers for closing out', () =>
 
 describe('record cells: the registry is the one place an unstated cell gets its value', () => {
   it('a record stating no severity / status cell shows the registry fallback in search and export_plan, not a per-site handwriting', async () => {
-    // The shipped fallback happens to be the very string the old per-site handwriting used ('?'),
-    // which could not tell the two readings apart — so the probe gives the registry a different
-    // value, and both readers have to follow it (a call site that still hand-defaults stays '?').
+    // The shipped fallback coincides with a naive hand-default ('?'), which could not tell the
+    // two readings apart — so the probe gives the registry a different value, and both readers
+    // have to follow it (a call site that still hand-defaults stays '?').
     const keep = { severity: CELL_FALLBACK.severity, status: CELL_FALLBACK.status };
     CELL_FALLBACK.severity = 'unrated';
     CELL_FALLBACK.status = 'unsettled';
@@ -567,7 +567,7 @@ describe('the gates of the command surface', () => {
     expect(await out(['status', '-h'])).toBe(page);
     // A page, not a run: `update` would refuse a ghost id if it ran.
     expect(await out(['update', 'ghost', '--help'])).toBe(page);
-    // Without the flag the verb runs as before and answers its own reading.
+    // Without the flag the verb runs and answers its own reading.
     expect(JSON.parse(await out(['status']))).toHaveProperty('by_status');
   });
 

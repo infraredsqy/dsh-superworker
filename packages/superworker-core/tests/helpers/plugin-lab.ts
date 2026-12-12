@@ -20,10 +20,10 @@ export interface PluginLab {
   /** Write one plugin folder: a declaration (object or raw text) plus any number of accompanying files. */
   plugin(name: string, decl: unknown, files?: Record<string, string>): string;
   /**
-   * Stage one line record in state.json — `stageCycle` on this lab's root. The items it holds come
-   * along and (unless `nodes` says otherwise, passed as an array the way earlier cases did) they are
-   * its subgraph too; an options object carries the rest (`since`, `policies`, `path`). The `status`
-   * key stays legacy on purpose: the reading must tolerate a record that carries it.
+   * Stage one line record in state.json — `stageCycle` on this lab's root. The holding is the
+   * subgraph too unless `nodes` says otherwise; an options object carries the rest (`since`,
+   * `policies`, `path`). The `status` key stays legacy on purpose: the reading must tolerate a
+   * record that carries it.
    */
   cycle(id: string, holding: readonly string[], extra?: readonly string[] | CycleStageOptions): void;
   cleanup(): void;
@@ -173,14 +173,12 @@ export function dispatchBlockDecl(overrides: Record<string, unknown> = {}): Reco
 
 /**
  * The plugin context one door is asked with, for the tests that call a door directly instead of
- * going through a round: a scene with no line, no node, no ticket, no target and an empty graph, the
- * engine's own `projectRootOf`, an empty knobs chain and no readings, and the record base the host
- * hands in (`pluginBase()`).
- *
- * The stand-in is one spelling in one place: a door that starts reading a new cell of the context
- * then does not turn every hand-built context red at once — the defaults answer, and a test names
- * only the cells its judgement is about. `root` defaults to a directory that need not exist: a cell
- * a test does not ask for is never touched.
+ * going through a round: an empty scene (no line, no node, no ticket, no target, empty graph), the
+ * engine's own `projectRootOf`, an empty knobs chain, no readings, and the host's record base
+ * (`pluginBase()`). One spelling in one place: a door that starts reading a new context cell does
+ * not turn every hand-built context red at once — the defaults answer, and a test names only the
+ * cells its judgement is about. `root` defaults to a directory that need not exist: a cell a test
+ * does not ask for is never touched.
  */
 export function fakeContext(overrides: Partial<PluginContext> = {}): PluginContext {
   const root = overrides.root ?? join(tmpdir(), 'superworker-fake-context');

@@ -3,10 +3,9 @@ import { microTimestampOf, nowMicro, nowSeconds, secondsTimestampOf } from '../s
 
 /**
  * Timestamp-shape invariants: the micro spelling is legal, strictly increasing within the process,
- * and its microsecond tail comes from a real microsecond clock (no longer always the 000 of a
- * millisecond times a thousand). The seconds form (the "now" of cycles, handoffs, instructions and
- * session notes) is truncated to the second. Only invariants are locked — the concrete readings
- * follow the wall clock and are not.
+ * and its microsecond tail comes from a real microsecond clock. The seconds form (the "now" of
+ * cycles, handoffs, instructions and session notes) is truncated to the second. Only invariants are
+ * locked — the concrete readings follow the wall clock and are not.
  */
 
 const MICRO_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;

@@ -9,13 +9,12 @@ import type { WordsIO } from '../src/words/types';
 import { closeInsertDecl, dispatchBlockDecl, makeLab } from './helpers/plugin-lab';
 
 /**
- * The rehearsal: `--dry-run` on the two words whose effect leaves the records (`settle`, `dispatch`), the
- * engine reads behind them (`settlePreview` / `dispatchPreview`), and the obligation a plugin's timing owes
- * (`offer_preview` / `check_preview`).
- *
- * The lock here is the invariant, not the wording: a rehearsal writes not one record byte, claims nothing and
- * opens nothing; a plugin that ships no preview is named in a WARNING and skipped; and a rehearsal of a call
- * that would be refused says so with the same non-zero code.
+ * The rehearsal: `--dry-run` on the two words whose effect leaves the records (`settle`, `dispatch`),
+ * the engine reads behind them (`settlePreview` / `dispatchPreview`), and the obligation a plugin's
+ * timing owes (`offer_preview` / `check_preview`). The lock here is the invariant, not the wording:
+ * a rehearsal writes not one record byte, claims nothing and opens nothing; a plugin that ships no
+ * preview is named in a WARNING and skipped; and a rehearsal of a call that would be refused says so
+ * with the same non-zero code.
  */
 
 const dirs: string[] = [];

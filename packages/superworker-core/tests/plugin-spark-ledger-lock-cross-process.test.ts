@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-// The surface under test is the plugin folder's own implementation (the very files the host loads
-// by path), plus the worker fixture that runs it in a second process. The record base the plugin
-// takes its mechanics from is handed in the way the host hands it in.
+// The surface under test is the plugin folder's own implementation (the files the host loads by
+// path), plus the worker fixture that runs it in a second process; the record base is handed in
+// the way the host hands it in.
 import { pluginBase } from '../src/plugins/base';
 import { sparksLockPath } from '../plugins/spark/tools/storage.mjs';
 import { SLOW } from './helpers/slow';
@@ -15,17 +15,15 @@ import { SLOW } from './helpers/slow';
  * The spark pool's one-writer rule **across processes**, and its recovery from a holder that died.
  *
  * The in-process queue is `plugin-spark-ledger-lock.test.ts`; this file pins the other half: two
- * processes each parking one spark must both be in the pool. The overlap is brought about for real —
- * a worker takes the lock, snapshots the pool, announces `HELD`, and only writes after a pause; the
- * second process starts during that pause. Without the lock file the second write lands inside the
- * window and the first snapshot puts it back out; with it, the second process waits. The same pause
- * is opened from **both** sides in the second case, so neither the test's start order nor a lucky
- * scheduling gap can stand in for the lock.
- *
- * The crash case is the residue half of the same contract: a worker that dies mid-write leaves a
- * temporary file and the lock file behind, the pool itself is untouched, and — once the lock file is
- * cleared, the one recovery step the lock error's own sentence describes — the next process writes
- * normally.
+ * processes each parking one spark must both land in the pool. The overlap is real — a worker takes
+ * the lock, snapshots the pool, announces `HELD`, and only writes after a pause; the second process
+ * starts during that pause. Without the lock file the second write lands inside the window and the
+ * first snapshot puts it back out; with it, the second process waits. The same pause is opened from
+ * **both** sides in the second case, so neither start order nor a lucky scheduling gap stands in
+ * for the lock. The crash case is the residue half of the same contract: a worker that dies
+ * mid-write leaves a temporary file and the lock file behind, the pool untouched — and once the
+ * lock file is cleared, the one recovery step the lock error's sentence describes, the next process
+ * writes normally.
  */
 
 const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
@@ -59,15 +57,13 @@ interface WorkerResult {
 }
 
 interface RunningWorker {
-  /** Settles when the process is gone. */
   readonly done: Promise<WorkerResult>;
   /** Resolves once the worker's stdout carries this text (the worker prints its own handshake). */
   readonly whenOutput: (needle: string) => Promise<void>;
 }
 
 function startWorker(args: string[]): RunningWorker {
-  // Below 24 a .ts file will not load without the flag (native support starts at 23.6+); from 22.6
-  // on, --experimental-strip-types is enough.
+  // Below 24 a .ts file will not load without the flag; from 22.6 on the strip-types flag is enough.
   const loadTsArgs = workerLoadsTs && nodeMajor < 24 ? ['--experimental-strip-types'] : [];
   const child = spawn(process.execPath, [...loadTsArgs, workerPath, ...args], { windowsHide: true });
   let stdout = '';

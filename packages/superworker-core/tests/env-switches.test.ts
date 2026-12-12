@@ -11,10 +11,9 @@ import { pluginsDirOf } from '../src/plugins/registry';
 
 /**
  * The five runtime switches: each one is read on the call that needs it, and an explicit option on
- * that call always wins over the environment. One case per switch pins the reading; the cases
- * together also pin the rule that matters when nothing is set — the behaviour is the one it had
- * before these switches existed (no word on the dispatch request, the default home and plugin
- * folder, no session note).
+ * that call always wins over the environment. One case per switch pins the reading; together they
+ * also pin the unset behaviour — no word on the dispatch request, the default home and plugin
+ * folder, no session note.
  *
  * Every case clears all five names first and puts the machine's own values back afterwards, so the
  * suite never depends on what the machine happened to export.
@@ -102,11 +101,10 @@ describe('SUPERWORKER_HOME_DIR: the machine layer home', () => {
     expect(await open(root).config.get('max_agents')).toEqual(
       expect.objectContaining({ value: 9, source: 'global' }),
     );
-    // The option the call names wins over the switch.
     expect(await createConfigNamespace(root, { homeDir: homeC }).get('max_agents')).toEqual(
       expect.objectContaining({ value: 11, source: 'global' }),
     );
-    // Nothing named and nothing exported: the machine's own home directory, as before.
+    // Nothing named and nothing exported: the machine's own home directory.
     delete process.env.SUPERWORKER_HOME_DIR;
     expect(globalConfigPath()).toBe(join(homedir(), '.superworker', 'config.json'));
   });

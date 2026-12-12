@@ -10,14 +10,12 @@ import { EOL } from '../src/jsonio';
 
 /**
  * How one `spark …` line ends, at the words layer: the plugin's word reaches this plugin and nowhere
- * else, and its two endings keep the codes every plugin word uses.
- *
- * A **usage error** — an unknown verb, a value outside the `--status` set, a promotion with no target
- * or with two — carries `code: 2` and prints the usage spelling instead of being folded into
- * `main failed`. Any other failure is about the pool rather than the line (an id that is not there),
- * carries no code, and keeps that fold at `1`. A successful line answers its text and `0`.
- *
- * Engine work lands in a temp project root, with this repo's plugin copied into it as it is.
+ * else, and its two endings keep the codes every plugin word uses. A **usage error** — an unknown
+ * verb, a value outside the `--status` set, a promotion with no target or with two — carries
+ * `code: 2` and prints the usage spelling instead of folding into `main failed`; any other failure
+ * is about the pool rather than the line (an id that is not there), carries no code, and keeps that
+ * fold at `1`. A successful line answers its text and `0`. Engine work lands in a temp project
+ * root, with this repo's plugin copied into it as it is.
  */
 
 const REPO_PLUGIN = new URL('../plugins/spark', import.meta.url);
@@ -94,10 +92,10 @@ describe('how one spark line ends: the line was wrong, or the pool said no', () 
 /**
  * The default listing opens on the open sparks: a closed one (`promoted` / `dropped`) is history,
  * and a pool holding hundreds of closed ones would pour all of it into a caller that only asked
- * what is live. The invariants to lock: the bare listing carries the open rows and one line naming
- * what it kept back (never the closed rows themselves); an explicit `--status` or `--all` has said
- * which view it wants and answers it whole, with no note; the `--json` answer stays a parseable
- * array, so its kept-back count lives in the caller's knowledge of the default, not in the payload.
+ * what is live. Invariants: the bare listing carries the open rows plus one line naming what it
+ * kept back; an explicit `--status` or `--all` has named its view and answers it whole, with no
+ * note; the `--json` answer stays a parseable array — the kept-back count lives in the caller's
+ * knowledge of the default, not in the payload.
  */
 describe('the default listing: open sparks only, the closed ones one line away', () => {
   /** Parks one spark and answers its id (the record itself, through `--json`). */

@@ -10,30 +10,25 @@ import { join, relative } from 'node:path';
  * - The default face reads **every byte of a record**. It backs the idempotence pins: a verb asked
  *   twice (a `plan` re-read, a dispatch prepared again) must not move a byte of the record it
  *   stands on, and a byte it did move has to go red.
- * - `skipLiveFaces: true` is the repo-root guard's face (`tests/global-setup.ts`). When the pipeline
- *   that drives this repo runs a parallel cycle, its sessions write records for the whole suite
- *   window: the node and handoff and issue directories (`nodes/`, `signals/`, `issues/`), the
- *   record files (`ideas.json`, `state.json`, `instructions.json`), the settings layer
- *   (`config.json`), and the record repo's own object store (`.git`, which grows with every
- *   node-close commit — and with it the two full-tree reads past any time budget). This face skips
- *   those, top-level only, and covers the stable remainder: the seed files `init` lays into a
- *   checkout (`.gitignore`, `.gitattributes`, `AGENTS.md`) and any byte that is not one of the known
- *   faces — so another cell's ordinary work cannot trip the sentinel by mistake, while a suite that
- *   lands anything new, or touches the seed, still goes red.
+ * - `skipLiveFaces: true` is the repo-root guard's face (`tests/global-setup.ts`). While the
+ *   pipeline drives this repo through a parallel cycle, its sessions write records for the whole
+ *   suite window — the node/handoff/issue directories (`nodes/`, `signals/`, `issues/`), the record
+ *   files (`ideas.json`, `state.json`, `instructions.json`), `config.json`, and the record repo's
+ *   own object store (`.git`, which grows with every node-close commit — and with it two full-tree
+ *   reads past any time budget). This face skips those, top-level only, and covers the stable
+ *   remainder: the seed files `init` lays into a checkout (`.gitignore`, `.gitattributes`,
+ *   `AGENTS.md`) and any byte that is not a known face — another cell's ordinary work cannot trip
+ *   the sentinel by mistake, while a suite that lands anything new still goes red.
  *
  * Three kinds of directory are skipped on both faces: a top-level `worktrees/`, a top-level
- * `meta/`, and a `temp/` at any depth (per the layout in `src/paths.ts`, `temp` only appears at
- * `nodes/<id>/temp`). They are the areas the superworker tool runs itself (`.superworker/.gitignore` takes them out
- * of the repository too): `worktrees/` holds the forked node work areas, where vitest caches and
- * temp files keep changing while a parallel line runs tests in them; `meta/` holds cross-process
- * locks, session notes and dispatch papers, written by the tool itself; `nodes/<id>/temp/` holds
- * each node's probes and raw output.
+ * `meta/`, and a `temp/` at any depth (per `src/paths.ts`, `temp` only appears at
+ * `nodes/<id>/temp`). They are the areas the tool runs itself (the record dir's own `.gitignore`
+ * takes them out of the repository too): worktrees hold forked node work areas where caches keep
+ * changing under a running line; `meta/` holds cross-process locks, session notes and dispatch
+ * papers; `nodes/<id>/temp/` holds each node's probes and raw output.
  *
  * A directory that does not exist comes back as a fixed sentinel: absent before and absent after
- * means consistent; a directory appearing out of nowhere mid-run is still caught. The records stay
- * out of the project repository — the one layout there is — so a checkout of this project carries
- * no records of its own; the cell a checkout would never carry even then is a node's `temp/` one,
- * kept out of any repository by the record dir's own `.gitignore`.
+ * means consistent; a directory appearing out of nowhere mid-run is still caught.
  */
 export function hashDirectory(dir: string, { skipLiveFaces = false } = {}): string {
   if (!existsSync(dir)) return createHash('sha256').update('absent').digest('hex');

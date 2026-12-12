@@ -75,8 +75,7 @@ describe('the default listing: every active knob, each with its facts', () => {
     const { root, home } = await kitProject();
     const out = (await askDescribe(root, home)).stdout;
     expect(out).toContain('code — whether this workspace, line or node carries');
-    // A switch carries no vocabulary cell: the kind itself is its two legal values, the way the
-    // doctor's listing spells it; a word knob names its own.
+    // A switch carries no vocabulary cell: the kind itself is its two legal values; a word knob names its own.
     expect(out).toContain('  switch — default: off — layers: node, cycle, project, global');
     expect(out).toMatch(/  value: on \(from project \.superworker\/config\.json\)/u);
     expect(out).toContain('test_tier — how this project is verified');
@@ -311,7 +310,6 @@ describe('missing code notice', () => {
     const out = (await askDescribe(root, home)).stdout;
     expect(out).toContain('notice:');
     expect(out).toContain('code = on');
-    // Does not emit on --global or --cycle scopes
     const globalOut = (await answer(['config', 'describe', '--global'], io(root, home))).stdout;
     expect(globalOut).not.toContain('notice:');
   });

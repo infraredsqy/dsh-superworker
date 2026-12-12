@@ -171,7 +171,7 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
     const lab = makeLab('superworker-add-settle-');
     try {
       const node = await heldWithTicket(lab);
-      // The closing rehearsal says where the line would go; it writes nothing.
+      // The closing rehearsal (`after:`) says where the line would go; it writes nothing.
       const before = await lab.superworker.conductor.next({ cycle: 'c1', after: node.id });
       expect(before.action).toBe('stop_pipeline');
       const settled = await lab.superworker.conductor.settle({ cycle: 'c1', node: node.id });
@@ -228,7 +228,7 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
       const answer = await lab.superworker.conductor.pluginCommand({ word: 'talker', argv: ['one', 'two'] });
       expect(answer).toEqual({ word: 'talker', plugin: 'talker', ran: true, text: 'talked:one|two', code: null, error: null });
 
-      // `main` may hand back a number: that number is the exit code the run asks for, so it is carried out.
+      // `main` may hand back a number: that number is the exit code, carried out as such.
       const coded = await lab.superworker.conductor.pluginCommand({ word: 'talker', argv: ['code'] });
       expect(coded).toMatchObject({ plugin: 'talker', ran: true, text: null, code: 7, error: null });
 
@@ -245,15 +245,14 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
     try {
       await lab.superworker.ledger.init();
       await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
-      // Before the plugin declares its knob, the project layer refuses the write as an unknown key:
-      // a setting nobody stated is not a setting at all.
+      // Before the declaration, the project layer refuses the write as an unknown key: a setting
+      // nobody stated is not a setting.
       await expect(lab.superworker.config.set('talker_knob', 'on', { project: true })).rejects.toThrow(
         /unknown key/u,
       );
       lab.plugin('talker', TALKER_DECL, { 'impl.mjs': TALKER_IMPL });
-      // Once it is declared, the same write lands on the project layer's config.json, and the knob
-      // reads `on` — the value its factory default already states, so the slot below is in force
-      // either way.
+      // Once declared, the write lands and the knob reads `on` — the factory default's own value,
+      // so the slot below is in force either way.
       await lab.superworker.config.set('talker_knob', 'on', { project: true });
       expect(JSON.parse(readFileSync(join(lab.root, '.superworker', 'config.json'), 'utf8'))).toMatchObject({
         talker_knob: 'on',
@@ -265,8 +264,8 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
       expect(form.readings.map((slot) => slot.key)).toEqual(['measured']);
       expect(form.readings[0]?.ask).toBe('the measured number of the run');
 
-      // A line that is not on the account is refused instead of answering an empty shape — with the
-      // engine's one finding-and-refusing sentence, the same one the cycles verbs refuse by.
+      // A line not on the account is refused with the engine's one sentence, the same one the
+      // cycles verbs refuse by.
       await expect(lab.superworker.conductor.handoffForm({ cycle: 'nope' })).rejects.toThrow(
         /not found in state\.json/u,
       );
@@ -281,8 +280,7 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
       await lab.superworker.ledger.init();
       await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
       lab.plugin('talker', TALKER_DECL, { 'impl.mjs': TALKER_IMPL });
-      // The knob is written off on the project layer: one in-force rule serves every when_knob
-      // gate, so `off` silences the slot the same way it silences the guides' gate.
+      // One in-force rule serves every when_knob gate: `off` silences the slot like the guides' gate.
       await lab.superworker.config.set('talker_knob', 'off', { project: true });
 
       const form = await lab.superworker.conductor.handoffForm({ cycle: 'c1' });
@@ -308,7 +306,7 @@ describe('conductor.prepare: one dispatch material landed, and no session opened
       const prompt = join(lab.root, '.superworker', 'meta', 'launch', 'c1', node.id, 'prompt.txt');
       expect(readFileSync(prompt, 'utf8').replace(/\r\n/gu, '\n')).toBe(`/sw-conduct ${node.id} [pipeline]\n`);
       expect(existsSync(join(lab.root, '.superworker', 'nodes', node.id, 'run.md'))).toBe(true);
-      // Preparing is not dispatching: nothing was handed to a session, so no claim was laid either.
+      // Preparing is not dispatching: no session handed the material, so no claim laid.
       expect(existsSync(join(lab.root, '.superworker', 'meta', 'launch', 'c1', node.id, 'started'))).toBe(false);
     } finally {
       lab.cleanup();
@@ -335,8 +333,8 @@ describe('conductor.prepare: one dispatch material landed, and no session opened
       await lab.superworker.ledger.init();
       const node = await lab.superworker.ledger.dag.add({ title: NODE_TITLE });
       lab.cycle('c1', [node.id]);
-      // The pinning step lands the material first; the ticket an earlier run left behind is not this
-      // call's business. The gate is the pair of disk facts: the prompt is there, `started` is not.
+      // The gate is the pair of disk facts: the prompt is there, `started` is not; the ticket an
+      // earlier run left behind is not this call's business.
       await lab.superworker.conductor.prepare({ cycle: 'c1' });
       await lab.superworker.conductor.handoff({
         cycle: 'c1',
@@ -351,7 +349,7 @@ describe('conductor.prepare: one dispatch material landed, and no session opened
       const opened = await open(lab.root, { executor: sim }).conductor.dispatch({ cycle: 'c1' });
       expect(opened.action).toBe('opened');
       expect(opened.session).toEqual({ sessionId: 'sess-1' });
-      // One session, and the landed prompt is not rewritten: there was nothing left to prepare.
+      // The landed prompt is not rewritten: there was nothing left to prepare.
       expect(sim.dispatched).toHaveLength(1);
       expect(readFileSync(prompt)).toEqual(promptBytes);
       expect(existsSync(join(lab.root, '.superworker', 'meta', 'launch', 'c1', node.id, 'started'))).toBe(true);

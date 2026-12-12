@@ -36,7 +36,7 @@ beforeEach(async () => {
   superworker = open(root);
   await superworker.ledger.init({ preset: 'code' });
   cpSync(REPO_PLUGIN, join(root, 'plugins', 'issue'), { recursive: true });
-  // The shipped child hangs off `requires: ["code"]: the kit has to be installed beside it.
+  // The shipped child hangs off `requires: ["code"]`: the kit has to be installed beside it.
   cpSync(REPO_CODE, join(root, 'plugins', 'code'), { recursive: true });
 });
 
@@ -85,10 +85,10 @@ function setConfig(values: Record<string, unknown>): void {
 }
 
 /**
- * Take the factory number out of the copied declaration, the one state in which a line can be
- * unstated: the shipped four all carry a factory number, so "no line anywhere" is reachable only
- * through a declaration that states none (what a third-party plugin may do). The scan is not cached,
- * so the next close reads the edited folder.
+ * Take the factory number out of the copied declaration — the one state in which a line can be
+ * unstated: the shipped knobs all carry a factory number, so "no line anywhere" is reachable only
+ * through a declaration that states none (what a third-party plugin may do). The scan is not
+ * cached, so the next close reads the edited folder.
  */
 function unstateLine(key: string): void {
   const path = join(root, 'plugins', 'issue', 'plugin.json');
@@ -126,8 +126,8 @@ describe("the issue pool's close-time insert", () => {
     expect(inserted!.status).toBe('todo');
     expect(inserted!.mode).toBe('auto');
     const record = await superworker.ledger.dag.get(String(inserted!.id));
-    // The dedupe identity is the landed node's `inserted_by` cell, and the node colored into c1's
-    // subgraph (the full record is where the marker lives; the list row does not carry it).
+    // The dedupe identity is the landed node's `inserted_by` cell, colored into c1's subgraph; the
+    // list row does not carry it, so the full record is read.
     expect(record!.inserted_by).toBe('sw-issue-repair');
     expect(record!.unassigned).toBeUndefined();
     expect(record!.dependencies).toEqual([closed]);
@@ -164,8 +164,7 @@ describe("the issue pool's close-time insert", () => {
     expect(warningsOf(returnedBelow as object)).toEqual([]);
 
     // No line stated anywhere: not even one pool command starts — and with the pool left as
-    // unreadable bytes it says nothing either. The factory number goes first, so this is really the
-    // unstated line.
+    // unreadable bytes it says nothing either.
     const unlined = await addHeldNode('no line configured');
     stageCycle(root, 'c2', [unlined], { since: SINCE });
     putSignal(root, 'c2', unlined);
@@ -176,7 +175,7 @@ describe("the issue pool's close-time insert", () => {
     expect(warningsOf(returnedUnlined as object)).toEqual([]);
     expect((await graph()).some((rowNode) => String(rowNode.title).startsWith('Maintenance:'))).toBe(false);
 
-    // A line with no line configured on it: just as quiet, and the pool is never asked.
+    // A line not about code: just as quiet, and the pool is never asked.
     const docs = await addHeldNode('docs line');
     stageCycle(root, 'c3', [docs], { since: SINCE });
     putSignal(root, 'c3', docs);
@@ -227,8 +226,7 @@ describe("the issue pool's close-time insert", () => {
     const warnings = warningsOf(returned as object);
     expect(warnings.length).toBe(1);
     expect(warnings[0]).toContain('plugin issue');
-    // The reading is a function of the pool's own tools now, not the output of a command run through
-    // `ctx.capture`: the pool reader's refusal is what the host records, and the number stays unknown.
+    // The pool reader's refusal is what the host records, and the number stays unknown.
     expect(warnings[0]).toContain('failed to compute "issue_pool_weight"');
     expect((await graph()).some((rowNode) => String(rowNode.title).startsWith('Maintenance:'))).toBe(false);
     expect(returned.holding).toEqual([]);
@@ -261,8 +259,8 @@ describe("the issue pool's close-time insert", () => {
         return 6;
       },
     }));
-    // The gate lives in `enabled()` (`src/plugins/host.ts`, walked by this file's switch test above):
-    // a plugin asking again would be a second implementation of one rule, with its own tolerance.
+    // The gate lives in `enabled()` (`src/plugins/host.ts`): a plugin asking again would be a
+    // second implementation of one rule, with its own tolerance.
     expect(shown).not.toBeNull();
     expect(asked).toEqual(['issue_pool_weight_limit']);
   });

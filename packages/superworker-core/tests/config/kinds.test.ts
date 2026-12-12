@@ -97,14 +97,14 @@ describe('kinds and refusals', () => {
   it('the positivity of a numeric knob is one gate on both sides: a hand-written 0 or -1 on disk is skipped, not read as a value in force', async () => {
     const { root, config } = await makeProject(DECLARED);
     try {
-      // The read side stays silent about a value that does not move: that layer states nothing and the
-      // next one (here the declaration's default) shows through — exactly what `set` refusing it means.
-      // Before this gate was one, the reading took -1 and 0 as values in force while `set` refused them.
+      // The read side stays silent about a value that does not move: that layer states nothing and
+      // the next one (here the declaration's default) shows through — exactly what `set` refusing
+      // it means.
       seedProjectConfig(root, '{\n  "proj_depth": -1,\n  "narrow_limit": 0\n}');
       expect(await config.get('proj_depth')).toEqual({ value: 6, source: 'builtin' });
       expect(await config.get('narrow_limit')).toEqual({ value: 1, source: 'builtin' });
-      // A positive value in the very same file is read as before: the skip is the kind's boundary, not
-      // the whole layer file being given up on.
+      // A positive value in the very same file is still read: the skip is the kind's boundary, not
+      // the layer file given up on.
       seedProjectConfig(root, '{\n  "proj_depth": 4,\n  "narrow_limit": 0\n}');
       expect(await config.get('proj_depth')).toEqual({ value: 4, source: 'project' });
     } finally {
@@ -116,8 +116,7 @@ describe('kinds and refusals', () => {
     const { root, config } = await makeProject(DECLARED);
     try {
       seedProjectConfig(root, '{}');
-      // 0 is a stated value ("this many, and that is none"), not the alias of an absence: the write
-      // lands and the reading names the layer it came from.
+      // 0 is a stated value ("this many, and that is none"), not the alias of an absence.
       await config.set('cap_rounds', 0, { project: true });
       expect(await config.get('cap_rounds')).toEqual({ value: 0, source: 'project' });
       expect(projectConfigText(root)).toBe('{\n  "cap_rounds": 0\n}');
@@ -144,8 +143,8 @@ describe('kinds and refusals', () => {
       await config.unset('cap_rounds', { project: true });
       // Unset means "this layer says nothing": the declaration's default answers, its source says so.
       expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
-      // The read side keeps the count kind's own boundary: a layer file carrying -1 or a decimal
-      // states nothing (never a value in force), and the factory cell answers instead.
+      // The read side keeps the count kind's boundary: a layer file carrying -1 or a decimal
+      // states nothing; the factory cell answers.
       seedProjectConfig(root, '{\n  "cap_rounds": -1\n}');
       expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
       seedProjectConfig(root, '{\n  "cap_rounds": 2.5\n}');
@@ -175,9 +174,8 @@ describe('kinds and refusals', () => {
   });
 
   it('the other numeric knobs keep their positivity: parallel and the declared number knobs refuse 0 and negatives', async () => {
-    // The count kind is the one exception; every number/integer knob — a built-in like max_agents
-    // (locked above) or parallel, a plugin-declared one like a pool weight or a seconds line —
-    // still reads 0 as nothing it could honour, on the write side and on the layer file alike.
+    // The count kind is the one exception: every number/integer knob — built-in or plugin-declared —
+    // reads 0 as nothing it could honour, on writes and layer files alike.
     const { root, config } = await makeProject(DECLARED);
     try {
       seedCycle(root, 'c1');
@@ -197,9 +195,8 @@ describe('kinds and refusals', () => {
   });
 
   it('the shipped numeric knobs by name: the pool weight, the seconds line and the split threshold refuse 0 and negatives', async () => {
-    // The completion check names these three beside the built-ins, and each is a plugin-declared cell two
-    // folders away from the engine's own table: they are asked of a handle naming the shipped folder, so
-    // the gate is the one the tool really answers from rather than a stand-in declaration here.
+    // Each is a plugin-declared cell two folders from the engine's table, asked of a handle naming
+    // the shipped folder: the gate is the one the tool really answers from, not a stand-in declaration.
     const root = mkdtempSync(join(tmpdir(), 'superworker-config-shipped-'));
     const home = join(root, '_home');
     mkdirSync(home, { recursive: true });

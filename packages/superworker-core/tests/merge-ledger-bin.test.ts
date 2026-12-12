@@ -32,7 +32,7 @@ import { SLOW } from './helpers/slow';
 
 vi.mock('../src/ledgermerge/driver', () => ({ runMergeDriver: vi.fn() }));
 
-/** Thrown by the intercepted `process.exit`: the shell must never reach it any more. */
+/** Thrown by the intercepted `process.exit`: the shell must never reach it. */
 class ExitCalled extends Error {
   readonly code: number;
 
@@ -43,7 +43,7 @@ class ExitCalled extends Error {
 }
 
 interface ShellOutcome {
-  /** The codes handed to `process.exit`, in order — always empty now: the shell ends by falling off the end. */
+  /** The codes handed to `process.exit`, in order — always empty: the shell ends by falling off the end. */
   readonly exits: number[];
   /** The exit code the shell left on `process.exitCode` (undefined when the run crashed). */
   readonly exitCode: number | null | undefined;
@@ -100,8 +100,7 @@ async function runShell(args: readonly string[], verdict = 0): Promise<ShellOutc
     await import('../src/merge-ledger-bin.ts');
     exitCode = process.exitCode;
   } catch (error) {
-    // The intercepted exit is not how the shell ends any more; anything thrown inside is a real
-    // failure of the shell.
+    // Anything thrown that is not the intercepted exit is a real failure of the shell.
     if (!(error instanceof ExitCalled)) failed = error;
   } finally {
     process.exitCode = previousExitCode;
@@ -120,20 +119,19 @@ describe('the process entry: argv in, exit code out', () => {
       path: '.superworker/ideas.json',
     });
     expect(run.exitCode).toBe(0);
-    // The ending is a fall off the end: process.exit is the call that can cut queued pipe writes.
+    // The ending is a fall off the end: process.exit is what can cut queued pipe writes.
     expect(run.exits).toEqual([]);
-    // No io is handed over: the driver's own default streams are this process's, and the case
-    // below drives that pair for real; a shell that handed one over would be spelling them twice.
+    // No io handed over: the driver's default streams are this process's; the case below drives
+    // that pair for real.
     expect(run.handedIo).toBeUndefined();
-    // The shell writes nothing on the merge path: the answer is the driver's, on its default stream.
+    // The shell writes nothing on the merge path: the answer is the driver's.
     expect(run.stdout).toBe('');
   });
 
   it('with no io handed over, the driver\'s default streams are this process\'s own: the answer lands on stdout', async () => {
-    // The half the shell cannot show by itself: with `handedIo === undefined` above, the bytes a
-    // person sees are the driver's `defaultIo` writing through `process.stdout`. Driven here for
-    // real (the module mock is bypassed), on a dry run of three agreeing empty sides, so no record
-    // tree and no write is involved.
+    // The half the shell cannot show by itself: the bytes a person sees are the driver's
+    // `defaultIo` writing through `process.stdout`. Driven for real (module mock bypassed) on a
+    // dry run of three agreeing empty sides — no record tree, no write.
     const sides = mkdtempSync(join(tmpdir(), 'superworker-bin-default-io-'));
     try {
       const side = (name: string): string => {
@@ -208,11 +206,11 @@ describe('the process entry: argv in, exit code out', () => {
 
 /**
  * The verdict reaches stderr whole: the real built product, run as a real process, on real pipes.
- * The writes are not mocked here — that is the point. A conflict of a few hundred fields produces
+ * The writes are not mocked here — that is the point. A conflict of a few thousand fields produces
  * far more stderr than a pipe accepts at once, so the bytes queue in the stream and only an ending
- * that lets the event loop drain delivers them all; the old `process.exit` ending truncated the
- * tail. The product is built fresh into a temporary directory, so the case never depends on a
- * checkout having run `pnpm build`, and never reads a stale `dist/`.
+ * that lets the event loop drain delivers them all. The product is built fresh into a temporary
+ * directory, so the case never depends on a checkout having run `pnpm build`, and never reads a
+ * stale `dist/`.
  */
 
 const CONFLICT_NODES = 2000;
@@ -296,8 +294,8 @@ describe.skipIf(!SLOW)('the verdict reaches stderr whole: the real product on re
       writeFileSync(base, conflictSide((index) => `original title ${index}`), 'utf8');
       writeFileSync(ours, conflictSide((index) => `A-side title ${index}`), 'utf8');
       writeFileSync(theirs, conflictSide((index) => `B-side title ${index}`), 'utf8');
-      // The child runs in the temporary root: even a scene that turned out clean has no record
-      // tree to find there, so nothing outside the temp dir can be locked or written.
+      // The child runs in the temp root: no record tree to find there, so nothing outside the
+      // temp dir can be locked or written.
       const run = await runProduct([base, ours, theirs, '.superworker/ideas.json'], root);
       expect(run.code).toBe(1);
       const lines = run.stderr.split('\n');

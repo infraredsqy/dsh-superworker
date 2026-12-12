@@ -15,11 +15,10 @@ describe('the declared knobs of the project own plugin folder', () => {
     const root = mkdtempSync(join(tmpdir(), 'superworker-config-declared-'));
     try {
       // The handle carries a `homeDir` seam: `open(root, { homeDir })` hands one home to every namespace
-      // that reads the machine layer (`config`, `conductor`), so `open` can wall the machine layer in. The
-      // declaration table has no option of its own: it is read from the
-      // project's plugin folder on each call. This test names no home, so that layer is this machine's own
-      // file; the knob names below belong to the declaration, so no wider layer can hold a value under
-      // them, and every reading asserted here is the project's or the line's.
+      // that reads the machine layer, so `open` can wall the machine layer in. The declaration table has
+      // no option of its own — it is read from the project's plugin folder on each call. This test names
+      // no home, so the machine layer here is this machine's own file; the knob names below belong to the
+      // declaration, so no wider layer can hold a value under them.
       const superworker = open(root);
       await superworker.ledger.init();
       const folder = join(root, 'plugins', 'pool');

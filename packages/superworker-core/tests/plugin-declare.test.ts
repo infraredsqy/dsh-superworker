@@ -4,11 +4,9 @@ import { folderProblems, declarationProblems, declaredKnobSpecs, loadPlugins, us
 import { closeInsertDecl, makeLab, type PluginLab } from './helpers/plugin-lab';
 
 /**
- * Closed-set validation of declarations: a legal declaration passes the gate, illegal ones turn
- * red class by class — unknown key (top level and per cell), missing implementation, bad timing,
- * bad action, bad kind, a knob cell with no default, plus the cell table, name agreement, the files
- * shape, and a few cells for readings and commands. Validation is a pure data question (a list of
- * problem sentences, nothing thrown anywhere); the runtime skips on it and doctor reports it.
+ * Closed-set validation of declarations: each illegal class turns red. Validation is a pure data
+ * question (a list of problem sentences, nothing thrown anywhere); the runtime skips on it and
+ * doctor reports it.
  */
 
 interface Case {
@@ -17,7 +15,6 @@ interface Case {
   readonly decl: unknown;
   /** Extra accompanying files (a legal impl.mjs is included by default; an explicit files wins). */
   readonly files?: Record<string, string>;
-  /** Leave the implementation entry out (for the missing-implementation case). */
   readonly omitImpl?: boolean;
   /** A fragment the problem line must contain; an empty string means legal, zero problems. */
   readonly expect: string;
@@ -302,7 +299,7 @@ describe('closed-set declaration checks: each class turns red', () => {
     const lab = makeLab('superworker-plugin-declare-');
     try {
       const folder = await folderOf(lab, 'probe', c.decl, c.files ?? {}, c.omitImpl === true);
-      // doctor's full reading of one folder (declaration problems plus whether the implementation and the listed files are there).
+      // doctor's full reading of one folder: declaration problems plus impl.mjs and listed-file presence.
       const problems = folderProblems(folder);
       expect(problems.join('\n')).toContain(c.expect);
       expect(usable(folder)).toBe(false);
@@ -319,9 +316,8 @@ describe('closed-set declaration checks: each class turns red', () => {
       expect(declarationProblems(folder)).toEqual([]);
       expect(usable(folder)).toBe(true);
 
-      // A declaration that carries guides beside everything else is legal too: the shape is all this
-      // gate asks, while the files on disk are `folderProblems`' question — with one fallback language
-      // on disk the folder is usable (plugin-guides.test.ts locks both sides of that gate).
+      // The shape is all this gate asks; the files on disk are `folderProblems`' question, so one
+      // fallback language on disk is enough for usable() (plugin-guides.test.ts locks both sides).
       const withGuides = await folderOf(
         lab,
         'probe2',
@@ -356,7 +352,6 @@ describe('closed-set declaration checks: each class turns red', () => {
         {},
         false,
       );
-      // The line a person who wrote a rule the driver does not have needs: what is missing, and what is there.
       expect(declarationProblems(refused).join('\n')).toContain(
         'merge strategy "three-way-lines": the driver does not implement that rule yet',
       );
@@ -435,7 +430,6 @@ describe('closed-set declaration checks: each class turns red', () => {
       });
       const folder = await folderOf(lab, 'probe', decl, {}, false);
       const sentence = declarationProblems(folder).join('\n');
-      // The line names the plugin, the knob, and what follows from the missing key.
       expect(sentence).toContain('plugin "probe"');
       expect(sentence).toContain('knob "plugin_on"');
       expect(sentence).toContain('no default');

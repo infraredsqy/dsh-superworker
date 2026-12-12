@@ -39,9 +39,9 @@ describe('the core\'s own words are not a default', () => {
     try {
       await lab.superworker.ledger.init();
       lab.plugin('talker', commandsOnlyDecl({ plan: 'shadows a core verb' }), { 'impl.mjs': TALKER_IMPL });
-      // The third argument left out: before the guard, this table routed the plugin's `plan` — a word
-      // the core answers — with nothing said about it, which is the shadowing this judgment exists to
-      // stop. A caller that answers no words of its own says `NO_CORE_WORDS` out loud.
+      // The third argument left out: the guard refuses, since silently routing a plugin's word over
+      // a core word is exactly the shadowing this judgment stops. A caller that answers no words of
+      // its own says `NO_CORE_WORDS` out loud.
       const forgotten = pluginAssemblyOf(lab.root);
       await expect(forgotten.routable()).rejects.toThrow(/core's own words are not in hand/u);
       // A bare read of the folder tables asks no routing question, so it is still answered.
@@ -84,16 +84,15 @@ describe('a command clash: the core wins and the clash is reported', () => {
       const table = commandTable(folders);
       expect(table.map((entry) => entry.name).sort()).toEqual(['issuelist', 'list', 'plan']);
       const routable = routableCommands(folders, CORE_COMMAND_WORDS);
-      // `plan` is a word the word table answers, so the core keeps it. `list` is a verb inside the `dag`
-      // group, not a word of its own: it is not a core word and it routes to the plugin that declares it.
+      // `plan` is a core word, so the core keeps it; `list` is only a verb inside the `dag` group,
+      // not a word of its own — it routes to the plugin that declares it.
       expect(routable.map((entry) => entry.name)).toEqual(['issuelist', 'list']);
       expect(commandClashes(folders, CORE_COMMAND_WORDS).join('\n')).toContain(
         'command "plan" is a word this core already answers',
       );
       expect(commandClashes(folders, CORE_COMMAND_WORDS).join('\n')).not.toContain('"list"');
-      // Routing inside this process follows the routing table: a word the core keeps answers
-      // nothing, while a word the core only has inside a group runs the plugin's own command. The
-      // context is handed the core's own words, exactly as the engine's round does.
+      // Routing follows the routing table: a word the core keeps answers nothing, a group-only verb
+      // runs the plugin's command. The context gets the core's own words, as the engine's round does.
       const warnings: string[] = [];
       const ctx = createContext({
         root: lab.root,
@@ -161,11 +160,8 @@ describe('a command clash: the core wins and the clash is reported', () => {
 
 describe('a word nobody claims: the probe into the plugin directory is not a second way to fail', () => {
   it('a misspelled word in a project whose ideas.json will not parse still answers the code-2 refusal', async () => {
-    // The probe used to build a whole plugin round — settings chain, graph snapshot — before it could
-    // say "nobody claims this", so a broken node table turned every misspelled word into a thrown
-    // `RecordError` out of `answer()`, which neither the host tool nor the write verb catches. Nothing
-    // is installed here: a word outside the table is a word outside the table, whatever state the
-    // project's own records are in.
+    // Nothing is installed here: the probe answers "nobody claims this" before reading any record,
+    // so a word outside the table stays a code-2 refusal whatever state the project's records are in.
     const lab = makeLab('superworker-plugin-cmd-');
     try {
       await lab.superworker.ledger.init();
@@ -199,10 +195,9 @@ describe('a word nobody claims: the probe into the plugin directory is not a sec
   });
 
   it('a claimed word runs through the plugin contract, and a broken record is answered with a diagnosable code-2 refusal', async () => {
-    // A word somebody claims is a plugin round, records included — so a node table that will not
-    // parse does stop it. What it stops with is the line's own answer: the words layer names the
-    // plugin, the record's failure and where to look next, and both callers that await a line (the
-    // host tool and the panel's write path) carry that sentence instead of being handed a throw.
+    // A claimed word is a plugin round, records included — a node table that will not parse stops
+    // it. What it stops with is the words layer's own answer: plugin, record failure and where to
+    // look next, so callers carry that sentence instead of a throw.
     const lab = makeLab('superworker-plugin-cmd-');
     try {
       await lab.superworker.ledger.init();
@@ -217,7 +212,7 @@ describe('a word nobody claims: the probe into the plugin directory is not a sec
       expect(answered.stderr).toContain('ideas.json');
       expect(answered.stderr).toContain('Nothing was');
       expect(answered.stderr).toContain('doctor');
-      // The broken record is still the broken record: the word wrote not one byte of it.
+      // The word wrote not one byte of the broken record.
       expect(readFileSync(join(lab.root, '.superworker', 'ideas.json'), 'utf8')).toBe('{ not json');
     } finally {
       lab.cleanup();

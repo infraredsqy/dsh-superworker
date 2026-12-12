@@ -10,12 +10,10 @@ import type { SessionNoteRecord } from '../src/types';
 /**
  * The read-only face of session notes: list gives the whole book, show gives one node's page.
  * Notes on disk are written by the host (this machine's session ids never enter the record), so
- * the stage here follows the on-disk shape: only the reading is pinned — what can be read, what
- * comes back when it cannot, and what the host column says.
- *
- * The host column is this engine's one host: every entry reads and shows as `dsh`, whatever word
- * the file carries. An older or unknown word is data another implementation left there, never an
- * error; the writer carries it forward byte for byte and writes its own entries as `dsh`.
+ * the stage here follows the on-disk shape: only the reading is pinned. The host column is this
+ * engine's one host: every entry reads and shows as `dsh`, whatever word the file carries — an
+ * older or unknown word is data another implementation left, never an error; the writer carries
+ * it forward byte for byte and writes its own entries as `dsh`.
  */
 
 let root: string;

@@ -85,7 +85,7 @@ async function doorsOnRound(
   return doorsWithCtx(folders, ask, ctx, warnings);
 }
 
-/** The same round over a caller-supplied context: the seam a judgment question is asked through, so the switch-reading behavior can be staged exactly. */
+/** The same round over a caller-supplied context, so the switch-reading behavior can be staged exactly. */
 async function doorsWithCtx(
   folders: Awaited<ReturnType<typeof loadPlugins>>['folders'],
   ask: typeof collectOffers,
@@ -139,8 +139,8 @@ describe('requires: the dependency holds the door', () => {
     try {
       await lab.superworker.ledger.init();
       lab.cycle('c1', []);
-      // A switch cell whose default is not of its kind is a broken cell: the plugin is not usable,
-      // and an unusable parent is no parent.
+      // A switch default not of its kind is a broken cell: the plugin is unusable, and an unusable
+      // parent is no parent.
       lab.plugin('kit', { name: 'kit', summary: 'broken kit', knobs: { kit_on: { kind: 'switch', default: true, summary: 's' } } }, { 'impl.mjs': '' });
       closeInsertPlugin(lab, 'child', ['kit']);
       const { names, warnings } = await doorsOnRound(lab, collectOffers);
@@ -242,8 +242,8 @@ describe('requires: the dependency holds the door', () => {
     try {
       await lab.superworker.ledger.init();
       lab.cycle('c1', []);
-      // mid names a parent no folder carries: mid is silent, and leaf — whose own parent is fine —
-      // stands behind mid's missing ancestor.
+      // mid names a parent no folder carries: mid is silent, and leaf stands behind mid's missing
+      // ancestor.
       closeInsertPlugin(lab, 'mid', ['ghost']);
       closeInsertPlugin(lab, 'leaf', ['mid']);
       const { names, warnings } = await doorsOnRound(lab, collectOffers);
@@ -259,8 +259,8 @@ describe('requires: the dependency holds the door', () => {
     try {
       await lab.superworker.ledger.init();
       lab.cycle('c1', []);
-      // Two declarations naming each other: the closed set refuses a self-reference, not a pair, so
-      // the walk is what has to keep the round finite — and with both switches on, both fire.
+      // The closed set refuses a self-reference, not a pair, so the walk must keep the round
+      // finite; with both switches on, both fire.
       closeInsertPlugin(lab, 'ally', ['mate']);
       closeInsertPlugin(lab, 'mate', ['ally']);
       const { names, warnings } = await doorsOnRound(lab, collectOffers);
@@ -278,7 +278,7 @@ describe('requires: the dependency holds the door', () => {
       lab.cycle('c1', []);
       kitPlugin(lab);
       closeInsertPlugin(lab, 'child', ['kit']);
-      // The staged context: the parent's switch reads off, and the child's own switch cannot be read
+      // The staged context: the parent's switch reads off, the child's own switch cannot be read
       // at all. The dependency closes the door first, so the child's switch is never asked — one
       // silence, no warning; asking the own switch first would leave one blaming the child.
       const ctx = {

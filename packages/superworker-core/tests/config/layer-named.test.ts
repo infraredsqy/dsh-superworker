@@ -88,9 +88,8 @@ describe('the layer a write names: one, and never defaulted', () => {
       expect(refusal.message).toContain('takes only the node layer');
       expect(refusal.message).toContain('--node <id> names the node');
       expect(refusal.message).not.toContain('--cycle');
-      // A cycle-layer knob keeps its own word: the hint follows the knob, not a fixed text.
-      // (`when_shelved`, the one builtin that once lived only on the cycle layer, now takes the
-      // wide layers too — so the narrow read's hint is pinned on a declaration of its own.)
+      // A cycle-layer knob keeps its own word: the hint follows the knob, not a fixed text. The hint
+      // is pinned on a declaration of its own — no builtin narrows to the cycle layer alone.
       const cycleRefusal = await refusalOf(() => config.get('line_peg'));
       expect(cycleRefusal.message).toContain('--cycle <id> names the line');
       expect(cycleRefusal.message).not.toContain('--node');

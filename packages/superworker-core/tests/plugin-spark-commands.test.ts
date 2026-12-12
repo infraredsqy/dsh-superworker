@@ -9,11 +9,10 @@ import { entryTableKey } from '../src/ledgermerge/generic';
 import { pluginBase, type PluginBase } from '../src/plugins/base';
 
 /**
- * The command surface of the spark pool: a sample of verb behaviour, pinning invariants (the two
- * closed states, the association a promotion records, the reading order, the decidable refusals, and
- * the record shape the merge driver merges by entry) and not formatting details. Engine operations
- * always land in a temp dir. The context carries the record base the way the host hands it in, so the
- * plugin's own layer is exercised exactly as the runtime exercises it.
+ * Pins the spark command surface's invariants — the two closed states, the association a promotion
+ * records, the reading order, the decidable refusals, the merge record shape — not formatting
+ * details. Engine operations always land in a temp dir, and the context carries the record base the
+ * way the host hands it in, so the plugin's layer runs exactly as the runtime runs it.
  */
 
 interface Ctx {

@@ -15,10 +15,8 @@
 //   node spark-pool-worker.mjs crash <projectRoot>
 //     a holder that dies mid-write: it takes the pool's lock, reads the pool, and leaves a temporary
 //     file of the writer's own naming shape (`.sparks.json.<entropy>.tmp`) in the record directory —
-//     then hard-exits without releasing the lock and without renaming anything. What it leaves
-//     behind is exactly the residue a crash mid-write leaves: a temp file and a lock file. The pool
-//     itself is untouched, and the next process must be able to write normally once the lock file
-//     has been cleared.
+//     then hard-exits without releasing the lock and without renaming anything. The pool itself is
+//     untouched; the next process must write normally once the lock file has been cleared.
 //
 // Every landing place only touches the temporary record tree the caller hands in.
 

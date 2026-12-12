@@ -52,8 +52,8 @@ describe('addMany: one batch, one graph write', () => {
 
     expect(added).toHaveLength(2);
     const [base, top] = added;
-    // The registry shape is add's own: todo / auto, an empty dependency list, weight only when given —
-    // and a person-added node carries no `inserted_by` (that cell is a plugin's signature alone).
+    // The registry shape is add's own, and a person-added node carries no `inserted_by`
+    // (that cell is a plugin's signature).
     expect(base).toMatchObject({ title: 'first batch', status: 'todo', mode: 'auto', dependencies: [] });
     expect(base!.weight).toBe('light');
     expect(base!.inserted_by).toBeUndefined();
@@ -131,7 +131,7 @@ describe('addMany: one batch, one graph write', () => {
     await expect(
       superworker.ledger.dag.addMany([{ title: 'weight', weight: 'heavy' } as unknown as DagAddManyRow]),
     ).rejects.toThrow(/row 1: weight must be one of/);
-    // The retired `tags` cell is an unknown field like any other: refused with the row named.
+    // The retired `tags` cell is an unknown field like any other.
     await expect(
       superworker.ledger.dag.addMany([{ title: 'tags', tags: ['coding'] } as unknown as DagAddManyRow]),
     ).rejects.toThrow(/row 1: unknown field "tags"/);
@@ -185,16 +185,15 @@ describe('dag add / link at the words layer: one node and a batch', () => {
     const a = idOn(lines[0]!);
     const b = idOn(lines[2]!);
     expect(a).not.toBe(b);
-    // The directory under each id is that node's own: the line above names the id, the line below
-    // points at `<record>/nodes/<id>`, with no file named.
+    // The directory under each id is that node's own: `<record>/nodes/<id>`, with no file named.
     expect(lines[1]).toBe(`Node dir: ${join(projectRoot, '.superworker', 'nodes', a).split('\\').join('/')}`);
     expect(lines[3]).toBe(`Node dir: ${join(projectRoot, '.superworker', 'nodes', b).split('\\').join('/')}`);
 
-    // One comma-separated --on is one batch and one write: both edges land in this call, and the
-    // receipt says so — one edge stays silent, a list answers what the whole write covered.
+    // One comma-separated --on is one batch and one write: the receipt answers what the whole
+    // write covered.
     const receipt = await call(io, ['dag', 'depend', existingId, '--on', `${a},${b}`]);
     expect(receipt.trim()).toBe(`Linked ${existingId.slice(0, 8)} → 2 dependencies: ${a.slice(0, 8)}, ${b.slice(0, 8)}`);
-    // A single edge keeps the word's old silence; re-declaring an edge already there is a no-op.
+    // A single edge answers silence; re-declaring an edge already there is a no-op.
     expect((await call(io, ['dag', 'depend', b, '--on', a])).trim()).toBe('');
     const nodes = JSON.parse(readFileSync(join(projectRoot, '.superworker', 'ideas.json'), 'utf8')).nodes;
     expect(nodes[existingId].dependencies).toEqual([a, b]);
@@ -227,7 +226,6 @@ describe('dag add / link at the words layer: one node and a batch', () => {
     expect(withMode.code).toBe(2);
     expect(withMode.stderr).toContain('--from-file takes the rows');
 
-    // A refused call writes nothing: the graph document was never even created here.
     expect(existsSync(join(projectRoot, '.superworker', 'ideas.json'))).toBe(false);
   });
 
@@ -273,7 +271,7 @@ describe('dag add / link at the words layer: one node and a batch', () => {
     const lines = (await call(io, ['dag', 'add', '--from-file', file, '--cycle', 'line-a']))
       .trim()
       .split('\n');
-    // The receipt names the line first, then the same two lines per node a plain batch prints.
+    // The receipt names the line first, then the plain batch's two lines per node.
     expect(lines[0]).toBe('Colored into cycle: line-a  (2 node(s))');
     expect(lines).toHaveLength(5);
     const a = idOn(lines[1]!);
@@ -286,7 +284,6 @@ describe('dag add / link at the words layer: one node and a batch', () => {
     const nodes = JSON.parse(readFileSync(join(projectRoot, '.superworker', 'ideas.json'), 'utf8')).nodes;
     expect(nodes[a].dependencies).toEqual([]);
     expect(nodes[b].dependencies).toEqual([a]);
-    // A colored node is no longer unassigned.
     const listing = await call(io, ['dag', 'list']);
     expect(listing).not.toContain('unassigned');
   });

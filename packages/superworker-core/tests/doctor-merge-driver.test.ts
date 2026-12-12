@@ -11,17 +11,14 @@ import { SLOW } from './helpers/slow';
 
 /**
  * The merge-driver cell of doctor: is the driver registered, and does this machine answer the
- * registration. The registration has one form now — the absolute one, the quoted node path plus
- * the quoted built entry — so the cell judges the string against this machine: green only when
- * both quoted paths are files here, red when they are gone (a moved checkout leaves its paths
- * behind), and red for any other string, including the command forms an older release wrote, for
- * which nothing answers any more. The cell decides nothing from what a machine happens to have on
- * `PATH`: there is no probe of `PATH` left to make.
+ * registration. The registration has one form — the absolute one, the quoted node path plus the
+ * quoted built entry — so the cell judges the string against this machine: green only when both
+ * quoted paths are files here, red when they are gone (a moved checkout leaves its paths behind),
+ * and red for any other string, including the bare command forms an older release wrote. The cell
+ * decides nothing from what a machine happens to have on `PATH`: there is no probe of `PATH`.
  *
- * `merge.superworker.driver` is the key git runs and `merge.superworker.name` is only the label it shows, so a driver
- * with no label is green with the incomplete pair said out loud — never red. (The green
- * absolute-form cell does say what a moved checkout would do to the registration; that sentence is
- * about a future merge, not about one this driver fails to answer.)
+ * `merge.superworker.driver` is the key git runs and `merge.superworker.name` is only the label it
+ * shows, so a driver with no label is green with the incomplete pair said out loud — never red.
  *
  * Not a git checkout — or no git handed in — is not red: a project outside git has nowhere to
  * register a driver, and a reading that cannot be taken is never read as zero. The git is handed in
@@ -137,8 +134,8 @@ describe('the merge-driver cell', () => {
   });
 
   it.skipIf(!SLOW)('only merge.superworker.driver registered, in an absolute form this machine answers: green, and the incomplete pair is named', async () => {
-    // The state `ledger.register` half wrote, and a state git really does drive merges in: the
-    // driver key alone. Reding it would call a working registration dead; passing it in silence
+    // The state `ledger.register` half wrote, and one git really does drive merges in: the driver
+    // key alone. Reading it red would call a working registration dead; passing it in silence
     // would hide that the pair is incomplete.
     await git(root, 'init', '-b', 'master');
     await git(root, 'config', '--local', 'merge.superworker.driver', liveAbsoluteDriver());
@@ -155,9 +152,9 @@ describe('the merge-driver cell', () => {
   it.skipIf(!SLOW)('registered in the absolute form and both quoted paths are files here: green, with the after-a-move advice said out loud', async () => {
     await git(root, 'init', '-b', 'master');
     await git(root, 'config', '--local', 'merge.superworker.name', 'superworker ledger three-way merge');
-    // An absolute form whose interpreter and script both exist on this machine: the one form this
-    // package writes. (The script's content is irrelevant to the cell: what is checked is that the
-    // registration can be answered here.)
+    // An absolute form whose interpreter and script both exist here — the one form this package
+    // writes; the script's content is irrelevant, what is checked is that the registration can be
+    // answered here.
     await git(root, 'config', '--local', 'merge.superworker.driver', liveAbsoluteDriver());
     const check = (await doctorWithGit()).checks.find((entry) => entry.name === 'merge-driver')!;
     expect(check.ok).toBe(true);
@@ -180,14 +177,12 @@ describe('the merge-driver cell', () => {
     expect(check.detail).toContain('C:/nonexistent/old-checkout/dist/merge-ledger.mjs');
     expect(check.detail).toContain('ledger.register');
     expect(check.detail).not.toContain('works on this machine');
-    // The dead string is not certified as answerable here: the green cell's sentence is absent.
     expect(check.detail).not.toContain('both quoted paths are here');
   });
 
   it('registered as a command form an older release wrote: red, naming the string — nothing answers it now', async () => {
-    // An older release wrote the driver as a bare command and let git resolve it; the tree writes
-    // the absolute form only now, and nothing answers the old string — whatever this machine has on
-    // `PATH`. The cell must call it dead rather than probe for it.
+    // A bare command would have git resolve it against `PATH`; the cell calls it dead rather than
+    // probe, whatever this machine carries.
     for (const driver of ['sw-merge-ledger %O %A %B %P', 'superworker merge-ledger %O %A %B %P']) {
       const check = (
         await createConductorNamespace(root).doctor({ git: registeredAgainst(driver) })
@@ -202,12 +197,12 @@ describe('the merge-driver cell', () => {
 });
 
 /**
- * The bound on every question the cell puts to git. The check-up must come back even when a git never
- * answers: the question that stays unanswered ends the cell (red) within the bound, the red names the
- * question and how long was waited, and the other cells are computed as usual. The bound is handed in
- * through the namespace options (`createConductorNamespace(root, executor, { gitTimeoutMs })`, the same
- * seam a test shuts `homeDir` through) so a case can stand in a git that never answers and still be over
- * in tens of milliseconds instead of waiting out `DOCTOR_GIT_TIMEOUT_MS`.
+ * The bound on every question the cell puts to git. The check-up must come back even when a git
+ * never answers: the hanging question ends the cell (red) within the bound, the red names the
+ * question and how long was waited, and the other cells are computed as usual. The bound is handed
+ * in through the namespace options (`createConductorNamespace(root, executor, { gitTimeoutMs })`,
+ * the same seam a test shuts `homeDir` through) so a case can stand in a git that never answers and
+ * still be over in tens of milliseconds instead of waiting out `DOCTOR_GIT_TIMEOUT_MS`.
  */
 describe('the bound on the questions the cell asks git', () => {
   it('a git that never answers: the cell reds within the bound, naming the question and the wait, and every other cell is still computed', async () => {
@@ -219,7 +214,7 @@ describe('the bound on the questions the cell asks git', () => {
     const tookMs = Date.now() - startedAt;
     // Bounded, not merely eventual: without the bound this call would never come back at all.
     expect(tookMs).toBeLessThan(2000);
-    // The other cells are all there and were really computed, not left behind by the hanging question.
+    // The other cells were really computed, not left behind by the hanging question.
     expectDoctorChecks(report);
     expect(report.checks.find((entry) => entry.name === 'records')!.detail).toContain('ledger.init');
     const answerless = report.checks.find((entry) => entry.name === 'merge-driver')!;
@@ -230,8 +225,8 @@ describe('the bound on the questions the cell asks git', () => {
     expect(answerless.detail).toContain('ledger.register');
     expect(report.ok).toBe(false);
 
-    // The question whose answer decides green or red is bounded the same way: this git answers the
-    // checkout and the label, then hangs on the driver key.
+    // The deciding question is bounded the same way: this git answers the checkout and the label,
+    // then hangs on the driver key.
     const stallsAtDriver: GitRunner = {
       run(_cwd: string, args: readonly string[]): Promise<GitResult> {
         const spelled = args.join(' ');

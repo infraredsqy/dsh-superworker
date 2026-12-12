@@ -8,15 +8,15 @@ import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
 
 /**
- * The two search tiers. The default tier is the read a title search has always been — the record's
- * cells matched in memory, and no file under the node directories is opened, however well a body
- * would match; `--verbose` turns the deep tier on: each candidate's spec.md is read (through the one
- * spelling paths holds), a hit says which cell matched, and a body hit carries a short excerpt, not
- * the whole spec. A candidate whose spec.md is not written yet is skipped, not an error. Both tiers
- * answer in the graph's own order under the same limit.
+ * The two search tiers. The default tier matches the record's cells in memory and opens no file
+ * under the node directories, however well a body would match; `--verbose` turns the deep tier on:
+ * each candidate's spec.md is read (through the one spelling paths holds), a hit says which cell
+ * matched, and a body hit carries a short excerpt, not the whole spec. A candidate whose spec.md is
+ * not written yet is skipped, not an error. Both tiers answer in the graph's own order under the
+ * same limit.
  *
- * `readFile` is counted for this file only, and only for `spec.md`; every other read passes straight
- * through. The default tier's zero is the "no disk" reading the tier promises.
+ * `readFile` is counted for this file only, and only for `spec.md`; every other read passes
+ * straight through. The default tier's zero is the "no disk" reading the tier promises.
  */
 
 const specReads = vi.hoisted(() => ({ count: 0 }));
@@ -124,7 +124,6 @@ describe('the deep tier: spec bodies read and marked', () => {
       [c.id, 'spec'],
     ]);
     expect(all.map((hit) => matchOf.get(hit.id))).toEqual(tableOrder.map((id) => matchOf.get(id)));
-    // An explicit cap cuts the same list the same way.
     expect(
       (await superworker.ledger.dag.search('needle', { verbose: true, limit: 2 })).map((hit) => hit.id),
     ).toEqual(tableOrder.slice(0, 2));

@@ -10,7 +10,7 @@ import { pluginBase } from '../src/plugins/base';
 import { projectRootOf } from '../src/words/out';
 import { hashDirectory } from './helpers/hash-dir.ts';
 
-/** The shipped plugin set: the run doc's `test_tier` reading is a plugin knob now (the code kit declares it). */
+/** The shipped plugin set: the run doc's `test_tier` reading is a code-kit knob (the kit declares it). */
 const SHIPPED = fileURLToPath(new URL('../plugins', import.meta.url));
 
 /**
@@ -91,8 +91,7 @@ describe('dispatch preparation: landing spots and idempotence', () => {
     writeFileSync(runDoc, '## What I did\n\nwrote something.\n', 'utf8');
     await prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home') });
     expect(readFileSync(runDoc, 'utf8')).toContain('wrote something.');
-    // The prompt is different: it is the "waiting to be picked up" marker, and every preparation
-    // replaces the whole file with the same bytes.
+    // The prompt is different: it is the "waiting to be picked up" marker, replaced whole each pass.
     const prompt = join(root, '.superworker', 'meta', 'launch', 'c1', node.id, 'prompt.txt');
     expect(existsSync(prompt)).toBe(true);
   });
@@ -104,13 +103,12 @@ describe('dispatch preparation: landing spots and idempotence', () => {
     await prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home') });
     const first = readFileSync(runDoc, 'utf8');
     expect(first).toContain('# run.md — node');
-    // The record moves on between the two preparations, so the second build really differs: if
-    // the second preparation wrote, its bytes would show the new title.
+    // The record moves on between the preparations, so the second build really differs: if it
+    // wrote, its bytes would show the new title.
     await superworker.ledger.dag.update(node.id, { title: 'renamed while the session works' });
     await prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home') });
     expect(readFileSync(runDoc, 'utf8')).toBe(first);
     expect(readFileSync(runDoc, 'utf8')).not.toContain('renamed while the session works');
-    // Exactly one run doc: the second preparation produced no second copy anywhere.
     const nodeDir = join(root, '.superworker', 'nodes', node.id);
     expect(readdirSync(nodeDir).filter((name) => name.startsWith('run'))).toEqual(['run.md']);
   });
@@ -128,7 +126,7 @@ describe('dispatch preparation: landing spots and idempotence', () => {
     expect(doc).toContain('# run.md — node');
     expect(doc).toContain(`mode=checkpoint`);
     expect(doc).toContain('Policy: when_shelved=stop, parallel=2');
-    // The verification tier is a code-kit knob now: with the shipped plugins scanned, the kit's
+    // The verification tier is a code-kit knob: with the shipped plugins scanned, the kit's
     // declaration is the layer that answers.
     expect(doc).toContain('- test_tier=full');
     expect(doc).toContain('- spec: ');
@@ -137,7 +135,8 @@ describe('dispatch preparation: landing spots and idempotence', () => {
   it('the run doc carries no user-instruction cell: the account is on disk elsewhere and the material does not list it', async () => {
     const root = freshRoot();
     await stageDispatchable(root);
-    // The account is the instruction plugin's own record; it is there, and the run doc still does not gain a cell for it.
+    // The account is the instruction plugin's own record, and it is there; the run doc still gains
+    // no cell for it.
     await instruction(['add', '--text', 'changes land only in the assigned files', '--scope', 'global'], {
       root,
       base: pluginBase(),
@@ -155,7 +154,7 @@ describe('dispatch preparation: the code items follow the kit switch', () => {
   /**
    * The dispatchable scene with the code kit installed by copy (the shape a real workspace carries):
    * the kit's declaration is what makes `code` / `test_tier` nameable and the test-audit reading a
-   * ticket slot, so the switch's word is what decides whether any of it is asked.
+   * ticket slot, so the switch's word decides whether any of it is asked.
    */
   async function stageKitScene(): Promise<{ root: string; superworker: ReturnType<typeof open>; node: { id: string } }> {
     const root = freshRoot();
@@ -173,8 +172,8 @@ describe('dispatch preparation: the code items follow the kit switch', () => {
     await superworker.config.set('node_review_rounds', 0, { project: true });
     const prepared = await prepare(root);
     const doc = readFileSync(prepared.nodes[0]!.run_doc, 'utf8');
-    // The tier is a code-engineering fact: a general workspace's checked facts name no such setting,
-    // while the kit switch, the review-round limit, and the core settings keep their lines.
+    // The tier is a code-engineering fact: a general workspace names no such setting; the kit
+    // switch, the review-round limit and the core settings keep their lines.
     expect(doc).toContain('- code=off');
     expect(doc).not.toContain('test_tier');
     expect(doc).toContain('- node_review_rounds=0');
@@ -270,7 +269,6 @@ describe('dispatch preparation: only plans that dispatch', () => {
     await expect(
       prepareDispatch(root, { cycle: 'c1', node: b.id }, { homeDir: join(root, '_home') }),
     ).rejects.toThrow(/not on the list/);
-    // Name the one that is on the list: only that one gets prepared.
     const prepared = await prepareDispatch(
       root,
       { cycle: 'c1', node: a.id },

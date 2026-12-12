@@ -14,9 +14,6 @@ import { SLOW } from './helpers/slow';
  * The same process may re-enter, and only the outermost frame writes to disk. Two record trees
  * give two unrelated locks. Two processes writing the same record at once make one wait and one
  * write. Waiting past the timeout yields a judgeable lock_timeout, never a quiet carry-on.
- * The two cross-process cases go through a worker (tests/fixtures/lock-worker.mjs): Node
- * 22.6–23.x loads it through runWorker with --experimental-strip-types, 24+ loads it natively,
- * and only 22.0–22.5 skips.
  */
 
 const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
@@ -99,8 +96,7 @@ describe('in-process lock invariants', () => {
   it('a lock file nobody is releasing: a decidable lock_timeout naming the path, and how to clear it', async () => {
     const paths = tempPaths();
     const lock = ledgerLockPath(paths);
-    // A 0-byte file is the whole of what a holder that died leaves behind (an older protocol kept
-    // one resident, and this reading is what made it wait 10 seconds before saying so).
+    // A 0-byte file is the whole of what a holder that died leaves behind.
     mkdirSync(join(paths.recordDir, 'meta'), { recursive: true });
     writeFileSync(lock, '');
     const failure: unknown = await withLedgerLock(paths, async () => 'never reached', { timeoutMs: 0 }).catch(
@@ -157,7 +153,8 @@ describe('in-process lock invariants', () => {
       appendToken('first', base);
     });
     await firstAtGate;
-    // The lock is provably held mid-body here: start the second writer from outside, then let the first finish. The invariant under test: both changes land, none lost (arrival order is not pinned).
+    // The lock is provably held mid-body: start the second writer from outside, then let the first
+    // finish. Invariant under test: both changes land, none lost (arrival order is not pinned).
     const second = withLedgerLock(paths, async () => {
       appendToken('second', readTokens());
     });
@@ -201,7 +198,8 @@ describe.skipIf(!workerLoadsTs || !SLOW)('cross-process lock behaviour', () => {
     expect(JSON.parse(readFileSync(paths.stateJson, 'utf8'))).toEqual({ payload: 'contender' });
 
     await holder;
-    // Releasing the lock means deleting the file; on Windows a deleted directory entry may stay visible for a moment, so wait for it to go before asserting.
+    // Releasing deletes the file; on Windows a deleted directory entry may stay visible for a
+    // moment, so wait for it to go before asserting.
     await waitFor(() => !existsSync(lock), 'the lock holder lets go');
   }, 15000);
 
@@ -215,7 +213,7 @@ describe.skipIf(!workerLoadsTs || !SLOW)('cross-process lock behaviour', () => {
     const contender = runWorker(['contend', paths.root, paths.stateJson, 'contender', '300']);
     const result = await contender;
     const waitedMs = Date.now() - startedAt;
-    // The contender already stopped at the timeout; the holder finishes on its own, and it is collected here so that no dangling process is left behind.
+    // The contender already stopped at the timeout; collect the holder so no process is left behind.
     const holderResult = await holder;
     expect(holderResult.code).toBe(0);
 

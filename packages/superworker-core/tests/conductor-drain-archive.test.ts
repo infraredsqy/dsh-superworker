@@ -108,7 +108,6 @@ describe('the settle four steps: close inserts first, the drain seam behind them
         'impl.mjs': 'export function offer() { return { title: "drain insert", spec_of: () => "s" }; }\n',
       });
       const closed = await lab.superworker.conductor.close({ cycle: 'c1', node });
-      // The half node is on the graph (the insertion happened) and the failure is a WARNING only.
       expect(await titlesOf(lab)).toContain('half insert');
       expect(warningsOf(closed).join('\n')).toContain('plugin half failed');
       // And the drain seam was never asked: the insertion re-opened the subgraph, whatever its
@@ -160,7 +159,6 @@ describe('the settle four steps: close inserts first, the drain seam behind them
         ].join('\n'),
       });
       const closed = await lab.superworker.conductor.close({ cycle: 'c1', node });
-      // The half node is on the graph (the insertion happened) and the failure is a WARNING only.
       expect(await titlesOf(lab)).toContain('drain half insert');
       expect(warningsOf(closed).join('\n')).toContain('plugin drain-half failed');
       // The aftermath: the landed node colored into the line anyway — it is this line's work.
@@ -240,7 +238,6 @@ describe('the settle four steps: close inserts first, the drain seam behind them
       await lab.superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
       await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done' });
       await lab.superworker.conductor.close({ cycle: 'c1', node });
-      // Archived: the plan stops with the milestone named, and names no pick.
       const archived = await lab.superworker.conductor.next({ cycle: 'c1' });
       expect(archived.action).toBe('stop_pipeline');
       if (archived.action === 'stop_pipeline') expect(archived.reason).toContain('archived');
@@ -330,7 +327,6 @@ describe('the settle four steps: close inserts first, the drain seam behind them
       const plan = await superworker.conductor.next({ cycle: 'c1' });
       expect(plan.action).toBe('stop_pipeline');
       if (plan.action === 'stop_pipeline') expect(plan.reason).toContain('cycle resume c1');
-      // A paused line claims nothing new either.
       const other = (await superworker.ledger.dag.add({ title: 'more work' })).id;
       await expect(superworker.ledger.cycles.attach('c1', other)).resolves.toBeDefined(); // coloring still allowed
       const stillParked = await superworker.conductor.next({ cycle: 'c1' });
@@ -363,7 +359,7 @@ describe('the drain seam on a settling round: it is asked, and the node it offer
         'impl.mjs': 'export function offer() { return { title: "drain insert", spec_of: () => "s" }; }\n',
       });
       await lab.superworker.conductor.close({ cycle: 'c1', node });
-      // And the round answers as it always did: the drain seam really is asked, and inserts.
+      // The drain seam really is asked, and inserts.
       expect(await titlesOf(lab)).toContain('drain insert');
     } finally {
       lab.cleanup();

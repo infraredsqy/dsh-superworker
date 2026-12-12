@@ -6,11 +6,10 @@ import { bytesEqual, messageOf, RETRY_ATTEMPTS, rmDirWithRetry, unlinkWithRetry 
 
 /**
  * The shared exit for unlinking: an absent file counts as already unlinked; a hold backs off on
- * the base layer's rhythm, and once the limit is reached the error is handed out unchanged.
- * Holds are forced with a module double (the same trick as atomic-write.test.ts): everything but
- * unlink goes through the real implementation. EPERM/EACCES and EBUSY are two spellings of the
- * same share violation — one from POSIX permission errors, one from Node on Windows — and both
- * must be swallowed.
+ * the base layer's rhythm, and once the limit is reached the error is handed out unchanged. Holds
+ * are forced with a module double (the same trick as atomic-write.test.ts); everything but
+ * unlink/rm goes through the real implementation. EPERM/EACCES and EBUSY are two spellings of the
+ * same share violation — POSIX permission errors vs Node on Windows — and both must be swallowed.
  */
 
 const unlinkProbe = vi.hoisted(() => ({ failRemaining: 0, calls: 0, busyCode: 'EPERM' }));

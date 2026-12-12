@@ -401,7 +401,6 @@ describe('the listing side of doctor: one block per installed plugin, all of it 
       expect(plugins.detail).toContain('2 installed');
 
       const detail = plugins.detail ?? '';
-      // The rest of the block, each item on its own line.
       expect(detail).toContain('      requires: kit, another');
       expect(detail).toContain('      methods: superworker-poll-repair');
       expect(detail).toContain('      sources: poll_pool (computed by pool_weight())');

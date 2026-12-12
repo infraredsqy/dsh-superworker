@@ -373,7 +373,7 @@ async function seededVetoScene(
 
 describe('the veto exit at the close: the memory grows and shrinks, nothing is inserted', () => {
   it('a split node closed delivered with the target still at the line wrote a veto: the snapshot lands; nothing inserted, no warning', async () => {
-    // The veto exit closes delivered now ("evaluated, cohesive, left whole"): the target still
+    // The veto exit closes delivered ("evaluated, cohesive, left whole"): the target still
     // stands over the line, and that is what the memory reads — the snapshot keeps the same file
     // from being picked again on the next close.
     const { lab, nodeId } = await seededVetoScene('sw-file-split-veto-', { result: 'completed' });
@@ -662,8 +662,8 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
       const specText = readFileSync(join(lab.root, '.superworker', 'nodes', splitId, 'spec.md'), 'utf8');
       expect(specText).toContain('- target: src/big.ts');
       expect(specText).toContain('`method: sw-split`');
-      // The veto exit closes delivered now: the spec teaches the completed verdict and names both
-      // regrow doors, and no shelved-stop ceremony around it.
+      // The veto exit closes delivered: the spec teaches the completed verdict and names both
+      // regrow doors, with no shelved-stop ceremony around it.
       expect(specText).toContain('Report `completed`');
       expect(specText).toContain('300 lines or by 30%');
       expect(specText).not.toContain('`dag revive');

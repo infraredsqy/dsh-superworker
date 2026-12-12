@@ -313,10 +313,8 @@ describe('planning: when to stop', () => {
     const root = freshRoot();
     const superworker = open(root);
     await superworker.ledger.init();
-    /* Both conditions that used to hide the gate, together: the line is two wide, and closing the
-     * gate frees exactly one slot with a cell ready to take it. Before the fix the slot was filled
-     * and `stopCriterion` was never asked, so a `parallel: 2` line ran straight through a checkpoint
-     * without a word to anybody -- measured end to end, not argued from the shape of the code.
+    /* The scene stacks both hiding conditions: the line is two wide, and closing the gate frees
+     * exactly one slot with a cell ready to take it — the checkpoint stop must still win.
      *
      * The cell that fills the slot is wired BEHIND the gate on purpose: this close reads as delivered
      * (`assumeCompleted`), and that is the one way a dependent turns ready at the instant the close is
@@ -336,8 +334,7 @@ describe('planning: when to stop', () => {
       expect(stopped.reason).toContain('node mode=checkpoint');
       expect(stopped.reason).toContain('say continue');
     }
-    /* The same close on a one-wide line still stops, so the fix did not trade one width for the
-     * other. */
+    /* The same close on a one-wide line still stops. */
     await superworker.ledger.cycles.setPolicy('c1', 'parallel', 1);
     const narrow = await open(root).conductor.next({ after: round.id });
     expect(actionOf(narrow)).toBe('stop_pipeline');

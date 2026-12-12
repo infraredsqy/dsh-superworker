@@ -38,12 +38,11 @@ function stateFile(): string {
   return join(root, '.superworker', 'state.json');
 }
 
-/** One record's bytes, or null when the file is not there: a refusal must leave both records as they were. */
+/** One record's bytes, or null when the file is absent: refusals must leave records untouched. */
 function fileBytes(file: string): Buffer | null {
   return existsSync(file) ? readFileSync(file) : null;
 }
 
-/** The node table as it stands on disk. */
 function tableOnDisk(): Record<string, { dependencies?: string[]; status?: string; mode?: string }> {
   const document = JSON.parse(readFileSync(ideasFile(), 'utf8')) as {
     nodes?: Record<string, { dependencies?: string[]; status?: string; mode?: string }>;
@@ -51,7 +50,6 @@ function tableOnDisk(): Record<string, { dependencies?: string[]; status?: strin
   return document.nodes ?? {};
 }
 
-/** The node directories on disk, sorted. */
 function nodeDirs(): string[] {
   const dir = join(root, '.superworker', 'nodes');
   return existsSync(dir) ? readdirSync(dir).sort() : [];
@@ -65,7 +63,7 @@ async function addNode(title: string, dependsOn?: string): Promise<string> {
   return node.id;
 }
 
-/** The ids of the nodes whose record names `uid` in its dependencies, in table order. */
+/** Ids of the nodes that name `uid` in their dependencies, sorted. */
 function dependentsOf(uid: string): string[] {
   return Object.entries(tableOnDisk())
     .filter(([, node]) => (node.dependencies ?? []).includes(uid))
@@ -73,10 +71,10 @@ function dependentsOf(uid: string): string[] {
     .sort();
 }
 
-/** The house shape of a fresh record: the two timestamps, the (empty) dependency list, status and mode — no weight, no completion. */
+/** The house shape of a fresh record: no weight, no completion. */
 const LEAN_KEYS = ['created_at', 'dependencies', 'mode', 'status', 'title', 'updated_at'];
 
-/** The refusal one call made: asserted to be a coded `RecordError` with this code and this sentence. */
+/** Assert a call refused as a coded `RecordError` with this code and message fragment. */
 async function expectRefused(attempt: Promise<unknown>, code: RecordErrorCode, pattern: RegExp): Promise<void> {
   const caught = await attempt.then(
     () => {
@@ -119,7 +117,7 @@ describe('dag split: the seam', () => {
     expect(nodeDirs()).not.toContain(old);
     expect(nodeDirs()).toEqual([upstream, first!.id, second!.id, after, unrelated].sort());
     expect(await superworker.ledger.dag.validate()).toMatchObject({ ok: true, problems: [] });
-    // A split with no line behind it writes the graph alone: no line account is invented.
+    // No line behind the split: the graph alone is written, no line account invented.
     expect(existsSync(stateFile())).toBe(false);
   });
 
@@ -170,7 +168,7 @@ describe('dag split: the seam', () => {
     expect(table[id('d')]!.dependencies).toEqual([id('b'), id('c')]);
     expect(table[after]!.dependencies).toEqual([id('d'), id('e')]);
     expect(await superworker.ledger.dag.validate()).toMatchObject({ ok: true, problems: [] });
-    // The seam is wired, not doubled: no dependent names an old and a new end at once.
+    // The seam is wired, not doubled.
     expect(dependentsOf(id('a'))).toEqual([id('b'), id('c')].sort());
   });
 
@@ -204,7 +202,6 @@ describe('dag split: the seam', () => {
     expect(split.exits).toEqual([only.id]);
     expect(split.nodes).toHaveLength(1);
 
-    // The edges the old node had, the record shape an `add` writes, and the old node gone with its directory.
     expect(tableOnDisk()[only.id]!.dependencies).toEqual([upstream]);
     expect(tableOnDisk()[after]!.dependencies).toEqual([only.id]);
     expect(dependentsOf(only.id)).toEqual([after]);
@@ -286,7 +283,6 @@ describe('dag split: only a node that has not started', () => {
     const ideasBefore = fileBytes(ideasFile());
     const dirsBefore = nodeDirs();
 
-    // A dependency the graph does not hold.
     await expect(
       superworker.ledger.dag.split(old, [
         { ref: 'a', title: 'first half' },
@@ -294,7 +290,6 @@ describe('dag split: only a node that has not started', () => {
       ]),
     ).rejects.toThrow('node no-such-node not found');
 
-    // A ring inside the subgraph.
     await expect(
       superworker.ledger.dag.split(old, [
         { ref: 'a', title: 'one', depends_on: ['b'] },
@@ -302,12 +297,10 @@ describe('dag split: only a node that has not started', () => {
       ]),
     ).rejects.toThrow(/cycle detected/);
 
-    // A row waiting on the very node it would replace.
     await expect(
       superworker.ledger.dag.split(old, [{ title: 'waits on what it replaces', depends_on: [old] }]),
     ).rejects.toThrow(/names the node being split/);
 
-    // A subgraph with no rows at all, one carrying the same ref twice, and a row waiting on itself.
     await expect(superworker.ledger.dag.split(old, [])).rejects.toThrow('non-empty array of rows');
     await expect(
       superworker.ledger.dag.split(old, [
@@ -355,11 +348,10 @@ describe('dag split: the line account follows', () => {
     expect(split.cycles).toEqual(['line']);
     const lines = await superworker.ledger.cycles.list();
     const line = lines.find((record) => record.id === 'line')!;
-    // The batch stands where the old id stood: the order the line already had is kept.
+    // The batch stands where the old id stood; the line's order is kept.
     expect(line.nodes).toEqual([before, ...ids, after]);
     const other = lines.find((record) => record.id === 'other line')!;
     expect(other.nodes).toEqual([elsewhere]);
-    // The old node is off the graph, and the line's subgraph is the only place its id used to be.
     expect(tableOnDisk()[old]).toBeUndefined();
     expect(nodeDirs()).toContain(ids[0]!);
     expect(await superworker.ledger.dag.validate()).toMatchObject({ ok: true });
@@ -413,7 +405,7 @@ describe('dag split at the words layer', () => {
     expect(lines[0]).toMatch(/^Replaced: \S+ {2}\(a coarse node\)/u);
     const created = lines.filter((line) => line.startsWith('Node created:'));
     expect(created).toHaveLength(2);
-    // The receipt names each created node's directory, the same line `dag add` answers with.
+    // The receipt names each created node's directory, as `dag add` does.
     const dirs = lines.filter((line) => line.startsWith('Node dir:'));
     expect(dirs).toHaveLength(2);
     expect(lines.join('\n')).not.toContain('Spec path');

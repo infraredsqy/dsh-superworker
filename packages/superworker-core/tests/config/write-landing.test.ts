@@ -47,8 +47,7 @@ describe('where a write lands: one layer at a time', () => {
   it('writing the machine layer leaves the project alone; each layer keeps its own value and source', async () => {
     const { root, home, config } = await makeProject();
     try {
-      // The starter preset's fields stay out of the way: this case is about the two layers keeping
-      // their own bytes, so the project layer is seeded to the empty document first.
+      // The starter preset's fields stay out of the way: seeded to the empty document first.
       seedProjectConfig(root, '{}');
       await config.set('max_agents', 4, { project: true });
       await config.set('max_agents', 5, { global: true });
@@ -94,14 +93,14 @@ describe('where a write lands: one layer at a time', () => {
       expect(written).toContain('"proj_depth": 8');
       expect(await config.get('proj_depth', { node })).toEqual({ value: 8, source: 'node' });
 
-      // A node on the graph without a file of its own is the ordinary no-file state: that layer states
-      // nothing, it is not an error, and the reading goes on to the layer below.
+      // A node on the graph without a file of its own is the ordinary no-file state: not an error;
+      // the reading falls to the layer below.
       const bare = (await open(root).ledger.dag.add({ title: 'B' })).id;
       await config.set('proj_depth', 4, { project: true });
       expect(await config.get('proj_depth', { node: bare })).toEqual({ value: 4, source: 'project' });
 
-      // An id that is not on the graph is refused by both sides: the read path resolves its target the
-      // way the write path does, so a mistyped id never answers with a wider layer's value.
+      // An id not on the graph is refused by both sides: the read path resolves its target like the
+      // write path, so a mistyped id never answers with a wider layer's value.
       const unknownNode = '00000000-0000-4000-8000-000000000000';
       expect((await refusalOf(() => config.set('proj_depth', 1, { node: unknownNode }))).code).toBe('node_not_found');
       expect((await refusalOf(() => config.get('proj_depth', { node: unknownNode }))).code).toBe('node_not_found');
@@ -120,13 +119,12 @@ describe('where a write lands: one layer at a time', () => {
       expect(await config.get('proj_depth', { node })).toEqual({ value: 8, source: 'node' });
 
       await config.unset('proj_depth', { node });
-      // Unset means unset on that one file: the layer is emptied and not rewritten with a value, and the
-      // emptied table stays (the shape the line layer keeps as well).
+      // Unset means unset on that one file: the layer is emptied, the emptied table stays (the
+      // line layer's shape too).
       expect(JSON.parse(readFileSync(join(root, '.superworker', 'nodes', node, 'config.json'), 'utf8'))).toEqual({});
-      // The narrow layer states nothing any more, so the value that counts is the layer below it.
       expect(await config.get('proj_depth', { node })).toEqual({ value: 4, source: 'project' });
       expect((await config.list({ node }))['proj_depth']).toEqual({ value: 4, source: 'project' });
-      // An unset at { node } is not an unset at the wide layers: the project file keeps its value.
+      // An unset at { node } is not an unset at the wide layers.
       expect(projectConfigText(root)).toContain('"proj_depth": 4');
     } finally {
       cleanup(root);
@@ -137,26 +135,24 @@ describe('where a write lands: one layer at a time', () => {
     const { root, config } = await makeProject(DECLARED);
     try {
       await config.set('proj_depth', 4, { project: true });
-      // `..` joins one directory above `nodes/<id>/`, where the project layer's own file sits: reading
-      // it as a node layer answered with project data stamped `source: 'node'`.
+      // `..` joins one directory above `nodes/<id>/`, where the project layer's own file sits —
+      // reading it as a node layer would answer with project data stamped `source: 'node'`.
       for (const bad of ['..', '.', '../..', 'a/b', 'a\\b']) {
         expect((await refusalOf(() => config.get('proj_depth', { node: bad }))).code, bad).toBe('node_not_found');
         expect((await refusalOf(() => config.list({ node: bad }))).code, bad).toBe('node_not_found');
         expect((await refusalOf(() => config.set('proj_depth', 1, { node: bad }))).code, bad).toBe('node_not_found');
       }
-      // Nothing was written to the project layer on the way.
       expect(projectConfigText(root)).toContain('"proj_depth": 4');
-      // The guard sits at the id-to-path boundary, so the boundary itself refuses those spellings and an
-      // empty id, which joins to the `nodes/` directory rather than to one node's directory.
+      // The guard sits at the id-to-path boundary: it refuses those spellings and the empty id,
+      // which joins to `nodes/` itself.
       for (const bad of ['..', '.', 'a/b', 'a\\b', '']) {
         expect(thrownBy(() => nodeConfigPath(recordPaths(root), bad)).code, bad).toBe('node_not_found');
       }
-      // An ordinary id still lands where the layout says.
       expect(nodeConfigPath(recordPaths(root), 'df5129ce')).toBe(join(root, '.superworker', 'nodes', 'df5129ce', 'config.json'));
-      // The names every object inherits are not nodes: the graph owns an id or it does not, and none of
-      // these three is on it. A membership test that walked the prototype counted them, so a write
-      // minted `.superworker/nodes/<name>/` for a node the graph had never heard of and a read answered from a
-      // wider layer. Refused now on both sides, and the graph record is not touched on the way.
+      // The names every object inherits are not nodes: the graph owns an id or it does not. A
+      // membership test that walked the prototype would count them — a write minting
+      // `.superworker/nodes/<name>/` for a node the graph never heard of, a read answering from a
+      // wider layer — so both sides refuse, and the graph record is not touched on the way.
       const ideasPath = join(root, '.superworker', 'ideas.json');
       const ideasBefore = existsSync(ideasPath) ? readFileSync(ideasPath, 'utf8') : null;
       for (const inherited of ['constructor', '__proto__', 'toString']) {
@@ -179,8 +175,8 @@ describe('where a write lands: one layer at a time', () => {
     const { root, config } = await makeProject(DECLARED);
     try {
       await config.set('proj_depth', 4, { project: true });
-      // A hand-written graph holding an own `constructor` node: a blacklist of suspicious names would
-      // refuse it, while the table does own it — the question is ownership, not the spelling.
+      // A hand-written graph holding an own `constructor` node: a blacklist of suspicious names
+      // would refuse it; the table owns it — ownership, not the spelling.
       writeFileSync(
         join(root, '.superworker', 'ideas.json'),
         '{"nodes": {"constructor": {"title": "x", "dependencies": []}}}',
@@ -195,8 +191,8 @@ describe('where a write lands: one layer at a time', () => {
   it('a write to a name the graph owns lands on the node layer even though every object inherits that name', async () => {
     const { root, config } = await makeProject(DECLARED);
     try {
-      // The same hand-written graph, now on the write side: refusing a node by the spelling of its id
-      // would make a genuine node unwritable, so the write asks the table the one ownership question.
+      // On the write side: refusing a node by the spelling of its id would make a genuine node
+      // unwritable, so the write asks the table the one ownership question.
       writeFileSync(
         join(root, '.superworker', 'ideas.json'),
         '{"nodes": {"constructor": {"title": "x", "dependencies": []}}}',
@@ -204,17 +200,14 @@ describe('where a write lands: one layer at a time', () => {
       );
       const graph = readFileSync(join(root, '.superworker', 'ideas.json'), 'utf8');
       await config.set('proj_depth', 9, { node: 'constructor' });
-      // The write is the node layer's ordinary landing: one file under nodes/<id>/, and no wider layer.
+      // The node layer's ordinary landing: one file under nodes/<id>/, no wider layer.
       expect(readFileSync(join(root, '.superworker', 'nodes', 'constructor', 'config.json'), 'utf8'))
         .toContain('"proj_depth": 9');
       expect(await config.get('proj_depth', { node: 'constructor' })).toEqual({ value: 9, source: 'node' });
-      // No wider layer was made on the way: the project file init lays down carries nothing of this key.
       const projectFile = join(root, '.superworker', 'config.json');
       expect(existsSync(projectFile) ? readFileSync(projectFile, 'utf8') : '').not.toContain('proj_depth');
       // The graph record is read, not rewritten on the way.
       expect(readFileSync(join(root, '.superworker', 'ideas.json'), 'utf8')).toBe(graph);
-      // The names the graph does not own are still refused on the write side: ownership is the question,
-      // not the spelling.
       for (const name of ['__proto__', 'toString']) {
         expect((await refusalOf(() => config.set('proj_depth', 1, { node: name }))).code, name)
           .toBe('node_not_found');
@@ -236,7 +229,7 @@ describe('where a write lands: one layer at a time', () => {
       };
       const refusal = await refusalOf(() => config.set('proj_depth', 4, { node }));
       expect(refusal.code).toBe('node_not_found');
-      // The deletion stands: no settings file, and no node directory, was put back for it.
+      // The deletion stands.
       expect(existsSync(join(dir, 'config.json'))).toBe(false);
       expect(existsSync(dir)).toBe(false);
       expect(beforeLockBody).toBeNull();
@@ -262,8 +255,7 @@ describe('where a write lands: one layer at a time', () => {
   it('unset down to an already empty layer: the file is rewritten as an empty object', async () => {
     const { root, config } = await makeProject();
     try {
-      // Seeded to one stated entry: the case is about the unset's whole-document rewrite, so the
-      // starter preset's fields stay out of the way.
+      // Seeded to one stated entry: the case is about the unset's whole-document rewrite.
       seedProjectConfig(root, '{\n  "max_agents": 3\n}');
       await config.unset('max_agents', { project: true });
       // The same byte shape any record lands with: `jsonBytes` formatting, no trailing newline.

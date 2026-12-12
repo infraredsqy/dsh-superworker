@@ -98,7 +98,6 @@ describe('the loop: a completed ticket end to end (the slot is refilled and the 
     await superworker.conductor.dispatch({ cycle: 'c1' });
     expect(existsSync(join(lab.root, '.superworker', 'nodes', a, 'run.md'))).toBe(true);
     expect(existsSync(markerOf(lab.root, 'c1', a))).toBe(true);
-    // The result is not in the receipt and not on disk either: nothing is settled, no ticket exists.
     expect(existsSync(join(lab.root, '.superworker', 'signals', 'c1', `${a}.json`))).toBe(false);
     expect((await superworker.ledger.dag.get(a))!.status).toBe('todo');
 
@@ -113,7 +112,6 @@ describe('the loop: a completed ticket end to end (the slot is refilled and the 
     expect(Object.keys(ticket)).toEqual(['cycle', 'node', 'status', 'summary', 'outputs', 'timestamp']);
     expect(readFileSync(join(lab.root, '.superworker', 'signals', 'c1', `${a}.json`), 'utf8')).toContain('the slot is done');
 
-    // Settling the line: path records completed, the hold is released, the node lands on completed, and the freed slot is refilled with B.
     const settled = await superworker.conductor.close({ cycle: 'c1', node: a });
     expect(settled.holding.map((item) => item.id)).toEqual([b]);
     expect(settled.path).toHaveLength(1);
@@ -202,7 +200,6 @@ describe('blockers and reruns: pending counts as a blocker, and the traces a rer
     expect(planWhileFlying.action).toBe('wait');
     await expect(superworker.conductor.close({ cycle: 'c1' })).rejects.toThrow(/nothing to settle/i);
 
-    // The ticket is down and the line is not settled: the plan spells that steady state out, with close_with pointing at the settle command.
     await superworker.conductor.handoff({ cycle: 'c1', node: a, status: 'completed', summary: 'done', outputs: {} });
     const planTicketed = await superworker.conductor.next({ cycle: 'c1' });
     expect(planTicketed.action).toBe('wait');
@@ -261,7 +258,6 @@ describe('the claim: one session per cell, and a claim that cannot be written ne
       prompt_text: `/sw-conduct ${a} [pipeline]\n`,
     });
     expect(second.session).toBeUndefined();
-    // No second session was opened, and the papers (prompt, claim) are where they were.
     expect(sim.dispatched).toHaveLength(1);
     expect(treeSnapshot(lab.root)).toEqual(before);
   });
@@ -287,12 +283,10 @@ describe('the claim: one session per cell, and a claim that cannot be written ne
     }
     expect(caught).toBeInstanceOf(Error);
     const message = (caught as Error).message;
-    // The session really opened: the message carries its id, says the claim is missing, and says plainly what a redispatch would do.
     expect(message).toContain('sess-1');
     expect(message).toContain('started');
     expect(message).toContain('claim');
     expect(message).toContain('second session');
-    // The success path was not taken: the receipt never came back.
     expect(sim.dispatched).toEqual([
       { cycle: 'c1', node: a, role: 'execute', prompt: `/sw-conduct ${a} [pipeline]\n` },
     ]);

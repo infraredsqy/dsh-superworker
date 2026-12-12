@@ -5,8 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // The surface under test is the plugin folder's own implementation (the very files the host loads
-// by path), plus the worker fixture that runs it in a second process. The record base the plugin
-// takes its mechanics from is handed in the way the host hands it in.
+// by path) plus the worker fixture that runs it in a second process.
 import { pluginBase } from '../src/plugins/base';
 import { withPoolLock, poolLockPath } from '../plugins/issue/tools/storage.mjs';
 import { SLOW } from './helpers/slow';
@@ -97,7 +96,7 @@ function startWorker(args: string[]): RunningWorker {
     });
   });
   // The handshake hangs on the stdout event; a worker that dies before printing it fails the wait
-  // with its own output instead of leaving the case to time out.
+  // with its own output instead of timing out.
   const whenOutput = (needle: string): Promise<void> =>
     Promise.race([
       new Promise<void>((resolveSeen) => {
@@ -127,18 +126,17 @@ describe.skipIf(!SLOW)('two processes writing one pool', () => {
     const [held, added] = await Promise.all([holder.done, contender.done]);
     expect(held.code).toBe(0);
     expect(added.code).toBe(0);
-    // A loss here would be silent: both commands report success either way, the pool is the witness.
+    // A loss here would be silent: both commands report success either way; the pool is the witness.
     expect(pooledIds()).toEqual(['fast', 'slow']);
     // The lock is released when the last writer is done, not left behind for the next run.
     expect(existsSync(poolLockPath(root, pluginBase()))).toBe(false);
   }, 20_000);
 
   it('two processes each adding one issue at the same time: both land', async () => {
-    // Both sides run the slow writer, so the same overlap happens on both sides: each takes its
-    // snapshot, then pauses, then writes. Without the lock file both snapshots are empty and the
-    // later write puts the earlier one back out; with it, one of them waits — its snapshot is
-    // taken only after the other's write — and both survive. Both workers are started before
-    // either handshake is awaited, so the test's own ordering does not serialize them.
+    // Both sides run the slow writer, so the overlap happens from both sides: snapshot, pause,
+    // write. Without the lock both snapshots are empty and the later write erases the earlier; with
+    // it one waits and both survive. Both workers start before either handshake is awaited, so the
+    // test's own ordering does not serialize them.
     const first = startWorker(['slow', root, 'first', '900']);
     const second = startWorker(['slow', root, 'second', '900']);
     await Promise.all([first.whenOutput('HELD'), second.whenOutput('HELD')]);
@@ -158,22 +156,20 @@ describe.skipIf(!SLOW)('a holder that died mid-write: the residue is recoverable
     const crasher = startWorker(['crash', root, 'ghost']);
     const crashed = await crasher.done;
     expect(crashed.code).toBe(1);
-    // What a holder that died mid-write leaves: its temporary file, its lock file — and the pool
-    // itself as it was (the temp was never renamed onto it, so there is no pool file yet).
+    // What a dead holder leaves: its temp file, its lock file — and no pool file (the temp was
+    // never renamed onto it).
     expect(tempResidues()).toHaveLength(1);
     expect(existsSync(poolLockPath(root, pluginBase()))).toBe(true);
     expect(existsSync(POOL())).toBe(false);
 
-    // The one recovery step the lock error's sentence describes: a person, sure nobody is writing,
-    // deletes the lock path. The residue temp stays where it is — clearing it is nobody's urgent
-    // business, and the next write must not need it gone.
+    // The one recovery step the lock error's sentence describes: a person deletes the lock path.
+    // The residue temp stays — clearing it is nobody's urgent business, and the next write must
+    // not need it gone.
     unlinkSync(poolLockPath(root, pluginBase()));
 
-    // The next process writes normally: the residue does not disturb read or write.
     const adder = startWorker(['add', root, 'recovered']);
     const added = await adder.done;
     expect(added.code).toBe(0);
-    // Neither side is told about a loss or a gain: the pool is the only witness.
     expect(pooledIds()).toEqual(['recovered']);
   }, 20_000);
 });

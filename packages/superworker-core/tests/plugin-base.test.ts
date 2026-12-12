@@ -74,8 +74,8 @@ describe('the two output pieces a command surface prints from', () => {
 
   it('numberText is six significant digits, trailing zeros dropped, and the carry lands in the fixed spelling', () => {
     const base = pluginBase();
-    // The carry is the cell that used to diverge: 999999.7 rounds up into a new decade and keeps the
-    // fixed spelling, so one reading prints the same way in a title and in a spec body.
+    // The carry case: 999999.7 rounds up into a new decade and keeps the fixed spelling, so one
+    // reading prints the same way in a title and in a spec body.
     expect(base.numberText(999999.7)).toBe('1000000');
     expect(base.numberText(999999.5)).toBe('1000000');
     expect(base.numberText(123456.789)).toBe('123457');
@@ -602,7 +602,7 @@ describe('verbSurface: one command surface from a plugin\u2019s own tables', () 
     // A line the check passes runs its runner under the lock, in that order.
     expect(await surface.main(['take', 'a'], {})).toBe('take a');
     expect(order).toEqual(['check:take', 'check:take', 'lock', 'runner:take']);
-    // A writing verb with no check entry takes the lock and runs, exactly as before the hook existed.
+    // A writing verb with no check entry takes the lock and runs.
     expect(await surface.main(['drop', 'b'], {})).toBe('drop b');
     expect(order.slice(4)).toEqual(['lock', 'runner:drop']);
   });

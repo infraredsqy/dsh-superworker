@@ -9,9 +9,9 @@ import { open } from '../src/open';
  * `RecordOpenOptions.pluginsDir`: the handle can be told which plugin folder to scan.
  *
  * The shipped set (`plugins/` in this package) answers through a handle that names that folder,
- * without a copy into the project. A handle that names nothing reads the folder it always read —
- * `<root>/plugins` (then `SUPERWORKER_PLUGINS_DIR`), which these temp projects do not have, so the
- * shipped set stays dead there exactly as before.
+ * without a copy into the project. A handle that names nothing reads `<root>/plugins` (then
+ * `SUPERWORKER_PLUGINS_DIR`) as always; these temp projects have neither, so the shipped set stays
+ * dead there.
  *
  * Engine work happens in a temp project root; home is walled into `_home` inside it. The shipped
  * folder is only ever scanned and its implementation loaded in place.

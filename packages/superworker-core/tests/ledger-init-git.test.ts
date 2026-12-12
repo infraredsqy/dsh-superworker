@@ -46,7 +46,7 @@ interface RecordedCall {
   readonly args: string[];
 }
 
-/** A fake runner: every call is recorded, and answers are canned (default: a happy answer with empty stdout). */
+/** A fake runner: calls recorded, answers canned (default: happy, empty stdout). */
 function recordingGit(
   answers: (args: readonly string[]) => GitResult | undefined,
 ): { runner: GitRunner; calls: RecordedCall[] } {
@@ -87,14 +87,13 @@ describe.skipIf(!SLOW)('ledger.init in a real checkout', () => {
     // git wrote the keys itself: the value is exactly the string this machine computes.
     const driver = (await git(root, 'config', '--local', '--get', 'merge.superworker.driver')).trim();
     expect(driver).toBe(mergeDriverCommand());
-    // The one form this package writes: the quoted node path plus the quoted built entry, both
-    // absolute — a Windows node path has spaces, and git splits the driver string on spaces. No
-    // form of the registration depends on what this machine happens to have on `PATH`.
+    // The quoted node path plus the quoted built entry, both absolute: a Windows node path has
+    // spaces and git splits the driver string on spaces; nothing depends on this machine's `PATH`.
     expect(driver).toMatch(/^".+" ".+merge-ledger\.mjs" %O %A %B %P$/u);
     expect((await git(root, 'config', '--local', '--get', 'merge.superworker.name')).trim())
       .toBe('superworker ledger three-way merge');
 
-    // Everything worked, so no warning is left: the repository of .superworker's own was given, not advised on.
+    // Everything worked: the repository was given, not advised on.
     expect(report.warnings).toEqual([]);
     expect(existsSync(join(root, '.superworker', '.git'))).toBe(true);
   });
@@ -103,10 +102,9 @@ describe.skipIf(!SLOW)('ledger.init in a real checkout', () => {
     await git(root, 'init', '-b', 'master');
     await open(root).ledger.init({ git: realGit });
     const recordDir = join(root, '.superworker');
-    // The reading a merge really takes: git resolves the attribute for each path it is about to merge. The records
-    // are laid down by whatever writes them (the instruction account belongs to a plugin, the tickets to the
-    // pipeline), so three of these paths do not exist here — the attribute is a rule about the tree, not about a
-    // file being there.
+    // The reading a merge really takes: git resolves the attribute per path. Records are laid down
+    // by whoever writes them (a plugin, the pipeline), so three of these paths do not exist here —
+    // the attribute is a rule about the tree, not about a file being there.
     const asked = [
       'ideas.json',
       'state.json',
@@ -125,7 +123,7 @@ describe.skipIf(!SLOW)('ledger.init in a real checkout', () => {
       'instructions.json: merge: superworker',
       'signals/line/node.json: merge: superworker',
       'issues/issues.json: merge: superworker',
-      // One setting, not a table of entries: git's own answer is what keeps two changed settings out of the driver.
+      // One setting, not a table of entries: git's own answer keeps two changed settings out of the driver.
       'config.json: merge: unset',
       // Nothing else under the directory is a record.
       'AGENTS.md: merge: unspecified',
@@ -157,12 +155,11 @@ describe.skipIf(!SLOW)('ledger.init in a real checkout', () => {
     expect(existsSync(join(root, '.superworker', '.git'))).toBe(false);
     expect(notAsked.warnings.join('\n')).not.toContain('repository of its own');
 
-    // Asked for (the default): one git init gives it a repository, and the reading says who gave it.
+    // Asked for (the default): one git init creates it.
     const asked = await superworker.ledger.init({ git: realGit });
     expect(asked.ownRepo).toBe('created');
     expect(statSync(join(root, '.superworker', '.git')).isDirectory()).toBe(true);
 
-    // A second run finds it there and leaves it exactly as it was.
     const repoHash = hashTree(join(root, '.superworker', '.git'));
     const again = await superworker.ledger.init({ git: realGit });
     expect(again.ownRepo).toBe('present');
@@ -185,10 +182,9 @@ describe.skipIf(!SLOW)('ledger.init in a real checkout', () => {
   });
 
   it('a record directory the project git tracks: init refuses before a byte lands, naming an agent', async () => {
-    // The one gate init refuses on: an older workspace put the records into the index, and taking
-    // them back out of a repository's history is a person's decision — so init stops before the
-    // layout, the exclude line or the driver keys are written, and the error hands the job to an
-    // agent instead of naming git's own commands.
+    // The one gate init refuses on: taking tracked records out of a repository's history is a
+    // person's decision, so init stops before the layout, the exclude line or the driver keys are
+    // written, and the error hands the job to an agent instead of naming git's own commands.
     await git(root, 'init', '-b', 'master');
     mkdirSync(join(root, '.superworker'), { recursive: true });
     writeFileSync(join(root, '.superworker', 'state.json'), '{"cycles":[]}', 'utf8');
@@ -206,8 +202,6 @@ describe.skipIf(!SLOW)('ledger.init in a real checkout', () => {
     expect((caught as Error).message).toContain("tracked by this project's git");
     expect((caught as Error).message).toContain('consult an agent');
     expect((caught as Error).message).toContain('Nothing was written');
-    // Not a byte landed: the tracked records are exactly the bytes they were, the index holds what
-    // it held, no exclude line went in, and git config carries no driver keys.
     expect(hashTree(join(root, '.superworker'))).toBe(recordBefore);
     expect(await git(root, 'ls-files', '--', '.superworker')).toBe(trackedBefore);
     const exclude = existsSync(join(root, '.git', 'info', 'exclude'))
@@ -237,7 +231,7 @@ describe('what is asked of git, and what happens when it will not answer', () =>
       ['config', '--local', 'merge.superworker.name', 'superworker ledger three-way merge'],
       ['config', '--local', 'merge.superworker.driver', mergeDriverCommand()],
     ]);
-    // The one `git init` stands in the record directory, every other call in the project root.
+    // Only the `git init` runs in the record directory; every other call in the project root.
     expect(fake.calls.filter((call) => call.cwd !== root).map((call) => call.args)).toEqual([['init', '--quiet']]);
     expect(fake.calls.find((call) => call.args[0] === 'init')!.cwd).toBe(join(root, '.superworker'));
     expect(excludeLines(readFileSync(join(root, '.git', 'info', 'exclude'), 'utf8')))
@@ -248,15 +242,13 @@ describe('what is asked of git, and what happens when it will not answer', () =>
     await git(root, 'init', '-b', 'master');
     const excludePath = join(root, '.git', 'info', 'exclude');
 
-    // A mixed file: an LF line, then another project's CRLF line. The line this run adds goes last;
-    // both lines already there keep exactly the bytes they had (the review's probe, byte for byte).
+    // A mixed file: an LF line, then another project's CRLF line; both keep exactly the bytes they had.
     writeFileSync(excludePath, 'keepme/\n/other/project/.superworker/\r\n', 'utf8');
     expect((await open(root).ledger.init({ git: realGit })).exclude).toBe('written');
     expect(readFileSync(excludePath, 'utf8')).toBe('keepme/\n/other/project/.superworker/\r\n/.superworker/\n');
 
-    // A wholly CRLF file comes out wholly CRLF: the line this run adds takes the file's own ending,
-    // so this write introduces no mixture, and `keepme/` — not this project's line, not even a `.superworker`
-    // line — is not normalized either.
+    // A wholly CRLF file comes out wholly CRLF: the added line takes the file's own ending, so the
+    // write introduces no mixture and `keepme/` is not normalized either.
     const crlf = 'keepme/\r\n/other/project/.superworker/\r\n';
     writeFileSync(excludePath, crlf, 'utf8');
     expect((await open(root).ledger.init({ git: realGit })).exclude).toBe('written');
@@ -266,8 +258,8 @@ describe('what is asked of git, and what happens when it will not answer', () =>
   });
 
   it.skipIf(!SLOW)('valid UTF-8 round-trips: a lone CR, a CRLF line and a CJK line come back byte for byte', async () => {
-    // Every other line is left exactly as it was, ending included: a lone `\r` is an ending, not a
-    // byte to normalize, and non-ASCII text that *is* valid UTF-8 is written back as the same bytes.
+    // A lone `\r` is an ending, not a byte to normalize; valid non-ASCII UTF-8 comes back as the
+    // same bytes.
     await git(root, 'init', '-b', 'master');
     const excludePath = join(root, '.git', 'info', 'exclude');
     writeFileSync(excludePath, '# 保留的注释\r/other/project/.superworker/\r\nkeepme/\n', 'utf8');
@@ -278,13 +270,13 @@ describe('what is asked of git, and what happens when it will not answer', () =>
   });
 
   it.skipIf(!SLOW)('bytes that are not valid UTF-8 fail the reading, and the file is left byte for byte', async () => {
-    // A hand-edited file from a Chinese Windows box: `# 保留` in cp936, then another project's
-    // ASCII line. A lenient decode would replace those four bytes with U+FFFD and the write would
-    // put the damaged text back; bytes this engine cannot re-encode are bytes it must not rewrite.
+    // A hand-edited file from a cp936 (Chinese Windows) box: a lenient decode would replace those
+    // four bytes with U+FFFD and write the damage back; bytes the engine cannot re-encode it must
+    // not rewrite.
     await git(root, 'init', '-b', 'master');
     const excludePath = join(root, '.git', 'info', 'exclude');
     const bytes = Buffer.from([
-      0x23, 0x20, 0xb1, 0xa3, 0xc1, 0xf4, 0x0a, // `# 保留` in cp936, then LF
+      0x23, 0x20, 0xb1, 0xa3, 0xc1, 0xf4, 0x0a, // '# ' + "preserve" as two hanzi in cp936, then LF
       0x2f, 0x6f, 0x74, 0x68, 0x65, 0x72, 0x2f, 0x70, 0x72, 0x6f, 0x6a, 0x65, 0x63, 0x74, 0x2f,
       0x2e, 0x70, 0x66, 0x2f, 0x0a, // `/other/project/.superworker/` then LF
     ]);
@@ -294,16 +286,14 @@ describe('what is asked of git, and what happens when it will not answer', () =>
     expect(report.warnings.join('\n')).toContain('not valid UTF-8');
     expect(report.warnings.join('\n')).toContain(excludePath);
     expect(readFileSync(excludePath).equals(bytes)).toBe(true);
-    // The bottom line still lands, and the other attachment (git config) still writes.
+    // The bottom line still lands, and the git-config attachment still writes.
     expect(report.written).toEqual(LAYOUT_FILES);
     expect(report.mergeDriver).toBe('written');
   });
 
   it('an exclude path that is there but cannot be read fails the reading, and nothing is written', async () => {
-    // git answered every question, and the path it named exists — as a directory, so the read
-    // fails. That is not "there is no exclude file yet": reading it as empty and rewriting would
-    // drop every other project's line. The reading says failure, names the file and the reason,
-    // and leaves the path exactly as it was.
+    // The path git named exists as a directory, so the read fails — this is not "no exclude file
+    // yet": reading it as empty and rewriting would drop every other project's line.
     mkdirSync(join(root, '.git', 'info', 'exclude'), { recursive: true });
     const fake = recordingGit(checkoutAnswers);
     const report = await open(root).ledger.init({ git: fake.runner });
@@ -311,17 +301,15 @@ describe('what is asked of git, and what happens when it will not answer', () =>
     expect(report.warnings.join('\n')).toContain('could not be read');
     expect(report.warnings.join('\n')).toContain(join(root, '.git', 'info', 'exclude'));
     expect(statSync(join(root, '.git', 'info', 'exclude')).isDirectory()).toBe(true);
-    // Not one byte was laid beside it either (the write, and its temporary file, never started).
+    // Not one byte was laid beside it either (the write, and its temp file, never started).
     expect(readdirSync(join(root, '.git', 'info'))).toEqual(['exclude']);
-    // The other attachments are unaffected: only the exclude reading failed.
     expect(report.written).toEqual(LAYOUT_FILES);
     expect(report.mergeDriver).toBe('written');
   });
 
   it('an exclude file that cannot be written reads as a failed write, not as "not a checkout"', async () => {
-    // git answered every question — this is a checkout, and this is where `info/exclude` lives — and
-    // only the write fails, because the directory that path names is a plain file. That has a
-    // reading of its own: the checkout was found, so it is not "git could not be asked".
+    // Only the write fails (the path names a plain file); the checkout was found, so this has its
+    // own reading — not "git could not be asked".
     mkdirSync(join(root, '.git'), { recursive: true });
     writeFileSync(join(root, '.git', 'info'), 'not a directory\n', 'utf8');
     const fake = recordingGit(checkoutAnswers);
@@ -329,8 +317,6 @@ describe('what is asked of git, and what happens when it will not answer', () =>
     expect(report.exclude).toBe('failed');
     expect(report.warnings.join('\n')).toContain('could not be written');
     expect(report.warnings.join('\n')).toContain(join(root, '.git', 'info', 'exclude'));
-    // The bottom line is untouched by any attachment: the layout still lands, and the other
-    // attachment (git config) wrote fine.
     expect(report.written).toEqual(LAYOUT_FILES);
     expect(report.mergeDriver).toBe('written');
   });
@@ -341,8 +327,8 @@ describe('what is asked of git, and what happens when it will not answer', () =>
     };
     const report = await open(root).ledger.init({ git: refused });
     expect(report.written).toEqual(LAYOUT_FILES);
-    // The asked-for repository is the attachment whose own git init git refused: the reading stays
-    // "skipped" and the warning names what failed.
+    // The asked-for repository is the attachment whose own `git init` refused: skipped, and the
+    // warning names what failed.
     expect(report.ownRepo).toBe('skipped');
     expect(report.exclude).toBe('skipped-not-a-checkout');
     expect(report.mergeDriver).toBe('skipped-no-config');
@@ -366,12 +352,12 @@ describe('what is asked of git, and what happens when it will not answer', () =>
     const report = await open(root).ledger.init({ git: fake.runner });
     expect(report.mergeDriver).toBe('kept');
     expect(report.mergeDriverCommand).toBe(chosen);
-    // Not one write of either key: the pair already there is the pair that stays.
+    // Not one write of either key: the pair already there stays.
     expect(fake.calls.some((call) => call.args[0] === 'config' && call.args[2] !== '--get')).toBe(false);
   });
 });
 
-/** Hash of the whole tree (relative path + content fed to sha256 one after another). */
+/** Whole-tree sha256 over relative path + content in sequence. */
 function hashTree(dir: string): string {
   const hash = createHash('sha256');
   const walk = (current: string, prefix: string): void => {

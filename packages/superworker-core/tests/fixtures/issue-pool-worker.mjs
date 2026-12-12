@@ -15,11 +15,10 @@
 //   node issue-pool-worker.mjs crash <projectRoot> <issueId>
 //     a holder that dies mid-write: it takes the pool's lock, reads the pool, and leaves a
 //     temporary file of the writer's own naming shape (`.issues.json.<entropy>.tmp`) in the pool's
-//     directory — then hard-exits without releasing the lock and without renaming anything. What
-//     it leaves behind is exactly the residue a crash mid-write leaves: a temp file and a lock
-//     file. The pool itself is untouched (the temp was never renamed onto it), and the next
-//     process must be able to write normally once the lock file — the one thing a holder that died
-//     leaves behind, per the error's own sentence — has been cleared.
+//     directory — then hard-exits without releasing the lock and without renaming anything. The
+//     pool itself is untouched (the temp was never renamed onto it), and the next process must
+//     write normally once the lock file — the one thing a holder that died leaves behind, per the
+//     error's own sentence — has been cleared.
 //
 // Every landing place only touches the temporary record tree the caller hands in.
 

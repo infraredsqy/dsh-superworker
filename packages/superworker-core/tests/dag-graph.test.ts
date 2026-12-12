@@ -7,12 +7,11 @@ import { jsonOptionsForRecord } from '../src/jsonio';
 import { nodeReady, graphTables, rankScores } from '../src/graph';
 
 /**
- * Graph invariants: whole-graph validation (cycles / dangling / duplicate edges), the upstream
- * and downstream closure, the ordering rule (urgency times importance, completed sinks to the
- * bottom), readiness and filtering. Cycles, dangling references and duplicate edges
- * are bad states the API cannot produce (link rejects on the spot, remove tears edges apart, a
- * duplicate edge is a no-op); those cases guard against records a hand merge wrote wrong, so they
- * plant ideas.json straight into a temp project in the on-disk format and then validate.
+ * Graph invariants: whole-graph validation (cycles / dangling / duplicate edges), the upstream and
+ * downstream closure, the ordering rule (urgency times importance, completed sinks to the bottom),
+ * readiness and filtering. Cycles, dangling references and duplicate edges are states the API
+ * cannot produce (link rejects on the spot, remove tears edges apart, a duplicate edge is a no-op),
+ * so those cases plant ideas.json straight into a temp project and validate what a hand merge wrote.
  */
 
 let root: string;
@@ -45,7 +44,7 @@ describe('validate: the whole-graph check', () => {
     await superworker.ledger.dag.setStatus(a.id, 'shelved');
     const report = await superworker.ledger.dag.validate();
     expect(report).toMatchObject({ ok: true, total: 2, status_counts: { shelved: 1, completed: 1 }, problems: [] });
-    // A node no edge ever touched is isolated: it comes back named in on-disk order (isolation is named only, ok never turns red).
+    // Isolation is a name only: ok never turns red.
     expect(report.isolated).toEqual([a.id, b.id].sort());
   });
 
@@ -61,7 +60,6 @@ describe('validate: the whole-graph check', () => {
     expect(report.problems).toHaveLength(1);
     expect(report.problems[0]).toContain('check=no_cycles');
     expect(report.problems[0]).toContain('cycle detected');
-    // The path spells out the ring: whom it starts from and to whom it returns.
     expect(report.problems[0]).toMatch(/cycle detected: .+ → .+ → .+/);
   });
 
@@ -121,15 +119,14 @@ describe('validate: the whole-graph check', () => {
   });
 
   it('an edge to an inherited key (toString) is a phantom edge: validate names it, and the node reads ready', async () => {
-    // The membership test owns the node table: a name every object inherits (`toString`) is not a
-    // member, so the dangling check reports the edge — a bare `in` would have read the borrowed key
-    // as a member and stayed silent about it while readiness stalled the node forever.
+    // A name every object inherits (`toString`) is not a member: the dangling check reports the
+    // edge, where a bare `in` would read the borrowed key as a member and stall readiness forever.
     const a = 'aaaaaaaa-1111-4111-8111-111111111111';
     await plantNodes({ [a]: nodeOf('A', ['toString']) });
     const report = await superworker.ledger.dag.validate();
     expect(report.ok).toBe(false);
     expect(report.problems).toEqual([`FAIL  check=no_dangling  node=${a}  references=toString`]);
-    // A dangling dependency counts as delivered: the phantom edge is named, it does not stall the line.
+    // A dangling dependency counts as delivered: the phantom edge does not stall the line.
     expect((await superworker.ledger.dag.info(a)).ready).toBe(true);
   });
 });
@@ -152,9 +149,8 @@ describe('context: the transitive upstream and downstream closure', () => {
     expect(mid.upstream).toEqual([{ id: a.id, title: 'groundwork', status: 'todo', depth: 1 }]);
     expect(mid.downstream).toEqual([{ id: c.id, title: 'top layer', status: 'todo', depth: 1 }]);
 
-    // Downstream de-queues breadth first: the first layer of dependents follows the on-disk order
-    // of the reverse adjacency (sorted node id), the second layer is appended as it is found; depth
-    // follows the edge.
+    // Downstream de-queues breadth first: the first layer follows on-disk (sorted id) order, later
+    // layers append as found; depth follows the edge.
     const base = await superworker.ledger.dag.context(a.id);
     expect(base.upstream).toEqual([]);
     expect(base.downstream.map((entry) => entry.id)).toEqual([...[b.id, d.id].sort(), c.id]);
@@ -193,21 +189,18 @@ describe('list: the ordering rule and filtering', () => {
     const c = await superworker.ledger.dag.add({ title: 'top layer', depends_on: [a.id, b.id] });
 
     const rows = await superworker.ledger.dag.list();
-    // More dependents means more important: the base (2) > the middle (1) > the top (0); scores exist only on runnable nodes.
+    // More dependents means more important; scores exist only on runnable nodes.
     expect(rows.map((row) => row.id)).toEqual([a.id, b.id, c.id]);
     expect(rows.map((row) => row.importance_score)).toEqual([2, 1, 0]);
-    // Urgency: the less unfinished dependencies block a node the more urgent it is — whoever holds the fewest transitive dependencies scores highest, and the most scores zero.
+    // Urgency: the fewer unfinished dependencies a node waits behind, the more urgent it is.
     expect(rows.map((row) => row.urgency_level)).toEqual([2, 1, 0]);
 
-    // Complete the base: it sinks (no score), and the middle becomes ready (todo with every dependency delivered).
     await superworker.ledger.dag.setStatus(a.id, 'completed');
     const after = await superworker.ledger.dag.list();
-    // Rows are taken by id rather than pinned to a position: the completed base and the todo top
-    // both tie at (0,0) and the tie breaks on on-disk node order (uuid order), so the slot follows
-    // the uuid — score and readiness readings only concern the node itself.
+    // The completed base and the todo top tie at (0,0); the tie breaks on on-disk (uuid) order.
     const rowOf = (rows: Awaited<ReturnType<typeof superworker.ledger.dag.list>>, id: string) =>
       rows.find((row) => row.id === id)!;
-    expect(after[0]!.id).toBe(b.id); // The middle holds the only score (importance 1) and stays first.
+    expect(after[0]!.id).toBe(b.id);
     expect(rowOf(after, a.id).importance_score).toBeUndefined();
     expect(rowOf(after, a.id).urgency_level).toBeUndefined();
     expect(rowOf(after, c.id).importance_score).toBe(0);
@@ -216,11 +209,10 @@ describe('list: the ordering rule and filtering', () => {
     expect(rowOf(after, a.id).ready).toBe(false);
     expect(rowOf(after, c.id).ready).toBe(false);
 
-    // Shelve the middle: it sinks the same way.
+    // The shelved node holds a normalised top urgency yet emits no score; the top reads (0,0) too —
+    // a three-way tie, resolved by on-disk node order.
     await superworker.ledger.dag.setStatus(b.id, 'shelved');
     const shelved = await superworker.ledger.dag.list();
-    // The shelved node holds the normalised top urgency yet emits no score, and the top is runnable
-    // but also reads (0,0) — a three-way tie, resolved by on-disk node order.
     expect(shelved.map((row) => row.id)).toEqual([...[a.id, b.id, c.id].sort()]);
     expect(shelved.find((row) => row.id === b.id)!.urgency_level).toBeUndefined();
     expect(shelved.find((row) => row.id === c.id)!.urgency_level).toBe(0);
@@ -241,8 +233,7 @@ describe('list: the ordering rule and filtering', () => {
     expect((await superworker.ledger.dag.list({ status: ['completed'] })).map((row) => row.id))
       .toEqual([c.id]);
 
-    // No line colors anything in yet: the two unfinished rows read `unassigned`, the delivered one
-    // does not (delivery is its own answer; ownership is about work still to run).
+    // Ownership is about work still to run: the delivered row does not read `unassigned`.
     const listed = await superworker.ledger.dag.list();
     expect(listed.find((row) => row.id === a.id)!.unassigned).toBe(true);
     expect(listed.find((row) => row.id === b.id)!.unassigned).toBe(true);
@@ -250,14 +241,13 @@ describe('list: the ordering rule and filtering', () => {
 
     const limited = await superworker.ledger.dag.list({ limit: 1 });
     expect(limited).toHaveLength(1);
-    // No limit (0 by default) gives everything.
+    // The default limit 0 means everything.
     expect(await superworker.ledger.dag.list()).toHaveLength(3);
   });
 
   it('legacy tag keys are ignored on the read side, and a line sees only its own subgraph', async () => {
-    // The on-disk shapes an old ledger leaves: tags written with leading blanks, blank-only tags,
-    // and real words. All of them are read as nothing at all — the filter vocabulary is retired, so
-    // none of them may route a pick again; ownership is the line's own `nodes` set.
+    // Retired tag cells (leading blanks, blank-only, real words) all read as nothing: no retired
+    // tag may route a pick again; ownership is the line's own `nodes` set.
     const padded = 'aaaaaaaa-1111-4111-8111-111111111111';
     const blanks = 'bbbbbbbb-2222-4222-8222-222222222222';
     const other = 'cccccccc-3333-4333-8333-333333333333';
@@ -267,23 +257,20 @@ describe('list: the ordering rule and filtering', () => {
       [other]: { ...nodeOf('another scope', []), tags: ['writing'] },
     });
 
-    // Every unfinished node reads, with its retired tag cells silently ignored.
     const rows = await superworker.ledger.dag.list();
     expect(rows.map((row) => row.id).sort()).toEqual([padded, blanks, other].sort());
     for (const row of rows) expect(row.tags).toBeUndefined();
 
-    // A line colors two of the three in: its picks come out of that set only — the third stays
-    // invisible to it no matter what its retired tags used to say.
+    // A line colors two in: its picks come out of that set only.
     const line = await superworker.ledger.cycles.start({ id: 'c1', nodes: [padded, blanks], parallel: 2 });
     expect(line.holding.map((held) => held.id).sort()).toEqual([padded, blanks].sort());
     expect(line.nodes).toEqual([padded, blanks]);
   });
 
   it('importance runs before urgency: more dependents outranks more urgent', async () => {
-    // Five nodes whose two readings disagree. base holds the most dependents (importance 3) and the top
-    // urgency (2); middle holds two dependents (importance 2) but sits one level in (urgency 1); the
-    // isolated head holds no dependents (importance 0) yet is as urgent as base (2); the two leaves are
-    // the least urgent (0) and have nothing depending on them.
+    // Two readings disagree: base holds the most dependents (importance 3) and the top urgency (2);
+    // middle has importance 2 but urgency 1; the isolated head is urgent (2) with importance 0; the
+    // two leaves are the least urgent (0) with nothing depending on them.
     const base = 'aaaaaaaa-1111-4111-8111-111111111111';
     const middle = 'bbbbbbbb-2222-4222-8222-222222222222';
     const leafA = 'cccccccc-3333-4333-8333-333333333333';
@@ -301,8 +288,8 @@ describe('list: the ordering rule and filtering', () => {
     expect(rows.map((row) => row.id)).toEqual([base, middle, alone, leafA, leafB]);
     expect(rows.map((row) => row.importance_score)).toEqual([3, 2, 0, 0, 0]);
     expect(rows.map((row) => row.urgency_level)).toEqual([2, 1, 2, 0, 0]);
-    // The discriminating pair is middle vs alone: importance says middle first, urgency says alone first
-    // (2 > 1). Importance is the leading key, so middle keeps its place above the isolated head.
+    // The discriminating pair: importance (middle first) outranks urgency (alone first) —
+    // middle stays above the isolated head.
     expect(rows.findIndex((row) => row.id === middle)).toBeLessThan(
       rows.findIndex((row) => row.id === alone),
     );
@@ -321,11 +308,10 @@ describe('list: the ordering rule and filtering', () => {
 
 describe('ready: an absent status reads todo, in every reader', () => {
   /**
-   * The criterion `api.md` states — "a node with no status reads `todo`" — as a disk can really carry it:
-   * a node with no `status` key at all, and one written as `null`. Both are todo, so both are ready; a
-   * word outside the three states is not todo and is not ready. Every reader of ready (the listing, the
-   * detail, the line's own ranking and the plan) has to answer that way, or the two sides of the flow
-   * disagree about who can run.
+   * The criterion `api.md` states — "a node with no status reads `todo`" — as a disk can carry it:
+   * no `status` key at all, or one written as `null`; both are todo, both ready. A word outside the
+   * three states is not todo and not ready. Every reader of ready (listing, detail, the line's own
+   * ranking, the plan) must answer this way, or the flow's two sides disagree about who can run.
    */
   it('list, info, the line ranking and the plan answer the same about a status-less node', async () => {
     const bare = 'aaaaaaaa-1111-4111-8111-111111111111'; // no status key
@@ -345,13 +331,12 @@ describe('ready: an absent status reads todo, in every reader', () => {
     const readyOf = (id: string) => rows.find((row) => row.id === id)!.ready;
     expect(readyOf(bare)).toBe(true);
     expect(readyOf(nulled)).toBe(true);
-    // An unknown word is not todo: only an absent cell reads todo, never any cell at all.
+    // Only an absent cell reads todo, never any cell at all.
     expect(readyOf(odd)).toBe(false);
     expect(readyOf(done)).toBe(false);
-    // The dependency side reads an absent status as todo too, so the dependent is not delivered to.
+    // The dependency side reads an absent status as todo too, so the child is not delivered.
     expect(readyOf(child)).toBe(false);
 
-    // The detail is the second reader of the same criterion.
     for (const [id, wanted] of [
       [bare, true],
       [nulled, true],
@@ -362,10 +347,8 @@ describe('ready: an absent status reads todo, in every reader', () => {
       expect((await superworker.ledger.dag.info(id)).ready).toBe(wanted);
     }
 
-    // The line's own ranking (what `cycles start` pins) answers the same two nodes: both read todo, so
-    // both are pinnable, and the unknown word stays out. The delivered one is kept off the coloring
-    // list — starting refuses delivered work — so the line colors the other four in, and the two ready
-    // ones are what it pins.
+    // The line's own ranking (what `cycles start` pins) answers the same: both read todo and are
+    // pinnable; starting refuses delivered work, so the line colors the other four in.
     const line = await superworker.ledger.cycles.start({
       id: 'c1',
       nodes: [bare, nulled, odd, child],
@@ -373,7 +356,7 @@ describe('ready: an absent status reads todo, in every reader', () => {
     });
     expect(line.holding.map((held) => held.id)).toEqual([bare, nulled]);
 
-    // And the plan hands the head of that same list to the dispatch step.
+    // The plan hands the head of the pinned list to dispatch.
     const plan = await open(root).conductor.next({ cycle: 'c1' });
     expect(plan.action).toBe('dispatch');
     if (plan.action !== 'dispatch') return;
@@ -381,8 +364,7 @@ describe('ready: an absent status reads todo, in every reader', () => {
   });
 
   it('a cell with no reading at all is not ready', () => {
-    // The other end of the criterion, asked of the one function every reader uses: an id the table does
-    // not hold has no reading, and an unreadable cell never counts as runnable.
+    // The other end of the criterion: an id the table does not hold never counts as runnable.
     expect(nodeReady('ffffffff-6666-4666-8666-666666666666', {})).toBe(false);
   });
 });
@@ -416,7 +398,7 @@ describe('rankScores: the pair a caller hands in has to describe the table in ha
 
   it('a pair from another graph is not trusted: the ranking is rebuilt from the nodes given, and says so', () => {
     const tables = graphTables(chain() as never);
-    // A different graph, sharing none of the ids: trusting its edges would order this one by
+    // A different graph sharing none of the ids: trusting its edges would order this one by
     // another table's shape, silently.
     const foreign = graphTables({ only: nodeOf('a stranger', []) } as never);
     const honest = rankScores(chain() as never);
@@ -424,9 +406,8 @@ describe('rankScores: the pair a caller hands in has to describe the table in ha
     expect(borrowed.tablesFrom).toBe('rebuilt');
     expect(borrowed.urgency).toEqual(honest.urgency);
     expect(borrowed.importance).toEqual(honest.importance);
-    // The rebuilt reading is the chain's own: the leaf waits on nothing and is the urgent end.
     expect(honest.urgency.leaf!).toBeGreaterThan(honest.urgency.base!);
-    // The pair in hand (built from this very table) is taken as given.
+    // A pair built from this very table is taken as given.
     expect(rankScores(chain() as never, tables).tablesFrom).toBe('given');
   });
 });

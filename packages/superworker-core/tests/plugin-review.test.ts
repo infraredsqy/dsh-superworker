@@ -21,7 +21,7 @@ const SHIPPED = fileURLToPath(new URL('../plugins/review', import.meta.url));
 /** The dedupe identity this plugin hangs on a node — its own name, spelled the same as the `inserted_by` cell it lands as. */
 const IDENTITY = 'review';
 
-/** Install this repo's copy into the temp project root: one plugin folder is its whole identity. */
+/** Install this repo's copy into the temp project's plugin dir. */
 function installShipped(lab: PluginLab): string {
   const folder = join(lab.root, 'plugins', IDENTITY);
   cpSync(SHIPPED, folder, { recursive: true });
@@ -46,19 +46,17 @@ function putForkGrounds(
 const SINCE = '2020-01-01T00:00:02Z';
 const ROUND_ENDED_AT = '2020-01-01T00:00:03Z';
 
-/** The walked rounds behind the line, as the staged record spells them. */
 function walkedPath(walked: readonly string[]) {
   return walked.map((node) => ({ node, started_at: null, ended_at: ROUND_ENDED_AT, result: 'completed' }));
 }
 
-/** A review node on the graph: the record a landed round carries, completed when asked. */
 async function putReviewNode(lab: PluginLab, title: string, completed: boolean): Promise<string> {
   const added = await lab.superworker.ledger.dag.add({ title, inserted_by: IDENTITY });
   if (completed) await lab.superworker.ledger.dag.setStatus(added.id, 'completed');
   return added.id;
 }
 
-/** A handle for closing out: home walled into the temp project root, the plugin dir at the default `<root>/plugins`. */
+/** A close handle: home walled into the temp root, plugin dir at the default `<root>/plugins`. */
 function closer(lab: PluginLab) {
   return createConductorNamespace(lab.root, undefined, { homeDir: lab.home });
 }
@@ -88,8 +86,7 @@ async function seeded(
   }
   await lab.superworker.ledger.dag.setStatus(work, 'completed');
   putSignal(lab.root, 'c1', work);
-  // The line as the close is about to find it: the walked rounds behind it, the one cell in hand
-  // (the settle closes it and the drain seam is asked on that state).
+  // The close settles the cell in hand; the drain seam is asked on that state.
   stageCycle(lab.root, 'c1', [work], {
     since: SINCE,
     nodes: [...walked, work],
@@ -106,13 +103,12 @@ async function seeded(
   return { lab, work, reviewIds: walked.filter((_, i) => i % 2 === 0) };
 }
 
-/** The rows this plugin inserted into the graph: titles like a round's, minus the rounds the scene itself seeded. */
+/** The plugin-inserted rows, minus the rounds the scene itself seeded. */
 async function insertedRows(lab: PluginLab, except: readonly string[] = []) {
   const rows = (await lab.superworker.ledger.dag.list()).filter((row) => row.title.startsWith('Review round'));
   return rows.filter((row) => !except.includes(row.id));
 }
 
-/** The spec.md of one landed node, as text. */
 function specOf(lab: PluginLab, nodeId: string): string {
   return readFileSync(join(lab.root, '.superworker', 'nodes', nodeId, 'spec.md'), 'utf8');
 }
@@ -133,8 +129,7 @@ describe('the drain inserts an acceptance round', () => {
       // The review round runs on its own: auto, never downgraded to a checkpoint.
       expect(record!.mode).toBe('auto');
       expect(record!.inserted_by).toBe(IDENTITY);
-      // The landed round colored into the line's subgraph: it is the line's work now, so the line
-      // is live again rather than archived.
+      // The round colored into the line's subgraph: the line is live again, not archived.
       const shown = await lab.superworker.ledger.cycles.show('c1');
       expect(shown.nodes).toContain(rows[0]!.id);
       const plan = await lab.superworker.conductor.next({ cycle: 'c1' });
@@ -209,7 +204,6 @@ describe('the drain inserts an acceptance round', () => {
       const body = specOf(lab, rows[0]!.id);
       expect(body).toContain('routing conversation');
       expect(body).not.toContain('compacting first');
-      // The skill card owns the pass: the body points at it.
       expect(body).toContain('method: sw-review');
     } finally {
       lab.cleanup();
@@ -341,8 +335,8 @@ describe('the ceiling', () => {
           .rejects.toThrow(/max_review_rounds/);
       }
       expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
-      // A 0 a hand wrote onto the layer before the floor existed reads as unstated: the knob falls
-      // through to the factory 1, and the file's other keys stand untouched.
+      // A hand-written 0 reads as unstated: the knob falls through to the factory 1, and the
+      // file's other keys stand untouched.
       writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on', max_review_rounds: 0 }, null, 2), 'utf8');
       expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
       expect(await lab.superworker.config.get('review_auto')).toEqual({ value: 'on', source: 'project' });

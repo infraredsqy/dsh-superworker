@@ -14,18 +14,13 @@ import { SLOW } from './helpers/slow';
 
 /**
  * The `instruction` command surface, this plugin folder's own (`plugins/instruction/`): register,
- * list, archive, revive, take away, plus visibility as a pure deduction.
- *
- * What is pinned is the criterion, not the implementation: the visibility matrix (scope x binding
- * state x position), the add / resolve / revive round trip, tombstones hidden but kept, ids never
- * issued twice, the account's whole-file read-modify-write, and that the write verbs carry no init
- * gate of their own (that reading is `src/initledger.ts`'s alone). The record belongs to
- * this folder, so its shape is spelled here rather than taken from the engine's exports. The
- * context carries the record base the way the host hands it in, so the plugin's own layer is
- * exercised exactly as the runtime exercises it.
+ * list, archive, revive, take away, plus visibility as a pure deduction. What is pinned is the
+ * criterion, not the implementation. The record belongs to this folder, so its shape is spelled
+ * here rather than taken from the engine's exports; the context carries the record base the way
+ * the host hands it in, so the plugin's own layer is exercised exactly as the runtime does.
  */
 
-/** The record's shape as this folder writes and reads it (the plugin owns the type now). */
+/** The record's shape as this folder writes and reads it. */
 interface InstructionRecord {
   id: string;
   text: string;
@@ -86,23 +81,15 @@ afterAll(() => {
   rmSync(pristineRoot, { recursive: true, force: true });
 });
 
-/**
- * One line through the plugin's own command surface: the folder the host loads by path is what runs.
- * The context is the case's own root with the record base the host hands in.
- */
+/** One line through the plugin's own command surface, on the case's own root and record base. */
 async function out(argv: string[]): Promise<string> {
   return String(await runIn(root, argv));
 }
 
-/**
- * One line run against a context of this case's own, with the cells the host hands in replaced: the
- * record base, the root a line acts on, or the resolution a named `--project` is answered with.
- */
 async function outIn(cells: Partial<Ctx>, argv: string[]): Promise<string> {
   return String(await (instruction as (argv: string[], ctx: Ctx) => Promise<unknown>)(argv, { ...ctx, ...cells }));
 }
 
-/** One line run against a named root instead of this case's own project. */
 async function runIn(dir: string, argv: string[]): Promise<unknown> {
   return outIn({ root: dir }, argv);
 }
@@ -132,7 +119,6 @@ async function refusalOf(argv: string[]): Promise<Error & { code?: number }> {
   throw new Error(`expected ${argv.join(' ')} to throw`);
 }
 
-/** The account view of a listing, as ids in account order. */
 async function idsOf(argv: string[]): Promise<string[]> {
   return (JSON.parse(await out(argv)) as InstructionRecord[]).map((row) => row.id);
 }
@@ -252,7 +238,6 @@ describe('add: registering one instruction', () => {
     // The node level is retired, so `add` carries no `--node` at all: the line is refused as a
     // usage error before anything is read. `list` keeps its own `--node` (the reader's position).
     expect(await err(['add', '--node', 'some-node', '--text', 'x'])).toContain('unrecognized argument: --node');
-    // Both refusals happen on the spot: not one byte ever landed in the account.
     expect(existsSync(join(root, '.superworker', 'instructions.json'))).toBe(false);
   });
 
@@ -308,18 +293,14 @@ describe('the account no longer reads the graph', () => {
 
 describe('the visibility matrix: scope x binding state x position', () => {
   /**
-   * A fixed scene: the first node is todo and held by the main line, the second is completed and held
-   * by that line, the third is todo and held by a line that left service; two globals (stage /
-   * boundary), one on the main line, one on the line out of service, two rows an older account wrote
-   * with the retired node scope, one archived, one taken away (a tombstone). The retired rows are
-   * planted by hand — the verb no longer issues that scope word, so an old record is the only way
-   * they exist — and they sit first, so every id the verb issues after them proves a retired row
-   * still counts as an issued number.
+   * A fixed scene (see `plantScenario`): two globals, one line constraint per line in and out of
+   * service, and two rows written with the retired node scope. The retired rows are planted by
+   * hand — the verb no longer issues that scope word — and they sit first, so every id issued
+   * after them proves a retired row still counts as an issued number.
    *
-   * The scene is planted once and then reused: the first row builds it in that row's own root, and
-   * every later row copies the record tree it left behind into its own — the same bytes, without
-   * re-running the verbs that wrote them. Each row still starts from a record tree of its own (the
-   * per-case root), so a row that closes a line cannot reach the next one.
+   * The scene is planted once and reused: later rows copy the record tree the first row left
+   * behind. Each row still starts from a record tree of its own, so a row that closes a line
+   * cannot reach the next one.
    */
   let sceneTree: string | undefined;
   let sceneIds: Record<string, string> | undefined;
@@ -378,7 +359,6 @@ describe('the visibility matrix: scope x binding state x position', () => {
     await add('constraint taken away');
     ids.g2 = entries()[entries().length - 1]!.id;
     await out(['rm', ids.g2!]);
-    // The scene as it stands is the fixture every later row starts from.
     sceneTree = join(mkdtempSync(join(tmpdir(), 'superworker-ins-matrix-')), 'record');
     cpSync(join(root, '.superworker'), sceneTree, { recursive: true });
     sceneIds = { ...ids };
@@ -388,7 +368,6 @@ describe('the visibility matrix: scope x binding state x position', () => {
 
   type ReadSpot = 'default' | 'on node B' | 'after the line leaves service' | 'full book';
 
-  /** A matrix row: scope x binding state x target x reading spot -> seen / not seen. */
   const ROWS: Array<{ key: string; scope: string; binding: string; target: string; spot: ReadSpot; seen: boolean }> = [
     { key: 'g', scope: 'global', binding: '—', target: 'stage', spot: 'default', seen: true },
     { key: 'g', scope: 'global', binding: '—', target: 'stage', spot: 'on node B', seen: true },
@@ -401,7 +380,6 @@ describe('the visibility matrix: scope x binding state x position', () => {
     { key: 'k2', scope: 'cycle', binding: 'out of service', target: 'stage', spot: 'default', seen: false },
     { key: 'k2', scope: 'cycle', binding: 'out of service', target: 'stage', spot: 'on node B', seen: false },
     { key: 'k2', scope: 'cycle', binding: 'out of service', target: 'stage', spot: 'after the line leaves service', seen: false },
-    // The retired rows: read by no view, from no spot — not even the full book.
     { key: 'na', scope: 'node (retired)', binding: 'unfinished (held)', target: 'stage', spot: 'default', seen: false },
     { key: 'na', scope: 'node (retired)', binding: 'unfinished (held)', target: 'stage', spot: 'on node B', seen: false },
     { key: 'na', scope: 'node (retired)', binding: 'unfinished (held)', target: 'stage', spot: 'after the line leaves service', seen: false },
@@ -443,40 +421,32 @@ describe('the visibility matrix: scope x binding state x position', () => {
     await superworker.ledger.cycles.create({ id: 'cp' });
     await superworker.ledger.cycles.hold('cp', gate);
     await out(['add', '--scope', 'cycle', '--cycle', 'cp', '--text', 'keep checking cp']);
-    // The line's own reader — a session whose node the line holds — sees its sentence.
     expect(await idsOf(['list', '--json', '--node', gate])).toEqual(['i-0001']);
-    // A reader that names no node stands on no line: the working rule of `cp` is not its business.
     expect(await idsOf(['list', '--json'])).toEqual([]);
     await superworker.ledger.dag.setStatus(gate, 'completed');
     await superworker.ledger.cycles.close('cp', { node: gate, result: 'completed' });
-    // The line paused at its unapproved checkpoint holds nothing, so nobody works a node of its:
-    // even the line's own reader position is gone, and the row reaches no view at all. (The
-    // account views and the panel still carry it; approval puts it back in reach of the next
-    // worker the line holds.)
+    // A line paused at its unapproved checkpoint holds nothing: even its own reader position is
+    // gone and the row reaches no view (the account views and the panel still carry it; approval
+    // puts it back in reach of the next worker the line holds).
     expect(await idsOf(['list', '--json'])).toEqual([]);
     expect(await idsOf(['list', '--json', '--node', gate])).toEqual([]);
     await superworker.ledger.dag.approve(gate);
-    // approved -> the line is idle; nothing changes about the silence.
     expect(await idsOf(['list', '--json'])).toEqual([]);
   });
 
   it('a retired row still counts as an issued number: the first add after it takes the next id', async () => {
     await plantScenario();
-    // The two planted rows are i-0001 / i-0002; the first verb-issued entry after them is i-0003.
     expect(entries().map((row) => row.id).slice(0, 3)).toEqual(['i-0001', 'i-0002', 'i-0003']);
   });
 
   it('the account views say the retired rows out loud; the reader view and the machine view say nothing', async () => {
     await plantScenario();
-    // The reader's view (what the host injects, byte for byte) carries no mention.
+    // The reader view is what the host injects byte for byte: it carries no mention.
     const reader = await out(['list']);
     expect(reader).not.toContain('retired');
-    // The machine's view is a plain array of the readable rows.
     expect(await idsOf(['list', '--json', '--all'])).not.toContain('i-0001');
-    // The account view closes with the one line that says they are there.
     const account = await out(['list', '--all']);
     expect(account).toContain('(2 more entries on this account carry a retired scope word');
-    // And the account verbs still reach them by id: rm takes a retired row off.
     expect(await out(['rm', 'i-0001'])).toContain('REMOVED i-0001');
     expect((await out(['list', '--all']))).not.toContain('(2 more entries');
   });
@@ -488,7 +458,6 @@ describe('the visibility matrix: scope x binding state x position', () => {
     const traces = readInstructionFile().removed as Array<{ id: string; at: string }>;
     expect(traces.map((trace) => trace.id)).toEqual([ids.g2]);
     expect(traces[0]!.at).toMatch(SECONDS_SHAPE);
-    // A tombstone has only the id and the stamp: no body and no status word.
     expect(Object.keys(traces[0]!).sort()).toEqual(['at', 'id']);
   });
 });
@@ -510,7 +479,6 @@ describe('resolve / revive: the archive and revive round trip', () => {
     expect(await out(['revive', 'i-0001'])).toBe('INSTRUCTION i-0001 → live');
     expect(entries()[0]).toMatchObject({ state: 'live', resolved_at: null });
     expect(await idsOf(['list', '--json'])).toEqual(['i-0001']);
-    // Reviving touches only the state and stamp cells; every other key stays as it is.
     expect(Object.keys(entries()[0]!).sort()).toEqual([
       'at', 'cycle', 'id', 'node', 'note', 'resolved_at', 'said_by', 'scope',
       'state', 'target', 'text',
@@ -535,7 +503,6 @@ describe('resolve / revive: the archive and revive round trip', () => {
     await add('archived with a note');
     await out(['resolve', 'i-0001', '--state', 'withdrawn', '--note', 'owner said so']);
     expect(entries()[0]!.note).toBe('owner said so');
-    // Archiving the same entry again with no note writes the state and the stamp only.
     await out(['resolve', 'i-0001', '--state', 'withdrawn']);
     expect(entries()[0]!.note).toBe('owner said so');
   });
@@ -562,7 +529,6 @@ describe('rm: taking away and tombstones', () => {
   it('a taken-away entry disappears from every reading and its body leaves the disk; the tombstone keeps the id and the stamp', async () => {
     await add('the first one to take away');
     await add('the second one left behind');
-    // The sentence is printed first, then it goes.
     expect(await out(['rm', 'i-0001'])).toBe(
       'INSTRUCTION i-0001: [global/stage] the first one to take away\nREMOVED i-0001',
     );
@@ -606,8 +572,6 @@ describe('list: position, order and the two views', () => {
     expect(JSON.parse(await out(['list', '--json']))).toEqual([
       { id: 'i-0001', text: 'only read at wrap-up', scope: 'global', target: 'boundary' },
     ]);
-    // The reader's text says how it is delivered: the stage channel on every node, the boundary one
-    // only at the close.
     expect(await out(['list'])).toContain('reach: read only at the close');
     await plantInstructions([
       { id: 'i-0009', text: 'no delivery channel written', scope: 'global', state: 'live', cycle: null, node: null, said_by: 'user', at: '2026-01-01T00:00:00Z', resolved_at: null, note: null },
@@ -630,12 +594,8 @@ describe('list: position, order and the two views', () => {
     await out(['add', '--scope', 'cycle', '--cycle', 'one', '--text', 'constraint of line one']);
     await out(['add', '--scope', 'cycle', '--cycle', 'two', '--text', 'constraint of line two']);
 
-    // Naming a node pins the line: the first node is in the first line's hand, so only that line is
-    // read; the second is in the second's, so only the second is read.
     expect(await idsOf(['list', '--json', '--node', nodeA])).toEqual(['i-0001']);
     expect(await idsOf(['list', '--json', '--node', nodeB])).toEqual(['i-0002']);
-    // Nobody is named: the reader stands on no line, and a working rule of one line is nobody
-    // else's business — neither line's sentence is read out, to anybody.
     expect(await idsOf(['list', '--json'])).toEqual([]);
   });
 
@@ -646,19 +606,17 @@ describe('list: position, order and the two views', () => {
       { id: 'i-0002', text: 'the retired level, written by an older account', scope: 'node', target: 'stage', state: 'live', cycle: null, node: null, said_by: 'user', at: '2026-01-02T00:00:00Z', resolved_at: null, note: null },
       { id: 'i-0003', text: 'old-word scope', scope: 'once', target: 'stage', state: 'live', cycle: null, node: null, said_by: 'user', at: '2026-01-03T00:00:00Z', resolved_at: null, note: null },
     ]);
-    // node-a is in hand and c1 is in service: the unbound cycle row and the foreign word are
-    // readable (an empty binding measures nothing; `once` reads as global), in the order the file
-    // holds them. The retired row is read by nobody, binding or not.
+    // An empty binding measures nothing and `once` reads as global; the retired row reads
+    // nowhere, binding or not.
     expect(await idsOf(['list', '--json'])).toEqual(['i-0001', 'i-0003']);
     // The scope filter works on the scope as read: `once` falls into the global group.
     expect(await idsOf(['list', '--scope', 'global', '--json'])).toEqual(['i-0003']);
     expect(await idsOf(['list', '--scope', 'cycle', '--json'])).toEqual(['i-0001']);
-    // The live account view keeps the raw rows, and drops what is not live.
     const live = JSON.parse(await out(['list', '--live', '--json'])) as Array<Record<string, unknown>>;
     expect(live.map((row) => row.id)).toEqual(['i-0001', 'i-0003']);
     expect('state' in live[0]!).toBe(true);
-    // `--live` is one request, not a second filter stacked on the view: spelled beside `--all` it
-    // still answers the live rows alone, instead of canceling what `--all` just put back.
+    // `--live` is one request, not a second filter: beside `--all` it still answers the live
+    // rows alone.
     const liveWithAll = JSON.parse(await out(['list', '--all', '--live', '--json'])) as Array<Record<string, unknown>>;
     expect(liveWithAll.map((row) => row.id)).toEqual(['i-0001', 'i-0003']);
   });
@@ -666,7 +624,6 @@ describe('list: position, order and the two views', () => {
   it('an empty project with no cycle book: both views are empty', async () => {
     expect(await idsOf(['list', '--json'])).toEqual([]);
     expect(await idsOf(['list', '--all', '--json'])).toEqual([]);
-    // And the text answers say which silence this is: no record at all is not a failure.
     expect(await out(['list'])).toBe(
       'This project has no instruction record at all.\nThat is not an error: work can start as usual.',
     );
@@ -688,8 +645,6 @@ describe('list: position, order and the two views', () => {
     const fullBook = await idsOf(['list', '--all', '--json']);
     // Scope is worked out on every read and never written: after three readings the bytes are as they were.
     expect(readFileSync(file, 'utf8')).toBe(before);
-    // No name, no position: the line constraint reaches nobody here (the archived global stays
-    // archived), and node B is in nobody's hand, so even naming it pins nothing.
     expect(defaultView).toEqual([]);
     expect(namedNodeB).toEqual([]);
     expect(fullBook).toEqual(['i-0001', 'i-0002']);
@@ -719,7 +674,6 @@ describe('list: position, order and the two views', () => {
     // The third node is on the graph but nobody holds it: the only way to pin a spot fails, so no
     // spot is given — and standing on no line, the reader sees the globals alone.
     expect(await idsOf(['list', '--json', '--node', nodeC])).toEqual([entries().at(-1)!.id]);
-    // The same read without a name: no position either, same answer.
     expect(await idsOf(['list', '--json'])).toEqual([entries().at(-1)!.id]);
   });
 
@@ -733,10 +687,9 @@ describe('list: position, order and the two views', () => {
   });
 
   it('a named --project is answered by the engine\'s resolution, never by a rule of this folder', async () => {
-    // The invariant is sameness, not the shape of the rule: whatever `projectRootOf` answers for a
-    // directory, the command surface acts on exactly that root. A second copy of the worktree reading
-    // in this folder would drift from the engine's the day one side changes; nothing here pins how the
-    // rule is written, only that both sides are one answer.
+    // The invariant is sameness, not the shape of the rule: whatever `projectRootOf` answers for
+    // a directory, the command surface acts on exactly that root — nothing here pins how the rule
+    // is written, only that both sides are one answer.
     const main = mkdtempSync(join(tmpdir(), 'superworker-ins-seam-main-'));
     const linked = mkdtempSync(join(tmpdir(), 'superworker-ins-seam-linked-'));
     const submodule = mkdtempSync(join(tmpdir(), 'superworker-ins-seam-sub-'));
@@ -750,10 +703,8 @@ describe('list: position, order and the two views', () => {
       const engineAnswer = projectRootOf(linked, root);
       expect(engineAnswer).toBe(main);
       expect(await idsOf(['list', '--json', '--project', linked])).toEqual(['i-0001']);
-      // The same read through the engine's own answer: one root, one account.
       expect(await idsOf(['list', '--json', '--project', engineAnswer])).toEqual(['i-0001']);
-      // A submodule pointer is not a worktree pointer: the engine answers the directory itself, and the
-      // word acts on that same directory.
+      // A submodule pointer is not a worktree pointer: the directory itself is the project.
       expect(projectRootOf(submodule, root)).toBe(submodule);
       expect(await idsOf(['list', '--json', '--project', submodule])).toEqual([]);
     } finally {
@@ -762,11 +713,10 @@ describe('list: position, order and the two views', () => {
   });
 
   it('the root a --project line acts on is the seam\'s answer, even when that answer is not this folder\'s own', async () => {
-    // The decisive one: a decoy resolution answers a third directory whatever it is asked, and that
-    // directory's account carries different text. A folder that asked the seam reads the decoy's
-    // account; a folder that still carried the worktree rule of its own would answer `main` and read
-    // `main`'s text, because the real rule for `linked` is `main`. This is the only case here that can
-    // tell the two implementations apart — every other assertion is satisfied by both.
+    // The decisive one: a decoy resolution answers a third directory whatever it is asked, and
+    // that directory's account carries different text, so a folder that asks the seam reads the
+    // decoy's account. This is the only case here that can tell the two implementations apart —
+    // every other assertion is satisfied by both.
     const main = mkdtempSync(join(tmpdir(), 'superworker-ins-decoy-main-'));
     const decoy = mkdtempSync(join(tmpdir(), 'superworker-ins-decoy-third-'));
     const linked = mkdtempSync(join(tmpdir(), 'superworker-ins-decoy-linked-'));
@@ -780,13 +730,12 @@ describe('list: position, order and the two views', () => {
       writeFileSync(join(linked, '.git'), `gitdir: ${join(main, '.git', 'worktrees', 'node-checkout')}\n`);
       expect(projectRootOf(linked, linked)).toBe(main);
 
-      // Handed a resolution that answers `decoy`: the line acts on `decoy`, not on `main`.
       const decoySeam = (): string => decoy;
       expect(await textsOf({ projectRootOf: decoySeam }, ['list', '--json', '--all', '--project', linked])).toEqual([
         'ACCOUNT=decoy',
       ]);
-      // And with the engine's own resolution in that same cell, the same line reads `main`: the answer
-      // is the cell's, which is what "the folder owns no rule" means.
+      // With the engine's own resolution in that cell the same line reads `main`: the answer is
+      // the ctx cell's, which is what "the folder owns no rule" means.
       expect(await textsOf({}, ['list', '--json', '--all', '--project', linked])).toEqual(['ACCOUNT=main']);
     } finally {
       for (const dir of [main, decoy, linked]) rmSync(dir, { recursive: true, force: true });
@@ -813,23 +762,15 @@ describe('list: position, order and the two views', () => {
   });
 
   it('the plugin folder carries no copy of the worktree reading: the second home cannot come back unseen', () => {
-    // Criterion 2 of the node's spec, as a standing guard: "the plugin's storage no longer carries its
-    // own recognition". Nothing else in the suite would go red if somebody copied `mainTreeOf` back
-    // into `plugins/instruction/tools/storage.mjs` — `guard.test.ts` guards `src/`, not `plugins/` —
-    // so the regression this node exists to prevent would pass silently.
-    //
-    // What is guarded is the *implementation*, not a vocabulary, and no broader claim: a second copy
-    // of the rule cannot be written without reading the `.git` pointer under the directory it was
-    // handed. So the assertion is "this folder reads `.git` nowhere", and a plugin that reads the
-    // resolution from `ctx.projectRootOf` (the shape `types.ts` documents, `ctx.projectRootOf(named,
-    // ctx.root)`) is a legitimate reader and stays green. The shapes below are the ones that prove a
-    // read is *about `.git`* — the pointer's own file name, the `gitdir:` line inside it, and the
-    // `worktrees` segment of a linked worktree's record path. Generic calls such as `readFileSync(`
-    // and `statSync(` are deliberately not in the list: this folder may read files for its own
-    // reasons (a sibling plugin reads a `--from-file` argument the same way), and those calls say
-    // nothing about where a project root comes from. Scanning is recursive over the whole folder:
-    // `impl.mjs` is the entry point and the most likely place for a copied rule, and the two tools
-    // files are reached from it.
+    // Criterion 2 of the node's spec, as a standing guard: "the plugin's storage no longer carries
+    // its own recognition". Nothing else in the suite would go red if somebody copied `mainTreeOf`
+    // back into `plugins/instruction/tools/` — `guard.test.ts` guards `src/`, not `plugins/`.
+    // What is guarded is the implementation, not a vocabulary: the assertion is "this folder reads
+    // `.git` nowhere", and a plugin that reads the resolution from `ctx.projectRootOf` is a
+    // legitimate reader. The shapes are the ones that prove a read is *about `.git`* — the
+    // pointer's file name, the `gitdir:` line, the `worktrees` segment; generic calls such as
+    // `readFileSync(` are deliberately excluded (this folder may read files for its own reasons).
+    // The scan is recursive: `impl.mjs` is the entry point, the two tools files are reached from it.
     const pluginFolder = fileURLToPath(new URL('../plugins/instruction/', import.meta.url));
     const files = readdirSync(pluginFolder, { recursive: true })
       .map((name) => String(name))
@@ -837,8 +778,6 @@ describe('list: position, order and the two views', () => {
       .map((name) => join(pluginFolder, name));
     expect(files.length).toBeGreaterThan(0);
     expect(files.some((file) => file.endsWith('impl.mjs'))).toBe(true);
-    // The shapes a `.git` read takes: the pointer's own file name, the `gitdir:` line inside it, and
-    // the worktree record directory that line names.
     const readShapes = ['.git', 'gitdir:', 'worktrees'];
     for (const file of files) {
       const text = readFileSync(file, 'utf8');
@@ -889,11 +828,10 @@ describe('list: position, order and the two views', () => {
   });
 
   it('a writing verb named another project takes that project\u2019s lock, not the caller\u2019s', async () => {
-    // The lock is what makes the read → change → write exclusive, so it has to land on the record the
-    // line acts on. A stand-in base records the lock path it is handed: `resolve … --project <other>`
-    // must ask for `<other>/.superworker/meta/instructions.lock` and never for this case's own root.
-    // Without this reading, deleting the context rewrite would leave every assertion above green —
-    // they check where the write landed, not where the lock was taken.
+    // The lock makes the read → change → write exclusive, so it has to land on the record the line
+    // acts on. A stand-in base records the lock path it is handed: `resolve … --project <other>`
+    // must ask for `<other>/.superworker/meta/instructions.lock`, never this case's own root —
+    // the assertions above only check where the write landed, not where the lock was taken.
     const other = mkdtempSync(join(tmpdir(), 'superworker-ins-lock-other-'));
     try {
       await open(other).ledger.init();
@@ -949,11 +887,9 @@ describe('the surface itself', () => {
   });
 
   it('a later call whose context carries no record base answers the guard sentence, not a failure deep in the record read', async () => {
-    // The base is read on **every** call, not only on the one that assembles the surface: once the
-    // surface exists, a second caller in the same process that hands in no base must still hear the
-    // sentence that names the missing cell. Reading the base only while assembling would let that
-    // caller through to the record read with `undefined` and fail there — the property error below,
-    // which says nothing about the engine the caller is talking to.
+    // The base is read on **every** call, not only while assembling the surface: a second caller
+    // that hands in no base must hear the sentence naming the missing cell, not fail deep in the
+    // record read with `undefined`.
     const GUARD =
       'the instruction tool reads its command surface and record base from the context the host hands '
       + 'in (ctx.base), and this engine hands none in: update the engine, or install the build of this '
@@ -972,24 +908,22 @@ describe('the surface itself', () => {
       failures.push(failure.message);
     }
     expect(failures).toEqual([GUARD, GUARD]);
-    // And it really is the guard answering rather than the record read failing one frame deeper, and
-    // the refused `add` never reached the lock: not one byte of the account landed.
     expect(failures.join(' ')).not.toContain('readJson');
     expect(failures.join(' ')).not.toContain('withLock');
     expect(existsSync(join(root, '.superworker', 'instructions.json'))).toBe(false);
   });
 
   it('the bare word is a usage refusal (code 2, the page); an empty sentence is a plain failure (code 1, no code on it)', async () => {
-    // No verb named: the page itself is the refusal, and the usage code is what it asks for. The plugin
-    // seam carries exactly this one code, and the caller puts the sentence on its stderr stream.
+    // No verb named: the page itself is the refusal, and the usage code is what it asks for —
+    // the plugin seam carries exactly this one code.
     const bare = await refusalOf([]);
     expect(bare).toBeInstanceOf(UsageError);
     expect(bare.code).toBe(2);
     expect(bare.message).toBe((await out(['help'])).replace(/\n+$/u, ''));
     expect((await refusalOf(['frobnicate'])).code).toBe(2);
 
-    // An empty sentence is not a malformed line: it is a failure of the run, thrown plain, so the host
-    // answers it with code 1 (`main failed`) as it did before this folder owned the verb.
+    // An empty sentence is not a usage refusal: it fails plain, with no code, so the host answers
+    // it with code 1 (`main failed`).
     const blank = await refusalOf(['add', '--scope', 'global', '--text', '   ']);
     expect(blank).not.toBeInstanceOf(UsageError);
     expect(blank.code).toBeUndefined();
@@ -999,17 +933,14 @@ describe('the surface itself', () => {
 });
 
 describe('a refused line leaves no byte on disk, the record directory included', () => {
-  /** One line run against a directory that has never been init-ed: nothing is there before the line. */
   const refusalIn = async (dir: string, argv: string[]): Promise<unknown> =>
     (instruction as (argv: string[], ctx: Ctx) => Promise<unknown>)(argv, { root: dir, base: pluginBase() });
 
   it('an empty sentence (code 1) leaves no `.superworker/` at all \u2014 the lock\u2019s directory must not be created on the way', async () => {
-    // The writing verbs run under the account's lock, and taking that lock creates
-    // `<root>/.superworker/meta/`. A line the account refuses on its own content is settled before the
-    // lock is taken, so the refusal reads exactly as it did when the verb held the lock itself: zero
-    // bytes, and not even the directory. That directory is what the engine's migration reading sees as
-    // a record directory, so leaving it behind would turn a legacy workspace's `migrate` from `ready`
-    // into `both-present` — a state only a person can settle.
+    // Taking the account's lock creates `<root>/.superworker/meta/`, and that directory is what
+    // the engine's migration reading sees as a record directory: a refusal that left it behind
+    // would turn a legacy workspace's `migrate` from `ready` into `both-present` — a state only a
+    // person can settle. So a refusal is settled before the lock: zero bytes, not even the dir.
     const bare = mkdtempSync(join(tmpdir(), 'superworker-ins-refusal-'));
     try {
       const blank = (await refusalIn(bare, ['add', '--scope', 'global', '--text', '   ']).catch(
@@ -1035,9 +966,8 @@ describe('a refused line leaves no byte on disk, the record directory included',
       expect((refusal as Error).message).toContain('invalid scope "round"');
       expect(existsSync(join(bare, '.superworker'))).toBe(false);
       expect(readdirSync(bare)).toEqual([]);
-      // A line the account does accept is the contrast: it takes the lock, so the directory appears
-      // with the entry. Without this reading, the assertion above would pass on a plugin that simply
-      // never wrote anything.
+      // The contrast: an accepted line takes the lock, so the directory appears with the entry —
+      // without it the assertion above would pass on a plugin that never wrote anything.
       await refusalIn(bare, ['add', '--scope', 'global', '--text', 'a sentence the account takes']);
       expect(existsSync(join(bare, '.superworker', 'instructions.json'))).toBe(true);
     } finally {
@@ -1180,28 +1110,24 @@ describe('the bytes a write lands: the record base\u2019s one writer, this recor
   };
 
   it('the account on disk is exactly the base\u2019s `jsonBytes` \u2014 two-space indent, non-ASCII as it is, keys in construction order, no trailing newline', async () => {
-    // Two entries in the order that would scramble a sorting writer, with non-ASCII and multi-byte
-    // cells in the middle of a sentence: whatever an entry's key set is, the bytes on disk are the
-    // base's one spelling of this record, in the order the entry was built. `sortKeys` is left off
-    // on purpose — the account is the one record whose writer keeps construction order.
+    // Two entries in an order that would scramble a sorting writer, with non-ASCII mid-sentence:
+    // the bytes on disk are the base's one spelling of this record, in construction order —
+    // `sortKeys` is left off on purpose.
     useFixedClock(['2026-01-01T00:00:00Z', '2026-01-01T00:00:01Z']);
     await add('先读这个节点的 spec，再动手');
     await out(['add', '--scope', 'global', '--target', 'boundary', '--text', 'close only']);
 
     const raw = readFileSync(join(root, '.superworker', 'instructions.json'));
-    // Byte equality covers every cell of the rule at once: indentation, key order (construction, not
-    // sorted), non-ASCII as it is, LF, and no trailing newline. The expectation is a fixed document:
-    // it is not read back out of the file under test, so a sorting writer cannot satisfy it.
+    // Byte equality covers the whole rule at once; the expectation is a fixed literal, never read
+    // back out of the file under test, so a sorting writer cannot satisfy it.
     expect(raw.toString('utf8')).toBe(TWO_ADDS);
     // And the same rule read the way `spec.md`'s criterion 1 spells it: the bytes are what the base's
     // own writer — with no key sort — spells for a hand-built construction-order value.
     expect(raw.equals(Buffer.from(jsonBytes(TWO_ADDS_VALUE)))).toBe(true);
-    // The entry's own key sequence, spelled out: this is the cell a sorting writer scrambles, and the
-    // assertion above would keep passing if the expectation had been parsed from the file itself.
+    // The entry's own key sequence, spelled out: the cell a sorting writer scrambles.
     expect(Object.keys(entries()[0]!)).toEqual(ENTRY_KEYS);
     expect(Object.keys(entries()[1]!)).toEqual(ENTRY_KEYS);
-    // And the top-level order is the file's own: the account table, then the tombstone table once a
-    // removal has left one — never sorted into `instructions` / `removed` by a writer.
+    // Top-level order is the file's own: never sorted into `instructions` / `removed` by a writer.
     expect(Object.keys(JSON.parse(raw.toString('utf8')) as Record<string, unknown>)).toEqual(['instructions']);
   });
 
@@ -1214,7 +1140,7 @@ describe('the bytes a write lands: the record base\u2019s one writer, this recor
     await add('one sentence to keep');
     await out(['resolve', 'i-0001', '--state', 'withdrawn']);
     const file = join(root, '.superworker', 'instructions.json');
-    // Both halves of the same fixed document: the expections below are literals, not a re-parse.
+    // Both halves of the same fixed document: the expectations below are literals, not a re-parse.
     const resolvedDocument = [
       '{',
       '  "instructions": [',
@@ -1296,15 +1222,13 @@ describe('a real linked worktree: one answer, one account', () => {
         // The rule the engine states, asked of the very root this case is about.
         expect(projectRootOf(worktree, worktree)).toBe(main);
 
-        // A writing verb pointed at the worktree root lands on the main tree's account, and the worktree
-        // keeps no record of its own — the accident this seam exists to prevent is the write that goes
-        // into the worktree snapshot where nobody sees it.
+        // The accident this seam exists to prevent: a write that lands in the worktree snapshot
+        // where nobody sees it. It must reach the main tree's account instead.
         const throughWorktree = ['resolve', 'i-0001', '--state', 'withdrawn', '--project', worktree];
         expect(String(await runIn(root, throughWorktree))).toBe('INSTRUCTION i-0001 → withdrawn');
         expect(readFileSync(join(main, '.superworker', 'instructions.json'), 'utf8')).toContain('"state": "withdrawn"');
         expect(existsSync(join(worktree, '.superworker', 'instructions.json'))).toBe(false);
 
-        // Both spellings of the same root read the same account: the word's own read and the engine's answer.
         expect(await idsOf(['list', '--json', '--all', '--project', worktree])).toEqual(['i-0001']);
         expect(await idsOf(['list', '--json', '--all', '--project', projectRootOf(worktree, worktree)]))
           .toEqual(['i-0001']);
@@ -1319,13 +1243,10 @@ describe('a real linked worktree: one answer, one account', () => {
   it.skipIf(!SLOW)(
     'the production assembly carries that answer: conductor.pluginCommand writes to the main tree when --project names the worktree',
     async () => {
-      // The case above hands the plugin a context the case built itself, so its `projectRootOf` cell is
-      // the case's own reading of the rule. This one goes the way a person does: the shipped plugin
-      // folder is installed into a project, and the line is routed through `conductor.pluginCommand` —
-      // i.e. through the real assembly (`createContext`) that fills that cell in. What it pins is the
-      // cell's *wiring*, which no hand-built context can observe: a local rule spelled into the assembly
-      // answers a linked worktree root as itself and every hand-built-context assertion above still
-      // passes, while `--project <worktree>` goes back to writing into the worktree snapshot.
+      // The case above builds its own context, so its `projectRootOf` cell is the case's own
+      // reading of the rule. This one routes through `conductor.pluginCommand` — the real
+      // assembly (`createContext`) that fills the cell in — and pins the cell's *wiring*, which
+      // no hand-built context can observe.
       const main = mkdtempSync(join(tmpdir(), 'superworker-ins-prod-main-'));
       const side = mkdtempSync(join(tmpdir(), 'superworker-ins-prod-side-'));
       const worktree = join(side, 'tree');
@@ -1356,7 +1277,6 @@ describe('a real linked worktree: one answer, one account', () => {
         });
         expect(written.error).toBeNull();
         expect(written.ran).toBe(true);
-        // The write landed on the main tree's account, and the worktree kept no account of its own.
         expect(readFileSync(join(main, '.superworker', 'instructions.json'), 'utf8')).toContain('"state": "withdrawn"');
         expect(existsSync(join(worktree, '.superworker', 'instructions.json'))).toBe(false);
 

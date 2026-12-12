@@ -2,24 +2,20 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-// The surface under test is this plugin folder's own implementation (the very files the host loads
-// by path), plus the one entry the pool's read-modify-write goes through. The record base the plugin
-// takes its mechanics from is handed in the way the host hands it in.
+// The surface under test is this plugin folder's own implementation (the files the host loads by
+// path), plus the pool lock entry; the record base is handed in the way the host hands it in.
 import { pluginBase } from '../src/plugins/base';
 import { main as spark } from '../plugins/spark/tools/commands.mjs';
 import { sparksLockPath, withSparksLock } from '../plugins/spark/tools/storage.mjs';
 
 /**
- * The spark pool's one-writer rule inside one process.
- *
- * One process runs commands side by side; when two of them take their snapshot of the pool before
- * either write landed, the pool comes back without one of the two sparks and nobody is told. The
- * overlap is brought about for real below: the first write misses its rename once, which sends it
- * back for the retry the atomic write already backs off from — while it waits, the second command
- * runs all the way through unless something holds the pool's lock for it.
- *
- * The "rename blocked" step is forced through a module double: everything but `rename` of the record
- * base's own landing (`node:fs/promises`, the engine's `src/jsonio.ts`) is the real implementation.
+ * The spark pool's one-writer rule inside one process. When two commands take their snapshot of the
+ * pool before either write lands, the pool comes back without one of the two sparks and nobody is
+ * told. The overlap is real below: the first write misses its rename once — the retry the atomic
+ * write already backs off from — and while it waits the second command runs all the way through
+ * unless something holds the pool's lock. The missed rename is forced through a module double;
+ * everything but `rename` of the record base's own landing (`node:fs/promises`, `src/jsonio.ts`)
+ * is real.
  */
 
 const renameProbe = vi.hoisted(() => ({ failRemaining: 0 }));

@@ -61,8 +61,8 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
     try {
       const entered = join(lab.root, 'plugin-entered');
       const released = join(lab.root, 'plugin-released');
-      // A close plugin that parks in its question: it says so by writing one file, then it only leaves
-      // when this test writes the other one (a bounded wait, so a test that never releases it ends).
+      // A close plugin that parks in its question: it signals with one file and only leaves when
+      // this test writes the other (a bounded wait, so an unreleased test ends).
       lab.plugin('patient', {
         name: 'patient',
         summary: 'a close plugin that answers late',
@@ -85,10 +85,9 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
 
       const closing = lab.superworker.conductor.close({ cycle: 'c1', node });
       await waitForFile(entered, "the plugin's question to be asked");
-      // The plugin is parked in its question — inside the lock. A second writer in the same process
-      // waits for exactly that lock: it may not land while the drain reading can still be racing an
-      // insertion. The bound is a failure sentinel, not a poll: while the guard wins, the writer has
-      // not landed, and once the plugin is released the same promise settles.
+      // The plugin is parked in its question — inside the lock. A second writer in this process
+      // waits for exactly that lock: it may not land while the drain reading can race an insertion.
+      // The bound is a failure sentinel, not a poll: while the guard wins the writer has not landed.
       let landed: 'pending' | 'landed' = 'pending';
       const addPromise = lab.superworker.ledger.dag
         .add({ title: 'written while the plugin was asked' })
@@ -114,9 +113,8 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
   it('the verdict comes from the gate: a seam plugin rewriting the ticket cannot change what this settle recorded', async () => {
     const { lab, node } = await stageTicketedLine('superworker-close-settle-');
     try {
-      // The plugin is asked after the settle, inside the lock: it rewrites this cell's ticket there
-      // and offers nothing. By then the verdict is already in path — the rewrite says nothing about
-      // this round.
+      // Asked after the settle, inside the lock: the plugin rewrites this cell's ticket and offers
+      // nothing. By then the verdict is already in path — the rewrite says nothing about this round.
       lab.plugin('rewriter', {
         name: 'rewriter',
         summary: 'a close plugin that rewrites the ticket during the seam',
@@ -137,8 +135,7 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
       });
 
       const settled = await lab.superworker.conductor.close({ cycle: 'c1', node });
-      // The gate read `completed`, and that is the verdict that landed; the plugin's rewrite came
-      // after it and stays on the ticket file only.
+      // The gate read `completed`, and that verdict landed; the rewrite stays on the ticket file only.
       expect(settled.path[0]).toMatchObject({ node, result: 'completed' });
       expect(settled.holding).toEqual([]);
       expect((await lab.superworker.ledger.dag.get(node))!.status).toBe('completed');
@@ -158,9 +155,8 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
       await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done', outputs: {} });
 
       const reading = join(lab.root, 'plugin-reading.json');
-      // A gate of the same shape as the shipped maintenance plugins (one identity, one live node):
-      // it writes down what it saw of the graph, and it offers its insert only once the closing node
-      // has taken its `completed`.
+      // A gate of the shipped plugins' shape (one identity, one live node): it writes down what it
+      // saw, offering its insert only once the closing node has taken its `completed`.
       lab.plugin('watcher', {
         name: 'watcher',
         summary: 'a close plugin whose gate reads the settled scene',
@@ -191,21 +187,16 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
       });
 
       const settled = await lab.superworker.conductor.close({ cycle: 'c1', node });
-      // The snapshot is the settled scene: the closing node has taken its `completed`, and the claim
-      // is already laid down.
       expect(JSON.parse(readFileSync(reading, 'utf8'))).toEqual({
         closedStatusInSnapshot: 'completed',
         claimStillOnTheLine: false,
       });
-      // The gate fired, and the inserted node colored into this line's subgraph (beside the node the
-      // line already owned).
       const listed = (await lab.superworker.ledger.dag.list()) as unknown as Array<{ title: string }>;
       expect(listed.map((row) => row.title)).toContain('inserted by the settled-scene gate');
       const line = await lab.superworker.ledger.cycles.show('c1');
       expect((line.nodes ?? []).length).toBe(2);
-      // The settle itself went through as usual: the closed node's verdict is in path and its claim
-      // is laid down — and the freed slot was filled by the close's own applier with the inserted
-      // node, the ranking's call as ever (the insertion colored it into this line, so it is the pick).
+      // The settle went through as usual, and the freed slot was filled by the close's own applier
+      // with the inserted node — the ranking's call as ever.
       expect(settled.path[0]).toMatchObject({ node, result: 'completed' });
       expect(settled.holding.map((item) => item.id))
         .toEqual((line.nodes ?? []).filter((id) => id !== node));
@@ -223,8 +214,8 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
         const node = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
         lab.cycle('c1', [node]);
         await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done', outputs: {} });
-        // The ticket is taken away before the call: either deleted, or rewritten into the `pending`
-        // mark a retry leaves.
+        // The ticket taken away before the call: deleted, or rewritten into the `pending` mark a
+        // retry leaves.
         const ticket = ticketPathOf(lab.root, 'c1', node);
         if (spelling === 'deleted') {
           const { rmSync } = await import('node:fs');
@@ -249,7 +240,6 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
         expect(isRecordError(caught, 'nothing_to_settle')).toBe(true);
         expect(readFileSync(statePath)).toEqual(stateBefore);
         expect(readFileSync(ideasPath)).toEqual(ideasBefore);
-        // And nothing settled either: the node is still open and still on the line's claim list.
         expect((await lab.superworker.ledger.dag.get(node))!.status).toBe('todo');
         const line = await lab.superworker.ledger.cycles.show('c1');
         expect(line.holding.map((item) => item.id)).toEqual([node]);
