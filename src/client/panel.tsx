@@ -1070,6 +1070,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             noNodes={noNodes}
             active={effectiveTab === 'config'}
             cycles={project?.cycles ?? []}
+            disabledPlugins={stored.disabledPlugins}
             onNote={setNote}
             width={cfgWidth}
             onWidth={setCfgWidth}

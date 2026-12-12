@@ -65,7 +65,8 @@ import type { WordKey } from './locales/index.ts'
 import { lineHover, lineName } from './nodes.ts'
 import type { Load as LoadOf, Note } from './outcome.ts'
 import { writeToNote } from './outcome.ts'
-import { clampConfigWidth } from './prefs.ts'
+import { clampConfigWidth, type PluggablePluginId } from './prefs.ts'
+import { estimateTokenFootprint, TOKEN_LEVEL_KEYS } from './token-footprint.ts'
 import { presetStandingWords } from './words.ts'
 import { CommitNumberInput, Grip, LensControl, PaneFrame } from './widgets.tsx'
 
@@ -113,6 +114,7 @@ export interface ConfigPaneProps {
   readonly active: boolean
   /** The record's lines: candidates for the line picker, running > waiting > newest winning the default. A line's title rides along — the picker names the line the reader's way. */
   readonly cycles: readonly { readonly id: string; readonly title?: string; readonly state: CycleState }[]
+  readonly disabledPlugins?: readonly PluggablePluginId[] | undefined
   /**
    * The note line at the bottom of the panel: what this pane has to say. Taking a word back is
    * written in the updater form, and the update clears only when the line still holds exactly the
@@ -128,7 +130,7 @@ export interface ConfigPaneProps {
 }
 
 export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
-  const { port, sessionId, workspaceRoot, noNodes, active, cycles, width, onWidth, onWidthCommit } = props
+  const { port, sessionId, workspaceRoot, noNodes, active, cycles, disabledPlugins = [], width, onWidth, onWidthCommit } = props
   /* Every word this pane prints comes from here; the translator reads the active language at call
    * time, so a redraw after a language switch says the new one. */
   const t = useT()
@@ -291,27 +293,30 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
           <ConfigGrip side="left" width={width} onWidth={onWidth} onWidthCommit={onWidthCommit} />
           <div className="superworker-cfg" style={{ ['--superworker-cfg-w' as string]: `${String(width)}px` }}>
             <div className="superworker-cfgband">
-              {cycles.length === 0
-                ? <span className="superworker-cfgscope">{t(SCOPE_WORDS.project)}</span>
-                : (
-                  <div className="superworker-seg" role="group" aria-label={t('config.scope.aria')}>
-                    {SCOPES.map((one) => (
-                      <button
-                        key={one}
-                        type="button"
-                        className="superworker-segbtn"
-                        aria-pressed={scopeNow === one}
-                        onClick={() => setScope(one)}
-                      >
-                        {t(SCOPE_WORDS[one])}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              {scopeNow === 'line' && held !== null ? <LinePicker cycles={cycles} line={line} onPick={setPicked} /> : null}
-              <code className="superworker-cfgband-path">
-                {scopeNow === 'line' ? 'state.json · policies' : '.superworker/config.json'}
-              </code>
+              <div className="superworker-cfgband-top">
+                {cycles.length === 0
+                  ? <span className="superworker-cfgscope">{t(SCOPE_WORDS.project)}</span>
+                  : (
+                    <div className="superworker-seg" role="group" aria-label={t('config.scope.aria')}>
+                      {SCOPES.map((one) => (
+                        <button
+                          key={one}
+                          type="button"
+                          className="superworker-segbtn"
+                          aria-pressed={scopeNow === one}
+                          onClick={() => setScope(one)}
+                        >
+                          {t(SCOPE_WORDS[one])}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                {scopeNow === 'line' && held !== null ? <LinePicker cycles={cycles} line={line} onPick={setPicked} /> : null}
+                <code className="superworker-cfgband-path">
+                  {scopeNow === 'line' ? 'state.json · policies' : '.superworker/config.json'}
+                </code>
+              </div>
+              {page === null ? null : <ConfigTokenRow disabledPlugins={disabledPlugins} entries={entries} />}
             </div>
             <div
               className="superworker-cfgpage"
@@ -365,6 +370,36 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
         </div>
       )}
     </PaneFrame>
+  )
+}
+
+function ConfigTokenRow(props: {
+  readonly disabledPlugins: readonly PluggablePluginId[]
+  readonly entries: Readonly<Record<string, ConfigEntry>>
+}): React.ReactElement {
+  const t = useT()
+  const footprint = estimateTokenFootprint(props.disabledPlugins, props.entries)
+  const fillStyle = { '--superworker-token-pct': `${footprint.pct}%` } as React.CSSProperties
+
+  return (
+    <div
+      className="superworker-cfgband-token"
+      data-level={String(footprint.level)}
+      role="status"
+      aria-label={t('settings.token.label')}
+    >
+      <span className="superworker-cfgband-token-label">{t('settings.token.label')}</span>
+      <div className="superworker-cfgband-token-track" aria-hidden="true">
+        <div className="superworker-cfgband-token-fill" style={fillStyle} />
+        <div className="superworker-cfgband-token-ticks">
+          <span className="superworker-cfgband-token-tick is-t1" />
+          <span className="superworker-cfgband-token-tick is-t2" />
+          <span className="superworker-cfgband-token-tick is-t3" />
+          <span className="superworker-cfgband-token-tick is-t4" />
+        </div>
+      </div>
+      <span className="superworker-cfgband-token-level">{t(TOKEN_LEVEL_KEYS[footprint.level])}</span>
+    </div>
   )
 }
 
@@ -1115,6 +1150,7 @@ function Toggle(props: {
  */
 function LinePicker(props: {
   readonly cycles: readonly { readonly id: string; readonly title?: string; readonly state: CycleState }[]
+  readonly disabledPlugins?: readonly PluggablePluginId[] | undefined
   readonly line: string | null
   readonly onPick: (id: string) => void
 }): React.ReactElement {

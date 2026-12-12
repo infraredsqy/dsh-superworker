@@ -26,6 +26,8 @@ import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { press, type } from './helpers/client-interact.mjs'
 import { zh } from '../src/client/locales/zh.ts'
+import { estimateTokenFootprint } from '../src/client/token-footprint.ts'
+import { PANEL_PREF_DEFAULTS } from '../src/client/prefs.ts'
 
 /** The word the locale table gives a key, so the copy is never pinned twice. */
 const word = (key) => zh[key]
@@ -804,6 +806,40 @@ test('a route the host no longer advertises keeps its own option, and choosing t
     })
     await mounted.settle()
     assert.deepEqual(writes, [['unset', 'model']], 'the empty choice is the one road off this layer')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('the token footprint bar lives in the scope band and updates between project and line scopes', { skip: bundleSkip }, async () => {
+  const project = projectReading()
+  const line = lineReading({
+    code: entry('off', 'cycle', chain),
+    review_auto: entry('off', 'cycle', chain),
+    node_review_rounds: entry('0', 'cycle', chain),
+  })
+  const { mounted } = await openSettings({ project, line })
+  try {
+    const projectBar = pane(mounted).querySelector('.superworker-cfgband .superworker-cfgband-token')
+    assert.notEqual(projectBar, null, 'project scope renders the token footprint bar inside cfgband')
+    const expectedProject = estimateTokenFootprint(PANEL_PREF_DEFAULTS.disabledPlugins, project.entries)
+    assert.equal(projectBar.getAttribute('data-level'), String(expectedProject.level))
+    assert.equal(
+      projectBar.querySelector('.superworker-cfgband-token-level')?.textContent,
+      word(`settings.token.level.${expectedProject.level}`),
+    )
+
+    await press(mounted, scopeButton(mounted, word('config.scope.line')))
+    const lineBar = pane(mounted).querySelector('.superworker-cfgband .superworker-cfgband-token')
+    assert.notEqual(lineBar, null, 'line scope keeps the token footprint bar inside cfgband')
+    const expectedLine = estimateTokenFootprint(PANEL_PREF_DEFAULTS.disabledPlugins, line.entries)
+    assert.ok(expectedLine.level < expectedProject.level, 'turning off code, review_auto, and node_review_rounds lowers the footprint')
+    assert.equal(lineBar.getAttribute('data-level'), String(expectedLine.level))
+    assert.equal(
+      lineBar.querySelector('.superworker-cfgband-token-level')?.textContent,
+      word(`settings.token.level.${expectedLine.level}`),
+    )
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
