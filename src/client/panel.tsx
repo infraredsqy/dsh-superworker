@@ -18,11 +18,12 @@
  * the port in `prefs.ts`.
  */
 import * as React from 'react'
+import type { SuperworkerConfigReading } from '../host/project-config.ts'
 import type { SuperworkerReading } from '../host/contract.ts'
 import type { InstructionReading, OverviewReading, OverviewSnapshot } from '../model/index.ts'
 import { everySourceIs, owedSessions, readBirthplaces, readJudgement, readOverview, readProject, readSessions, strandedCycleOf } from '../model/index.ts'
 import type { LensBase, NodeMode, OverviewMode, PrefField, PrefsSource, ViewId } from './prefs.ts'
-import { DEFAULT_PREFS, DEFAULT_SOURCE, PANEL_PREF_FIELDS, disabledViewsOf } from './prefs.ts'
+import { CORE_GUIDE_ID, CORE_GUIDE_VERSION, DEFAULT_PREFS, DEFAULT_SOURCE, PANEL_PREF_FIELDS, disabledViewsOf, guideVersionOf } from './prefs.ts'
 import { moveView, pinView, pinnedOrder, unpinView } from './tabs.ts'
 import { SettingsDoor, TabRow, type DropSide } from './tab-row.tsx'
 import { useT } from './locale.ts'
@@ -290,8 +291,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * is read and written through the settings document — the panel keeps one memory, the settings page
    * can see it, and it travels with the document. The door is this screen's own state: the reader
    * asking to look at the guide again is not a fact to remember after the look. */
-  const [guideSeen, setGuideSeen] = usePreference<boolean>(stored.guideSeen)
+  const [coreGuideVersion, setCoreGuideVersion] = usePreference<number>(guideVersionOf(stored, CORE_GUIDE_ID))
   const [guideDoor, setGuideDoor] = React.useState(false)
+  const [guideGlobalReading, setGuideGlobalReading] = React.useState<SuperworkerConfigReading | null>(null)
+  const [guideGlobalTick, setGuideGlobalTick] = React.useState(0)
   /* What the settings document is to the automatic open, in one of three states. `pending`: no answer
    * may be read yet — either a form is attached and still loading, or the settings assembly has not
    * settled (a document may still be arriving). `answer`: a readable document states the answer, and
@@ -724,35 +727,47 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * instead. The mirror answers the opposite question: it leads the document from the reader's own
    * press until the write lands, so a just-dismissed modal does not reopen in that window — and on a
    * seat with no writable document it is the only place the answer lives at all. */
+  const storedCoreVersion = guideVersionOf(stored, CORE_GUIDE_ID)
   const guideOpen = guideDoor
-    || (guideReady && guideMemory !== 'pending' && (guideMemory === 'default' || !stored.guideSeen) && !guideSeen)
+    || (guideReady && guideMemory !== 'pending' && (guideMemory === 'default' || storedCoreVersion < CORE_GUIDE_VERSION) && coreGuideVersion < CORE_GUIDE_VERSION)
   /* The one-time hand-over from the key an earlier build kept in `localStorage`: it is read once the
    * document has answered — or once there is no document that could answer — and the automatic open
-   * waits for it, so the run that adopts the old flag must not draw the modal first and take it back
-   * after the write lands.
-   *
-   * The key is **not** taken on the read. It leaves only once the document itself says the guide was
-   * seen: either it already did (the stale key goes now), or the hand-over's write just landed. A
-   * write that is refused (a settings service that says no, or none at all) therefore leaves the old
-   * memory where it was, for the next mount to read again — instead of deleting it while the document
-   * still holds nothing, which lost the reader's answer on both sides at once. */
+   * waits for it. A legacy `localStorage` flag migrates to `guideVersions.core = 1` (not 2), so
+   * readers upgrading from pre-preset builds still see the v2 tour once. */
   React.useEffect(() => {
-    if (stored.guideSeen) clearLegacyGuideSeen()
+    if (storedCoreVersion >= 1) clearLegacyGuideSeen()
     if (guideReady || guideMemory === 'pending') return
-    if (!stored.guideSeen && readLegacyGuideSeen()) {
-      setGuideSeen(true)
-      /* A seat with no writable document has nowhere to write: the old answer still leads this
-       * screen, and there is no document to tell (and no refusal to report either). */
-      if (guideRemembers) keep(PANEL_PREF_FIELDS.guideSeen, true)
+    if (storedCoreVersion === 0 && readLegacyGuideSeen()) {
+      setCoreGuideVersion(1)
+      if (guideRemembers) {
+        keep(PANEL_PREF_FIELDS.guideVersions, { ...stored.guideVersions, [CORE_GUIDE_ID]: 1 })
+      }
     }
     setGuideReady(true)
-  }, [guideReady, guideMemory, guideRemembers, stored.guideSeen, keep, setGuideSeen])
+  }, [guideReady, guideMemory, guideRemembers, storedCoreVersion, stored.guideVersions, keep, setCoreGuideVersion])
+
+  React.useEffect(() => {
+    if (!guideOpen || port.source === 'none') {
+      setGuideGlobalReading(null)
+      return undefined
+    }
+    let live = true
+    port.readGlobalConfig(sessionId ?? '', workspaceRoot).then(
+      (reading) => { if (live) setGuideGlobalReading(reading) },
+      () => { if (live) setGuideGlobalReading(null) },
+    )
+    return () => { live = false }
+  }, [guideOpen, port, sessionId, workspaceRoot, guideGlobalTick])
+
   const closeGuide = React.useCallback(() => {
     setGuideDoor(false)
-    setGuideSeen(true)
+    setCoreGuideVersion(CORE_GUIDE_VERSION)
+    clearLegacyGuideSeen()
     /* Only a writable document remembers the answer; on any other seat it lives on this screen alone. */
-    if (guideRemembers) keep(PANEL_PREF_FIELDS.guideSeen, true)
-  }, [keep, setGuideSeen, guideRemembers])
+    if (guideRemembers) {
+      keep(PANEL_PREF_FIELDS.guideVersions, { ...stored.guideVersions, [CORE_GUIDE_ID]: CORE_GUIDE_VERSION })
+    }
+  }, [keep, setCoreGuideVersion, guideRemembers, stored.guideVersions])
 
   const startFromGuide = React.useCallback(() => {
     closeGuide()
@@ -763,7 +778,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * same road the settings page's machine rows take, so a refusal says itself on the note line and
    * the read-again shows what landed. */
   const onGuidePreset = React.useCallback((name: 'code' | 'general') => {
-    void onWrite(() => port.applyGlobalPreset(sessionId ?? '', workspaceRoot, name))
+    void onWrite(() => port.applyGlobalPreset(sessionId ?? '', workspaceRoot, name)).then(() => {
+      setGuideGlobalTick((round) => round + 1)
+    })
   }, [onWrite, port, sessionId, workspaceRoot])
 
   /* The three moves the row's arrangement takes, each writing the whole list back: the settings
@@ -1083,6 +1100,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           canStart={workspaceRoot !== '' && !pickedNone}
           busy={consulting}
           canPreset={!pickedNone}
+          globalReading={guideGlobalReading}
           onPreset={onGuidePreset}
           onStart={startFromGuide}
           onSkip={closeGuide}

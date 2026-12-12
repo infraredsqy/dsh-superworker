@@ -48,6 +48,8 @@ declare module '@deepseek-ai/schemastery' {
     union(values: readonly string[]): Schema<string>
     /** A list; the items are judged by `inner`. */
     array(inner: Schema): Schema<unknown[]>
+    /** A string-keyed dictionary; each value is judged by `inner`. */
+    dict(inner: Schema): Schema<Record<string, unknown>>
   }
 
   const schemastery: Schemastery

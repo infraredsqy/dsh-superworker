@@ -279,81 +279,91 @@
   border-bottom: 0;
 }
 
-.superworker-settings-page .superworker-settings-mode-ctrl {
-  position: relative;
-  flex: none;
-  display: inline-flex;
+.superworker-settings-page .superworker-settings-mode-head {
+  padding-bottom: 10px;
+}
+
+.superworker-settings-page .superworker-settings-preset-wrap {
+  padding-bottom: 16px;
+}
+
+.superworker-settings-page .superworker-settings-preset-cards {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.superworker-settings-page .superworker-settings-preset-card {
+  appearance: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.superworker-settings-page .superworker-settings-preset-card.is-general {
+  --sp-c: var(--dsw-alias-state-success-primary);
+}
+
+.superworker-settings-page .superworker-settings-preset-card.is-code,
+.superworker-settings-page .superworker-settings-preset-card.is-custom {
+  --sp-c: var(--dsw-alias-link);
+}
+
+.superworker-settings-page .superworker-settings-preset-card:hover:not(:disabled),
+.superworker-settings-page .superworker-settings-preset-card:focus-visible:not(:disabled) {
+  border-color: var(--sp-c);
+  background: color-mix(in srgb, var(--sp-c) 8%, var(--dsw-alias-bg-layer-1));
+}
+
+.superworker-settings-page .superworker-settings-preset-card.is-picked {
+  border-width: 1px;
+  border-color: var(--sp-c);
+  background: color-mix(in srgb, var(--sp-c) 10%, var(--dsw-alias-bg-layer-1));
+}
+
+.superworker-settings-page .superworker-settings-preset-head {
+  display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.superworker-settings-page .superworker-settings-mode-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  corner-shape: round;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-bg-layer-2);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-.superworker-settings-page .superworker-settings-mode-pill.is-custom {
-  color: color-mix(in srgb, var(--dsw-alias-link) 78%, var(--dsw-alias-label-primary));
-  background: color-mix(in srgb, var(--dsw-alias-link) 8%, transparent);
-  border-color: color-mix(in srgb, var(--dsw-alias-link) 45%, transparent);
-}
-
-.superworker-settings-page .superworker-settings-preset-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 20;
-  min-width: 240px;
-  padding: 4px;
-  background: var(--dsw-alias-bg-layer-2);
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-md);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.superworker-settings-page .superworker-settings-preset-opt {
-  appearance: none;
-  background: transparent;
-  border: 0;
+.superworker-settings-page .superworker-settings-preset-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--sp-c);
+  background: color-mix(in srgb, var(--sp-c) 12%, transparent);
+  border: 0.5px solid color-mix(in srgb, var(--sp-c) 30%, transparent);
   border-radius: var(--dsw-radius-xs);
-  padding: 8px 10px;
-  text-align: left;
-  font-family: inherit;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 
-.superworker-settings-page .superworker-settings-preset-opt:hover,
-.superworker-settings-page .superworker-settings-preset-opt.is-active {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.superworker-settings-page .superworker-settings-preset-opt-title {
+.superworker-settings-page .superworker-settings-preset-name {
   font-size: 13px;
   line-height: 18px;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
 
-.superworker-settings-page .superworker-settings-preset-opt-desc {
+.superworker-settings-page .superworker-settings-preset-desc {
   font-size: 11.5px;
   line-height: 16px;
   color: var(--dsw-alias-label-secondary);
 }
 
 .superworker-settings-page .superworker-settings-confirm-bar {
-  margin: 0 0 12px 0;
+  margin: 10px 0 0 0;
   padding: 10px 12px;
   border-radius: var(--dsw-radius-md);
   background: color-mix(in srgb, var(--dsw-alias-link) 8%, transparent);

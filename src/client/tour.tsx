@@ -12,7 +12,9 @@
  * preset write could land at all (`canPreset`).
  */
 import * as React from 'react'
+import type { SuperworkerConfigReading } from '../host/project-config.ts'
 import { useT } from './locale.ts'
+import { presetSwitchHasCost } from './preset-picker.tsx'
 import {
   TourSceneCurrent,
   TourSceneGo,
@@ -31,6 +33,8 @@ export function TourDialog(props: {
   readonly busy: boolean
   /** Whether a preset choice can land at all: a machine layer the panel can write through. */
   readonly canPreset?: boolean | undefined
+  /** Landed machine-layer config reading, used to reflect current presetMode and overwrite cost. */
+  readonly globalReading?: SuperworkerConfigReading | null | undefined
   /** The one write the choice makes: the picked starter preset's name, onto the machine layer. */
   readonly onPreset?: ((name: 'code' | 'general') => void) | undefined
   readonly onStart: () => void
@@ -41,7 +45,6 @@ export function TourDialog(props: {
   /* `from` is the screen being left, which is the only one that gets an exit shift: without it
    * every screen behind the front one would slide out in the entering screen's own direction. */
   const [nav, setNav] = React.useState({ step: 0, from: 0, dir: 1 })
-  const [picked, setPicked] = React.useState<'code' | 'general'>('code')
   const next = React.useRef<HTMLButtonElement | null>(null)
   const start = React.useRef<HTMLButtonElement | null>(null)
 
@@ -105,10 +108,10 @@ export function TourDialog(props: {
           >
             <TourScenePreset
               state={sceneState(0)}
-              canPreset={Boolean(props.canPreset && !busy)}
-              picked={picked}
+              canPreset={Boolean(props.canPreset && !busy && props.globalReading?.ok)}
+              presetMode={props.globalReading?.ok ? props.globalReading.presetMode ?? null : undefined}
+              hasCost={presetSwitchHasCost(props.globalReading ?? null)}
               onPick={(name) => {
-                setPicked(name)
                 props.onPreset?.(name)
               }}
             />

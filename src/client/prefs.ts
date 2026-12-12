@@ -13,6 +13,8 @@ import { pinnedOrder } from './tabs.ts'
 import {
   CONFIG_WIDTH_MAX,
   CONFIG_WIDTH_MIN,
+  CORE_GUIDE_ID,
+  CORE_GUIDE_VERSION,
   MAP_LENS_BASES,
   NODE_MODES,
   OVERVIEW_MODES,
@@ -27,7 +29,7 @@ import type { MapLens, NodeMode, OverviewMode, PluggablePluginId, ViewId } from 
 /** The map's base lens, under the name the drawing half reads it by. */
 export type LensBase = MapLens
 export type { NodeMode, OverviewMode, PluggablePluginId, ViewId }
-export { NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, VIEW_IDS, disabledViewsOf }
+export { CORE_GUIDE_ID, CORE_GUIDE_VERSION, NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, VIEW_IDS, disabledViewsOf }
 export { AUX_VIEW_IDS, TAB_VIEW_IDS, CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../host/settings-fields.ts'
 /** Which settings-document field the panel writes back to; the names are the document's keys. */
 export type PrefField = (typeof PANEL_PREF_FIELDS)[keyof typeof PANEL_PREF_FIELDS]
@@ -101,8 +103,10 @@ export interface PanelPrefs {
   readonly injectInstructions: boolean
   /** Pluggable superworker plugins disabled by the user. */
   readonly disabledPlugins: readonly PluggablePluginId[]
-  /** Whether the reader has already been shown the quick start: the first-run modal opens on this, and the reader's first answer records it here. */
+  /** Legacy v1 quick-start flag; retained for read-only migration into `guideVersions`. */
   readonly guideSeen: boolean
+  /** Per-guide seen versions keyed by guide id (`core`, or future plugin ids). */
+  readonly guideVersions: Readonly<Record<string, number>>
   /** The settings column's width in px: where the reader last dragged its edge. */
   readonly configWidth: number
 }
@@ -119,7 +123,31 @@ export const DEFAULT_PREFS: PanelPrefs = {
   injectInstructions: PANEL_PREF_DEFAULTS.injectInstructions,
   disabledPlugins: PANEL_PREF_DEFAULTS.disabledPlugins,
   guideSeen: PANEL_PREF_DEFAULTS.guideSeen,
+  guideVersions: PANEL_PREF_DEFAULTS.guideVersions,
   configWidth: PANEL_PREF_DEFAULTS.configWidth,
+}
+
+/** Parse a `guideVersions` object defensively, keeping only finite non-negative integer values. */
+function parseGuideVersions(raw: unknown): Readonly<Record<string, number>> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return DEFAULT_PREFS.guideVersions
+  const out: Record<string, number> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
+      out[key] = value
+    }
+  }
+  return out
+}
+
+/**
+ * Effective seen version for one guide (`core` or a plugin id).
+ * Falls back to `1` for `core` when the legacy `guideSeen` boolean is `true`.
+ */
+export function guideVersionOf(prefs: Pick<PanelPrefs, 'guideSeen' | 'guideVersions'>, id: string): number {
+  const recorded = prefs.guideVersions[id]
+  if (typeof recorded === 'number' && Number.isInteger(recorded) && recorded >= 0) return recorded
+  if (id === CORE_GUIDE_ID && prefs.guideSeen) return 1
+  return 0
 }
 
 /**
@@ -164,9 +192,9 @@ export function prefsFromSection(section: unknown): PanelPrefs {
      * without anyone visiting this page first, so an unreadable value reads as on. */
     injectInstructions: typeof inject === 'boolean' ? inject : DEFAULT_PREFS.injectInstructions,
     disabledPlugins,
-    /* Read strictly: only a recorded `true` says the reader has been shown the quick start, so an
-     * unreadable document opens it rather than swallowing it. */
+    /* Read strictly: only a recorded `true` says the reader saw the legacy v1 quick start. */
     guideSeen: held[PANEL_PREF_FIELDS.guideSeen] === true,
+    guideVersions: parseGuideVersions(held[PANEL_PREF_FIELDS.guideVersions]),
     /* The schema carries any number through on purpose, so the bounds land here: a hand-edited
      * document that names a value off the column's floor or ceiling reads as the nearest end. */
     configWidth: typeof held[PANEL_PREF_FIELDS.configWidth] === 'number'
@@ -314,12 +342,25 @@ function sameSnapshot(left: PrefsSnapshot, right: PrefsSnapshot): boolean {
  * settings document fabricates a fresh list, and a reference comparison would find every read
  * different — which is the redraw-forever case this comparison exists to forbid.
  */
+function sameRecord(left: Readonly<Record<string, unknown>>, right: Readonly<Record<string, unknown>>): boolean {
+  const keys = Object.keys(left)
+  if (keys.length !== Object.keys(right).length) return false
+  for (const key of keys) {
+    if (left[key] !== right[key]) return false
+  }
+  return true
+}
+
 function samePrefs(left: PanelPrefs, right: PanelPrefs): boolean {
   for (const key of Object.keys(DEFAULT_PREFS) as readonly (keyof PanelPrefs)[]) {
     const before = left[key]
     const after = right[key]
     if (Array.isArray(before) && Array.isArray(after)) {
       if (!sameList(before, after)) return false
+      continue
+    }
+    if (typeof before === 'object' && before !== null && typeof after === 'object' && after !== null) {
+      if (!sameRecord(before as Readonly<Record<string, unknown>>, after as Readonly<Record<string, unknown>>)) return false
       continue
     }
     if (before !== after) return false

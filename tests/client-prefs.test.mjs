@@ -32,8 +32,11 @@ import {
   disabledViewsOf,
 } from '../src/host/settings-fields.ts'
 import {
+  CORE_GUIDE_ID,
+  CORE_GUIDE_VERSION,
   createPrefsSource,
   DEFAULT_PREFS,
+  guideVersionOf,
   prefsFromSection,
   prefsWriteOp,
   VIEW_WORDS,
@@ -89,6 +92,7 @@ test('the field table is exactly those keys, and the factory defaults line up it
 test('a fully written settings document reads as those panel values', () => {
   const prefs = prefsFromSection({
     guideSeen: true,
+    guideVersions: { core: 2, issue: 1, bad: -1, nope: '2', frac: 1.5 },
     lastTab: 'nodes',
     pinnedTabs: ['nodes', 'overview', 'issue', 'spark'],
     nodeMode: 'detail',
@@ -112,6 +116,7 @@ test('a fully written settings document reads as those panel values', () => {
     injectInstructions: false,
     disabledPlugins: DEFAULT_PREFS.disabledPlugins,
     guideSeen: true,
+    guideVersions: { core: 2, issue: 1 },
     configWidth: 1024,
   })
 })
@@ -141,7 +146,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, configWidth: DEFAULT_PREFS.configWidth },
+    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, guideVersions: {}, configWidth: DEFAULT_PREFS.configWidth },
   )
   /* The spark filter is off unless the document says exactly `true`: an older document never named
    * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
@@ -334,7 +339,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, configWidth: DEFAULT_PREFS.configWidth })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, guideVersions: {}, configWidth: DEFAULT_PREFS.configWidth })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)
@@ -474,6 +479,7 @@ function fakeSchemastery() {
     /* A list: the inner schema is kept as the node it was handed, so a case can read what the host
      * told the form the list may hold. */
     array: (inner) => field('array', { inner }),
+    dict: (inner) => field('dict', { inner }),
     object: (dict) => ({ kind: 'object', dict }),
   }
 }
@@ -563,6 +569,26 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     extra: {},
   })
   assert.equal(PANEL_PREF_DEFAULTS.injectInstructions, true)
+  assert.equal(dict[PANEL_PREF_FIELDS.guideVersions].kind, 'dict', 'guideVersions is a dictionary keyed by guide id')
+})
+
+test('guideVersionOf resolves fresh, legacy v1, and per-plugin guide versions independently', () => {
+  assert.equal(guideVersionOf({ guideSeen: false, guideVersions: {} }, CORE_GUIDE_ID), 0)
+  assert.equal(guideVersionOf({ guideSeen: true, guideVersions: {} }, CORE_GUIDE_ID), 1)
+  assert.equal(guideVersionOf({ guideSeen: true, guideVersions: { [CORE_GUIDE_ID]: CORE_GUIDE_VERSION } }, CORE_GUIDE_ID), CORE_GUIDE_VERSION)
+  assert.equal(guideVersionOf({ guideSeen: true, guideVersions: { [CORE_GUIDE_ID]: CORE_GUIDE_VERSION } }, 'issue'), 0)
+  assert.equal(guideVersionOf({ guideSeen: true, guideVersions: { [CORE_GUIDE_ID]: CORE_GUIDE_VERSION, issue: 1 } }, 'issue'), 1)
+})
+
+test('samePrefs compares guideVersions by value so identical snapshots do not trigger extra notifications', () => {
+  const form = fakeForm({ guideVersions: { core: 2 } })
+  const source = createPrefsSource()
+  source.attach(form)
+  let notifications = 0
+  const unsub = source.subscribe(() => { notifications += 1 })
+  form.notify()
+  unsub()
+  assert.equal(notifications, 0)
 })
 
 test('the row\'s own words exist in both languages, and both tables carry the same keys', () => {

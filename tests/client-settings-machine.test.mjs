@@ -61,6 +61,7 @@ function fakeSource() {
       injectInstructions: true,
       disabledPlugins: ['review', 'file-split', 'test-audit'],
       guideSeen: true,
+      guideVersions: { core: 2 },
       configWidth: 920,
     },
     status: 'ready',
@@ -158,27 +159,24 @@ test('no injectInstructions toggle is rendered on the global settings page', { s
   }
 })
 
-test('mode bar reads the landed standing as custom and guards preset switching with inline confirmation', { skip: bundleSkip }, async () => {
+test('mode bar renders 3 preset cards, highlights custom, and guards switching with inline confirmation', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
-    const pill = mounted.holder.querySelector('.superworker-settings-mode-pill')
-    assert.equal(pill?.textContent, t('settings.preset.custom'), 'the landed null answer reads as the custom pill')
+    const cards = [...mounted.holder.querySelectorAll('.superworker-settings-preset-card[data-preset]')]
+    assert.deepEqual(cards.map((el) => el.dataset.preset), ['general', 'code', 'custom'])
+    const customCard = mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="custom"]')
+    assert.equal(customCard?.classList.contains('is-picked'), true, 'the landed null answer highlights custom')
+    assert.equal(customCard?.getAttribute('aria-checked'), 'true')
 
-    const switchBtn = [...mounted.holder.querySelectorAll('button')]
-      .find((btn) => btn.textContent.includes(t('settings.preset.switch')))
-    assert.notEqual(switchBtn, undefined)
-    await mounted.act(async () => { switchBtn.click() })
+    /* Clicking custom never writes anything. */
+    await mounted.act(async () => { customCard.click() })
     await mounted.settle()
+    assert.equal(mounted.writes.length, 0)
 
-    const options = [...mounted.holder.querySelectorAll('.superworker-settings-preset-opt-title')]
-      .map((el) => el.textContent)
-    assert.deepEqual(options, [t('common.preset.code'), t('common.preset.general')], 'menu offers only the two presets, never custom')
-
-    await mounted.act(async () => {
-      mounted.holder.querySelectorAll('.superworker-settings-preset-opt')[0].click()
-    })
+    const codeCard = mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="code"]')
+    await mounted.act(async () => { codeCard.click() })
     await mounted.settle()
-    assert.equal(mounted.writes.length, 0, 'selecting a preset opens confirmation instead of writing immediately')
+    assert.equal(mounted.writes.length, 0, 'selecting a preset when hasCost=true opens confirmation instead of writing immediately')
 
     const confirmBtn = mounted.holder.querySelector('.superworker-settings-btn-primary')
     assert.notEqual(confirmBtn, null)
@@ -190,7 +188,65 @@ test('mode bar reads the landed standing as custom and guards preset switching w
   }
 })
 
-test('the preset pill waits for the landed read: the first frame draws no control, the landed answer draws it', { skip: bundleSkip }, async () => {
+test('mode bar switches directly without confirmation on a fresh machine with no global preset keys', { skip: bundleSkip }, async () => {
+  const mounted = await openSection({
+    over: {
+      answer: { value: 'plain', layer: 'default', options: ['technical', 'plain'], ...wide },
+      code: { value: 'off', layer: 'default', ...chain },
+      node_review_rounds: { value: '0', layer: 'default', ...chain },
+      review_auto: { value: 'off', layer: 'default', ...chain },
+      worktree_mode: { value: 'off', layer: 'default', options: ['off', 'fork', 'reuse'], ...wide },
+      starter_preset: { value: 'general', layer: 'default', ...wide },
+    },
+  })
+  /* Wait — machineReading defaults presetMode to null; let's verify that fresh machine with presetMode: 'general'
+   * and all preset entries at layer: 'default' switches directly without confirmation. */
+  await mounted.unmount()
+
+  const { client, window } = await loadSpecOnly()
+  const React = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const act = React.act
+
+  const reading = machineReading({
+    answer: { value: 'plain', layer: 'default', options: ['technical', 'plain'], ...wide },
+    code: { value: 'off', layer: 'default', ...chain },
+    node_review_rounds: { value: '0', layer: 'default', ...chain },
+    review_auto: { value: 'off', layer: 'default', ...chain },
+    worktree_mode: { value: 'off', layer: 'default', options: ['off', 'fork', 'reuse'], ...wide },
+    starter_preset: { value: 'general', layer: 'default', ...wide },
+  }, 'general')
+  const writes = []
+  const port = {
+    source: 'remote',
+    async readGlobalConfig() { return reading },
+    async setGlobalConfig() { return { ok: true, text: '' } },
+    async unsetGlobalConfig() { return { ok: true, text: '' } },
+    async applyGlobalPreset(_session, _root, preset) { writes.push(['applyPreset', preset]); return { ok: true, text: '' } },
+    async resetGlobalConfig() { return { ok: true, text: '' } },
+  }
+  const holder = window.document.createElement('div')
+  window.document.body.appendChild(holder)
+  const root = createRoot(holder)
+  await act(async () => { root.render(React.createElement(client.SettingsSection, { source: fakeSource(), port })) })
+  for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
+  try {
+    const cards = [...holder.querySelectorAll('.superworker-settings-preset-card[data-preset]')]
+    assert.deepEqual(cards.map((el) => el.dataset.preset), ['general', 'code'])
+    assert.equal(holder.querySelector('.superworker-settings-preset-card[data-preset="custom"]'), null)
+    const codeCard = holder.querySelector('.superworker-settings-preset-card[data-preset="code"]')
+    await act(async () => { codeCard.click() })
+    for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
+    assert.equal(holder.querySelector('.superworker-settings-confirm-bar'), null)
+    assert.deepEqual(writes, [['applyPreset', 'code']])
+  } finally {
+    await act(async () => { root.unmount() })
+    holder.remove()
+  }
+})
+
+test('the preset cards wait for the landed read: the first frame draws no card, the landed answer draws them', { skip: bundleSkip }, async () => {
   const { client, window } = await loadSpecOnly()
   const React = await import('react')
   const { createRoot } = await import('react-dom/client')
@@ -215,23 +271,17 @@ test('the preset pill waits for the landed read: the first frame draws no contro
     root.render(React.createElement(client.SettingsSection, { source: fakeSource(), port }))
   })
   try {
-    /* The read is still out (`load` is null, the failed shape's sibling): no pill and no switch —
-     * nothing draws a preset the record has not named yet, so no factory word flashes first. */
-    assert.equal(holder.querySelector('.superworker-settings-mode-pill'), null, 'no pill before the read lands')
-    assert.equal(
-      [...holder.querySelectorAll('button')].some((btn) => btn.textContent.includes(t('settings.preset.switch'))),
-      false,
-      'no preset switch before the read lands',
-    )
+    /* The read is still out (`load` is null): no preset cards yet so no factory word flashes first. */
+    assert.equal(holder.querySelector('.superworker-settings-preset-cards'), null, 'no preset cards before the read lands')
 
     await act(async () => { release(landed) })
     for (let round = 0; round < 3; round += 1) {
       await act(async () => { await Promise.resolve() })
     }
 
-    const pill = holder.querySelector('.superworker-settings-mode-pill')
-    assert.notEqual(pill, null, 'the landed read draws the pill')
-    assert.equal(pill.classList.contains('is-custom'), false, 'the engine named a preset, so the pill is not the custom one')
+    const cards = holder.querySelector('.superworker-settings-preset-cards')
+    assert.notEqual(cards, null, 'the landed read draws the preset cards')
+    assert.equal(holder.querySelector('.superworker-settings-preset-card[data-preset="code"]').classList.contains('is-picked'), true)
   } finally {
     await act(async () => { root.unmount() })
     holder.remove()

@@ -4,6 +4,7 @@
  */
 import * as React from 'react'
 import { useT } from './locale.ts'
+import { PresetPicker } from './preset-picker.tsx'
 
 /** Where one screen stands: in front, just left behind, or waiting off to one side. */
 export type SceneState = 'on' | 'past' | 'off'
@@ -47,14 +48,14 @@ export function TourSceneWelcome(props: { readonly state: SceneState }): React.R
   )
 }
 
-/** Screen 1 — the two starter presets as interactive stage cards: straight-through flow vs looped engineering. */
+/** Screen 1 — the three working-mode options as interactive stage cards, powered by PresetPicker. */
 export function TourScenePreset(props: {
   readonly state: SceneState
   readonly canPreset: boolean
-  readonly picked: 'code' | 'general'
+  readonly presetMode: 'code' | 'general' | null | undefined
+  readonly hasCost: boolean
   readonly onPick: (name: 'code' | 'general') => void
 }): React.ReactElement {
-  const t = useT()
   const active = props.state === 'on'
   return (
     <section
@@ -62,88 +63,14 @@ export function TourScenePreset(props: {
       aria-hidden={!active || undefined}
     >
       <div className="superworker-tour-sp-glow" aria-hidden="true" />
-      <div className="superworker-tour-sp-tracks" role="radiogroup" aria-label={t('tour.preset.group.aria')}>
-        <button
-          type="button"
-          className={`superworker-tour-sp-track is-general${props.picked === 'general' ? ' is-picked' : ''}`}
-          data-preset="general"
-          role="radio"
-          aria-checked={props.picked === 'general'}
-          disabled={!props.canPreset}
-          tabIndex={active ? 0 : -1}
-          onClick={() => props.onPick('general')}
-        >
-          <div className="superworker-tour-sp-head">
-            <div className="superworker-tour-sp-badge" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="4.5" y="7" width="15" height="12" rx="2" />
-                <path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7" />
-              </svg>
-            </div>
-            <b className="superworker-tour-sp-name">{t('common.preset.general')}</b>
-          </div>
-          <div className="superworker-tour-sp-visual" aria-hidden="true">
-            <span className="superworker-tour-sp-wire" />
-            <span className="superworker-tour-sp-node-wrap">
-              <span className="superworker-tour-sp-node">
-                <span className="superworker-tour-sp-halo" />
-                <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3.8 8.3 6.6 11.1 12.2 5.2" />
-                </svg>
-              </span>
-            </span>
-            <span className="superworker-tour-sp-wire" />
-          </div>
-          <ul className="superworker-tour-sp-bullets">
-            <li>{t('tour.preset.general.b1')}</li>
-            <li>{t('tour.preset.general.b2')}</li>
-            <li>{t('tour.preset.general.b3')}</li>
-          </ul>
-        </button>
-
-        <button
-          type="button"
-          className={`superworker-tour-sp-track is-code${props.picked === 'code' ? ' is-picked' : ''}`}
-          data-preset="code"
-          role="radio"
-          aria-checked={props.picked === 'code'}
-          disabled={!props.canPreset}
-          tabIndex={active ? 0 : -1}
-          onClick={() => props.onPick('code')}
-        >
-          <div className="superworker-tour-sp-head">
-            <div className="superworker-tour-sp-badge" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M8.5 8 4.5 12l4 4" />
-                <path d="M15.5 8l4 4-4 4" />
-              </svg>
-            </div>
-            <b className="superworker-tour-sp-name">{t('common.preset.code')}</b>
-          </div>
-          <div className="superworker-tour-sp-visual" aria-hidden="true">
-            <span className="superworker-tour-sp-wire" />
-            <span className="superworker-tour-sp-node-wrap">
-              <svg className="superworker-tour-sp-orbit" viewBox="0 0 56 56">
-                <circle cx="28" cy="28" r="24" fill="none" stroke="currentColor" strokeOpacity="0.22" strokeWidth="1.2" strokeDasharray="3 4" />
-                <path d="M28 4 A24 24 0 0 1 52 28" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                <circle cx="52" cy="28" r="2.6" fill="currentColor" />
-              </svg>
-              <span className="superworker-tour-sp-node">
-                <svg viewBox="0 0 18 18" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M6.5 6 3.5 9l3 3" />
-                  <path d="M11.5 6l3 3-3 3" />
-                </svg>
-              </span>
-            </span>
-            <span className="superworker-tour-sp-wire" />
-          </div>
-          <ul className="superworker-tour-sp-bullets">
-            <li>{t('tour.preset.code.b1')}</li>
-            <li>{t('tour.preset.code.b2')}</li>
-            <li>{t('tour.preset.code.b3')}</li>
-          </ul>
-        </button>
-      </div>
+      <PresetPicker
+        variant="tour"
+        presetMode={props.presetMode}
+        hasCost={props.hasCost}
+        disabled={!props.canPreset}
+        active={active}
+        onApply={props.onPick}
+      />
     </section>
   )
 }

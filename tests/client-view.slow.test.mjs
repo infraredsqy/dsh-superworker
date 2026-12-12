@@ -627,7 +627,7 @@ test('first-run Quick Start tour opens once, walks to its last screen, and start
     await act(async () => { skipBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     assert.equal(modal(), null, 'Skip closes the tour')
     await mounted.settle()
-    assert.equal(mounted.form.document().guideSeen, true, 'Skip does not record the tour as seen in the settings document')
+    assert.equal(mounted.form.document().guideVersions?.core, 2, 'Skip records core guide version 2 in the settings document')
     assert.equal(window.localStorage.getItem('dsh-superworker.guide.seen'), null, 'the panel kept a second memory channel beside the settings document')
 
     await act(async () => { door().dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
@@ -696,7 +696,7 @@ test('the first-run modal does not stand on the commit the settings document ans
    * was seen. The automatic open has to wait for that answer: read off the panel's local mirror, the
    * ready commit drew the modal for a frame and the next effect took it back — the flash this case
    * measures through the MutationObserver, since the settled DOM shows nothing. */
-  const { form, answer } = lateSettingsForm({ guideSeen: true })
+  const { form, answer } = lateSettingsForm({ guideSeen: true, guideVersions: { core: 2 } })
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
   const { window, container, act } = mounted
   const watch = watchModals(window, container)
@@ -713,7 +713,7 @@ test('the first-run modal does not stand on the commit the settings document ans
     watch.stop()
     assert.equal(watch.added.length, 0, `the ready commit drew no modal to take back (${String(watch.added.length)} were drawn)`)
     assert.equal(container.querySelector('.superworker-tour'), null, 'and no modal stands on the settled page either')
-    assert.equal(form.document().guideSeen, true, 'the document still says the guide was seen')
+    assert.equal(form.document().guideVersions?.core, 2, 'the document still says core guide v2 was seen')
   } finally {
     await mounted.unmount()
   }
@@ -749,7 +749,7 @@ test('a settings form that arrives after the assembly settled takes the quick st
    * settingsless host never fires, which left the guide shut there. What the arriving form must still
    * do is be *read*: the panel's reading moves onto it, so the answer it holds is the answer the seat
    * keeps from then on. */
-  const form = fakeSettingsForm({ guideSeen: true }, { writeLog: true })
+  const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 2 } }, { writeLog: true })
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: form, lateConfigForms: true })
   const { container } = mounted
   try {
@@ -759,21 +759,19 @@ test('a settings form that arrives after the assembly settled takes the quick st
     await mounted.deliverConfigForms()
     await mounted.settle()
     assert.equal(container.querySelector('.superworker-tour'), null, 'the arriving document takes the guide back')
-    assert.equal(form.document().guideSeen, true, 'the document still says the guide was seen')
+    assert.equal(form.document().guideVersions?.core, 2, 'the document still says core guide v2 was seen')
   } finally {
     await mounted.unmount()
   }
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
-test('a reader who dismissed the guide under the old build is not shown it again: the old key is taken into the document once and removed', { skip: bundleSkip }, async () => {
-  /* The previous build remembered the answer in `localStorage` under its own key; the document has no
-   * field to read it from, so every upgrade would show the first-run modal once more. The key is read
-   * once, written into the document, and removed — one memory, and no channel standing beside it. */
+test('a reader who dismissed v1 under the old build sees the v2 tour once, and old localStorage migrates to v1 then clears', { skip: bundleSkip }, async () => {
+  /* The previous build remembered v1 in `localStorage`; migrating it writes `core: 1` so the v2
+   * tour still opens once for upgrading users, and stale `localStorage` is removed once persisted. */
   const { form, answer } = lateSettingsForm({})
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
   const { window, container, act } = mounted
-  const watch = watchModals(window, container)
   try {
     window.localStorage.setItem('dsh-superworker.guide.seen', '1')
     await act(async () => {
@@ -782,19 +780,16 @@ test('a reader who dismissed the guide under the old build is not shown it again
     })
     await mounted.settle()
     await flush()
-    watch.stop()
-    assert.equal(watch.added.length, 0, `the upgraded reader is not drawn the modal again, not even for a frame (${String(watch.added.length)} were drawn)`)
-    assert.equal(form.document().guideSeen, true, 'the old answer is written into the settings document')
+    assert.equal(form.document().guideVersions?.core, 1, 'the old v1 answer is migrated as core=1')
     assert.equal(window.localStorage.getItem('dsh-superworker.guide.seen'), null, 'and the old key is gone')
+    assert.notEqual(container.querySelector('.superworker-tour'), null, 'v2 tour opens for the v1 user')
   } finally {
     await mounted.unmount()
   }
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 
-  /* The same document answered the other way around — the record already says seen — keeps its own
-   * answer and still takes the stale key away; a document that states nothing and no old key opens the
-   * first-run modal as it always did. */
-  const stale = lateSettingsForm({ guideSeen: true })
+  /* A document that already recorded v2 keeps its answer and still clears the stale key. */
+  const stale = lateSettingsForm({ guideSeen: true, guideVersions: { core: 2 } })
   const seenMounted = await mountBuiltPanel({ record: record(), settingsForm: stale.form })
   try {
     seenMounted.window.localStorage.setItem('dsh-superworker.guide.seen', '1')
@@ -804,7 +799,7 @@ test('a reader who dismissed the guide under the old build is not shown it again
     })
     await seenMounted.settle()
     await flush()
-    assert.equal(seenMounted.container.querySelector('.superworker-tour'), null, 'the document that says seen keeps its answer')
+    assert.equal(seenMounted.container.querySelector('.superworker-tour'), null, 'the document that says v2 seen keeps its answer')
     assert.equal(seenMounted.window.localStorage.getItem('dsh-superworker.guide.seen'), null, 'the stale key leaves either way')
   } finally {
     await seenMounted.unmount()
@@ -841,10 +836,11 @@ test('a refused hand-over keeps the old key: the memory is never lost on both si
       await flush()
     })
     await mounted.settle()
-    assert.equal(mounted.container.querySelector('.superworker-tour') === null, true, 'the old answer still keeps the modal shut')
+    assert.notEqual(mounted.container.querySelector('.superworker-tour'), null, 'the v2 tour still opens for a migrated v1 reader')
     assert.equal(mounted.window.localStorage.getItem('dsh-superworker.guide.seen'), '1',
-      'a refused write deleted the only copy of the reader\'s answer')
-    assert.equal(form.writes.some((write) => write.ops[0]?.value === true), true, 'the hand-over never asked the document to remember it')
+      'a refused write kept the old copy of the reader\'s answer')
+    assert.equal(form.writes.some((write) => write.ops[0]?.path?.[0] === 'guideVersions' && write.ops[0]?.value?.core === 1), true,
+      'the hand-over asked the document to remember core=1')
   } finally {
     await mounted.unmount()
   }

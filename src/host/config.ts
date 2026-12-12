@@ -85,11 +85,14 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.disabledPlugins]: live(
       z.array(z.any()).loose().default([...PANEL_PREF_DEFAULTS.disabledPlugins]),
     ),
-    /* A memory, like the two above: whether the reader has already been shown the quick start. It is
-     * a default rather than a refused value when unreadable — a document that cannot say reads as
-     * "not shown yet", so the page is what an unreadable hint falls back on. */
+    /* Legacy v1 quick-start memory: retained so older documents load and migrate to `guideVersions`. */
     [PANEL_PREF_FIELDS.guideSeen]: live(
       z.boolean().default(PANEL_PREF_DEFAULTS.guideSeen),
+    ),
+    /* Per-guide seen versions (`{ core: 2, ... }`): loose dict so future plugin guide ids or hand-edited
+     * entries never fail schema validation. */
+    [PANEL_PREF_FIELDS.guideVersions]: live(
+      z.dict(z.any()).default({ ...PANEL_PREF_DEFAULTS.guideVersions }),
     ),
     /* The settings column's dragged width. No range here on purpose: the number a hand-edited
      * document names has to load — the browser reads it back into the bounds (`clampConfigWidth` in

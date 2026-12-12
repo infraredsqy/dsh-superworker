@@ -173,6 +173,21 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
     read: wrapped((...values) => { asked.push('read'); return gateway.read(...values) }),
     readSessions: wrapped((...values) => gateway.readSessions(...values)),
     readConfig: wrapped((...values) => gateway.readConfig(...values)),
+    readGlobalConfig: wrapped((_sessionId, root) => ({
+      workspaceRoot: root ?? workspaceRoot,
+      ok: true,
+      text: '',
+      refusal: null,
+      presetMode: 'general',
+      entries: {
+        code: { value: 'off', layer: 'default' },
+        node_review_rounds: { value: '0', layer: 'default' },
+        review_auto: { value: 'off', layer: 'default' },
+        answer: { value: 'plain', layer: 'default' },
+        worktree_mode: { value: 'off', layer: 'default' },
+        starter_preset: { value: 'general', layer: 'default' },
+      },
+    })),
     /* The channel is a stream, not a call: the face hands out the same shape the mounted namespace
      * does — an async iterable whose `dispose` cancels it — so the panel under test subscribes to it
      * exactly the way it does on a real host. */
@@ -204,7 +219,7 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
   /* The quick start's memory rides the settings document with the panel's other preferences: a case
    * that wants the first-run modal asks for `guideSeen: false`, and every other case stands on a
    * reader who has already seen it. */
-  const form = settingsForm ?? fakeSettingsForm(guideSeen ? { guideSeen: true } : {}, { watchCount: true })
+  const form = settingsForm ?? fakeSettingsForm(guideSeen ? { guideSeen: true, guideVersions: { core: 2 } } : {}, { watchCount: true })
   const services = {
     'remote.superworker': remoteFace,
     slots,
@@ -247,6 +262,7 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
     ...panel.port,
     read: (id, root, signal) => track(panel.port.read(id, root, signal)),
     readSessions: (id, root, signal) => track(panel.port.readSessions(id, root, signal)),
+    readGlobalConfig: (id, root) => track(panel.port.readGlobalConfig(id, root)),
     /* The panel subscribes once and draws frames; a case waits for the first frame the way it waits
      * for its reads, so "let the reading land" still means what it says. */
     watch: (id, root, onFrame) => {

@@ -92,6 +92,13 @@ export const CONFIG_WIDTH_MAX = 1200
 export const CONFIG_WIDTH_DEFAULT = 920
 
 /**
+ * The main Quick Start guide's identity and current version in `guideVersions`.
+ * Incrementing this version re-opens the tour once for readers who saw an older version.
+ */
+export const CORE_GUIDE_ID = 'core'
+export const CORE_GUIDE_VERSION = 2
+
+/**
  * The names of the fields in this section: the host schema's keys, the paths
  * of the write-back `set` calls, and the keys the browser half reads back are
  * all the same string, so it is written only here.
@@ -108,6 +115,7 @@ export const PANEL_PREF_FIELDS = {
   injectInstructions: 'injectInstructions',
   disabledPlugins: 'disabledPlugins',
   guideSeen: 'guideSeen',
+  guideVersions: 'guideVersions',
   configWidth: 'configWidth',
 } as const
 
@@ -211,10 +219,11 @@ export const PANEL_PREF_DEFAULTS = {
    * declarations stay on: a plugin that is installed is a plugin that acts, and a second switch
    * left off would make the drawer's toggle do nothing. */
   disabledPlugins: ['review', 'file-split', 'test-audit'] as readonly PluggablePluginId[],
-  /* The quick start has not been shown yet: the panel opens it once, and the reader's first answer
-   * (Skip or Start) records it here — the panel's one memory, visible to the settings document like
-   * every other value it keeps, and carried to another machine with it. */
+  /* Legacy v1 quick-start memory: retained for backwards-compatible migration into `guideVersions`. */
   guideSeen: false,
+  /* Per-guide seen versions keyed by guide id (`core`, or future plugin ids): `{}` on a fresh
+   * seat, so any guide whose version is above the recorded one opens automatically. */
+  guideVersions: {} as Readonly<Record<string, number>>,
   /* The settings column starts at a calm reading width: the rows stand one per line, and a full
    * pane keeps air on both sides. The width the reader drags the column to is remembered here. */
   configWidth: CONFIG_WIDTH_DEFAULT,

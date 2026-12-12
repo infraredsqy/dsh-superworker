@@ -335,13 +335,13 @@
     radial-gradient(45% 65% at 72% 50%, color-mix(in srgb, var(--superworker-state-business) 9%, transparent), transparent 100%);
 }
 .superworker-page .superworker-tour-sp-tracks {
-  position: absolute; inset: 18px 20px;
-  display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+  position: absolute; inset: 14px 16px;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px;
 }
 .superworker-page .superworker-tour-sp-track {
   appearance: none; font: inherit; text-align: left; cursor: pointer;
-  display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
-  min-width: 0; padding: 16px 18px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+  min-width: 0; padding: 12px 13px;
   background: var(--dsw-alias-bg-layer-1);
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md);
@@ -349,6 +349,7 @@
 }
 .superworker-page .superworker-tour-sp-track.is-code { --sp-c: var(--superworker-state-business); }
 .superworker-page .superworker-tour-sp-track.is-general { --sp-c: var(--dsw-alias-state-success-primary); }
+.superworker-page .superworker-tour-sp-track.is-custom { --sp-c: var(--dsw-alias-link); }
 .superworker-page .superworker-tour-sp-track:hover:not(:disabled),
 .superworker-page .superworker-tour-sp-track:focus-visible:not(:disabled) {
   border-width: 1px;
@@ -380,7 +381,7 @@
 }
 .superworker-page .superworker-tour-sp-visual {
   display: flex; align-items: center; justify-content: center;
-  width: 100%; height: 64px; padding: 0 18px;
+  width: 100%; height: 52px; padding: 0 8px;
 }
 .superworker-page .superworker-tour-sp-wire {
   flex: 1 1 auto; height: 1px;
@@ -440,6 +441,22 @@
 }
 .superworker-page .superworker-tour-sp-track.is-picked .superworker-tour-sp-bullets li::before {
   background: var(--sp-c);
+}
+.superworker-page .superworker-tour-sp-confirm {
+  position: absolute; left: 16px; right: 16px; bottom: 14px; z-index: 3;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 14px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-link) 45%, transparent);
+  border-radius: var(--dsw-radius-md);
+  box-shadow: var(--dsw-elevation-soft);
+}
+.superworker-page .superworker-tour-sp-confirm-text {
+  flex: 1 1 auto; min-width: 0;
+  font: var(--dsw-font-xxs-12); color: var(--dsw-alias-label-primary);
+}
+.superworker-page .superworker-tour-sp-confirm-actions {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
 }
 
 /* ============================================================================

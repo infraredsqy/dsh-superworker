@@ -24,6 +24,7 @@ import { localeOf, LOCALE_NS, LocaleProvider, useT, type LocaleSource } from './
 import type { WordKey } from './locales/index.ts'
 import { failureWord } from './words.ts'
 import { SETTINGS_STYLE_ID, dropStyleTag, ensureStyleTag } from './style-tags.ts'
+import { PresetPicker, presetSwitchHasCost } from './preset-picker.tsx'
 import { CommitNumberInput } from './widgets.tsx'
 
 export const SECTION_SLOT = 'settings.section'
@@ -168,115 +169,35 @@ function PresetModeBar(props: {
   readonly machine: MachineLayer
 }): React.ReactElement {
   const t = useT()
-  const [menuOpen, setMenuOpen] = React.useState(false)
-  const [pendingPreset, setPendingPreset] = React.useState<'code' | 'general' | null>(null)
-  const menuRef = React.useRef<HTMLDivElement | null>(null)
-
-  React.useEffect(() => {
-    if (!menuOpen) return undefined
-    const onDocClick = (event: MouseEvent): void => {
-      if (menuRef.current !== null && !menuRef.current.contains(event.target as Node)) {
-        setMenuOpen(false)
-      }
-    }
-    document.addEventListener('click', onDocClick)
-    return () => document.removeEventListener('click', onDocClick)
-  }, [menuOpen])
-
   const landed = props.machine.load?.phase === 'ok' ? props.machine.load.reading : null
-  /* The machine's own preset answer, as the landed reading carries it off the engine's judgment:
-   * `code` / `general`, or `null` when the engine says the fields match neither table — custom.
-   * Nothing is re-derived here from a field table of this side's own. */
-  const presetMode = landed !== null && landed.ok ? landed.presetMode ?? null : null
-  const statusLabel = presetMode === 'code'
-    ? t('common.preset.code')
-    : presetMode === 'general'
-      ? t('common.preset.general')
-      : t('settings.preset.custom')
+  const presetMode = landed !== null && landed.ok ? landed.presetMode ?? null : undefined
 
   return (
     <div className="superworker-settings-mode-block">
-      <div className="superworker-settings-row">
+      <div className="superworker-settings-row superworker-settings-mode-head">
         <div className="superworker-settings-text">
           <div className="superworker-settings-title-line">
             <span className="superworker-settings-label">{t('settings.preset.label')}</span>
           </div>
           <span className="superworker-settings-desc">{t('settings.preset.desc')}</span>
         </div>
-        {!props.machine.connected
-          ? <p className="superworker-settings-msg">{t('settings.answer.no-session')}</p>
-          : props.machine.load?.phase === 'failed'
-            ? <p className="superworker-settings-msg">{failureWord(t, props.machine.load.failure)}</p>
-            : landed === null
-              ? null
-              : !landed.ok
-                ? <p className="superworker-settings-msg">{failureWord(t, landed.refusal ?? { code: 'config-unreadable' })}</p>
-                : (
-                <div className="superworker-settings-mode-ctrl" ref={menuRef}>
-                  <span className={`superworker-settings-mode-pill${presetMode === null ? ' is-custom' : ''}`}>
-                    {statusLabel}
-                  </span>
-                  <button
-                    type="button"
-                    className="superworker-settings-reset"
-                    aria-expanded={menuOpen}
-                    aria-haspopup="menu"
-                    onClick={() => setMenuOpen((open) => !open)}
-                  >
-                    {t('settings.preset.switch')} ▾
-                  </button>
-                  {menuOpen ? (
-                    <div className="superworker-settings-preset-menu" role="group" aria-label={t('settings.preset.menu.aria')}>
-                      {(['code', 'general'] as const).map((candidate) => (
-                        <button
-                          key={candidate}
-                          type="button"
-                          className={`superworker-settings-preset-opt${presetMode === candidate ? ' is-active' : ''}`}
-                          onClick={() => {
-                            setMenuOpen(false)
-                            if (presetMode === candidate) {
-                              setPendingPreset(null)
-                              return
-                            }
-                            setPendingPreset(candidate)
-                          }}
-                        >
-                          <span className="superworker-settings-preset-opt-title">{t(`common.preset.${candidate}`)}</span>
-                          <span className="superworker-settings-preset-opt-desc">{t(`settings.preset.option.${candidate}.desc`)}</span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              )}
       </div>
-      {pendingPreset !== null ? (
-        <div className="superworker-settings-confirm-bar" role="region" aria-live="polite">
-          <span className="superworker-settings-confirm-text">
-            {t('settings.preset.confirm.text', { preset: t(`common.preset.${pendingPreset}`) })}
-          </span>
-          <div className="superworker-settings-confirm-actions">
-            <button
-              type="button"
-              className="superworker-settings-reset"
-              onClick={() => setPendingPreset(null)}
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              type="button"
-              className="superworker-settings-btn-primary"
-              onClick={() => {
-                const chosen = pendingPreset
-                setPendingPreset(null)
-                props.machine.applyPreset(chosen)
-              }}
-            >
-              {t('settings.preset.confirm.apply')}
-            </button>
-          </div>
-        </div>
-      ) : null}
+      {!props.machine.connected
+        ? <p className="superworker-settings-msg">{t('settings.answer.no-session')}</p>
+        : props.machine.load?.phase === 'failed'
+          ? <p className="superworker-settings-msg">{failureWord(t, props.machine.load.failure)}</p>
+          : landed === null
+            ? null
+            : !landed.ok
+              ? <p className="superworker-settings-msg">{failureWord(t, landed.refusal ?? { code: 'config-unreadable' })}</p>
+              : (
+                <PresetPicker
+                  variant="settings"
+                  presetMode={presetMode}
+                  hasCost={presetSwitchHasCost(landed)}
+                  onApply={(preset) => props.machine.applyPreset(preset)}
+                />
+              )}
     </div>
   )
 }
