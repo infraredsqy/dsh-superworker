@@ -146,7 +146,7 @@ const SETTLE_SPAN_MS = 200
 const ENTER_SPAN_MS = 260
 
 /** How long a fresh row wears its mark: the entrance's own span, so a beat that lands between two
- * arrivals cannot strip the mark mid-animation — stripping it was what made the newest row blink. */
+ * arrivals cannot strip the mark mid-animation. */
 const FRESH_SPAN_MS = 240
 
 /** How long the opening's growth is spent for: a breath past the sheet's own expansion, so a second
@@ -191,7 +191,6 @@ export interface WindowGo {
   open(target: string): void
 }
 
-/** What each row kind says. */
 const ROW_WORDS: Readonly<Record<OverviewRowKind, WordKey>> = {
   input: 'overview.row.input',
   think: 'overview.row.think',
@@ -204,20 +203,18 @@ const ROW_WORDS: Readonly<Record<OverviewRowKind, WordKey>> = {
   tool: 'overview.row.tool',
 }
 
-/** What a node's weight reads as; absent without a node, and then nothing is said. */
 const WEIGHT_WORDS: Readonly<Record<'light' | 'standard', WordKey>> = {
   light: 'overview.weight.light',
   standard: 'overview.weight.standard',
 }
 
-/** What a node's mode reads as; the two person-waiting modes are the gate words, said the same way on every view. */
+/** The two person-waiting modes' gate words, said the same way on every view. */
 function modeWordOf(mode: string): WordKey {
   if (mode === 'checkpoint') return 'gate.checkpoint'
   if (mode === 'manual') return 'gate.manual'
   return 'overview.mode.auto'
 }
 
-/** The window's `weight · mode` line, when the record names a node; a window that works no node carries no readings. */
 function readingsOf(t: Translate, window: OverviewWindow): string | null {
   if (window.weight === null || window.mode === null) return null
   /* The slot's one suffix says where the cell came from when the record says so: a plugin-laid cell
@@ -226,7 +223,7 @@ function readingsOf(t: Translate, window: OverviewWindow): string | null {
   const said = window.insertedBy !== undefined ? sourceWord(t, window.insertedBy) : t(modeWordOf(window.mode))
   const line = `${t(WEIGHT_WORDS[window.weight])} · ${said}`
   /* A cell put out to wait is a person being owed, and its mode does not say so — a shelved `auto` cell
-     still reads 自动. The gate's word rides this caption line, which is where the other two gates
+     still reads `auto`. The gate's word rides this caption line, which is where the other two gates
      already say themselves through their mode; there is one word for it, and it is the state's own. */
   const gated = window.waiting === true && window.mode !== 'manual' && window.mode !== 'checkpoint'
   return gated ? `${line} · ${t('state.shelved')}` : line

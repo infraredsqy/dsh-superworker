@@ -3,12 +3,12 @@
  * and brings the reading back.
  *
  * Both lines reach the same endpoint: first through DSH's mounted remote namespace; deployments
- * without that namespace fall back to the carrier layer calling the same endpoint on `/api`
- * directly. The endpoint name string appears only once, here.
+ * without it fall back to the carrier layer calling the same endpoint on `/api` directly. The
+ * endpoint name string appears only once, here.
  *
- * Nothing on this layer writes a sentence. A read that fails rejects with a code (see
- * `failure.ts`), and a write that fails answers with one; the panel turns it into words
- * (`src/client/words.ts`), because the panel is the only place that knows the reader's language.
+ * Nothing on this layer writes a sentence: a failed read rejects with a code (see `failure.ts`),
+ * a failed write answers with one, and the panel turns it into words (`src/client/words.ts`),
+ * because the panel is the only place that knows the reader's language.
  */
 import type { SuperworkerFrame, SuperworkerReading } from '../host/contract.ts'
 import type { SuperworkerConfigReading } from '../host/project-config.ts'
@@ -45,14 +45,13 @@ const WRITE_ENDPOINTS: Readonly<Record<WriteVerb, string>> = {
 export interface PanelPort {
   readonly source: 'remote' | 'carrier' | 'none'
   /**
-   * The one channel: every reading this panel draws, pushed when the records change.
+   * The one channel: every reading this panel draws, pushed when the records change — the record
+   * directory changing, a session notice, or one of this panel's own writes.
    *
    * A frame carries the five records and the record's session side read at one moment, so no pane
-   * keeps its own fetch beat. The first frame arrives on the spot — a panel that just opened has
-   * nothing to draw until it does — and later ones when the host sees a change: the record directory
-   * changing, a session notice, or one of this panel's own writes. A channel that cannot be opened
-   * (this deployment carries no stream) answers one frame and then silence, and the panel's own
-   * writes ask again; nothing here polls.
+   * keeps its own fetch beat. The first frame arrives on the spot; later ones when the host sees a
+   * change. A channel that cannot be opened (this deployment carries no stream) answers one frame
+   * and then silence, and the panel's own writes ask again; nothing here polls.
    * @param onFrame - Called for each frame, in order, until the returned disposer is called.
    * @returns The cancellation: no frame arrives after it, and the host's stream is closed.
    */
@@ -126,11 +125,9 @@ interface Carrier {
 }
 
 /**
- * Fetch a service from the context's several entrances, on the spot.
- *
- * Both are tried: first the context's own `get`, then the property proxy. If it cannot be fetched,
- * it cannot be fetched — this layer does not throw; callers treat it as "absent".
- * @param owner - A context (the plugin's own, or the one given to the inject callback).
+ * Fetch a service from the context's several entrances, on the spot: first the context's own
+ * `get`, then the property proxy. If it cannot be fetched, this layer does not throw; callers
+ * treat it as "absent".
  */
 export function serviceAt(owner: unknown, name: string): Service | undefined {
   const holder = owner as { get?: (key: string) => unknown } | null | undefined
@@ -189,8 +186,6 @@ function resolvedPort(ctx: unknown): PanelPort {
  * The wrapper exists for the async mount: a layer that arrives after `apply` has to reach a channel
  * that is already open. Every open channel keeps its own cancellation and its own restart, so the
  * disposer the panel was handed stays the one it calls and no channel is ever opened twice at once.
- * @param ctx - The browser-half plugin context, kept for the re-resolution.
- * @param first - The layer available at assembly time.
  */
 function livePortOf(ctx: unknown, first: PanelPort): LivePanelPort {
   let current = first
@@ -348,11 +343,9 @@ function refused(failure: Failure): Outcome {
  * when it is not.
  *
  * An open's answer is a *value* (`SessionOpenOutcome`), not an envelope failure, so its `ok` has to
- * be unfolded here — reading only the envelope would report a refused open as a landed one and the
- * panel's note line would stay silent about the reason. A landed open says nothing at all: the
- * session appearing in DSH is the whole effect and its session id is a navigation address, never a
- * word the panel shows — so the id rides the outcome for the caller to navigate by, and no part of
- * it reaches the note line.
+ * be unfolded here — reading only the envelope would report a refused open as a landed one. A
+ * landed open says nothing: the session appearing in DSH is the whole effect, and its session id
+ * rides the outcome as a navigation address, never a word the panel shows.
  */
 function openOutcome(answer: Answer<SessionOpenOutcome>): Outcome {
   if (!answer.ok) return refused(answer.failure)
@@ -498,25 +491,22 @@ const PANEL_FACE = {
   consultMigration: {
     endpoint: 'consultMigration',
     unfold: 'open',
-    /* The same silence as an opened node session: a landed consult renders nothing here — the
-     * new session appearing in DSH is the whole effect, and the migration itself happens over
-     * there, so a re-read could only repeat this panel's own notice. */
+    /* The same silence as an opened node session: the session appearing in DSH is the whole
+     * effect, and the migration happens over there — a re-read could only repeat this notice. */
     args: (sessionId: string, workspaceRoot: string) => ({ sessionId, workspaceRoot }),
   },
   consultRoute: {
     endpoint: 'consultRoute',
     unfold: 'open',
-    /* And the same silence: the session the door opens appears in DSH, which is the whole
-     * effect — what it is asked to do is the skill's own opening conversation, so a re-read
-     * could only repeat this corner's own state. */
+    /* And the same silence: the session appears in DSH, and what it is asked to do is the
+     * skill's own opening conversation. */
     args: (sessionId: string, workspaceRoot: string) => ({ sessionId, workspaceRoot }),
   },
   consultConduct: {
     endpoint: 'consultConduct',
     unfold: 'open',
-    /* And the same silence: the door's session appears in DSH with the bare `/sw-conduct` as its
-     * first word, which is the whole effect — what it is asked to do is that conversation's own
-     * work, so a re-read could only repeat this corner's own state. */
+    /* And the same silence: the session appears in DSH with the bare `/sw-conduct` as its first
+     * word, which is the whole effect. */
     args: (sessionId: string, workspaceRoot: string) => ({ sessionId, workspaceRoot }),
   },
   consultUnassigned: {
@@ -550,15 +540,11 @@ async function faceCall(face: PanelFace, parts: readonly unknown[], call: PortCa
  * The common skeleton of the panel's port: the `watch` channel written once, and every calling
  * method generated from {@link PANEL_FACE}, with the two paths differing only in the `call` layer.
  *
- * Every call is a read or a write the panel means to see through: the panel draws what comes back,
- * and a call nobody waits for is a call nobody wanted. So none of them carries a cancellation — a
- * read runs to its answer, and the panel drops a late one on its own side.
- *
- * A read that cannot happen rejects with {@link RefusedError} — a caller awaiting a reading has
- * nowhere to put a failure but the rejection. A write answers with the failure instead, because its
- * callers place the reason on the panel's note line and carry on.
- * @param source - Which layer this port ultimately connected through.
- * @param call - Given the endpoint name and named arguments; it unfolds the answer into the two branches.
+ * Every call is a read or a write the panel means to see through, so none carries a cancellation —
+ * a read runs to its answer, and the panel drops a late one on its own side. A read that cannot
+ * happen rejects with {@link RefusedError} — a caller awaiting a reading has nowhere to put a
+ * failure but the rejection. A write answers with the failure instead, because its callers place
+ * the reason on the panel's note line and carry on.
  */
 function portFromCall(source: PanelPort['source'], call: PortCall, stream?: StreamOpen | undefined): PanelPort {
   const port: Record<string, unknown> = {
@@ -640,7 +626,6 @@ function remotePort(namespace: Service): PanelPort {
  *
  * Absent when the deployment mounted no such method (an older host): the port then serves the one
  * frame path, and the panel keeps working without a channel rather than inventing one.
- * @param namespace - The mounted remote namespace.
  */
 function streamOf(namespace: Service): StreamOpen | undefined {
   const open = namespace['watch']

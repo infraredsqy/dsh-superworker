@@ -173,7 +173,7 @@ export function dependencyGateOf(
  * own, and no cell says "these two are one plugin". The pairing is what the blocks are made of, so
  * it is stated once, beside the row table it names.
  *
- * `switches` is a list because the issue plugin once declared the older key `issue_repair`: a
+ * `switches` is a list because a plugin can be declared under more than one key spelling: a
  * reading prints one switch or the other, never both, and the first one present is the plugin's.
  *
  * `parent` names the kit the plugin hangs under (the declaration's own `requires`): such a plugin's
@@ -582,10 +582,9 @@ function switchKeyOf(plugin: ConfigPlugin, entries: Readonly<Record<string, Conf
 
 /**
  * One plugin's reading, grown from the chain: the pair of knobs, whether the switch is on, and
- * whether the plugin's parent stands in the way. Every printed plugin is asked on every page — the
- * engine no longer subscribes a plugin to line kinds (the retired `kind` cell is gone, and a
- * plugin's dependency is its own `requires`, the reading's `plugin` and `requires` cells carry it)
- * — so there is no per-page asking judgment left to make here.
+ * whether the plugin's parent stands in the way. Every printed plugin is asked on every page — a
+ * plugin's dependency is its own `requires`, which the reading's `plugin` and `requires` cells
+ * carry — so there is no per-page asking judgment left to make here.
  */
 function pluginReadingOf(
   plugin: ConfigPlugin,

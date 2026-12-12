@@ -1,21 +1,16 @@
 /**
- * Mounting this plugin's own Remote namespace on DSH's Client gateway.
+ * Mounting this plugin's own Remote namespace on DSH's Client gateway: the browser half reads its
+ * readings through `remote.<namespace>`, which exists only because someone mounts a contribution
+ * for it. Without one, the carrier layer underneath gives one read and then silence — a panel
+ * that stops updating while the pipeline keeps running.
  *
- * The browser half reads its readings through the mounted namespace (`remote.<namespace>`), and
- * that namespace exists only because someone mounts a contribution for it: DSH's own assemblies
- * call `remote.$mount` once per selected package (its `dsh-api-remotes` does it for thirty-odd of
- * them). A plugin that never does is left with the carrier layer underneath — one read and then
- * silence — which is a panel that stops updating while the pipeline keeps running.
+ * The descriptors are the Client half of the contract the host's markers declare: parameter names
+ * in call order, which endpoints answer as a stream, which take the carrier's cancellation
+ * instead of a business argument. Both tables come in from the caller (`data.ts`); no second copy.
  *
- * The descriptors built here are the Client half of the contract the host's markers declare: each
- * endpoint's parameter names in call order, which endpoints answer as a stream, and which take the
- * carrier's cancellation instead of a business argument. Both tables are handed in by the caller
- * (`data.ts`), so this file writes no second copy of them.
- *
- * Nothing here validates a value: the host judges every value on its own boundary, and the Client
- * only has to carry one. So each codec is a pass-through wearing the strict tag DSH requires of a
- * generated contribution — the tag is what stops a deployment from mounting this at all, not a
- * claim that the shape was checked twice.
+ * Nothing here validates a value — the host judges every value on its own boundary — so each
+ * codec is a pass-through wearing the strict tag DSH requires of a generated contribution: the
+ * tag gates mounting, it is not a claim the shape was checked twice.
  */
 import { injectAt, report } from './context.ts'
 import { serviceAt } from './data.ts'
@@ -24,11 +19,9 @@ import { serviceAt } from './data.ts'
 export const REMOTE_PACKAGE = 'dsh-superworker'
 
 /**
- * What the caller knows about the contract.
- *
- * `order` is each endpoint's wire names in call order — the same table the panel's positional calls
- * read, so a renamed or reordered parameter cannot drift between the two uses of it. `streams` names
- * the endpoints the host marked `mode: 'stream'`; every other one answers one value.
+ * What the caller knows about the contract. `order` is each endpoint's wire names in call order —
+ * the same table the panel's positional calls read, so a renamed or reordered parameter cannot
+ * drift between the two uses. `streams` names the endpoints the host marked `mode: 'stream'`.
  */
 export interface RemoteContract {
   readonly namespace: string
@@ -72,10 +65,8 @@ export interface Contribution {
  *
  * A stream endpoint's `signal` is the carrier's, so it is declared as `cancellation` and never as a
  * parameter: the Client appends the caller's own signal, which is how the host's `watch` receives
- * the abort that closes its pump. A unary endpoint declares no cancellation, which is what makes
- * the argument count match its parameters exactly.
- * @param contract - The namespace, the wire order per endpoint, and which endpoints are streams.
- * @returns The contribution to mount.
+ * the abort that closes its pump. A unary endpoint declares none, which keeps its argument count
+ * matching its parameters exactly.
  */
 export function remoteContribution(contract: RemoteContract): Contribution {
   const descriptors = Object.entries(contract.order).map(([method, wires]): Descriptor => {
@@ -107,9 +98,6 @@ interface MountFace {
  * whose mount would silently never happen, and the wait costs nothing when the service is already
  * there. The returned disposer is dropped on purpose — `$mount` hangs its own cleanup on the
  * calling fiber (cordis's `effect`), so the namespace goes away with this plugin.
- * @param ctx - The browser-half plugin context.
- * @param contract - The namespace and its endpoint tables.
- * @param onMounted - Called once the namespace is mounted; not called when the mount was refused.
  */
 export function mountRemoteNamespace(ctx: unknown, contract: RemoteContract, onMounted: () => void): void {
   injectAt(ctx, ['remote'], 'the Remote namespace did not mount', (owner) => {

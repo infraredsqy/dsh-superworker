@@ -13,7 +13,7 @@
  * as one centred card: a sparse pool reads as a pool waiting to fill, not as a stretched row.
  *
  * The write side lives in the shell: parking one (from the pane's own corner — the round `+` on the
- * bottom-right edge, where the `当前` page hangs its standing doors) and setting one aside go up
+ * bottom-right edge, where the "Now" page hangs its standing doors) and setting one aside go up
  * through the callbacks here, and whether the write landed is said by the callback's return value.
  * This pane never touches the gateway itself.
  *
@@ -184,8 +184,8 @@ export function SparkPool(props: {
       {(close, open) => <SparkForm onAdd={props.onAdd} close={close} open={open} />}
     </LaunchCorner>
   )
-  /* Nothing parked at all: the corner, and the one sentence — outside the page root, the way this
-   * pane has always said it, so the sentence is never mistaken for the shell's own note line. */
+  /* Nothing parked at all: the corner, and the one sentence — outside the page root, so the
+   * sentence is never mistaken for the shell's own note line. */
   if (pool.rows.length === 0) {
     return (
       <React.Fragment>
@@ -196,9 +196,6 @@ export function SparkPool(props: {
   }
   return (
     <div className="superworker-spark">
-      {/* The band stands only while there is closed history to switch in: with nothing promoted and
-       * nothing set aside, the lean/full pair and the census would be a choice the pool does not
-       * offer. */}
       {hasClosedSparks(pool) ? (
         <section className="superworker-band is-spark">
           {/* The same two-level control the issues pane names its own with: parked ideas are what

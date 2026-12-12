@@ -12,7 +12,7 @@
  * state a reader has to know is carried by the row itself.
  *
  * Three states are drawn on the row and nowhere else. A value set on the scope's own layer takes the
- * override ink and a plain text button that drops it (重置 on the project, 恢复继承 on a line), set
+ * override ink and a plain text button that drops it (reset on the project, inherit on a line), set
  * before the control. A row whose parent is not in force draws its control grayed under the
  * dependency word. The folded advanced head says how much of what is inside it lives on this layer,
  * so a closed block never hides a touched row.
@@ -88,7 +88,6 @@ const LINE_STATE_WORDS: Readonly<Record<CycleState, WordKey>> = {
   idle: 'config.line.state.idle',
 }
 
-/** How far this pane's own read has got; the shape is the client's one reading-of-a-read. */
 type Load = LoadOf<SuperworkerConfigReading>
 
 /**
@@ -843,8 +842,8 @@ function Row(props: {
             {t(scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
           </button>
         ) : null}
-        {/* The grayed state is the browser's own disabled semantics: one fieldset carries it, so no
-         * control learns about gating on its own. The fieldset's chrome is reset in the sheet. */}
+        {/* The grayed state rides the one fieldset, so no control learns about gating on its own; the
+         * fieldset's chrome is reset in the sheet. */}
         {!disabled ? control : <fieldset className="superworker-cfggate" disabled>{control}</fieldset>}
       </div>
     </div>

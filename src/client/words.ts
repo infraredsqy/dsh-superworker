@@ -73,7 +73,6 @@ const SOURCE_WORDS: Readonly<Record<string, WordKey>> = {
   'sw-test-audit': 'source.sw-test-audit',
 }
 
-/** A node's source, in words: the mapped word, else the fallback for a source outside the shipped set. */
 export function sourceWord(t: Translate, insertedBy: string): string {
   return t(SOURCE_WORDS[insertedBy] ?? 'source.unknown')
 }
@@ -86,7 +85,6 @@ const ISSUE_WORDS: Readonly<Record<IssueState, WordKey>> = {
   resolved: 'issue.resolved',
 }
 
-/** A node's state, in words. */
 export function nodeWord(t: Translate, state: NodeState): string {
   return t(NODE_WORDS[state])
 }
@@ -96,7 +94,6 @@ export function gateWord(t: Translate, gate: GateReading): string {
   return t(GATE_WORDS[gate.kind])
 }
 
-/** The cell's gate: which word, since when. */
 export function gateTitle(t: Translate, node: NodeReading, at: Date): string {
   if (node.gate === null) return ''
   const word = gateWord(t, node.gate)
@@ -140,7 +137,6 @@ export function rowTitle(t: Translate, node: NodeReading, at: Date, admitted: bo
   return [moment, admitted ? t('board.row.go') : ''].filter((one) => one.length > 0).join(' · ')
 }
 
-/** The issue's own state, in words. */
 export function issueWord(t: Translate, state: IssueState): string {
   return t(ISSUE_WORDS[state])
 }
@@ -159,7 +155,6 @@ const SPARK_WORDS: Readonly<Record<SparkState, WordKey>> = {
   dropped: 'spark.state.dropped',
 }
 
-/** A spark's own state, in words. */
 export function sparkWord(t: Translate, state: SparkState): string {
   return t(SPARK_WORDS[state])
 }
@@ -235,7 +230,6 @@ export function depsSentence(t: Translate, deps: DepsReading): DepsSentence {
  *
  * Which of those it is is measured by the model against the caller's "now"; the words are here.
  */
-/** No moment to name is no day to name: the panel prints nothing where a day would stand. */
 export function dayLabel(t: Translate, parts: DayParts | null): string {
   if (parts === null) return ''
   if (parts.unit === 'today') return t('date.today')
@@ -249,10 +243,9 @@ export function timeOf(t: Translate, moment: Date | null, at: Date): string {
 }
 
 /* How long something took is measured once, by the model (`elapsedParts`: which unit, how many of it,
- * how much of the smaller one is left), and said once, here. It is the only spelling of a span the
- * panel has: a compact `1h02` once stood beside a localised one, and a second spelling of one duration
- * is the thing this file exists to avoid. The number carries no verb ("已运行", "running for"): a
- * window is saying how long it has been open, and the reader already knows what they are looking at. */
+ * how much of the smaller one is left) and said once, here — the only spelling of a span the panel
+ * has. The number carries no verb ("has been running", "running for"): a window is saying how long
+ * it has been open, and the reader already knows what they are looking at. */
 export function elapsedOf(t: Translate, seconds: number | null): string {
   const parts: ElapsedParts | null = elapsedParts(seconds)
   if (parts === null) return '--'
@@ -332,7 +325,6 @@ const PRESET_WORDS: Readonly<Record<StarterPresetName, WordKey>> = {
   general: 'common.preset.general',
 }
 
-/** A starter preset's name, in words: which of the two it is, said the reader's way. */
 export function starterPresetWord(t: Translate, name: StarterPresetName): string {
   return t(PRESET_WORDS[name])
 }
@@ -390,9 +382,8 @@ export function presetStandingWords(
  * The three are told apart because they are three different things to know about a workspace, and
  * one sentence standing for all of them would hide which one the reader is in: the record holds no
  * node at all, it holds nodes but names no session that ever ran here, or it names sessions and
- * none of them can be drawn right now. The one move that changes any of them no longer stands on
- * the stage — it is the corner's standing doors, which are there in every state — so a stage says
- * only what it is.
+ * none of them can be drawn right now. The move that changes any of them is not on the stage — it
+ * is the corner's standing doors, which are there in every state — so a stage says only what it is.
  */
 export type OverviewEmpty = 'no-nodes' | 'no-session' | 'no-window'
 

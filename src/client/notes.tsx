@@ -1,8 +1,8 @@
 /**
  * The third pane of the main panel: the instruction book. One card per sentence, in a centred
  * reading column — the card opens with its own words, and its scope, its state and its day fold
- * into the foot beside the actions. The record-one form has moved into the pane's own corner: the
- * round `+` on the bottom-right edge, the same object the `当前` page hangs its standing doors on.
+ * into the foot beside the actions. The record-one form is the pane's own corner: the round `+` on
+ * the bottom-right edge, the same object the "Now" page hangs its standing doors on.
  *
  * The band over the column is this page's detail switch: what still counts opens the page, and the
  * archived sentences join only when the reader asks — the same lean/full pair the issues and spark
@@ -53,12 +53,7 @@ function scopeChoices(t: Translate, cycles: readonly CycleReading[]): readonly S
   return out
 }
 
-/**
- * The full layout of the notes pane: the reading column plus the record-one corner.
- * @param props - Visibility, whether to collapse to one sentence, the reading at this moment with
- *   the record's lines, whether the archived history joins the column, and where the add, archive,
- *   revive, and delete actions go.
- */
+/** The full layout of the notes pane: the reading column plus the record-one corner. */
 export function NotesPane(props: {
   readonly active: boolean
   readonly noNodes: boolean

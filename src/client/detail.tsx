@@ -35,8 +35,8 @@ import type { NodeGo } from './map.tsx'
  * The band's own three sections, in the order the band says them: the cells in hand — waiting for a
  * person, on a line, or ready to start — and so the three the board's band counts.
  *
- * The count reads the same `nodesOf` answer it has always read: how much is in hand is a reading of
- * the whole workspace, not of the list's sections, and the list's regrouping does not move it.
+ * The count is a reading of the whole workspace (`nodesOf`), not of the list's sections: the list's
+ * regrouping does not move it.
  */
 export interface HeldSection {
   readonly key: DetailGroupKey
@@ -52,13 +52,8 @@ export const HELD_GROUPS: readonly HeldSection[] = [
   { key: 'ready', word: 'state.ready', bucket: 'todo' },
 ]
 
-/**
- * The list itself, without the frame it stands in: the pane shell, the band and the switch between
- * the two drawings are the pane's (`board.tsx`).
- * @param props - The reading, whether this drawing is the one on screen, where a row's press goes,
- *   the stranded claims, the annotation of a row whose open-session write is in flight, where that
- *   write goes, and where a section head's map ask goes.
- */
+/** The list itself, without the frame it stands in: the pane shell, the band and the switch between
+ * the two drawings are the pane's (`board.tsx`). */
 export function DetailBody(props: {
   readonly project: ProjectReading | null
   /** Whether this drawing is the one on screen; the other one is still mounted, and hidden. */
@@ -241,10 +236,10 @@ function Row(props: {
           this list. */}
       {owners.length === 0 ? null : <span className="superworker-mtag">{owners.join('·')}</span>}
       {gate === null ? null : <span className={`superworker-gate${gate.quiet ? ' is-quiet' : ''}`}>{gate.word}</span>}
-      {/* The dependency answer is the reading's own (`readDeps`): ready rows say 可开工, rows
-          that still owe a prerequisite say how many, and finished, held and parked rows owe no
-          answer at all and draw nothing. One section now holds rows in several states, so the
-          answer lives on the row rather than on a section head. */}
+      {/* The dependency answer is the reading's own (`readDeps`): ready rows say the ready word,
+          rows that still owe a prerequisite say how many, and finished, held and parked rows owe no
+          answer at all and draw nothing. One section holds rows in several states, so the answer
+          lives on the row rather than on a section head. */}
       <DepsChip node={node} />
       {/* The one cell a session can be opened for is a ready one: the other rows say their own
           states and carry no action. While this cell's own open is in flight the action stands

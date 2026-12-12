@@ -103,7 +103,7 @@ export function TourScenePlus(props: { readonly state: SceneState }): React.Reac
   )
 }
 
-/** Screen 4 — `当前`: the main agent's turn-by-turn room and the two subagents it dispatched. */
+/** Screen 4 — the "Now" page: the main agent's turn-by-turn room and the two subagents it dispatched. */
 export function TourSceneCurrent(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (
@@ -136,7 +136,7 @@ export function TourSceneCurrent(props: { readonly state: SceneState }): React.R
   )
 }
 
-/** Screen 5 — `概览`: the whole route, and the hop to the delivered list. */
+/** Screen 5 — the "Board" page: the whole route, and the hop to the delivered list. */
 export function TourSceneOverview(props: { readonly state: SceneState }): React.ReactElement {
   const t = useT()
   return (

@@ -42,15 +42,8 @@ const MODE_WORDS: Readonly<Record<NodeMode, WordKey>> = {
   detail: 'board.mode.detail',
 }
 
-/**
- * The page's shell: the unassigned gate, the band over the three drawings, and the drawings
- * themselves.
- * @param props - Visibility, whether the workspace has any cell at all, the reading, which drawing is
- *   in front (and where a pick is written back), where a cell's press goes, the stranded claims, the
- *   refresh, the open-session action with the cell whose write is in flight, whether a consult
- *   session open is in flight, the unassigned consult action, where an achievement's topology ask
- *   goes, and the jump request another pane raised.
- */
+/** The page's shell: the unassigned gate, the band over the three drawings, and the drawings
+ * themselves. */
 export function BoardPane(props: {
   readonly active: boolean
   readonly noNodes: boolean

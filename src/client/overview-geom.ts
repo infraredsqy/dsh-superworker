@@ -196,8 +196,7 @@ export function layoutOverview(input: {
 
   /* The ground between the two windows gives way before the column does, the way the ground between
      two children gives way on a short stage: a pair standing at its floors needs only what it needs,
-     and a stage narrower than the pair's *minimums* used to drop the column whole — a pipeline with
-     legs drawn as a pipeline with none. */
+     and the column leaves only when the stage cannot give the pair its *minimums*. */
   const preferredGapX = Math.max(GAP_X_MIN, Math.min(GAP_X_MAX, Math.round(availW * 0.1)))
   const gapX = Math.max(0, Math.min(preferredGapX, availW - MAIN_FLOOR_W - CHILD_FLOOR_W))
   const rest = availW - gapX
@@ -225,8 +224,8 @@ export function layoutOverview(input: {
     childW = Math.max(CHILD_FLOOR_W, rest - mainW)
   }
   /* The rail is the line's own switch: it stands wherever there is a second step to move to, and it
-     no longer leaves with the children column, because switching a step was never that column's
-     business. The lane it keeps goes back to being the stage's own blank only when it does not stand. */
+     stands whatever the children column does — switching a step was never that column's business.
+     The lane it keeps goes back to being the stage's own blank only when it does not stand. */
   const railVisible = wantRail
   if (!childrenShown) {
     /* The column leaves whole; the main window takes what the stage next to the rail can give, and

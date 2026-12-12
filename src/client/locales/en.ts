@@ -11,8 +11,10 @@ import type { WordKey } from './zh.ts'
 export const en: Readonly<Record<WordKey, string>> = {
   /* ── The panel's identity ─────────────────────────────────────────────────────────────────── */
   /* The wordmark is the product's own name, so it stays the same word in every language; the row
-   * in DSH's sidebar is where the panel sits; the section is its knobs. The Chinese section word is
-   * deliberately 配置 rather than 设置, so it stays apart from the panel's own 设置 pane. */
+   * in DSH's sidebar is where the panel sits; the section is its knobs. The Chinese section word
+   * (the zh copy of `settings.section`) is deliberately the "configure" word rather than the
+   * "settings" word, so it stays apart from the panel's own settings pane (the zh copy of
+   * `view.config`). */
   'brand.mark': 'SUPERWORKER',
   'seat.label': 'Superworker',
   'settings.section': 'Superworker',
@@ -529,8 +531,9 @@ export const en: Readonly<Record<WordKey, string>> = {
   /* A step said in one line. Every word below is DSH's own — `message.stepProcess.*` in `ui-chat`'s
    * locale table — quoted as it stands, so a collapsed step in the harness's conversation and a step
    * on this stage say the same thing. `done` is what a finished step did; `run` is what the step being
-   * worked is on. The one deviation is `done.subagents`: this panel calls a dispatch 派出, and its
-   * full feed has said so since the row existed, so the step says it too.
+   * worked is on. The one deviation is `done.subagents`: this panel calls a dispatch the word at
+   * `overview.row.dispatch` (its zh copy), and its full feed has said so since the row existed, so
+   * the step says it too.
    *
    * The four pieces under them are DSH's join and not words of this panel's: `joinTwo` binds two
    * categories, `shared` is the prefix two labels elide when both open with it — English has none, so

@@ -1,19 +1,14 @@
 /**
- * Reading DSH's session-list snapshot: the three pure projections the panel needs before it can draw
- * a card — the snapshot itself, which session is the current one, and which sessions this machine
- * knows.
- *
- * Kept out of `mount.ts` on purpose: that file assembles slots and services, and locking a projection
- * down in a unit test should not mean standing a slot registry up with it. Nothing here touches a
- * context, a service, or a DOM; the snapshot is handed in as it arrives.
+ * Reading DSH's session-list snapshot: the three pure projections the panel needs before it can
+ * draw a card — the snapshot itself, which session is current, and which sessions this machine
+ * knows. Kept out of `mount.ts` on purpose: locking a projection down in a unit test should not
+ * mean standing a slot registry up with it, so nothing here touches a context, a service, or a DOM.
  */
 
 /**
- * The `useSessions` snapshot from the seat's standard props.
- *
- * It is a hook with a projection: the whole snapshot must be fetched through an identity projection,
- * and passing none amounts to calling it with `undefined` as the selector.
- * @param useSessions - The hook handed over by the slot; nothing when not on this deployment.
+ * The `useSessions` snapshot from the seat's standard props. It is a hook with a projection: the
+ * whole snapshot must be fetched through an identity projection, and passing none amounts to
+ * calling it with `undefined` as the selector.
  */
 export function sessionsSnapshotOf(useSessions: unknown): unknown {
   if (typeof useSessions !== 'function') return undefined
@@ -30,8 +25,8 @@ interface SessionInList {
  * Pick the current one out of the session list's snapshot at this moment.
  *
  * DSH's own standard is the entry in `byId` with `retainedBy.mainView > 0` — `ids` is the host
- * list's order, and secondary sessions also enter `byId`, so neither equals "the one currently
- * open". The `selectedId` / `currentId` / `activeId` probes serve other shapes and stand-ins, and
+ * list's order and secondary sessions also enter `byId`, so neither equals "the one currently
+ * open". The `selectedId` / `currentId` / `activeId` probes serve other shapes and stand-ins and
  * are used first when present; only when all three are absent and nobody hangs `mainView` does it
  * fall to the list's head as the last resort.
  */
@@ -63,11 +58,10 @@ export function currentSessionOf(snapshot: unknown): string | undefined {
 }
 
 /**
- * Which sessions this machine has, within the session list's snapshot at this moment.
- *
- * Both places count: `ids` is the host list's order, `byId` is the list rows plus those kept
- * locally. The panel compares this roster against the record to see whether its session exists on
- * this machine — absent from both, a card click has nowhere to go.
+ * Which sessions this machine has, within the session list's snapshot at this moment. Both places
+ * count: `ids` is the host list's order, `byId` is the list rows plus those kept locally. The panel
+ * compares this roster against the record to see whether its session exists here — absent from
+ * both, a card click has nowhere to go.
  */
 export function knownSessionsOf(snapshot: unknown): ReadonlySet<string> {
   const known = new Set<string>()

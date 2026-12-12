@@ -129,14 +129,11 @@ export function IssuePool(props: {
     return () => window.removeEventListener('resize', onResize)
   }, [paintBar, barAt, left])
 
-  /* The split's bounds: where the computed position lands — the left half's floor and the pane's
-     currently measured ceiling are both decided in this hand. */
   const clampBar = (to: number): number => {
     const at = barAt()
     return Math.max(POOL_MIN, Math.min(Math.round(to), at.max))
   }
 
-  /* Arrow keys move to the next row; the picked row is the one on the right half. */
   const select = (id: string): void => {
     setPicked(id)
   }
@@ -161,10 +158,7 @@ export function IssuePool(props: {
     folds[group.key] ?? (selected !== null && selected.status === group.key)
   )
 
-  /* This pane follows only the issues reading: when it is absent (or holds no entries), the pane
-   * collapses to one sentence — the same one the other five panes say. The ledger, the split between
-   * the halves, and the "case" all speak what the record does not say about itself — nothing is
-   * drawn for what does not exist. */
+  /* No entries: the pane collapses to the one sentence the other panes share. */
   if (pool.rows.length === 0) return <p className="superworker-innone">{t(NOT_ENABLED_WORD)}</p>
 
   const splitStyle = left === null ? undefined : ({ ['--superworker-left' as string]: `${String(left)}px` } as React.CSSProperties)
@@ -192,12 +186,10 @@ export function IssuePool(props: {
             {t('pool.full')}
           </button>
         </div>
-        {/* The gauge draws two numbers the reader has to trust: the table behind each case, and the
-            policy line. `gaugeOf` is that judgment — either one absent and there is nothing to frame,
-            because a scale built on a table nobody obtained would be `0` for the line and `0` for the
-            pool, a drawing of a fact the record never stated. The reading's own `weights` is the
-            table's presence: it is `null` exactly when no table was obtained
-            (`src/host/pool-weights.ts`), never a set of zeros. */}
+        {/* The gauge draws two numbers the reader has to trust — the weight table and the policy
+            line — and `gaugeOf` is the judgment that both are really there: a scale built on a table
+            nobody obtained would draw `0`s for a fact the record never stated (`weights` is `null`
+            exactly when no table was obtained, `src/host/pool-weights.ts`, never a set of zeros). */}
         {gauge === null ? null : <Gauge pool={pool} line={gauge.line} total={gauge.total} />}
         <div className="superworker-count">
           {pool.census.open > 0
@@ -360,7 +352,6 @@ function Gauge(props: { readonly pool: PoolReading; readonly line: number; reado
   )
 }
 
-/** A pile on the ledger: how many in the side number, how heavy on the bar. */
 function RegisterHead(props: { readonly group: IssueGroupReading }): React.ReactElement {
   const t = useT()
   return (
@@ -420,7 +411,6 @@ function CaseFile(props: { readonly issue: IssueReading }): React.ReactElement {
   )
 }
 
-/** A section inside the case: only the sections the record truly carries take the page. */
 function CaseSection(props: { readonly label: string; readonly body: React.ReactNode }): React.ReactElement {
   return (
     <section className="superworker-case-sec">
@@ -430,7 +420,6 @@ function CaseSection(props: { readonly label: string; readonly body: React.React
   )
 }
 
-/** The two marks inside the record's own prose: `**emphasis**` and `` `code` ``; every other character is untouched. */
 function prose(said: string): React.ReactNode {
   const pattern = /\*\*([^*]+)\*\*|`([^`]+)`/gu
   const out: React.ReactNode[] = []
@@ -448,7 +437,6 @@ function prose(said: string): React.ReactNode {
   return out
 }
 
-/** Newlines in a sentence draw as line breaks: as many lines in the record's field, as many here. */
 function proseLines(said: string): React.ReactNode[] {
   return said.split('\n').flatMap((line, at) => (at === 0 ? [line] : [<br key={`n${String(at)}`} />, line]))
 }

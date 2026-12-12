@@ -53,7 +53,7 @@ import { PaneFrame } from './widgets.tsx'
 
 /* The six views' ids are the settings document's own list. What the tab row actually holds is the
  * reader's remembered subset (`./tabs.ts`); every pane still stands under its own id, whether or not
- * the row is showing it, so a view waiting under 更多 draws exactly like one standing in the row. */
+ * the row is showing it, so a view waiting under More draws exactly like one standing in the row. */
 
 export interface PanelProps {
   readonly port: PanelPort
@@ -245,10 +245,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   /* The spark pool's own filter: the pane's band flips it, and the document remembers the answer. */
   const [closedSparks, setClosedSparks] = usePreference<boolean>(stored.closedSparks)
   /* The instruction book's filter, on the same two hands as the two above: the pane's band leads,
-   * the document remembers — none of the three has a row on the settings page any more. */
+   * the document remembers — none of the three has a row on the settings page. */
   const [archived, setArchived] = usePreference<boolean>(stored.archived)
   /* The settings column's width: the drag leads on the pane, and the release writes the value the
-   * document remembers — the same two hands the dragged widths before it used. */
+   * document remembers. */
   const [cfgWidth, setCfgWidth] = usePreference<number>(stored.configWidth)
   const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
   const [notes, setNotes] = React.useState<Readonly<Record<string, string>>>(NO_NOTES)
@@ -476,10 +476,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
 
   /* The record's judgement of its own cells, assembled once: which session works which cell, and what
    * the record says about each — a person's gate, a delivery, a hold, a ticket, a claim nobody is left
-   * to settle. It is the model's reading (`readJudgement`), not a judgment of this screen's: the seven
-   * name lists the overview used to take are one keyed packet now, so a new verdict is added where the
-   * record is read and every reader of it — the windows, the rail's bars, this screen's watch list —
-   * follows without being re-plumbed. Nothing here decides what any of those words mean. */
+   * to settle. It is the model's reading (`readJudgement`), not a judgment of this screen's: a new
+   * verdict is added where the record is read and every reader of it — the windows, the rail's bars,
+   * this screen's watch list — follows without being re-plumbed. Nothing here decides what any of
+   * those words mean. */
   const judgement = React.useMemo(() => {
     if (reading === null) return undefined
     return readJudgement({
@@ -621,9 +621,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const onWrite = React.useCallback(
     (run: () => Promise<Outcome>): Promise<boolean> => {
       setNote(null)
-      /* The loop itself is one hand (`writeToNote`): what came back reads the same on this note line
-       * as it does on the settings page's, and returning "did it land" is for the "record one" row —
-       * only a landed sentence clears the box. */
+      /* The loop is the shared hand (`writeToNote`): what came back reads the same on this note line
+       * as it does on the settings page's. */
       return writeToNote(run, {
         note: (next) => setNote(next),
         after: (landed) => { if (landed) setTick((value) => value + 1) },
@@ -833,7 +832,6 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     keep(PANEL_PREF_FIELDS.showClosedSparks, on)
   }, [keep])
 
-  /* The instruction book's filter, on the same two hands again. */
   const pickArchived = React.useCallback((on: boolean) => {
     setArchived(on)
     keep(PANEL_PREF_FIELDS.showArchived, on)

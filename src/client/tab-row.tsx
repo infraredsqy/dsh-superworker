@@ -4,9 +4,9 @@
  *
  * The row is drawn from a list the settings document remembers (`./tabs.ts` holds that arithmetic and
  * its three invariants), so this file only says how each surface looks and which move a press makes.
- * A view is either standing in the row or waiting under 更多, never both — and the view the reader is
+ * A view is either standing in the row or waiting under More, never both — and the view the reader is
  * on may be one that waits there, which is why the trigger wears that view's own word and the row's
- * active underline rather than saying "更多" over a page nobody can see the name of.
+ * active underline rather than saying "More" over a page nobody can see the name of.
  *
  * Dragging is the browser's own reorder gesture over the row: the pressed element is the source, the
  * element under the pointer is the target, and which half of the target the pointer was over decides

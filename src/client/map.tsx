@@ -1,18 +1,12 @@
 /**
- * The map: one drawing that answers "who owes whom" and "which card to look at now", on one drawing.
+ * The map: one drawing that answers "who owes whom" and "which card to look at now".
  *
  * The reading comes in from the shell; this file holds only what a reader does with it — which lens
  * the page stands on, which card is in focus, and where the camera stands. Which cells are in scope
- * is decided once, by the lens (`lensNodesOf` in `map-layout.ts`): a picked line's own cells, the
- * record whole, or the recent work — the same answer the lens control prints. The placement and the
- * camera arithmetic live in `map-layout.ts` too, so what stands here is the interaction: a wheel —
- * or two fingers pinched — zooms, a drag pans, a press on a card moves the focus, and a press on the
- * card already in focus goes to that card's session. The lens control at the field's top-left corner
- * switches the base lens and picks one line to read whole, and a card's line tag picks its line.
- *
- * Nothing here computes a reading: a rank, a lit set and a gate word are all read from the model and
- * from `map-layout.ts`. This file holds the one thing left — which card the reader opened, and what
- * the lens control has open.
+ * is decided once by the lens (`lensNodesOf` in `map-layout.ts`), the same answer the lens control
+ * prints, and the placement and camera arithmetic live there too. What stands here is the
+ * interaction: a wheel — or two fingers pinched — zooms, a drag pans, a press on a card moves the
+ * focus, and a press on the card already in focus goes to that card's session.
  */
 import * as React from 'react'
 import type { NodeReading, ProjectReading } from '../model/index.ts'
@@ -90,13 +84,6 @@ type Mode = 'fit' | 'focus' | 'free'
 /**
  * The drawing itself, without the frame it stands in: the pane shell, the band and the switch
  * between the drawings are the pane's (`board.tsx`).
- * @param props - Whether this drawing is the one on screen (a hidden pane measures nothing, and a
- *   drawing measured at zero puts its whole canvas at the origin), whether it is mounted but behind
- *   another drawing, the reading, where a card's press goes, the stranded claims, the refresh, the
- *   base lens the page stands on with no line picked, the picked line the drawing is filtered to,
- *   the two hands the lens control answers through — setting the base lens, picking or dropping a
- *   line — the line a transient spotlight is on, the spotlight's own hand, and the jump another pane
- *   asked for.
  */
 export function MapBody(props: {
   readonly active: boolean
@@ -178,10 +165,7 @@ export function MapBody(props: {
   )
   const edges = props.project?.graph.edges ?? []
   const head = React.useMemo(() => rankedOf(drawn)[0]?.id ?? null, [drawn])
-  /* The lens list's rows: the work's lines first, in the record's own order, then the delivered ones,
-   * newest delivery first — the same order the page's own reading puts them in. */
   const lensRows = React.useMemo(() => (props.project === null ? [] : lensRowsOf(props.project)), [props.project])
-  /* What the pill says: the picked line's own name, or the base lens' word. */
   const focusLine = scope === null || props.project === null
     ? null
     : (props.project.cycles.find((cycle) => cycle.id === scope) ?? null)
@@ -208,11 +192,11 @@ export function MapBody(props: {
   /* The jump's cell ask: the same hand a press on a card is — the camera stands on that cell and
    * its ring is owed. Declared after the scope hand above, so when one press moves both (a cell
    * with its line's scope), the cell's ask is the one that stands. Keyed on the press alone: the
-   * reader's own moves afterwards — a new scope, a drag — are never read back over. A cell the
-   * drawing does not hold is read where it stands: 「近期」 spends the page on the work that
-   * delivered, so a delivered cell no line owns stands only on 「全部」, and the ask takes the
-   * page there rather than pointing at a card that is not drawn (the pane's own jump fold already
-   * seats such a cell on the whole workspace). */
+   * reader's own moves afterwards are never read back over. A cell the drawing does not hold is
+   * read where it stands: "recent" spends the page on the work that delivered, so a delivered cell
+   * no line owns stands only on "all", and the ask takes the page there rather than pointing at a
+   * card that is not drawn (the pane's own jump fold already seats such a cell on the whole
+   * workspace). */
   React.useLayoutEffect(() => {
     const asked = props.focusJump
     if (asked === null || asked.kind !== 'node') return
@@ -234,7 +218,7 @@ export function MapBody(props: {
     [placement, focusId, scope, props.spotlight],
   )
   /* What the page holds but does not stand on. Read beside the page's own lens rather than from it,
-   * so the day's work keeps the same rank under 「全部」 as under 「近期」: the wider lens adds cards,
+   * so the day's work keeps the same rank under "all" as under "recent": the wider lens adds cards,
    * it does not repaint the ones the narrow one already showed. */
   const behind = React.useMemo(
     () => (props.project === null ? new Set<string>() : behindOf(props.project, scope)),
@@ -753,9 +737,8 @@ function keyboardFocused(element: Element): boolean {
  *
  * A card carries two readings at once and they must not borrow each other's paint: the frame says
  * what state the cell is in, the ground and the title's ink say whether this is the card the reader
- * is looking at. Under one scope the frame leaves every card outside that line — which is a card
- * the drawing no longer holds, the scope being a filter — so the rank between "in focus" and the
- * rest is carried by ground and ink alone.
+ * is looking at. Under one scope the frame leaves every card outside that line — the scope being a
+ * filter — so the rank between "in focus" and the rest is carried by ground and ink alone.
  */
 function Card(props: {
   readonly node: NodeReading
@@ -831,24 +814,16 @@ function Card(props: {
       <span className="superworker-mtitle">{nodeName(node)}</span>
       <span className="superworker-mmeta">
         {/* The mark leads the row: a round in hand wears the ring, and one whose session is gone
-            wears the stranded × in its place — the same slot, because it is the same reading (what
-            is happening to this cell right now). The lines' ids follow, in the order the model gives
-            them (`ownersOf`: every line that colors this cell in, then any line holding it), and a
-            card no line owns renders no id at all rather than an empty one — nothing is drawn for
-            what the record does not have. The tag is also the pointer's hand: resting on it holds
-            the spotlight on the line it names first, and leaving it takes the spotlight off, and a
-            press on it picks that line — the same answer the lens list's row gives, so both roads
-            land the page in one place. The keyboard's hand is the card itself — a button may hold no
-            focusable descendant, and the tag has no act of its own to answer for — but only its
-            travel holds the spotlight: a pointer's press lands a focus on the card just the same,
-            and reading that as the keyboard's would lock the drawing into a line's spotlight on
-            every click. The travel is told by the engine where the engine can say it
-            (`:focus-visible`); where it cannot, by the field's own mark — a press anywhere claims
-            the next focus for the pointer, and a travel key passing the map gives the claim back.
-            A press still hands the pointing back, so the pressed card answers with its own reading
-            rather than a line's. The source word beside it answers to no such hand — it is a
-            reading, not a control. Under one scope the control beside the drawing has already said
-            which line every card on it belongs to, so the tag would be the same word on every card
+            wears the stranded × in its place — the same slot, the same reading. The lines' ids
+            follow in the model's order (`ownersOf`); a card no line owns renders no id at all. The
+            tag is the pointer's hand: resting on it holds the spotlight on the line it names, and a
+            press on it picks that line — the same answer the lens list's row gives. The keyboard's
+            hand is the card itself (a button may hold no focusable descendant), but only its travel
+            holds the spotlight: a pointer's press lands a focus on the card just the same, and
+            reading that as the keyboard's would lock the drawing into a line's spotlight on every
+            click. The travel is told by `:focus-visible` where the engine can say it, else by the
+            field's own mark; a press still hands the pointing back. The source word beside it is a
+            reading, not a control. Under one scope the tag would be the same word on every card,
             and is left off. */}
         {node.running
           ? (dead

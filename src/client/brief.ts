@@ -1,23 +1,17 @@
 /**
- * The concise drawing's words: one line's sentence, off the facts `model/brief.ts` folded.
+ * The concise drawing's words: one line's sentence, off the facts `model/brief.ts` folded. The
+ * model says what a step *was* and never what to call it — a word belongs to the reader's
+ * language. This file quotes DSH's `message.stepProcess` words and DSH's `processTitle()` join,
+ * so a step says the same thing here as it does in a collapsed step in the harness's conversation.
  *
- * The model says what a step *was* — its categories, ranked, and whether it is still being worked —
- * and never what to call it, because a word belongs to the reader's language. This file is that
- * second half, and it writes nothing of its own either: the sentences are DSH's `message.stepProcess`
- * words and DSH's `processTitle()` join, quoted from `ui-chat`'s own table and function, so a step
- * says the same thing here as it does in a collapsed step in the harness's conversation.
- *
- * Two things are this panel's own and both are stated where they are used: the dispatch word (the
- * panel's `派出`, not the harness's `协调子智能体`) and the absence of a hold on the open step's
- * word. DSH holds a live title for 150ms because that title carries the streaming task detail, which
- * changes with every chunk; this one carries no detail, so it has nothing to debounce — it changes
- * when the step reaches for a new kind of work, and that is a change worth showing at once.
+ * The open step's word takes no debounce: DSH holds a live title 150ms because that title carries
+ * streaming task detail which changes with every chunk; this word carries no detail, and reaching
+ * a new kind of work is a change worth showing at once.
  */
 import type { BriefCategory, BriefRow } from '../model/index.ts'
 import type { Translate } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 
-/** What a closed step says it did, per category. */
 const DONE_WORDS: Readonly<Record<BriefCategory, WordKey>> = {
   read: 'brief.done.read',
   readImage: 'brief.done.readImage',
@@ -34,7 +28,7 @@ const DONE_WORDS: Readonly<Record<BriefCategory, WordKey>> = {
   tools: 'brief.done.tools',
 }
 
-/** What an open step says it is on. `thinking` is DSH's own word for a step with no call to name. */
+/** `thinking` is DSH's own word for a step with no call to name. */
 const RUN_WORDS: Readonly<Record<BriefCategory | 'thinking', WordKey>> = {
   thinking: 'brief.run.thinking',
   read: 'brief.run.read',
@@ -52,11 +46,6 @@ const RUN_WORDS: Readonly<Record<BriefCategory | 'thinking', WordKey>> = {
   tools: 'brief.run.tools',
 }
 
-/**
- * The one line a concise row draws.
- * @param t - The translator for the reader's language.
- * @param row - The line the model folded.
- */
 export function briefLineOf(t: Translate, row: BriefRow): string {
   if (row.kind === 'reply') return row.text
   if (row.open) return t(RUN_WORDS[row.now ?? 'thinking'])
@@ -64,15 +53,12 @@ export function briefLineOf(t: Translate, row: BriefRow): string {
 }
 
 /**
- * A closed step's title: DSH's `processTitle()` quoted, three categories at most.
- *
- * Two labels that share a prefix say it once — `已读取文件并搜索代码`, not `已读取文件并已搜索代码` —
- * and the prefix is a word of the language's own, so a language that has none never elides. Every
- * label but the first is continued in lower case, which is what lets a language whose labels open
- * with a capital read the join as one sentence.
- *
- * @param t - The translator for the reader's language.
- * @param categories - The step's categories, ranked; empty when it only reasoned.
+ * A closed step's title: DSH's `processTitle()` quoted, three categories at most. Two labels
+ * sharing a prefix say it once — the zh labels at `brief.done.read` and `brief.done.search` join
+ * as "has read files and searched code", not "has read files and has searched code" — and the
+ * prefix (the zh copy of `brief.step.shared`) is a word of the language's own, so a language that
+ * has none never elides. Every label but the first continues in lower case, which lets a
+ * capital-initial language read the join as one sentence.
  */
 function joinedTitle(t: Translate, categories: readonly BriefCategory[]): string {
   const labels = categories.slice(0, 3).map((kind) => t(DONE_WORDS[kind]))

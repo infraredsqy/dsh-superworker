@@ -1,12 +1,11 @@
 /**
  * Assembly helpers shared by the three entry points (the plugin entry, the settings section, and
  * the two dispatch-center spots): the handful of methods reachable on the DSH plugin context, the
- * warning emitted when assembly goes wrong, and the boilerplate for "mount once the service arrives".
- *
- * Services are awaited with dynamic `ctx.inject([...])`: slots are declared by others at runtime,
- * and registering into an undeclared slot throws at load time. When unreachable, quietly do nothing
- * — this layer never breaks the plugin's `apply`; every throw inside `wire` is contained in its own
- * layer and leaves only a traceable record.
+ * warning emitted when assembly goes wrong, and the boilerplate for "mount once the service
+ * arrives". Services are awaited with dynamic `ctx.inject([...])` — slots are declared by others
+ * at runtime, and registering into an undeclared slot throws at load time — and when unreachable,
+ * quietly do nothing: this layer never breaks the plugin's `apply`; every throw inside `wire` is
+ * contained in its own layer and leaves only a traceable record.
  */
 
 /** The methods this layer needs from the plugin context. */
@@ -37,8 +36,6 @@ export function report(what: string, error: unknown): void {
  *
  * `what` is the name this assembly path calls itself: throws inside `wire` and throws from `inject`
  * itself are both reported under it.
- * @param ctx - The browser-half plugin context.
- * @param wire - How to wire up once services arrive; its throws do not escape.
  */
 export function injectAt(ctx: unknown, names: readonly string[], what: string, wire: (owner: unknown) => void): void {
   const holder = ctx as ClientContext | null | undefined

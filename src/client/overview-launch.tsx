@@ -1,23 +1,21 @@
 /**
  * The overview's standing corner: two doors, unfolded out of the shared launch corner
- * (`launch-corner.tsx`) the `指令` and `灵感` pages hang their own forms on, on the pane's
+ * (`launch-corner.tsx`) the Instructions (`view.notes`) and Sparks (`view.spark`) pages hang
+ * their own forms on, on the pane's
  * bottom-right edge, in every state the stage can be in.
  *
- * The corner is deliberately the panel's dumbest control. Each door opens one session whose first
+ * The corner is deliberately the panel's dumbest control: each door opens one session whose first
  * word is the bare skill invocation — the graph's (`/sw-route`) or the line's (`/sw-conduct`) — and
- * every question a setup or a start could ask (whether the graph needs drawing at all, which line
- * to drive) is that skill's own opening conversation, never a reading made here. A superworker may
- * run a second line while one runs, so no state of the record decides whether opening is allowed;
- * the one fact this corner reads is whether the record still holds a node that could ever be
- * worked, and that only greys the line's door: with nothing to work, a session that drives lines
- * has nothing to drive.
+ * every question a setup or a start could ask is that skill's own opening conversation, never a
+ * reading made here. A superworker may run a second line while one runs, so no state of the record
+ * decides whether opening is allowed; the one fact read here is whether the record still holds a
+ * node that could ever be worked, and that only greys the line's door.
  *
  * Collapsed it is one quiet disc, so an empty stage keeps its emptiness; a press stands the two
  * doors up over it, and a press anywhere else folds them back. Each door wears the invocation it
- * will open its session with — the slash, the skill, in the command face — so what a press starts
- * is read before the press, not after it. Both roads are presses, never a
- * hover — the reader is on a touch screen half the time, and a control that opens on hover has no
- * road there.
+ * opens the session with — slash, skill, command face — so what a press starts is read before the
+ * press. Both roads are presses, never a hover — the reader is on a touch screen half the time,
+ * and a control that opens on hover has no road there.
  */
 import * as React from 'react'
 import { LaunchCorner } from './launch-corner.tsx'
@@ -50,10 +48,6 @@ export function OverviewLaunch(props: {
               <circle cx="2.9" cy="9.2" r="1.3" fill="currentColor" />
               <circle cx="9.1" cy="9.2" r="1.3" fill="currentColor" />
             </svg>
-            {/* The door wears the invocation it will open the session with, slash and all, in the code
-             * face every command on this panel wears — the same word, the same spelling, the reader
-             * would type. It is the host half's own first sentence for this door, shown before the
-             * press instead of after it. */}
             <span className="superworker-ofab-word">{'/sw-route'}</span>
           </button>
           <button

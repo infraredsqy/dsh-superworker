@@ -28,15 +28,9 @@ function paneWord(t: Translate, id: string): string {
  * row uses, labelled with the view's own word, and the "this workspace has no record yet" sentence
  * in place of the body.
  *
- * The label is the word rather than a reference to the row's element: a view can now wait under
- * 更多 instead of standing in the row, and a `aria-labelledby` pointing at an element that is not on
- * the page is worse than no reference at all. The word is the same one that element prints, so the
- * two still say one thing.
- *
- * @param props - The view id (`overview`, `nodes`, `notes`, `issue`, `spark`, `config` — the tab row's own ids),
- *   whether the pane is the visible one, whether the workspace has no node record at all, what this
- *   pane's own sheet hangs on it beyond `superworker-pane`, whether it fills the frame's footprint, an
- *   extra region name for panes whose head is not the only thing naming them, and the body.
+ * The label is the word rather than a reference to the row's element: a view can wait folded under
+ * the More menu, and an `aria-labelledby` pointing at an element that is not on the page is worse
+ * than no reference at all.
  */
 export function PaneFrame(props: {
   readonly id: string
@@ -64,7 +58,7 @@ export function PaneFrame(props: {
         /* The pane's body draws behind the crash guard: a pane that cannot be drawn collapses to
          * one sentence in its own place, and the shell — the header, the tab row, the other panes —
          * lives on (`pane-boundary.tsx`). The guard sits inside the section, so a crashed pane
-         * keeps its `hidden` and its tab wiring; the sentence is this table's own approved word. */
+         * keeps its `hidden` and its tab wiring. */
         <PaneBoundary pane={props.id} active={props.active} said={t('panel.crashed')}>
           {props.children}
         </PaneBoundary>
@@ -76,16 +70,9 @@ export function PaneFrame(props: {
 /**
  * The submit loop the two floating corner forms share (park an idea, record a sentence): hold the
  * form while the write is in flight, refuse a blank sentence without writing anything, and clear the
- * reader's own fields plus fold the corner back only once the write landed. What differs between the
- * two forms is only their fields, which stay with each form.
- *
- * @param filled - Whether there is a sentence to send at all; a blank one takes the focus back to the
- *   field rather than spending a write.
- * @param focus - Where that focus goes (the form's own first field).
- * @param send - The write; `true` when it landed.
- * @param clear - Drop the reader's own words — done only on a landed write, so a refusal leaves them
- *   in place to be revised.
- * @param close - Fold the corner back, on the same landing.
+ * reader's own fields plus fold the corner back only once the write landed — a refusal leaves the
+ * words in place to be revised. What differs between the two forms is only their fields, which stay
+ * with each form.
  */
 export function useCornerForm(options: {
   readonly filled: boolean
@@ -115,15 +102,14 @@ export function useCornerForm(options: {
 
 /**
  * The press on a whole row: a row of cells is the way into its own conversation, and that activation
- * road is written once here — the role, the tab stop, the accessible name and the two keys — instead of
- * once per drawing that stands rows up. The row's hover title is not the press's: it is a reading, so
- * it rides the shell (`CellRow`'s `title`) and survives a row this machine cannot open.
+ * road is written once here — the role, the tab stop, the accessible name and the two keys. The
+ * row's hover title is not the press's: it is a reading, so it rides the shell (`CellRow`'s `title`)
+ * and survives a row this machine cannot open.
  *
  * Admission is the caller's (`admitted`): a row whose conversation this machine cannot open takes no
- * role, no focus and no pointer cursor, and does not pretend to be a control. The road itself is the
- * browser's own `click`, which a mouse, a pen, a finger and a keyboard all end at; Enter and Space
- * answer on the focused row, and only when the row itself holds the focus — a press on a control
- * inside the row is that control's, never the row's as well.
+ * role, no focus and no pointer cursor. The road itself is the browser's own `click`, which a mouse,
+ * a pen, a finger and a keyboard all end at; Enter and Space answer only when the row itself holds
+ * the focus — a press on a control inside the row is that control's, never the row's as well.
  *
  * @param label - The name a screen reader announces for a face whose own text does not name it.
  */
@@ -184,17 +170,15 @@ export function CellRow(props: {
 /**
  * A foldable section: the head switch, its figures row, and the folding state stand once here; the
  * callers contribute only their own head word, their own counts, and the rows under the head.
- * The folded state is controlled — the caller owns it, one boolean or one key in its own table, so a
- * pane that folds by a table of its own keeps that table.
+ * The folded state is controlled — the caller owns it, so a pane that folds by a table of its own
+ * keeps that table.
  *
  * The figures row (`figs`) stands at the head's right end; `null` stands none — a reading the
- * caller withdraws while the section is open carries its own class and hides itself (the list's
- * folded count does).
+ * caller withdraws while the section is open carries its own class and hides itself.
  *
  * `aside` is a control that stands on the head row but is not the fold: the head's own button stays
  * the fold and the aside renders beside it, so a press on it can never fold the section — the same
- * two-controls-one-row shape the chronicle's entries draw. Absent, the head button stands alone
- * exactly as it always has.
+ * two-controls-one-row shape the chronicle's entries draw.
  */
 export function FoldSection(props: {
   readonly title: React.ReactNode
@@ -229,14 +213,12 @@ export function FoldSection(props: {
 
 /**
  * A movable split: pointer dragging, keyboard stepping, double-click-to-default, and the aria value
- * all live in this one file; the three call sites (detail sidebar, settings column, issue-pool
- * split) contribute only their own measurement and bounds.
+ * all live in this one file; the three call sites contribute only their own measurement and bounds.
  *
  * Measurement is captured in two gains and one clamp: how much one pointer pixel changes the value
  * (`dragGain`), how much one arrow-key step changes it (`keyGain`, signed — it says which side's
- * edge is being moved); the computed number then passes through the caller's `clamp` onto the
- * bounds. Keyboard is ArrowLeft / ArrowRight for one step, Shift for a big step, Home / End for the
- * two ends.
+ * edge is being moved); the computed number then passes through the caller's `clamp`. Keyboard is
+ * ArrowLeft / ArrowRight for one step, Shift for a big step, Home / End for the two ends.
  */
 export function Grip(props: {
   readonly label: string
@@ -402,21 +384,20 @@ export function ModalShell(props: {
  * on the commit beat is routine), and handing over unaccepted characters as empty would make the
  * write side replace a just-recorded entry with "not set". Only when the reading's value changes
  * (written then read back, or changed elsewhere) does the box swap to the reading's copy. The commit
- * rule is supplied by the caller: this file only hands over the trimmed text and reads back whether
- * it was taken — a refused one puts the reading's copy back on the spot, so an invalid number never
- * squats in the box while nothing was written.
+ * rule is the caller's: this file only hands over the trimmed text and reads back whether it was
+ * taken — a refused one puts the reading's copy back on the spot, so an invalid number never squats
+ * in the box while nothing was written.
  *
- * The "unset" placeholder — worn when the reading holds no value — is spelled from the dictionary
- * like every other word here (`common.unset`), unless the caller states one of its own: a box whose
- * empty state is a value the engine carries says that value's word instead.
+ * The "unset" placeholder is spelled from the dictionary like every other word here
+ * (`common.unset`), unless the caller states one of its own: a box whose empty state is a value the
+ * engine carries says that value's word instead.
  *
- * With `stepper` the box grows hands: a minus and a plus flank it, joined into one control whose
- * face is the group's. A press takes one whole step from the box's own value, an empty box lands on
- * the row's floor (the native box's own habit), and the step commits at once — a refused step puts
- * the reading's copy back. The presses take no tab stop: the keyboard's road stays the box's own
- * ↑/↓, which the word still answers. The press also holds the focus
- * where it is (the mousedown is refused), so an uncommitted word in the box is never raced by a
- * blur-commit between the press and the step.
+ * With `stepper` the box grows hands: a minus and a plus flank it. A press takes one whole step
+ * from the box's own value, an empty box lands on the row's floor, and the step commits at once —
+ * a refused step puts the reading's copy back. The presses take no tab stop: the keyboard's road
+ * stays the box's own ↑/↓, which the word still answers. The press also holds the focus where it is
+ * (the mousedown is refused), so an uncommitted word in the box is never raced by a blur-commit
+ * between the press and the step.
  */
 export function CommitNumberInput(props: {
   /** How the reading's value prints; the box starts from it and returns to it. */
@@ -631,10 +612,10 @@ export interface LensRow {
  *
  * The pill's word answers to a press; the × beside a picked line's name hands the page back (absent
  * where the view has no way back at all). The popover's head and rows are the caller's readings — the
- * map stands its base lenses above its counted list, the settings page its 在办/已归档 groups — the
- * control owns the shape, and the list closes on Escape or a press anywhere outside it. A press
- * inside the list is the list's own (a row's pick) and stands: closing under a row's pointerdown
- * would unmount the row before its click could land.
+ * map stands its base lenses above its counted list, the settings page its in-progress/archived
+ * groups — the control owns the shape, and the list closes on Escape or a press anywhere outside it.
+ * A press inside the list is the list's own (a row's pick) and stands: closing under a row's
+ * pointerdown would unmount the row before its click could land.
  *
  * `anchor` decides how the list stands. `absolute` hangs it under the pill inside the view's own box
  * (the map's field keeps the list over its drawing). `fixed` pins it to the pill's measured viewport

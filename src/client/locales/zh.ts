@@ -19,7 +19,8 @@ export const zh = {
   /* ── The panel's identity ─────────────────────────────────────────────────────────────────── */
   /* Three words, one family: the wordmark over the panel is the product's own name, the row in
    * DSH's sidebar is where that panel sits, and the settings section is its knobs. The section
-   * deliberately reads 配置 rather than 设置 — the panel's own 设置 pane holds the project's knobs
+   * deliberately reads "configure" (the `settings.section` string below) rather than "settings"
+   * (the `view.config` string below) — the panel's own settings pane holds the project's knobs
    * from the record, and two objects must not share one word. */
   'brand.mark': 'SUPERWORKER',
   'seat.label': '超级工坊',
@@ -66,10 +67,12 @@ export const zh = {
   'gate.manual': '手动节点',
   'gate.checkpoint': '检查点',
 
-  /* ── 插件来源 ──────────────────────────────────────────────────────────────────────────────── */
-  /* 节点来源是插件写进记录的 `inserted_by` 身份词；这里的短词是它们的中性读法（quiet tag，一句话的
-   * 分量，绝不借用状态色）。四个身份词对应随包插件的落点身份，除此之外的来源统一读「自动」；人工
-   * 规划的节点根本没有来源，界面上不为它画任何词。 */
+  /* ── Plugin sources ────────────────────────────────────────────────────────────────────────── */
+  /* A node's source is the `inserted_by` identity word a plugin wrote into the record; the short
+   * words here are their neutral reading — a quiet tag, one sentence's weight, never a state
+   * color. The four identity words are the bundled plugins' landing identities; every other source
+   * reads as the `source.unknown` string below (automatic). A hand-planned node has no source at
+   * all, and the interface draws no word for it. */
   'source.review': '验收',
   'source.sw-split': '拆分',
   'source.sw-issue-repair': '修问题',
@@ -83,8 +86,9 @@ export const zh = {
   'issue.resolved': '已解决',
 
   /* ── The three states a spark can sit in ──────────────────────────────────────────────────── */
-  /* 转化 is what happens to a parked idea when it becomes graph work: the two closed words are the
-   * pair the platform switch names, and the open one is the negated form of the same verb. */
+  /* Promotion (the verb shared by the `spark.state.*` strings below) is what happens to a parked
+   * idea when it becomes graph work: the two closed words are the pair the platform switch names,
+   * and the open one is the negated form of the same verb. */
   'spark.state.open': '未转化',
   'spark.state.promoted': '已转化',
   'spark.state.dropped': '已放弃',
@@ -106,9 +110,10 @@ export const zh = {
   'spark.to.tip': '转到概览，聚焦{target}',
 
   /* ── The panel's own display controls ─────────────────────────────────────────────────────── */
-  /* 当前 is the session windows; 概览 is the record's own board — the map, the delivered past and
-   * the list, all drawn from one reading. Two pages, two words, and neither language may give them
-   * the one word. */
+  /* "Current" (the `view.overview` string below) is the session windows; "overview" (the
+   * `view.nodes` string below) is the record's own board — the map, the delivered past and the
+   * list, all drawn from one reading. Two pages, two words, and neither language may give them the
+   * one word. */
   'view.overview': '当前',
   'view.nodes': '概览',
   'view.notes': '指令',
@@ -118,8 +123,8 @@ export const zh = {
 
   /* The tab row itself: the name of the row, the menu the folded-away views wait in, and the two
    * moves that put one there or take it back. Each move's name carries the view it acts on, because
-   * three rows of "固定" beside three different views say nothing on their own to a reader who
-   * arrives at the fourth one by keyboard. */
+   * three rows of the `tabs.pin` string (pin) beside three different views say nothing on their
+   * own to a reader who arrives at the fourth one by keyboard. */
   'tabs.row.aria': '视图',
   'tabs.more': '更多',
   'tabs.more.aria': '更多视图',
@@ -229,8 +234,7 @@ export const zh = {
 
   /* ── The node board: one reading, three drawings ──────────────────────────────────────────── */
   /* The band over the drawings says which one is in front, and its right end counts what is in
-   * hand. The switch names the three drawings themselves — a line is read by asking for it, not by
-   * dressing it up as a state in a picker that no longer stands here. */
+   * hand. The switch names the three drawings themselves. */
   'board.mode.aria': '这一页怎么画',
   'board.mode.map': '地图',
   'board.mode.milestones': '成就',
@@ -250,9 +254,12 @@ export const zh = {
   'map.refresh.aria': '重新读一遍',
   'map.card.aria': '{node} 的会话',
   'map.card.go': '再按一下去这条会话',
-  /* 画布左上角的镜头浮层：胶囊说这张图现在站在哪个镜头上（近期 / 全部 / 某条管线的名字），展开后
-   * 上半是两个基础镜头，下半是管线清单——在办的在前，已归档的在后，右侧数字是这条管线的节点数。
-   * 聚焦某条管线时，胶囊名旁多一枚 ×，把它按下去就退回基础镜头。 */
+  /* The lens overlay at the canvas's top-left corner: the pill says which lens the drawing stands
+   * on (recent / all / a pipeline's name — the first two are the `map.lens.recent` and
+   * `map.lens.all` strings below); opened, its upper half is the two base lenses and its lower
+   * half the pipeline list — in-play first, archived after, the number at the right end being the
+   * pipeline's node count. With a pipeline picked, a × appears beside the pill's name; pressing it
+   * returns to the base lens. */
   'map.lens.pill.aria': '地图镜头',
   'map.lens.pop.aria': '镜头与管线',
   'map.lens.modes.aria': '基础镜头',
@@ -261,36 +268,47 @@ export const zh = {
   'map.lens.clear.title': '退回基础镜头',
 
   /* ── The achievements drawing ─────────────────────────────────────────────────────────────── */
-  /* 里程碑这一画是「过去交付了什么」的那一画：一条已归档管线在编年史轴上占一条，最新交付的排最前。条目头上
-   * 的数字带单位说它收了几个节点，时刻是其中最后一次交付，时长是这条管线走过这些节点时记录到的秒数之和；
-   * 记录没写就不画，绝不填 0。展开后的行就是清单里那些行，可点的仍然去会话。
+  /* The milestones drawing is the "what was delivered in the past" one: an archived pipeline takes
+   * one entry on the chronicle axis, newest delivery first. The figure on an entry's head, with its
+   * unit, says how many nodes the line took in; the moment is the last of those deliveries; the
+   * duration is the seconds the pipeline was recorded taking over those nodes. What the record does
+   * not write is not drawn — never filled with 0. An entry's opened rows are the list's own rows,
+   * and a press on one still goes to the session.
    *
-   * 条目头上还有第二个入口「查看拓扑」：那一条管线自己在地图上的样子。它与折叠是同一行上的两个控件，
-   * 所以按下它不会顺手把条目展开或收起。 */
+   * An entry's head also holds a second way in, the `milestones.topology` string below (view
+   * topology): that pipeline's own picture on the map. It and the fold are two controls on one
+   * row, so pressing it never folds the entry with it. */
   'milestones.empty': '这份记录里还没有已归档的里程碑。',
   'milestones.list.aria': '已归档里程碑',
   'milestones.nodes.one': ' 个节点',
   'milestones.nodes.other': ' 个节点',
   'milestones.topology': '查看拓扑',
-  /* 编年史上方的铭牌：项目自己的三项总数，每个数字后面跟它的单位。第二项说这批交付收了几个节点，
-   * 第三项说这段时间是在多少个节点上量到的 —— 两者是同一批东西，所以第二项用什么词，第三项就用什么
-   * 词，一块铭牌上不出现两个叫法。
+  /* The plaque above the chronicle: the project's own three totals, each number followed by its
+   * unit. The second item says how many nodes this batch of deliveries took in; the third says over
+   * how many nodes that time was measured — the same batch of things, so both items use the same
+   * word, and one plaque never carries two names for them.
    *
-   * 第三项的措辞分两种：整份记录每一个已交付的节点都量到了时长时，那个数是这个项目自己的时间，用
-   * 「累计运行」；只要有节点没量到，那个数就只是量到的那几格的合计，必须说清是「已测 N 个节点」——
-   * 不能拿子集的合计去顶全量的口吻，也不能按「条」计：一条线可以只量到自己的一部分节点。全部都没量到
-   * 时这一项整条不画，两种说法都不出现。 */
+   * The third item has two wordings. When every delivered node in the record was measured, the
+   * number is the project's own time and reads as the `milestones.plate.seconds` string below
+   * (cumulative running); as soon as any node went unmeasured, the number is only the sum over the
+   * measured cells and must say so — the `milestones.plate.seconds.measured` string below
+   * (measured over N nodes). A subset's sum never speaks in the whole's voice, and it is never
+   * counted in pipelines: a line may have had only part of its nodes measured.
+   * When nothing was measured the whole item is not drawn, and neither wording appears. */
   'milestones.plate.achievements.one': ' 项成就',
   'milestones.plate.achievements.other': ' 项成就',
   'milestones.plate.seconds': ' 累计运行',
   'milestones.plate.seconds.measured': ' 已测 {nodes} 个节点合计',
 
   /* ── The list ─────────────────────────────────────────────────────────────────────────────── */
-  /* 明细按管线（Cycle）组织，完整呈现全部节点：在办管线置顶展开，已归档管线按最近交付倒序
-   * 折在下方，无归属的孤立格收在末尾一组。折起时组头右侧的数字带单位说这一组还收着几格；
-   * 已归档管线的组头同时说出它最后一次交付的时刻。组头还有第二个入口「查看地图」：那条管线
-   * 自己在地图上的样子——它与折叠是同一行上的两个控件，所以按下它不会顺手把这一组展开或收起。
-   * 末尾一组的名字就是页首那道未归属门的词：同一件事，说同一个词。 */
+  /* The detail list is organized by pipeline and shows every node: in-play pipelines stand
+   * expanded at the top, archived ones stay folded below in newest-delivery order, and unowned
+   * adrift cells gather into a group at the end. Folded, the figure at a group head's right end,
+   * with its unit, says how many cells the group still holds; an archived pipeline's group head
+   * also says the moment of its last delivery. The group head also holds a second way in, the
+   * `detail.map` string below (view map): that pipeline's own picture on the map — it and the fold
+   * are two controls on one row, so pressing it never folds the group with it. The end group's
+   * name is the unassigned gate's word from the page head: one thing, one word. */
   'detail.folded.cells.one': ' 格',
   'detail.folded.cells.other': ' 格',
   'detail.map': '查看地图',
@@ -499,7 +517,7 @@ export const zh = {
   /* ── How a span reads ────────────────────────────────────────────────────────────────────── */
   /* The unit the model measured, said in this language's own hand: the hours and the minutes left
    * past them, the minutes and the seconds left past them, or the smaller unit alone when nothing
-   * is left past it. No verb stands beside the number — no "已运行" — because a window putting a
+   * is left past it. No verb stands beside the number — no "has run" — because a window putting a
    * number on its own title line has already said what the number is about. */
   'span.hours-minutes': '{hours}小时{minutes}分',
   'span.hours': '{hours}小时',
@@ -508,9 +526,11 @@ export const zh = {
   'span.seconds': '{seconds}秒',
 
   /* ── How long ago reads ──────────────────────────────────────────────────── */
-  /* 在办两处的时间读数说「多久以前」：模型量出最大一档的年龄（月按 30 天、年按 365 天，不带零头），
-   * 这里只说它。不足一分钟没有数字，读「刚刚」。中文的语序是相对短语在前，转变动词挂在后面——
-   * 四个动词说清这个时刻是哪件事：写进计划、被接手、交付、挂起。 */
+  /* The in-play time readings say "how long ago": the model measures the age at its largest unit
+   * (a month as 30 days, a year as 365, no remainder) and this table only says it. Under a minute
+   * there is no number — it reads as the `age.now` string below (just now). Chinese puts the
+   * relative phrase first and hangs the transition verb after it; the four verbs say which event
+   * the moment was: added to the plan, taken over, delivered, shelved. */
   'age.now': '刚刚',
   'age.minutes.one': '{count}分钟前',
   'age.minutes.other': '{count}分钟前',
@@ -549,8 +569,9 @@ export const zh = {
   'overview.mode.auto': '自动',
   /* The feed's own row words. `input` names the prompt the conversation was handed — the one row that
    * is not the conversation's, drawn so the reply has something above it to reply to. It reads as the
-   * action word the others are, never as a verb of the reader's: it says what this line is, the way
-   * `思考` and `输出` do. */
+   * action word the others are, never as a verb of the reader's: it says what this line is, the
+   * way the `overview.row.think` ("thinking") and `overview.row.output` ("output") strings below
+   * do. */
   'overview.row.input': '输入',
   'overview.row.think': '思考',
   'overview.row.read': '读取',
@@ -583,8 +604,8 @@ export const zh = {
   /* A step said in one line. Every word below is DSH's own — `message.stepProcess.*` in `ui-chat`'s
    * locale table — quoted as it stands, so a collapsed step in the harness's conversation and a step
    * on this stage say the same thing. `done` is what a finished step did; `run` is what the step being
-   * worked is on. The one deviation is `done.subagents`: this panel calls a dispatch 派出, and its
-   * full feed has said so since the row existed.
+   * worked is on. The one deviation is `done.subagents`: this panel calls a dispatch the word at
+   * `overview.row.dispatch` below (dispatched).
    *
    * The four pieces under them are DSH's join and not words of this panel's: `joinTwo` binds two
    * categories, `shared` is the prefix two labels elide when both open with it, `comma` joins three,
@@ -697,7 +718,8 @@ export const zh = {
   /* ── The Quick Start tour's stage ─────────────────────────────────────────────────────────── */
   /* The six screens the tour card draws above its words: the mini-panel each one is about, the
    * labels inside it, and the last screen's own little conversation. Words the panel already speaks
-   * elsewhere (the four view tabs, `检查点`, `已交付`) are asked for under those keys, not here. */
+   * elsewhere (the four view tabs, the checkpoint word at `gate.checkpoint`, the delivered word at
+   * `state.done`) are asked for under those keys, not here. */
   'tour.stage.welcome.node1.label': '说出想法',
   'tour.stage.welcome.node1.sub': '一句话就够',
   'tour.stage.welcome.node2.label': '拆成计划，自己往下推',

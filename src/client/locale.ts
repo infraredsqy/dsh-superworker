@@ -3,22 +3,18 @@
  * one word.
  *
  * DSH already owns the language preference — its settings page has a Language row, it remembers the
- * choice in the Host's user-settings document, and it falls back to the browser's own language and
- * then to English. A plugin does not need a second mechanism for any of that: it registers its
- * dictionaries under a namespace and binds a translate function. So this file registers the panel's
- * lookup tables with `ctx.locale` and binds through it when that service is there, and serves the
- * bundled fallback table when it is not.
+ * choice, and it falls back to the browser's own language and then to English. A plugin needs no
+ * second mechanism: this file registers the panel's lookup tables with `ctx.locale` and binds a
+ * translate function through it when that service is there, and serves the bundled fallback table
+ * when it is not.
  *
- * The fallback is not a stub. Deployments without the locale service (an older DSH, a test harness,
- * a stand-alone panel) get Chinese, read straight from the bundled table. That keeps every word on
- * the panel defined in every deployment — a missing service degrades the feature, never the copy.
+ * The fallback is not a stub: deployments without the locale service (an older DSH, a test harness,
+ * a stand-alone panel) get the bundled table's own language, so every word on the panel is defined
+ * in every deployment — a missing service degrades the feature, never the copy.
  *
- * The port stands on the same store skeleton as `prefs.ts` (`store.ts`): a snapshot that only
- * changes identity when something truly changed, a `subscribe`, and a module-level default so a
- * component is readable before anything attached. What is this port's own is the folding (which
- * language is in force, and which translator reads it). This file stays `.ts` and builds its
- * components with `React.createElement`: Node loads `.ts` directly for the unit tests and rejects
- * `.tsx`, and this module is on the import path of the files those tests do load.
+ * The port stands on the same store skeleton as `prefs.ts` (`store.ts`). This file stays `.ts` and
+ * builds its components with `React.createElement`: Node loads `.ts` directly for the unit tests
+ * and rejects `.tsx`, and this module is on the import path of the files those tests do load.
  */
 import * as React from 'react'
 import { WORD_TABLES, zh, type WordKey } from './locales/index.ts'
@@ -27,9 +23,8 @@ import { createStore, upstreamBinding } from './store.ts'
 /**
  * The namespace this panel's lookup tables register under in DSH's locale service.
  *
- * It names the feature and nothing else; DSH keys its dictionary registry by it. Distinct from the
- * settings namespace (`SETTINGS_NAMESPACE`), which is a different registry in a different service —
- * the two are allowed to share a word without colliding.
+ * Distinct from the settings namespace (`SETTINGS_NAMESPACE`), a different registry in a different
+ * service — the two are allowed to share a word without colliding.
  */
 export const LOCALE_NS = 'superworker'
 
@@ -125,7 +120,6 @@ function bundledAt(locale: string): Translate {
  * panel stays in force, so a build that adds words would print their lookup names until the page is
  * reloaded from scratch. DSH answers a key it has no word for with the key itself, which is exactly
  * the signal to read here — the panel keeps speaking its bundled copy instead of showing `a.b.c`.
- * @param bind - The service's own translator for this namespace.
  */
 function boundAt(bind: (key: string) => string, activeAt: () => string): Translate {
   return (key, params) => {

@@ -1,26 +1,23 @@
 /**
  * The map's drawing and its camera, as pure functions: no DOM, no React, no clock of its own.
  *
- * The reading comes in whole (nodes + edges) and one placement comes out: which columns there are,
- * where each card sits, what each card owes and what owes it. The camera is the second half — where
- * the drawing stands in a viewport of a given size — and is likewise arithmetic over a placement,
- * so both halves are measured without a browser.
+ * The reading comes in whole (nodes + edges) and one placement comes out — which columns there are,
+ * where each card sits, who owes whom — and the camera is arithmetic over that placement, so both
+ * halves are measured without a browser.
  *
- * Why a placement rather than a force simulation: the same record must give the same picture on
- * every open. The record is split into its dependency islands first and each island is laid out on
- * its own, then the islands are packed as blocks: two cards that owe one another cannot be separated
- * by cards that have nothing to do with them, which is the one thing a reader needs from this
- * drawing. A simulation would drift with every frame, and a reader comparing two sessions would be
- * comparing two layouts.
+ * A placement rather than a force simulation, so the same record gives the same picture on every
+ * open: the record is split into its dependency islands, each island is laid out on its own, and
+ * the islands are packed as blocks — two cards that owe one another cannot be separated by cards
+ * that have nothing to do with them.
  *
- * A delivered line is no card of its own on this page any more: which cells stand here at all is
- * the lens's question ({@link lensNodesOf}) and it is answered before the placement, so the lens and
- * the geometry stay apart — the lens answers "what stands on the page", the placement answers "where".
+ * Which cells stand on the page at all is the lens's question ({@link lensNodesOf}), answered
+ * before the placement, so the lens and the geometry stay apart — the lens answers "what stands on
+ * the page", the placement answers "where".
  */
 import type { CycleReading, NodeReading, ProjectReading } from '../model/index.ts'
 import { belongsTo, byDelivery, depthsOf, ownersOf, rankOf, readMilestones } from '../model/index.ts'
 
-/** One card's box, in canvas pixels. The sheet draws it from these two numbers, so they are stated once. */
+/** One card's box, in canvas pixels. */
 export const CARD_W = 380
 export const CARD_H = 96
 
@@ -36,15 +33,15 @@ export const ISLAND_GAP = 160
 export const BAND_GAP = 220
 
 /**
- * How wide one shelf may get before the next island starts a new one. Wide enough for the widest
- * islands this record draws plus one more; past it the overview's shape turns into a ribbon that says
- * nothing about the work, and the reader scrolls sideways for one lonely card.
+ * How wide one shelf may get before the next island starts a new one: wide enough for the widest
+ * islands this record draws plus one more. Past it the overview turns into a sideways ribbon that
+ * says nothing about the work.
  */
 export const SHELF_LIMIT = 6600
 
 /**
  * How many cards one page draws at most: the triage order's first N, then the focus's own
- * neighbours. A ceiling on what this page can be asked to draw, not on what it can read.
+ * neighbours. A ceiling on what this page draws, not on what it can read.
  */
 export const CAP = 1000
 
@@ -67,8 +64,8 @@ const FOCUS_MARGIN = 48
 
 /**
  * How long a column may get before the ordering drops the adjacent-swap pass and keeps only the
- * barycentre order. The swap pass is what untangles a small crowded column; past this size it is the
- * barycentre alone that decides, and the swaps would only cost time.
+ * barycentre order: the swap pass untangles a small crowded column, but past this size the
+ * barycentre alone decides and the swaps would only cost time.
  */
 const TRANSPOSE_LIMIT = 40
 
@@ -94,9 +91,9 @@ export interface View {
 }
 
 /**
- * One wire of the drawing: who owes whom. Stated as two ends rather than as a graph edge, because
- * the lens filters the cells before the placement and a wire is only drawn when both of its ends
- * are still on the page.
+ * One wire of the drawing: who owes whom, as two ends rather than a graph edge — the lens filters
+ * the cells before the placement, and a wire is drawn only when both of its ends are still on the
+ * page.
  */
 export interface Wire {
   readonly from: string
@@ -104,10 +101,10 @@ export interface Wire {
 }
 
 /**
- * The two base lenses the drawing stands on, as the reader names them: 「近期」 keeps the page on the
- * work that is still moving (or, once nothing is, on what was delivered last), 「全部」 takes the
- * record whole. The pick is remembered in the settings document like the tab is; which single line
- * is picked is the pane's own state and never is.
+ * The two base lenses, as the reader names them: "recent" keeps the page on the work still moving
+ * (or, once nothing is, on what was delivered last), "all" takes the record whole. The base is
+ * remembered in the settings document like the tab is; which single line is picked is the pane's
+ * own state and is never remembered.
  */
 export type LensBase = 'recent' | 'all'
 
@@ -117,33 +114,28 @@ export const LENS_BASES: readonly LensBase[] = ['recent', 'all']
 /**
  * How many cards the recent lens draws once everything is delivered: the delivered lines are walked
  * back, newest first, until about this many cards stand on the page. A budget on what one page
- * draws, not on what it can read — 「全部」 is one press away in the lens.
+ * draws, not on what it can read — "all" is one press away in the lens.
  */
 export const RECENT_BUDGET = 30
 
 /**
  * Which cells stand on the page at one lens.
  *
- * A picked line is answered first, and whole: the reader asked for that line's drawing, so every
- * cell it colors in or holds is here, whatever its state — a lens that dropped half of the line it
- * was asked for would be no read. A line the record wrote no coloring for — an older delivered
- * line, whose cells are stated by the `path[]` it walked instead of a `nodes` set — is read off the
- * milestones' own attribution, the one reading the achievements card is built on: the topology ask
- * and the card name one and the same set of cells, and a line that predates the subgraph schema
- * still draws whole.
+ * A picked line is answered first, and whole: every cell it colors in or holds is here, whatever
+ * its state — a lens that dropped half of the line it was asked for would be no read. A line the
+ * record wrote no `nodes` set for (an older delivered line that states its cells by the `path[]`
+ * it walked) is read off the milestones' own attribution, the same reading the achievements card
+ * is built on, so it still draws whole.
  *
- * With no line picked, 「全部」 is the record as it stands. 「近期」 reads the page the way the
- * reader reads the day: while anything is still moving — a line not archived, or a cell no line
- * colors in and none holds that has not come out — the page is exactly that work, the lines' cells
- * whole and the adrift ones that still owe something. A line in play that colors nothing in and
- * holds nothing (one declared just now, its subgraph empty) is no day's work: an answer of no
- * cells falls to the delivered walk below rather than standing an empty page under the word 「近期」.
+ * With no line picked, "all" is the record as it stands. "Recent" is the day's work: while
+ * anything is still moving — a line not archived, or an adrift cell that has not come out — the
+ * page is exactly that work. A line in play that colors nothing in and holds nothing is no day's
+ * work: it falls to the delivered walk below rather than standing an empty page.
  *
- * Once everything has come out, the page walks back through the delivered lines, newest delivery
- * first, taking each line whole until the budget is met. The newest line is always taken, and a line
- * is never cut in half: half a pipeline's drawing would say nothing about its shape. Cells no line
- * owns stay off the page there — the budget is spent on the lines that delivered, and 「全部」 is
- * where an unowned cell is looked for.
+ * Once everything is delivered, the page walks back through the delivered lines, newest delivery
+ * first, taking each line whole until {@link RECENT_BUDGET} is met. The newest line is always
+ * taken, and a line is never cut in half: half a pipeline's drawing says nothing about its shape.
+ * Cells no line owns stay off the page — "all" is where they are looked for.
  */
 export function lensNodesOf(project: ProjectReading, base: LensBase, scope: string | null): readonly NodeReading[] {
   if (scope !== null) {
@@ -177,10 +169,8 @@ export function lensNodesOf(project: ProjectReading, base: LensBase, scope: stri
 }
 
 /**
- * Whether a line of the drawing is one of the work's lines: the lens list reads the cycles in this
- * order — the ones still in play first, in the record's own order, then the delivered ones, newest
- * delivery first — so the row a reader is looking for stands where the page's own reading puts it.
- * @param project - The reading at one moment; its cycles and cells are the whole input.
+ * The lens list's rows, in the order the page reads them: the lines still in play first, in the
+ * record's own order, then the delivered ones, newest delivery first.
  */
 export function lensRowsOf(project: ProjectReading): readonly {
   readonly cycle: CycleReading
@@ -232,13 +222,9 @@ export interface PlaceInput {
 
 /**
  * The triage order: rank first, the more recent moment next, and the record's own order last so
- * that two cards of one rank and one moment never swap places between opens.
- *
- * The rank is the model's ({@link rankOf}: an order over the one bucket), and the moment is the
- * reading's own `stampAt`: which moment of a card is news is judged in the model, not here. What is
- * this page's own rule is the consequence — open work outranks delivered work. The map answers "what
- * wants a hand now"; a page whose first column is 155 delivered cards answers yesterday's question
- * in yesterday's order, and the four cards that still owe someone something read as the tail.
+ * that two cards of one rank and one moment never swap places between opens. Rank and moment are
+ * the model's judgment ({@link rankOf}, the reading's own `stampAt`); this page's own rule is the
+ * consequence — open work outranks delivered work, because the map answers "what wants a hand now".
  */
 export function rankedOf(nodes: readonly NodeReading[]): readonly NodeReading[] {
   const recordOrder = new Map(nodes.map((node, index) => [node.id, index]))
@@ -269,9 +255,9 @@ function neighboursOf(edges: readonly Wire[]): {
 /**
  * The islands of the drawing: one set per connected component of the dependency edges.
  *
- * A card that owes nothing and is owed nothing is an island of one. That is not a degenerate case:
- * an item nobody has linked yet is exactly the work that is waiting for someone to say where it
- * belongs, and it belongs on the page on its own rather than hung off a stranger's row.
+ * A card that owes nothing and is owed nothing is an island of one — not a degenerate case: an item
+ * nobody has linked yet is exactly the work waiting for someone to say where it belongs, and it
+ * belongs on the page on its own.
  */
 function islandsOf(ids: readonly string[], edges: readonly Wire[]): string[][] {
   const parent = new Map(ids.map((id) => [id, id]))
@@ -304,8 +290,8 @@ function islandsOf(ids: readonly string[], edges: readonly Wire[]): string[][] {
 
 /* Islands are laid out on their own, so "how deep inside this island" is asked of one island at a
  * time: the model's longest-path walk ({@link depthsOf}) with the island's members as the universe.
- * A prerequisite the island is not drawing is skipped there, which is what the columns mean — how
- * far from this island's left edge a card stands, not how far down the whole record it is. */
+ * A prerequisite the island is not drawing is skipped — a column measures distance from this
+ * island's left edge, not from the whole record's. */
 
 /** The middle of a set of rows, or `null` when the card has no neighbour to follow. */
 function medianOf(values: readonly number[]): number | null {
@@ -339,12 +325,10 @@ function clusterBefore(left: string | undefined, right: string | undefined): num
  * Lay one island out in its own columns and rows, from its own top-left corner.
  *
  * Columns are depth, as everywhere on this page: a card stands one column right of its deepest
- * prerequisite. Rows are the thing this island is free to decide: the order is seeded by the cycle
- * each card belongs to and then by the triage, and straightened by alternating passes over the
- * neighbours, and every card then takes the median row of its neighbours, held inside the room its
- * own column leaves it. That second pass is a coordinate descent on the total vertical wire length,
- * so it can only shorten the island, and a solved row is why two cards that owe one another end up
- * on one line instead of on whatever rows the triage happened to hand them.
+ * prerequisite. Rows are what the island is free to decide: seeded by cycle and triage, straightened
+ * by alternating passes over the neighbours, then every card takes the median row of its neighbours
+ * inside the room its column leaves — a coordinate descent on total vertical wire length, so it can
+ * only shorten the island, and a solved row is why two cards that owe one another end up on one line.
  */
 function layoutIsland(
   members: readonly string[],
@@ -366,8 +350,6 @@ function layoutIsland(
     ;(layers[at] as string[]).push(id)
   }
 
-  /* The order: seed by the triage, then let each column follow the mean position of its neighbours,
-   * alternating direction, taking any adjacent swap that removes a crossing. */
   const position = new Map<string, number>()
   const sync = (layer: readonly string[]): void => {
     const span = Math.max(1, layer.length - 1)
@@ -406,10 +388,8 @@ function layoutIsland(
   }
   const transpose = (layer: string[], other: readonly string[] | undefined): void => {
     if (other === undefined) return
-    /* The adjacent-swap pass costs one crossing count per pair, and a crossing count is quadratic in
-     * the layer, so a long column makes it cubic. Past {@link TRANSPOSE_LIMIT} the barycentre order
-     * is the whole ordering: it is the pass that does the work at that size, and a layoff of a second
-     * on every open is not worth the last few crossings. */
+    /* Crossing counts are quadratic per pair and cubic in the layer; past {@link TRANSPOSE_LIMIT}
+     * the barycentre order is the whole ordering. */
     if (layer.length > TRANSPOSE_LIMIT) return
     for (let i = 0; i + 1 < layer.length; i += 1) {
       const before = crossings(layer, other)
@@ -426,11 +406,11 @@ function layoutIsland(
     }
   }
 
-  /* The seed order: one line's cells take one run of rows on a layer, so the record's own subgraphs
-   * read as runs instead of interleaving with one another; the runs go by the cycle's id (the same
-   * order on every open, whatever the cells' states are doing), and a card no line claimed tails
-   * the layer — it belongs to no run. The triage rank orders within a run. Every pass after this is
-   * the soft half: a card with wires follows its neighbours, so this is a seed and not a cage. */
+  /* The seed order: one line's cells take one run of rows on a layer, so the record's subgraphs
+   * read as runs instead of interleaving; runs go by cycle id (the same order on every open), a
+   * card no line claimed tails the layer, and triage rank orders within a run. Every pass after
+   * this is the soft half — a card with wires follows its neighbours — so this is a seed, not a
+   * cage. */
   for (const layer of layers) {
     layer.sort((left, right) => clusterBefore(cluster.get(left), cluster.get(right))
       || (rank.get(left) ?? 0) - (rank.get(right) ?? 0))
@@ -509,9 +489,8 @@ function layoutIsland(
   const cost = (): number => wires.reduce((sum, edge) => sum + Math.abs((row.get(edge.to) ?? 0) - (row.get(edge.from) ?? 0)), 0)
   resetRows()
   solveRows(ROW_ROUNDS)
-  /* Re-ordering the columns against the rows the solver found, then solving again, is what lets a
-   * crowded island untangle itself instead of keeping the order its seed gave it. Three rounds, and
-   * the cheapest drawing of the four is the one kept. */
+  /* Re-ordering the columns against the rows the solver found, then solving again, lets a crowded
+   * island untangle itself; the cheapest of the drawings is the one kept. */
   let best = { cost: cost(), rows: new Map(row) }
   for (let round = 0; round < OUTER_ROUNDS; round += 1) {
     orderByRows()
@@ -550,13 +529,12 @@ function layoutIsland(
  * Place the drawing.
  *
  * The record is cut into its dependency islands, each island is laid out on its own, and the islands
- * are packed as blocks. The horizontal axis inside an island is one the record really has — a card
- * stands one column right of its deepest prerequisite — and the vertical axis is typography. What
- * the packing changes is that the two axes now describe one island at a time: an island's rows are
- * not lent to another island's cards, so a chain reads as a chain however much unrelated work the
- * record holds.
+ * are packed as blocks: inside an island the horizontal axis is one the record really has (a card
+ * stands one column right of its deepest prerequisite) and the vertical axis is typography, and an
+ * island's rows are not lent to another island's cards — a chain reads as a chain however much
+ * unrelated work the record holds.
  *
- * Islands that still hold open work stand above the finished ones. The page is read from the top
+ * Islands that still hold open work stand above the finished ones: the page is read from the top
  * left, and the top of the page is where someone is wanted.
  */
 export function place(input: PlaceInput): Placement {
@@ -606,8 +584,8 @@ export function place(input: PlaceInput): Placement {
       || right.width * right.height - left.width * left.height)
 
   /* Shelves: open islands take the top ones, finished islands fill the rest. A shelf holds one kind
-   * only — a delivered island sitting in an open island's shelf would lend the live work a row it is
-   * not part of, which is the whole thing this placement is avoiding. */
+   * only — a delivered island in an open island's shelf would lend the live work a row it is not
+   * part of. */
   const shelves: Island[][] = []
   let shelf: { width: number; open: boolean; items: Island[] } | null = null
   for (const island of islands) {
@@ -669,20 +647,15 @@ export function wirePath(from: Point, to: Point): string {
 }
 
 /**
- * The cards the page draws but does not stand on: what 「全部」 holds and 「近期」 leaves out.
+ * The cards the page draws but does not stand on: what "all" holds and "recent" leaves out.
  *
- * The reading is 「近期」's own answer, taken whatever lens the page is on: which cells the day stands
- * on is a fact of the record, not of the view the page happens to be read through, so a card does not
- * change rank when the reader presses 「全部」 — what changes is that the wider lens draws the cards
- * the narrow one leaves out, and those are the ones that must not take the page's attention. The
- * delivered past is the bulk of them: a cell that has become an achievement is read again in the
- * achievements view and in its own detail, not shouted on a drawing of the day.
+ * The reading is "recent"'s own answer, whatever lens the page is on: which cells the day stands on
+ * is a fact of the record, so a card does not change rank when the reader presses "all" — the wider
+ * lens draws the cards the narrow one leaves out, and those must not take the page's attention.
  *
- * Two cards are never behind the day. A gate, because a cell that wants a person wants one wherever
- * it stands — the record's own judgment outranks the lens. And nothing at all under a picked line,
- * because the reader asked for that line whole, its finished cells included. A stranded claim is the
- * client's reading of a live session rather than a fact of the record, so it is left out where it is
- * known.
+ * Two cards are never behind the day: a gate, because a cell that wants a person wants one wherever
+ * it stands; and nothing at all under a picked line, because the reader asked for that line whole,
+ * its finished cells included.
  */
 export function behindOf(project: ProjectReading, scope: string | null): ReadonlySet<string> {
   if (scope !== null) return new Set()
@@ -698,11 +671,10 @@ export function behindOf(project: ProjectReading, scope: string | null): Readonl
 /**
  * How loudly each card speaks on this page.
  *
- * `lit` is the reading the page is about; `ahead` is the one step below it, and exists only once a
- * line is picked. No card outside a picked line wears a frame: a frame is this card's own state, and
- * a reader who asked for one line would otherwise hear every other line's state just as loudly. So
- * the ranks are carried by ink and ground instead — the picked line in full, the work no line has
- * picked up yet in the middle (it is still the future this line may lead to), everything else dim.
+ * `lit` is the reading the page is about; `ahead` is one step below it and exists only once a line
+ * is picked. No card outside a picked line wears a frame — a frame is this card's own state — so
+ * the ranks are carried by ink and ground instead: the picked line in full, the work no line has
+ * picked up yet in the middle, everything else dim.
  */
 export interface Emphasis {
   /** Full ink: the focus's ring, or every card the picked line owns — the one in its hand included. */
@@ -714,19 +686,15 @@ export interface Emphasis {
 /**
  * What the page holds in ink, at one scope.
  *
- * With the whole workspace in scope, this is the focus and its ring plus every gate: the triage's own
- * reading. With one line picked, the line's own cards are the reading, and a gate on another line is
- * not: the reader asked for this line. The one exception is the card the reader pressed — it stays in
- * ink wherever it belongs, because a press that changes nothing on the card the reader is looking at
- * would be a control that does not answer.
+ * With the whole workspace in scope: the focus and its ring plus every gate — the triage's own
+ * reading. With one line picked: the line's own cards, and a gate on another line is not — except
+ * the card the reader pressed, which stays in ink wherever it belongs, because a press that changes
+ * nothing on the card being looked at would be a control that does not answer.
  *
- * A spotlight is the reader pointing at a line rather than picking one: every cell the line owns or
- * holds takes ink and the rest step back, with no "ahead" of its own — a pointing hand asks where a
- * line's cells stand, not what the next work is. Membership is the same `ownersOf` answer the card's
- * own tag prints, so what lights is exactly what the tag names. A spotlight that lights nothing —
- * the line is not on this page (under one scope its cells were filtered away), or the reading moved
- * on while the pointer rested — says nothing about the page, and the page keeps its own reading
- * rather than dimming into an empty answer.
+ * A spotlight is pointing at a line rather than picking one: every cell the line owns or holds takes
+ * ink, with no "ahead" of its own, and membership is the same `ownersOf` answer the card's own tag
+ * prints. A spotlight that lights nothing — the line is not on this page — says nothing about the
+ * page, which keeps its own reading rather than dimming into an empty answer.
  */
 export function emphasisOf(placement: Placement, focus: string | null, scope: string | null, spotlight: string | null = null): Emphasis {
   if (spotlight !== null) {
@@ -788,13 +756,9 @@ export interface Bounds {
 
 /**
  * Where a camera the reader moves may stand: the drawing's own edges, or as far as it takes to put
- * the first or last card on either axis in the middle of the viewport.
- *
- * The second term is the whole point. A drawing taller than its viewport has its first card a short
- * way down, and holding the camera at the drawing's edge leaves that card permanently above the
- * middle: the reader pulls and the page stops. Letting the drawing travel until its edge card is
- * centred is what makes every card reachable without a zoom-out-and-back-in dance, and the term is
- * scaled by the camera, so zoomed in it is a small part of the viewport and zoomed out it is a nudge.
+ * the first or last card on either axis in the middle of the viewport. That second term is what
+ * makes every card reachable without a zoom-out-and-back-in dance; it is scaled by the camera, so
+ * zoomed in it is a small part of the viewport and zoomed out it is a nudge.
  *
  * A card is a box, not a point: the reach is measured to its centre, and never past the middle of
  * the viewport — a wide viewport does not hand the drawing a half-screen of travel for free.
@@ -859,43 +823,29 @@ export function fitView(size: Size, placement: Placement): View {
  * The camera at the focus: the focused card itself in the middle of the viewport, at
  * {@link FOCUS_SCALE}.
  *
- * The card is aimed at, not its ring: a ring is one prerequisite and three dependents as often as it
- * is symmetrical, so aiming at its middle leaves the card the reader pressed standing wherever the
- * arithmetic happens to put it — and the same card would land in a different spot from one open to
- * the next. What is around the card stays around it: the lit cards and their wires say what it is
- * owed and owes, and whatever does not fit is cut at the page's faded edge, to be found again by a
- * drag or a zoom.
+ * The card is aimed at, not its ring, so the same card lands in the same spot from one open to the
+ * next. The camera is held by {@link panView}, not the drawing's own edges, so the page travels as
+ * far as it takes to put this card in the middle — the same reach a drag answers to. The card is
+ * shrunk only when the viewport cannot hold it whole at that scale, so what the reader came to look
+ * at is never a card cut in half by the frame's own edge.
  *
- * The camera is held by {@link panView}, not by the drawing's own edges: the page travels as far as
- * it takes to put this card in the middle, which is the same reach a drag answers to. Held to the
- * drawing's edge instead, a card near the top of a tall drawing opens in the top band of the
- * viewport — the one card the reader asked for, delivered in a corner.
- *
- * The card is shrunk only when the viewport cannot hold it whole at that scale, so what the reader
- * came to look at is never a card cut in half by the frame's own edge.
- *
- * A drawing that fits the viewport *whole* — at a scale its titles are still legible — is stood whole,
- * inside the frame's own margin at either edge, rather than offset until the focused card is exactly
- * centred: centring the card alone is what pushed the other column of a two-column line half out of
- * the frame. Only a drawing too large to fit is cut at the frame's faded edge, and there the focused
- * card is the middle.
+ * A drawing that fits the viewport whole — at a scale its titles are still legible — is stood whole
+ * inside the frame's margins rather than offset until the focused card is exactly centred: centring
+ * the card alone pushes the other column of a two-column line half out of the frame.
  */
 export function focusView(size: Size, placement: Placement, focus: string | null): View {
   const at = focus === null ? undefined : placement.pos[focus]
   if (focus === null || at === undefined) return fitView(size, placement)
 
   const roomy = Math.min(FOCUS_SCALE, (size.w - FOCUS_MARGIN) / CARD_W, (size.h - FOCUS_MARGIN) / CARD_H)
-  /* The scale the whole drawing stands at inside the frame's margins. */
   const whole = Math.min((size.w - 2 * FOCUS_MARGIN) / placement.width, (size.h - 2 * FOCUS_MARGIN) / placement.height)
   /* Stepping back to the whole drawing is only a read while its cards still print their titles; below
    * that the page is a field of dots, and the focus's own scale is the answer. */
   const s = Math.max(SCALE_MIN, whole >= TITLE_AT ? Math.min(roomy, whole) : roomy)
   const wanted: View = { s, tx: size.w / 2 - at.x * s, ty: size.h / 2 - at.y * s }
-  /* Whether the drawing stands whole inside the frame's margins is answered against the scale the
-   * whole drawing measured (`whole`), never by measuring the budget a second time — multiplying that
-   * scale back out rounds, and a viewport a hair narrower than the drawing came out one unit in the
-   * last place over its own budget, which skipped the whole-drawing answer and centred the focused
-   * card alone: exactly the crop this branch exists to stop. */
+  /* `fits` is answered against `whole` as computed, never by multiplying the budget scale back out:
+   * that rounds, a viewport a hair narrower than the drawing comes out one unit short of its own
+   * budget, and the whole-drawing answer is skipped — exactly the crop this branch exists to stop. */
   const fits = s <= whole
   const kept = fits
     ? {

@@ -1,10 +1,9 @@
 /**
  * The panel's own section inside DSH's settings: one navigation row plus the page it opens.
  *
- * This section lives in DSH's own settings panel, not in the same tree as the main panel, so it
- * cannot wear the sheets scoped to the panel's page root — it has a sheet of its own
- * (`styles/settings-section.css`), built and handed to this slot beside the product, class names
- * all use the `superworker-settings-` prefix, and colors use only DSH's theme tokens.
+ * It lives outside the panel's own tree, so it cannot wear the sheets scoped to the panel's page
+ * root: it ships its own sheet (`styles/settings-section.css`), every class uses the
+ * `superworker-settings-` prefix, and colors use only DSH's theme tokens.
  */
 import * as React from 'react'
 import settingsSheet from 'virtual:superworker-settings-section'

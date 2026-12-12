@@ -27,9 +27,6 @@ function roundWeight(raw: string | undefined): number {
   return 3
 }
 
-/**
- * Pure projection of relative token cost across the active plugins and knobs.
- */
 export function estimateTokenFootprint(
   disabledPlugins: readonly PluggablePluginId[],
   entries: Readonly<Record<string, ConfigEntry>>,

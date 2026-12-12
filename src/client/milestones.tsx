@@ -43,10 +43,8 @@ const MAJOR_BATCH = 10
 /**
  * The achievements drawing's own body, without the frame it stands in: the pane shell, the band and
  * the switch between the overview's three drawings are the pane's (`board.tsx`), the same as every
- * other drawing's.
- * @param props - The reading, where a row's press goes, whether this drawing is the one on screen,
- *   and where an entry's topology ask goes. A record with no delivered line under it is one
- *   sentence; there is no second thing to draw and no empty shelf to stand it on.
+ * other drawing's. A record with no delivered line under it is one sentence; there is no second
+ * thing to draw and no empty shelf to stand it on.
  */
 export function MilestonesBody(props: {
   readonly project: ProjectReading
@@ -108,8 +106,6 @@ export function MilestonesBody(props: {
 function AchievementPlate(props: { readonly reading: AchievementsReading }): React.ReactElement {
   const t = useT()
   const { reading } = props
-  /* Every cell the plate counts measured means the reading is the project's own time; fewer means it
-   * is a subset's total and the unit has to say so. */
   const wholeRecord = reading.measuredCells === reading.nodes
   return (
     <div className="superworker-plate">

@@ -55,19 +55,16 @@ export const VIEW_WORDS: Readonly<Record<ViewId, WordKey>> = {
 }
 
 /**
- * The views this panel used to offer as tabs of their own, and where each one lives now.
+ * Tab words an older settings document may still carry, mapped to where they land now.
  *
- * The map and the list are one page's two drawings. An old settings document still names one of
- * them as the tab it was left on, and reading that word as "no view at all" would land a reader on
- * the overview for a pick they did make — so the word is mapped to the page, and its mode rides
- * along: they land where they left off, drawn the way they were reading.
+ * `map` and `detail` named the board's two drawings: the word maps to the board and the drawing
+ * rides along as the mode, so the reader lands where they left off instead of on the overview for
+ * a pick they did make.
  *
- * The achievements page is the other kind of old word: a page of its own, with no drawing to pick,
- * that is now the overview's second drawing. A document left on it states no drawing of its own, so
- * the word it does carry is the only fact about where the reader was — `page` says so, and the
- * landing it names leads the stored `nodeMode` rather than being overruled by a drawing the reader
- * never picked for that word. A word that named a drawing says the same thing twice instead, and
- * there the field is the newer fact.
+ * `milestones` named a page of its own that carried no drawing, so its word is the only fact about
+ * where the reader was — `page` marks it, and the landing it names leads the stored `nodeMode`. A
+ * drawing-naming word repeats what the stored `nodeMode` already says, and there the stored field
+ * is the newer fact.
  */
 interface LegacyTab {
   readonly tab: ViewId
@@ -127,7 +124,6 @@ export const DEFAULT_PREFS: PanelPrefs = {
   configWidth: PANEL_PREF_DEFAULTS.configWidth,
 }
 
-/** Parse a `guideVersions` object defensively, keeping only finite non-negative integer values. */
 function parseGuideVersions(raw: unknown): Readonly<Record<string, number>> {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return DEFAULT_PREFS.guideVersions
   const out: Record<string, number> = {}
@@ -192,7 +188,6 @@ export function prefsFromSection(section: unknown): PanelPrefs {
      * without anyone visiting this page first, so an unreadable value reads as on. */
     injectInstructions: typeof inject === 'boolean' ? inject : DEFAULT_PREFS.injectInstructions,
     disabledPlugins,
-    /* Read strictly: only a recorded `true` says the reader saw the legacy v1 quick start. */
     guideSeen: held[PANEL_PREF_FIELDS.guideSeen] === true,
     guideVersions: parseGuideVersions(held[PANEL_PREF_FIELDS.guideVersions]),
     /* The schema carries any number through on purpose, so the bounds land here: a hand-edited
@@ -260,19 +255,16 @@ export interface PrefsSnapshot {
    * which it is. */
   readonly status: 'loading' | 'ready' | 'unavailable'
   /**
-   * Whether the settings assembly has settled: either a form is attached (its own word is the
-   * document's, whatever that word is) or the wiring has taken its one look and found no settings
-   * service to attach. An unsettled port is a seat where a document may still be on its way — not the
-   * same fact as one that will never arrive, which is what `default` used to read both as. A caller that acts
-   * on "there is no document" (the quick start's automatic open) waits for this fact, so a form that
-   * arrives a beat after the first screen cannot make the answer flip under it.
+   * Whether the settings assembly has settled: a form is attached (its own word is the document's,
+   * whatever that word is) or the wiring has taken its one look and found no settings service to
+   * attach. An unsettled port is a seat where a document may still be on its way; a caller that
+   * acts on "there is no document" (the quick start's automatic open) waits for this fact, so a
+   * form that arrives a beat after the first screen cannot make the answer flip under it.
    *
-   * "The wiring took its look" is one round of service waiting, not a wait with no end: the section
-   * asks `ctx.inject` for the services the page itself stands on, and once that round runs it looks
-   * for the settings form on the owner it was handed. A form that is not there then is not a form this
-   * host serves, so the port settles on "no document" rather than staying "a document may still
-   * arrive" forever — a dependency nobody serves is a callback that never comes, and an assembly that
-   * waited for one would leave a settingsless host's first run never opening the quick start.
+   * "The wiring took its look" is one round of service waiting, not a wait with no end: a form not
+   * on the owner after that round is not a form this host serves, so the port settles on "no
+   * document" rather than staying "a document may still arrive" forever — a settingsless host's
+   * first run must still open the quick start.
    */
   readonly settled: boolean
   readonly revision: number | undefined
@@ -324,7 +316,6 @@ const UNAVAILABLE: PrefsSnapshot = Object.freeze({
   refused: false,
 })
 
-/** Whether two readings say the same thing: values compared item by item, the rest as-is. */
 function sameSnapshot(left: PrefsSnapshot, right: PrefsSnapshot): boolean {
   return left.status === right.status
     && left.settled === right.settled
@@ -334,13 +325,11 @@ function sameSnapshot(left: PrefsSnapshot, right: PrefsSnapshot): boolean {
     && samePrefs(left.prefs, right.prefs)
 }
 
-/** Whether the panel's values say the same thing: key by key over the defaults' own key set — the
- * keys `DEFAULT_PREFS` carries are the keys compared, so a preference added there joins the
- * comparison on its own and the hand-written field list stays gone.
- *
- * A list-valued preference is compared item by item rather than by reference: every read of a
- * settings document fabricates a fresh list, and a reference comparison would find every read
- * different — which is the redraw-forever case this comparison exists to forbid.
+/** Whether the panel's values say the same thing, key by key over `DEFAULT_PREFS`' own key set: a
+ * preference added there joins the comparison on its own, with no hand-written field list. List
+ * values compare item by item rather than by reference — every read of a settings document
+ * fabricates a fresh list, and a reference comparison would find every read different, the
+ * redraw-forever case this comparison exists to forbid.
  */
 function sameRecord(left: Readonly<Record<string, unknown>>, right: Readonly<Record<string, unknown>>): boolean {
   const keys = Object.keys(left)
@@ -410,7 +399,6 @@ export function createPrefsSource(): PrefsStore {
         next = { ...UNAVAILABLE, settled: true }
       }
     } else if (settled) {
-      /* No form, and the wiring says none is coming: the factory reading, now with the settled fact. */
       next = { ...UNAVAILABLE, settled: true }
     }
     store.put(next)
@@ -447,7 +435,6 @@ export function createPrefsSource(): PrefsStore {
       const held = form
       if (held === null) return Promise.resolve(false)
       const ops = [prefsWriteOp(field, value)]
-      /** This write's final outcome: on success take the "did not land" mark back, if both attempts fail put it up. */
       const settle = (accepted: boolean): boolean => {
         setRefused(!accepted)
         return accepted

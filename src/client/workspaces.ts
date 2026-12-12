@@ -9,7 +9,6 @@
 import { serviceAt } from './data.ts'
 
 export interface WorkspaceChoice {
-  /** Workspace identity; the dropdown's value is it. */
   readonly workspaceId: string
   /** The workspace's absolute path: the root used when reading records. */
   readonly path: string
@@ -35,11 +34,9 @@ export interface WorkspaceSource {
 }
 
 /**
- * An empty list.
- *
- * It must be the same object: once `getSnapshot` hands a snapshot to React, an unchanged list has
- * to yield the same reference every time — assembling a fresh one would make React think it keeps
- * changing. Deployments without a workspace list share this one.
+ * An empty list, held to one object: once `getSnapshot` hands a snapshot to React, an unchanged
+ * list must yield the same reference every time — a fresh one each read would make React think it
+ * keeps changing. Deployments without a workspace list share this one.
  */
 const EMPTY: WorkspaceSnapshot = { items: [] }
 
@@ -54,7 +51,6 @@ export const NO_WORKSPACES: WorkspaceSource = {
  *
  * If it cannot be fetched, it cannot be fetched: the panel simply shows no selector and keeps
  * reading the current session's own workspace. This layer does not throw.
- * @param owner - A context (the plugin's own, or the one given to the inject callback).
  */
 export function workspacesAt(owner: unknown): WorkspaceSource | undefined {
   const service = serviceAt(owner, 'workspaces')
@@ -66,12 +62,9 @@ export function workspacesAt(owner: unknown): WorkspaceSource | undefined {
 }
 
 /**
- * Which workspace a session falls into.
- *
- * A "bucket" is one of DSH's sidebar groups: if the session's id appears in some workspace's
- * `sessionIds`, it falls into that one; if it appears in none, it is ungrouped — DSH reads it the
- * same way. The name says workspace rather than bucket: "bucket" is the model's word for the state
- * one node sits in (`bucketOf`), and one name for two readings is the collision this rename ends.
+ * Which workspace a session falls into: a DSH sidebar group — the session's id in some workspace's
+ * `sessionIds`, else ungrouped (DSH reads it the same way). The name says workspace, not the
+ * model's "bucket" (a node's own state, `bucketOf`): one name for two readings is a collision.
  */
 export function workspaceOf(
   items: readonly WorkspaceChoice[],
