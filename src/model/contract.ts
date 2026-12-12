@@ -116,7 +116,7 @@ export interface NodeReading {
   readonly running: boolean
   /**
    * Ready to start: itself `todo`, every dependency completed, and no cycle
-   * holding it. All three conditions are required.
+   * holding it.
    */
   readonly ready: boolean
   /** The word the record itself wrote, verbatim; absent when not written. */

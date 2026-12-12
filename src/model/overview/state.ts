@@ -167,10 +167,10 @@ export function leftOf(
 /* Whether this conversation is waiting on work of its own: a session it dispatched is still
     running, or ended **after** this conversation's own last word — its result came home and the
     conversation has not spoken since, so the notice that wakes it is still on its way. That is a
-    yield, and a yield is not a quit: reading one as a break painted the frame red for the beat
-    between a background subagent finishing and the turn it woke, which is the one beat nothing of
-    the window happens to be running. A subagent is never a leg of this comparison — the notice a
-    step's own dispatch leaves behind is the conductor's business, not a step's — and a child whose
+    yield, and a yield is not a quit: the beat between a background subagent finishing and the turn
+    it woke is the one beat nothing of the window is running, and it is not a break. A subagent is
+    never a leg of this comparison — the notice a step's own dispatch leaves behind is the
+    conductor's business, not a step's — and a child whose
     log cannot place it in that order is not read as owed an answer either. */
 export function yieldingOf(
   id: string,
@@ -202,10 +202,8 @@ export function yieldingOf(
 
     This is a judgment about *which page the stage draws*, never about *which steps the line still
     has*. It is read in exactly one place — the seat a dead child keeps — and it compares against
-    `mainId`, which the reader's own pick decides. Reading it on the rail put the display in a
-    feedback loop with itself: the picked leg dropped out of the order, the leg after it lost its
-    bar, and pressing the last two bars took the whole rail off the stage (a rail of one step is no
-    switch). Which steps are on the table is the record's answer, read at `legIds` below.
+    `mainId`, which the reader's own pick decides. Which steps are on the table is the record's
+    answer, read at `legIds` below.
 
     Membership has one spelling here: a **child** of the main conversation (the bond, read off the
     link index) or a session **the record names** — the list's own order standing in for the names

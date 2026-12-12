@@ -11,17 +11,21 @@
  * category (`activity()` in `ui-chat`'s `conversation-nodes/process-activity.ts`) and how several
  * categories become one title (`processTitle()` in `chat/step-process.ts`) are the harness's own
  * answers, so a reader who has read a collapsed step in DSH's conversation reads the same words
- * here. One word deviates on purpose and it is this panel's own: a dispatch says 派出 — the word the
- * full feed already gives that row — rather than DSH's 协调子智能体, and `ralph`, a dispatch tool of
- * this panel and not of DSH, files under it.
+ * here. One word deviates on purpose and it is this panel's own: a dispatch says "dispatched" — the
+ * word the full feed already gives that row (this panel's zh `overview.row.dispatch` word) — rather
+ * than DSH's own zh word for it (DSH's `message.stepProcess` copy, "coordinates subagents"), and
+ * `ralph`, a dispatch tool of this panel and not of DSH, files under it.
  *
  * What a step leaves out is the point of the drawing: no paths, no commands, no arguments. A step is
- * "已读取文件并搜索代码" — never which file, never which pattern.
+ * a joined title like the zh "has read files and searched code" (`brief.done.read` and
+ * `brief.done.search` joined) — never which file, never which pattern.
  *
  * A step is a run of adjacent process rows: reasoning, calls, their failures. An answer or a prompt
  * closes it, and the **last** step of a conversation that still runs is open — it is being worked,
- * so its line says what it is on now (`正在…`) instead of what it did. A step that only reasoned
- * reads 已完成分析 / 正在分析请求, DSH's own word for a group with no call to name.
+ * so its line says what it is on now (a present-tense word: the zh `brief.run.*` copy) instead of
+ * what it did. A step that only reasoned reads the zh `brief.done.thinking` / `brief.run.thinking`
+ * pair ("analysis completed" / "analyzing the request"), DSH's own word for a group with no call
+ * to name.
  *
  * Three rows say nothing of their own. A prompt draws no line: the window's nameplate is the prompt,
  * and a feed that repeats it says one thing twice. A failed call's row joins the step and adds no
@@ -31,7 +35,8 @@
  * already counted.
  *
  * The streaming step's tails fold in by the same rule. Its reasoning belongs to the step and is
- * never drawn as a line of its own — the step's `正在…` word is what says it is thinking. Its spoken
+ * never drawn as a line of its own — the step's present-tense run word (zh `brief.run.*`) is what
+ * says it is thinking. Its spoken
  * tail is the answer being written, and that is the conversation itself: it draws as an answer line,
  * read from the **head** of the buffer so the line stands still while the words arrive. (The full
  * drawing reads the tail, where the newest words are the whole point; a line that covers a step has

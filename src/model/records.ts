@@ -53,14 +53,14 @@ export type SuperworkerReadingState = 'records' | 'legacy'
 /** A node in the records: fields copied from the record, value types as written by whichever spelling actually appears in the record. */
 export interface SuperworkerNode {
   readonly title?: string
-  /** The mode this node runs in, e.g. `auto`／`manual`／`checkpoint`. */
+  /** The mode this node runs in, e.g. `auto`/`manual`/`checkpoint`. */
   readonly mode?: string
-  /** The node's current verdict: `completed`／`shelved`／`todo`. */
+  /** The node's current verdict: `completed`/`shelved`/`todo`. */
   readonly status?: string
   /** The record writes it as text; copied as such. */
   readonly weight?: string
   readonly dsh_session?: string
-  /** The plugin that laid this node onto the graph, by its dedupe identity (`review`／`sw-split`／…); absent for a node the plan itself named. */
+  /** The plugin that laid this node onto the graph, by its dedupe identity (`review`/`sw-split`/…); absent for a node the plan itself named. */
   readonly inserted_by?: string
   /** The list of prerequisite node ids; each one a dependency edge. */
   readonly dependencies?: readonly string[]

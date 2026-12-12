@@ -133,9 +133,7 @@ function aStepOf(
  * the line's own list and **nothing else feeds it** — not which page the stage happens to draw, not
  * the reader's pick, not one step's progress. That independence is the whole of what a switch is: a
  * reader who presses a bar asks to look at that step, and a list that dropped the step it was asked
- * about would be an answer to a question nobody asked. Reading `supersededBy` here — a judgment
- * whose reference point is the stage's own page — put the display in a loop with itself and cost
- * the rail its bars, one press at a time.
+ * about would be an answer to a question nobody asked.
  */
 export function legIdsOf(
   rowIds: readonly string[],
@@ -238,9 +236,8 @@ export function legsOf(
         this bar's own: the list's running bit (a step being worked is at rest in nobody's sense), the
         delivery the record names, the work the record still owes the step, and what **its own**
         children are doing. That last input is read off the link index for this leg, the way the main
-        window's is read off its own: a subagent another step dispatched is that step's business, and
-        reading the main's children here silenced a parallel leg's bar for the main's motion (what a
-        debt's motion means is `ownMovingOf`'s). */
+        window's is read off its own: a subagent another step dispatched is that step's business
+        (what a debt's own motion means is `ownMovingOf`'s). */
     const mine = stock.links.of.get(id)
     const moving = mine !== undefined
       && [...mine].some((child) => !isLegOf(child, named) && stock.rows[child]?.running === true)

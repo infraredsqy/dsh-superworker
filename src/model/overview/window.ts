@@ -51,8 +51,9 @@ function modeOf(node: SuperworkerNode | undefined): string | null {
  * child's own line, and the one word every dispatch result names it by.
  *
  * A title is a name. The list's `displayTitle` is not one for a dispatched conversation: it is the
- * conversation's first prompt line, so a dispatch that opens with `读 <路径> ，照它做` is titled with
- * a path cut off mid-way — the one thing on the stage that says nothing about what the window is.
+ * conversation's first prompt line, so a dispatch that opens with "read <path>, do as it says" is
+ * titled with a path cut off mid-way — the one thing on the stage that says nothing about what the
+ * window is.
  * The dispatcher's label is the same fact the dispatch row itself carries, so the seat and the row
  * that opened it read as one.
  *

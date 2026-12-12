@@ -21,8 +21,7 @@ export type DetailGroupKey = 'shelved' | 'run' | 'ready' | 'wait' | 'done'
  * prerequisite.
  *
  * The one judgment both boards read: the columns are this word listed out, and a card's bucket and
- * rank are the same word seen through what it wears (the gate included). A second spelling of the
- * order here is how one card's column and its mark once disagreed.
+ * rank are the same word seen through what it wears (the gate included).
  */
 export type NodeClass = 'completed' | 'shelved' | 'running' | 'ready' | 'blocked'
 

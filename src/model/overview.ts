@@ -16,8 +16,7 @@
  * (`pipelineSessions`), and among those the panel's own session wins, then the
  * one still running, then the one that moved last. DSH's `retainedBy.mainView`
  * is a browser-side count of who holds a session open — a conversation the
- * record never named can carry it, which is exactly how an unrelated old
- * conversation once got drawn — so it is read only when the caller says
+ * record never named can carry it — so it is read only when the caller says
  * nothing at all about which sessions this pipeline owns.
  *
  * A child window is a session that is still working this round: the list's own

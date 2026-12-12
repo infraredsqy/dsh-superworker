@@ -132,7 +132,7 @@ function cutCycle(
     const cut = cutStep(step, id, at)
     if (cut === null) continue
     steps.push(cut)
-    /* A step counts as walked only once it has come to rest. The step not yet at rest at that moment is "being walked" and stays out of the walked list. */
+    /* A step counts as walked only once it has come to rest; one still being walked at that moment stays out. */
     if (cut.reading.endedAt !== null) path.push(cut.reading)
   }
   const holding = readHolding(cycle, at)
@@ -177,7 +177,6 @@ function readHolding(cycle: SuperworkerCycle, at: Date): readonly CutHolding[] {
   const current = text(cycle.current_node)
   if (current === undefined) return out
   const startedAt = toMoment(cycle.current_started_at)
-  /* A hold not yet picked up at that moment: at that time it was not held. */
   if (startedAt !== null && !happenedAt(startedAt, at)) return out
   return [{ cycleId: id, holding: { nodeId: current, since: startedAt } }]
 }
@@ -190,7 +189,6 @@ function holdingOf(entry: unknown, at: Date): HoldingReading | null {
   const nodeId = text(fields.id)
   if (nodeId === undefined) return null
   const since = toMoment(fields.since)
-  /* The record says this hold was picked up only at a moment still ahead: at that time it was not held. */
   if (since !== null && !happenedAt(since, at)) return null
   return { nodeId, since }
 }
@@ -391,7 +389,6 @@ function readNode(facts: NodeFacts, at: Date): NodeReading {
     openDependencies,
     heldBy: heldByIDs,
     ownedBy: [...ownedBy],
-    /* The moment it was picked up: the earliest hold; empty when the record has none. */
     heldSince,
     createdAt,
     completedAt,
