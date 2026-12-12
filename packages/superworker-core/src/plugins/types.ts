@@ -67,8 +67,8 @@ export const DECLARATION_KEYS: readonly string[] = [
   'merge',
 ];
 
-/** The closed set of keys of a knob cell (an unknown key is refused). `default` is on the list and is always stated: `null` is the one spelling for "no factory value". `recommended` is the optional display metadata the host bridges to the settings pane. */
-export const KNOB_CELL_KEYS: readonly string[] = ['kind', 'default', 'values', 'layers', 'recommended', 'summary'];
+/** The closed set of keys of a knob cell (an unknown key is refused). `default` is on the list and is always stated: `null` is the one spelling for "no factory value". `recommended` is the optional display metadata the host bridges to the settings pane; `floor` is a count knob's own smallest whole number. */
+export const KNOB_CELL_KEYS: readonly string[] = ['kind', 'default', 'values', 'layers', 'recommended', 'floor', 'summary'];
 
 /** The closed set of keys of a reading cell. */
 export const READING_CELL_KEYS: readonly string[] = ['source', 'ask', 'when_knob'];
@@ -116,6 +116,13 @@ export interface PluginKnobCell {
    * of the knob's own kind — a recommendation the knob could not take is a declaration problem.
    */
   readonly recommended?: unknown;
+  /**
+   * A count knob's own smallest whole number, 1 and up: the knob gate applies it wherever the kind
+   * gate runs, so a stated value below the floor is refused on a write exactly as it is skipped on
+   * a read. Optional (`null` reads as absent, like `layers`); absent keeps the kind's own floor of
+   * 0. A floor on a knob of another kind, or one that is not such a number, is a declaration problem.
+   */
+  readonly floor?: unknown;
   readonly summary?: unknown;
 }
 

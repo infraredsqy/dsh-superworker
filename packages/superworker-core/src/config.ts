@@ -61,7 +61,11 @@ import type { CyclePolicies, CycleRecord } from './types.ts';
  * means "this layer says nothing" and falls through to the layer below or the factory default. The
  * write side has one extra
  * rule: `off` is a value for a switch, and for a non-switch kind writing `off` is refused just like
- * writing any other word outside the vocabulary — taking a layer off is the job of `unset`.
+ * writing any other word outside the vocabulary — taking a layer off is the job of `unset`. A knob
+ * may also raise its own floor above the kind's 0 (`floor` on its cell): the knob gate
+ * (`parseKnobValue`) applies it wherever the kind gate runs, so a stated value below the floor is
+ * refused on a write exactly as it is skipped on a read; a count with no floor carries the kind's
+ * three answers unchanged.
  *
  * Which layers each knob accepts is stated in its own cell: a built-in setting governs the whole project
  * or the whole machine, so it takes only the project / global layers; a knob a plugin declares is read by
@@ -179,6 +183,14 @@ export interface KnobSpec {
   readonly default: ConfigValue | ConfigDefault | null;
   /** The vocabulary of a word; absent means any word is taken. */
   readonly values?: readonly string[];
+  /**
+   * The smallest whole number a count takes, stated by the knob's own cell; absent keeps the kind's
+   * own floor of 0. The knob gate (`parseKnobValue`) applies it wherever the kind gate runs — write
+   * side, layer reading, defaults — so a stated value below the floor is refused on a write exactly
+   * as it is skipped on a read, the way a value outside the kind is. Only a count carries one (a
+   * floor on another kind is a declaration problem), and it is a whole number 1 and up when stated.
+   */
+  readonly floor?: number;
   /** Which layers this knob accepts; absent takes all four (the reading of a plugin knob). */
   readonly layers?: readonly ConfigLayerName[];
   /**
@@ -290,7 +302,7 @@ export function knobSpecs(
 function defaultFits(spec: KnobSpec): boolean {
   const stated = spec.default;
   if (stated === undefined || stated === null || typeof stated === 'function') return true;
-  return parseConfigValue(spec.kind, stated, spec.values) !== null;
+  return parseKnobValue(spec, stated) !== null;
 }
 
 /**
@@ -335,7 +347,7 @@ export function assertDefault(
   // A value worked out per project is checked when it is read (it takes the project root).
   if (typeof stated === 'function') return;
   if (declaredBy === 'plugin') return;
-  if (parseConfigValue(spec.kind, stated, spec.values) === null) {
+  if (parseKnobValue(spec, stated) === null) {
     throw new TypeError(
       `the setting ${JSON.stringify(name)} has a default that is not a ${spec.kind}: ${JSON.stringify(stated)}`,
     );
@@ -459,6 +471,34 @@ export function parseConfigValue(
 }
 
 /**
+ * Whether one parsed value sits under a count's own floor: the half of the count gate the kind does
+ * not know (`parseConfigValue` takes no knob), shared by the knob gate (`parseKnobValue`) and the
+ * declaration checks, so a default, a recommendation and a stated value all read "below the floor"
+ * the one way. A floor of 0 — the kind's own, and what an absent floor spells — puts nothing under it.
+ */
+export function underCountFloor(floor: number | undefined, parsed: ConfigValue): boolean {
+  return typeof parsed === 'number' && (floor ?? 0) > parsed;
+}
+
+/**
+ * The one gate a knob's value passes: the kind's own gate (`parseConfigValue`), then the knob's own
+ * floor. A count carries the kind's three answers unchanged unless its cell raises the floor, and a
+ * stated value below that floor is refused on a write exactly as it is skipped on a layer read — the
+ * boundary travels with the knob, not with the caller. Every caller that holds a spec comes through
+ * here; the bare kind gate stays for the callers that judge a kind alone (the line policies, and the
+ * declaration checks that run before a spec exists to hold the floor).
+ */
+export function parseKnobValue(
+  spec: Pick<KnobSpec, 'kind' | 'values' | 'floor'>,
+  value: unknown,
+  literal?: string,
+): ConfigValue | null {
+  const parsed = parseConfigValue(spec.kind, value, spec.values, literal);
+  if (parsed === null || underCountFloor(spec.floor, parsed)) return null;
+  return parsed;
+}
+
+/**
  * The factory value of a knob: what the cell states, or what its function works out from the project
  * root. A plugin cell stating `null` reads as no value (the engine's own cells never state it).
  */
@@ -466,15 +506,19 @@ function defaultOf(spec: KnobSpec, root: string): ConfigValue | null {
   const stated = spec.default;
   if (stated === null) return null;
   const value = typeof stated === 'function' ? stated(root) : stated;
-  return parseConfigValue(spec.kind, value, spec.values);
+  return parseKnobValue(spec, value);
 }
 
-/** The refusal sentence of the write side: it names the key and what this kind takes (a knob with a vocabulary names the vocabulary along with it). */
+/** The refusal sentence of the write side: it names the key and what this kind takes (a knob with a vocabulary names the vocabulary along with it, and a count with its own floor names the floor). */
 function refuseMessage(key: string, spec: KnobSpec, value: unknown): string {
   const read = JSON.stringify(value) ?? String(value);
   if (spec.kind === 'number') return `${key} wants a positive number, but read ${read}`;
   if (spec.kind === 'integer') return `${key} wants a positive integer, but read ${read}`;
-  if (spec.kind === 'count') return `${key} wants a count (a whole number 0 or up, or unlimited), but read ${read}`;
+  if (spec.kind === 'count') {
+    const floor = spec.floor ?? 0;
+    const range = floor > 0 ? `a whole number ${floor} and up, or unlimited` : 'a whole number 0 or up, or unlimited';
+    return `${key} wants a count (${range}), but read ${read}`;
+  }
   if (spec.kind === 'switch') return `${key} wants on or off, but read ${read}`;
   if (spec.values !== undefined) {
     return `${key} wants one of ${JSON.stringify(spec.values)}, but read ${read}`;
@@ -666,7 +710,7 @@ function mergeLayerValues(
     const spec = knobOf(specs, key);
     if (spec === undefined) continue;
     if (!acceptedLayers(spec).includes(layer)) continue;
-    const parsed = parseConfigValue(spec.kind, value, spec.values, literals?.[key]);
+    const parsed = parseKnobValue(spec, value, literals?.[key]);
     if (parsed === null) continue;
     out[key] = parsed;
   }
@@ -930,10 +974,10 @@ async function validated(
   if (point.layer === 'node') await requireNode(paths, point.node);
   let stored: ConfigValue | null = null;
   if (value !== null) {
-    // The positivity of a numeric knob is the kind's own boundary, written once in `parseConfigValue`:
-    // the write side and the read side take the same gate, so nothing is refused here that a hand-edited
-    // layer file would still be read as.
-    stored = parseConfigValue(spec.kind, value, spec.values);
+    // The boundary a knob's value takes is written once in the knob gate (`parseKnobValue`): the
+    // kind's own, then the knob's floor, so the write side and the read side take the same gate and
+    // nothing is refused here that a hand-edited layer file would still be read as.
+    stored = parseKnobValue(spec, value);
     if (stored === null) {
       throw new RecordError('invalid_value', paths.configJson, refuseMessage(key, spec, value));
     }

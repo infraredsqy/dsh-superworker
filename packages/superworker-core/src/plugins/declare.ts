@@ -9,6 +9,7 @@ import {
   isKnownKind,
   isKnownTiming,
   isOneWord,
+  floorCell,
   layerCell,
   servedSources,
   sourceCells,
@@ -190,6 +191,27 @@ export function declarationProblems(folder: PluginFolder): string[] {
         'plugin takes no part (its close-time work is skipped) until the cell is fixed, so state a default ' +
         'of its own kind, or null for "no factory value at all"');
     }
+    // The floor cell: a count's own smallest whole number. Optional (`null` reads as absent, like
+    // `layers`), and only a count may carry one — a whole number 1 and up, since absence spells the
+    // kind's own floor of 0. On another kind, or on a shape that is not such a number, it is a
+    // declaration problem like a bad `kind`; a broken floor judges nothing but itself, so the
+    // below-floor checks below read the parsed floor.
+    const floor = isKnownKind(kind) && kind === 'count' ? floorCell(cell.floor) : undefined;
+    if (isKnownKind(kind) && cell.floor !== undefined && cell.floor !== null) {
+      if (kind !== 'count') {
+        out.push(`plugin ${JSON.stringify(name)}: knob ${JSON.stringify(key)} takes \`floor\` on a count ` +
+          `knob only, and its kind is ${kind}`);
+      } else if (floor === undefined) {
+        out.push(`plugin ${JSON.stringify(name)}: knob ${JSON.stringify(key)} takes \`floor\` as a whole ` +
+          'number 1 and up (absent keeps the kind\'s own floor of 0)');
+      }
+    }
+    if (floor !== undefined && typeof cell.default === 'number' && cell.default < floor) {
+      out.push(`plugin ${JSON.stringify(name)}: knob ${JSON.stringify(key)} has a default ` +
+        `${JSON.stringify(cell.default)} below its floor of ${floor} -- the knob stays out of the settings ` +
+        'list and the whole plugin takes no part (its close-time work is skipped) until the cell is fixed, ' +
+        'so state a default at or above the floor');
+    }
     if (kind === 'word' && cell.values !== undefined && cell.values !== null) {
       // The shape check is `wordsCell`'s: the same read `defaultFits` hands its list to, so the two
       // cannot disagree about what a `values` cell is.
@@ -214,6 +236,12 @@ export function declarationProblems(folder: PluginFolder): string[] {
       out.push(`plugin ${JSON.stringify(name)}: knob ${JSON.stringify(key)} has a recommended that is not a ` +
         `${kind}: ${JSON.stringify(recommended)} -- the recommended cell is display metadata, but it still ` +
         'has to be a value the knob could take; state one of its own kind, or drop the cell');
+    }
+    if (floor !== undefined && typeof recommended === 'number' && recommended < floor) {
+      out.push(`plugin ${JSON.stringify(name)}: knob ${JSON.stringify(key)} has a recommended ` +
+        `${JSON.stringify(recommended)} below its floor of ${floor} -- the recommended cell is display ` +
+        'metadata, but it still has to be a value the knob could take; state one at or above the floor, ' +
+        'or drop the cell');
     }
   }
 

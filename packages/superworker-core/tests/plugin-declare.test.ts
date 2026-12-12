@@ -97,6 +97,41 @@ const CASES: readonly Case[] = [
     expect: 'has a recommended that is not a word',
   },
   {
+    name: 'a floor on a count knob is legal',
+    decl: closeInsertDecl({
+      knobs: { plugin_rounds: { kind: 'count', default: 'unlimited', floor: 1, summary: 's' } },
+    }),
+    expect: '',
+  },
+  {
+    name: 'a floor on a knob that is not a count',
+    decl: closeInsertDecl({
+      knobs: { plugin_on: { kind: 'switch', default: 'on', floor: 2, summary: 's' } },
+    }),
+    expect: 'takes `floor` on a count knob only',
+  },
+  {
+    name: 'a floor that is not a whole number 1 and up',
+    decl: closeInsertDecl({
+      knobs: { plugin_rounds: { kind: 'count', default: 'unlimited', floor: 0, summary: 's' } },
+    }),
+    expect: 'takes `floor` as a whole number 1 and up',
+  },
+  {
+    name: 'a default below the floor',
+    decl: closeInsertDecl({
+      knobs: { plugin_rounds: { kind: 'count', default: 2, floor: 5, summary: 's' } },
+    }),
+    expect: 'below its floor of 5',
+  },
+  {
+    name: 'a recommended below the floor',
+    decl: closeInsertDecl({
+      knobs: { plugin_rounds: { kind: 'count', default: 'unlimited', floor: 2, recommended: 1, summary: 's' } },
+    }),
+    expect: 'has a recommended 1 below its floor of 2',
+  },
+  {
     name: 'a combination outside the cell table (stopped at the close)',
     decl: closeInsertDecl({ action: 'block' }),
     expect: 'is not a cell this core serves',

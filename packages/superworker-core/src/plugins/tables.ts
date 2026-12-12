@@ -1,5 +1,5 @@
 import { BUILTIN_KNOBS, parseConfigValue, type ConfigValue, type KnobSpec, type ConfigLayerName } from '../config';
-import { cellOf, declOf, defaultFits, group, isKnownKind, isOneWord, layerCell, servedSources, sourceCells, usableFiles, wordsCell } from './cells';
+import { cellOf, declOf, defaultFits, floorCell, group, isKnownKind, isOneWord, layerCell, servedSources, sourceCells, usableFiles, wordsCell } from './cells';
 import type { PluginDeclaration, PluginFolder, PluginGuideEntry, PluginReadingEntry } from './types';
 
 /**
@@ -53,13 +53,19 @@ function knobSpecOf(raw: unknown): KnobSpec | null {
   // A default that is not of its own kind cannot be honoured: the cell stays out of the list, so no
   // settings verb and no dispatch ever runs into it (doctor reports it in `declarationProblems`).
   if (!defaultFits(kind, cell.default, values)) return null;
+  // A default that passes the kind gate but sits under the knob's own floor cannot be honoured
+  // either: the same answer, spelled one tier up — the cell stays out, and `declarationProblems`
+  // names it (`declare.ts`).
+  const floor = kind === 'count' ? floorCell(cell.floor) : undefined;
+  if (floor !== undefined && typeof cell.default === 'number' && cell.default < floor) return null;
   // The recommended cell rides the same gate as everything else a cell states: only a value of the
   // knob's own kind is folded into the spec the host bridge hands on, so no caller ever sees a
   // recommendation the knob could not take (a broken one is `declarationProblems`' to name, and a
   // plugin carrying one takes no part until it is fixed).
   const recommended = cell.recommended;
   const recommendedFits = recommended !== undefined && recommended !== null &&
-    parseConfigValue(kind, recommended, values) !== null;
+    parseConfigValue(kind, recommended, values) !== null &&
+    !(floor !== undefined && typeof recommended === 'number' && recommended < floor);
   const spec: KnobSpec & { values?: readonly string[]; layers?: readonly ConfigLayerName[] } = {
     kind,
     // Every cell states its default (an absent one is a declaration problem, so such a cell never
@@ -67,6 +73,7 @@ function knobSpecOf(raw: unknown): KnobSpec | null {
     // force once some layer states it (see the defaults rule of `src/config.ts`).
     default: cell.default as KnobSpec['default'],    summary: typeof cell.summary === 'string' ? cell.summary : '',
     ...(recommendedFits ? { recommended: recommended as ConfigValue } : {}),
+    ...(floor !== undefined ? { floor } : {}),
   };
   if (values !== undefined) spec.values = values;
   const layers = layerCell(cell.layers);
@@ -128,10 +135,11 @@ export function sourcesOf(folder: PluginFolder): Array<{ name: string; by: strin
   return Object.entries(sourceCells(decl)).map(([name, cell]) => ({ name, by: cell.by }));
 }
 
-/** One declared knob as the listing writes it: the name, the kind with its vocabulary and factory default, and the cell's own one-line summary. */
+/** One declared knob as the listing writes it: the name, the kind with its vocabulary, its own floor and factory default, and the cell's own one-line summary. */
 function knobLine(name: string, spec: KnobSpec): string {
   const details: string[] = [];
   if (spec.values !== undefined && spec.values.length > 0) details.push(`one of ${spec.values.join(' / ')}`);
+  if (spec.kind === 'count' && (spec.floor ?? 0) > 0) details.push(`${spec.floor} and up`);
   const stated = spec.default;
   if (stated !== null && stated !== undefined && stated !== '' && typeof stated !== 'function') {
     details.push(`default ${String(stated)}`);

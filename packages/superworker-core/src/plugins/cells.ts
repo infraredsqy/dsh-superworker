@@ -128,6 +128,11 @@ export function wordsCell(value: unknown): string[] | undefined {
     : undefined;
 }
 
+/** A knob cell's `floor` as a declared count's smallest whole number: a whole number 1 and up; `undefined` for absence (`null` included) or a shape that is not one — the shape is a declaration problem (`declare.ts` names it). */
+export function floorCell(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined;
+}
+
 /**
  * Whether a declared default can be honoured: `null` keeps the plugin door's "no factory value at
  * all"; a cell that states nothing does not fit (a knob cell always carries one, and the absence is

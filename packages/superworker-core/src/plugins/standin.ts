@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { ConfigValue } from '../config';
 import { projectRootOf } from '../paths';
-import { cellOf, group, isKnownKind, servedSources, wordsCell } from './cells';
+import { cellOf, floorCell, group, isKnownKind, servedSources, wordsCell } from './cells';
 import { pluginBase } from './base';
 import type { PluginContext, PluginDeclaration, PluginInsertTarget } from './types';
 
@@ -71,11 +71,12 @@ export function standInContext(decl: PluginDeclaration, project: string): Plugin
   };
 }
 
-/** The stand-in value of one declared cell: the first value this kind of cell allows (the cell itself says which kind it is). */
+/** The stand-in value of one declared cell: the first value this kind of cell allows (the cell itself says which kind it is), lifted to the count's own floor when it states one. */
 function cellValue(cell: Record<string, unknown>): ConfigValue {
   const kind = cell.kind;
   if (!isKnownKind(kind)) return 'on';
-  if (kind === 'number' || kind === 'integer' || kind === 'count') return 1;
+  if (kind === 'number' || kind === 'integer') return 1;
+  if (kind === 'count') return floorCell(cell.floor) ?? 1;
   if (kind === 'word') {
     const words = wordsCell(cell.values);
     if (words !== undefined) return words[0]!;

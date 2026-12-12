@@ -287,11 +287,11 @@ describe('the ceiling', () => {
     }
   });
 
-  it('a stored zero reads as a count the declaration no longer spells: the drain stays silent', async () => {
-    // The declaration reads 1 and up (or the unlimited word): a chain carrying any other count is
-    // no line at all, the same answer an unreadable count gets — a silent archive, no fork grounds
-    // asked, no warning raised. The kind still stores the 0 the chain takes; the plugin just no
-    // longer reads it as a ceiling of none.
+  it('a stored zero reads as unstated under the floor: the factory 1 governs, and the drain stays silent', async () => {
+    // The declaration reads 1 and up (or the unlimited word): a chain carrying 0 fails the knob gate
+    // on the read side exactly as a write of 0 is refused, so the value counts as never stated and
+    // the factory 1 is in force. A line that has already run past that factory ceiling archives the
+    // same silent way — no fork grounds are asked, no warning is raised.
     const { lab, work, reviewIds } = await seeded('sw-review-zero-', { rounds: 2, projectKnobs: { max_review_rounds: 0 } });
     try {
       const line = await closer(lab).close({ cycle: 'c1', node: work });
@@ -315,7 +315,7 @@ describe('the ceiling', () => {
     }
   });
 
-  it('the chain carries the count contract: factory 1, write 0 and unlimited succeed, negatives and decimals are refused', async () => {
+  it('the chain carries the count contract: factory 1, a floor of 1, unlimited in force, a stored 0 reads as unstated', async () => {
     const lab = makeLab('sw-review-chain-');
     try {
       await lab.superworker.ledger.init({ preset: 'code' });
@@ -323,9 +323,13 @@ describe('the ceiling', () => {
       installShipped(lab);
       // The factory default reads off the chain with its source saying nobody stated it.
       expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
-      // 0 and the explicit unlimited are both values in force, each read back as itself.
-      await lab.superworker.config.set('max_review_rounds', 0, { project: true });
-      expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 0, source: 'project' });
+      // 0 sits below the knob's own floor: the write refuses by name, nothing written.
+      await expect(lab.superworker.config.set('max_review_rounds', 0, { project: true }))
+        .rejects.toThrow(/1 and up/);
+      expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
+      // 1 and the explicit unlimited are values in force, each read back as itself.
+      await lab.superworker.config.set('max_review_rounds', 1, { project: true });
+      expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'project' });
       await lab.superworker.config.set('max_review_rounds', 'unlimited', { project: true });
       expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 'unlimited', source: 'project' });
       // Unset is the way back: the project layer's entry goes, the factory 1 shows.
@@ -337,6 +341,11 @@ describe('the ceiling', () => {
           .rejects.toThrow(/max_review_rounds/);
       }
       expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
+      // A 0 a hand wrote onto the layer before the floor existed reads as unstated: the knob falls
+      // through to the factory 1, and the file's other keys stand untouched.
+      writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on', max_review_rounds: 0 }, null, 2), 'utf8');
+      expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
+      expect(await lab.superworker.config.get('review_auto')).toEqual({ value: 'on', source: 'project' });
     } finally {
       lab.cleanup();
     }
