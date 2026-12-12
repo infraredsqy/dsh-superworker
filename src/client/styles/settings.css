@@ -4,10 +4,9 @@
  * own defaults, or the chain one line sees), the page stands the frequent rows first, the inspection
  * plugins together, and folds everything set once into a block that starts closed.
  *
- * Three states belong to the row itself and are drawn there: a value living on the layer being edited
- * takes the link ink and a plain text way off; a plugin that is on and states no limit takes the
- * warning ink, a triangle beside its name and a one-press fill; and a plugin the declaration does not
- * ask on the line in hand says so beside its name. The advanced head repeats the two states that
+ * Two states belong to the row itself and are drawn there: a value living on the layer being edited
+ * takes the link ink and a plain text way off set before the control, and a plugin the declaration
+ * does not ask on the line in hand says so beside its name. The advanced head repeats the state that
  * would otherwise be hidden by the fold.
  *
  * The page is read in two columns while it can hold them, and one full-width column when it cannot:
@@ -211,9 +210,9 @@
 
 /* ---- the rows: two settings abreast while the page can hold them ---------------------------
  * Each cell is the name (with the plugin's mark and its applicability word beside it) over its
- * sentence, then the one-press fill and the control, then the way off this layer. The line between
- * two rows is drawn on the row below, so a grid's first two cells sit on the head's rule with no
- * second line; an odd count leaves the last cell alone on the first column. */
+ * sentence, then the way off this layer and the control. The line between two rows is drawn on the
+ * row below, so a grid's first two cells sit on the head's rule with no second line; an odd count
+ * leaves the last cell alone on the first column. */
 .superworker-page .superworker-cfgrows {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -222,7 +221,7 @@
 
 .superworker-page .superworker-cfgrow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 14px;
   align-items: center;
   padding: 14px 0;
@@ -256,15 +255,10 @@
   min-width: 0;
 }
 
-/* The name's two states, read off the row rather than stated by the caller: a value on the layer
- * being edited takes the link ink, and a plugin that is on with no limit takes the warning ink. The
- * warning wins where both are true — the missing limit is the errand. */
+/* The name's one state, read off the row rather than stated by the caller: a value on the layer
+ * being edited takes the link ink. */
 .superworker-page .superworker-setlabel.is-override {
   color: var(--superworker-state-run);
-}
-
-.superworker-page .superworker-setlabel.is-warning {
-  color: var(--superworker-state-gate);
 }
 
 /* The word beside a name whose parent is not in force: it says which knob the row waits for,
@@ -346,17 +340,6 @@
   border-radius: var(--dsw-radius-sm);
 }
 
-/* The warning triangle: the plugin's own mark, its sentence carried as the hover title. It is the
- * theme's warning hue, the same word the running / waiting readings say elsewhere. */
-.superworker-page .superworker-cfgwarn {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: var(--superworker-state-gate);
-  stroke-width: 1.6;
-}
-
 /* A typed setting is a word, not a count: the shared box is a number's width and a word does not fit
  * in it — a route (`provider/model`) would be cut to its first letters. The settings page is the one
  * place a row's value is typed as a sentence, so the width is stated here, beside the rows. */
@@ -372,10 +355,8 @@
   width: 96px;
 }
 
-/* The one-press fill: a small quiet button beside the control it fills. Where the plugin warns it
- * wears the warning hue; where it merely offers the declaration's word it stays quiet, because
- * nothing is wrong. The starter-preset standing's completion press wears it too — the same small
- * object, so the page's two one-press buttons read as one thing. */
+/* The one-press fill: a small quiet button beside the control it fills. The starter-preset
+ * standing's completion press wears it — the page's one small quiet button. */
 .superworker-page .superworker-cfgpreset {
   flex: none;
   height: 28px;
@@ -393,15 +374,6 @@
 .superworker-page .superworker-cfgpreset:hover {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
-}
-
-.superworker-page .superworker-cfgpreset.is-warning {
-  color: var(--superworker-state-gate);
-  border-color: var(--superworker-state-gate);
-}
-
-.superworker-page .superworker-cfgpreset.is-warning:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 /* The way off this layer: words, not a control's face — the row already carries the value's own
@@ -424,7 +396,7 @@
 }
 
 /* The module card's title words: the name and its one sentence under it. The name is shared by the
- * row's own label and the card's head, and the warning word rides the card's end. */
+ * row's own label and the card's head. */
 .superworker-page .superworker-cfgadvname {
   font: var(--dsw-font-s-14);
   font-weight: 500;
@@ -435,19 +407,9 @@
   color: var(--superworker-state-run);
 }
 
-.superworker-page .superworker-cfgadvname.is-warning {
-  color: var(--superworker-state-gate);
-}
-
 .superworker-page .superworker-cfgadvcaption {
   font: var(--dsw-font-xxs-12);
   color: var(--dsw-alias-label-tertiary);
-}
-
-/* The closed block says a limit is missing: the fold must not hide the warning. */
-.superworker-page .superworker-cfgadvwarn {
-  font: var(--dsw-font-xxs-12);
-  color: var(--superworker-state-gate);
 }
 
 /* The state word beside the line picker: which line is in hand, and whether it is in service. In

@@ -193,15 +193,6 @@ export interface KnobSpec {
   readonly floor?: number;
   /** Which layers this knob accepts; absent takes all four (the reading of a plugin knob). */
   readonly layers?: readonly ConfigLayerName[];
-  /**
-   * The value a plugin recommends for its knob, stated beside the factory default as display
-   * metadata: the host bridges it to the settings pane, and nothing in the engine reads it as a
-   * value in force. Only a value of the knob's own kind is folded into the cell (`tables.ts`
-   * `knobSpecOf`), and a stated one that cannot be honoured is a declaration problem
-   * (`declare.ts`), so no caller ever sees a recommendation the knob could not take. Absent on the
-   * engine's own cells: a built-in setting states no recommendation.
-   */
-  readonly recommended?: ConfigValue;
   readonly summary: string;
 }
 
@@ -473,7 +464,7 @@ export function parseConfigValue(
 /**
  * Whether one parsed value sits under a count's own floor: the half of the count gate the kind does
  * not know (`parseConfigValue` takes no knob), shared by the knob gate (`parseKnobValue`) and the
- * declaration checks, so a default, a recommendation and a stated value all read "below the floor"
+ * declaration checks, so a default and a stated value both read "below the floor"
  * the one way. A floor of 0 — the kind's own, and what an absent floor spells — puts nothing under it.
  */
 export function underCountFloor(floor: number | undefined, parsed: ConfigValue): boolean {

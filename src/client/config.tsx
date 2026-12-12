@@ -11,13 +11,11 @@
  * Nothing narrates the page: a row is the key's name over its one sentence and its control, and the
  * state a reader has to know is carried by the row itself.
  *
- * Four states are drawn on the row and nowhere else. A value set on the scope's own layer takes the
- * override ink and a plain text button that drops it (重置 on the project, 恢复继承 on a line). A
- * plugin that is on and states no limit takes the warning ink, a triangle beside
- * its name, and a one-press button that fills the limit the declaration recommends. A row whose
- * parent is not in force draws its control grayed under the dependency word. The folded
- * advanced head says the same two things about what is inside it, so a closed block never hides a
- * warning.
+ * Three states are drawn on the row and nowhere else. A value set on the scope's own layer takes the
+ * override ink and a plain text button that drops it (重置 on the project, 恢复继承 on a line), set
+ * before the control. A row whose parent is not in force draws its control grayed under the
+ * dependency word. The folded advanced head says how much of what is inside it lives on this layer,
+ * so a closed block never hides a touched row.
  *
  * The project page carries the starter-preset standing beside the rows: a project whose explicit
  * preset fields differ from the machine's starter preset says so in one quiet line — the project's
@@ -497,7 +495,6 @@ function ModuleCard(props: {
   readonly desc: string
   readonly canExpand: boolean
   readonly overrideCount?: number | undefined
-  readonly warning?: boolean | undefined
   readonly rightControl?: React.ReactNode
   readonly children?: React.ReactNode
 }): React.ReactElement {
@@ -530,11 +527,10 @@ function ModuleCard(props: {
           <ModuleChevron />
         </button>
         <div className="superworker-cfgmod-title">
-          <span className={`superworker-cfgadvname${props.warning ? ' is-warning' : ''}`}>{props.title}</span>
+          <span className="superworker-cfgadvname">{props.title}</span>
           <span className="superworker-cfgadvcaption">{props.desc}</span>
         </div>
         <div className="superworker-cfgmod-end">
-          {props.warning ? <span className="superworker-cfgadvwarn">{t('config.advanced.warning')}</span> : null}
           {props.overrideCount !== undefined && props.overrideCount > 0 ? (
             <span className="superworker-cfgmod-override-pill">
               {t('config.section.line.overridden', { count: String(props.overrideCount) })}
@@ -615,7 +611,6 @@ function ModulesSection(props: {
   const kitOn = kitEntry === undefined || kitEntry.value === 'on'
   const kitOverridden = kitSwitch !== null && overriddenOn(kitEntry, props.scope, props.globalEntries?.[kitSwitch.key])
   const kitBodyCount = modules.kitKnobs.length + modules.kitPlugins.length
-  const kitWarning = modules.kitPlugins.some((pair) => pair.switchRow.plug?.warning === true)
 
   const kitKeys = [
     ...(kitSwitch ? [kitSwitch.key] : []),
@@ -635,7 +630,6 @@ function ModulesSection(props: {
   const reviewOverrideCount = props.scope === 'line'
     ? countOverriddenKeys(reviewKeys, props.entries, props.scope, props.globalEntries)
     : 0
-  const reviewWarning = modules.acceptance?.switchRow.plug?.warning === true
   const roundsZero = props.entries['node_review_rounds']?.value === '0'
 
   return (
@@ -654,7 +648,6 @@ function ModulesSection(props: {
             desc={t('config.section.kit.desc')}
             canExpand={kitOn && kitBodyCount > 0}
             overrideCount={kitOverrideCount}
-            warning={kitOn && kitWarning}
             rightControl={kitSwitch === null ? undefined : (
               <div className="superworker-cfgmod-kitctrl">
                 {kitOverridden ? (
@@ -714,7 +707,6 @@ function ModulesSection(props: {
             desc={t('config.section.node-review.desc')}
             canExpand
             overrideCount={reviewOverrideCount}
-            warning={reviewWarning}
           >
             {modules.reviewRows.length > 0 ? (
               <div className="superworker-cfgrows">
@@ -777,43 +769,17 @@ function ModulesSection(props: {
   )
 }
 
-/** The warning triangle beside a name: the row's own mark, its sentence carried as the hover title. */
-function WarningMark(props: { readonly title: string }): React.ReactElement {
-  return (
-    <svg className="superworker-cfgwarn" viewBox="0 0 16 16" role="img" aria-label={props.title}>
-      <title>{props.title}</title>
-      <path d="M8 2.2L14.2 13.2H1.8L8 2.2Z" strokeLinejoin="round" />
-      <path d="M8 6.2v3.3" strokeLinecap="round" />
-      <circle cx="8" cy="11.4" r="0.65" fill="currentColor" stroke="none" />
-    </svg>
-  )
-}
-
 /**
- * The one-press fill a plugin's rows offer: the limit the declaration recommends, written on this
- * scope's layer. Offered only where the chain states no limit at all and the declaration states one,
- * so a value the reader already set is never written over.
- *
- * The switch row offers it only while the row warns (a limit missing on a plugin that is on); the
- * limit row offers it whenever the chain has none.
- */
-function presetOf(row: ConfigRow): string | null {
-  const plug = row.plug
-  if (plug === undefined || plug.recommended === null || !plug.limitUnset) return null
-  if (row.kind === 'toggle') return plug.warning ? plug.recommended : null
-  return plug.recommended
-}
-
-/**
- * One settings row: the key's name over its one sentence, the plugin's warning mark beside the name,
- * the control at the right, and the way off this layer after it.
+ * One settings row: the key's name over its one sentence, the control at the right, and the way off
+ * this layer set before the control, so the button's appearance moves only the space to its left —
+ * the box a reader types in holds still.
  * The project's page and a line's draw through this one shell — what differs between them is the
  * entry's own layer and what an empty commit means, and both arrive from the scope rather than as a
  * second copy of the row.
  *
  * A row whose parent is not in force draws its control grayed under the dependency word: the
- * disabled state is the fieldset's own, so every control inside it — picker, box, switch, the
- * one-press fill — stands dead together, and the record's word for the parent it waits for is
+ * disabled state is the fieldset's own, so every control inside it — picker, box, switch —
+ * stands dead together, and the record's word for the parent it waits for is
  * spelled beside the name rather than as a second sentence under the row.
  */
 function Row(props: {
@@ -834,22 +800,11 @@ function Row(props: {
   const noteId = `${props.idPrefix}-${row.key}`
   const words = rowWords(t, row)
   const overridden = overriddenOn(entry, scope, props.globalEntry)
-  const plug = row.plug
-  const preset = presetOf(row)
   const gate = row.gate
   const disabled = gate !== undefined || props.dimmed === true
-  const nameClass = plug?.warning ? ' is-warning' : overridden ? ' is-override' : ''
+  const nameClass = overridden ? ' is-override' : ''
   const control = (
     <React.Fragment>
-      {preset === null ? null : (
-        <button
-          type="button"
-          className={`superworker-cfgpreset${plug?.warning === true ? ' is-warning' : ''}`}
-          onClick={() => props.write(plug?.limitKey ?? row.key, preset)}
-        >
-          {t('config.action.use-recommended', { value: preset })}
-        </button>
-      )}
       {row.kind === 'pick'
         ? <Pick row={row} entry={entry} noteId={noteId} write={props.write} />
         : row.kind === 'num'
@@ -869,25 +824,29 @@ function Row(props: {
         {/* The key itself rides along as the hint: the name is the reader's word, the record's word is what the tool takes. */}
         <span className="superworker-cfgrowlabel">
           <span className={`superworker-setlabel${nameClass}`} title={row.name === null ? undefined : row.key}>{words.name}</span>
-          {plug?.warning ? <WarningMark title={t('config.warning.unset-threshold')} /> : null}
           {gate === undefined ? null : <span className="superworker-cfgrownote">{t('config.dep.hint', { knob: gate.knob })}</span>}
         </span>
         <span className="superworker-setcaption" id={noteId}>{words.caption}</span>
       </div>
       <div className="superworker-cfgrowvalue">
+        {/* The way off this layer stands before the control: the cell hugs the row's right edge, so
+         * the button's appearance and exit move only the space to its left — the control's own right
+         * edge holds still. The grayed state is the browser's own disabled semantics on the control
+         * alone: the button stays live outside the fieldset, since taking a gated row's entry off is
+         * allowed whatever its parent is doing. */}
+        {overridden ? (
+          <button
+            type="button"
+            className="superworker-cfgreset"
+            onClick={() => props.write(row.key, null)}
+          >
+            {t(scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
+          </button>
+        ) : null}
         {/* The grayed state is the browser's own disabled semantics: one fieldset carries it, so no
          * control learns about gating on its own. The fieldset's chrome is reset in the sheet. */}
         {!disabled ? control : <fieldset className="superworker-cfggate" disabled>{control}</fieldset>}
       </div>
-      {overridden ? (
-        <button
-          type="button"
-          className="superworker-cfgreset"
-          onClick={() => props.write(row.key, null)}
-        >
-          {t(scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
-        </button>
-      ) : null}
     </div>
   )
 }

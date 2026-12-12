@@ -4,8 +4,7 @@
  * The pane's reads and writes are stubbed at the port (the real roads shell out to the engine), so a
  * case lays a reading down and judges what grew from it and what a press wrote back. What is pinned
  * is what could silently drift: the two scopes reading their own door, a closed plugin still showing
- * a limit, a warning that cannot be acted on, a reset that writes nothing, and an invalid number
- * reaching the record.
+ * a limit, a reset that writes nothing, and an invalid number reaching the record.
  *
  * Needs `lib/client.js`; `npm test` builds it first.
  *
@@ -84,9 +83,9 @@ const projectReading = (over = {}, presetOver = {}) => ({
     node_review_rounds: entry('unlimited', 'default', chain),
     on_review_limit: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
     issue_pool: entry('on', 'default', { ...dependent, plugin: 'issue' }),
-    issue_pool_weight_limit: entry('-', 'default', { ...dependent, plugin: 'issue', recommended: 40 }),
+    issue_pool_weight_limit: entry('-', 'default', { ...dependent, plugin: 'issue' }),
     test_audit: entry('on', 'default', { ...dependent, plugin: 'test-audit' }),
-    test_seconds_limit: entry('-', 'default', { ...dependent, plugin: 'test-audit', recommended: 10 }),
+    test_seconds_limit: entry('-', 'default', { ...dependent, plugin: 'test-audit' }),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
     file_split: entry('on', 'default', { ...dependent, plugin: 'file-split' }),
@@ -111,9 +110,9 @@ const lineReading = (over = {}) => ({
     node_review_rounds: entry('unlimited', 'default', chain),
     on_review_limit: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
     issue_pool: entry('on', 'default', dependent),
-    issue_pool_weight_limit: entry('40', 'default', { ...dependent, recommended: 40 }),
+    issue_pool_weight_limit: entry('40', 'default', { ...dependent }),
     test_audit: entry('on', 'default', dependent),
-    test_seconds_limit: entry('-', 'default', { ...dependent, recommended: 10 }),
+    test_seconds_limit: entry('-', 'default', dependent),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
     file_split: entry('on', 'default', dependent),
@@ -219,7 +218,6 @@ test('the kit off locks the kit card collapsed and keeps the kit switch alive in
     const kit = moduleOf(mounted, 'kit')
     assert.equal(kit.classList.contains('is-collapsed-locked'), true)
     assert.equal(kit.querySelector('.superworker-cfgmod-chevbtn').disabled, true)
-    assert.equal(kit.querySelector('.superworker-cfgadvwarn'), null, 'the closed kit reports no warning when off')
     assert.equal(countOf(kit, '.superworker-cfgmod-body'), 0)
 
     const offSwitch = kit.querySelector('.superworker-cfgswitch')
@@ -469,61 +467,14 @@ test('switching to the line scope reads that line\'s chain and draws its own pag
   }
 })
 
-/* ── The warning, and the one press that clears it ──────────────────────────────────────────── */
-
-test('an enabled plugin with no limit warns on its row, and the module head says so while closed', { skip: bundleSkip }, async () => {
-  const { mounted } = await openSettings()
-  try {
-    const kit = moduleOf(mounted, 'kit')
-    assert.equal(kit.querySelector('.superworker-cfgmod-head .superworker-cfgadvwarn').textContent,
-      word('config.advanced.warning'), 'the closed module reports the warning on its head')
-
-    await unfold(mounted, 'kit')
-    const issue = rowOf(mounted, 'issue_pool')
-    assert.notEqual(issue.querySelector('.superworker-cfgwarn'), null, 'the row carries the warning triangle')
-    assert.equal(issue.querySelector('.superworker-cfgwarn').getAttribute('aria-label'), word('config.warning.unset-threshold'))
-    assert.equal(issue.querySelectorAll('.superworker-setcaption').length, 1)
-    assert.equal(issue.querySelector('.superworker-setlabel').classList.contains('is-warning'), true)
-
-    await unfold(mounted, 'review')
-    assert.equal(rowOf(mounted, 'review_auto').querySelector('.superworker-cfgwarn'), null)
-    assert.equal(rowOf(mounted, 'review_auto').querySelector('.superworker-cfgpreset'), null)
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
-})
-
-test('the preset fills the declared recommendation through the project door, and only where a limit is missing', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings()
-  try {
-    const body = await unfold(mounted, 'kit')
-    const preset = rowOf(mounted, 'issue_pool').querySelector('.superworker-cfgpreset')
-    assert.notEqual(preset, null)
-    assert.equal(preset.textContent, word('config.action.use-recommended').replace('{value}', '40'))
-    assert.equal(preset.classList.contains('is-warning'), true)
-    await press(mounted, preset)
-    assert.deepEqual(writes, [['set', 'issue_pool_weight_limit', '40']])
-
-    const limitRow = body.querySelector('.superworker-cfgrow[data-key="issue_pool_weight_limit"]')
-    assert.notEqual(limitRow, null)
-    assert.equal(limitRow.querySelector('.superworker-cfgpreset').textContent, word('config.action.use-recommended').replace('{value}', '40'))
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
-})
-
-test('a plugin that is off hides its limit row, and turning it off leaves no warning behind', { skip: bundleSkip }, async () => {
+test('a plugin that is off hides its limit row', { skip: bundleSkip }, async () => {
   const { mounted } = await openSettings({
     project: projectReading({ issue_pool: entry('off', 'project', chain) }),
   })
   try {
     const body = await unfold(mounted, 'kit')
-    assert.equal(rowOf(mounted, 'issue_pool').querySelector('.superworker-cfgwarn'), null)
     assert.equal(countOf(body, '.superworker-cfgrow[data-key="issue_pool_weight_limit"]'), 0)
     assert.notEqual(body.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"]'), null)
-    assert.equal(moduleOf(mounted, 'kit').querySelector('.superworker-cfgadvwarn').textContent, word('config.advanced.warning'))
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -754,7 +705,7 @@ test('a whole-number row draws the joined hands, a press writes one whole step a
 
 /* ── The retired line-kind subscription ─────────────────────────────────────────────────────── */
 
-test('no row mutes its warning by a line kind any more, and the applicability note is gone', { skip: bundleSkip }, async () => {
+test('no row draws an applicability note any more', { skip: bundleSkip }, async () => {
   const { mounted } = await openSettings({
     line: lineReading({ test_seconds_limit: entry('-', 'default', chain) }),
   })
@@ -763,8 +714,6 @@ test('no row mutes its warning by a line kind any more, and the applicability no
     const body = await unfold(mounted, 'kit')
     const switchRow = body.querySelector('.superworker-cfgrow[data-key="test_audit"]')
     assert.notEqual(switchRow, null, 'the switch is still a line statement')
-    assert.notEqual(switchRow.querySelector('.superworker-cfgwarn'), null,
-      'on with no limit anywhere: the warning stands on a line page too — no kind mutes it')
     assert.equal(countOf(pane(mounted), '.superworker-cfgrownote'), 0,
       'the applicability note is gone with the subscription it spelled')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')

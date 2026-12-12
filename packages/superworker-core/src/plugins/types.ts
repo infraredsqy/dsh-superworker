@@ -67,8 +67,8 @@ export const DECLARATION_KEYS: readonly string[] = [
   'merge',
 ];
 
-/** The closed set of keys of a knob cell (an unknown key is refused). `default` is on the list and is always stated: `null` is the one spelling for "no factory value". `recommended` is the optional display metadata the host bridges to the settings pane; `floor` is a count knob's own smallest whole number. */
-export const KNOB_CELL_KEYS: readonly string[] = ['kind', 'default', 'values', 'layers', 'recommended', 'floor', 'summary'];
+/** The closed set of keys of a knob cell (an unknown key is refused). `default` is on the list and is always stated: `null` is the one spelling for "no factory value". `floor` is a count knob's own smallest whole number. */
+export const KNOB_CELL_KEYS: readonly string[] = ['kind', 'default', 'values', 'layers', 'floor', 'summary'];
 
 /** The closed set of keys of a reading cell. */
 export const READING_CELL_KEYS: readonly string[] = ['source', 'ask', 'when_knob'];
@@ -109,13 +109,6 @@ export interface PluginKnobCell {
   readonly default: unknown;
   readonly values?: unknown;
   readonly layers?: unknown;
-  /**
-   * The recommended value of this knob, display metadata only: the host bridge lays it on the
-   * settings reading and the pane offers it, while the engine itself never reads it as a value in
-   * force. Optional (`null` reads as absent, like `layers`), and when stated it has to be a value
-   * of the knob's own kind — a recommendation the knob could not take is a declaration problem.
-   */
-  readonly recommended?: unknown;
   /**
    * A count knob's own smallest whole number, 1 and up: the knob gate applies it wherever the kind
    * gate runs, so a stated value below the floor is refused on a write exactly as it is skipped on

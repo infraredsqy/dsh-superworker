@@ -362,11 +362,6 @@ export const zh = {
   'config.section.line.common': '管线常用',
   'config.section.line.modules': '覆写项目模块',
   'config.section.line.overridden': '已覆写 {count} 项',
-  /* The mark's sentence is a hover title, never a second line under the switch: the row keeps one
-   * height whether or not the plugin it shows is warning. */
-  'config.warning.unset-threshold': '未设阈值，暂不触发',
-  'config.advanced.warning': '有启用项未设阈值',
-  'config.action.use-recommended': '使用推荐值（{value}）',
   'config.action.reset': '重置',
   'config.action.inherit': '恢复继承',
   /* The dependency word a gated row wears beside its name: the parent it waits for, as the record

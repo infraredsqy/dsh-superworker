@@ -18,14 +18,11 @@
  * without a client change. A key whose declaration states no vocabulary
  * carries no candidates, and the row drawn for it falls back to a text box.
  *
- * The declaration read carries two more plugin-owned cells beside the
- * vocabulary, laid onto entries the same way: a knob's `recommended` value
- * (display metadata the plugin states for its knob; the pane offers it, and
- * nothing here reads it as a value in force) and the declaring plugin's own
- * identity together with the parent plugins its declaration names
- * (`requires`). Both belong to the plugin's declaration, so they
- * are bridged, never spelled here — the engine edit and the plugin edit move
- * the reading without a host or client change.
+ * The declaration read carries the declaring plugin's own identity together
+ * with the parent plugins its declaration names (`requires`), beside the
+ * vocabulary, laid onto entries the same way. Both belong to the plugin's
+ * declaration, so they are bridged, never spelled here — the engine edit and
+ * the plugin edit move the reading without a host or client change.
  */
 import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs, loadPlugins } from 'superworker-core'
 import type { PluginFolder, StarterPresetName, StarterPresetStanding } from 'superworker-core'
@@ -93,12 +90,6 @@ export interface ConfigEntry {
    * layers only".
    */
   readonly layers?: readonly string[]
-  /**
-   * The value the declaring plugin recommends for this knob, as its declaration states it. Present
-   * only for a plugin knob whose declaration states one (a number/word as the knob's kind takes it);
-   * a built-in setting carries none, and the pane offers it without this half reading it as a value.
-   */
-  readonly recommended?: string | number | boolean
   /**
    * The folder name of the plugin that declares this key. Present only for a plugin-declared key; a
    * built-in setting subscribes to no plugin, so it carries none.
@@ -203,11 +194,10 @@ export function parseConfigList(text: string): Record<string, ConfigEntry> {
  * drawn for it invents nothing. The table is a plain copy, so no caller can reach back into the
  * engine's cells through it.
  *
- * Two plugin-owned cells ride beside the vocabulary: the knob's `recommended` value (off the same
- * merged spec, which only folds one the knob could actually take) and the declaring plugin's own
- * identity with the parents its declaration names — the plugin a key belongs to being the folder the
- * merge itself folds for it (`knobOwnersOf`, below), so the cells describe the declaration the value
- * in force came from.
+ * Two plugin-owned cells ride beside the vocabulary: the declaring plugin's own identity with the
+ * parents its declaration names — the plugin a key belongs to being the folder the merge itself
+ * folds for it (`knobOwnersOf`, below), so the cells describe the declaration the value in force
+ * came from.
  */
 export async function declaredKnobs(disabledPlugins?: readonly string[]): Promise<Record<string, DeclaredKnob>> {
   const scan = await loadPlugins(shippedPluginsDir(), disabledPlugins)
@@ -222,7 +212,6 @@ export async function declaredKnobs(disabledPlugins?: readonly string[]): Promis
       ? withWords
       : {
           ...withWords,
-          ...(spec.recommended !== undefined ? { recommended: spec.recommended } : {}),
           plugin: owner.plugin,
           ...(owner.requires.length > 0 ? { requires: [...owner.requires] } : {}),
         }
@@ -256,14 +245,12 @@ export function knobOwnersOf(folders: readonly PluginFolder[]): Map<string, Knob
   return out
 }
 
-/** One knob cell as the reading carries it: the candidate words, the layers it takes, and the two plugin-owned cells. */
+/** One knob cell as the reading carries it: the candidate words, the layers it takes, and the declaring plugin's own cells. */
 export interface DeclaredKnob {
   /** The words the declaration accepts, in the engine's order; absent when it states no vocabulary. */
   readonly options?: readonly string[]
   /** The layers the declaration takes, in the engine's chain order. */
   readonly layers: readonly string[]
-  /** The value the declaring plugin recommends; absent when its declaration states none. */
-  readonly recommended?: string | number | boolean
   /** The folder name of the plugin that declares this knob; absent for a built-in. */
   readonly plugin?: string
   /** The parent plugins the declaring plugin's `requires` names; absent when its declaration does not state the cell. */
@@ -325,7 +312,6 @@ export function withDeclaredKnobs(
       : {
           ...entry,
           ...(declared.options === undefined ? {} : { options: declared.options }),
-          ...(declared.recommended === undefined ? {} : { recommended: declared.recommended }),
           ...(declared.plugin === undefined ? {} : { plugin: declared.plugin }),
           ...(declared.requires === undefined ? {} : { requires: declared.requires }),
           layers: declared.layers,

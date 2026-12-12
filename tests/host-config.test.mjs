@@ -119,11 +119,11 @@ test('A plugin-declared word knob\'s vocabulary rides the same read: the pipelin
   assert.deepEqual(knobs['answer']?.options, ['technical', 'plain'], 'the plugin\'s word knob is read off the shipped declaration, not dropped')
 })
 
-test('The four inspections state a factory number in their own declaration, and no recommended copy beside it', async () => {
+test('The four inspections state a factory number in their own declaration', async () => {
   /* The number a line is judged against has one home: the declaration's `default`, the last layer of
    * the chain every workspace and every pipeline reads. The settings page writes the project and the
-   * line layers only, so a declaration that stated no number would leave every fresh project on a
-   * warning triangle. Read through the engine's own merge, over the folders this package ships. */
+   * line layers only, so the factory number is what a fresh project runs on before anyone says a
+   * word. Read through the engine's own merge, over the folders this package ships. */
   const scan = await loadPlugins(shippedPluginsDir())
   const specs = knobSpecs(declaredKnobSpecs(scan.folders))
   const factory = {
@@ -134,7 +134,6 @@ test('The four inspections state a factory number in their own declaration, and 
   }
   for (const [key, value] of Object.entries(factory)) {
     assert.equal(specs[key]?.default, value, `${key}: the declaration carries its factory number`)
-    assert.equal(specs[key]?.recommended, undefined, `${key}: one number, one home — no recommended copy beside the factory number`)
   }
 
   /* The rest of the four inspections' shape is the same shape: each names a switch and its line, each
@@ -155,7 +154,6 @@ test('The four inspections state a factory number in their own declaration, and 
     assert.equal(knobs[key]?.requires, undefined, `${key}: the suite names no parent of its own`)
   }
   for (const key of Object.keys(BUILTIN_KNOBS)) {
-    assert.equal(knobs[key]?.recommended, undefined, `${key}: a built-in setting states no recommendation`)
     assert.equal(knobs[key]?.plugin, undefined, `${key}: a built-in setting subscribes to no plugin`)
     assert.equal(knobs[key]?.requires, undefined, `${key}: a built-in setting names no parent plugin`)
   }
@@ -224,7 +222,7 @@ test('Two plugins sharing a name: the dependency follows the folder the merge fo
 test('A plugin naming a built-in setting owns no knob: the plugin\'s declaration never lands on the engine\'s own cell', async () => {
   const folders = [{
     name: 'shadowing', folder: '/plugins/shadowing', problems: [],
-    decl: { requires: ['code'], knobs: { max_agents: { kind: 'integer', default: 9, recommended: 9, summary: 's' } } },
+    decl: { requires: ['code'], knobs: { max_agents: { kind: 'integer', default: 9, summary: 's' } } },
   }]
 
   assert.equal(knobOwnersOf(folders).has('max_agents'), false, 'a name the engine\'s own list holds belongs to no plugin')
@@ -232,23 +230,17 @@ test('A plugin naming a built-in setting owns no knob: the plugin\'s declaration
   assert.equal(knobSpecs(declaredKnobSpecs(folders))['max_agents']?.default, 3, 'the built-in cell stays in force')
 })
 
-test('The recommended, plugin and requires cells lay onto printed entries only, like options and layers', async () => {
-  /* The lay-on is what this case holds: a cell the table carries rides the entry the reading printed.
-   * The four shipped inspections state factory numbers now, so none of them states a recommendation —
-   * a hand-made table stands in for the third-party plugin that does. */
+test('The plugin and requires cells lay onto printed entries only, like options and layers', async () => {
+  /* The lay-on is what this case holds: a cell the table carries rides the entry the reading printed. */
   const knobs = await declaredKnobs()
-  const table = {
-    ...knobs,
-    issue_pool_weight_limit: { ...knobs['issue_pool_weight_limit'], recommended: 40 },
-  }
   const entries = withDeclaredKnobs(
     parseConfigList('issue_pool_weight_limit = 40（项目 .superworker/config.json）'),
-    table,
+    knobs,
   )
-  const declared = table['issue_pool_weight_limit']
+  const declared = knobs['issue_pool_weight_limit']
   assert.deepEqual(entries['issue_pool_weight_limit'], {
     value: '40', layer: 'project',
-    layers: declared.layers, recommended: 40, plugin: declared.plugin, requires: declared.requires,
+    layers: declared.layers, plugin: declared.plugin, requires: declared.requires,
   }, 'the plugin\'s own cells ride the entry the reading holds')
 
   /* Cells ride on readings and never stand alone: a key the tool did not print gets no entry. */

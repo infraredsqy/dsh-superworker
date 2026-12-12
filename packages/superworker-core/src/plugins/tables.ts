@@ -1,4 +1,4 @@
-import { BUILTIN_KNOBS, parseConfigValue, type ConfigValue, type KnobSpec, type ConfigLayerName } from '../config';
+import { BUILTIN_KNOBS, type KnobSpec, type ConfigLayerName } from '../config';
 import { cellOf, declOf, defaultFits, floorCell, group, isKnownKind, isOneWord, layerCell, servedSources, sourceCells, usableFiles, wordsCell } from './cells';
 import type { PluginDeclaration, PluginFolder, PluginGuideEntry, PluginReadingEntry } from './types';
 
@@ -58,21 +58,12 @@ function knobSpecOf(raw: unknown): KnobSpec | null {
   // names it (`declare.ts`).
   const floor = kind === 'count' ? floorCell(cell.floor) : undefined;
   if (floor !== undefined && typeof cell.default === 'number' && cell.default < floor) return null;
-  // The recommended cell rides the same gate as everything else a cell states: only a value of the
-  // knob's own kind is folded into the spec the host bridge hands on, so no caller ever sees a
-  // recommendation the knob could not take (a broken one is `declarationProblems`' to name, and a
-  // plugin carrying one takes no part until it is fixed).
-  const recommended = cell.recommended;
-  const recommendedFits = recommended !== undefined && recommended !== null &&
-    parseConfigValue(kind, recommended, values) !== null &&
-    !(floor !== undefined && typeof recommended === 'number' && recommended < floor);
   const spec: KnobSpec & { values?: readonly string[]; layers?: readonly ConfigLayerName[] } = {
     kind,
     // Every cell states its default (an absent one is a declaration problem, so such a cell never
     // gets here); `null` is the plugin door's "no factory value at all": the setting is only in
     // force once some layer states it (see the defaults rule of `src/config.ts`).
     default: cell.default as KnobSpec['default'],    summary: typeof cell.summary === 'string' ? cell.summary : '',
-    ...(recommendedFits ? { recommended: recommended as ConfigValue } : {}),
     ...(floor !== undefined ? { floor } : {}),
   };
   if (values !== undefined) spec.values = values;

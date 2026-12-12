@@ -217,8 +217,7 @@ export const KIT_DEPENDENT_IDS: readonly string[] = Object.entries(PLUGIN_SWITCH
 
 /**
  * What a switch or a limit row knows about the plugin it belongs to: both rows of one plugin carry
- * the same view, so the switch can warn and offer the recommended value, and the limit row can say
- * why it is asked for.
+ * the same view of the plugin's state.
  */
 export interface ConfigPlug {
   /** The switch key in force in this reading (one of the plugin's declared spellings). */
@@ -227,13 +226,7 @@ export interface ConfigPlug {
   readonly limitKey: string
   /** The switch in force says on. */
   readonly on: boolean
-  /** The chain states no limit for this plugin: the warning and the one-press fill both read it. */
-  readonly limitUnset: boolean
-  /** The limit the declaration recommends, as the text a box takes; `null` when it states none. */
-  readonly recommended: string | null
-  /** On, and no limit stated anywhere in the chain: the row warns, and the folded block says so. */
-  readonly warning: boolean
-  /** The parent kit is not in force: the rows draw grayed and warn about nothing. */
+  /** The parent kit is not in force: the rows draw grayed. */
   readonly gated: boolean
 }
 
@@ -311,8 +304,6 @@ export interface ConfigPage {
   readonly advanced: ConfigAdvanced
   /** Structured module cards for the Project Defaults and Single Pipeline views. */
   readonly modules: ConfigModules
-  /** A plugin is on, asked, and states no limit: the folded head warns while a limit is missing. */
-  readonly warning: boolean
 }
 
 /**
@@ -589,20 +580,12 @@ function switchKeyOf(plugin: ConfigPlugin, entries: Readonly<Record<string, Conf
   return null
 }
 
-/** The value a plugin's limit declaration recommends, as the text a box takes; `null` when it states none. */
-function recommendedText(value: ConfigEntry['recommended']): string | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null
-  return String(value)
-}
-
 /**
- * One plugin's reading, grown from the chain: the pair of knobs, whether the switch is on, whether
- * the chain states a limit at all, and whether the plugin's parent stands in the way. Every printed
- * plugin is asked on every page — the engine no longer subscribes a plugin to line kinds (the
- * retired `kind` cell is gone, and a plugin's dependency is its own `requires`, the reading's
- * `plugin` and `requires` cells carry it) — so there is no per-page asking judgment left to make
- * here. A gated plugin warns about nothing: the parent being off is the stated reason it cannot
- * fire, not a missing limit.
+ * One plugin's reading, grown from the chain: the pair of knobs, whether the switch is on, and
+ * whether the plugin's parent stands in the way. Every printed plugin is asked on every page — the
+ * engine no longer subscribes a plugin to line kinds (the retired `kind` cell is gone, and a
+ * plugin's dependency is its own `requires`, the reading's `plugin` and `requires` cells carry it)
+ * — so there is no per-page asking judgment left to make here.
  */
 function pluginReadingOf(
   plugin: ConfigPlugin,
@@ -612,19 +595,9 @@ function pluginReadingOf(
   if (switchKey === null) return null
   const switchEntry = entries[switchKey]
   const limitEntry = entries[plugin.limit]
-  const limitUnset = unstated(limitEntry?.value)
   const on = switchEntry?.value === 'on'
   const gate = dependencyGateOf(switchKey, switchEntry, entries)
-  const warning = !gate && on && limitUnset && limitEntry !== undefined
-  const plug: ConfigPlug = {
-    switchKey,
-    limitKey: plugin.limit,
-    on,
-    limitUnset,
-    recommended: recommendedText(limitEntry?.recommended),
-    warning,
-    gated: gate !== undefined,
-  }
+  const plug: ConfigPlug = { switchKey, limitKey: plugin.limit, on, gated: gate !== undefined }
   return { switchKey, switchEntry, limitKey: plugin.limit, limitEntry, plug }
 }
 
@@ -739,7 +712,6 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
   const review = reviewRowsOf(entries, scope)
   const plugins: ConfigRow[] = []
   const thresholds: ConfigRow[] = []
-  let warning = false
   const kitPlugins: ConfigPluginPair[] = []
   let acceptance: ConfigPluginPair | null = null
   for (const plugin of CONFIG_PLUGINS) {
@@ -748,7 +720,6 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
        * other pair's. The switch key stays claimed here either way. */
       const reading = pluginReadingOf(plugin, entries)
       if (reading !== null) {
-        if (reading.plug.warning) warning = true
         const switchRow = {
           ...pluginSwitchRowOf(reading, scope),
           ...(reading.plug.gated ? { gate: { knob: plugin.parent } } : {}),
@@ -782,7 +753,6 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
     placed.add(reading.switchKey)
     const switchRow = pluginSwitchRowOf(reading, scope)
     plugins.push(switchRow)
-    if (reading.plug.warning) warning = true
     /* A switch that is off hides its limit: nothing is asked of a plugin that will not fire. The
      * key stays claimed either way, so an off plugin's limit is not misfiled as an unknown setting. */
     let limitRow: ConfigRow | null = null
@@ -823,7 +793,6 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
       acceptance,
       generalRows: rows,
     },
-    warning,
   }
 }
 
@@ -849,7 +818,6 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
   for (const row of [...kit, ...review]) placed.add(row.key)
   const rows: ConfigRow[] = []
   const thresholds: ConfigRow[] = []
-  let warning = false
   const kitPlugins: ConfigPluginPair[] = []
   let acceptance: ConfigPluginPair | null = null
   for (const plugin of CONFIG_PLUGINS) {
@@ -858,7 +826,6 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
       if (switchKey === null) continue
       const reading = pluginReadingOf(plugin, entries)
       if (reading === null) continue
-      if (reading.plug.warning) warning = true
       const switchRow = {
         ...pluginSwitchRowOf(reading, scope),
         ...(reading.plug.gated ? { gate: { knob: plugin.parent } } : {}),
@@ -895,7 +862,6 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
     placed.add(reading.switchKey)
     const switchRow = pluginSwitchRowOf(reading, scope)
     rows.push(switchRow)
-    if (reading.plug.warning) warning = true
     placed.add(reading.limitKey)
     let limitRow: ConfigRow | null = null
     if (reading.plug.on && reading.limitEntry !== undefined && takesLineLayer(reading.limitEntry)) {
@@ -935,7 +901,6 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
       acceptance,
       generalRows: leftovers,
     },
-    warning,
   }
 }
 

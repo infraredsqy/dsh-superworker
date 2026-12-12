@@ -5,13 +5,13 @@
  * tool has": rows grow out of `config list` readings, registered keys render per the table, and
  * unregistered ones fall back to raw key name + text input. The dropdown candidates are the
  * engine's own declaration, handed in with the reading — this side spells no candidate word of its
- * own, just as the plugin pairing and the recommended values ride the declaration's own cells.
+ * own, just as the plugin pairing rides the declaration's own cells.
  *
  * No UI snapshots are locked; what is pinned is what could silently drift: a key present in the
  * reading losing its row (or growing a second one), a closed plugin's limit standing open, a
- * retired line-kind word drawing a row of its own, a warning light that cannot be acted on, a
- * dropdown settling on its first option when the reading has no value, and a dependent plugin
- * standing alive while the kit it hangs under reads off.
+ * retired line-kind word drawing a row of its own, a dropdown settling on its first option when
+ * the reading has no value, and a dependent plugin standing alive while the kit it hangs under
+ * reads off.
  *
  *   node --test tests/client-config.test.mjs
  */
@@ -67,9 +67,9 @@ function projectReading(over = {}) {
     node_review_rounds: entry('unlimited', 'default', chain),
     on_review_limit: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
     issue_pool: entry('on', 'default', { ...dependent, plugin: 'issue' }),
-    issue_pool_weight_limit: entry('-', 'default', { ...dependent, plugin: 'issue', recommended: 40 }),
+    issue_pool_weight_limit: entry('-', 'default', { ...dependent, plugin: 'issue' }),
     test_audit: entry('on', 'default', { ...dependent, plugin: 'test-audit' }),
-    test_seconds_limit: entry('-', 'default', { ...dependent, plugin: 'test-audit', recommended: 10 }),
+    test_seconds_limit: entry('-', 'default', { ...dependent, plugin: 'test-audit' }),
     test_audit_delete: entry('conservative', 'default', { ...dependent, plugin: 'test-audit', options: ['conservative', 'strict'] }),
     test_audit_split: entry('on', 'default', { ...dependent, plugin: 'test-audit' }),
     review_auto: entry('on', 'default', chain),
@@ -93,9 +93,9 @@ function lineReading(over = {}) {
     node_review_rounds: entry('unlimited', 'default', chain),
     on_review_limit: entry('stop', 'default', { ...chain, options: ['stop', 'continue'] }),
     issue_pool: entry('on', 'default', dependent),
-    issue_pool_weight_limit: entry('40', 'default', { ...dependent, recommended: 40 }),
+    issue_pool_weight_limit: entry('40', 'default', { ...dependent }),
     test_audit: entry('on', 'default', dependent),
-    test_seconds_limit: entry('-', 'default', { ...dependent, recommended: 10 }),
+    test_seconds_limit: entry('-', 'default', dependent),
     review_auto: entry('on', 'default', chain),
     max_review_rounds: entry('1', 'default', chain),
     file_split: entry('on', 'default', dependent),
@@ -111,10 +111,6 @@ const rowKeys = (page) => page.common.map((row) => row.key)
   .concat(page.plugins.map((row) => row.key))
   .concat(page.advanced.rows.map((row) => row.key))
   .concat(page.advanced.thresholds.map((row) => row.key))
-
-/** The plugin view a row of this key carries, whichever block it landed in. */
-const plugOf = (page, key) => [...page.kit, ...page.review, ...page.plugins, ...page.advanced.rows, ...page.advanced.thresholds]
-  .find((row) => row.key === key)?.plug
 
 /** The row of this key, whichever block it landed in. */
 const rowOf = (page, key) => [...page.common, ...page.kit, ...page.review, ...page.plugins, ...page.advanced.rows, ...page.advanced.thresholds]
@@ -199,7 +195,7 @@ test('a plugin switch is found under either of the keys its declaration has prin
 
 /* ── The kit's gate: the parent off closes it on the rows that hang under it ────────────────── */
 
-test('a parented plugin with the kit off stands gated, warns about nothing, and its limit gates with it', () => {
+test('a parented plugin with the kit off stands gated, and its limit gates with it', () => {
   const page = projectPageOf(projectReading({ code: entry('off', 'project', chain) }))
   const kitSwitch = rowOf(page, 'code')
   assert.equal(kitSwitch.gate, undefined, 'the kit switch itself is never gated')
@@ -207,7 +203,6 @@ test('a parented plugin with the kit off stands gated, warns about nothing, and 
     assert.deepEqual(rowOf(page, key).gate, { knob: 'code' }, `${key} says what it waits for`)
   }
   assert.equal(rowOf(page, 'review_auto').gate, undefined, 'a standalone inspection is nobody\'s dependent')
-  assert.equal(page.warning, false, 'a gated plugin warns about nothing: the parent off is the stated reason')
   const limit = page.advanced.thresholds.find((row) => row.key === 'issue_pool_weight_limit')
   assert.notEqual(limit, undefined, 'the limit row is still drawn — grayed, not hidden')
   assert.deepEqual(limit.gate, { knob: 'code' }, 'and it gates with its plugin')
@@ -235,10 +230,8 @@ test('the gate reads the row\'s own declaration: a requires cell closes on an of
 test('a requires cell whose parent is on leaves the row ungated', () => {
   const page = projectPageOf(projectReading({
     issue_pool: entry('on', 'default', { ...chain, plugin: 'issue', requires: ['code'] }),
-    issue_pool_weight_limit: entry('-', 'default', chain),
   }))
   assert.equal(rowOf(page, 'issue_pool').gate, undefined)
-  assert.equal(plugOf(page, 'issue_pool').warning, true, 'and the missing-limit warning stands un-muted')
 })
 
 test('the gate helper answers for the settings drawer\'s plugin ids off the same reading', () => {
@@ -256,55 +249,6 @@ test('the gate helper answers for the settings drawer\'s plugin ids off the same
   /* A dependent whose reading predates the dependency cell gates nothing, whatever the kit reads. */
   const bare = { ...on, issue_pool: entry('on', 'global', chain) }
   assert.equal(dependencyGateOf('issue_pool', bare.issue_pool, { ...bare, code: entry('off', 'global', chain) }), undefined)
-})
-
-/* ── The warning: on + nothing stated ───────────────────────────────────────────────────────── */
-
-test('a warning needs an on switch and no limit in the chain', () => {
-  const page = projectPageOf(projectReading())
-  assert.equal(page.warning, true, 'two plugins are on with no limit anywhere')
-  assert.equal(plugOf(page, 'issue_pool').warning, true)
-  assert.equal(plugOf(page, 'test_audit').warning, true)
-  assert.equal(plugOf(page, 'review_auto').warning, false, 'the factory round cap is a stated limit')
-  assert.equal(plugOf(page, 'file_split').warning, false, 'the factory line count is a stated limit')
-
-  const named = projectPageOf(projectReading({
-    issue_pool_weight_limit: entry('40', 'project', { ...chain, recommended: 40 }),
-    test_seconds_limit: entry('10', 'global', { ...chain, recommended: 10 }),
-  }))
-  assert.equal(named.warning, false, 'a limit stated on any layer below is a limit')
-})
-
-test('a plugin whose switch is absent has no row to warn on; one absent limit key warns about nothing drawable', () => {
-  const noSwitch = projectPageOf(projectReading({ issue_pool: undefined }))
-  assert.equal(plugOf(noSwitch, 'issue_pool_weight_limit'), undefined, 'without its switch there is no pair to draw')
-  assert.equal(noSwitch.advanced.thresholds.some((row) => row.key === 'issue_pool_weight_limit'), false)
-
-  const noLimit = projectPageOf(projectReading({ issue_pool_weight_limit: undefined }))
-  assert.equal(plugOf(noLimit, 'issue_pool').warning, false, 'a warning with no control to act on is not drawn')
-})
-
-/* ── The recommended value: the declaration's, never a copy of it ──────────────────────────── */
-
-test('the one-press value is read off the declaration, and a knob stating none offers none', () => {
-  const page = projectPageOf(projectReading())
-  assert.equal(plugOf(page, 'issue_pool_weight_limit').recommended, '40', 'the declared recommendation rides the merged spec')
-  assert.equal(plugOf(page, 'test_seconds_limit').recommended, '10')
-  /* The review plugin states no recommendation for its round cap: the page must not invent the
-   * factory 1 as one, so no preset is offered there — the row is the one numeric knob whose empty
-   * box is itself a value. */
-  assert.equal(plugOf(page, 'max_review_rounds').recommended, null)
-  const capRow = page.advanced.thresholds.find((row) => row.key === 'max_review_rounds')
-  assert.notEqual(capRow, undefined, 'the enabled review plugin states its limit row like every other one')
-  assert.equal(capRow.plug.recommended, null, 'and that row offers no preset — the declaration states none')
-})
-
-test('a recommendation that is not a number is not offered as text a box could take', () => {
-  const page = projectPageOf(projectReading({
-    issue_pool_weight_limit: entry('-', 'default', { ...chain, recommended: 'forty' }),
-  }))
-  assert.equal(plugOf(page, 'issue_pool').recommended, null)
-  assert.equal(plugOf(page, 'issue_pool').warning, true, 'the warning still stands: the limit is missing')
 })
 
 /* ── The line page: the engine's own knobs, then the folded blocks ──────────────────────────── */
@@ -359,22 +303,18 @@ test('a fold-head value on the line\'s own layer says so, kit rows included', ()
 
 /* ── The parent gate on a line page, and the retired kind ───────────────────────────────────── */
 
-test('the kit off gates its rows on a line page too; a standalone inspection still warns when its limit is missing', () => {
-  const page = linePageOf(lineReading({ code: entry('off', 'project', chain), test_seconds_limit: entry('-', 'default', chain) }))
+test('the kit off gates its rows on a line page too', () => {
+  const page = linePageOf(lineReading({ code: entry('off', 'project', chain) }))
   assert.deepEqual(rowOf(page, 'test_audit').gate, { knob: 'code' }, 'the dependent grays with the kit')
-  assert.equal(rowOf(page, 'test_audit').plug.warning, false, 'and warns about nothing while gated')
   assert.deepEqual(rowOf(page, 'review_auto').gate, undefined, 'the acceptance switch is not the kit\'s')
-  assert.equal(plugOf(page, 'review_auto').warning, false, 'its factory limit is stated')
 
   /* A reading that still carries the plugin cells the retired vocabulary used (a plugin name and a
    * parent list) states the dependency the engine's gate itself honours: with the parent on, the
-   * warning stands un-muted. */
+   * row stands ungated. */
   const declared = linePageOf(lineReading({
-    test_seconds_limit: entry('-', 'default', chain),
     test_audit: entry('on', 'default', { ...chain, plugin: 'test-audit', requires: ['code'] }),
   }))
   assert.equal(rowOf(declared, 'test_audit').gate, undefined)
-  assert.equal(plugOf(declared, 'test_audit').warning, true, 'the parent on: the warning stands')
 })
 
 test('the retired line kind is no row of its own: a reading that still prints it draws the fallback', () => {
@@ -470,10 +410,10 @@ test('routes fold into one group per provider, in the host\'s own order, and a r
 test('a reading with nothing in it draws nothing at all — no head over nothing', () => {
   const emptyModules = { kitSwitch: null, kitKnobs: [], kitPlugins: [], reviewRows: [], acceptance: null, generalRows: [] }
   assert.deepEqual(projectPageOf({}), {
-    scope: 'project', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, modules: emptyModules, warning: false,
+    scope: 'project', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, modules: emptyModules,
   })
   assert.deepEqual(linePageOf({}), {
-    scope: 'line', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, modules: emptyModules, warning: false,
+    scope: 'line', common: [], kit: [], review: [], plugins: [], advanced: { rows: [], thresholds: [], touched: false }, modules: emptyModules,
   })
 })
 
@@ -506,9 +446,6 @@ test('both languages describe the scopes, the blocks, the gate, the preset lines
     'config.section.kit',
     'config.section.node-review',
     'config.section.line.common',
-    'config.warning.unset-threshold',
-    'config.advanced.warning',
-    'config.action.use-recommended',
     'config.action.reset',
     'config.action.inherit',
     'config.dep.hint',

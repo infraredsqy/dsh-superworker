@@ -248,13 +248,10 @@ workspace with a live `.superworker/` record (this repository has one):
   drawn only while the machine's reading holds its knob; the kit's switch is the one switch that
   is not an installation toggle, and a dependent plugin's toggle stands grayed under the
   dependency word while it reads off. A value set on the scope in hand wears the override ink on
-  its label and leaves the way off this layer as plain text beside the control — reset on the
+  its label and leaves the way off this layer as plain text set before the control — reset on the
   project, inherit again on a line — and the folded block wears that ink on its own head while a
   value inside was set here. The four inspections state their own thresholds (1500 lines, 1 review
-  round, weight 40, 60 seconds), so a fresh project reads a number in force rather than a warning;
-  a plugin whose declaration states no threshold and whose chain holds none wears the warning ink
-  and a triangle whose hover sentence says so, and its rows offer the declaration's recommended
-  value as a one-press fill; the folded block's head carries the warning word while one stands, and
+  round, weight 40, 60 seconds), so a fresh project reads a number in force;
   a line page asks every printed plugin, the way the project page does. A number box takes whole
   numbers only, at the row's own floor, and puts the
   reading back on a refusal; the review round cap's emptied box writes the engine's own
