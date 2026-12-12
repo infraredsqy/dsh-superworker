@@ -577,7 +577,7 @@ test('the review round cap reads "unlimited" as an empty box, and an empty commi
   const { mounted, writes } = await openSettings()
   try {
     const body = await unfold(mounted, 'review')
-    const box = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"] .superworker-numin')
+    const box = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"] .superworker-numword')
     assert.equal(box.value, '1', 'a stated round cap stands in the box')
     assert.equal(box.hasAttribute('placeholder'), true)
 
@@ -598,7 +598,7 @@ test('a review cap read back as unlimited stands as an empty box that says so', 
   try {
     const body = await unfold(mounted, 'review')
     const row = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"]')
-    const box = row.querySelector('.superworker-numin')
+    const box = row.querySelector('.superworker-numword')
     assert.equal(box.value, '', 'the box holds no word it cannot print as a number')
     assert.equal(box.getAttribute('placeholder'), word('config.unlimited'), 'and says what that empty box means')
     assert.equal(row.hasAttribute('data-override'), true, 'the entry lives on the project layer, so it is an override')
@@ -612,7 +612,7 @@ test('a number that is not a whole number of the row\'s floor is refused on the 
   const { mounted, writes } = await openSettings()
   try {
     const body = await unfold(mounted, 'review')
-    const box = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"] .superworker-numin')
+    const box = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"] .superworker-numword')
     /* A number box cannot hold a word at all; the words it can hold and the record must not take are
      * a fraction and a negative. */
     for (const bad of ['1.5', '-1']) {
@@ -631,16 +631,62 @@ test('the review round cap takes a native floor of 0, so 0 is written', { skip: 
   try {
     /* The native floor follows the row's own: the cap's 0 is a value ("no round"), an ordinary
      * count's floor stays 1. */
-    assert.equal(rowOf(mounted, 'max_agents').querySelector('.superworker-numin').getAttribute('min'), '1',
+    assert.equal(rowOf(mounted, 'max_agents').querySelector('.superworker-numword').getAttribute('min'), '1',
       'an ordinary count keeps the count floor')
     const body = await unfold(mounted, 'review')
-    const box = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"] .superworker-numin')
+    const box = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"] .superworker-numword')
     assert.equal(box.getAttribute('min'), '0', 'the cap\'s box states the floor its page already accepts')
 
     await type(mounted, box, '0')
     await enter(mounted, box)
     assert.deepEqual(writes, [['set', 'max_review_rounds', '0']],
       '0 is a whole number of this row\'s floor, so the page writes it')
+
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+/* ── The stepped box: hands on the whole-number rows, none on the two that stay plain ────────── */
+
+test('a whole-number row draws the joined hands, a press writes one whole step at once, and the seconds row draws none', { skip: bundleSkip }, async () => {
+  const { mounted, writes } = await openSettings({
+    project: projectReading({ parallel: entry('2', 'default', chain) }),
+  })
+  try {
+    const row = rowOf(mounted, 'parallel')
+    const box = row.querySelector('.superworker-numword')
+    assert.notEqual(box, null, 'the word stands inside the group, not as a bare count box')
+    const hands = row.querySelectorAll('.superworker-numstep > button')
+    assert.equal(hands.length, 2, 'a minus and a plus flank the word')
+
+    await press(mounted, hands[1])
+    assert.deepEqual(writes, [['set', 'parallel', '3']], 'the plus takes one whole step up from the box and writes at once')
+
+    /* Between the presses the box swaps back to the re-read copy (the stubbed record still says 2),
+     * so the minus steps from the box's own value as it stands: 2 steps down to 1. */
+    await press(mounted, hands[0])
+    assert.deepEqual(writes, [['set', 'parallel', '3'], ['set', 'parallel', '1']],
+      'the minus takes one whole step down from the box as it stands')
+
+    /* An empty box lands on the row's floor (the native box's own habit): the unset pool weight
+     * threshold's floor is 1, so either hand writes 1 — a value, not the unset it stood at. */
+    await unfold(mounted)
+    const unsetRow = rowOf(mounted, 'issue_pool_weight_limit')
+    const unsetBox = unsetRow.querySelector('.superworker-numword')
+    assert.equal(unsetBox.value, '', 'the row stands unset before the press')
+    await press(mounted, unsetRow.querySelector('.superworker-numstep > button'))
+    assert.deepEqual(writes.slice(-1), [['set', 'issue_pool_weight_limit', '1']], 'the press lands on the floor')
+
+    /* The two rows that draw no hands: the seconds threshold may carry a decimal, and the split
+     * threshold is a count a reader types outright. */
+    const secondsRow = rowOf(mounted, 'test_seconds_limit')
+    assert.notEqual(secondsRow.querySelector('.superworker-numin'), null, 'the seconds threshold keeps the plain box')
+    assert.equal(secondsRow.querySelector('.superworker-numstep'), null, 'and no hands on it')
+    const splitRow = rowOf(mounted, 'split_line_threshold')
+    assert.notEqual(splitRow.querySelector('.superworker-numin'), null, 'the split threshold keeps the plain box too')
+    assert.equal(splitRow.querySelector('.superworker-numstep'), null, 'and no hands on it either')
 
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
@@ -682,7 +728,7 @@ test('a line\'s limit row names the inherited layer in its empty box, while an o
     const lineBody = await unfold(mounted, 'kit')
     assert.equal(lineBody.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"] .superworker-numin').getAttribute('placeholder'),
       word('config.threshold.inherit'), 'the line\'s limit row says whose value its empty box shows')
-    assert.equal(rowOf(mounted, 'parallel').querySelector('.superworker-numin').getAttribute('placeholder'),
+    assert.equal(rowOf(mounted, 'parallel').querySelector('.superworker-numword').getAttribute('placeholder'),
       word('common.unset'), 'an ordinary line number row keeps the dictionary\'s word')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {

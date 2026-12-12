@@ -58,6 +58,14 @@ export const SCOPE_WORDS: Readonly<Record<ConfigScope, WordKey>> = {
 export const UNLIMITED_VALUE = 'unlimited'
 
 /**
+ * The numeric rows that draw the plain box, not the stepped one. The test threshold counts seconds,
+ * which may carry a decimal — a stepper says one whole step at a time, and a second cannot be
+ * stepped; the split threshold is a line count a reader types outright. Every other whole-number
+ * row wears the hands.
+ */
+export const PLAIN_NUM_KEYS: readonly string[] = ['test_seconds_limit', 'split_line_threshold']
+
+/**
  * The words a pick control's candidates read as, knob by knob: the engine's own option words are
  * data (the reading hands them over with the declaration), and this table only says them in the
  * reader's language. One table for every page that draws a candidate list — the project's and a

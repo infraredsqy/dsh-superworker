@@ -194,6 +194,96 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* The stepped count box: the panel's own group with hands, drawn here because this page stands
+ * outside the page root that states it — the same face, hairline joints and corner, the pick's own
+ * height (28px) so the stepped box and the picker beside it are one size. The word inside takes its
+ * lane and nothing else: the group owns the face, so the lane only needs to hold the four-character
+ * inherit word the unset state wears. The plain box above stays for the two rows that draw no hands
+ * (the seconds threshold, the split line count). */
+.superworker-settings-page .superworker-numstep {
+  flex: none;
+  display: inline-flex;
+  align-items: stretch;
+  height: 28px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  overflow: hidden;
+}
+
+.superworker-settings-page .superworker-numstep:hover {
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+.superworker-settings-page .superworker-numstep > button {
+  flex: none;
+  width: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.superworker-settings-page .superworker-numstep > button:first-child {
+  border-right: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-settings-page .superworker-numstep > button:last-child {
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-settings-page .superworker-numstep > button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-settings-page .superworker-numstep > button:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.superworker-settings-page .superworker-numstep > button:disabled {
+  cursor: not-allowed;
+}
+
+/* The word inside takes its lane and nothing else: the group owns the face, so the word states the
+ * count's own type itself — this page stands outside the sheet that dresses the shared box, so the
+ * lane restates the plain box's face here: the code face with tabular figures, and the unset tier.
+ * The native spinner stays hidden under it, the same word the panel's own sheet says: the hands are
+ * the group's, and a second pair at the word's edge would be two answers to one press. */
+.superworker-settings-page .superworker-numword {
+  width: 52px;
+  height: auto;
+  padding: 0;
+  font-family: var(--ds-font-family-code);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--dsw-alias-label-primary);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.superworker-settings-page .superworker-numword::-webkit-inner-spin-button,
+.superworker-settings-page .superworker-numword::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.superworker-settings-page .superworker-numword.is-unset {
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .superworker-settings-page .superworker-settings-switch:disabled {
   cursor: not-allowed;
 }

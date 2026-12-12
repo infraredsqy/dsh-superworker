@@ -408,6 +408,14 @@ export function ModalShell(props: {
  * The "unset" placeholder — worn when the reading holds no value — is spelled from the dictionary
  * like every other word here (`common.unset`), unless the caller states one of its own: a box whose
  * empty state is a value the engine carries says that value's word instead.
+ *
+ * With `stepper` the box grows hands: a minus and a plus flank it, joined into one control whose
+ * face is the group's. A press takes one whole step from the box's own value, an empty box lands on
+ * the row's floor (the native box's own habit), and the step commits at once — a refused step puts
+ * the reading's copy back. The presses take no tab stop: the keyboard's road stays the box's own
+ * ↑/↓, which the word still answers. The press also holds the focus
+ * where it is (the mousedown is refused), so an uncommitted word in the box is never raced by a
+ * blur-commit between the press and the step.
  */
 export function CommitNumberInput(props: {
   /** How the reading's value prints; the box starts from it and returns to it. */
@@ -421,6 +429,12 @@ export function CommitNumberInput(props: {
    * review round cap's 0 is a real value: no round at all). Absent means 1; a text box takes none.
    */
   readonly min?: number | undefined
+  /**
+   * Whole-number rows only. A value that may carry a decimal (the test seconds) or one a reader
+   * simply types (the split threshold) stays the plain box — a stepper says "one whole step at a
+   * time", and those two rows cannot say it.
+   */
+  readonly stepper?: boolean | undefined
   /** Handed to the input as-is; the text rows turn the browser's spellcheck off. */
   readonly spellCheck?: boolean
   readonly label: string
@@ -447,9 +461,13 @@ export function CommitNumberInput(props: {
     if (props.onCommit(text.trim())) return
     setText(resting)
   }
-  return (
+  const box = (
     <input
-      className={`superworker-numin${props.unset ? ' is-unset' : ''}${props.className === undefined ? '' : ` ${props.className}`}`}
+      className={
+        props.stepper === true && props.type !== 'text'
+          ? `superworker-numword${props.unset ? ' is-unset' : ''}`
+          : `superworker-numin${props.unset ? ' is-unset' : ''}${props.className === undefined ? '' : ` ${props.className}`}`
+      }
       type={props.type ?? 'number'}
       min={props.type === 'text' ? undefined : props.min ?? 1}
       spellCheck={props.spellCheck}
@@ -466,6 +484,37 @@ export function CommitNumberInput(props: {
         commit()
       }}
     />
+  )
+  if (props.stepper !== true || props.type === 'text') return box
+  const floor = props.min ?? 1
+  const stepBy = (delta: 1 | -1): void => {
+    const typed = text.trim()
+    const from = typed.length > 0 && Number.isFinite(Number(typed)) ? Number(typed) : floor - 1
+    const next = String(Math.max(floor, from + delta))
+    setText(next)
+    if (!props.onCommit(next)) setText(resting)
+  }
+  const hand = (delta: 1 | -1): React.ReactElement => (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={t(delta === 1 ? 'common.step-up' : 'common.step-down')}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => stepBy(delta)}
+    >
+      <svg width="9" height="9" viewBox="0 0 9 9" aria-hidden="true">
+        {delta === 1
+          ? <path d="M4.5 1v7M1 4.5h7" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          : <path d="M1 4.5h7" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}
+      </svg>
+    </button>
+  )
+  return (
+    <span className="superworker-numstep">
+      {hand(-1)}
+      {box}
+      {hand(1)}
+    </span>
   )
 }
 

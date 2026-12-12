@@ -926,6 +926,103 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* ---- the count box's hands -------------------------------------------------
+ * A whole-number box may wear a minus and a plus flanking it: the group is the
+ * box, so the face (fill, hairline, corner) sits on the group and the word
+ * inside stands naked — the count's own code face, stated on the word itself,
+ * with none of the box's old fill left to double a frame under the group's.
+ * 28px is the pick's height and radius-xs its corner, so the stepped box and
+ * the picker beside it are one size, where the plain count box stands a tier
+ * above both. The hands take no tab stop — the keyboard's road stays the box's
+ * own ↑/↓ — and the word itself stays the box: typed, keyed, unset as before. */
+.superworker-page .superworker-numstep {
+  flex: none;
+  display: inline-flex;
+  align-items: stretch;
+  height: 28px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  overflow: hidden;
+}
+
+.superworker-page .superworker-numstep:hover {
+  background: var(--dsw-alias-bg-layer-3);
+}
+
+/* A hand: quiet ink at rest, the reading ink under the pointer, and the
+ * hairline between hand and word so the three segments read as one object with
+ * joints. */
+.superworker-page .superworker-numstep > button {
+  flex: none;
+  width: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-numstep > button:first-child {
+  border-right: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-page .superworker-numstep > button:last-child {
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.superworker-page .superworker-numstep > button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-numstep > button:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.superworker-page .superworker-numstep > button:disabled {
+  cursor: not-allowed;
+}
+
+/* The word takes its lane and nothing else: the group owns every pixel of the
+ * box's face, so the word states the count's own type itself. The native
+ * spinner stays hidden under it — the hands are this group's, and a second
+ * pair growing at the word's edge on hover would be two answers to one press.
+ * The lane is as wide as the four-character inherit word the unset face wears,
+ * so a stated value and an inherited one keep the same box. */
+.superworker-page .superworker-numword {
+  width: 52px;
+  height: auto;
+  padding: 0;
+  font-family: var(--ds-font-family-code);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--dsw-alias-label-primary);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.superworker-page .superworker-numword::-webkit-inner-spin-button,
+.superworker-page .superworker-numword::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.superworker-page .superworker-numword.is-unset {
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 /* ---- the other typed box ---------------------------------------------------
  * The number box above states the figure a line writes; this is the box a reader
  * types words into — the sentence a note adds, and the name a gate's new line

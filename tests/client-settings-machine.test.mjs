@@ -296,7 +296,7 @@ test('core module expands by whole-row click, validates node_review_rounds, and 
     await mounted.act(async () => { core.querySelector('.superworker-settings-mod-head').click() })
     await mounted.settle()
 
-    const box = core.querySelector('.superworker-settings-numin')
+    const box = core.querySelector('.superworker-numword')
     assert.notEqual(box, null)
     assert.equal(box.getAttribute('placeholder'), t('config.unlimited'))
 

@@ -184,6 +184,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'common.collapse': 'Collapse',
   'common.unset': 'Not set',
   'common.global': 'Global',
+  /* The stepped count box's two hands, said to the reader who arrives by ear: each press one whole
+   * step on the row's own value. */
+  'common.step-up': 'Step up',
+  'common.step-down': 'Step down',
   'common.expand-more': 'Show {count} more',
   /* The two starter presets' names, said the same way wherever the choice stands: the settings
    * page's row, the panel's preset line, and the tour's choice step. */

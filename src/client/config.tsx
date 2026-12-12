@@ -47,6 +47,7 @@ import {
   localizedConfigOption,
   overriddenOn,
   pickState,
+  PLAIN_NUM_KEYS,
   routeGroupsOf,
   routeState,
   rowWords,
@@ -1027,6 +1028,7 @@ function NumberBox(props: {
       held={held}
       unset={!numeric}
       min={floor}
+      stepper={!PLAIN_NUM_KEYS.includes(props.row.key)}
       placeholder={inherits ? t('config.threshold.inherit') : unlimited ? t('config.unlimited') : undefined}
       label={rowWords(t, props.row).name}
       describedBy={props.noteId}

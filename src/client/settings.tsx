@@ -14,7 +14,7 @@ import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
 import { bridgedSessions } from './session-bridge.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
-import { KIT_DEPENDENT_IDS, localizedConfigOption, UNLIMITED_VALUE } from './config-rows.ts'
+import { KIT_DEPENDENT_IDS, localizedConfigOption, PLAIN_NUM_KEYS, UNLIMITED_VALUE } from './config-rows.ts'
 import { failureOf } from './failure.ts'
 import type { Failure } from './failure.ts'
 import type { Load as LoadOf } from './outcome.ts'
@@ -356,10 +356,11 @@ function SubNumberRow(props: {
           held={held}
           unset={!numeric}
           min={props.min}
+          stepper={!PLAIN_NUM_KEYS.includes(props.knob)}
           placeholder={unlimited ? t('config.unlimited') : undefined}
           label={t(props.label)}
           describedBy={`superworker-settings-num-${props.knob}`}
-          className="superworker-settings-numin"
+          className={PLAIN_NUM_KEYS.includes(props.knob) ? 'superworker-settings-numin' : undefined}
           onCommit={(typed) => {
             if (typed.length === 0) {
               if (props.allowUnlimited === true) {

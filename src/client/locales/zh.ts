@@ -217,6 +217,10 @@ export const zh = {
   'common.collapse': '收起',
   'common.unset': '未设置',
   'common.global': '全局',
+  /* The stepped count box's two hands, said to the reader who arrives by ear: each press one whole
+   * step on the row's own value. */
+  'common.step-up': '加一',
+  'common.step-down': '减一',
   'common.expand-more': '展开其余 {count} 条',
   /* The two starter presets' names, said the same way wherever the choice stands: the settings
    * page's row, the panel's preset line, and the tour's choice step. */
