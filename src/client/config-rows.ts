@@ -254,11 +254,15 @@ export interface ConfigRow {
   /** A numeric row's smallest accepted whole number; absent means 1. */
   readonly min?: number
   /**
-   * A numeric row whose empty box states {@link UNLIMITED_VALUE} on the layer it edits instead of
-   * taking the entry off: the review round cap, whose "leave it blank for no limit" is a value the
-   * engine carries, not an absence.
+   * A count whose states are choices of their own: a pick names the states (the line's inherit
+   * word, the floor's pass state where 0 is a real answer, the fixed word, no bound) and the
+   * stepped box beside it states only the fixed count — the review round cap and the acceptance
+   * cap, whose 0 / unlimited / unset answers the engine carries spelled as choices instead of a
+   * convention a reader has to know.
    */
-  readonly blankUnlimited?: true
+  readonly modeCount?: true
+  /** The pick's word for a stated count: the review cap counts rounds, the acceptance cap states a ceiling. */
+  readonly fixedWord?: WordKey
   /** The automatic-inspection plugin this switch or limit row belongs to; absent on ordinary rows. */
   readonly plug?: ConfigPlug
   /** The parent this row waits for is not in force: the control draws grayed with the dependency word. Absent when nothing gates the row. */
@@ -357,7 +361,8 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     caption: 'config.row.node_review_rounds.caption',
     kind: 'num',
     min: 0,
-    blankUnlimited: true,
+    modeCount: true,
+    fixedWord: 'config.count.fixed',
   },
   on_review_limit: {
     key: 'on_review_limit',
@@ -442,8 +447,9 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     name: 'config.row.max_review_rounds.name',
     caption: 'config.row.max_review_rounds.caption',
     kind: 'num',
-    min: 0,
-    blankUnlimited: true,
+    min: 1,
+    modeCount: true,
+    fixedWord: 'config.count.custom',
   },
   file_split: {
     key: 'file_split',

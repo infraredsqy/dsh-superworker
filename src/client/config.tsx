@@ -52,7 +52,6 @@ import {
   routeState,
   rowWords,
   SCOPE_WORDS,
-  UNLIMITED_VALUE,
   type ConfigPage,
   type ConfigPluginPair,
   type ConfigRow,
@@ -69,7 +68,7 @@ import { writeToNote } from './outcome.ts'
 import { clampConfigWidth, type PluggablePluginId } from './prefs.ts'
 import { estimateTokenFootprint, TOKEN_LEVEL_KEYS } from './token-footprint.ts'
 import { presetStandingWords } from './words.ts'
-import { CommitNumberInput, Grip, LensControl, PaneFrame } from './widgets.tsx'
+import { CommitNumberInput, CountModeInput, Grip, LensControl, PaneFrame } from './widgets.tsx'
 
 /** The two scopes, in the order the band offers them: the project's defaults, then one line. */
 const SCOPES: readonly ConfigScope[] = ['project', 'line']
@@ -991,10 +990,12 @@ function ModelPick(props: {
  * and a refused one puts the reading's copy back on the spot.
  *
  * The box takes whole numbers only, at the row's own floor: a limit that is not a whole number is a
- * refusal on this page rather than a word the tool has to reject. A row whose empty box is a real
- * answer (`blankUnlimited`, the review round cap) states the engine's own word for "no bound" when
- * the project's layer is the one being edited; on a line, an empty box stays the way off that line's
- * layer, the same door every other line row has.
+ * refusal on this page rather than a word the tool has to have rejected.
+ *
+ * A row whose states are answers of their own (`modeCount`, the two review caps) draws the state
+ * pick and the stepped count instead of one bare box: the pick names the states — the line's way
+ * off its layer, the cap's pass state, the fixed word, no bound — and the box states the count
+ * alone, dead under every other state, so no state hides in an empty box or a typed 0.
  *
  * A number box cannot hold the tool's dash: such a row draws as unset instead — the reading says no
  * number stands there, and the box says the same.
@@ -1010,34 +1011,47 @@ function NumberBox(props: {
 }): React.ReactElement {
   const t = useT()
   const held = props.entry?.value ?? ''
-  const unlimited = held === UNLIMITED_VALUE
   const numeric = held.length > 0 && Number.isFinite(Number(held))
   const floor = props.row.min ?? 1
-  /* The limit rows of a line read the chain: an empty box there says whose value it inherits, the
-   * same word the prototype puts in it — the plugin limits, and the two review caps, whose empty
-   * box on the project's own layer is the engine's "no bound". An ordinary line number row (the
-   * width) keeps the dictionary's "unset" — the prototype does the same and it is not this row's
-   * fact. */
-  const inherits = props.scope === 'line' && (props.row.plug !== undefined || props.row.blankUnlimited === true)
+  if (props.row.modeCount === true) {
+    return (
+      <CountModeInput
+        held={held}
+        floor={floor}
+        fixedWord={t(props.row.fixedWord ?? 'config.count.fixed')}
+        lineInherit={props.scope === 'line'}
+        label={rowWords(t, props.row).name}
+        describedBy={props.noteId}
+        revision={props.revision}
+        write={(value) => {
+          /* The line's empty choice is the way off this layer, spent only when something stands on
+           * it to take off — a chain value shown here is not this layer's own. */
+          if (value === null) {
+            if (props.overridden) props.write(props.row.key, null)
+            return
+          }
+          props.write(props.row.key, value)
+        }}
+      />
+    )
+  }
+  /* An ordinary line number row (the width) keeps the dictionary's "unset" — the prototype does the
+   * same and it is not this row's fact; only a plugin's own limit row names the layer it inherits. */
+  const inherits = props.scope === 'line' && props.row.plug !== undefined
   return (
     <CommitNumberInput
       held={held}
       unset={!numeric}
       min={floor}
       stepper={!PLAIN_NUM_KEYS.includes(props.row.key)}
-      placeholder={inherits ? t('config.threshold.inherit') : unlimited ? t('config.unlimited') : undefined}
+      placeholder={inherits ? t('config.threshold.inherit') : undefined}
       label={rowWords(t, props.row).name}
       describedBy={props.noteId}
       revision={props.revision}
       onCommit={(typed) => {
         if (typed.length === 0) {
-          /* The empty box: a value the engine carries on the project's own layer, or the way off
-           * whichever layer this is. Nothing stands on this layer to take off, so nothing is written. */
-          if (props.row.blankUnlimited === true && props.scope === 'project') {
-            if (unlimited) return true
-            props.write(props.row.key, UNLIMITED_VALUE)
-            return true
-          }
+          /* The empty box is the way off whichever layer this is; nothing stands on this layer to
+           * take off, so nothing is written. */
           if (!props.overridden) return false
           props.write(props.row.key, null)
           return true

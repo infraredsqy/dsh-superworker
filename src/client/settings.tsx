@@ -14,7 +14,7 @@ import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
 import { bridgedSessions } from './session-bridge.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
-import { KIT_DEPENDENT_IDS, localizedConfigOption, PLAIN_NUM_KEYS, UNLIMITED_VALUE } from './config-rows.ts'
+import { KIT_DEPENDENT_IDS, localizedConfigOption, PLAIN_NUM_KEYS } from './config-rows.ts'
 import { failureOf } from './failure.ts'
 import type { Failure } from './failure.ts'
 import type { Load as LoadOf } from './outcome.ts'
@@ -27,7 +27,7 @@ import { SETTINGS_STYLE_ID, dropStyleTag, ensureStyleTag } from './style-tags.ts
 import { PresetPicker, presetSwitchHasCost } from './preset-picker.tsx'
 import { TOKEN_LEVEL_KEYS, estimateTokenFootprint } from './token-footprint.ts'
 export { estimateTokenFootprint, type TokenFootprint, type TokenLevel } from './token-footprint.ts'
-import { CommitNumberInput } from './widgets.tsx'
+import { CommitNumberInput, CountModeInput } from './widgets.tsx'
 
 export const SECTION_SLOT = 'settings.section'
 export const SETTINGS_NAMESPACE = 'superworker'
@@ -336,14 +336,49 @@ function SubNumberRow(props: {
   readonly machine: MachineLayer
   readonly min: number
   readonly allowUnlimited?: boolean | undefined
+  /** The state pick's word for a stated count, on a row whose states are choices. */
+  readonly fixedWord?: WordKey
   readonly disabled?: boolean | undefined
 }): React.ReactElement | null {
   const t = useT()
   const entry = props.entry
   if (entry === undefined) return null
   const held = entry.value
-  const unlimited = props.allowUnlimited === true && held === UNLIMITED_VALUE
   const numeric = held.length > 0 && Number.isFinite(Number(held))
+
+  /* A row whose states are choices draws the state pick and the stepped count: no bound is a choice
+   * of the pick's own, never an empty box, and a pass state is never a typed 0. */
+  const control = props.allowUnlimited === true ? (
+    <CountModeInput
+      held={held}
+      floor={props.min}
+      fixedWord={t(props.fixedWord ?? 'config.count.fixed')}
+      label={t(props.label)}
+      describedBy={`superworker-settings-num-${props.knob}`}
+      pickClass="superworker-settings-pick"
+      write={(value) => { if (value !== null) props.machine.write(props.knob, value) }}
+    />
+  ) : (
+    <CommitNumberInput
+      held={held}
+      unset={!numeric}
+      min={props.min}
+      stepper={!PLAIN_NUM_KEYS.includes(props.knob)}
+      label={t(props.label)}
+      describedBy={`superworker-settings-num-${props.knob}`}
+      className={PLAIN_NUM_KEYS.includes(props.knob) ? 'superworker-settings-numin' : undefined}
+      onCommit={(typed) => {
+        if (typed.length === 0) return false
+        if (!/^\d+$/u.test(typed)) return false
+        const whole = Number(typed)
+        if (!Number.isSafeInteger(whole) || whole < props.min) return false
+        const value = String(whole)
+        if (value === held) return true
+        props.machine.write(props.knob, value)
+        return true
+      }}
+    />
+  )
 
   return (
     <div className={`superworker-settings-sub-row${props.disabled ? ' is-disabled' : ''}`}>
@@ -352,32 +387,7 @@ function SubNumberRow(props: {
         <span className="superworker-settings-desc" id={`superworker-settings-num-${props.knob}`}>{t(props.desc)}</span>
       </div>
       <fieldset className="superworker-settings-gate" disabled={props.disabled}>
-        <CommitNumberInput
-          held={held}
-          unset={!numeric}
-          min={props.min}
-          stepper={!PLAIN_NUM_KEYS.includes(props.knob)}
-          placeholder={unlimited ? t('config.unlimited') : undefined}
-          label={t(props.label)}
-          describedBy={`superworker-settings-num-${props.knob}`}
-          className={PLAIN_NUM_KEYS.includes(props.knob) ? 'superworker-settings-numin' : undefined}
-          onCommit={(typed) => {
-            if (typed.length === 0) {
-              if (props.allowUnlimited === true) {
-                if (!unlimited) props.machine.write(props.knob, UNLIMITED_VALUE)
-                return true
-              }
-              return false
-            }
-            if (!/^\d+$/u.test(typed)) return false
-            const whole = Number(typed)
-            if (!Number.isSafeInteger(whole) || whole < props.min) return false
-            const value = String(whole)
-            if (value === held) return true
-            props.machine.write(props.knob, value)
-            return true
-          }}
-        />
+        {control}
       </fieldset>
     </div>
   )
@@ -581,6 +591,7 @@ function ModulesTree(props: {
           machine={props.machine}
           min={0}
           allowUnlimited
+          fixedWord="config.count.fixed"
         />
         <SubPickRow
           knob="on_review_limit"
@@ -685,8 +696,9 @@ function ModulesTree(props: {
           desc="config.row.max_review_rounds.caption"
           entry={entries['max_review_rounds']}
           machine={props.machine}
-          min={0}
+          min={1}
           allowUnlimited
+          fixedWord="config.count.custom"
           disabled={!reviewInstalled}
         />
       </CollapsibleModule>

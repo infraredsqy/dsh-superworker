@@ -288,7 +288,7 @@ test('the preset cards wait for the landed read: the first frame draws no card, 
   }
 })
 
-test('core module expands by whole-row click, validates node_review_rounds, and unsets worktree_mode on auto', { skip: bundleSkip }, async () => {
+test('core module expands by whole-row click, states node_review_rounds by pick, and unsets worktree_mode on auto', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
     const core = moduleByName(mounted.holder, t('settings.core.name'))
@@ -296,20 +296,27 @@ test('core module expands by whole-row click, validates node_review_rounds, and 
     await mounted.act(async () => { core.querySelector('.superworker-settings-mod-head').click() })
     await mounted.settle()
 
+    /* The unlimited reading is the pick's own choice now: the select states it, and the count box
+     * stands dead under a state that is not a count. */
+    const statePick = core.querySelector(`select[aria-label="${t('config.row.node_review_rounds.name')}"]`)
+    assert.notEqual(statePick, null)
+    assert.equal(statePick.value, 'unlimited')
     const box = core.querySelector('.superworker-numword')
     assert.notEqual(box, null)
-    assert.equal(box.getAttribute('placeholder'), t('config.unlimited'))
+    assert.equal(core.querySelector('.superworker-countmode-num').disabled, true,
+      'a state that is not a count leaves the count dead')
 
-    const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLInputElement.prototype, 'value').set
+    const setSelect = Object.getOwnPropertyDescriptor(mounted.window.HTMLSelectElement.prototype, 'value').set
     await mounted.act(async () => {
-      setValue.call(box, '3')
-      box.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
-      box.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      setSelect.call(statePick, 'fixed')
+      statePick.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
     })
     await mounted.settle()
-    assert.deepEqual(mounted.writes[0], ['set', 'node_review_rounds', '3'])
+    assert.deepEqual(mounted.writes[0], ['set', 'node_review_rounds', '1'],
+      'choosing the fixed word lands on the count floor')
 
     await mounted.act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(mounted.window.HTMLInputElement.prototype, 'value').set
       setValue.call(box, '1.5')
       box.dispatchEvent(new mounted.window.Event('input', { bubbles: true }))
       box.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
@@ -319,7 +326,6 @@ test('core module expands by whole-row click, validates node_review_rounds, and 
 
     const worktreeSelect = core.querySelector(`select[aria-label="${t('config.row.worktree_mode.name')}"]`)
     assert.notEqual(worktreeSelect, null)
-    const setSelect = Object.getOwnPropertyDescriptor(mounted.window.HTMLSelectElement.prototype, 'value').set
     await mounted.act(async () => {
       setSelect.call(worktreeSelect, '')
       worktreeSelect.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))

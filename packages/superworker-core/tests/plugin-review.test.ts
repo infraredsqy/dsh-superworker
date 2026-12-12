@@ -287,10 +287,11 @@ describe('the ceiling', () => {
     }
   });
 
-  it('a stored zero means the line never runs a review round', async () => {
-    // 0 is a stated value ("this many, and that is none"), never the alias of unset: the write gate
-    // stores it (a count takes 0 and up), and the drain reads it as "no round at all" — a silent
-    // archive, like any ceiling past, so no fork grounds are asked and no warning is raised.
+  it('a stored zero reads as a count the declaration no longer spells: the drain stays silent', async () => {
+    // The declaration reads 1 and up (or the unlimited word): a chain carrying any other count is
+    // no line at all, the same answer an unreadable count gets — a silent archive, no fork grounds
+    // asked, no warning raised. The kind still stores the 0 the chain takes; the plugin just no
+    // longer reads it as a ceiling of none.
     const { lab, work, reviewIds } = await seeded('sw-review-zero-', { rounds: 2, projectKnobs: { max_review_rounds: 0 } });
     try {
       const line = await closer(lab).close({ cycle: 'c1', node: work });

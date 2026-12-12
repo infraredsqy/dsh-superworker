@@ -1023,6 +1023,30 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* ---- the count that wears its states ----------------------------------------
+ * A count row whose states are choices draws the pick and the stepped box as one
+ * control: the pick names the states, the box states the count and stands dead
+ * under every other state — the browser's own disabled semantics carry it, so
+ * the wrapper is a fieldset with its chrome reset, dimmed like a gated row. */
+.superworker-page .superworker-countmode {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.superworker-page .superworker-countmode-num {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.superworker-page .superworker-countmode-num[disabled] {
+  opacity: 0.48;
+}
+
 /* ---- the other typed box ---------------------------------------------------
  * The number box above states the figure a line writes; this is the box a reader
  * types words into — the sentence a note adds, and the name a gate's new line

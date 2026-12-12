@@ -770,3 +770,24 @@
   padding: 0;
   margin: 0;
 }
+
+/* 状态下拉与步进计数在本页是同一个控件：下拉 wear 本页自己的 select 面，死态壳摘掉
+ * fieldset 自带的框线，并按闸门行的口径减淡。 */
+.superworker-settings-page .superworker-countmode {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.superworker-settings-page .superworker-countmode-num {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.superworker-settings-page .superworker-countmode-num[disabled] {
+  opacity: 0.48;
+}

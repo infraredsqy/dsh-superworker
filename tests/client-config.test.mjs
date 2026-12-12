@@ -518,6 +518,9 @@ test('both languages describe the scopes, the blocks, the gate, the preset lines
     'common.preset.code',
     'common.preset.general',
     'config.unlimited',
+    'config.count.pass',
+    'config.count.fixed',
+    'config.count.custom',
   ]
   for (const key of keys) {
     assert.ok(typeof zhWords[key] === 'string' && zhWords[key].length > 0, `zh misses ${key}`)

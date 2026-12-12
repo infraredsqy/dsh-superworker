@@ -9,6 +9,7 @@
  * and "no record yet" sentence are stated once for the six views.
  */
 import * as React from 'react'
+import { UNLIMITED_VALUE } from './config-rows.ts'
 import { NOT_ENABLED_WORD } from './constants.ts'
 import { useT } from './locale.ts'
 import type { Translate } from './locale.ts'
@@ -514,6 +515,94 @@ export function CommitNumberInput(props: {
       {hand(-1)}
       {box}
       {hand(1)}
+    </span>
+  )
+}
+
+/**
+ * The count that wears its states: one pick names the states the row allows — the line's inherit
+ * word only where a line stands, the pass state only where 0 is a real answer, the fixed word, and
+ * no bound — and the stepped box beside it states the count alone, alive under the fixed word and
+ * dead under every other. The pick writes at once, the box keeps its commit beat, and an empty box
+ * lands on the floor: no state of the row is a convention a reader has to know, and none of them is
+ * a digit they have to type.
+ */
+export function CountModeInput(props: {
+  /** How the reading's value prints: the states and the box both read off it. */
+  readonly held: string
+  /** The row's own floor: 0 offers the pass state, 1 and up leave it out. The box never steps below 1. */
+  readonly floor: number
+  /** The pick's word for a stated count, already spelled from the dictionary by the caller. */
+  readonly fixedWord: string
+  /** The line's way off its layer leads the choices; absent on a page whose layer has no way off. */
+  readonly lineInherit?: boolean | undefined
+  /** The pick class the standing page gives its selects, so the pair wears that page's own face. */
+  readonly pickClass?: string | undefined
+  readonly label: string
+  readonly describedBy: string
+  readonly revision?: number
+  /** Hands the chosen state or count over; `null` is the line's way off its own layer. */
+  readonly write: (value: string | null) => void
+}): React.ReactElement {
+  const t = useT()
+  const boxFloor = Math.max(props.floor, 1)
+  const numeric = props.held.length > 0 && Number.isFinite(Number(props.held))
+  const pass = props.floor === 0 && numeric && Number(props.held) === 0
+  const mode = props.held === UNLIMITED_VALUE ? 'unlimited'
+    : pass ? 'pass'
+    : props.lineInherit === true && props.held === '' ? 'inherit'
+    : 'fixed'
+  return (
+    <span className="superworker-countmode">
+      <span className={props.pickClass ?? 'superworker-pick'}>
+        <select
+          aria-label={props.label}
+          aria-describedby={props.describedBy}
+          value={mode}
+          onChange={(event) => {
+            const next = event.target.value
+            if (next === mode) return
+            if (next === 'inherit') return props.write(null)
+            if (next === 'pass') return props.write('0')
+            if (next === 'unlimited') return props.write(UNLIMITED_VALUE)
+            props.write(numeric && Number(props.held) >= boxFloor ? String(Number(props.held)) : String(boxFloor))
+          }}
+        >
+          {props.lineInherit === true ? <option value="inherit">{t('config.threshold.inherit')}</option> : null}
+          {props.floor === 0 ? <option value="pass">{t('config.count.pass')}</option> : null}
+          <option value="fixed">{props.fixedWord}</option>
+          <option value="unlimited">{t('config.unlimited')}</option>
+        </select>
+      </span>
+      <fieldset className="superworker-countmode-num" disabled={mode !== 'fixed'}>
+        <CommitNumberInput
+          held={props.held}
+          unset={!numeric}
+          min={boxFloor}
+          stepper
+          placeholder=""
+          label={props.label}
+          describedBy={props.describedBy}
+          {...(props.revision === undefined ? {} : { revision: props.revision })}
+          onCommit={(typed) => {
+            if (typed.length === 0) {
+              /* An empty box lands on the floor: written when the reading is elsewhere, and put
+               * back when the floor already is the reading — either way the box never stands empty. */
+              const value = String(boxFloor)
+              if (value === props.held) return false
+              props.write(value)
+              return true
+            }
+            if (!/^\d+$/u.test(typed)) return false
+            const whole = Number(typed)
+            if (!Number.isSafeInteger(whole) || whole < boxFloor) return false
+            const value = String(whole)
+            if (value === props.held) return true
+            props.write(value)
+            return true
+          }}
+        />
+      </fieldset>
     </span>
   )
 }
