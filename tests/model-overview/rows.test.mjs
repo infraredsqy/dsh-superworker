@@ -49,10 +49,9 @@ test('each row carries what it is, the one body, and the whole content', () => {
 })
 
 test('one tool table: the feed files a name the way the concise drawing files it', () => {
-  /* The feed's row kind is a projection of DSH's own tool categories, so a name outside the row
-   * vocabulary the fold once spelled by hand stays in step with the concise line above it: a command
-   * DSH files under `commands` (or `code`) draws as a run, and a name DSH does not know — the retired
-   * `str_replace_editor` — draws as the neutral tool, named as itself rather than as a write. */
+  /* The feed's row kind is a projection of DSH's own tool categories: a command DSH files under
+   * `commands` (or `code`) draws as a run, and a name DSH does not know (`str_replace_editor`)
+   * draws as the neutral tool, named as itself rather than as a write. */
   const reading = readOverview({
     sessions: snapshot([MAIN, 'c-1'], { [MAIN]: mainRow(MAIN), 'c-1': childRow('c-1', MAIN) }),
     events: {
@@ -85,7 +84,7 @@ test("a run's output folds a second run row after the command; other tools' resu
   const rows = reading.children[0].rows
   assert.deepEqual(rows.map((r) => r.kind), ['run', 'run', 'read'])
   assert.equal(rows[0].text, 'npx vitest run superworker-core')
-  /* A comma is no sentence end: the short output is the body whole, as the demo's row is. */
+  /* A comma is no sentence end: the short output stays the body whole. */
   assert.equal(rows[1].text, '14 个用例通过，0 失败')
   assert.equal(rows[1].full, '14 个用例通过，0 失败')
 })

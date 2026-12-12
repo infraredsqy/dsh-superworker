@@ -70,15 +70,12 @@ export function catalog(time, data) {
 export const MAIN = 'session-main'
 
 /**
- * The judgement packet the reading now takes, assembled the model's way: one entry per cell, and every
+ * The judgement packet the reading takes, assembled the model's way: one entry per cell, and every
  * verdict about that cell read off one honest record reading.
  *
- * The cases below were written against the shape this replaces — seven parallel name lists, most keyed
- * by session and two by node — and they keep saying the same things here: `waitingSessions` (a cell at
- * a person's gate), `deliveredSessions` / `undeliveredSessions` (a cell's work handed in or still owed),
- * `heldSessions` (a cell a line still holds), `strandedNodes` and `handedNodes` (a claim that outlived
- * its session, a ticket on disk). One helper turns those into the packet, so a case says which fact it
- * means instead of which list the fact used to ride in.
+ * `waitingSessions` marks a cell at a person's gate, `deliveredSessions` / `undeliveredSessions`
+ * a cell's work handed in or still owed, `heldSessions` a cell a line still holds, and
+ * `strandedNodes` / `handedNodes` a claim that outlived its session (a ticket on disk).
  *
  * `undeliveredSessions` is read as the exhaustive list it is when given — and as "all of it is still
  * owed" when left out: with no such list, every cell the case names stays `todo` unless
@@ -105,10 +102,6 @@ export function packetOf({
     facts[nodeId] = kept
     return kept
   }
-  /* A cell is delivered only when a case says so: delivery is a positive word the record writes, and
-     the shape this replaces had no way to claim it except by naming the cell. A case that gives
-     `undeliveredSessions` — even an empty one — is saying which cells are still owed, so the cells it
-     leaves out are delivered. */
   if (undeliveredSessions !== undefined) {
     for (const nodeId of new Set(Object.values(nodeOf))) fact(nodeId)
     for (const nodeId of Object.keys(facts)) facts[nodeId] = { ...facts[nodeId], state: 'completed' }
@@ -125,7 +118,6 @@ export function packetOf({
   for (const nodeId of strandedNodes ?? []) strandedMap[nodeId] = 'cycle-1'
   const handedMap = {}
   for (const nodeId of handedNodes ?? []) handedMap[nodeId] = 'delivered'
-  /* Only a session the notes map to a cell is noted for one; the cells are the record's own. */
   const notes = Object.fromEntries(Object.entries(nodeOf).map(([session, nodeId]) => [nodeId, session]))
   return readJudgement({
     sessions: notes,

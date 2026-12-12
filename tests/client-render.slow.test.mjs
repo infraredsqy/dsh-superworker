@@ -1,16 +1,13 @@
 /* The built browser half, mounted on its own: the artifact the package ships is handed to the shell,
  * boots onto a roster, draws itself, walks every pane, and leaves the console clean.
  *
- * The record comes from the in-memory port stand-in, so this file needs no `.superworker` directory on disk,
- * no `superworker` command and no fixture of its own: the panel reads through a port. The panel's copy and
- * layout are deliberately not measured here — they move far more often than the four things below,
- * and a test pinning them costs an edit per change; the readings that do need a record are walked by
- * hand. The readings from a record that are measured here are which lines the panel names — the
- * record tells of one cell two lines color into their subgraph and one cell only a line holds, and
- * the board's two drawings have to say both — and which lines each drawing's scope control offers:
- * a delivered phase is no row on the map with the milestones off, and still a row on the list. The
- * map's touch road has its own file
- * (`client-map-gesture`): it is the map's wiring, not this artifact smoke test's business.
+ * The record comes from the in-memory port stand-in, so this file needs no `.superworker` directory
+ * on disk, no `superworker` command and no fixture of its own. The panel's copy and layout are
+ * deliberately not measured here — they move far more often than what is pinned, and a test pinning
+ * them costs an edit per change. What is measured from a record: which lines the panel names (one
+ * cell two lines color into their subgraph, one cell only a line holds — both drawings must say so)
+ * and which lines each drawing's scope control offers. The map's touch road has its own file
+ * (`client-map-gesture`); it is the map's wiring, not this artifact smoke test's business.
  *
  * Needs `lib/client.js`; `npm test` builds it first. Run `node --test tests/` without that build and
  * this file skips itself, saying so.
@@ -32,8 +29,7 @@ import { json } from './helpers/record-fixtures.mjs'
 /** The word the locale table gives a key, so the copy is never pinned twice. */
 const word = (key) => zh[key]
 
-/** What the board's scope is at this moment is not drawn as a control any more — a line is read by
- * asking for it (an achievement's topology, a promoted spark's association) — so the drawings are
+/** The board's scope is not a drawn control — a line is read by asking for it — so the drawings are
  * read directly: the cells the map draws and the rows the list stands up. */
 
 /** The cells the map draws as their own cards, by id. */
@@ -277,9 +273,7 @@ test('this build: the shell loads, the panel draws, every tab opens, cycle names
   await settle()
   assert.deepEqual(rows().sort(), ['n1', 'n2', 'n3'], 'over the whole workspace the list holds every cell')
   /* The band's right end counts what is in hand — the same sections the list groups by, counted.
-   * The number is not a word, so it is the number this reads: one waiting for a person, one in a
-   * line's hand, and nothing ready, which is a zero and so stands no pill. The count is a reading
-   * and answers no press. */
+   * Nothing ready is a zero, so it stands no pill: one waiting for a person, one in a line's hand. */
   const counted = () => [...container.querySelectorAll('#pane-nodes .superworker-count .superworker-pill .superworker-num')].map((num) => num.textContent)
   assert.deepEqual(counted(), ['1', '1'], 'over the whole workspace the band counts the cells in hand')
   assert.equal(container.querySelectorAll('#pane-nodes .superworker-count .superworker-state.is-gate').length, 1, 'the waiting count wears the pause mark its rows wear')
@@ -317,12 +311,10 @@ test('a pane that fails to draw keeps the workshop up: the guard says so, the ca
   assert.notEqual(container.querySelector('.superworker-page'), null, 'the panel is drawn behind the guards')
 
   /* The guard pressed directly, on a root of its own: the child throws while `broken` stands, on
-   * every attempt — the stand-in for a pane whose drawing went wrong (the overview's measure-loop
-   * crash was exactly one of these, and without the guard it retired the whole center cell). A
-   * throw-once child would not do: React retries a failed render once before a boundary may
-   * catch it, so the child must still be broken on the retry. The flag moves between draws,
-   * never inside one. The sentence is this case's own, so the panel's wording stays out of the
-   * unit's hands. */
+   * every attempt — the stand-in for a pane whose drawing went wrong. A throw-once child would not
+   * do: React retries a failed render once before a boundary may catch it, so the child must still
+   * be broken on the retry. The flag moves between draws, never inside one. The sentence is this
+   * case's own, so the panel's wording stays out of the unit's hands. */
   const { PaneBoundary } = client
   const { createRoot } = await import('react-dom/client')
   let broken = true
@@ -532,8 +524,8 @@ test('a knob the reading does not hold stands on no row: its module card cannot 
 
   const issueMod = holder.querySelector('.superworker-settings-mod[data-module="issue"]')
   assert.notEqual(issueMod, null, 'the issue pool\'s module card still stands: the plugin itself is installed')
-  /* The redesigned card always opens on its capability strip for an installed plugin; what the
-   * missing knob takes away is the row, not the card — nothing is invented in its place. */
+  /* The card always opens on its capability strip for an installed plugin; what the missing knob
+   * takes away is the row, not the card. */
   await act(async () => { issueMod.querySelector('.superworker-settings-mod-head').click() })
   await settle()
   const body = issueMod.querySelector('.superworker-settings-mod-body')
@@ -568,9 +560,8 @@ test('the board opens on the map and the work still in play: the delivered phase
 })
 
 test('everything delivered: the recent lens walks the newest delivered line back onto the page, and the pill names it 「近期」', { skip: bundleSkip }, async () => {
-  /* The bug this answers: a record whose every cell has come out drew an empty canvas. The recent
-   * lens walks the delivered lines back, newest first — so the page is the newest line's own
-   * drawing, and 「全部」 in the lens is the record whole. */
+  /* The recent lens walks the delivered lines back, newest first — so the page is the newest line's
+   * own drawing, and the "all" lens (`map.lens.all`) is the record whole. */
   const record = () => ({
     '.superworker/ideas.json': json({
       nodes: {
@@ -677,10 +668,8 @@ test('a card\'s line tag picks its line the same road the lens row does: the dra
 
 test('a real mouse press lands whole on the open list: pointerdown does not close it before the click', { skip: bundleSkip }, async () => {
   /* A browser press is four events in order — pointerdown, mousedown, mouseup, click — and the
-   * browser hands them over in separate tasks. The field's outside-close used to answer every
-   * pointerdown, so a press on a row unmounted the list and the click fell on nothing: under a real
-   * mouse no line could be picked and no lens switched, while every synthetic click passed. The
-   * press here walks the whole sequence, with the task boundary a real mouse has. */
+   * browser hands them over in separate tasks. The press here walks the whole sequence, with the
+   * task boundary a real mouse has. */
   const mounted = await mountBuiltPanel({ record: deliveredRecord() })
   await openPane(mounted, 'pane-nodes')
   const pill = mounted.container.querySelector('#pane-nodes #map-lens')
@@ -710,7 +699,7 @@ test('a real mouse press lands whole on the open list: pointerdown does not clos
   assert.ok(pill.textContent.includes('a delivered phase'), 'the pill names the picked line')
   assert.equal(lensRegion.querySelector('.superworker-lens-pop'), null, 'the list closed with the pick')
 
-  /* Reopened, the 「全部」 segment pressed by a real mouse switches the base lens. */
+  /* Reopened, the "all" segment (`map.lens.all`) pressed by a real mouse switches the base lens. */
   await realPress(pill)
   await realPress(lensRegion.querySelectorAll('.superworker-segbtn')[1])
   assert.deepEqual(drawnCells(mounted.container).sort(), ['p1', 'p2', 'r1'], '「全部」 takes the record whole')

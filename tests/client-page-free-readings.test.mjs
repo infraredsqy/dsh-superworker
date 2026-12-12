@@ -151,9 +151,8 @@ function inkOf(selector, property, ground) {
 
 test('the chronicle\'s emphasis out-inks the routine delivery on the axis, in both palettes', () => {
   /* The one invariant the chronicle's ink ladder has to keep: the batch the page asks the reader to
-   * find is the heavier mark, and the ordinary closing beside it is the lighter one. Two marks can
-   * each clear the 3:1 floor and still be drawn backwards — which is what happened once, and it put
-   * the darkest dot on the page on the day-to-day closings while the batch went pale.
+   * find is the heavier mark, and the ordinary closing beside it is the lighter one — two marks can
+   * each clear the 3:1 floor and still be drawn backwards.
    *
    * So the relation is what is locked, not the tokens or the ratios: whatever the ladder is called
    * today, the emphasised dot must stand strictly above the routine one, on the ground both are drawn
@@ -182,11 +181,10 @@ test('the chronicle\'s emphasis out-inks the routine delivery on the axis, in bo
 
 test('a row\'s caption on the opened body\'s patch reads no worse than the same caption on the page\'s base', () => {
   /* The opened body lays a darker patch under the rows it was folded over, and the moment each row
-   * carries is the panel's caption ink. The patch is what the review caught: moving the same ink
-   * onto a darker surface quietly costs contrast, and nothing was watching the second surface. What
-   * is locked is the relation, not a colour and not the token that answers it: whatever ink the sheet
-   * spends on the patch, it must stand at least as far off that patch as the panel's caption stands
-   * off the page's own base — the ground it was read on before this page existed. */
+   * carries is the panel's caption ink: moving the same ink onto a darker surface quietly costs
+   * contrast. What is locked is the relation, not a colour and not the token that answers it —
+   * whatever ink the sheet spends on the patch, it must stand at least as far off that patch as the
+   * panel's caption stands off the page's own base. */
   const onBase = inkOf('.superworker-rowtime', 'color', '--dsw-alias-bg-base')
   const onPatch = inkOf('.superworker-chron-rows .superworker-rowtime', 'color', '--dsw-alias-bg-base')
   const patch = 'color-mix(in srgb, var(--dsw-alias-bg-mask-1) 25%, var(--dsw-alias-bg-layer-1))'

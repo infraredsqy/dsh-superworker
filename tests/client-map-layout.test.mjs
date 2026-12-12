@@ -113,8 +113,8 @@ test('triage: within a rank, the most recent moment first; the same moment keeps
   )
 })
 
-/* The card's own moment is no longer asked here: which moment a card speaks of is the model's
- * `stampAt` (pinned in `model-reading`), and this page only orders by it. */
+/* Which moment a card speaks of is the model's `stampAt` (pinned in `model-reading`); this page
+ * only orders by it. */
 
 test('an empty page: no cell, or one cell, gets a placement right away, no spinning', () => {
   const empty = place({ nodes: [], edges: [] })
@@ -505,10 +505,9 @@ test('focus view: when the viewport cannot hold a whole cell, the camera narrows
 
 test('focus view: a drawing that fits stands whole inside the frame\'s margins, so the line\'s first card is never cut', () => {
   /* The topology ask lands on a two-column line — the very drawing a spark's or an achievement's
-   * press is answered with. The focused card is the far one, and centring it alone pulled the camera
-   * to the pan bound, leaving the first column half outside the frame (its left edge at -176 on a
-   * 1280-wide viewport). A drawing that fits is stood whole instead, with the frame's margin at
-   * either edge; only a drawing too large to fit is cut, and there the focused card leads. */
+   * press is answered with, the focused card the far one. A drawing that fits is stood whole, with
+   * the frame's margin at either edge; only a drawing too large to fit is cut, and there the
+   * focused card leads. */
   const line = grid(2, 1)
   const edgeOf = (placement, view) => (placement.pos[placement.columns[0][0]].x - CARD_W / 2) * view.s + view.tx
 
@@ -533,11 +532,10 @@ test('focus view: a drawing that fits stands whole inside the frame\'s margins, 
 
 test('focus view: a viewport a hair wider than the drawing still stands the drawing whole, never the focused card alone', () => {
   /* The whole-drawing scale is a division, and the budget it was measured against is that same scale
-   * multiplied back out — which rounds. On a two-column line the product came out one unit in the last
-   * place over the budget at some widths, so the whole-drawing answer was skipped and the left column
-   * was cut at -141…-148: the very stop the case above locks. The band is pinned rather than one happy
-   * width, and its two edges (the first width that fits, the last one before the scale stops rounding
-   * up) are in it. */
+   * multiplied back out — which rounds, so the whole-drawing answer can be skipped by one unit in
+   * the last place at some widths and a column cut. The band is pinned rather than one happy width,
+   * and its two edges (the first width that fits, the last one before the scale stops rounding up)
+   * are in it. */
   const line = grid(2, 1)
   const edgeOf = (view, column, side) => (line.pos[line.columns[column][0]].x + (side * CARD_W) / 2) * view.s + view.tx
   for (const w of [1081, 1082, 1087, 1093, 1098, 1099, 1104, 1110, 1115, 1116]) {
@@ -699,9 +697,10 @@ test('a picked line the record wrote no coloring for: the cells its path walked 
 
 /* ---- What the page holds behind the day ----------------------------------
  *
- * 「近期」 is the day the record stands on; 「全部」 is the record whole, so the wider lens draws the
- * cards the narrower one leaves out. What is pinned here is which of those are drawn as the record's
- * past — a rank read off the day itself, so it does not move when the lens does.
+ * The "recent" lens (`map.lens.recent`) is the day the record stands on; the "all" lens
+ * (`map.lens.all`) is the record whole, so the wider lens draws the cards the narrower one leaves
+ * out. What is pinned here is which of those are drawn as the record's past — a rank read off the
+ * day itself, so it does not move when the lens does.
  */
 
 test('behind the day: the delivered past is drawn behind it, and a picked line stands on the whole of what the reader asked for', () => {

@@ -12,14 +12,6 @@
  *   canonical spelling;
  * - the agent-facing tool runs its word at the root.
  *
- * Before the seam each of those carried a fallback order of its own, so the same session could be
- * answered two ways by two doors and nothing said so: a difference in one door surfaced as a failing
- * case in another door's file. These cases are the cross-check — one session, every door, one answer
- * — plus the differences the seam made explicit rather than implicit: which doors read a record (and
- * are therefore led from a linked worktree to its main tree by the engine's `projectRootOf`, which
- * this line does not touch), and which doors the host asks synchronously (and therefore never read
- * the persisted session header).
- *
  * Whole-file slow: the worktree rigs spawn real `git` and the parity table does the engine's
  * `ledger.init` per cell, so `npm test` holds this file out of the fast lane (the `.slow.test.mjs`
  * suffix) and `SW_SLOW=1 npm test` is the one tier that runs it.
@@ -53,16 +45,15 @@ const pinned = pinHome(['SUPERWORKER_HOME_DIR', 'DSH_HOME'], 'superworker-parity
 test.after(pinned.restore)
 
 /** The session every case asks about: one id, so the doors cannot be answering about different ones.
- * It has walked in — a real verb run, marked here once — so the injection door is judged on the tree
- * it reads, which is what this file is about, and never on the walk-in gate. */
+ * A real verb run is marked here once, so the injection door is judged on the tree it reads, never
+ * on the walk-in gate. */
 const SESSION = 's1'
 markSuperworkerVerbRun(SESSION)
 
 /**
- * A real workspace with a real record in it: the layout the engine itself lays down, then one active
- * line holding one node and one standing constraint, so every door has something to read and one
- * door has something to open. Written over `ledger.init()`'s own output, so the layout files are the
- * ones the engine really writes rather than a copy of their names kept here.
+ * A real workspace with a real record in it: the engine's own `ledger.init()` output, then one
+ * active line holding one node and one standing constraint written over it — so the layout files
+ * are the ones the engine really writes, not a copy of their names kept here.
  */
 async function rigRecord() {
   const root = mkdtempSync(join(tmpdir(), 'superworker-parity-ws-'))
@@ -118,12 +109,7 @@ function fsPort(seen) {
   }
 }
 
-/**
- * The host context the doors read: one live session header naming `sessionCwd`, the sandbox policy
- * naming `sandboxRoot`, a record port over the real tree, an event bus, a logger, the prompt service
- * the injection door needs to exist at all, and the services a case adds. `seen` collects the roots
- * the port was read through.
- */
+/** The host context the doors read; the prompt service is here because the injection door needs it to exist at all. */
 function context({ sessionCwd, sandboxRoot, seen, services = {}, port } = {}) {
   return fakeContext({
     sessionCwd,
@@ -146,12 +132,9 @@ async function readerView(root) {
 const freshAssembly = () => ({ sections: [], contexts: [{ name: INSTRUCTION_CONTEXT_NAME, text: '' }], tools: [], variables: {} })
 
 /**
- * The injection door, driven the way the host drives it: install the line, run its assembly listener,
- * and read back what it wrote into the step's assembly.
- *
- * The context carries an `on` of this file's own — the shared stand-in's bus answers listeners but
- * discards what they return, and the waterfall's return value is exactly what is being judged — plus
- * a prompt service that collects the registration.
+ * The injection door, driven the way the host drives it. The context overrides `on` because the
+ * shared stand-in's bus answers listeners but discards what they return, and the waterfall's return
+ * value is exactly what is being judged.
  */
 async function injectedText(fake) {
   const listeners = []
@@ -183,11 +166,8 @@ async function toolRoot(fake) {
  * One session, every door, one root — the case the seam exists for.
  *
  * The session's own root is an **alias** of the record tree, which is what makes the two halves of
- * one answer distinguishable: the doors that hand a root outward name the alias — they always did,
- * and that spelling is what the panel's selector is showing — while the doors that write a root down
- * take the one canonical spelling, which is the tree behind the alias. Before the seam those halves
- * came from four different functions; what is judged here is that every door now answers the root it
- * answered before, and that the two spellings in play are one root.
+ * one answer distinguishable: the doors that hand a root outward name the alias, the doors that
+ * write a root down take the one canonical spelling — the tree behind the alias.
  */
 test('One session, every door: the same root, and one canonical spelling of it', async () => {
   const real = await rigRecord()
@@ -261,9 +241,6 @@ test('One session, every door: the same root, and one canonical spelling of it',
     for (const [door, root] of Object.entries(doorway)) {
       assert.equal(await canonicalRootOf(root), realpathSync(real), `${door} canonicalises to another tree`)
     }
-    /* The two doors that answer a screen or a word with a root answered the caller's spelling, and
-     * the two that write a root down answered the canonical one: that split is what each door
-     * answered before the seam, and keeping it is the whole constraint on this change. */
     assert.equal(doorway.gateway, alias)
     assert.equal(doorway.tool, alias)
     assert.equal(doorway.relay, realpathSync(real))
@@ -279,19 +256,16 @@ test('One session, every door: the same root, and one canonical spelling of it',
  * the one production meets — and the checkout carries no record of its own, the account stays in the
  * main tree.
  *
- * This case pins the split rather than papering over it: the doors that read a record are led
- * back to the main tree (that leading is the engine's `projectRootOf`, untouched by this change) —
- * and the panel's read door is one of them now, its unnamed read landing on the tree the injection
- * reads — while the doors that hand a root to the engine or to `create()` hand out the checkout
- * itself. What the seam settles for all of them is the root before that leading.
+ * The split under pin: the record-reading doors are led back to the main tree (that leading is the
+ * engine's `projectRootOf`; the panel's unnamed read is one of them, landing on the tree the
+ * injection reads), while the doors that hand a root to the engine or to `create()` hand out the
+ * checkout itself. What the seam settles for all of them is the root before that leading.
  *
- * What this case does not pin either is the canonical spelling through the worktree path alone: on this
- * machine `git worktree add` writes a checkout whose path is already its own `realpath`, so those two
- * spellings are one string here. That layer is pinned by the junction spelling below (and by the alias
- * case above): a second, separate spelling of the checkout is stacked in front of it, and the opener —
- * the one handing door that writes its root down — is asked to open at that spelling. Its answer must
- * be the checkout's real path, not the junction handed in, which is a reading `.canonicalRoot()`
- * swapped for `.root` cannot produce.
+ * The worktree path alone cannot pin the canonical spelling: on this machine `git worktree add`
+ * writes a checkout whose path is already its own `realpath`, so the junction below stacks a second,
+ * separate spelling in front of it, and the opener — the one handing door that writes its root down —
+ * is asked to open at that spelling. Its answer must be the checkout's real path, not the junction
+ * handed in, which is a reading `.canonicalRoot()` swapped for `.root` cannot produce.
  */
 test('A linked worktree checkout: the record-reading doors land on the main tree, the handing doors hand out one spelling', async () => {
   const main = mkdtempSync(join(tmpdir(), 'superworker-parity-main-'))
@@ -337,8 +311,8 @@ test('A linked worktree checkout: the record-reading doors land on the main tree
       },
     })
     try {
-      /* The record-reading doors: one main tree, all four — the panel's unnamed read is one of
-       * them now, landing on the tree the injection resolves. */
+      /* The record-reading doors: one main tree, all four — the panel's unnamed read lands on the
+       * tree the injection resolves. */
       assert.equal(offersTool(fake.ctx, { id: SESSION }), true, 'the wake door did not reach the main tree')
       assert.equal(await injectedText(fake), listing, 'the injection door read something other than the main tree')
       assert.equal(await toolRoot(fake), realpathSync(main), 'the tool door answered a root other than the main tree')
@@ -400,13 +374,12 @@ test('A linked worktree checkout: the record-reading doors land on the main tree
 /**
  * The panel and the injection read one record: a linked worktree session, both doors, one root.
  *
- * The case the panel-alignment node exists for. The session sits in a real worktree checkout (git
- * wrote the pointer), the account lives in the main tree alone, and the two doors are asked with
- * nothing named: the panel's read answers the record-bearing root — byte for byte the root the
- * injection resolves with `projectRootOf(undefined, root)` — and carries that tree's instruction
- * account, the reading the panel's column draws. A write from the same door lands in the same
- * account, and the worktree holds no copy of its own, so "one record" is read off the files
- * rather than asserted of the roots alone.
+ * The session sits in a real worktree checkout (git wrote the pointer) and the account lives in the
+ * main tree alone; both doors are asked with nothing named, and the panel's read answers the
+ * record-bearing root — byte for byte the root the injection resolves with
+ * `projectRootOf(undefined, root)`. "One record" is read off the files — the write lands in the
+ * main tree's account and the worktree holds no copy of its own — rather than asserted of the roots
+ * alone.
  */
 test('The panel reads the record the injection reads: one linked worktree session, two doors, one root', async () => {
   const main = mkdtempSync(join(tmpdir(), 'superworker-parity-panel-main-'))
@@ -453,15 +426,10 @@ test('The panel reads the record the injection reads: one linked worktree sessio
 /**
  * The session side of the frame stays at the checkout: one linked worktree, both halves, two trees.
  *
- * The cell the C1 round asked for. The panel's records half reads the main tree (the case above
- * pins it), but the session side — the notes, the dispatch claims, the handoff tickets — is
- * written at the root the dispatch was handed, which for a worktree session is the checkout. A
- * frame whose session side read anywhere else would show a dispatched cell as re-dispatchable and
- * a working session as gone. So the frame here is judged three ways at once: the cell state off
- * the files (claim, run note, ticket planted in the checkout, all three read back), the records
- * off the main tree, and — straight off the port's own log — the roots each half really asked:
- * the session side's walks at the checkout, the records' reads at the main tree, and neither half
- * on the other's tree.
+ * The panel's records half reads the main tree (the case above pins it), but the session side —
+ * the notes, the dispatch claims, the handoff tickets — is written at the root the dispatch was
+ * handed, which for a worktree session is the checkout. A frame whose session side read anywhere
+ * else would show a dispatched cell as re-dispatchable and a working session as gone.
  */
 test('The frame\'s session side reads the checkout, its records the main tree: one linked worktree, two trees', async () => {
   const main = mkdtempSync(join(tmpdir(), 'superworker-parity-sess-main-'))
@@ -482,8 +450,8 @@ test('The frame\'s session side reads the checkout, its records the main tree: o
       instructions: [{ id: 'i-1', text: 'the main tree holds this sentence', scope: 'global', state: 'live', at: '2026-10-01T00:00:00Z' }],
     }))
 
-    /* The session's own marks, where a dispatch at the checkout writes them: the started claim,
-     * the run note, and a handed-in ticket. The record tree holds none of them. */
+    /* The session's own marks, where a dispatch at the checkout writes them; the record tree holds
+     * none of them. */
     mkdirSync(join(worktree, '.superworker', 'meta', 'launch', 'c-1', 'n-1'), { recursive: true })
     writeFileSync(join(worktree, '.superworker', 'meta', 'launch', 'c-1', 'n-1', 'started'), 'c-1\n')
     mkdirSync(join(worktree, '.superworker', 'meta', 'sessions'), { recursive: true })
@@ -522,8 +490,7 @@ test('The frame\'s session side reads the checkout, its records the main tree: o
     assert.equal(frames.length, 1, 'the stream sent no first frame')
     const frame = frames[0]
 
-    /* The cell state: claim, run note and ticket read off the checkout; the records off the main
-     * tree — and the one entry the account was seeded with is the reading itself. */
+    /* The cell state: claim, run note and ticket read off the checkout; the records off the main tree. */
     assert.deepEqual(frame.sessions.claims, { 'n-1': 'c-1' }, 'the frame did not carry the checkout\'s dispatch claim')
     assert.deepEqual(frame.sessions.tickets, { 'n-1': 'passed' }, 'the frame did not carry the checkout\'s handoff ticket')
     assert.ok(frame.sessions.notes['n-1.json'] !== undefined, 'the frame did not carry the checkout\'s run note')
@@ -549,19 +516,18 @@ test('The frame\'s session side reads the checkout, its records the main tree: o
 })
 
 /**
- * The one difference between the doors the seam now spells as fields: the wake's step condition and
- * the instruction injection are asked synchronously — inside a step proposal and inside a
- * runtime-context provider — so they stop at the live session store, while every door that may await
- * goes on to the persisted header.
+ * The one difference between the doors the seam spells as fields: the wake's step condition and the
+ * instruction injection are asked synchronously — inside a step proposal and inside a runtime-context
+ * provider — so they stop at the live session store, while every door that may await goes on to the
+ * persisted header.
  *
  * A session only the store knows: the doors that may await answer the stored header's cwd, and the
  * two synchronous ones answer the sandbox policy's root without touching the store at all (that read
  * is a disk call, and there is no turn to spend it in).
  *
- * The opener is the door with the other reading of an empty name, and this case pins it: handed `''`
- * it takes the empty root rather than asking after a session, so the stored header is read once here
- * (by the gateway) and never a second time. That is the answer it gave before the seam, and the one
- * the relay gives too (the case below).
+ * The opener is the door with the other reading of an empty name: handed `''` it takes the empty
+ * root rather than asking after a session, so the stored header is read once here (by the gateway)
+ * and never a second time.
  */
 test('A session only the store knows: the awaiting doors read the stored header, the synchronous ones never ask', async () => {
   const storedRoot = await rigRecord()
@@ -612,18 +578,15 @@ test('A session only the store knows: the awaiting doors read the stored header,
  * "a live session whose header carries no cwd has already answered, and asking the disk after it would
  * let a stale record contradict the running session", and "the sandbox policy's root is the last step".
  *
- * A reading of that sentence has to keep the two steps **apart**, so every source here is a different
- * real directory: a live header with a cwd, a persisted header, the sandbox policy, and a named root
- * for the control at the end. Asking the one seam with the same question under each pairing then tells
- * which step answered: the header's own directory, the store's, or the policy's — four strings, so no
- * step can be mistaken for its neighbour by landing on the same answer by accident.
+ * The two steps must stay **apart**, so every source here is a different real directory: a live header
+ * with a cwd, a persisted header, the sandbox policy, and a named root for the control at the end —
+ * four strings, so no step can be mistaken for its neighbour by landing on the same answer. Each
+ * pairing is also judged on `statCalls`, the store's own log: the disk is either asked or it is not,
+ * and that is the half a string comparison cannot see. In order:
  *
- * Each pairing is also judged on `statCalls`, the store's own log: the disk is either asked or it is
- * not, and that is the half a string comparison cannot see. In order:
- *
- * 1. a live header **with** a cwd wins over the sandbox policy — the step above it answers;
- * 2. a live header **without** a cwd answers, and the persisted header is never even asked — this is
- *    the one the doc's sentence is about: a stale record must not contradict a running session;
+ * 1. a live header **with** a cwd wins over the sandbox policy;
+ * 2. a live header **without** a cwd answers, and the persisted header is never even asked — a stale
+ *    record must not contradict a running session;
  * 3. only when the live store knows no such session does the persisted header's cwd answer;
  * 4. a persisted header with no cwd falls to the sandbox policy;
  * 5. a host keeping no persisted record at all falls to the sandbox policy, without a store call;
@@ -687,8 +650,8 @@ test('The fallback order\'s last two steps: a live header ends the disk, and the
 
     /* 6. Nothing at all below the sandbox policy. The asynchronous form reads that root as the inject
      *    requirement it is, so a host that lost it does not answer an empty path: the seam refuses,
-     *    and the door that asked refuses with that reason. This is the one step whose answer is a
-     *    refusal rather than a directory, and it is stated as such. */
+     *    and the door that asked refuses with that reason — the one step whose answer is a refusal
+     *    rather than a directory. */
     await assert.rejects(
       async () => {
         const fake = fakeContext({ live: {}, sessionCwd: undefined, port: fsPort(), services: { sessions: {} } })
@@ -710,15 +673,11 @@ test('The fallback order\'s last two steps: a live header ends the disk, and the
 
 /**
  * An unnamed call at the two doors that hand a root to the engine: the answer is the empty root, and
- * therefore a refusal — not a silent widening into the calling session's own workspace.
- *
- * This is the one reading the seam could quietly have changed and did not: the panel's endpoints read
- * an empty string as "this session's own root", and a door that takes its spelling from that reading
- * would open a session, and land a claim, in a workspace the caller never named. The relay and the
- * opener take the root they were handed, so `''` is the empty root at their seam question: the engine
- * refuses it before any record read, and nothing is minted.
- *
- * One cell per door, judged on what the call answered and on the fact that nothing landed.
+ * therefore a refusal — not a silent widening into the calling session's own workspace. The panel's
+ * endpoints read an empty string as "this session's own root", and a door that takes its spelling
+ * from that reading would open a session, and land a claim, in a workspace the caller never named;
+ * the relay and the opener take the root they were handed, so `''` is the empty root at their seam
+ * question, the engine refuses it before any record read, and nothing is minted.
  */
 test('An unnamed call at the handing doors: the empty root, refused, and nothing written', async () => {
   const root = await rigRecord()
@@ -745,8 +704,7 @@ test('An unnamed call at the handing doors: the empty root, refused, and nothing
     assert.equal(agents.created.length, 0, 'an unnamed open minted a session')
     assert.ok(!existsSync(claimPath(root, 'c-1', 'n-1')), 'an unnamed dispatch landed a claim on the session\'s tree')
 
-    /* The consultations are the documented exception, and they keep it: an empty name there is the
-     * calling session's own root, which is what that door has always answered. */
+    /* The documented exception: an empty name at the consult door is the calling session's own root. */
     const consulted = await openConsultSession(fake.ctx, SESSION, '')
     assert.equal(consulted.ok, true, JSON.stringify(consulted))
   } finally {
@@ -789,27 +747,21 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
 
 /**
  * Every root a door can be handed, answered by that door itself — one table, four doors, eleven
- * shapes.
- *
- * This is the case the earlier version of this file was missing. Its five cases named a real root, an
- * alias of one, an empty string, "only the store knows" and "no identity at all": not one of them
- * handed a door a value that is not a string, and that is the family of shapes a handing door has to
- * be held to. The criterion is one sentence for the whole half: **a name is a non-empty string**, and
+ * shapes. The criterion is one sentence for the whole half: **a name is a non-empty string**, and
  * every door reads it at the one seam. A value of any other type is not a name, so the order moves on
  * to `cwd` and the session side exactly as it does for `''`. A door that was handed its root
  * unconditionally (`dispatchCell`, `advanceLine`, `openNodeSession`) states that by taking the value
  * as it came; the panel's own boundary refuses the wire's non-strings before any of them sees one
  * (`root-not-string`, pinned by the panel-endpoint case below).
  *
- * So the table is exhaustive over **shapes**, not over the values a reviewer happened to try:
+ * The table is exhaustive over **shapes**, not over the values a reviewer happened to try:
  *
  * - `named-real` — the caller names the record tree itself;
  * - `named-alias` — the caller names a second spelling of it (a junction);
  * - `empty` — `''`: a string that names nothing (`length === 0`), so every door agrees it is no name;
  * - `null` — a value that is there and is not a path;
  * - `array-1` — `['x']`: a non-string that carries a `.length`, so it is not a name;
- * - `array-0` — `[]`: the control for "a length was read" — `.length` 0 is no name either, and this
- *   shape follows the session exactly as `array-1` does;
+ * - `array-0` — `[]`: the control for "a length was read" — `.length` 0 is no name either;
  * - `whitespace` — `'   '`: a non-empty string that is not a path, which is a name and is handed on;
  * - `named-trailing-slash` / `named-dot` / `named-parent` — `'<real><sep>'`, `'<real><sep>.'` and
  *   `'<real><sep>..<sep><basename>'` (on Windows spelled with `\`, on POSIX with `/`): three spellings
@@ -830,20 +782,16 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
  * session's tree, and lands the claim there. A bare directory would not do: both branches would
  * refuse, and the cell would be green under the very bug it exists to catch.
  *
- * For the opener that used to be true only in principle. Its answer is `prompt-missing` whenever the
- * tree it lands on holds no launch prompt, and neither tree did: the branch that used the handed root
- * and the branch that fell back on the session's own answered the same string, so the `openNodeSession`
- * cells were green under three separate mutations that really do drop the handed root. Each cell now
- * plants the launch prompt in the session's own tree — and only there, so the `prompt-missing` the
- * named shapes gave before the seam stays the answer they are expected to give — and the fallback
- * becomes a visibly different answer: `ok`, one session minted in the session's tree.
+ * Each cell plants the launch prompt in the session's own tree, and only there: the opener answers
+ * `prompt-missing` whenever the tree it lands on holds no launch prompt, so this is what makes the
+ * fallback a visibly different answer (`ok`, one session minted in the session's tree) from the named
+ * shapes.
  *
  * Two things a reader should not misread:
  *
- * - `dispatchCell`/`advanceLine`/`openNodeSession` refuse every shape but a real root (with
- *   `dispatch-refused`, `dispatch-refused` and `prompt-missing` respectively) — they were handed the
- *   value unconditionally and the engine or the prompt read refused it, so they are the same answer for
- *   a value of any type;
+ * - `dispatchCell`/`advanceLine`/`openNodeSession` refuse every shape but a real root — they were
+ *   handed the value unconditionally and the engine or the prompt read refused it, so it is the same
+ *   answer for a value of any type;
  * - `openConsultSession` is the one door with a fallback of its own, and its column therefore has
  *   two kinds of answer: a **string** is a name (a real one opens at it, and `''` is that door's own
  *   "this session's own workspace"), while **every non-string** — `['x']` and `[]` alike, anything
@@ -851,19 +799,9 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
  *   wire (`rootArgumentOf` in `seams.ts`), minting nothing; `null` is `open-failed` too, because that
  *   door refuses a root that is not there at all rather than opening a session on a tree nobody
  *   named.
- *
- * The consult column's non-string cells are the one answer this table saw change after the seam: the
- * door used to read "not a string" as "not a name" and open at the calling session's own workspace
- * (the pre-seam door read `.length` off the value and refused only when that read threw). Landing a
- * session on a tree the caller never named is the accident the parity table exists to catch, so the
- * door now asks the boundary's own question before it enters the seam and the cells pin the refusal.
  */
 test('The root shapes, at every handing door: one table, and each cell is the door\'s own answer', async () => {
-  /**
-   * The eleven shapes, as what the caller hands over: two spellings of a real root, three tail
-   * spellings of one, the two arrays, and the ways of not naming a directory this seam has been
-   * wrong about.
-   */
+  /** The eleven shapes, as what the caller hands over: two spellings of a real root, three tail spellings of one, the two arrays, and the ways of not naming a directory. */
   const SHAPES = {
     'named-real': (rigged) => rigged.named,
     'named-alias': (rigged) => rigged.alias,
@@ -883,7 +821,7 @@ test('The root shapes, at every handing door: one table, and each cell is the do
     openNodeSession: (handed) => (ctx) => openNodeSession(ctx, SESSION, handed, 'c-1', 'n-1'),
     openConsultSession: (handed) => (ctx) => openConsultSession(ctx, SESSION, handed),
   }
-  /** What each shape answers at each door, as the four doors answered before the one root seam: the table this case pins. */
+  /** What each shape answers at each door: the table this case pins. */
   const EXPECTED = {
     'named-real': {
       dispatchCell: { answer: 'ok', minted: ['named'], claim: 'named' },
@@ -910,8 +848,7 @@ test('The root shapes, at every handing door: one table, and each cell is the do
       openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     /* A length-carrying non-string: `.length` is not a name test anywhere in this half, so every door
-     * answers it as it answers a value that names nothing — and the consult open, which used to fall
-     * back to the calling session's workspace on exactly this shape, now refuses it with the rest. */
+     * answers it as it answers a value that names nothing. */
     'array-1': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
@@ -969,15 +906,14 @@ test('The root shapes, at every handing door: one table, and each cell is the do
       const named = await rigRecord()
       const own = await rigRecord()
       /* The launch prompt is planted in the **session's own** tree, and in that tree only. Without it
-       * the opener's cells all answer `prompt-missing` for a reason that has nothing to do with
-       * the root: neither tree could be opened in, so "used the root it was handed" and "fell back to
-       * the session's own workspace" landed on the same string, and the whole column stayed green
-       * under every mutation that drops the handed root. With it, the fallback is a different answer
-       * (`ok`, one session minted in `own`) and the column bites — see the comment above the table.
+       * the opener's cells all answer `prompt-missing` for a reason that has nothing to do with the
+       * root — "used the root it was handed" and "fell back to the session's own workspace" land on
+       * the same string, and the whole column stays green under every mutation that drops the handed
+       * root. With it, the fallback is a different answer (`ok`, one session minted in `own`) and the
+       * column bites — see the comment above the table.
        *
-       * Not in `named`: a prompt there would make the named shapes answer `ok` instead of the
-       * `prompt-missing` they gave before the seam, which would be this case rewriting the answers it
-       * exists to keep. */
+       * Not in `named`: a prompt there would make the named shapes answer `ok` instead of
+       * `prompt-missing`. */
       mkdirSync(join(own, '.superworker', 'meta', 'launch', 'c-1', 'n-1'), { recursive: true })
       writeFileSync(join(own, '.superworker', 'meta', 'launch', 'c-1', 'n-1', 'prompt.txt'), `the prompt of ${shape}\n`)
       const alias = aliasOf(named)
@@ -1009,17 +945,11 @@ test('The root shapes, at every handing door: one table, and each cell is the do
 
 /**
  * The relay's `named` field, read on its own: the caller names a real directory that holds no record.
- *
- * The one thing the dispatch relay must do with the root it was handed is **use it**. Before this
- * case, that was pinned only sideways, by the empty-string cell of "An unnamed call at the handing
- * doors" — and a review that dropped the `named` field from `dispatchCell`'s seam question found that
- * the cell which caught it was that one, while the reading this case now takes (a directory that is
- * real, is not the session's own, and holds nothing this line can dispatch) had no case at all.
- *
- * A door that widened the missing name into "the calling session's workspace" would answer `ok` and
- * open a session on the session's tree; a door that kept it refuses and lands no claim. Both halves
- * are asserted, because the claim is the half that outlives the call: a session opened on a tree
- * nobody named leaves a record behind.
+ * The one thing the dispatch relay must do with the root it was handed is **use it**: a door that
+ * widened the missing name into "the calling session's workspace" would answer `ok` and open a
+ * session on the session's tree; a door that keeps it refuses and lands no claim. Both halves are
+ * asserted, because the claim is the half that outlives the call: a session opened on a tree nobody
+ * named leaves a record behind.
  */
 test('The relay uses the root the caller named: a real directory with no record is refused, and no claim lands', async () => {
   const record = await rigRecord()
@@ -1051,18 +981,12 @@ test('The relay uses the root the caller named: a real directory with no record 
 /**
  * The panel endpoints narrow their root argument once, at the boundary: a string passes, a value
  * that is not there at all keeps the unnamed fallback, and everything else is refused with the
- * boundary's one code before any read is performed.
- *
- * This is the case that used to pin the other reading — a non-string was *not a name* here, and
- * the session's own root answered it — which is exactly the silent fallback the boundary node was
- * ruled to close: a `['x']` payload read the calling session's workspace without a peep. So the
- * table now asks each non-string shape at the four endpoints and each must answer the one code
- * (`root-not-string`), each by its own channel: the reads throw, and the code rides on the error —
- * the same channel a real read failure rides. The controls make the table a reading of the
- * criterion and not of a door that refuses everything: a real named root still wins, a junction
- * spelling of it is handed out in the spelling it arrived in, `'   '` is still a non-empty string
- * and a name like any other, and `''`, `null` and `undefined` — the values that are empty or not
- * there at all — keep the unnamed fallback they have always answered.
+ * boundary's one code before any read is performed. Each endpoint answers by its own channel: the
+ * reads throw, and the code rides on the error — the same channel a real read failure rides. The
+ * controls make the table a reading of the criterion and not of a door that refuses everything: a
+ * real named root wins, a junction spelling of it is handed out in the spelling it arrived in,
+ * `'   '` is a non-empty string and a name like any other, and `''`, `null` and `undefined` — the
+ * values that are empty or not there at all — keep the unnamed fallback.
  */
 test('The panel endpoints narrow their root argument: a non-string is refused with the boundary\'s code, an absent one still follows the session', async () => {
   const session = await rigRecord()
@@ -1127,9 +1051,8 @@ test('The panel endpoints narrow their root argument: a non-string is refused wi
       )
     }
 
-    /* The values that are empty or not there at all keep the answer they have always given: the
-     * unnamed fallback, this session's own root — `''` spelled the panel's way, `null` and
-     * `undefined` the wire's. */
+    /* The values that are empty or not there at all keep the unnamed fallback: this session's own
+     * root — `''` spelled the panel's way, `null` and `undefined` the wire's. */
     for (const [shape, handedOf] of Object.entries(NOT_THERE)) {
       const fake = context({ sessionCwd: session, sandboxRoot: session })
       const gateway = new SuperworkerRecordsGateway(fake.ctx)

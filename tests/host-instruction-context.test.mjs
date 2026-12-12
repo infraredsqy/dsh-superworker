@@ -152,7 +152,6 @@ test('one entry changed: the next read is the new text, not the old one', async 
     assert.notEqual(after, before, 'a change on the account is a change in the text')
     assert.ok(after.includes('second constraint'))
     assert.ok(!after.includes('first constraint'), 'the archived sentence is gone from the listing')
-    /* The archived-only case lives in the next case; here the point is that a change lands. */
   } finally {
     stage.done()
   }
@@ -338,8 +337,6 @@ test('a session working in a linked worktree carries its main tree\'s listing, n
     await say({ root: main }, 'a constraint that has to reach the worktree session')
     markSuperworkerVerbRun('s1')
 
-    /* The two facts the old gate read at the raw session root: no record under it, and a checkout
-     * this is. Looked for there, the gate emptied every worktree session. */
     assert.equal(existsSync(join(worktree, '.superworker')), false, 'the checkout carries no record of its own')
     assert.equal(statSync(join(worktree, '.git')).isFile(), true, 'git made this a linked worktree')
 
@@ -498,8 +495,8 @@ test('the dispatch claim pins; a birth note claims nothing', async () => {
       assert.ok(bornEntered.contexts[0].text.includes('a rule the whole project counts by'), 'after walking in it reads the globals')
       assert.ok(!bornEntered.contexts[0].text.includes('the working rule of line-a'), 'but the line\'s working rule is still not its business')
 
-      /* The two-claimant fix: a birth note beside the dispatch claim does not unpin the worker —
-       * only `run` notes attribute, so one `run` claim is exactly one position. */
+      /* A birth note beside the dispatch claim does not unpin the worker — only `run` notes
+       * attribute, so one `run` claim is exactly one position. */
       const both = await assemble(freshAssembly(), { id: 's-both' })
       assert.ok(both.contexts[0].text.includes('the working rule of line-a'), 'the birth note beside the claim does not unpin the worker')
     } finally {
@@ -516,9 +513,8 @@ test('the plugin rewords its listing: the injection still carries — judged by 
   try {
     await say(stage, 'a constraint whose listing head was reworded underneath it')
     /* A copy of the shipped plugin with its listing head reworded — what a copy-edit or a
-     * localization does. The old judgment matched that English sentence verbatim, so this change
-     * zeroed the injection silently; the mark is the plugin's own `--json` view of the same read,
-     * so its words cannot decide the listing any more. */
+     * localization does. The judgment goes by the structured mark (the plugin's own `--json`
+     * view of the same read), so reworded prose must not zero the injection. */
     cpSync(join(shippedPluginsDir(), 'instruction'), join(reworded, 'instruction'), { recursive: true })
     const commands = join(reworded, 'instruction', 'tools', 'commands.mjs')
     writeFileSync(

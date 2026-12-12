@@ -126,10 +126,8 @@ function rig({ rounds = 0, anchor = 'session-route', prompt = PROMPT, fork = tru
     },
   })
   /* A real Cordis context refuses a property read for a name no service declares on it (`cannot get
-   * property … without inject`). The reach this opener once made — `ctx.remote` — threw exactly
-   * that on the real host, and the throw escaped the dispatch. The stand-in refuses the same names
-   * the same way, so a caller that reads a property instead of asking `get` fails here loudly, the
-   * way the real host fails. */
+   * property … without inject`). The stand-in refuses the same names the same way, so a caller that
+   * reads a property instead of asking `get` fails here loudly, the way the real host fails. */
   for (const name of ['remote', 'sessionController', 'compaction']) {
     Object.defineProperty(ctx, name, {
       get() {

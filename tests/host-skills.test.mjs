@@ -1,4 +1,4 @@
-/* The skills the shipped superworker plugins serve, now through DSH's native provider registry.
+/* The skills the shipped superworker plugins serve, through DSH's native provider registry.
  *
  * What is locked here is what the provider answers for, read from the place it happens:
  *
@@ -15,14 +15,14 @@
  * - a **config write that changes `code`** — the words the panel's gateway and the agent-facing
  *   tool land — fires the invalidation too, and the next catalog read follows the flip; a settings
  *   write that does not name `code` does not churn the catalog;
- * - the **switch to the provider takes the legacy placement back**, exactly as the manifest records
+ * - the **provider install takes the legacy placement back**, exactly as the manifest records
  *   it: a third-party skill in the same root, a flat file nobody recorded, an unrecorded file
  *   inside a recorded skill's directory — all stay; an unreadable manifest takes nothing back; an
  *   interrupted write's backup restores the record and the take-back follows it, while an
  *   untrustable backup refuses with nothing on disk moving;
  * - the **served rank sits below both user roots** (`<dshHome>/skills` 400, `<agentsHome>/skills`
- *   500): in a same-layer registry, a same-name copy at the user roots' ranks — the old hand-copy's
- *   standing — loses to the served entries, the beat the replaced placement engineered on purpose;
+ *   500): in a same-layer registry, a same-name copy at the user roots' ranks loses to the served
+ *   entries, so a leftover hand-copy can never shadow the served sheets;
  * - a **read failure a later read could clear** answers an incomplete discovery
  *   (`complete: false`) that the registry must not cache; not-there refusals cache fine;
  * - a **host with no provider registration** still loads the line, serves the record panel, and
@@ -217,7 +217,6 @@ test('Installing once: the provider registers, serves one language per method, a
     assert.equal(one.provider, providerName, `${one.name}: the entry does not name this provider`)
     assert.equal(one.source, 'bundled', `${one.name}: the entry does not read as bundled`)
     assert.equal(typeof one.rank, 'number', `${one.name}: the entry carries no rank`)
-    /* The entry points at the shipped folder: the file exists, and the resource base is that same folder. */
     assert.ok(existsSync(one.path), `${one.name}: the entry's instruction file is not on disk`)
     assert.equal(one.path, one.locator, `${one.name}: the locator and the instruction path disagree`)
     assert.equal(one.resourceBase.kind, 'directory', `${one.name}: the resource base is not a directory`)
@@ -256,9 +255,9 @@ test('The served rank sits below both user roots: a same-layer same-name copy at
     assert.ok(one.rank < 400, `${one.name}: rank ${one.rank} does not sit below the user roots' 400/500`)
   }
 
-  /* The shadowing scenario, as a same-layer registry holds it: a filesystem stand-in carrying every
-   * served name at each user root's rank — the old hand-copy's standing. The rival registers first,
-   * so a win by the served entries is rank's work, not registration order's. */
+  /* The shadowing scenario, as a same-layer registry holds it: a filesystem stand-in carrying
+   * every served name at each user root's rank. The rival registers first, so a win by the served
+   * entries is rank's work, not registration order's. */
   for (const [rank, source] of [[400, 'user-dsh'], [500, 'user-agents']]) {
     const rival = {
       name: 'filesystem',
@@ -317,9 +316,9 @@ test('The same provider, two workspaces: code = off hides the kit\'s sheet and e
     const offNames = await namesAt(off)
     const onNames = await namesAt(on)
 
-    /* Every child that hangs under the kit, hidden on the non-code workspace. The kit itself ships
-     * no sheet of its own any more — the code kit's pages moved into sw-conduct's folder (the
-     * plugins' skill-copy slimming), so there is no kit sheet for a workspace to hide. */
+    /* Every child hanging under the kit, hidden on the non-code workspace. The kit itself ships
+     * no sheet of its own — its pages live in sw-conduct's folder — so there is no kit sheet for
+     * a workspace to hide. */
     for (const hidden of ['sw-split', 'sw-test-audit', 'sw-issue-scan', 'sw-issue-discuss', 'sw-issue-repair']) {
       assert.equal(offNames.includes(hidden), false, `${hidden}: served on a code = off workspace`)
       assert.ok(onNames.includes(hidden), `${hidden}: not served on a code = on workspace`)
@@ -348,7 +347,6 @@ test('A config write that flips code (the words the doors land) fires the invali
     assert.equal((await namesAt(open)).includes('sw-issue-scan'), false, 'factory default is code = off')
     assert.ok((await namesAt(keeps)).includes('sw-issue-scan'))
 
-    /* Flip global code = on and verify open picks it up while explicit code = off stays off. */
     const offWs = workspaceAt(base, 'states-code-off', { code: 'off' })
     const landed = await runWords(open, ['config', 'set', 'code', 'on', '--global'])
     assert.equal(landed.ok, true, `the words layer refused the flip: ${landed.detail ?? ''}`)

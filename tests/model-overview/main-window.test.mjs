@@ -10,17 +10,16 @@ import { MAIN, snapshot, mainRow, childRow, said, call, catalog, result, turnEnd
 
 /* ---- which conversation is the main window -------------------------------
  *
- * The main window is the pipeline's own conversation, never the browser's. The
- * record names the sessions this workspace's pipeline owns (the node notes'
- * sessions); a session it never named belongs to something else, however open
- * it is. DSH's `retainedBy.mainView` marker is a browser-side "who holds this
- * open" count and decides nothing while the record side is in hand.
+ * The main window is the pipeline's own conversation, never the browser's: the
+ * record names the sessions this workspace's pipeline owns, and a session it
+ * never named belongs to something else, however open it is. DSH's
+ * `retainedBy.mainView` marker is a browser-side "who holds this open" count
+ * and decides nothing while the record side is in hand.
  *
- * A seat that says which conversation the panel stands in is a different fact,
- * and it arrives as `ownSession`: that one is read ahead of the line, because it
- * is the reader's own conversation. The browser's currently-open session is not
- * that fact — a guess off `mainView` or the list's head names whichever tab the
- * reader last had open, so a refresh would land the stage on an old step.
+ * `ownSession` — which conversation the panel stands in — is read ahead of the
+ * line, because it is the reader's own conversation. Guessing off `mainView`
+ * or the list's head names whichever tab the reader last had open, so a
+ * refresh would land the stage on an old step.
  */
 
 test('the stale conversation DSH marks as its main view is not drawn: the record-named one is', () => {
@@ -169,7 +168,6 @@ test("the main window's anchors are read off its own log, never the conversation
     pipelineSessions: [ours],
     ownSession: 'session-elsewhere',
     events: {
-      /* Both conversations dispatched, each with its own call id. */
       [stale]: [
         call(1, 'call-stale', 'subagent', { description: '旧会话派出去的', prompt: '…' }),
         catalog(2, { version: 0, childId: 'c-stale', childCreatedAt: 2, mode: 'continuable', label: '旧会话派出去的' }),
@@ -233,10 +231,7 @@ test('the leg the reader picked is the stage, ahead of the panel\'s own conversa
 test('the rail is the line\'s list, not the stage\'s: a press never costs it a bar', () => {
   /* Three steps of one parallel line, each between turns — the ordinary state of a leg between its
    * rounds. Which step the stage draws is a reader's pick; which steps the line still has is the
-   * record's answer, and the two are never the same question. Reading the stage's own page into the
-   * rail made the press that asked for a step drop another one, and a two-bar rail pressed at either
-   * end fell to one bar — a rail of one step, which is no switch at all, so the whole rail left the
-   * stage under the reader's hand. */
+   * record's answer, and the two are never the same question. */
   const steps = ['session-leg-a', 'session-leg-b', 'session-leg-c']
   const scene = (shownSession) => readOverview({
     sessions: snapshot(steps, Object.fromEntries(steps.map((id) => [id, pipelineRow(id, { updatedAt: '2026-11-17T06:20:40.000Z' })]))),
@@ -244,10 +239,8 @@ test('the rail is the line\'s list, not the stage\'s: a press never costs it a b
     ownSession: steps[2],
     shownSession,
     nodes: Object.fromEntries(steps.map((id) => [`n-${id}`, { title: id, mode: 'auto' }])),
-    /* The record owes all three: none of them has been delivered. No line holds any of them — the
-     * scene's only witness for these bars is the record's own `owed` list, which is exactly the third
-     * state the rail's rule reads: held-by-a-line would be a second, weaker witness, and a bar rescued
-     * by that one would say nothing about the first. */
+    /* The record owes all three and no line holds any: the scene's only witness for these bars is
+     * the record's own `owed` list. A bar rescued by held-by-a-line would say nothing about it. */
     judgement: packetOf({
       nodeOf: Object.fromEntries(steps.map((id) => [id, `n-${id}`])),
       undeliveredSessions: steps,

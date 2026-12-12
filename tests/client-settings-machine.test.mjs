@@ -168,7 +168,6 @@ test('mode bar renders 3 preset cards, highlights custom, and guards switching w
     assert.equal(customCard?.classList.contains('is-picked'), true, 'the landed null answer highlights custom')
     assert.equal(customCard?.getAttribute('aria-checked'), 'true')
 
-    /* Clicking custom never writes anything. */
     await mounted.act(async () => { customCard.click() })
     await mounted.settle()
     assert.equal(mounted.writes.length, 0)
@@ -199,8 +198,6 @@ test('mode bar switches directly without confirmation on a fresh machine with no
       starter_preset: { value: 'general', layer: 'default', ...wide },
     },
   })
-  /* Wait — machineReading defaults presetMode to null; let's verify that fresh machine with presetMode: 'general'
-   * and all preset entries at layer: 'default' switches directly without confirmation. */
   await mounted.unmount()
 
   const { client, window } = await loadSpecOnly()
@@ -296,7 +293,7 @@ test('core module expands by whole-row click, states node_review_rounds by pick,
     await mounted.act(async () => { core.querySelector('.superworker-settings-mod-head').click() })
     await mounted.settle()
 
-    /* The unlimited reading is the pick's own choice now: the select states it, and the count box
+    /* The unlimited reading is the pick's own choice: the select states it, and the count box
      * stands dead under a state that is not a count. */
     const statePick = core.querySelector(`select[aria-label="${t('config.row.node_review_rounds.name')}"]`)
     assert.notEqual(statePick, null)
@@ -474,13 +471,10 @@ test('estimateTokenFootprint projects 5 levels and respects code kit gating', { 
   const entry = (value) => ({ value, layer: 'global' })
   const allOff = ['instruction', 'spark', 'review', 'issue', 'file-split', 'test-audit']
 
-  // Level 1: general preset / everything off
   assert.equal(client.estimateTokenFootprint(allOff, { code: entry('off'), node_review_rounds: entry('0') }).level, 1)
 
-  // Level 2: general + node_review_rounds=2
   assert.equal(client.estimateTokenFootprint(allOff, { code: entry('off'), node_review_rounds: entry('2') }).level, 2)
 
-  // Level 3: code preset default (code=on, doc_sync=on, node_review_rounds=2, instruction+issue on)
   const codeDefaultEntries = {
     code: entry('on'),
     node_review_rounds: entry('2'),
@@ -490,13 +484,11 @@ test('estimateTokenFootprint projects 5 levels and respects code kit gating', { 
   }
   assert.equal(client.estimateTokenFootprint(['review', 'file-split', 'test-audit'], codeDefaultEntries).level, 3)
 
-  // Level 4: code preset + test-audit auto on
   assert.equal(
     client.estimateTokenFootprint(['review', 'file-split'], { ...codeDefaultEntries, test_audit: entry('on') }).level,
     4,
   )
 
-  // Level 5: code preset + test-audit + review auto
   assert.equal(
     client.estimateTokenFootprint(['file-split'], {
       ...codeDefaultEntries,

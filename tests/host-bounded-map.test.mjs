@@ -2,7 +2,7 @@
  *
  * The invariant this pins is the one the two tenants lean on — the opener's per-workspace queues
  * (host-executor) and the injection's carried listings (host-instruction-context), both of which keep
- * per-root state for the process's whole life and used to never evict it. Filling the table with more
+ * per-root state for the process's whole life. Filling the table with more
  * roots than the cap leaves the count at the cap, the oldest root gives way, and a root that was hit
  * again keeps its seat — an entry still being hit is never the one evicted. A seat a tenant holds
  * against eviction — the opener's in-flight line — is skipped: the oldest unpinned seat gives way,

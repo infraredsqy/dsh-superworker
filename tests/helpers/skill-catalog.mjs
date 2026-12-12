@@ -1,4 +1,4 @@
-/* The DSH skill catalog the placement tests read through, shaped to the two rules this fix turns on.
+/* The DSH skill catalog the placement tests read through, shaped to the two rules below.
  *
  * `@deepseek-ai/dsh-skill` merges layers — the global layer plus the viewing scope's chain, the
  * nearest layer winning a duplicate name outright, rank deciding duplicates only *inside* one layer.
@@ -10,10 +10,7 @@
  *
  * Both stand-ins read real directories, so "the install's own read-back" and "what a session sees"
  * are two different reads of the same disk rather than one view pretending to be both. The ranks and
- * sources are the provider's own; `tests/host-skills.test.mjs` holds the two views separately. The
- * probe readings the ranks were first taken from live in this machine's pipeline record
- * (`.superworker/nodes/<uuid>/temp/`), which is not part of the repository — the rules above are what this
- * file carries, and nothing here reads that record.
+ * sources are the provider's own; `tests/host-skills.test.mjs` holds the two views separately.
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'

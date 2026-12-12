@@ -4,8 +4,8 @@
  * as one centred card.
  *
  * The data seam's page-free half — the two writes landing on the endpoints the host answers, and the
- * association's reading — lives in the fast lane now (`tests/client-page-free-readings.test.mjs`);
- * what stays here is every case that mounts the pane.
+ * association's reading — lives in `tests/client-page-free-readings.test.mjs`; what stays here is
+ * every case that mounts the pane.
  *
  * The pane itself (on the built panel): the park-one form holds still while its write is in flight
  * and clears — and folds its corner back — only when it landed; a parked card wears the set-aside
@@ -179,7 +179,6 @@ test('an association the record can seat is the way over: the board opens on tha
     const nodesTab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
     assert.equal(nodesTab.getAttribute('aria-selected'), 'true', 'the press opens the board')
     assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'a cell ask stands the map in front')
-    /* The line that owns the cell takes the scope: the map draws that line's cells and nothing else. */
     const drawn = [...mounted.container.querySelectorAll('#pane-nodes .superworker-mnode[data-id]')]
       .map((card) => card.getAttribute('data-id')).sort()
     assert.deepEqual(drawn, ['n1', 'n2'], 'the line that owns the cell takes the scope')

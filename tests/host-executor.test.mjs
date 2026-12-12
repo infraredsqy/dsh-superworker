@@ -204,10 +204,9 @@ test('The unassigned door hands over the engine\'s own sentence, verbatim and sa
 })
 
 test('the standing corner refuses an in-process caller\'s non-string root instead of opening at the calling session\'s workspace', async () => {
-  /* The panel's call is refused at the wire before any open (`gateway.ts`); an in-process caller hands
-   * its value straight to this door. Reading "not a string" as "not a name" let the order fall through
-   * to the calling session's own workspace — a session minted, and attached, on a tree nobody named. The
-   * door now asks the boundary's own narrowing first, so both callers meet one answer. */
+  /* The panel's call is refused at the wire before any open (`gateway.ts`); an in-process caller
+   * hands its value straight to this door, so the door asks the boundary's own narrowing first and
+   * both callers meet one answer. */
   const rigging = rig()
   const outcome = await bounded(openConsultSession(rigging.ctx, 's1', { length: 1 }), 'the consult door answers')
   assert.equal(outcome.ok, false)
@@ -389,9 +388,9 @@ test('Canonical spelling: two spellings of one root queue on one line, and the s
   }
 })
 
-/* The name says what this case asserts: the fallback spelling. The other half of the old name —
- * "never refuse to open a session for one spelling" — is pinned by the two cases above, where an open through a junction
- * spelling comes back `ok` with the real path in hand. */
+/* This case asserts the fallback spelling; the "never refuse an open through one spelling" half is
+ * pinned by the two cases above, where an open through a junction spelling comes back `ok` with the
+ * real path in hand. */
 test('Canonical spelling: a root with no real path comes back as it went in', async () => {
   const missing = join(tmpdir(), `superworker-executor-missing-${randomUUID()}`)
   assert.equal(await canonicalRootOf(missing), missing)
@@ -518,10 +517,9 @@ test('One line per workspace: one rejection does not poison the next, and the se
 })
 
 /* The queue table is bounded ({@link PER_ROOT_STATE_CAP}), so a flood of other roots can reach the
- * cap while one root's line is still running — the review's probe broke the per-root line exactly
- * there, through the in-flight seat being the oldest one left. This case runs the flood through the
- * real opener at the real cap: an in-flight seat must keep its place, so the same root's second
- * open still queues behind it, whatever the other roots do meanwhile. */
+ * cap while one root's line is still running. This case runs the flood through the real opener at
+ * the real cap: an in-flight seat must keep its place, so the same root's second open still queues
+ * behind it, whatever the other roots do meanwhile. */
 test('One line per workspace: an in-flight seat survives a flood of other roots at the cap, and the same root\'s second open still queues behind it', { skip: !SLOW }, async () => {
   let releaseFirst
   const firstDoor = new Promise((resolve) => { releaseFirst = resolve })
@@ -546,8 +544,8 @@ test('One line per workspace: an in-flight seat survives a flood of other roots 
 
   const second = openNodeSession(rigging.ctx, 's1', rigging.root, 'c1', 'n2')
   /* "Still queued" is a negative judgment: nothing should enter create, so the loop drains for a
-   * stretch — long enough for an overlapped create to have shown itself (the review's probe put it
-   * a millisecond out) — before the case asserts "still nothing". */
+   * stretch — long enough for an overlapped create to have shown itself — before the case asserts
+   * "still nothing". */
   await drainFor()
   assert.equal(
     rigging.agents.created.length,
@@ -833,7 +831,7 @@ test('Session-side diagnostic: when every served name wins from this provider, o
 /* ---- the queue holds the workspace-touching stretch only (K: the diagnostic left it) ---- */
 
 test('The catalog diagnostic is off the queue: with the catalog never answering, the next open of the same root still enters create', async () => {
-  /* The diagnostic always has something to read back now — the provider serves the shipped set for
+  /* The diagnostic always has something to read back — the provider serves the shipped set for
    * every workspace — so the catalog read below is made unconditionally, which is exactly the
    * stretch the queue must not hold. */
   const rigging = rig({ files: { [promptPath('c1', 'n2')]: '/sw-conduct n2 [pipeline]\n' } })

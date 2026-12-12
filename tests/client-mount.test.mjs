@@ -25,8 +25,6 @@ import {
   createSessionNav,
   registerSeats,
 } from '../src/client/mount.ts'
-/* The session-list projections moved out of the mount file with the readings they answer: they are
- * pure, so they are imported from where they live rather than through the assembly. */
 import { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from '../src/client/sessions-view.ts'
 import { FALLBACK_LOCALE, LOCALE_NS, createLocalePort, localeOf } from '../src/client/locale.ts'
 import { WORD_TABLES } from '../src/client/locales/index.ts'
@@ -367,12 +365,10 @@ test('the bundled dictionary key sets line up: one key missing leaves one spot o
     'the English and Chinese dictionaries must line up key by key: one more or one less leaves an empty spot on screen',
   )
 
-  /* Every language carries every key, and carries a word rather than an empty spot. */
   for (const [locale, dict] of Object.entries(WORD_TABLES)) {
     for (const key of keys) assert.equal(typeof dict[key], 'string', `${locale} dictionary is missing ${key}`)
   }
 
-  /* One key set, two languages: the same key reads differently in the two lookup tables. */
   assert.notEqual(WORD_TABLES.en[SEAT_WORD], WORD_TABLES.zh[SEAT_WORD])
 })
 

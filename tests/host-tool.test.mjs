@@ -8,8 +8,7 @@
  * - **never declared**: registration is not a trigger. An unrelated tool's settled call, a failed
  *   skill load and a `/some-skill` invocation arm nothing, and the step carries no declaration.
  * - **one registration, before any agent**: the entry is in the registry the moment the line
- *   applies, so a session's *first* request is judged like every other one — the per-agent
- *   registration this replaced could only land on the step after the one that proposed it.
+ *   applies, so a session's *first* request is judged like every other one.
  * - **asked every step**: a record that appears mid-session is carried by the very next step, and a
  *   session that walks out of the workspace stops carrying it.
  * - **the two triggers land where the host already knows**: a `/sw-*` claim happens inside the step
@@ -223,7 +222,6 @@ test('A session working in a linked worktree reads the record where it is: the m
     await gitIn(main, 'commit', '-m', 'seed', '--no-gpg-sign')
     await gitIn(main, 'worktree', 'add', worktree, '-b', 'side')
 
-    /* The two facts the raw-root gate read: no record under the checkout, and a checkout this is. */
     assert.equal(existsSync(join(worktree, '.superworker')), false, 'the checkout carries no record of its own')
     assert.equal(statSync(join(worktree, '.git')).isFile(), true, 'git made this a linked worktree')
 
@@ -274,7 +272,7 @@ test('A step with nothing to place gets no root: the sandbox policy root does no
     apply(ctx)
     assert.equal(hasPipelineRecord(root), true, 'the sandbox root really carries a record')
     /* An agent with an identity: the live store knows no such session, so the order goes on to the
-     * sandbox root and finds it. That is the answer the pure-fallback doors always gave. */
+     * sandbox root and finds it. */
     assert.equal(offersTool(ctx, { id: 'agent-1' }), true, 'an identified step reaches the sandbox root')
     /* No identity and no cwd: not placeable, whatever the sandbox root holds. */
     assert.equal(offersTool(ctx, { id: undefined }), false, 'a step with no identity must not borrow the sandbox root')
@@ -307,21 +305,16 @@ test('The tool\'s shape: name, parameters and output are all the declared surfac
 })
 
 test('The tool\'s four layers of help: argv is composed from word / args / help, help adds to args, the words layer answers itself', async () => {
-  // Asked empty-handed, it answers the whole index; help lands on the same word as no word at all.
   assert.deepEqual(argvOf({}), ['help'])
   assert.deepEqual(argvOf({ help: true }), ['help'])
-  // A word without help: run it.
   assert.deepEqual(argvOf({ word: 'next' }), ['next'])
-  // Word + help: that word's own page.
   assert.deepEqual(argvOf({ help: true, word: 'next' }), ['next', '--help'])
-  // Word + args + help: this call's own page — args ride along, not dropped.
   assert.deepEqual(argvOf({ help: true, word: 'dag', args: ['list'] }), ['dag', 'list', '--help'])
   // args already end with --help: keep the caller's spelling, append no second one.
   assert.deepEqual(argvOf({ help: true, word: 'issue', args: ['status', '--help'] }), ['issue', 'status', '--help'])
   // --help not at the end: leave it in place and add one at the end — the words layer reads only the trailing
   // one as a help ask, and the middle one does not count when finding the group's verb.
   assert.deepEqual(argvOf({ help: true, word: 'dag', args: ['--help', 'list'] }), ['dag', '--help', 'list', '--help'])
-  // No help: word + args is running this call.
   assert.deepEqual(argvOf({ word: 'dag', args: ['list'] }), ['dag', 'list'])
 
   const { ctx } = context()

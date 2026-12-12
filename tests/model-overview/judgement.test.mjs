@@ -9,10 +9,10 @@ import { owedSessions, readJudgement, readOverview } from '../../src/model/index
 import { MAIN, snapshot, mainRow, packetOf, OWED_NODE } from './helpers.mjs'
 /* ---- the judgement packet: one assembly, one shape ------------------------
  *
- * The seven parallel name lists the reading used to take are one packet now, keyed by cell, and
- * `readJudgement` is the one place a cell's verdicts are read off the record. What these cases pin is
- * the packet's shape and the two facts that used to be nobody's job: which session works which cell,
- * and which sessions the record still owes.
+ * The packet is keyed by cell, and `readJudgement` is the one place a cell's
+ * verdicts are read off the record. What these cases pin is the packet's shape
+ * and the two facts it must carry: which session works which cell, and which
+ * sessions the record still owes.
  */
 
 test('the packet turns the notes round once: nodeOf is keyed by session, the cells by node', () => {

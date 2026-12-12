@@ -108,7 +108,7 @@ test('an unclaimed, undelivered cell wears the adrift class — and nothing else
     assert.ok(!wears('ownedTodo') && !wears('partner'), 'a line colors these in')
     assert.ok(!wears('heldTodo'), 'a line holds this one — the tag on its card names the holder, so it is not adrift')
     /* The recent lens stands on the day's work: a delivered cell no line owns is history, and it
-     * waits for 「全部」 rather than taking a card of the page's own. */
+     * waits for the all view rather than taking a card of the page's own. */
     assert.equal(mounted.container.querySelector('#pane-nodes .superworker-mnode[data-id="doneFree"]'), null,
       'a delivered adrift cell is not on the recent page at all')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')

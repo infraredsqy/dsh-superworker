@@ -59,11 +59,10 @@ test('The global layer: the tool prints the home copy, read as global', () => {
 })
 
 /*
- * The tool has printed its layer tag two ways: the Chinese words inside full-width parentheses, and
- * the English words inside half-width ones. Both are inbound tokens matched against the tool's
- * stdout — never rendered — so this reader accepts either rather than pinning the one the tool
- * happened to print when it was written. Getting this wrong is silent: the parse yields no entries,
- * the panel draws no settings rows, and nothing errors.
+ * The tool's layer tag arrives in two spellings: the Chinese words inside full-width parentheses,
+ * and the English words inside half-width ones. Both are inbound tokens matched against the tool's
+ * stdout — never rendered — so this reader accepts either. Getting this wrong is silent: the parse
+ * yields no entries, the panel draws no settings rows, and nothing errors.
  */
 test('Both layer-tag spellings read: Chinese names in full-width parentheses, English in half-width', () => {
   const chinese = parseConfigList([

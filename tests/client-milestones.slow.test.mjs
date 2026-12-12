@@ -135,9 +135,9 @@ const majorBatchRecord = () => {
 }
 
 /**
- * A record delivered the older way: the line states its cells by the `path` it walked and writes no
- * `nodes` set at all. This is the shape a record had before the coloring existed, and the page has to
- * fold it into the past like any other — a delivered line is delivered whatever key said so.
+ * A record delivered without a coloring: the line states its cells by the `path` it walked and
+ * writes no `nodes` set at all. The page has to fold it into the past like any other — a delivered
+ * line is delivered whatever key said so.
  */
 const legacyPathOnlyRecord = () => ({
   '.superworker/ideas.json': json({
@@ -293,9 +293,8 @@ test('the delivered past: latest delivery first, the head carries its figures, a
     assert.deepEqual(entries.map((one) => one.querySelector('.superworker-chron-title')?.textContent),
       ['the later phase', 'the earlier phase'], 'the later delivery stands first, the record order stands between equals')
 
-    /* The retired work kind draws nothing on any entry, whatever the record still says: one of the
-     * two delivered lines was born with a kind on its record, and neither wears a word for it —
-     * and the kind's own word has left the dictionary, so it is spelled here as the literal it was. */
+    /* The record still carries a work kind on one line; no entry draws a word for it. The kind's
+     * own word is no longer in the dictionary, so it is spelled here as the literal. */
     const dates = entries.map((one) => one.querySelector('.superworker-chron-date'))
     for (const date of dates) {
       assert.equal(date.textContent.includes('美术'), false, 'the retired kind word is drawn nowhere')

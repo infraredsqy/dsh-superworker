@@ -19,11 +19,9 @@ import { AT, cycle, issue, record } from './helpers/record-fixtures.mjs'
 const WEIGHTS = { ...SEVERITY_WEIGHTS }
 
 test('the weight table is what the reading is handed: the issues weigh by it, and nothing in the record is scraped for it', () => {
-  /* The node's text still carries the old sentence; it must feed nothing. A table written into a
-   * record's own words is exactly what stopped existing, so this holds a reading to the table it was
-   * given and to no other. The sentence is *composed* from the plugin's constant rather than spelled
-   * out; what this case needs is only the shape the retired scrape used to look for. */
-  /* The tiers heaviest-last, which is the order the retired sentence used. */
+  /* A node's text that spells a weight sentence must feed nothing: the record is not where the
+   * table lives, and this holds a reading to the table it was given and to no other. The sentence
+   * is *composed* from the plugin's constant rather than spelled out. */
   const chain = Object.keys(SEVERITY_WEIGHTS).reverse().join('/')
   const run = Object.keys(SEVERITY_WEIGHTS).reverse().map((tier) => String(SEVERITY_WEIGHTS[tier])).join('/')
   const carrier = { title: `tidy the issue pool: each tier counts by ${chain} = ${run}.` }

@@ -151,24 +151,20 @@ test('upgraded or customized machine (hasCost) guards preset switching with inli
     assert.equal(choiceOf(reopened, 'custom').classList.contains('is-picked'), true, 'custom is highlighted')
     assert.equal(choiceOf(reopened, 'custom').getAttribute('aria-checked'), 'true')
 
-    /* Clicking custom never writes anything. */
     await press(mounted, choiceOf(reopened, 'custom'))
     assert.equal(writes.length, 0)
     assert.equal(reopened.querySelector('.superworker-tour-sp-confirm'), null)
 
-    /* Clicking code opens inline confirmation instead of writing immediately. */
     await press(mounted, choiceOf(reopened, 'code'))
     assert.equal(writes.length, 0, 'does not write before confirmation')
     const confirmBar = reopened.querySelector('.superworker-tour-sp-confirm')
     assert.notEqual(confirmBar, null, 'inline confirmation bar appears')
 
-    /* Cancelling closes the bar without writing. */
     const cancelBtn = confirmBar.querySelector('button:not(.is-primary)')
     await press(mounted, cancelBtn)
     assert.equal(reopened.querySelector('.superworker-tour-sp-confirm'), null)
     assert.equal(writes.length, 0)
 
-    /* Confirming writes applyGlobalPreset. */
     await press(mounted, choiceOf(reopened, 'code'))
     const applyBtn = reopened.querySelector('.superworker-tour-sp-confirm .is-primary')
     await press(mounted, applyBtn)

@@ -576,7 +576,7 @@ test('a milestone\'s measured time: its own steps\' durations summed, and nothin
       b1: node({ status: 'completed', completed_at: '2026-03-10T11:00:00.000Z' }),
     },
     cycles: [
-      /* 08:00→08:10 and 09:00→09:30: ten minutes plus thirty, one reading of five hundred seconds. */
+      /* 08:00→08:10 and 09:00→09:30: ten minutes plus thirty minutes, 2400 seconds in one sum. */
       cycle({
         id: 'phase',
         nodes: ['a1', 'a2'],

@@ -2,7 +2,7 @@
  *
  * The pane itself, on the built panel: the view opens with its cards and no entry row at the top —
  * the compact form lives behind the round `+` in the pane's bottom-right corner, the same shared
- * disc the `当前` page hangs its standing doors on, and the `灵感` page hangs its own form on. Enter
+ * disc the overview page hangs its standing doors on, and the spark page hangs its own form on. Enter
  * sends the sentence with the scope the picker holds; a landed write clears the field and folds the
  * corner back, a refused one keeps the reader's words with the corner standing. The cards open with
  * their sentences (never clamped), keep the ledger's own order — counting sentences first within a
@@ -131,7 +131,6 @@ test('record one through the corner: Enter sends with the picked scope; a landed
     assert.equal(field.value, '', 'a landed write clears the sentence')
     assert.equal(corner.classList.contains('is-open'), false, 'and folds its own corner back')
 
-    /* The line's own scope: the picker names it, and the write carries it. */
     await press(mounted, corner.querySelector('.superworker-ofab-pin'))
     await pick(mounted, scope, 'cycle:c1')
     await type(mounted, field, 'a sentence for this line only')

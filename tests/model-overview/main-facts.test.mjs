@@ -46,9 +46,9 @@ test('no turn/end, or one nothing can be read off: no ending at all, and nothing
  *
  * The main window is the one these facts decide the drawing for. `settled` says
  * one thing alone — the list's running bit is not true, so the rows will not
- * move again; it is not a verdict on the work, and the retired `done` bit is
- * gone. `waiting` is the caller's person's gate (a checkpoint, or a manual
- * node), and `delivered` is the record's word that the work is handed in — the
+ * move again; it is not a verdict on the work. `waiting` is the caller's
+ * person's gate (a checkpoint, or a manual node), and `delivered` is the
+ * record's word that the work is handed in — the
  * one fact the check is drawn on. `alert` is the narrow one: work is owed (the
  * caller's stranded nodes), and the conversation either did not end by itself
  * or ended with the debt still held while no leg of the pipeline moves. The
@@ -101,7 +101,6 @@ test('settled replaces done: a stopped conversation says its rows will not move,
   assert.equal('settled' in running.main, false, 'a running main window reads as settled')
   assert.equal('done' in running.main, false, 'the retired done bit is still on a running window')
 
-  /* The main window beside a finished child is still the stopped one. */
   const besideChild = oneChild([said(5, undefined, '它回来了')])
   assert.equal(besideChild.main.settled, true, 'the main window read as running beside a finished child')
   assert.equal('done' in besideChild.main, false, 'the retired done bit is still on a stopped window')
@@ -141,11 +140,8 @@ test("delivered lands from the record's word alone: the check is drawn on it, an
 })
 
 test('alert does not wait for the line: a parallel sibling still running is not this window\'s business', () => {
-  /* The sibling rule this replaces was wrong, and it hid exactly the case it was meant to protect: a
-   * parallel leg dies owing its work, its sibling keeps working, and the reading said nothing for as
-   * long as the sibling ran — leaving the dead leg's debt unreadable for the whole of a healthy run.
-   * Whether another step of the same line is busy says nothing about whether THIS step stopped owing
-   * its work. The debt is drawn at once, and the ending is carried verbatim as ever. */
+  /* Whether another step of the same line is busy says nothing about whether this step stopped
+   * owing its work: the debt is drawn at once, and the ending is carried verbatim as ever. */
   const beside = factScene({ ending: turnEnd(9, 'aborted', 'user'), stranded: [OWED_NODE], runningLeg: 'leg-1' })
   assert.equal(beside.main.alert, true, 'a leg killed with its work owed went quiet because a sibling kept running')
   assert.deepEqual(beside.main.ending, { kind: 'aborted', cause: 'user' }, 'the ending was not carried verbatim')
@@ -156,12 +152,9 @@ test('alert does not wait for the line: a parallel sibling still running is not 
 })
 
 test('no alert on a cell that handed its ticket in: a clean end owes the record, not the reader', () => {
-  /* The false red this rule kills: a leg finishes its work, its ticket lands, and for a breath the
-   * record still holds the cell — the engine's settle has not run yet. Nothing about that breath is a
-   * fault, whoever still holds the cell or which claims outlived the session: a clean end is the
-   * engine's business, and a reading that paints it red calls a finished leg a broken one. The proof
-   * is the **ticket**, never the turn's word: DSH closes a delivered step and a step that quit early
-   * with the same `completed`, so the log alone cannot tell them apart. */
+  /* The proof is the **ticket**, never the turn's word: DSH closes a delivered step and a step that
+   * quit early with the same `completed`, so the log alone cannot tell them apart — and the breath
+   * where the ticket has landed but the engine's settle has not run is no fault either. */
   const reading = factScene({ ending: turnEnd(9, 'completed'), stranded: [OWED_NODE], handed: [OWED_NODE] })
   assert.equal('alert' in reading.main, false, 'a cleanly ended leg that handed its ticket in was called broken')
   const held = factScene({ ending: turnEnd(9, 'completed'), handed: [OWED_NODE], held: [MAIN] })
@@ -169,10 +162,9 @@ test('no alert on a cell that handed its ticket in: a clean end owes the record,
 })
 
 test('alert on a turn that closed itself with no ticket behind it: it stopped before delivering', () => {
-  /* The case no ending-word rule could ever catch, and the reason the ticket is the proof now: the
-   * step read its own spec, could not find what it needed, wrote a note and finished its turn. DSH
-   * records that as a clean `completed` — the same word a delivered step gets — while the cell sits in
-   * the line with no ticket and no delivery. The panel has to read it as a break. */
+  /* The step read its own spec, found what it needed missing, wrote a note and finished its turn:
+   * DSH records that as a clean `completed` — the same word a delivered step gets — while the cell
+   * sits in the line with no ticket and no delivery. The panel has to read it as a break. */
   const reading = factScene({ ending: turnEnd(9, 'completed'), stranded: [OWED_NODE] })
   assert.equal(reading.main.alert, true, 'a turn that stopped before handing its work in read as a clean finish')
 
@@ -209,10 +201,9 @@ test('no alert: a completed turn that yielded to its own running child is a pipe
 test('no alert on a turn whose own work has already come home: the notice is still crossing', () => {
   /* The background dispatch, read on the one beat that looks like a stall and is not: the step's
    * turn closed at 900 while its subagent still ran, the subagent closed its own at 950, and the
-   * step has not spoken since — the settled-child notice that wakes it is on its way. Everything a
-   * break is read from is there (the cell is held, no ticket, the turn reads `completed`, nothing of
-   * the window runs) and every one of those facts is about the *previous* beat. Drawing the break
-   * here is what a reader saw as the red frame flashing just before the window folded. */
+   * step has not spoken since — the settled-child notice that wakes it is on its way. Every fact a
+   * break is read from (cell held, no ticket, `completed`, nothing running) is about the previous
+   * beat; drawing the break here is the red flash a reader saw just before the window folded. */
   const scene = (childEndedAt) => readOverview({
     sessions: snapshot([MAIN, 'sub-1'], {
       [MAIN]: mainRow(MAIN),
@@ -288,9 +279,9 @@ test('a running window never alerts: a debt is about work nobody is doing', () =
 })
 
 test('a ghost: a leg that stopped with its work still owed keeps its window, drawn broken', () => {
-  /* The case the reading used to lose. The leg's session is no longer running, its claim is still on
-   * disk and the record still holds its cell, so nothing will settle it by itself: its window is the
-   * only place the debt can be read. It stays, and it stays broken. */
+  /* The leg's session is no longer running, its claim is still on disk and the record still holds
+   * its cell, so nothing will settle it by itself: its window is the only place the debt can be
+   * read. It stays, and it stays broken. */
   const reading = readOverview({
     sessions: snapshot([MAIN, 'c-1'], { [MAIN]: mainRow(MAIN), 'c-1': childRow('c-1', MAIN, false) }),
     events: { 'c-1': [said(5, undefined, '写到一半就停了')] },
@@ -415,7 +406,7 @@ test('with no main window the line\'s members are the named ones alone: the list
    * nothing else — a top-level session opened in this workspace afterwards is somebody else's
    * conversation, and letting the list's own order stand for the bond would let it supersede this
    * debt's only seat. The control is the caller that named nothing at all (`pipelineSessions` left
-   * out): there the list's order *is* all this reading has, and it supersedes, as it always did. */
+   * out): there the list's order *is* all this reading has, and it supersedes. */
   const GHOST = 'session-ghost'
   const LATE = 'session-late'
   const scene = (named) => readOverview({

@@ -3,12 +3,11 @@
  * The view is the screen's own state: the reader's pick leads, and the settings document is where a
  * pick is *remembered*, not a second authority that can move the screen back. The settings write is
  * a round trip, so its echo lands after the reader may have picked again; the case below holds the
- * round trip open (`deferred` form) and answers it in issue order, which is exactly the moment the
- * panel used to flash back to the view the reader had just left: pick 概览, pick 当前, then the
- * earlier write of 概览 lands — the screen must still be on 当前.
+ * round trip open (`deferred` form) and answers it in issue order — the screen must stay on the
+ * reader's latest pick even when an earlier pick's echo lands.
  *
- * The second case is the memory itself: after 概览's write lands, a fresh mount reads it back and
- * lands on 概览.
+ * The second case is the memory itself: after the overview view's write lands, a fresh mount reads
+ * it back and lands on the overview view.
  *
  * The third is the row's own arrangement: the row opens on the three anchors and the rest waits
  * under the menu; pinning one puts it in the row, and a fresh mount reads that back too. The entry
@@ -102,8 +101,7 @@ test('a write whose echo lands after the reader picked again does not flash the 
   assert.equal(shown(container), 'pane-overview', 'the echo of an earlier pick must not move the view back')
 
   /* The overview write is fenced on the revision the board write just moved: it is refused, and the
-   * panel answers that with a no-fence retry (the document read-back that follows the refusal is
-   * the second place the old view used to come back from). */
+   * panel answers that with a no-fence retry, after the document read-back the refusal triggers. */
   await land(act, form)
   assert.equal(shown(container), 'pane-overview', 'a fenced write and its document read-back must not move the view back')
   await land(act, form)
@@ -307,11 +305,10 @@ test('a pinned view folds back out of the row, and the fold is remembered', { sk
 })
 
 test('folding the last waiting view away and one back does not leave a menu open nobody opened', { skip: bundleSkip }, async () => {
-  /* The trigger is drawn only while something waits, and the menu is the trigger's own state. Pin
-   * every waiting view while the menu is open and the trigger unmounts with its state still saying
-   * "open"; fold one back and that stale state used to arrive as a menu the reader never opened,
-   * with `aria-expanded` claiming a press that never happened. The fact judged here is the state
-   * after the round trip: the trigger is back, dark, and nothing hangs under it. */
+  /* The trigger is drawn only while something waits, and the menu is the trigger's own state: pin
+   * every waiting view while the menu is open and the trigger unmounts carrying that state. The
+   * fact judged here is the state after the round trip: the trigger is back, dark, and nothing
+   * hangs under it. */
   const form = fakeSettingsForm({})
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
   const { window, act, container } = mounted
@@ -350,8 +347,9 @@ test('folding the last waiting view away and one back does not leave a menu open
 
 test('the tab role belongs to the row of tabs, and the menu door stands outside it', { skip: bundleSkip }, async () => {
   /* A tablist's tabs are its own children. The wrappers carry drag and the insertion line, so they
-   * are presentational; the 更多 trigger is a door rather than a stop in the row, so it stands
-   * beside the strip instead of inside it. The fact judged is the ownership, not the layout. */
+   * are presentational; the overflow trigger (the `tabs.more` copy) is a door rather than a stop
+   * in the row, so it stands beside the strip instead of inside it. The fact judged is the
+   * ownership, not the layout. */
   const form = fakeSettingsForm({ pinnedTabs: ['overview', 'nodes', 'issue', 'spark'] })
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
   try {
@@ -381,16 +379,18 @@ test('the tab role belongs to the row of tabs, and the menu door stands outside 
 test('a view the reader is on that waits under the menu speaks through the trigger', { skip: bundleSkip }, async () => {
   /* The document remembers the spark view as the last one left, and the spark view is not pinned:
    * the row still has to answer "where am I", so the trigger wears that view's own word and the
-   * row's active mark rather than saying 更多 over a page nobody can name. */
+   * row's active mark rather than saying the overflow tab's word (`tabs.more`) over a page nobody
+   * can name. */
   const form = fakeSettingsForm({ lastTab: 'spark' })
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
   try {
     const trigger = mounted.container.querySelector('.superworker-more-trigger')
     assert.notEqual(trigger, null, 'the trigger stands: the row is not holding every view')
     assert.equal(trigger.hasAttribute('data-current'), true, 'the trigger says the shown view waits here')
-    /* And it says that view's word rather than the menu's own: a trigger reading 更多 while showing
-     * the spark page would tell the reader nothing about where they are. The word it must print is
-     * the one the pane underneath is labelled with, read off the panel rather than spelled here. */
+    /* And it says that view's word rather than the menu's own: a trigger reading the overflow
+     * tab's word (`tabs.more`) while showing the spark page would tell the reader nothing about
+     * where they are. The word it must print is the one the pane underneath is labelled with, read
+     * off the panel rather than spelled here. */
     const sparkPane = mounted.container.querySelector('#pane-spark')
     assert.equal(sparkPane.hidden, false, 'the spark view is the one standing')
     assert.equal(trigger.querySelector('.superworker-more-word').textContent, sparkPane.getAttribute('aria-label'),
@@ -402,11 +402,11 @@ test('a view the reader is on that waits under the menu speaks through the trigg
 })
 
 test('every view is represented once, and every pane names a thing that exists', { skip: bundleSkip }, async () => {
-  /* A view's `tab-<id>` element moved from "always a tab in the row" to "whichever surface represents
-   * it this moment" — the row, or an item under the menu. The fact that could silently break is a view
-   * represented twice: two elements claiming one id leaves `aria-controls` and the pane's own label
-   * pointing at whichever the browser found first. Read off the drawn page, both with the menu closed
-   * and open, because the open menu is when both surfaces are on the page at once. */
+  /* A view's `tab-<id>` element is whichever surface represents it this moment — the row, or an item
+   * under the menu. The silent break is a view represented twice: two elements claiming one id
+   * leaves `aria-controls` and the pane's own label pointing at whichever the browser found first.
+   * Read off the drawn page, both with the menu closed and open, because the open menu is when both
+   * surfaces are on the page at once. */
   const mounted = await mountBuiltPanel({ record: record() })
   const { window, act, container } = mounted
   const repeats = () => {
@@ -721,13 +721,12 @@ test('the first-run modal does not stand on the commit the settings document ans
 })
 
 test('a settings service that is never served still settles the assembly, and the first run opens the guide', { skip: bundleSkip }, async () => {
-  /* Cordis runs an injection callback only once every name the call declares is served, so an assembly
-   * that *waited* for `configForms` never heard back on a host that serves no settings service — and a
-   * seat with no document then read as "a document is still on its way" forever, which silenced the
-   * automatic open for good. The fact the port settles on is the round's own completion: the assembly
-   * asks for `slots`, the round runs, and the form it does not find is a form this host does not serve
-   * rather than one still coming. This is the case that measures it — the stand-in fires an injection
-   * only when its names are served, so the old wiring leaves `settled` false here and the guide shut. */
+  /* Cordis runs an injection callback only once every name the call declares is served, so an
+   * assembly that *waited* for `configForms` never hears back on a host that serves no settings
+   * service. The fact the port settles on is the round's own completion: the assembly asks for
+   * `slots`, the round runs, and the form it does not find is a form this host does not serve rather
+   * than one still coming. The stand-in fires an injection only when its names are served, so a
+   * wiring that waits on `configForms` leaves `settled` false here and the guide shut. */
   const mounted = await mountBuiltPanel({ record: record(), withConfigForms: false })
   try {
     assert.equal(mounted.panel.prefs.getSnapshot().settled, true,
@@ -744,11 +743,10 @@ test('a settings service that is never served still settles the assembly, and th
 test('a settings form that arrives after the assembly settled takes the quick start back', { skip: bundleSkip }, async () => {
   /* The other side of the rule above, and the trade it makes: the round's completion is the settle
    * signal, so a document that was not on the host for that round is read as "no document" — the
-   * factory default opens the guide on the first screen — and the document that lands afterwards states
-   * its own answer and takes the guide back. The alternative was waiting for a callback that a
-   * settingsless host never fires, which left the guide shut there. What the arriving form must still
-   * do is be *read*: the panel's reading moves onto it, so the answer it holds is the answer the seat
-   * keeps from then on. */
+   * factory default opens the guide on the first screen — and the document that lands afterwards
+   * states its own answer and takes the guide back. What the arriving form must still do is be
+   * *read*: the panel's reading moves onto it, so the answer it holds is the answer the seat keeps
+   * from then on. */
   const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 2 } }, { writeLog: true })
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: form, lateConfigForms: true })
   const { container } = mounted
@@ -767,8 +765,8 @@ test('a settings form that arrives after the assembly settled takes the quick st
 })
 
 test('a reader who dismissed v1 under the old build sees the v2 tour once, and old localStorage migrates to v1 then clears', { skip: bundleSkip }, async () => {
-  /* The previous build remembered v1 in `localStorage`; migrating it writes `core: 1` so the v2
-   * tour still opens once for upgrading users, and stale `localStorage` is removed once persisted. */
+  /* The v1 memory lives in `localStorage`; migrating it writes `core: 1` so the v2 tour still opens
+   * once for upgrading users, and the stale key is removed once persisted. */
   const { form, answer } = lateSettingsForm({})
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
   const { window, container, act } = mounted
@@ -849,9 +847,8 @@ test('a refused hand-over keeps the old key: the memory is never lost on both si
 
 test('a seat with no settings service still opens the quick start on its first run', { skip: bundleSkip }, async () => {
   /* A seat that mounts the panel without a prefs source (`props.prefs === undefined`) has no document
-   * to ask, and its status never leaves `unavailable` — gating the automatic open on `ready` alone
-   * meant such a host never showed the guide by itself, though the `?` door still worked. The factory
-   * default is its whole answer: not seen, so the first run opens it. */
+   * to ask, and its status never leaves `unavailable`. The factory default is its whole answer: not
+   * seen, so the first run opens it. */
   const mounted = await mountBuiltPanel({ record: record(), withPrefs: false })
   try {
     assert.notEqual(mounted.container.querySelector('.superworker-tour'), null,

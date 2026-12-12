@@ -114,8 +114,7 @@ function recordTree(marker) {
 /**
  * A workspace-files port that reads the root **the scope names**, not one fixed directory: the write
  * verbs and the opener resolve paths by the scope's `workspaceRoot`, so a port that ignored it would
- * make every tree answer with one tree's files and the whole rig would be one tree again — the very
- * compression this round is undoing.
+ * make every tree answer with one tree's files and the whole rig would be one tree again.
  */
 function scopedPort() {
   return {
@@ -215,13 +214,8 @@ async function writeRig() {
  * - `records` is the directory the workspace-files port reads through (the alias's own tree, so reads
  *   still succeed).
  *
- * Until this round all three were one string, and that compression is what left the panel's write
- * doors unjudged: "the endpoint used the root the caller named" and "the endpoint fell back to this
- * session's own root" answered the **same** string, so no assertion could tell the two branches apart
- * (review-5's C1 and m1). A case that judges a root now hands the three in separately, and a case that
- * does not care may still pass one root and get the old single-string rig.
- *
- * `agents` hands the opener its registry.
+ * A case judging a root hands the three in separately; a case that does not care may pass one root
+ * for all three. `agents` hands the opener its registry.
  */
 async function liveGateway(workspace, { records = workspace, sandbox = workspace, agents, port } = {}) {
   const { Context } = await import('@deepseek-ai/cordis')
@@ -233,9 +227,8 @@ async function liveGateway(workspace, { records = workspace, sandbox = workspace
    * reads the directory itself. The paging a read answers with, though, is the shared one.
    *
    * `port` replaces that wiring wholesale for a case whose reading is "which root did the door read
-   * through": the fixed port below answers at `records` whatever root the scope names, which is
-   * exactly what a fixture compressing the roots has to do and exactly what a case judging the root
-   * cannot use. A case that seeds nothing gets the single-tree port of before. */
+   * through": the fixed port below answers at `records` whatever root the scope names, which a case
+   * judging the root cannot use. */
   ctx.provide('workspaceFiles', port ?? {
     async list(scope, path) {
       const { readdirSync, existsSync } = await import('node:fs')
@@ -420,10 +413,8 @@ function rosterGateway(agents) {
 }
 
 test('alive reads the agent\'s own id: two live agents on the registry, the roster deep-equals two session ids', async () => {
-  /* The DSH agent contract puts the session identity on `id`; a roster that
-   * reads any other field filters every live agent out and answers "no live
-   * sessions" while the registry is up — the reading the stranded judgment
-   * would take as "gone". */
+  /* The DSH agent contract puts the session identity on `id`: a roster reading any other field
+   * filters every live agent out and answers "no live sessions" while the registry is up. */
   const gateway = rosterGateway({ list: () => [{ id: 'session-a' }, { id: 'session-b' }] })
   const reading = await gateway.readSessions('s1', 'C:\\ws')
   assert.deepEqual(reading.alive, ['session-a', 'session-b'])
@@ -447,9 +438,8 @@ test('The frame samples the roster after the whole reading lands: an agent that 
   /* The reading's own read of the issues record is held on a gate; the session side's three reads
    * land long before it, so the stretch in between is exactly the window the frame's sampling point
    * decides about. The roster is grown inside that window: the frame must carry the roster as of
-   * after the whole reading landed — the moment this door sampled before the assembly existed —
-   * not the assembly's own sample, which is taken when the session side's three reads are in and
-   * is `readSessions`' moment to keep. */
+   * after the whole reading landed, not the assembly's own sample, which is taken when the session
+   * side's three reads are in and is `readSessions`' moment to keep. */
   const GATED = '.superworker/issues/issues.json'
   const dict = {
     '.superworker/ideas.json': JSON.stringify({ nodes: { 'n-1': { id: 'n-1', title: 'one cell', status: 'todo', created_at: '2026-10-01T00:00:00Z' } } }),
@@ -510,15 +500,14 @@ test('The frame samples the roster after the whole reading lands: an agent that 
 })
 
 test('The workspace endpoints keep the spelling the caller used, one cell each: an alias comes back as the alias', async () => {
-  /* The intention's hard line for this half, taken once per endpoint instead of once for all of them:
-   * `read` used to be the only one with a reading, so a `.canonicalRoot()` slipped into any other
-   * stayed green. The alias is a directory junction over the same tree, so every read succeeds either
-   * way — the string each endpoint answers with is what tells the two halves apart.
+  /* One cell per endpoint, not one for all of them: the alias is a directory junction over the same
+   * tree, so every read succeeds either way — the string each endpoint answers with is what tells
+   * the two halves apart.
    *
-   * Five cells, one per endpoint that hands its root back out. The sixth (`openNodeSession`) is
-   * covered by the note at its cell below: it hands its root straight to the relay, which canonicalises
-   * on the very next line by design, so the two halves write the same answer there and no assertion
-   * could tell them apart. That line is pinned where it lives (`host-relay`), not here. */
+   * Five cells, one per endpoint that hands its root back out. The sixth (`openNodeSession`) hands
+   * its root straight to the relay, which canonicalises on the very next line by design, so the two
+   * halves write the same answer there and no assertion could tell them apart. That line is pinned
+   * where it lives (`host-relay`), not here. */
   const real = syntheticWorkspace()
   const alias = join(tmpdir(), `superworker-gateway-alias-${process.pid}-${Math.random().toString(16).slice(2)}`)
   symlinkSync(real, alias, 'junction')
@@ -598,18 +587,14 @@ test('An endpoint missing from the table errors at construction: a method on the
  *
  * Three endpoints on this half turn a browser's root into a **write**: `addInstruction`, the single
  * private write path `#superworker` (which `setConfig` and the four instruction verbs all walk), and
- * `openNodeSession`. Until this round no case proved any of them used the root it was handed: the
- * gateway's own rig compressed the session root, the sandbox root and the caller's root into one
- * string (`liveGateway(alias, …)`), so "used the caller's root" and "fell back to this session's own
- * root" **answered the same string** and a `named` dropped from any of the three stayed green across
- * the whole suite (review-5's C1, measured there as three mutations, 108/108 green).
+ * `openNodeSession`.
  *
  * Each case below builds three distinct real record trees and asks the verb to act on the third. The
  * reading is which tree's **files changed** — the only thing that can answer "where did this write
  * land" — and the door's own answer is asserted beside it, so no cell is a file read standing in for
  * an endpoint that never ran.
  *
- * The three branches a compressed fixture could not separate, and what each reads here:
+ * The three branches a cell separates, and what each reads here:
  *
  * - the root the caller named → `named`'s record moves;
  * - this session's own root → `own`'s record moves, and `named`'s does not;
@@ -671,9 +656,7 @@ test('The record-an-instruction door writes on the root the caller named, not on
 
 /**
  * The shared write path, one cell per verb: `setConfig` and the four instruction verbs all enter
- * `#superworker`, so a `named` dropped there breaks all five at once — and the four instruction verbs
- * used to be asked only with `''`, which is "not a name" at this door and therefore exercises the
- * fallback rather than the branch under judgement.
+ * `#superworker`, so a `named` dropped there breaks all five at once.
  *
  * One rig, five cells, five different writes: each asserts the verb's **own** answer (the entry or the
  * setting it named, never a literal), and the landing spot on the three trees. `archive` acts on the
@@ -806,22 +789,14 @@ test('The opener door opens on the root the caller named: whose tree gets the se
 /**
  * The boundary every endpoint narrows its root argument at: a string passes, a value that is not
  * there at all keeps the unnamed fallback, and everything else is refused with the boundary's one
- * code before any word is run or any session is minted.
- *
- * What this case pins is the change, with the old answers spelled beside it as the reason: before
- * the boundary, `consultMigration(['x'])` minted a session whose `cwd` **was** the array (the
- * consult open's own `length` reading handed the value to `create()`), a `42` fell through onto
- * this session's own tree without a peep, and a write with an array for a root landed in this
- * session's records. Now all three answer `root-not-string` — the write on the outcome, the open
- * on the outcome, the read on the thrown error's code — and nothing moves: no tree's records
- * change, no claim lands, and the rig's registry stays empty. The absent spellings (`''` and the
- * key omitted from the payload) keep the answer they have always given: the unnamed fallback,
- * this session's own tree.
+ * code before any word is run or any session is minted — the write and the consult open on the
+ * outcome, the read on the thrown error's code. Nothing moves: no tree's records change, no claim
+ * lands, and the rig's registry stays empty.
  */
 test('The gateway boundary refuses a root argument that is neither a string nor absent: one code, nothing written, nothing opened', { skip: !wired }, async () => {
   const rig = await writeRig()
   const { ctx, call, own, sandbox, named, agents } = rig
-  /** The three shapes the debt names, as the payload a hand-written call carries. */
+  /** The three non-string shapes, as the payload a hand-written call carries. */
   const BOGUS = {
     'array': () => ['x'],
     'length-object': () => ({ length: 1 }),
@@ -837,8 +812,7 @@ test('The gateway boundary refuses a root argument that is neither a string nor 
       assert.equal(written.value.ok, false, `${shape}: a non-string root must be refused, not written`)
       assert.equal(written.value.code, 'root-not-string', `${shape}: the refusal is the boundary's one code: ${JSON.stringify(written.value)}`)
 
-      /* A consult open: the refusal rides the outcome, and no session is minted — the answer the
-       * old `['x']` reading could not give, since it minted one with the array as the cwd. */
+      /* A consult open: the refusal rides the outcome, and no session is minted. */
       const consulted = await call('consultMigration', { sessionId: 's1', workspaceRoot: payloadOf() })
       assert.equal(consulted.ok, true, String(consulted.message))
       assert.equal(consulted.value.ok, false, `${shape}: a non-string root must be refused, not opened`)
@@ -867,7 +841,7 @@ test('The gateway boundary refuses a root argument that is neither a string nor 
     assert.equal(agents.created.length, 0, 'the refused node open minted a session')
 
     /* The absent spellings keep their answer: `''` and the key omitted are the panel's unnamed
-     * call, and the write lands on this session's own tree exactly as it did before the boundary. */
+     * call, and the write lands on this session's own tree. */
     const fell = await call('addInstruction', { sessionId: 's1', workspaceRoot: '', text: 'a sentence bound for this session\'s own tree', scope: 'global', cycle: '' })
     assert.equal(fell.ok, true, String(fell.message))
     assert.equal(fell.value.ok, true, `the empty-string write was refused: ${String(fell.value.detail)}`)

@@ -60,9 +60,8 @@ test('Byte lock one: the tool description is ≤400 bytes', () => {
   assert.ok(bytes <= 400, `${bytes} bytes`)
 })
 
-/* The index's byte budget grows only when the word set does, and then in the same change that
- * spends it: the spark pool's word joined the plugin section of the listing, and this lock moved up
- * with it — a budget nobody ever raises is a budget that ends up forcing prose out of the page. */
+/* A byte budget nobody ever raises is one that ends up forcing prose out of the page: raise it
+ * only when the word set grows, in the same change that spends it. */
 test('Byte lock two: the whole index is ≤2700 bytes, and it is the top-level listing text', async () => {
   const tool = toolOver('C:\\no-such-workspace')
   const said = await tool.execute({ help: true }, { agent: { id: 'agent-tool' } })
@@ -161,8 +160,8 @@ test('help layered on args: the tool\'s answer is byte-identical to the engine o
       )
     }
 
-    // The composed line is the call's own page, not the group page the old spelling asked.
-    // `dag list --help` is a real page: the lock below is not vacuous.
+    // The composed line is the call's own page, not the group page; `dag list --help` is a real
+    // page, so the lock below is not vacuous.
     const group = await answer(['dag', '--help'], io)
     const composed = await tool.execute({ help: true, word: 'dag', args: ['list'] }, { agent: { id: 'agent-tool' } })
     assert.match(composed.stdout, /usage: dag list/u)

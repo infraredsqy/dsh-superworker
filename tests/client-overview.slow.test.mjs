@@ -920,12 +920,10 @@ test('under StrictMode the beat marks stand on their own first commit: the doubl
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
-/* The stopwatch beat belongs to the running span alone. The panel's moment is the record's frame, and
- * every reading built on it — the project, the overview, the map's layout — is a projection of the
- * record: advancing that moment once a second rebuilt them all every second, and set the board's own
- * relative readings ticking on a clock the record had not moved. The beat is its own number now, read
- * only where a running window's span is said. This case is the two readings one beat apart: the
- * window's number moves on its own, the board's does not. */
+/* The stopwatch beat belongs to the running span alone: it is read only where a running window's
+ * span is said, so the record's frame moment stays still and the board's projections — the project,
+ * the overview, the map's layout — never tick on a clock the record has not moved. This case is the
+ * two readings one beat apart: the window's number moves on its own, the board's does not. */
 test('the stopwatch beat is the running window\'s alone: the board keeps the frame\'s moment', { skip: bundleSkip || !SLOW }, async () => {
   const began = new Date(Date.now() - 3000).toISOString()
   const runningRecord = {

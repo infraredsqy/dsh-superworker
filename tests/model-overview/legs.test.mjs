@@ -127,13 +127,12 @@ test('a record-named leg the list stopped is a leg while the record still owes i
   assert.deepEqual(reading.children.map((w) => w.id), [], `a stopped step was drawn as a child: ${reading.children.map((w) => w.id)}`)
   assert.deepEqual(reading.legs.map((leg) => leg.id), [conductor, fast, slow], `the rail offers ${reading.legs.map((leg) => leg.id)}`)
   assert.equal(reading.legs[0].alert, undefined, 'a leg that already moved on was drawn as the break')
-  /* The sibling rule is gone and this is the case that named it: `fast` is a dead leg owing its work,
-   * and `slow` still running says nothing about that. A parallel step's progress is the line's own
-   * motion; the bar reports this step, so the break ink lands at once and stays. */
+  /* `fast` is a dead leg owing its work, and `slow` still running says nothing about that: a
+   * parallel step's progress is the line's own motion, the bar reports this step, so the break ink
+   * lands at once and stays. */
   assert.equal(reading.legs[1].alert, true, 'a dead leg went quiet because a parallel sibling was still running')
   assert.equal(reading.legs[2].waiting, undefined, 'a running leg was drawn at a gate')
 
-  /* The line stops: now the same bar says the same thing the frame would. */
   const stopped = readOverview({
     sessions: snapshot([conductor, fast, slow], {
       [conductor]: pipelineRow(conductor, { updatedAt: '2026-11-17T06:20:15.000Z' }),
@@ -164,10 +163,8 @@ test('a record-named leg the list stopped is a leg while the record still owes i
 })
 
 test('a parallel leg\'s bar reads its own children\'s motion, not the main window\'s', () => {
-  /* The bar's `moving` input is "a child of **its own** is still running" — the motion that keeps a
-   * debt from being drawn. Reading the main window's children for every leg meant one of the main's
-   * workers silenced a parallel step's bar: the step's own debt was nobody's break on the rail for as
-   * long as something else of the line ran. */
+  /* The bar's `moving` input is "a child of **its own** is still running" — the motion that keeps
+   * a debt from being drawn; the main window's children say nothing about this step's debt. */
   const scene = (ending, { mainWorker = false, ownWorker = false } = {}) => {
     const byId = { [MAIN]: mainRow(MAIN), [LEG]: childRow(LEG, MAIN, false) }
     if (mainWorker) byId['session-main-worker'] = childRow('session-main-worker', MAIN, true)
@@ -339,10 +336,8 @@ test('one session\'s events table is walked a bounded number of times, however m
   }
 
   /* One line, deliberately big: a main session, twenty-four stopped legs the record still owes
-    * (each superseded by the one that began after it, so the replaced test walks the whole list for
-    * every ghost), and three legs still running. Before the per-session index this scene read each
-    * leg's table once per sibling (the replaced test) plus once per seat and bar — a count that grew
-    * with the line. */
+   * (each superseded by the one that began after it, so the superseded-walk visits the whole list
+   * for every ghost), and three legs still running. */
   const legs = Array.from({ length: 24 }, (_, i) => `leg-${i}`)
   const runs = ['run-0', 'run-1', 'run-2']
   const ids = [MAIN, ...legs, ...runs]

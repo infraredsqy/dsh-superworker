@@ -1,17 +1,9 @@
-/* The browser-half settings pathway: locks in a few invariants.
- *
- * The panel's own preferences come from a settings document (the field table in
- * `src/host/settings-fields.ts`, with the host building the schema from it). This file measures
- * three things: a settings document reads into the panel's values, the write-back op handed to
- * the settings service carries the right revision, and the source's readings before/after the
- * settings service arrives (no change means no subscriber wake-up — `useSyncExternalStore`
- * depends on it; breaking that means the panel re-renders forever).
- *
- * A second set asks `buildConfig` directly: every field present in the host schema, each
- * marked volatile, and the factory defaults and bounds matching the field table's numbers. A
- * field missing the volatile mark simply never appears on the settings page, with no error
- * either — so a stand-in that records every call stands in for schemastery to press that
- * question to the end.
+/* The browser-half settings pathway. The panel's preferences come from a settings document
+ * whose schema the host builds from the field table in `src/host/settings-fields.ts`; this
+ * file pins the document read, the write-back revision, and the store's snapshot stability
+ * (no change means no subscriber wake-up — `useSyncExternalStore` depends on it; a fresh
+ * object per read would re-render forever), then `buildConfig` itself against a recording
+ * schemastery stand-in.
  *
  *   node --test tests/
  */
@@ -128,52 +120,40 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection('not a document'), DEFAULT_PREFS)
   assert.deepEqual(prefsFromSection({}), DEFAULT_PREFS)
   assert.equal(prefsFromSection({}).tab, 'overview')
-  /* A page recorded earlier reads back as itself, the overview among them. */
   assert.equal(prefsFromSection({ lastTab: 'nodes' }).tab, 'nodes')
   assert.equal(prefsFromSection({ lastTab: 'overview' }).tab, 'overview')
-  /* The downgrade road, guarded: a word no view answers to is unreadable and
-   * the panel lands on the overview. The sample may be renamed; this
-   * assertion stays. */
+  /* An unreadable tab word lands on the overview; the sample may be renamed, this assertion stays. */
   assert.equal(prefsFromSection({ lastTab: 'nope' }).tab, 'overview')
   /* Stored records may still hold words written by older versions: unrecognized ones each fall back, the rest read through. */
   assert.deepEqual(
     prefsFromSection({ lastTab: 'nope', showArchived: 'yes', nodeMode: 'grid' }),
     DEFAULT_PREFS,
   )
-  /* A key this version has no field for is dead weight in an old document: it
-   * reads as nothing rather than as a bad value, so what an old document
-   * stored there cannot pin where the panel lands. */
+  /* A key this version has no field for reads as nothing, so an old document cannot pin where the panel lands. */
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
     { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, guideVersions: {}, configWidth: DEFAULT_PREFS.configWidth },
   )
-  /* The spark filter is off unless the document says exactly `true`: an older document never named
-   * it, and a value nobody can read (a hand edit, a string) does not put the closed history on the page. */
+  /* Off unless the document says exactly `true`: a document that never named it, or an unreadable value, must not put the closed history on the page. */
   assert.equal(prefsFromSection({}).closedSparks, false)
   assert.equal(prefsFromSection({ showClosedSparks: true }).closedSparks, true)
   assert.equal(prefsFromSection({ showClosedSparks: 'yes' }).closedSparks, false)
   assert.equal(prefsFromSection({ showClosedSparks: 1 }).closedSparks, false)
-  /* The relay switch was retired with the trigger it governed (`autoRelay`, the relay's own row):
-   * it is dead weight in an old document now, a stored `false` included — the relay is the line's
-   * own work, and no old value may stall it. */
+  /* `autoRelay` is dead weight in an old document, a stored `false` included: the relay is the line's own work, and no old value may stall it. */
   assert.deepEqual(prefsFromSection({ autoRelay: false }), DEFAULT_PREFS)
   assert.deepEqual(prefsFromSection({ autoRelay: true }), DEFAULT_PREFS)
-  /* The injection switch has the same shape and the same default: an older document that never
-     named it keeps carrying the instructions, and a value nobody can read reads as on. */
+  /* Same shape and default: a document that never named it keeps carrying the instructions, and an unreadable value reads as on. */
   assert.deepEqual(prefsFromSection({ injectInstructions: false }).injectInstructions, false)
   assert.deepEqual(prefsFromSection({ injectInstructions: 'off' }).injectInstructions, true)
-  /* A field this version no longer has (`infoLevel`, the old cards-per-column tier, and
-   * `showMilestones`, the map's folded-past switch) is dead weight in an old document: it reads as
-   * nothing rather than as a bad value. */
+  /* Legacy keys (`infoLevel`, `showMilestones`) are dead weight in an old document: they read as nothing rather than as a bad value. */
   assert.deepEqual(prefsFromSection({ infoLevel: 'lean' }), DEFAULT_PREFS)
   assert.deepEqual(prefsFromSection({ showMilestones: true }), DEFAULT_PREFS)
 })
 
 test('the settings column\'s width reads back into its bounds, and junk reads as the factory width', () => {
-  /* The schema carries any number through on purpose, so the bounds land at this read: a hand-edited
-   * document that names a value off either end reads as the nearest end, and a value nobody can
-   * read falls to the factory width rather than pinning the column where it cannot stand. */
+  /* The schema carries any number through on purpose, so the bounds land at this read: an
+   * off-the-end value clamps to the nearest end, an unreadable one falls to the factory width. */
   assert.equal(prefsFromSection({ configWidth: 720 }).configWidth, 720)
   assert.equal(prefsFromSection({ configWidth: 100 }).configWidth, 480)
   assert.equal(prefsFromSection({ configWidth: 5000 }).configWidth, 1200)
@@ -183,39 +163,29 @@ test('the settings column\'s width reads back into its bounds, and junk reads as
 })
 
 test('the two views that became one page, and the page that became its second drawing: an old document still lands where the reader left off', () => {
-  /* The map and the list were tabs of their own before they were one page's two drawings. A
-   * document that remembers one of them as the tab it was left on reads as that page — and the
-   * drawing they were reading rides along, so nothing about the pick is lost. */
+  /* The old tab words `map`/`detail` read as the nodes page plus the drawing they stood for, so nothing about the pick is lost. */
   assert.equal(prefsFromSection({ lastTab: 'map' }).tab, 'nodes')
   assert.equal(prefsFromSection({ lastTab: 'map' }).nodeMode, 'map')
   assert.equal(prefsFromSection({ lastTab: 'detail' }).tab, 'nodes')
   assert.equal(prefsFromSection({ lastTab: 'detail' }).nodeMode, 'detail')
-  /* The drawing the document states itself leads the old word: a document that names both was
-   * written by this version, and its own field is the newer fact. */
+  /* An explicitly stated drawing leads the old tab word — it is the newer fact. */
   assert.equal(prefsFromSection({ lastTab: 'detail', nodeMode: 'map' }).nodeMode, 'map')
-  /* The achievements page is the other kind of old word: a page of its own, which is now the
-   * board's second drawing. A document left on it opens the board on the achievements — and that
-   * word leads a stored drawing, because a document that says it says nothing about a drawing the
-   * reader picked on this page (there was none to pick on that one). */
+  /* `milestones` is the other old word: a page of its own, now the board's second drawing. It
+   * leads a stored drawing, because a document that names it says nothing about a drawing pick. */
   assert.equal(prefsFromSection({ lastTab: 'milestones' }).tab, 'nodes')
   assert.equal(prefsFromSection({ lastTab: 'milestones' }).nodeMode, 'milestones')
   assert.equal(prefsFromSection({ lastTab: 'milestones', nodeMode: 'map' }).nodeMode, 'milestones')
-  /* The view itself is gone from the row and from the menu, and a word no view answers to is
-   * unreadable: an old pin list carrying it is read as the reader's own list minus that word, never
-   * as an error. */
+  /* An old pin list carrying a word no view answers to is read as the reader's own list minus that word, never as an error. */
   assert.deepEqual(prefsFromSection({ lastTab: 'milestones', pinnedTabs: ['milestones', 'overview'] }).pinned, [...ANCHOR_VIEW_IDS])
   assert.equal(prefsFromSection({ lastTab: 'milestones' }).tab, 'nodes')
-  /* No such word anywhere: the page's own default, and the overview's. */
   assert.equal(prefsFromSection({}).nodeMode, 'map')
   assert.equal(prefsFromSection({ nodeMode: 'grid' }).nodeMode, 'map')
-  /* The achievements drawing is a mode like the other two, and the document's own word is enough. */
   assert.equal(prefsFromSection({ nodeMode: 'milestones' }).nodeMode, 'milestones')
 })
 
 test('the overview\'s own drawing reads through, and a word no drawing answers to falls back to the full one', () => {
   assert.equal(prefsFromSection({ overviewMode: 'brief' }).overviewMode, 'brief')
   assert.equal(prefsFromSection({ overviewMode: 'full' }).overviewMode, 'full')
-  /* A document written by a version that spelled it otherwise — or by hand — is no drawing at all. */
   assert.equal(prefsFromSection({ overviewMode: 'compact' }).overviewMode, 'full')
   assert.equal(prefsFromSection({}).overviewMode, 'full')
 })
@@ -223,8 +193,7 @@ test('the overview\'s own drawing reads through, and a word no drawing answers t
 test('the map\'s base lens reads through, and a word no lens answers to falls back to the recent one', () => {
   assert.equal(prefsFromSection({ mapLens: 'all' }).mapLens, 'all')
   assert.equal(prefsFromSection({ mapLens: 'recent' }).mapLens, 'recent')
-  /* The lens control is the field's only writer and there is no settings row for it, but a document
-   * that names it (or an older one that never did) reads the same way as every other field here. */
+  /* The lens control is the field's only writer — there is no settings row — but it reads like every other field. */
   assert.equal(prefsFromSection({ mapLens: 'global' }).mapLens, 'recent')
   assert.equal(prefsFromSection({}).mapLens, 'recent')
 })
@@ -245,16 +214,12 @@ test('the row opens on the anchors, and an unrecorded document reads as exactly 
 })
 
 test('the row keeps the reader\'s order, repairs what it cannot stand, and never loses an anchor', () => {
-  /* The reader's order is the document's, and a drag survives the read-back that follows its write. */
   assert.deepEqual(pinnedOrder(['issue', 'overview', 'nodes']), ['issue', 'overview', 'nodes'])
-  /* The configuration page is the gear, not a stop: it is dropped wherever a document carries it. */
   assert.deepEqual(pinnedOrder(['overview', 'config', 'nodes', 'issue']), ['overview', 'nodes', 'issue'])
-  /* A word no view answers to is dead weight; so is a repeat — the same view cannot stand twice. */
   assert.deepEqual(pinnedOrder(['nodes', 'nope', 'nodes', 'overview', 'issue']), ['nodes', 'overview', 'issue'])
   /* An anchor the document dropped rejoins at the end: the reader's arrangement stays put, and the
    * page they need is one press away rather than silently gone. */
   assert.deepEqual(pinnedOrder(['spark', 'notes']), ['spark', 'notes', 'overview', 'nodes', 'issue'])
-  /* A field that is not a list at all is nothing recorded: the anchors, in their own order. */
   assert.deepEqual(pinnedOrder('overview'), [...ANCHOR_VIEW_IDS])
   assert.deepEqual(pinnedOrder({ 0: 'spark' }), [...ANCHOR_VIEW_IDS])
 })
@@ -277,9 +242,8 @@ test('pinning appends, folding removes only what the row may lose, and a drag la
 })
 
 test('what waits under the menu is every row-view the row is not holding, in the row\'s own order', () => {
-  /* The menu is the two places a reader visits between tasks, in the row's own order: instructions,
-   * then sparks. The achievements are no row view at all any more — they are the board's second
-   * drawing — so they wait nowhere. */
+  /* The menu holds the unpinned row views in the row's own order: instructions, then sparks.
+   * The achievements are the board's second drawing, not a row view, so they wait nowhere. */
   assert.deepEqual(unpinnedViews([...ANCHOR_VIEW_IDS]), ['notes', 'spark'])
   assert.deepEqual(unpinnedViews(['overview', 'nodes', 'issue', 'spark']), ['notes'])
   /* Every row-view pinned: nothing waits, which is what folds the trigger away. */
@@ -321,7 +285,6 @@ test('the assembly settled with no form: the silence becomes a fact, and stays o
   source.settle()
   assert.equal(source.getSnapshot().settled, true, 'the wiring looked and found nothing: no document is coming')
   assert.equal(source.getSnapshot().status, 'unavailable', 'and it is still a seat with no document to read')
-  /* Settling a second time is not a second change: the reading is the same object. */
   const held = source.getSnapshot()
   source.settle()
   assert.equal(source.getSnapshot(), held)
@@ -397,8 +360,7 @@ test('two attempts, neither accepted: not silent — the reading says refused, a
   assert.equal(await source.write(PANEL_PREF_FIELDS.showOtherStates, true), false)
   assert.equal(form.writes.length, 2)
   assert.equal(form.writes[1].expected, undefined)
-  /* Two attempts, neither accepted: the reading says so. A fact, not a sentence — which words say
-   * it is the panel's business, because the language is the reader's. */
+  /* A fact, not a sentence: wording the refusal is the panel's business, the language the reader's. */
   assert.equal(source.getSnapshot().refused, true, 'two failed attempts must show in the reading, not stay silent')
   assert.equal(source.getSnapshot().failure, undefined, 'the reading carries the fact of refusal, not a sentence')
 
@@ -461,8 +423,7 @@ function fakeSchemastery() {
       default(value) { this.defaults.push(value); return this },
       min(value) { this.extra.min = value; return this },
       max(value) { this.extra.max = value; return this },
-      /* The reading a node's own failure falls back from: recorded so a case can see it was asked
-       * for, without this stand-in having to model what a schema does with it. */
+      /* Recorded so a case can see `loose` was asked for, without modeling what a schema does with it. */
       loose() { this.marks.push('loose'); return this },
     }
     made.push(node)
@@ -473,11 +434,9 @@ function fakeSchemastery() {
     boolean: () => field('boolean'),
     number: () => field('number'),
     union: (values) => field('union', { values: [...values] }),
-    /* A value node that judges nothing: its job here is to be the list's item schema, which a case
-     * reads to see the field carries no candidate list of its own. */
+    /* Judges nothing: it is the list's item schema, so a case can see the field carries no candidate list of its own. */
     any: () => field('any'),
-    /* A list: the inner schema is kept as the node it was handed, so a case can read what the host
-     * told the form the list may hold. */
+    /* The inner schema is kept as handed, so a case can read what the host told the form the list may hold. */
     array: (inner) => field('array', { inner }),
     dict: (inner) => field('dict', { inner }),
     object: (dict) => ({ kind: 'object', dict }),
@@ -502,34 +461,30 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     return { kind: node.kind, defaults: node.defaults, extra: node.extra }
   }
 
-  /* The landing is a memory: the live words are the views, and the retired tab words ride in the
-   * same union so an old document left on one of them still loads — the reader that maps them
-   * (`LEGACY_TABS` in `src/client/prefs.ts`) only runs if the schema let the line start. */
+  /* The retired tab words ride in the same union so an old document left on one still loads —
+   * the reader that maps them (`LEGACY_TABS` in `src/client/prefs.ts`) only runs if the schema let the line start. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.lastTab), {
     kind: 'union',
     defaults: [PANEL_PREF_DEFAULTS.lastTab],
     extra: { values: [...VIEW_IDS, ...LEGACY_LAST_TABS] },
   })
-  /* The row's arrangement: a list, with no candidate words of its own. Which words the row can stand
-   * is decided by the reader that reads the field back (`pinnedOrder`), so the schema must not refuse
-   * a document by its contents: a schema that did would take the whole line down before that reader
-   * ran, and the reader would see the panel gone rather than the anchors it promises. `loose` covers
-   * the shape a list cannot absorb — a scalar where a list belongs — by standing the default in. */
+  /* A list with no candidate words of its own: which entries the row can stand is `pinnedOrder`'s
+   * call, so the schema must not refuse a document by its contents — that would take the whole line
+   * down before the reader ran, the panel gone instead of the anchors repaired. `loose` covers a
+   * scalar where a list belongs by standing the default in. */
   const pinned = read(PANEL_PREF_FIELDS.pinnedTabs)
   assert.equal(pinned.kind, 'array', 'the remembered arrangement is a list')
   assert.deepEqual(pinned.defaults, [[...PANEL_PREF_DEFAULTS.pinnedTabs]], 'its default is the anchor set')
   assert.equal(pinned.extra.inner.kind, 'any', 'the list judges no item: the reading repairs them')
   assert.equal(pinned.extra.inner.extra.values, undefined, 'no candidate list rides on the item schema')
   assert.equal(dict[PANEL_PREF_FIELDS.pinnedTabs].marks.includes('loose'), true, 'an unreadable value falls back instead of taking the line down')
-  /* The node page's two drawings: the tab's own kind of memory, so the same shape — a union over
-   * the table's own list, and nothing about it in this file. */
+  /* The node page's drawings: the same union shape over the table's own list. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.nodeMode), {
     kind: 'union',
     defaults: [PANEL_PREF_DEFAULTS.nodeMode],
     extra: { values: [...NODE_MODES] },
   })
-  /* The map's base lens: the same union shape over its own two words, the recent one the factory
-   * default — the page opens on what is still moving, never on the record whole. */
+  /* The recent lens is the factory default: the page opens on what is still moving, never on the record whole. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.mapLens), {
     kind: 'union',
     defaults: [PANEL_PREF_DEFAULTS.mapLens],
@@ -545,24 +500,18 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     defaults: [PANEL_PREF_DEFAULTS.showOtherStates],
     extra: {},
   })
-  /* The spark filter: the same boolean shape, and the default that keeps the closed history off
-   * the page until a reader asks for it. */
+  /* The default keeps the closed history off the page until a reader asks for it. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.showClosedSparks), {
     kind: 'boolean',
     defaults: [PANEL_PREF_DEFAULTS.showClosedSparks],
     extra: {},
   })
   assert.equal(PANEL_PREF_DEFAULTS.showClosedSparks, false)
-  /* The map's folded-past switch was retired with the view it belonged to: the schema carries no such
-   * field, so no row can reappear for it and a document that still names it is read as a word this
-   * version does not know. */
+  /* `showMilestones` has no field: a document naming it holds a word this version does not know. */
   assert.equal(dict.showMilestones, undefined, 'the retired switch is no field of this schema')
-  /* The relay switch was retired with the trigger it governed: the schema carries no such field, so
-   * no row can reappear for it and a document that still names it — `false` included — is a word
-   * this version does not know. */
+  /* Likewise no `autoRelay` field: a stored value, `false` included, is a word this version does not know. */
   assert.equal(dict.autoRelay, undefined, 'the retired relay switch is no field of this schema')
-  /* The injection switch is the second one that defaults to on, for the same reason: nobody has to
-   * visit the settings page before a workspace's standing constraints start being carried. */
+  /* Deliberately defaults to on: nobody has to visit the settings page before standing constraints are carried. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.injectInstructions), {
     kind: 'boolean',
     defaults: [PANEL_PREF_DEFAULTS.injectInstructions],
@@ -645,10 +594,9 @@ const DOCUMENTS = [
   ['a list that names the settings page', { pinnedTabs: ['overview', 'config', 'issue'] }],
   ['a list with repeats and then nothing', { pinnedTabs: ['overview', 'overview', 'issue'] }],
   ['an empty list', { pinnedTabs: [] }],
-  /* The retired tab words. Each names a landing the client reader maps (`LEGACY_TABS` in
-   * `src/client/prefs.ts`), and a schema that refused one would take the whole line down before
-   * that reader ran — the exact shape an upgrade from a build that still had the view leaves in
-   * the document: left on the retired page, with its old pin still in the row. */
+  /* Each retired word names a landing the client reader maps (`LEGACY_TABS` in
+   * `src/client/prefs.ts`); a schema that refused one would take the whole line down before that
+   * reader ran — the shape a document left behind by an older build really has. */
   ['a document left on a drawing that became the overview', { lastTab: 'map', nodeMode: 'map' }],
   ['a document left on the other drawing', { lastTab: 'detail', nodeMode: 'detail' }],
   ['a document left on the retired achievements page', { lastTab: 'milestones', nodeMode: 'map', pinnedTabs: ['milestones', 'notes'] }],
@@ -674,11 +622,9 @@ test('the remembered row never refuses the line: every document a reader can sto
 
 test('a stored row the schema let through reads back as a row that is anchored, legal and repeat-free', { skip: peerSkip }, async () => {
   const Config = buildConfig(realSchemastery)
-  /* A volatile field arrives wrapped (a `Volatile` with `.get()`), which is exactly the shape the
-   * settings service hands the panel; the value is read through it. */
+  /* A volatile field arrives wrapped (a `Volatile` with `.get()`), the exact shape the settings service hands the panel. */
   const unwrap = (value) => (value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value)
-  /* Where the panel's reader lands a retired word once the schema has let it through: the overview
-   * it became, on the drawing the word stood for. */
+  /* Where the panel's reader lands a retired word: the overview it became, on the drawing the word stood for. */
   const landings = new Map([
     ['map', ['nodes', 'map']],
     ['detail', ['nodes', 'detail']],

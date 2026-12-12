@@ -603,10 +603,9 @@ test('Parallel cycles: two cycles running side by side relay independently by th
     )
     assert.ok(existsSync(claimPath(root, 'c-1', 'n-2')))
 
-    /* The workspace attach is the stretch the relay issue entries were caught on: all three
-     * sessions — the two dispatch legs and the relay-carried one — must have been attached to the
-     * record root (none left cwd-only), at the root's canonical spelling, with no un-attached
-     * warning on the log. */
+    /* All three sessions — the two dispatch legs and the relay-carried one — must have been
+     * attached to the record root (none left cwd-only), at the root's canonical spelling, with no
+     * un-attached warning on the log. */
     const opened = [leg1.session, leg2.session, agents.created[2].options.sessionId].sort()
     assert.deepEqual(
       attached.map((cell) => cell.session).sort(),
