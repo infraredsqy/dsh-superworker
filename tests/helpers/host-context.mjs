@@ -26,9 +26,11 @@ import { fakeWorkspaceFiles } from './workspace-files-port.mjs'
  * - `absent` — service name → message: asking for that service throws (a host exposing none);
  * - `config` — the settings surface, when the line has one;
  * - `bus` — an event bus with `on`/`emit` (returned as `events`);
- * - `tools` — a gating tool registry on the context (`register` + `resolve`), with the entries it
- *   holds as `tools.entries`; the host's own rule is the `resolve` this stand-in answers: every
- *   entry whose condition admits the step, and every entry without one;
+ * - `tools` — a tool registry on the context at DSH 0.3's shape (`include` + `get`/`getAll`), with
+ *   the entries it holds as `tools.entries` and the sources it reads as `tools.includes`; the
+ *   host's own rule is the `getAll(scope)` this stand-in answers: its own registrations plus every
+ *   included source's answer for that scope, so a per-agent source shows its tool to one agent and
+ *   not to another;
  * - `logger` — a `logger.warn` that collects its lines;
  * - `provide` / `effect` — collect what the plugin provides and the effects it installs;
  * - `sessions: false` — no live-session service on the context at all (the opener reaches the
@@ -103,26 +105,38 @@ export function fakeContext({
       return answered[name]
     },
   }
-  /* The host's registry in one stand-in: `register` collects `{ definition, when }`, and `resolve`
-   * applies the host's own rule — an entry with no condition is admitted, one whose condition says
-   * no is left out of the step. */
+  /* The host's registry in one stand-in, at the shape DSH 0.3 answers: `include` takes another
+   * registry and reads its `get`/`getAll` per viewing scope, which is how a tool reaches one agent
+   * and not another. `getAll(scope)` is the host's own resolution rule — the registry's own
+   * registrations plus every included source's answer for that scope. */
   const registry = {
     entries: [],
-    register(definition, options) {
-      const entry = { definition, when: options?.when }
+    includes: [],
+    register(definition) {
+      const entry = { definition }
       registry.entries.push(entry)
       return () => {
         const at = registry.entries.indexOf(entry)
         if (at >= 0) registry.entries.splice(at, 1)
       }
     },
-    async resolve(context) {
-      const visible = new Map()
-      for (const entry of registry.entries) {
-        if (entry.when !== undefined && !(await entry.when({ agent: context.agent }))) continue
-        visible.set(entry.definition.name, entry.definition)
+    include(source) {
+      registry.includes.push(source)
+      return () => {
+        const at = registry.includes.indexOf(source)
+        if (at >= 0) registry.includes.splice(at, 1)
       }
-      return visible
+    },
+    getAll(scope) {
+      const visible = new Map()
+      for (const entry of registry.entries) visible.set(entry.definition.name, entry.definition)
+      for (const source of registry.includes) {
+        for (const definition of source.getAll(scope)) visible.set(definition.name, definition)
+      }
+      return [...visible.values()]
+    },
+    get(name, scope) {
+      return registry.getAll(scope).find((definition) => definition.name === name)
     },
   }
   if (tools) ctx.tools = registry

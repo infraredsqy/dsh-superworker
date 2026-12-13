@@ -2,10 +2,9 @@
  * The wake: putting the agent-facing `superworker` tool in front of exactly the agents that have a
  * reason to see it, and nowhere else.
  *
- * One registration, made once, in this plugin's own context — the registry's global layer —
- * carrying one condition the registry asks on every step. Nothing registers per agent or waits
- * for a step proposal, because a step's tools are resolved before any per-step hook runs: a
- * registration made inside `agent/pre-step` can only reach the step after it.
+ * One inclusion, made once, in this plugin's own context — the registry's global layer — plus the
+ * per-agent set that decides who inherits it (DSH 0.3 dropped the per-step `when` condition this
+ * line was written against; see `agent-tools.ts`).
  *
  * The condition is the workspace holding a record directory the pipeline recognizes — today's
  * layer, or the older one an unmigrated workspace still holds, which must reach `migrate` and
@@ -13,9 +12,11 @@
  * tool's settled call result, or a user's `/sw-*` invocation. An agent with neither keeps exactly
  * the request header it would have without this plugin.
  *
- * Registering unconditionally is safe *because* of the condition: asked per step, a record
- * appearing mid-session arms the very next step, and a workspace the session walks out of takes
- * the tool away.
+ * The set is refreshed wherever the fact can move and a step has not been resolved yet: a new
+ * agent (`agent/created`), a claimed message (`agent/inbox/claimed`, still inside the step
+ * proposal), a settled skill load, and the agents that exist when the line loads. So a record
+ * appearing mid-session reaches the next turn, and a workspace the session walks out of takes the
+ * tool away at the same point.
  *
  * The two triggers land at different points on purpose: a `/sw-*` invocation is claimed from the
  * inbox *before* the step's tools are resolved, so it speaks for that very step, while a skill
@@ -28,13 +29,13 @@
  * travels on the host face it is handed (`SuperworkerToolHost`), never the opener or the relay.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { createAgentToolSet } from './agent-tools.ts'
 import { recordPresentAt } from './records.ts'
-import { agentIdOf, busOf, recordRootOf, toolsOf, workspaceRootOf } from './seams.ts'
+import { agentIdOf, agentsOf, busOf, logLineOf, messageOf, recordRootOf, toolInclusionOf, workspaceRootOf } from './seams.ts'
 import {
   SKILL_NAME_PREFIX,
   SKILL_TOOL_NAME,
   defineSuperworkerTool,
-  type SuperworkerToolDefinition,
   type SuperworkerToolHost,
 } from './tool.ts'
 
@@ -114,28 +115,28 @@ export function hasPipelineRecord(root: string | undefined): boolean {
 }
 
 /**
- * The one condition a registration carries: does this step's agent have a reason to see the tool.
+ * The one question the wake answers for an agent: does it have a reason to see the tool.
  *
- * **Total by contract.** The registry fails the whole step preparation on a condition that throws
- * (`ToolActivationError`), so every way of not knowing — no agent, no workspace, a session service
- * that throws, an unreadable root — answers `false` here: no step is failed on this line's
- * account. The two marks are independent: `armed` is what the triggers set, the record reading is
- * the fact on disk, so a session starting in a record-bearing workspace needs neither a skill nor
- * a word from the user.
+ * **Total by contract.** The answer is written into a per-agent set, and a throw on that road would
+ * surface inside another plugin's step or create, so every way of not knowing — no agent, no
+ * workspace, a session service that throws, an unreadable root — answers `false` here: nothing is
+ * failed on this line's account. The two marks are independent: `armed` is what the triggers set,
+ * the record reading is the fact on disk, so a session starting in a record-bearing workspace needs
+ * neither a skill nor a word from the user.
  */
 export function offersTool(ctx: Context, agent: object | undefined): boolean {
   try {
     if (agent === undefined || agent === null) return false
     if (armed.has(agent)) return true
-    /* Asked synchronously — this runs inside a step proposal, before the request is assembled —
-     * so the seam answers from the live store and the sandbox policy only. `sessionless: 'none'`
-     * is the answer for a step carrying neither a cwd nor an identity: no root rather than the
-     * sandbox policy's, which would offer the tool to a step whose workspace nobody named. */
+    /* Asked synchronously — this runs while the agent's step is being prepared — so the seam answers
+     * from the live store and the sandbox policy only. `sessionless: 'none'` is the answer for a step
+     * carrying neither a cwd nor an identity: no root rather than the sandbox policy's, which would
+     * offer the tool to a step whose workspace nobody named. */
     const cwd = (agent as { session?: { header?: { cwd?: unknown } } }).session?.header?.cwd
     const root = workspaceRootOf(ctx, { cwd, sessionId: agentIdOf(agent), synchronous: true, sessionless: 'none' })
     return hasPipelineRecord(root)
   } catch {
-    /* A condition that throws would fail the step: an unanswerable question answers "no". */
+    /* An unanswerable question answers "no": the agent simply does not see the tool. */
     return false
   }
 }
@@ -145,63 +146,114 @@ function isSkillLoad(exec: { name?: unknown; agent?: unknown }, result: { isErro
 }
 
 /**
- * Install the registration and the two triggers, and answer the one disposer that takes them back.
+ * Install the inclusion and the two triggers, and answer the one disposer that takes them back.
  *
- * The registration goes into this plugin's own context, which is what puts it in the registry's
- * global layer: visible to every agent, admitted per step by the condition. A host whose registry
- * cannot gate (no `resolve`, so `toolsOf` answers nothing) is left alone rather than handed a tool
- * every agent would see — the wake answers quietly instead of throwing into its caller. The
- * listeners need an event surface; a host without one keeps the record-based half of the wake and
- * loses only the two triggers.
+ * The shape is DSH 0.3's, not 0.2's: the tool travels in a registry included in `ctx.tools`
+ * ({@link createAgentToolSet}), and an agent inherits it only once this line offers it for that
+ * agent. So the condition is answered when it changes — a new agent, a claimed step, a settled
+ * skill load, and the agents that already exist when the line loads — instead of once per step as
+ * the removed `when` option did.
+ *
+ * A host that answers no `include` is left alone, with one line saying so: this line would rather
+ * offer nothing than fall back to a registration every agent would see. The listeners need an event
+ * surface; a host without one keeps the record-based half of the wake and loses only the two
+ * triggers.
  */
 export function installToolWake(host: SuperworkerToolHost): () => void {
-  const registry = toolsOf<SuperworkerToolDefinition>(host.ctx)
-  if (registry === undefined) return () => undefined
-  let disposeRegistration: () => void
-  try {
-    disposeRegistration = registry.register(defineSuperworkerTool(host), {
-      /* The condition judges the step's own agent: a global registration serves every agent, so
-       * the question is asked of the step rather than of the registration. */
-      when: (step) => offersTool(host.ctx, step.agent),
-    })
-  } catch {
-    /* A registry that refuses the name (or unloads mid-registration) leaves the line without a
-     * tool rather than with a broken one: the panel keeps working, only the wake is absent. */
+  const tools = toolInclusionOf(host.ctx)
+  if (tools === undefined) {
+    logLineOf(host.ctx, 'info', 'the superworker tool is not offered — this host exposes no tool-registry inclusion, so no agent is handed it')
     return () => undefined
   }
-  const bus = busOf(host.ctx)
-  if (bus === undefined) {
-    return () => {
-      if (typeof disposeRegistration === 'function') disposeRegistration()
+  const set = createAgentToolSet(defineSuperworkerTool(host))
+  let disposeInclusion: (() => void) | undefined
+  try {
+    const off = tools.include(set.source)
+    disposeInclusion = typeof off === 'function' ? (off as () => void) : undefined
+  } catch (error) {
+    /* A host that refuses the inclusion leaves the line without a tool rather than with a broken
+     * one: the panel keeps working, only the wake is absent — and it says so once. */
+    logLineOf(host.ctx, 'warn', `the superworker tool is not offered — the host refused the registry inclusion: ${messageOf(error)}`)
+    return () => undefined
+  }
+  /* Total by contract, like the step condition it replaces: a reading that throws withdraws the
+   * tool from that agent rather than failing somebody else's step. */
+  const offer = (agent: unknown): void => {
+    if (typeof agent !== 'object' || agent === null) return
+    try {
+      set.offer(agent, offersTool(host.ctx, agent))
+    } catch {
+      set.offer(agent, false)
     }
   }
-  /* Claimed *inside* the step proposal, before that step's tools are resolved: a `/sw-*` message
-   * therefore speaks for the request that carries the skill's instructions, not the one after.
-   * The user's own message is the one that names the skill in its text (the host's skill plugin
-   * reads the same gesture and injects the body later); a claimed message whose `source` already
-   * names the skill is accepted too, so a host that delivers it that way is not missed. */
-  const offClaim = bus.on('agent/inbox/claimed', (payload: unknown) => {
+  /* The agents that exist when the line loads, as DSH's migration guide prescribes. A host whose
+   * registry cannot list leaves them to their first claimed step instead. */
+  const offerEvery = (): void => {
     try {
-      const held = payload as { agent?: unknown; message?: unknown } | undefined
-      const agent = held?.agent
-      if (typeof agent !== 'object' || agent === null) return
-      const message = held?.message as { source?: unknown } | undefined
-      if (isPipelineSkillSource(message?.source) || userAskedForPipelineSkill(message)) armAgent(agent)
+      for (const agent of agentsOf(host.ctx)?.list() ?? []) offer(agent)
     } catch {
-      /* A message shape this line cannot read is not a reason to fail someone else's step. */
+      /* An unlistable registry is not a reason to fail the load: the triggers still run. */
     }
-  })
-  /* A settled skill load speaks for the next request: this one has already gone out. */
-  const offPost = bus.on('tools/post-execute', (exec: unknown, result: unknown, next: () => Promise<unknown>) => {
-    const pending = next()
-    if (isSkillLoad(exec as { name?: unknown; agent?: unknown }, (result ?? {}) as { isError?: unknown })) {
-      armAgent((exec as { agent: object }).agent)
-    }
-    return pending
-  })
+  }
+  const bus = busOf(host.ctx)
+  const offs: (() => void)[] = []
+  const keep = (off: unknown): void => {
+    if (typeof off === 'function') offs.push(off as () => void)
+  }
+  if (bus !== undefined) {
+    /* A new agent is judged before its first step resolves — without this, a session that starts
+     * in a record-bearing workspace would wait for its first claimed message to see the tool. */
+    keep(bus.on('agent/created', (payload: unknown) => {
+      try {
+        offer((payload as { agent?: unknown } | undefined)?.agent)
+      } catch {
+        /* A payload shape this line cannot read is not a reason to fail someone else's create. */
+      }
+    }))
+    /* Claimed *inside* the step proposal, before that step's tools are resolved: a `/sw-*` message
+     * therefore speaks for the request that carries the skill's instructions, not the one after.
+     * The user's own message is the one that names the skill in its text (the host's skill plugin
+     * reads the same gesture and injects the body later); a claimed message whose `source` already
+     * names the skill is accepted too, so a host that delivers it that way is not missed.
+     *
+     * It is also the one standing re-read of the fact: a record can appear or go away between two
+     * turns, and this point of a turn is still before that turn's tools are resolved. */
+    keep(bus.on('agent/inbox/claimed', (payload: unknown) => {
+      try {
+        const held = payload as { agent?: unknown; message?: unknown } | undefined
+        const agent = held?.agent
+        if (typeof agent !== 'object' || agent === null) return
+        const message = held?.message as { source?: unknown } | undefined
+        if (isPipelineSkillSource(message?.source) || userAskedForPipelineSkill(message)) armAgent(agent)
+        offer(agent)
+      } catch {
+        /* A message shape this line cannot read is not a reason to fail someone else's step. */
+      }
+    }))
+    /* A settled skill load speaks for the next request: this one has already gone out. */
+    keep(bus.on('tools/post-execute', (exec: unknown, result: unknown, next: () => Promise<unknown>) => {
+      const pending = next()
+      try {
+        if (isSkillLoad(exec as { name?: unknown; agent?: unknown }, (result ?? {}) as { isError?: unknown })) {
+          const agent = (exec as { agent: object }).agent
+          armAgent(agent)
+          offer(agent)
+        }
+      } catch {
+        /* A call shape this line cannot read leaves that step as it would be without us. */
+      }
+      return pending
+    }))
+  }
+  offerEvery()
   return () => {
-    if (typeof offClaim === 'function') offClaim()
-    if (typeof offPost === 'function') offPost()
-    disposeRegistration()
+    for (const off of offs.splice(0)) {
+      try {
+        off()
+      } catch {
+        /* One listener refusing its own removal must not keep the others. */
+      }
+    }
+    if (disposeInclusion !== undefined) disposeInclusion()
   }
 }

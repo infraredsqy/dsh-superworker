@@ -11,8 +11,9 @@
  *   never answers: a round consulted there would hold the case forever, so the count stays readable
  *   as the proof the open never consulted it;
  * - `recordTools` — the agent carries a `ctx.tools` face that records every registration onto the
- *   record (`registered`, and `sequence` beside the followups), with the registry's gating half
- *   (`resolve`) kept so a reach the open should never make is answered rather than a crash.
+ *   record (`registered`, and `sequence` beside the followups), so a case can prove the open never
+ *   registers a tool into a session's own scope: the wake includes its tool once, globally, and
+ *   adds it per agent through that included source's `set`.
  */
 export function fakeAgents({ gate, asksWait, recordTools } = {}) {
   const created = []
@@ -34,10 +35,14 @@ export function fakeAgents({ gate, asksWait, recordTools } = {}) {
                       record.sequence.push('register')
                       return () => {}
                     },
-                    /* The gating half of the registry: kept so a case can prove the open never
-                     * reaches for it — the tool is registered globally by the wake, not into this
-                     * session's scope. */
-                    resolve: async () => ({}),
+                    /* The inclusion half: a reach the open should never make here either, since the
+                     * global inclusion is the wake's business and a session's scope carries no tool
+                     * of its own. */
+                    include(source) {
+                      record.registered.push(source)
+                      record.sequence.push('include')
+                      return () => {}
+                    },
                   },
                 },
               }

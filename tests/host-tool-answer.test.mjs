@@ -33,12 +33,13 @@ const contextOver = (workspaceRoot) => fakeContext({
   effect: true,
 }).ctx
 
-/** The tool the line registers over the given workspace: one global registration, condition and all. */
+/** The tool the line offers over the given workspace: one included source, per-agent set and all. */
 function toolOver(workspaceRoot) {
   const ctx = contextOver(workspaceRoot)
   installToolWake({ ctx, executorOf: (sessionId, root) => executorOf(ctx, sessionId, root) })
-  assert.equal(ctx.tools.entries.length, 1)
-  return ctx.tools.entries[0].definition
+  const listed = ctx.tools.getAll()
+  assert.equal(listed.length, 1, 'the unscoped view lists exactly the one tool')
+  return listed[0]
 }
 
 /** A temp superworker project with the given node titles on the graph. */
