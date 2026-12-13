@@ -32,9 +32,11 @@ import type { AgentOptions, AgentRegistry } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { AgentToolSource } from './agent-tools.ts'
 import {
+  DISPATCH_HOSTS,
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
   PLUGGABLE_PLUGIN_IDS,
+  type DispatchHost,
   type PluggablePluginId,
 } from './settings-fields.ts'
 
@@ -954,6 +956,22 @@ export function disabledPluginsOf(config: unknown): readonly PluggablePluginId[]
   if (!Array.isArray(value)) return [...PANEL_PREF_DEFAULTS.disabledPlugins]
   const set = new Set<string>(value.filter((entry): entry is string => typeof entry === 'string'))
   return PLUGGABLE_PLUGIN_IDS.filter((id) => set.has(id))
+}
+
+/**
+ * Which harness the dispatch relay opens a cell on, read loosely off the line's resolved settings.
+ * A settings object that names nothing — or a field this build does not spell — answers the
+ * factory `dsh`: a routing knob that said nothing must never silently reroute the pipeline to a
+ * host the reader cannot be held to. The same volatile unwrap `disabledPluginsOf` reads under:
+ * a field the schema wrapped answers through its own getter.
+ */
+export function dispatchHostOf(config: unknown): DispatchHost {
+  if (config === null || typeof config !== 'object') return PANEL_PREF_DEFAULTS.dispatchHost
+  const held = (config as Record<string, unknown>)[PANEL_PREF_FIELDS.dispatchHost]
+  const value = held !== null && typeof held === 'object' && typeof (held as { get?: unknown }).get === 'function'
+    ? (held as { get: () => unknown }).get()
+    : held
+  return DISPATCH_HOSTS.includes(value as DispatchHost) ? (value as DispatchHost) : PANEL_PREF_DEFAULTS.dispatchHost
 }
 
 /**

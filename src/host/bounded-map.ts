@@ -108,4 +108,25 @@ export class BoundedMap<K, V> {
     this.#holds.delete(key)
     return this.#entries.delete(key)
   }
+
+  /**
+   * The keys seated right now, oldest seat first, as a snapshot: a walk over
+   * it reads a fixed table and refreshes nothing — a reader that judges what
+   * it visits (and may drop entries as it goes) does so against the seats it
+   * actually saw, not against seats a concurrent write added mid-walk.
+   */
+  keysSnapshot(): readonly K[] {
+    return [...this.#entries.keys()]
+  }
+
+  /**
+   * Drop every entry at once; every hold lapses with its entry. The one
+   * legitimate caller is the tenant shutting its own table down with the rest
+   * of its state — a live table emptied under its tenants' feet is a bug, not
+   * an offer this method makes.
+   */
+  clear(): void {
+    this.#holds.clear()
+    this.#entries.clear()
+  }
 }

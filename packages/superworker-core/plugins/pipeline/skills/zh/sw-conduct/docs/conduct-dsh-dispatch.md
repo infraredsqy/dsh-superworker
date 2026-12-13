@@ -1,14 +1,15 @@
 # DSH 派发链（conduct 管线）
 
 > 面向会话的操作指引见 [`close-and-handoff.md`](close-and-handoff.md)（收尾与 `advance` 动作）和 [`startup.md`](startup.md)（手动开局）。
-> 本文件记录**设计原因**与**故障排查**，供定位派发问题时对照。整条派发链仅涉及三个模块：面板接力（`src/host/relay.ts`）、原生会话启动器（`src/host/executor.ts`）与引擎派发入口（`packages/superworker-core/src/conductor.ts`）。不存在外部 spawner 脚本，也没有任何步骤拼接 CLI `argv`。
+> 本文件记录**设计原因**与**故障排查**，供定位派发问题时对照。默认路由下整条派发链仅涉及三个模块：面板接力（`src/host/relay.ts`）、原生会话启动器（`src/host/executor.ts`）与引擎派发入口（`packages/superworker-core/src/conductor.ts`）；路由旋钮 `dispatchHost` 指向外部宿主时，接力改走外部宿主适配器（`src/host/antigravity-adapter.ts`），完成通知经外部停止桥（`src/host/stop-bridge.ts`）送回同一个判定。不存在外部 spawner 脚本，也没有任何步骤拼接 CLI `argv`。
 
 ## 1. 会话由谁启动
 
-**两种触发方式均由宿主自身执行，走同一条代码路径：**
+**每种触发均由宿主自身在进程内执行：**
 
 - **面板手动派发**：`dispatchCell`（`relay.ts`）在单次调用内完成三步——引擎 `conductor.dispatch` 按需落盘派发材料（仅在 prompt 尚未落盘时）、调用执行器接缝启动会话、确认会话成功创建后再写入 `started` 认领标记。
-- **自动接力**：由 `turn/end` 事件触发，同样调用 `dispatchCell`。接力仅监听**本宿主自身创建的会话**（`dispatch` 返回时记入 `tracked` 表）。每轮结束后，宿主自动执行 `advance`：计划为 `dispatch` 时启动下一批会话，计划为 `wait` 时严格停止、不越权推进。
+- **自动接力**：由 `turn/end`（一轮结束）与 `session/disposed`（会话离开宿主——崩溃、被停或上下文耗尽，`turn/end` 不会再有）两个事件触发，同样由宿主在进程内经同一个判定推进（引擎 `advance`：计划为 `dispatch` 时启动下一批会话，计划为 `wait` 时严格停止、不越权推进）。接力仅监听**本宿主自身创建的会话**（`dispatch` 返回时记入 `tracked` 表）。
+- **外部会话的完成通知**：路由指向外部宿主时，会话开在别人的应用里，本宿主的事件总线不会有它的任何事件——接力特意不追踪这些会话，它们的完成只能经外部停止桥（`src/host/stop-bridge.ts`）回到同一个判定：一条路是带自签凭据的环回回调门（凭据、在册会话、`fullyIdle === true` 三关校验，后台任务未结束的中间停止一律忽略），另一条路是回调遗漏时的低频状态轮询兜底；门地址与凭据由发现文件 `.superworker/meta/stop-callback.json` 交给外部 hook 自取。
 
 **唯一接缝是 `Executor`**：引擎只调用 `dispatch(request)`，自身从不直接创建会话。宿主将 `openNodeSession`（`executor.ts`）挂载到该接缝上，单次启动分五步：
 1. 检测宿主是否提供 `agents` 服务（缺失则报错拒绝，明确指出缺失组件）。
@@ -48,5 +49,6 @@
 - **启动被拒**：`openNodeSession` 的每次拒绝都返回错误码与说明（如 `no-session-service`、`prompt-missing`、`open-failed`）。executor 抛错时，引擎不写 `started`（材料可能已落盘）、不改记录，错误原样透传：面板按钮直接展示给用户，自动接力仅记一行 warn 日志而不向事件总线抛异常。
 - **会话已开但认领未落盘**：引擎抛错并给出会话 ID，提示先补写认领。此时盘上有 prompt 但无 `started`，下一次派发会重复拉起会话——应按错误提示补写认领，或撤销后重来。
 - **会话已死但认领仍在**：`started` 是唯一的「已启动」依据，`plan` 不会再次派发。唯一恢复路径：执行 `cycle retry <cycle> <node> --drop`（同时撤销认领与旧交接票），再 `hold <node> --cycle <cycle>`，最后 `dispatch <cycle>`。
+- **外部路由的线停着不动**：外部会话不上事件总线，完成只走停止桥。先看宿主日志里的 `external stop` 行——会话未在册、`fullyIdle` 不是 `true` 都会被忽略并各留一行说明，凭据不符则被门直接拒之门外（不留日志）；回调门没起来时低频轮询仍会兜底推进，两条路都沉默才需要人工介入。
 - **双线并行撞锁**：另一条运行中的 cycle 可能正在同一工作树上执行 git，写操作遇到 `index.lock` 属于瞬时冲突。等待数秒后重试同一命令，若重试两三次仍未释放，立即停手交由用户处理——锁文件属于存活进程，严禁手动删除。
 - **排查顺序**：面板看不到会话 → 检查会话挂载的工作区；按钮派发被拒 → 阅读返回的 `detail` 字段；因缺少 opener 被拒 → 说明当前进程本身不具备拉起会话的能力，与配置无关。

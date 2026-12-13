@@ -117,7 +117,17 @@ export const PANEL_PREF_FIELDS = {
   guideSeen: 'guideSeen',
   guideVersions: 'guideVersions',
   configWidth: 'configWidth',
+  dispatchHost: 'dispatchHost',
 } as const
+
+/**
+ * The harnesses the dispatch relay can open a cell on: this host's own sessions, or the
+ * Antigravity app the cross-harness route drives. The factory word is the first.
+ */
+export const DISPATCH_HOSTS = ['dsh', 'antigravity'] as const
+
+/** One routing word, as the schema and the loose reader both spell it. */
+export type DispatchHost = (typeof DISPATCH_HOSTS)[number]
 
 /** The six views, ordered as the row of tabs. */
 export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'issue', 'notes', 'spark', 'config']
@@ -218,4 +228,8 @@ export const PANEL_PREF_DEFAULTS = {
   /* The settings column starts at a calm reading width: the rows stand one per line, and a full
    * pane keeps air on both sides. The width the reader drags the column to is remembered here. */
   configWidth: CONFIG_WIDTH_DEFAULT,
+  /* Where the dispatch relay opens a cell: this host's own sessions, or the external Antigravity
+   * app whose finished rounds knock on the stop bridge. The factory is this host — the route is
+   * opt-in, and a deployment that never asked for it must not change how its pipeline runs. */
+  dispatchHost: 'dsh',
 } as const

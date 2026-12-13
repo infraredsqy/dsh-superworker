@@ -7,6 +7,7 @@
  */
 import type { Schema, Schemastery } from '@deepseek-ai/schemastery'
 import {
+  DISPATCH_HOSTS,
   LEGACY_LAST_TABS,
   MAP_LENS_BASES,
   NODE_MODES,
@@ -100,6 +101,12 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
      * the drag stops at the bounds before the value reaches the road. */
     [PANEL_PREF_FIELDS.configWidth]: live(
       z.number().default(PANEL_PREF_DEFAULTS.configWidth),
+    ),
+    /* Where the dispatch relay opens a cell: this host, or the external harness the stop bridge
+     * listens for. A hand-edited document naming a word this build does not spell still loads —
+     * the reading side (`dispatchHostOf` in `src/host/seams.ts`) answers the factory for it. */
+    [PANEL_PREF_FIELDS.dispatchHost]: live(
+      z.union([...DISPATCH_HOSTS]).default(PANEL_PREF_DEFAULTS.dispatchHost),
     ),
   })
 }

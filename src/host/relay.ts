@@ -31,6 +31,11 @@
  *   is never overridden and a second notice for a session already judged
  *   cannot open a second time: the claim the first pass wrote is what the
  *   re-read sees.
+ *   A third trigger arrives from outside this host: when the routing knob
+ *   names the external harness, the dispatches this seam opens there are
+ *   registered with the stop bridge (`stop-bridge.ts`), whose callback door and
+ *   low poll knock with the same judge — the bus never hears of those sessions
+ *   at all, so the bridge is the only road their completion can arrive on.
  *
  * The relay never throws into the event bus: a refused trigger logs one line
  * and the panel's button reports its own refusal to the reader.
@@ -38,10 +43,12 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { open, type Executor } from 'superworker-core'
+import { antigravityAdapterOf } from './antigravity-adapter.ts'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { dshAdapterOf, type SessionOpenOutcome } from './dsh-adapter.ts'
 import type { RecordRefusalCode } from './failure.ts'
-import { busOf, disabledPluginsOf, logLineOf, messageOf, workspaceRootOf } from './seams.ts'
+import type { ExternalStopHandle } from './stop-bridge.ts'
+import { busOf, dispatchHostOf, disabledPluginsOf, logLineOf, messageOf, workspaceRootOf } from './seams.ts'
 import { shippedPluginsDir } from './skill-paths.ts'
 
 /** The engine handle one dispatch-side call reads: `open`'s own answer, read off the open itself so this file carries no second name for it. */
@@ -74,6 +81,14 @@ interface TrackedSession {
 const tracked = new BoundedMap<string, TrackedSession>(PER_ROOT_STATE_CAP)
 
 /**
+ * The stop bridge armed for this context, when the entry installed one: the seat the routed seam
+ * registers an externally opened session with (and reads that bridge's adapter seams from).
+ * Type-only import above — the bridge module imports this file's judge at runtime, and this file
+ * carries no runtime import of the bridge, so the two modules load in either order.
+ */
+const stopBridges = new WeakMap<Context, ExternalStopHandle>()
+
+/**
  * The one writer of that table: a session this relay opened, and the root + cycle it
  * opened it for.
  */
@@ -90,20 +105,34 @@ function remember(session: string | undefined, workspaceRoot: string, cycle: str
 let inFlight: Promise<unknown> = Promise.resolve()
 
 /**
- * The executor seam one dispatch runs through: the DSH adapter's open, with every
- * session it mints remembered in this relay's table the moment it exists —
+ * The executor seam one dispatch runs through: the adapter the routing knob names — the DSH
+ * adapter by factory, the external harness's own adapter when the knob says so — with every
+ * session the DSH adapter mints remembered in this relay's table the moment it exists —
  * at the mint, not at the dispatch's return: the first instruction goes in
  * after the mint, so a turn that ends early can reach this host's event bus
  * before any caller has read the dispatch's answer, and a registration made
- * on the answer would lose it.
+ * on the answer would lose it. An external host's session is registered at its
+ * answer instead, with the stop bridge: no bus event will ever carry its id.
  *
  * The words layer's tool opens sessions through this same seam, which is why it
  * is exported: a cell opened from a tool call is as real to the plan — and to
  * the trigger — as one the panel's button opened.
  */
 export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceRoot: string): Executor {
-  const adapter = dshAdapterOf(ctx, sessionId, workspaceRoot, (session, cycle) => remember(session, workspaceRoot, cycle))
-  return { dispatch: (request) => adapter.open(request) }
+  const bridge = stopBridges.get(ctx)
+  const adapter = dispatchHostOf(relayConfigs.get(ctx)) === 'antigravity'
+    ? antigravityAdapterOf({
+        workspaceRoot,
+        ...(bridge?.adapterDeps === undefined ? {} : { deps: bridge.adapterDeps }),
+      })
+    : dshAdapterOf(ctx, sessionId, workspaceRoot, (session, cycle) => remember(session, workspaceRoot, cycle))
+  return {
+    dispatch: async (request) => {
+      const opened = await adapter.open(request)
+      if (opened.host === 'antigravity') bridge?.register(opened.sessionId ?? '', workspaceRoot, request.cycle ?? '')
+      return opened
+    },
+  }
 }
 
 /**
@@ -129,12 +158,16 @@ function dispatchHandleOf(ctx: Context, sessionId: SessionId, workspaceRoot: str
 /** What a dispatch receipt carries once a session is really out. */
 interface OpenedReceipt {
   readonly action?: string
-  readonly session?: { readonly sessionId?: string }
+  readonly session?: { readonly sessionId?: string; readonly host?: string }
 }
 
 /** Remember whatever a receipt says was opened, the same way the opener's own callback does. */
 function rememberReceipt(receipt: OpenedReceipt, workspaceRoot: string, cycle: string): void {
   if (receipt.action !== 'opened') return
+  /* A session an external host minted is the stop bridge's table, not this bus's: no event this
+   * bus carries will ever name its id, and a seat here would only spend the cap. */
+  const host = receipt.session?.host
+  if (host !== undefined && host !== 'dsh') return
   remember(receipt.session?.sessionId, workspaceRoot, cycle)
 }
 
@@ -264,14 +297,37 @@ async function carryLine(
  * answer here; it states the same door as the two entries above, and keeps this trigger from being
  * the one place in this file where an empty name would be read as "not named".
  */
-async function judge(ctx: Context, sessionId: SessionId, workspaceRoot: string, cycle: string): Promise<void> {
+/** What one judge did with the plan it read: carried the line on, or found the plan saying wait, or could not. */
+type JudgeAnswer = 'advanced' | 'wait' | 'refused'
+
+async function judge(ctx: Context, sessionId: SessionId, workspaceRoot: string, cycle: string): Promise<JudgeAnswer> {
   const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
   const plan = await dispatchHandleOf(ctx, sessionId, root).conductor.next({ cycle })
-  if (plan.action !== 'dispatch' && plan.action !== 'open_node') return
+  if (plan.action !== 'dispatch' && plan.action !== 'open_node') return 'wait'
   const outcome = await chained(() => carryLine(ctx, sessionId, root, cycle))
   if (!outcome.ok) {
     logLineOf(ctx, 'warn', `dispatch relay could not advance ${cycle}: ${outcome.detail ?? outcome.code}`)
+    return 'refused'
   }
+  return 'advanced'
+}
+
+/**
+ * One external completion notice, judged: the answer the stop bridge maps its decisions onto.
+ * `settled` — the judge carried the line on (or parked it), `wait` — the plan says wait,
+ * `refused` — the advance could not run. The caller decides what each answer means for its own
+ * watch; the judge itself is the same one the bus triggers run, canonical root included.
+ */
+export type ExternalJudgeOutcome = 'settled' | 'wait' | 'refused'
+
+export async function judgeExternalStop(
+  ctx: Context,
+  sessionId: SessionId,
+  workspaceRoot: string,
+  cycle: string,
+): Promise<ExternalJudgeOutcome> {
+  const answer = await judge(ctx, sessionId, workspaceRoot, cycle)
+  return answer === 'advanced' ? 'settled' : answer
 }
 
 /**
@@ -286,11 +342,14 @@ async function judge(ctx: Context, sessionId: SessionId, workspaceRoot: string, 
  *   now blocked by its own claim.
  *
  * A host without an event surface (`ctx.on`) takes nothing — the button still
- * works, only the automatic relay is absent. The returned disposer takes the
- * listeners back.
+ * works, only the automatic relay is absent. When a stop bridge is handed in,
+ * its seat is armed alongside (the routed seam registers external sessions
+ * with it); the returned disposer still takes only the bus listeners back —
+ * the bridge's own dispose is the entry's to call.
  */
-export function installRelay(ctx: Context, config?: unknown): () => void {
+export function installRelay(ctx: Context, config?: unknown, stopBridge?: ExternalStopHandle): () => void {
   relayConfigs.set(ctx, config)
+  if (stopBridge !== undefined) stopBridges.set(ctx, stopBridge)
   const bus = busOf(ctx)
   if (bus === undefined) return () => undefined
   const offs: (() => void)[] = []
