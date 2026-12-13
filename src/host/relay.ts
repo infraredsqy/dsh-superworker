@@ -6,9 +6,10 @@
  * material (the launch prompt when it is not already on disk), hands the cell
  * to the executor seam, and — only after a session is really out — writes the
  * `started` claim that keeps the plan from counting the cell as dispatchable
- * again. The executor seam is the native opener (`executor.ts`) hung on the
- * engine: the session, its first instruction and its note are all the opener's
- * own work, and the claim lands as part of the same dispatch, not beside it.
+ * again. The executor seam is the DSH harness adapter (`dsh-adapter.ts`)
+ * hung on the engine: the session, its first instruction and its note are
+ * all the adapter's own work, and the claim lands as part of the same
+ * dispatch, not beside it.
  *
  * Three guarantees live here, and nowhere else:
  *
@@ -38,7 +39,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { open, type Executor } from 'superworker-core'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
-import { executorOf, type SessionOpenOutcome } from './executor.ts'
+import { dshAdapterOf, type SessionOpenOutcome } from './dsh-adapter.ts'
 import type { RecordRefusalCode } from './failure.ts'
 import { busOf, disabledPluginsOf, logLineOf, messageOf, workspaceRootOf } from './seams.ts'
 import { shippedPluginsDir } from './skill-paths.ts'
@@ -89,7 +90,7 @@ function remember(session: string | undefined, workspaceRoot: string, cycle: str
 let inFlight: Promise<unknown> = Promise.resolve()
 
 /**
- * The executor seam one dispatch runs through: the native opener, with every
+ * The executor seam one dispatch runs through: the DSH adapter's open, with every
  * session it mints remembered in this relay's table the moment it exists —
  * at the mint, not at the dispatch's return: the first instruction goes in
  * after the mint, so a turn that ends early can reach this host's event bus
@@ -101,7 +102,8 @@ let inFlight: Promise<unknown> = Promise.resolve()
  * the trigger — as one the panel's button opened.
  */
 export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceRoot: string): Executor {
-  return executorOf(ctx, sessionId, workspaceRoot, (session, cycle) => remember(session, workspaceRoot, cycle))
+  const adapter = dshAdapterOf(ctx, sessionId, workspaceRoot, (session, cycle) => remember(session, workspaceRoot, cycle))
+  return { dispatch: (request) => adapter.open(request) }
 }
 
 /**
