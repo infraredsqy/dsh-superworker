@@ -78,9 +78,14 @@ async function factoryMethods() {
   return [...methods].sort()
 }
 
+/* The scan and the factory method list are one static answer for the whole file: each is read once
+ * here, and every case below reads that same result. */
+const pluginsShipped = shippedPlugins()
+const methodsFactory = factoryMethods()
+
 /** The shipped `SKILL.md` file of one method, in the default language. */
 async function shippedSkillFile(method) {
-  for (const folder of await shippedPlugins()) {
+  for (const folder of await pluginsShipped) {
     for (const skill of skillFolders(folder)) {
       if (skill.method === method && skill.lang === 'zh') return join(skill.folder, 'SKILL.md')
     }
@@ -157,18 +162,27 @@ function hostWith(skills, logger) {
   return { get: (name) => (name === 'skills' ? skills : undefined), logger }
 }
 
-/** A registry stand-in that keeps every registration, the way one DSH layer holds many providers. */
-function layeredRegistry() {
-  const providers = []
-  const skills = {
-    registerProvider(create) {
-      const control = { signal: new AbortController().signal, invalidate: () => {} }
-      providers.push({ provider: create(control), order: providers.length })
-      return () => {}
-    },
+/**
+ * One installed provider for the cases that only read its catalog: captured by the same stand-in,
+ * installed once over the factory line (nothing disabled) and the recording logger. `list` at no
+ * cwd reads the shipped sheets, so the catalog is the same answer for every reader. The cases that
+ * judge the disposal itself, flip a config mid-case, write the skill roots on disk, or need the
+ * factory-disabled serving keep an install of their own.
+ */
+let readOnlyCatalog = null
+async function installedReadOnly() {
+  if (readOnlyCatalog === null) {
+    const { skills, state } = capturingRegistry()
+    const install = installSkillsProvider(hostWith(skills, recordingLogger().logger), lineConfig([]).config)
+    await install.settled
+    readOnlyCatalog = { state, install }
   }
-  return { skills, providers }
+  return readOnlyCatalog
 }
+
+test.after(() => {
+  if (readOnlyCatalog !== null) readOnlyCatalog.install.dispose()
+})
 
 /**
  * DSH's within-layer duplicate rule (`skill/src/index.ts` `collectLayer`/`compareIndexedCandidates`):
@@ -209,7 +223,7 @@ test('Installing once: the provider registers, serves one language per method, a
   const observation = await state.provider.list({})
   assert.equal(observation.complete, true, 'a clean read of the shipped folders did not answer a complete discovery')
   const candidates = observation.candidates
-  const declared = await factoryMethods()
+  const declared = await methodsFactory
   assert.ok(declared.length > 0, 'the shipped plugin folders declare no skill at all')
   assert.deepEqual(candidates.map((one) => one.name).sort(), declared, 'the served names do not match what the plugin folders declare for a fresh machine')
 
@@ -243,10 +257,8 @@ test('Installing once: the provider registers, serves one language per method, a
 })
 
 test('The served rank sits below both user roots: a same-layer same-name copy at the user roots\' ranks loses to the served entries', async () => {
-  const { skills, providers } = layeredRegistry()
-  const install = installSkillsProvider(hostWith(skills, recordingLogger().logger), lineConfig([]).config)
-  await install.settled
-  const ours = providers[0].provider
+  const { state } = await installedReadOnly()
+  const ours = state.provider
   const served = (await ours.list({})).candidates
   assert.ok(served.length > 0, 'the premise is wrong: nothing is served to race')
 
@@ -270,7 +282,6 @@ test('The served rank sits below both user roots: a same-layer same-name copy at
       assert.equal(winner.provider, providerName, `${one.name}: the ${source} hand-copy at rank ${rank} won the name`)
     }
   }
-  install.dispose()
 })
 
 test('The persistence reading: not-there refusals persist and cache fine; anything a later read could clear does not', () => {
@@ -307,10 +318,8 @@ test('The same provider, two workspaces: code = off hides the kit\'s sheet and e
   try {
     const off = workspaceAt(base, 'general', { code: 'off' })
     const on = workspaceAt(base, 'engineering', { code: 'on' })
-    const { skills, state } = capturingRegistry()
     /* Nothing disabled: the two workspaces differ by their `code` standing alone. */
-    const install = installSkillsProvider(hostWith(skills, recordingLogger().logger), lineConfig([]).config)
-    await install.settled
+    const { state } = await installedReadOnly()
 
     const namesAt = async (cwd) => (await state.provider.list({ cwd })).candidates.map((one) => one.name)
     const offNames = await namesAt(off)
@@ -328,7 +337,6 @@ test('The same provider, two workspaces: code = off hides the kit\'s sheet and e
       assert.ok(offNames.includes(core), `${core}: missing on the code = off workspace`)
       assert.ok(onNames.includes(core), `${core}: missing on the code = on workspace`)
     }
-    install.dispose()
   } finally {
     rmSync(base, { recursive: true, force: true })
   }
@@ -572,10 +580,8 @@ test('A skills service without registerProvider (an older host) reads as absent 
 })
 
 test('The session-view diagnostic: served names winning from this provider answer ok, a winner from anywhere else is shadowed and names both places', async () => {
-  const { skills, state } = capturingRegistry()
   /* Nothing disabled, so the served set the diagnostic recomputes is exactly this one. */
-  const install = installSkillsProvider(hostWith(skills, recordingLogger().logger), lineConfig([]).config)
-  await install.settled
+  const { state } = await installedReadOnly()
   const served = (await state.provider.list({})).candidates
   const target = served[0]
   assert.ok(target !== undefined)
@@ -608,7 +614,6 @@ test('The session-view diagnostic: served names winning from this provider answe
   assert.equal(gone.ok, false)
   assert.equal(gone.code, 'skill-shadowed')
   assert.match(gone.detail, /lists no such skill/u)
-  install.dispose()
 })
 
 test('The session-view diagnostic with no skills service: no-skill-registry, naming what could not be read back', async () => {

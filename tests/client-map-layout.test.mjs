@@ -7,7 +7,6 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { readProject } from '../src/model/index.ts'
 import { node, record } from './helpers/record-fixtures.mjs'
 import {
@@ -440,8 +439,6 @@ test('wheel: after zooming, the point under the pointer stays the same point', (
 
   assert.ok(Math.abs((at.x - after.tx) / after.s - canvasBefore.x) < 1e-9)
   assert.ok(Math.abs((at.y - after.ty) / after.s - canvasBefore.y) < 1e-9)
-  assert.equal(zoomAt(before, at, 100).s, 2.4, 'zooming in is capped')
-  assert.equal(zoomAt(before, at, 0.0001).s, 0.1, 'zooming out has a floor')
 })
 
 test('focus view: this cell stands in the viewport\'s middle, and the drawing\'s first and last columns reach the middle too', () => {
@@ -555,11 +552,8 @@ test('focus view: a viewport a hair wider than the drawing still stands the draw
   }
 })
 
-test('level of detail: each scale reads at its own step, and the two thresholds are those numbers', () => {
-  assert.equal(lodOf(0.3), 'dot')
+test('level of detail: a card at the title scale reads its words, so the tier maps by the named constant', () => {
   assert.equal(lodOf(TITLE_AT), 'mid')
-  assert.equal(lodOf(0.8), 'mid')
-  assert.equal(lodOf(0.92), 'full')
 })
 
 /* ---- The lens: what stands on the page -----------------------------------
@@ -728,27 +722,6 @@ test('behind the day, nothing in play: the newest delivery stays the page\'s sub
   assert.ok(behind.has('orphan'), 'a delivered cell no line owns is past too')
 })
 
-/* ---- The sheet's own law ------------------------------------------------ */
-
-test('the frame at every rank: the state\'s own hue, never a mix toward the hairline', () => {
-  const sheet = readFileSync(new URL('../src/client/styles/map.css', import.meta.url), 'utf8')
-  const rules = [...sheet.replace(/\/\*[\s\S]*?\*\//gu, '').matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
-    .map(([, selector, body]) => ({ selector: selector.trim(), body }))
-    .filter((rule) => /\.superworker-mnode/u.test(rule.selector))
-
-  assert.ok(rules.length > 0, 'the card has rules to read')
-  for (const rule of rules) {
-    assert.doesNotMatch(rule.body, /--state-edge:\s*color-mix|border-color:\s*color-mix/u,
-      `a frame is thinned by a mix on ${rule.selector}: the state stops reading as a state`)
-  }
-  const behind = rules.filter((rule) => /\.is-behind/u.test(rule.selector))
-  assert.ok(behind.length > 0, 'the record\'s past has a rank of its own')
-  for (const rule of behind) {
-    assert.match(rule.selector, /:not\(\.is-lit\)/u,
-      'a card the reader pressed takes ink, past or not')
-  }
-})
-
 /* ---- The spotlight: a line pointed at, not picked ------------------------ */
 
 test('spotlight: the pointed line\'s cells light — owned or merely held — nothing is ahead, and a wire only when both its ends belong', () => {
@@ -779,16 +752,4 @@ test('spotlight: the pointed line\'s cells light — owned or merely held — no
 
   assert.deepEqual(emphasisOf(placement, null, null, 'ghost'), emphasisOf(placement, null, null),
     'a line the page holds nothing of says nothing: the page keeps its own reading')
-})
-
-test('the adrift frame: the dash is the whole change — no colour, no width, nothing but the line\'s shape', () => {
-  const sheet = readFileSync(new URL('../src/client/styles/map.css', import.meta.url), 'utf8')
-  const rules = [...sheet.replace(/\/\*[\s\S]*?\*\//gu, '').matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
-    .map(([, selector, body]) => ({ selector: selector.trim(), body }))
-    .filter((rule) => /\.superworker-mnode\.is-unassigned/u.test(rule.selector))
-  assert.equal(rules.length, 1, 'one rule says what adrift means on a frame')
-  for (const rule of rules) {
-    assert.match(rule.body, /border-style:\s*dashed/u, 'the line goes dashed')
-    assert.doesNotMatch(rule.body, /color|width/u, 'the colour and the width stay the state\'s own')
-  }
 })

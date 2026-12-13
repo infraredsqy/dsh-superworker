@@ -92,13 +92,13 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
       const addPromise = lab.superworker.ledger.dag
         .add({ title: 'written while the plugin was asked' })
         .then(() => { landed = 'landed'; });
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const stillWaiting = await new Promise<'waiting'>((resolveGuard) => {
-        timer = setTimeout(() => resolveGuard('waiting'), 1000);
-      }).finally(() => {
-        if (timer !== undefined) clearTimeout(timer);
-      });
-      expect(stillWaiting).toBe('waiting');
+      // Give the writer a fair run without a clock: several rounds of micro- and macrotasks. A
+      // writer that bypassed the lock lands inside these rounds and is caught right below; while
+      // the guard holds, the promise never settles.
+      for (let round = 0; round < 20; round += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
       expect(landed).toBe('pending');
       // Release the plugin: the round ends, the lock lets go, and the waiting writer lands.
       writeFileSync(released, '');

@@ -115,15 +115,30 @@ function context({ files, agents, sessions, defaultModel, workspaceRegistry, age
   })
 }
 
+/**
+ * One rig root for the refusal cases: an open that stops at a gate — a bad argument, a missing or
+ * blank prompt, a refusing roster, a drill — builds nothing and writes nothing, so the root is only
+ * the path the refusal resolves against, and every such case can name this one. Write cases and
+ * queue cases keep roots of their own (`rig()` without a `root`).
+ */
+let refusalStage = null
+function sharedRoot() {
+  if (refusalStage === null) {
+    mkdirSync(join(tmpdir(), 'superworker-executor-'), { recursive: true })
+    refusalStage = mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-'))
+  }
+  return refusalStage
+}
+
 /** A real workspace root for the note the opener writes, with the plan prompt in the port's dict. `prompt: null` means the cell has none. The registry stand-in comes with the tool-recording face on: this file's judgment reads what the open registered (`registered`, `sequence`). */
-function rig({ files = {}, node = 'n1', cycle = 'c1', prompt = PROMPT, ...rest } = {}) {
+function rig({ root, files = {}, node = 'n1', cycle = 'c1', prompt = PROMPT, ...rest } = {}) {
   mkdirSync(join(tmpdir(), 'superworker-executor-'), { recursive: true })
-  const root = mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-'))
+  const stage = root ?? mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-'))
   const dict = { ...files }
   if (prompt !== null) dict[promptPath(cycle, node)] = prompt
   const agents = fakeAgents({ recordTools: true, ...rest })
   const { ctx, events } = context({ files: dict, agents: agents.registry, sessions: {}, ...rest })
-  return { root, cycle, node, agents, ctx, events }
+  return { root: stage, cycle, node, agents, ctx, events }
 }
 
 /** The note the opener writes for one node, as it is on disk. */
@@ -207,7 +222,7 @@ test('the standing corner refuses an in-process caller\'s non-string root instea
   /* The panel's call is refused at the wire before any open (`gateway.ts`); an in-process caller
    * hands its value straight to this door, so the door asks the boundary's own narrowing first and
    * both callers meet one answer. */
-  const rigging = rig()
+  const rigging = rig({ root: sharedRoot() })
   const outcome = await bounded(openConsultSession(rigging.ctx, 's1', { length: 1 }), 'the consult door answers')
   assert.equal(outcome.ok, false)
   assert.equal(outcome.code, 'open-failed')
@@ -581,7 +596,7 @@ test('Different workspaces do not queue: each line runs on its own', async () =>
 })
 
 test('No dispatch prompt: it refuses by name and builds and writes nothing', async () => {
-  const rigging = rig({ prompt: null })
+  const rigging = rig({ root: sharedRoot(), prompt: null })
   const outcome = await openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   assert.equal(outcome.ok, false)
   assert.equal(outcome.code, 'prompt-missing')
@@ -590,7 +605,7 @@ test('No dispatch prompt: it refuses by name and builds and writes nothing', asy
 })
 
 test('A dispatch prompt that is all blank: that counts as none too, refused rather than opening an empty session', async () => {
-  const rigging = rig({ prompt: '   \n' })
+  const rigging = rig({ root: sharedRoot(), prompt: '   \n' })
   const outcome = await openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   assert.equal(outcome.ok, false)
   assert.equal(outcome.code, 'prompt-missing')
@@ -599,7 +614,7 @@ test('A dispatch prompt that is all blank: that counts as none too, refused rath
 
 test('A cell name cannot be a path: separators or self-reference in either level stop at the argument gate', async () => {
   for (const [cycle, node] of [['c1', '..'], ['c1/x', 'n1'], ['', 'n1'], ['c1', '.']]) {
-    const rigging = rig()
+    const rigging = rig({ root: sharedRoot() })
     const outcome = await openNodeSession(rigging.ctx, 's1', rigging.root, cycle, node)
     assert.equal(outcome.ok, false, `${cycle}/${node} must be stopped`)
     assert.equal(outcome.code, 'arg-not-allowed', `${cycle}/${node}: the stop reason is the argument gate`)
@@ -659,7 +674,7 @@ test('Composition: the preset resolve refuses, the open lands as open-failed wit
     async resolve() { throw new Error('roster blew up') },
     async mount() { throw new Error('mount must not be reached') },
   }
-  const rigging = rig({ agentPresets })
+  const rigging = rig({ root: sharedRoot(), agentPresets })
   const outcome = await openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   assert.equal(outcome.ok, false)
   assert.equal(outcome.code, 'open-failed')
@@ -712,7 +727,7 @@ test('Wake: a session with no tools surface still opens as usual (the wake stays
 /* ---- the dispatch seam's drill switch ---- */
 
 test('The dispatch seam\'s drill switch: a request with dryRun answers a drill receipt only, no agent built in the registry', async () => {
-  const rigging = rig()
+  const rigging = rig({ root: sharedRoot() })
   const executor = executorOf(rigging.ctx, 's1', rigging.root)
   const receipt = await executor.dispatch({
     cycle: rigging.cycle,

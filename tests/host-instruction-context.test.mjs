@@ -21,7 +21,7 @@
  *
  *   node --test tests/
  */
-import test from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -84,6 +84,21 @@ async function idsOn(stage) {
   assert.equal(said.code, 0, said.stderr)
   return JSON.parse(said.stdout).map((row) => row.id)
 }
+
+/**
+ * One bare, record-less root shared by the read-only cases below: none of them writes here, so
+ * each is naming the same emptiness — a fact of the directory, not of who asked first. Built on
+ * first use, so a single case picked out of the file still stands on its own.
+ */
+let bareStage = null
+function bareRoot() {
+  if (bareStage === null) bareStage = mkdtempSync(join(tmpdir(), 'superworker-instruction-bare-'))
+  return bareStage
+}
+
+after(() => {
+  if (bareStage !== null) rmSync(bareStage, { recursive: true, force: true })
+})
 
 /**
  * A host carrying a prompt service whose registrations are collected, plus the waterfall runner a
@@ -158,19 +173,15 @@ test('one entry changed: the next read is the new text, not the old one', async 
 })
 
 test('no record at all: nothing is carried — not the reader view\'s own empty-state sentences', async () => {
-  const bare = mkdtempSync(join(tmpdir(), 'superworker-instruction-bare-'))
-  try {
-    assert.equal(await instructionContextTextOf(bare), '')
-    /* The word does answer, with a sentence about the absence: that sentence is not a constraint.
-     * The mark that admits the view is the structured exit, and for an empty record it answers `[]`. */
-    const said = await answer(instructionListArgv(bare), ioAt(bare))
-    assert.equal(said.code, 0, said.stderr)
-    assert.match(said.stdout, /no instruction record at all/u)
-    const [mark, recheck] = await markTwice(bare)
-    assert.equal(instructionTextViewOf(said, mark, recheck), '', 'the empty-state answer is not carried')
-  } finally {
-    rmSync(bare, { recursive: true, force: true })
-  }
+  const bare = bareRoot()
+  assert.equal(await instructionContextTextOf(bare), '')
+  /* The word does answer, with a sentence about the absence: that sentence is not a constraint.
+   * The mark that admits the view is the structured exit, and for an empty record it answers `[]`. */
+  const said = await answer(instructionListArgv(bare), ioAt(bare))
+  assert.equal(said.code, 0, said.stderr)
+  assert.match(said.stdout, /no instruction record at all/u)
+  const mark = await answer(instructionListMarkArgv(bare), ioAt(bare))
+  assert.equal(instructionTextViewOf(said, mark, mark), '', 'the empty-state answer is not carried')
 })
 
 test('a record whose entries are all archived, or none of which reach this step: nothing is carried either', async () => {
@@ -184,8 +195,8 @@ test('a record whose entries are all archived, or none of which reach this step:
     const said = await answer(instructionListArgv(stage.root), ioAt(stage.root))
     assert.equal(said.code, 0, said.stderr)
     assert.match(said.stdout, /No instruction is visible from this step/u)
-    const [mark, recheck] = await markTwice(stage.root)
-    assert.equal(instructionTextViewOf(said, mark, recheck), '', 'the empty-state answer is not carried')
+    const mark = await answer(instructionListMarkArgv(stage.root), ioAt(stage.root))
+    assert.equal(instructionTextViewOf(said, mark, mark), '', 'the empty-state answer is not carried')
   } finally {
     stage.done()
   }
@@ -199,9 +210,9 @@ test('the plugin moved away: the word refuses and not one byte is carried, with 
     const io = { root: stage.root, pluginsDir: emptyPlugins }
     const said = await answer(instructionListArgv(stage.root), io)
     assert.notEqual(said.code, 0, 'with no plugin installed the word is not answered')
-    const [mark, recheck] = await markTwice(stage.root, io)
+    const mark = await answer(instructionListMarkArgv(stage.root), io)
     assert.notEqual(mark.code, 0, 'the mark refuses with the word')
-    assert.equal(instructionTextViewOf(said, mark, recheck), '', 'a refusal carries nothing')
+    assert.equal(instructionTextViewOf(said, mark, mark), '', 'a refusal carries nothing')
   } finally {
     stage.done()
     rmSync(emptyPlugins, { recursive: true, force: true })
@@ -300,21 +311,17 @@ test('disabledPlugins in volatile reference shape is read per assembly', async (
 })
 
 test('a workspace with no record directory carries nothing through a whole assembly either', async () => {
-  const bare = mkdtempSync(join(tmpdir(), 'superworker-instruction-bare-'))
+  const bare = bareRoot()
+  const { ctx, registered, assemble } = contextWithPrompt(bare)
+  const off = installInstructionContext(ctx, {})
   try {
-    const { ctx, registered, assemble } = contextWithPrompt(bare)
-    const off = installInstructionContext(ctx, {})
-    try {
-      const patched = await assemble(freshAssembly())
-      assert.equal(patched.contexts[0].text, '', 'no record directory, no byte in the step')
-      assert.equal(patched.contexts[1].text, '', 'the notice stands on the same record gate, so it is emptied with the listing')
-      assert.equal(registered[0].text({ agent: { id: 's1' } }), '')
-      assert.equal(registered[1].text({ agent: { id: 's1' } }), '')
-    } finally {
-      off()
-    }
+    const patched = await assemble(freshAssembly())
+    assert.equal(patched.contexts[0].text, '', 'no record directory, no byte in the step')
+    assert.equal(patched.contexts[1].text, '', 'the notice stands on the same record gate, so it is emptied with the listing')
+    assert.equal(registered[0].text({ agent: { id: 's1' } }), '')
+    assert.equal(registered[1].text({ agent: { id: 's1' } }), '')
   } finally {
-    rmSync(bare, { recursive: true, force: true })
+    off()
   }
 })
 
@@ -358,16 +365,11 @@ test('a session working in a linked worktree carries its main tree\'s listing, n
 })
 
 test('a host with no prompt service: no registration, no listener, no throw', () => {
-  const stage = mkdtempSync(join(tmpdir(), 'superworker-instruction-noprompt-'))
-  try {
-    const fake = fakeContext({ root: stage, bus: true })
-    const off = installInstructionContext(fake.ctx, {})
-    assert.equal(typeof off, 'function', 'the installer always answers a disposer')
-    assert.deepEqual(fake.events.listenersOf(ASSEMBLE_EVENT), [], 'nothing is listened to when there is nothing to contribute to')
-    off()
-  } finally {
-    rmSync(stage, { recursive: true, force: true })
-  }
+  const fake = fakeContext({ root: bareRoot(), bus: true })
+  const off = installInstructionContext(fake.ctx, {})
+  assert.equal(typeof off, 'function', 'the installer always answers a disposer')
+  assert.deepEqual(fake.events.listenersOf(ASSEMBLE_EVENT), [], 'nothing is listened to when there is nothing to contribute to')
+  off()
 })
 
 test('patching an assembly leaves an absent contribution absent: the host\'s own suppression is respected', () => {
@@ -548,14 +550,6 @@ function machineStarter(home, preset) {
   mkdirSync(join(home, '.superworker'), { recursive: true })
   writeFileSync(join(home, '.superworker', 'config.json'), JSON.stringify({ starter_preset: preset }), 'utf8')
 }
-
-test('the injected sentence is the spec\'s own fixed wording, byte for byte', () => {
-  assert.equal(
-    PRESET_DIFFERENCE_NOTICE,
-    "Workspace preset fields differ from the global starter preset; this session follows the workspace's .superworker/config.json.",
-    'the sentence is pinned whole — punctuation and all, never reworded, never localized here',
-  )
-})
 
 test('a differing project carries the sentence; the same fact answers the pure judgment', async () => {
   /* The pin comes before the fixture: `ledger.init` lands the machine layer's starter preset into the

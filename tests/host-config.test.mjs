@@ -41,6 +41,28 @@ const LISTED = [
 /** A throwaway project: `.superworker` laid down by the engine itself, closed again when the case is done. */
 const project = () => throwaway('superworker-host-config-')
 
+/* The shipped plugins' declaration is one static answer for the whole file: the folded knob table
+ * and the plugin scan are each read once here, and every case below reads that same result. The
+ * parameterized `declaredKnobs(list)` reads stay per-case — the list is what those cases judge. */
+const knobsDeclared = declaredKnobs()
+const pluginsShipped = loadPlugins(shippedPluginsDir())
+
+/**
+ * One throwaway project for the cases that only read it: laid down by the engine on first use and
+ * closed once at the end of the file. A read never writes, so the sharing cannot move what any of
+ * these cases judges; the cases that fixture-write (a corrupted config, a seeded line, a legacy
+ * shape) and every write door keep a project of their own.
+ */
+let readStage = null
+async function sharedReadProject() {
+  if (readStage === null) readStage = await project()
+  return readStage
+}
+
+after(() => {
+  if (readStage !== null) readStage.done()
+})
+
 test('The four lines printed by the tool: value and the layer it lives in both read out', () => {
   const entries = parseConfigList(LISTED)
 
@@ -100,7 +122,7 @@ test('Anything but a setting line is dropped: the extra warning, blank lines, th
 })
 
 test('The cells this half hands are the engine\'s own declaration, read key by key — not a second list', async () => {
-  const knobs = await declaredKnobs()
+  const knobs = await knobsDeclared
   assert.ok(Object.keys(knobs).length > 0, 'the engine declares at least one knob; an empty table would hand the panel nothing')
   for (const [key, spec] of Object.entries(knobSpecs())) {
     const declared = spec.values === undefined || spec.values.length === 0 ? undefined : [...spec.values]
@@ -110,7 +132,7 @@ test('The cells this half hands are the engine\'s own declaration, read key by k
 })
 
 test('A plugin-declared word knob\'s vocabulary rides the same read: the pipeline plugin\'s answer declares exactly technical / plain', async () => {
-  const knobs = await declaredKnobs()
+  const knobs = await knobsDeclared
 
   /* The plugin half reaches this table only through the engine's own declaration read
    * (`declaredKnobSpecs` folded into `knobSpecs`): the values are the shipped declaration's, in its
@@ -123,7 +145,7 @@ test('The four inspections state a factory number in their own declaration', asy
    * the chain every workspace and every pipeline reads. The settings page writes the project and the
    * line layers only, so the factory number is what a fresh project runs on before anyone says a
    * word. Read through the engine's own merge, over the folders this package ships. */
-  const scan = await loadPlugins(shippedPluginsDir())
+  const scan = await pluginsShipped
   const specs = knobSpecs(declaredKnobSpecs(scan.folders))
   const factory = {
     split_line_threshold: 1500,
@@ -142,7 +164,7 @@ test('The four inspections state a factory number in their own declaration', asy
   for (const key of subscribed) {
     assert.ok(key in specs, `${key}: declared by a shipped inspection`)
   }
-  const knobs = await declaredKnobs()
+  const knobs = await knobsDeclared
   const ownerOf = { issue_pool_weight_limit: 'issue', test_seconds_limit: 'test-audit', split_line_threshold: 'file-split' }
   for (const [key, plugin] of Object.entries(ownerOf)) {
     assert.deepEqual(knobs[key]?.requires, ['code'], `${key}: the inspection hangs under the code suite, as its declaration names it`)
@@ -174,7 +196,7 @@ test('Installing an inspection enables it everywhere: its knobs arrive already s
     assert.ok(key in installed, `${key}: installing the plugin is the one act that makes the row appear`)
   }
   assert.equal(installed['review_auto'] !== undefined, true)
-  const scan = await loadPlugins(shippedPluginsDir())
+  const scan = await pluginsShipped
   const specs = knobSpecs(declaredKnobSpecs(scan.folders))
   assert.equal(specs['review_auto']?.default, 'off', 'factory default is general/off')
   assert.equal(specs['max_review_rounds']?.default, 1, 'the line is already numbered: the review round happens at once')
@@ -231,7 +253,7 @@ test('A plugin naming a built-in setting owns no knob: the plugin\'s declaration
 
 test('The plugin and requires cells lay onto printed entries only, like options and layers', async () => {
   /* The lay-on is what this case holds: a cell the table carries rides the entry the reading printed. */
-  const knobs = await declaredKnobs()
+  const knobs = await knobsDeclared
   const entries = withDeclaredKnobs(
     parseConfigList('issue_pool_weight_limit = 40（项目 .superworker/config.json）'),
     knobs,
@@ -247,7 +269,7 @@ test('The plugin and requires cells lay onto printed entries only, like options 
 })
 
 test('Cells are laid onto the parsed entries: only keys the declaration knows, nothing fabricated for the rest', async () => {
-  const knobs = await declaredKnobs()
+  const knobs = await knobsDeclared
   const entries = withDeclaredKnobs(parseConfigList(LISTED), knobs)
   assert.deepEqual(entries['worktree_mode'], {
     value: 'off', layer: 'project', options: knobs['worktree_mode'].options, layers: knobs['worktree_mode'].layers,
@@ -265,26 +287,22 @@ test('Cells are laid onto the parsed entries: only keys the declaration knows, n
 })
 
 test('A read answers `config list` at this workspace root; the table is the lines it printed', async () => {
-  const stage = await project()
-  try {
-    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
-    const reading = await gateway.readConfig('s1', '')
+  const stage = await sharedReadProject()
+  const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+  const reading = await gateway.readConfig('s1', '')
 
-    assert.equal(reading.ok, true, reading.refusal?.detail)
-    assert.equal(reading.workspaceRoot, stage.root, 'reads this session\'s own root')
-    assert.equal(reading.refusal, null, 'the success branch carries no refusal')
-    assert.deepEqual(
-      reading.entries['worktree_mode'],
-      {
-        value: 'off', layer: 'project', options: (await declaredKnobs())['worktree_mode'].options, layers: (await declaredKnobs())['worktree_mode'].layers,
-      },
-      'init lands general preset fields on project layer, and the declaration\'s cells ride along',
-    )
-    assert.equal(reading.entries['max_agents']?.layer, 'default')
-    assert.equal(reading.entries['max_agents']?.options, undefined, 'a key with no declared vocabulary carries no candidates')
-  } finally {
-    stage.done()
-  }
+  assert.equal(reading.ok, true, reading.refusal?.detail)
+  assert.equal(reading.workspaceRoot, stage.root, 'reads this session\'s own root')
+  assert.equal(reading.refusal, null, 'the success branch carries no refusal')
+  assert.deepEqual(
+    reading.entries['worktree_mode'],
+    {
+      value: 'off', layer: 'project', options: (await knobsDeclared)['worktree_mode'].options, layers: (await knobsDeclared)['worktree_mode'].layers,
+    },
+    'init lands general preset fields on project layer, and the declaration\'s cells ride along',
+  )
+  assert.equal(reading.entries['max_agents']?.layer, 'default')
+  assert.equal(reading.entries['max_agents']?.options, undefined, 'a key with no declared vocabulary carries no candidates')
 })
 
 test('A failed read: it says so plainly, invents no line, and the reason is still the engine\'s own', async () => {
@@ -328,7 +346,7 @@ test('The line door reads what one line sees, and the write lands in that line\'
     const reading = await gateway.readLineConfig('s1', '', 'c1')
     assert.equal(reading.ok, true, reading.refusal?.detail)
     assert.deepEqual(reading.entries['parallel'], {
-      value: '2', layer: 'cycle', layers: (await declaredKnobs())['parallel'].layers,
+      value: '2', layer: 'cycle', layers: (await knobsDeclared)['parallel'].layers,
     }, 'the line layer speaks, and the knob\'s own cells ride')
 
     // The record slot is the landing spot: the same one the planner folds.
@@ -366,47 +384,39 @@ test('The project door takes one entry off, so the wider layer answers again', a
 })
 
 test('The route row arrives with the reading: this host\'s own routes, grouped by the provider that runs them', async () => {
-  const stage = await project()
-  try {
-    /* The registry is a host service, read structurally: the two list verbs are all this half asks of
-     * it. One provider refuses its list, and its silence takes no other provider's routes with it. */
-    const llm = {
-      listProviders: () => [{ id: 'zai', name: 'Z.ai' }, { id: 'google', name: 'Google' }, { id: 'dead', name: 'Down' }],
-      listModels: async (provider) => {
-        if (provider === 'dead') throw new Error('no credential')
-        return provider === 'zai'
-          ? [{ id: 'glm-5.4', name: 'GLM-5.4' }]
-          : [{ id: 'flash', name: 'Flash-Lite' }, { id: 'pro', name: 'Pro' }]
-      },
-    }
-    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root, services: { llm } }).ctx)
-    const reading = await gateway.readConfig('s1', '')
-    assert.deepEqual(reading.routes, [
-      { provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai' },
-      { provider: 'google', model: 'flash', name: 'Flash-Lite', providerName: 'Google' },
-      { provider: 'google', model: 'pro', name: 'Pro', providerName: 'Google' },
-    ], 'the ids are the value, the names are the label, and one dead provider costs nobody else a route')
-
-    /* A host with no registry answers no routes at all: the row still stands on the route in force and
-     * still takes a typed one, so nothing becomes unreachable. */
-    const bare = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
-    assert.deepEqual((await bare.readConfig('s1', '')).routes, [])
-  } finally {
-    stage.done()
+  const stage = await sharedReadProject()
+  /* The registry is a host service, read structurally: the two list verbs are all this half asks of
+   * it. One provider refuses its list, and its silence takes no other provider's routes with it. */
+  const llm = {
+    listProviders: () => [{ id: 'zai', name: 'Z.ai' }, { id: 'google', name: 'Google' }, { id: 'dead', name: 'Down' }],
+    listModels: async (provider) => {
+      if (provider === 'dead') throw new Error('no credential')
+      return provider === 'zai'
+        ? [{ id: 'glm-5.4', name: 'GLM-5.4' }]
+        : [{ id: 'flash', name: 'Flash-Lite' }, { id: 'pro', name: 'Pro' }]
+    },
   }
+  const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root, services: { llm } }).ctx)
+  const reading = await gateway.readConfig('s1', '')
+  assert.deepEqual(reading.routes, [
+    { provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai' },
+    { provider: 'google', model: 'flash', name: 'Flash-Lite', providerName: 'Google' },
+    { provider: 'google', model: 'pro', name: 'Pro', providerName: 'Google' },
+  ], 'the ids are the value, the names are the label, and one dead provider costs nobody else a route')
+
+  /* A host with no registry answers no routes at all: the row still stands on the route in force and
+   * still takes a typed one, so nothing becomes unreachable. */
+  const bare = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+  assert.deepEqual((await bare.readConfig('s1', '')).routes, [])
 })
 
 test('A line the record does not have is the engine\'s refusal, on the same reading shape', async () => {
-  const stage = await project()
-  try {
-    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
-    const reading = await gateway.readLineConfig('s1', '', 'nope')
-    assert.equal(reading.ok, false)
-    assert.ok((reading.refusal?.detail ?? '').length > 0, 'the engine said why')
-    assert.deepEqual(reading.entries, {})
-  } finally {
-    stage.done()
-  }
+  const stage = await sharedReadProject()
+  const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+  const reading = await gateway.readLineConfig('s1', '', 'nope')
+  assert.equal(reading.ok, false)
+  assert.ok((reading.refusal?.detail ?? '').length > 0, 'the engine said why')
+  assert.deepEqual(reading.entries, {})
 })
 
 test('The global door reads the machine layer alone, and the write lands in the home copy', async () => {
@@ -424,7 +434,7 @@ test('The global door reads the machine layer alone, and the write lands in the 
     assert.equal(write.ok, true, write.detail)
     const after = await gateway.readGlobalConfig('s1', '')
     assert.deepEqual(after.entries['max_agents'], {
-      value: '5', layer: 'global', layers: (await declaredKnobs())['max_agents'].layers,
+      value: '5', layer: 'global', layers: (await knobsDeclared)['max_agents'].layers,
     })
     assert.equal((await gateway.readConfig('s1', '')).entries['max_agents']?.layer, 'global', 'the machine value shows through the wide reading too')
   } finally {
@@ -454,18 +464,14 @@ test('The global door works without a session or a .superworker project director
 /* ---- the starter preset: the facts the project door carries, and the two writes ---- */
 
 test('The project door carries the starter-preset facts, and a preset-born project matches the factory preset', async () => {
-  const stage = await project()
-  try {
-    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
-    const reading = await gateway.readConfig('s1', '')
-    assert.equal(reading.ok, true, reading.refusal?.detail)
-    assert.equal(reading.preset?.globalPreset, 'general', 'with no machine layer the factory starter is in force')
-    assert.equal(reading.preset?.projectPreset, 'general', 'init landed the preset fields, and the project states that preset whole')
-    assert.equal(reading.preset?.differsFromGlobal, false, 'no difference is the ordinary reading')
-    assert.equal(reading.preset?.missingCode, false, 'the explicit code setting is there')
-  } finally {
-    stage.done()
-  }
+  const stage = await sharedReadProject()
+  const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+  const reading = await gateway.readConfig('s1', '')
+  assert.equal(reading.ok, true, reading.refusal?.detail)
+  assert.equal(reading.preset?.globalPreset, 'general', 'with no machine layer the factory starter is in force')
+  assert.equal(reading.preset?.projectPreset, 'general', 'init landed the preset fields, and the project states that preset whole')
+  assert.equal(reading.preset?.differsFromGlobal, false, 'no difference is the ordinary reading')
+  assert.equal(reading.preset?.missingCode, false, 'the explicit code setting is there')
 })
 
 test('The facts answer the machine layer: switching the starter preset turns the standing into a difference, and the project keeps its birth preset', async () => {
@@ -530,7 +536,7 @@ test('The starter-preset write lands on the machine layer, and a word outside th
 
     const write = await gateway.setGlobalConfig('s1', '', 'starter_preset', 'general')
     assert.equal(write.ok, true, write.detail)
-    const knobs = await declaredKnobs()
+    const knobs = await knobsDeclared
     assert.deepEqual((await gateway.readGlobalConfig('s1', '')).entries['starter_preset'], {
       value: 'general', layer: 'global', options: knobs['starter_preset'].options, layers: knobs['starter_preset'].layers,
     }, 'the machine layer carries the word')

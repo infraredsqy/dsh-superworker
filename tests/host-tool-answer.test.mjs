@@ -7,7 +7,7 @@
  *
  *   node --test tests/
  */
-import test from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -55,6 +55,21 @@ async function projectWith(titles) {
     },
   }
 }
+
+/**
+ * One stage for the two byte-parity cases: the same three-node graph answers `dag list` and the
+ * `--help` pages alike, and neither case writes — every execute here is a read of the record and
+ * the word table. One project laid down by the engine serves both.
+ */
+let parityStage = null
+async function sharedParityStage() {
+  if (parityStage === null) parityStage = await projectWith(['alpha node', 'beta node', 'gamma node'])
+  return parityStage
+}
+
+after(() => {
+  if (parityStage !== null) parityStage.done()
+})
 
 test('Byte lock one: the tool description is ≤400 bytes', () => {
   const bytes = Buffer.byteLength(toolDescriptionOf(), 'utf8')
@@ -130,50 +145,42 @@ test('In a project with no .superworker, word:"help" still answers the whole ind
 })
 
 test('In a project with .superworker, the tool\'s dag list is byte-identical to the engine answering the same line', async () => {
-  const stage = await projectWith(['alpha node', 'beta node', 'gamma node'])
-  try {
-    const tool = toolOver(stage.root)
-    const composed = await tool.execute({ word: 'dag', args: ['list'] }, { agent: { id: 'agent-tool' } })
-    assert.equal(composed.code, 0, composed.stderr)
-    const engine = await answer(['dag', 'list'], { root: stage.root, pluginsDir: shippedPluginsDir() })
-    assert.equal(composed.stdout, engine.stdout, 'the tool\'s answer is byte-identical to the engine answering the same line')
-  } finally {
-    stage.done()
-  }
+  const stage = await sharedParityStage()
+  const tool = toolOver(stage.root)
+  const composed = await tool.execute({ word: 'dag', args: ['list'] }, { agent: { id: 'agent-tool' } })
+  assert.equal(composed.code, 0, composed.stderr)
+  const engine = await answer(['dag', 'list'], { root: stage.root, pluginsDir: shippedPluginsDir() })
+  assert.equal(composed.stdout, engine.stdout, 'the tool\'s answer is byte-identical to the engine answering the same line')
 })
 
 test('help layered on args: the tool\'s answer is byte-identical to the engine on the same argv, not the group page', async () => {
-  const stage = await projectWith(['alpha node', 'beta node', 'gamma node'])
-  try {
-    const tool = toolOver(stage.root)
-    // The engine reads the same plugin folder the tool registers with: one words layer, one answer.
-    const io = { root: stage.root, pluginsDir: shippedPluginsDir() }
-    for (const [call, argv] of [
-      [{ help: true, word: 'dag', args: ['list'] }, ['dag', 'list', '--help']],
-      [{ help: true, word: 'issue', args: ['status'] }, ['issue', 'status', '--help']],
-    ]) {
-      const composed = await tool.execute(call, { agent: { id: 'agent-tool' } })
-      const engine = await answer(argv, io)
-      assert.deepEqual(
-        { code: composed.code, stdout: composed.stdout, stderr: composed.stderr },
-        { code: engine.code, stdout: engine.stdout, stderr: engine.stderr },
-        `${JSON.stringify(argv)}: the tool's answer is the engine's answer to the same line, byte for byte`,
-      )
-    }
-
-    // The composed line is the call's own page, not the group page; `dag list --help` is a real
-    // page, so the lock below is not vacuous.
-    const group = await answer(['dag', '--help'], io)
-    const composed = await tool.execute({ help: true, word: 'dag', args: ['list'] }, { agent: { id: 'agent-tool' } })
-    assert.match(composed.stdout, /usage: dag list/u)
-    assert.notEqual(composed.stdout, group.stdout, 'help + args asks for no group page')
-
-    // `issue` is a plugin word: what its sub-verb `--help` answers is that plugin's command
-    // surface, not this layer's (today that plugin refuses the flag). The lock is the parity —
-    // whatever the engine answers for that line, the tool answers the same bytes.
-  } finally {
-    stage.done()
+  const stage = await sharedParityStage()
+  const tool = toolOver(stage.root)
+  // The engine reads the same plugin folder the tool registers with: one words layer, one answer.
+  const io = { root: stage.root, pluginsDir: shippedPluginsDir() }
+  for (const [call, argv] of [
+    [{ help: true, word: 'dag', args: ['list'] }, ['dag', 'list', '--help']],
+    [{ help: true, word: 'issue', args: ['status'] }, ['issue', 'status', '--help']],
+  ]) {
+    const composed = await tool.execute(call, { agent: { id: 'agent-tool' } })
+    const engine = await answer(argv, io)
+    assert.deepEqual(
+      { code: composed.code, stdout: composed.stdout, stderr: composed.stderr },
+      { code: engine.code, stdout: engine.stdout, stderr: engine.stderr },
+      `${JSON.stringify(argv)}: the tool's answer is the engine's answer to the same line, byte for byte`,
+    )
   }
+
+  // The composed line is the call's own page, not the group page; `dag list --help` is a real
+  // page, so the lock below is not vacuous.
+  const group = await answer(['dag', '--help'], io)
+  const composed = await tool.execute({ help: true, word: 'dag', args: ['list'] }, { agent: { id: 'agent-tool' } })
+  assert.match(composed.stdout, /usage: dag list/u)
+  assert.notEqual(composed.stdout, group.stdout, 'help + args asks for no group page')
+
+  // `issue` is a plugin word: what its sub-verb `--help` answers is that plugin's command
+  // surface, not this layer's (today that plugin refuses the flag). The lock is the parity —
+  // whatever the engine answers for that line, the tool answers the same bytes.
 })
 
 test('The tool hands the host language to the engine, so a declared guide resolves in it', async () => {

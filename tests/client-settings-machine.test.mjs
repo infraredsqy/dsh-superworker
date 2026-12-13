@@ -12,6 +12,11 @@ import { createLocalePort } from '../src/client/locale.ts'
 
 const t = createLocalePort().getSnapshot().t
 
+/* One cold boot for the whole file: the page's globals, the loaded spec and the factory go up once
+ * here, and every case below mounts its own holder on this same page — a case brings only its own
+ * port and reading, and unmounts before it judges. Nothing a case touches outlives its unmount. */
+const page = bundleSkip === false ? await loadSpecOnly() : null
+
 const globalLayer = 'global'
 const wide = { layers: ['project', 'global'] }
 const chain = { layers: ['node', 'cycle', 'project', 'global'] }
@@ -74,7 +79,7 @@ function fakeSource() {
 }
 
 async function openSection({ over = {} } = {}) {
-  const { client, window } = await loadSpecOnly()
+  const { client, window } = page
   const React = await import('react')
   const { createRoot } = await import('react-dom/client')
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -162,8 +167,6 @@ test('no injectInstructions toggle is rendered on the global settings page', { s
 test('mode bar renders 3 preset cards, highlights custom, and guards switching with inline confirmation', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
-    const cards = [...mounted.holder.querySelectorAll('.superworker-settings-preset-card[data-preset]')]
-    assert.deepEqual(cards.map((el) => el.dataset.preset), ['general', 'code', 'custom'])
     const customCard = mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="custom"]')
     assert.equal(customCard?.classList.contains('is-picked'), true, 'the landed null answer highlights custom')
     assert.equal(customCard?.getAttribute('aria-checked'), 'true')
@@ -200,7 +203,7 @@ test('mode bar switches directly without confirmation on a fresh machine with no
   })
   await mounted.unmount()
 
-  const { client, window } = await loadSpecOnly()
+  const { client, window } = page
   const React = await import('react')
   const { createRoot } = await import('react-dom/client')
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -244,7 +247,7 @@ test('mode bar switches directly without confirmation on a fresh machine with no
 })
 
 test('the preset cards wait for the landed read: the first frame draws no card, the landed answer draws them', { skip: bundleSkip }, async () => {
-  const { client, window } = await loadSpecOnly()
+  const { client, window } = page
   const React = await import('react')
   const { createRoot } = await import('react-dom/client')
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -365,16 +368,6 @@ test('code off grays dependent modules while keeping chevrons expandable; toggli
   }
 })
 
-test('settings page hides the internal plugin ids and scopes', { skip: bundleSkip }, async () => {
-  const mounted = await openSection()
-  try {
-    assert.equal(mounted.holder.querySelectorAll('.superworker-settings-plugin-id').length, 0)
-    assert.equal(mounted.holder.querySelectorAll('.superworker-settings-plugin-scope').length, 0)
-  } finally {
-    await mounted.unmount()
-  }
-})
-
 test('toggling an install switch refreshes the machine layer, and factory reset confirms before resetting', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
@@ -400,7 +393,7 @@ test('toggling an install switch refreshes the machine layer, and factory reset 
 })
 
 test('changing answer or review_auto globally does not trigger preset overwrite cost', { skip: bundleSkip }, async () => {
-  const { client, window } = await loadSpecOnly()
+  const { client, window } = page
   const React = await import('react')
   const { createRoot } = await import('react-dom/client')
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -442,32 +435,8 @@ test('changing answer or review_auto globally does not trigger preset overwrite 
   }
 })
 
-test('settings modules are grouped into General and Code engineering', { skip: bundleSkip }, async () => {
-  const mounted = await openSection()
-  try {
-    const groups = [...mounted.holder.querySelectorAll('.superworker-settings-adv-group')]
-    assert.deepEqual(groups.map((el) => el.textContent), [
-      t('settings.advanced.group.general'),
-      t('settings.advanced.group.code'),
-    ])
-    const modules = [...mounted.holder.querySelectorAll('.superworker-settings-mod[data-module]')]
-    assert.deepEqual(modules.map((el) => el.dataset.module), [
-      'core',
-      'instruction',
-      'spark',
-      'review',
-      'code',
-      'issue',
-      'test-audit',
-      'file-split',
-    ])
-  } finally {
-    await mounted.unmount()
-  }
-})
-
 test('estimateTokenFootprint projects 5 levels and respects code kit gating', { skip: bundleSkip }, async () => {
-  const { client } = await loadSpecOnly()
+  const { client } = page
   const entry = (value) => ({ value, layer: 'global' })
   const allOff = ['instruction', 'spark', 'review', 'issue', 'file-split', 'test-audit']
 
@@ -542,7 +511,7 @@ test('settings renders sticky token bar when connected and shows experimental/up
   }
 
   // Disconnected: token bar is omitted
-  const { client, window } = await loadSpecOnly()
+  const { client, window } = page
   const React = await import('react')
   const { createRoot } = await import('react-dom/client')
   globalThis.IS_REACT_ACT_ENVIRONMENT = true

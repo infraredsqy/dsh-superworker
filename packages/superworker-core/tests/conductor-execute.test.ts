@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import type { DispatchReceipt } from '../src/conductor';
 import { isRecordError } from '../src/errors';
@@ -25,8 +26,28 @@ import { makeLab, type PluginLab } from './helpers/plugin-lab';
 
 const roots: string[] = [];
 
+/**
+ * The pristine template, built once for the whole file: `init` writes the layout files and nothing
+ * else, and every one of them is a constant (no stamp, no path of the root), so a copy of this tree
+ * is byte for byte the tree `init` would land in a fresh root. Each case still gets a lab of its
+ * own — a case that writes cannot reach the next one.
+ */
+let pristineRoot: string;
+let pristineRecords: string;
+
+beforeAll(async () => {
+  pristineRoot = mkdtempSync(join(tmpdir(), 'superworker-execute-pristine-'));
+  await open(pristineRoot).ledger.init();
+  pristineRecords = join(pristineRoot, '.superworker');
+});
+
+afterAll(() => {
+  rmSync(pristineRoot, { recursive: true, force: true });
+});
+
 function freshLab(prefix: string): PluginLab {
   const lab = makeLab(prefix);
+  cpSync(pristineRecords, join(lab.root, '.superworker'), { recursive: true });
   roots.push(lab.root);
   return lab;
 }
@@ -37,7 +58,6 @@ afterEach(() => {
 
 /** A line with a successor: A is depended on by B — once A is delivered B becomes ready and close refills the slot. */
 async function stageTwoNodeLine(lab: PluginLab): Promise<{ a: string; b: string }> {
-  await lab.superworker.ledger.init();
   const a = (await lab.superworker.ledger.dag.add({ title: 'first slot' })).id;
   const b = (await lab.superworker.ledger.dag.add({ title: 'second slot', depends_on: [a] })).id;
   // Both are this line's work: a in hand, b colored in and waiting on a.
@@ -47,7 +67,6 @@ async function stageTwoNodeLine(lab: PluginLab): Promise<{ a: string; b: string 
 
 /** One server-side line with a single node in hand. */
 async function stageOneNodeLine(lab: PluginLab, title = 'the only slot'): Promise<string> {
-  await lab.superworker.ledger.init();
   const id = (await lab.superworker.ledger.dag.add({ title })).id;
   lab.cycle('c1', [id]);
   return id;
@@ -144,7 +163,6 @@ describe('the loop: failed / stopped tickets end to end (shelved, and the line s
 
   it('when_shelved=continue: the slot is refilled even with nothing delivered, and the line keeps going (the node stays shelved)', async () => {
     const lab = freshLab('superworker-execute-');
-    await lab.superworker.ledger.init();
     // The successor does not depend on the failed slot: a not being delivered does not keep b from being ready, so the line's continue policy can refill it.
     const a = (await lab.superworker.ledger.dag.add({ title: 'slips' })).id;
     const b = (await lab.superworker.ledger.dag.add({ title: 'independent next' })).id;
@@ -323,7 +341,6 @@ describe('the claim: one session per cell, and a claim that cannot be written ne
 describe('the two gates and naming', () => {
   it('close naming a node the line does not hold: not_holding, and nothing moved', async () => {
     const lab = freshLab('superworker-execute-');
-    await lab.superworker.ledger.init();
     const a = (await lab.superworker.ledger.dag.add({ title: 'held' })).id;
     const stranger = (await lab.superworker.ledger.dag.add({ title: 'not held' })).id;
     lab.cycle('c1', [a]);
@@ -341,7 +358,6 @@ describe('the two gates and naming', () => {
 
   it('handoff naming a node the line does not hold: not_holding, and no ticket is written', async () => {
     const lab = freshLab('superworker-execute-');
-    await lab.superworker.ledger.init();
     const a = (await lab.superworker.ledger.dag.add({ title: 'held' })).id;
     const stranger = (await lab.superworker.ledger.dag.add({ title: 'elsewhere' })).id;
     lab.cycle('c1', [a]);
@@ -481,7 +497,6 @@ describe('retry and the claim: the ticket a rerun leaves, and what a dead sessio
 describe('the unnamed line with two running lines: a refusal that names them, never a silent first pick', () => {
   it('two lines holding nodes and no name: dispatch refuses with cycle_not_found naming both, and no session opens', async () => {
     const lab = freshLab('superworker-execute-');
-    await lab.superworker.ledger.init();
     const n1 = (await lab.superworker.ledger.dag.add({ title: 'work for first' })).id;
     const n2 = (await lab.superworker.ledger.dag.add({ title: 'work for second' })).id;
     await lab.superworker.ledger.cycles.create({ id: 'first' });

@@ -4,5 +4,6 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     globalSetup: ['./tests/global-setup.ts'],
+    poolOptions: { forks: { maxForks: 32 } },
   },
 });

@@ -504,35 +504,47 @@ test('The trigger settles the root while the alias is still there: the third leg
   }
 })
 
+/**
+ * One read-only record tree for the two cases below, laid once (mkdtemp + layRecordTree) and
+ * taken down at the end of the file. Their artifacts cannot meet on it: the button holds `n-1`,
+ * so its claim lands at `c-1/n-1`, while the refusal names `n-2` — a cell the line does not hold —
+ * and the engine settles that before any write, so nothing one case lands is ever where the other
+ * case looks.
+ */
+let sharedTree = null
+function sharedRecordRoot() {
+  if (sharedTree === null) sharedTree = rigRecordRoot(['n-1'])
+  return sharedTree
+}
+
+test.after(() => {
+  if (sharedTree !== null) rmSync(sharedTree, { recursive: true, force: true })
+})
+
 test('The button walks the same path: the gateway\'s openNodeSession endpoint lands the claim too', async () => {
-  const root = rigRecordRoot(['n-1'])
+  const root = sharedRecordRoot()
   const agents = fakeAgents()
   const { ctx } = context({ root, agents })
-  try {
-    const gateway = new SuperworkerRecordsGateway(ctx)
-    const outcome = await gateway.openNodeSession('caller', '', 'c-1', 'n-1')
-    assert.equal(outcome.ok, true, JSON.stringify(outcome))
-    assert.equal(agents.created.length, 1)
-    assert.ok(existsSync(claimPath(root, 'c-1', 'n-1')), 'a dispatch through the button lands the claim on disk too')
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
+  const gateway = new SuperworkerRecordsGateway(ctx)
+  const outcome = await gateway.openNodeSession('caller', '', 'c-1', 'n-1')
+  assert.equal(outcome.ok, true, JSON.stringify(outcome))
+  assert.equal(agents.created.length, 1)
+  assert.ok(existsSync(claimPath(root, 'c-1', 'n-1')), 'a dispatch through the button lands the claim on disk too')
 })
 
 test('A cell dispatch that fails: the refusal carries the engine\'s words, no claim lands, no session built', async () => {
-  const root = rigRecordRoot([])
+  const root = sharedRecordRoot()
   const agents = fakeAgents()
   const { ctx } = context({ root, agents })
-  try {
-    const outcome = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
-    assert.equal(outcome.ok, false)
-    assert.equal(outcome.code, 'dispatch-refused')
-    assert.ok((outcome.detail ?? '').length > 0, 'the refusal carries the engine\'s own words')
-    assert.equal(agents.created.length, 0)
-    assert.ok(!existsSync(claimPath(root, 'c-1', 'n-1')), 'no session, no claim')
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
+  /* The cell named is one the line does not hold (`n-2`): the same `not_holding` refusal an
+   * empty-hand tree answers, settled before any write, and at a spot the button case's claim
+   * never touches. */
+  const outcome = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-2')
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.code, 'dispatch-refused')
+  assert.ok((outcome.detail ?? '').length > 0, 'the refusal carries the engine\'s own words')
+  assert.equal(agents.created.length, 0)
+  assert.ok(!existsSync(claimPath(root, 'c-1', 'n-2')), 'no session, no claim')
 })
 
 /* This reading is held up by two canonicalisations together: the relay entry, and the opener (which takes

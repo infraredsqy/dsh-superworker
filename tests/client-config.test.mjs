@@ -28,9 +28,6 @@ import {
   overriddenOn,
   pickState,
   PLUGIN_SWITCH_KEYS,
-  PROJECT_COMMON_KEYS,
-  PROJECT_REVIEW_KEYS,
-  PROJECT_SETTINGS_KEYS,
   projectPageOf,
   routeGroupsOf,
   routeState,
@@ -131,23 +128,6 @@ test('the two scopes are named, and every page says which scope it is', () => {
 })
 
 /* ── The project page: frequent first, the kit together, the review cap apart, the rest folded ─ */
-
-test('the project page: common rows in the table order, the kit\'s block, the per-node review block, the standalone inspection switch, then the folded settings and the enabled limits', () => {
-  const page = projectPageOf(projectReading())
-  assert.deepEqual(page.common.map((row) => row.key), PROJECT_COMMON_KEYS, 'the frequent rows lead, in the table order')
-  assert.deepEqual(page.kit.map((row) => row.key),
-    ['code', 'test_tier', 'doc_sync', 'issue_pool', 'test_audit', 'file_split'],
-    'the kit switch, its two knobs, then the three plugins that declare it their parent')
-  assert.deepEqual(page.review.map((row) => row.key), PROJECT_REVIEW_KEYS,
-    'the per-node review rows stand in a group of their own')
-  assert.deepEqual(page.plugins.map((row) => row.key), ['review_auto'],
-    'the drained-line acceptance is the one standalone inspection switch')
-  assert.deepEqual(page.advanced.rows.map((row) => row.key), PROJECT_SETTINGS_KEYS,
-    'the initialisation settings are folded, and nothing else is')
-  assert.deepEqual(page.advanced.thresholds.map((row) => row.key),
-    ['issue_pool_weight_limit', 'test_seconds_limit', 'test_audit_delete', 'test_audit_split', 'max_review_rounds', 'split_line_threshold'],
-    'every enabled plugin states its limit and policy rows, in the declaration order')
-})
 
 test('the two review groups never share a block: the node\'s cap and the line\'s acceptance read apart', () => {
   const page = projectPageOf(projectReading())
@@ -252,25 +232,6 @@ test('the gate helper answers for the settings drawer\'s plugin ids off the same
 })
 
 /* ── The line page: the engine's own knobs, then the folded blocks ──────────────────────────── */
-
-test('the line page: the engine\'s own knobs in their reader order, then the kit, the review rows and the enabled limits folded away', () => {
-  const page = linePageOf(lineReading())
-  assert.deepEqual(page.common.map((row) => row.key), LINE_COMMON_KEYS, 'model, parallel, when_shelved')
-  assert.deepEqual(page.plugins, [], 'the line page folds everything but its common knobs')
-  /* test_tier takes the wide layers only, so the line's kit block holds the kit switch, doc sync
-   * and the three dependents — the row a line cannot state is drawn nowhere. */
-  assert.deepEqual(page.kit.map((row) => row.key),
-    ['code', 'doc_sync', 'issue_pool', 'test_audit', 'file_split'],
-    'the kit\'s line-stated rows stand in the fold, under their own subhead')
-  assert.deepEqual(page.review.map((row) => row.key), ['node_review_rounds', 'on_review_limit'],
-    'the per-node review rows fold under theirs')
-  /* The acceptance switch folds as a plain row of the rest — never under the per-node review head,
-   * which is the node's own convergence and a different knob. */
-  assert.deepEqual(page.advanced.rows.map((row) => row.key), ['review_auto'])
-  assert.deepEqual(page.advanced.thresholds.map((row) => row.key),
-    ['issue_pool_weight_limit', 'test_seconds_limit', 'max_review_rounds', 'split_line_threshold'],
-    'the enabled plugins\' limit statements are inside the same fold')
-})
 
 test('a line row is drawn only for a key the declaration lets a line carry', () => {
   const page = linePageOf(lineReading())

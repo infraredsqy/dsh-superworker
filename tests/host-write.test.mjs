@@ -34,6 +34,24 @@ after(pinned.restore)
 /** A throwaway project: `.superworker` laid down by the engine itself, closed again when the case is done. */
 const project = () => throwaway('superworker-host-write-')
 
+/* The shipped plugins' declaration is one static answer for the whole file: read once here. */
+const knobsDeclared = declaredKnobs()
+
+/**
+ * One throwaway project for the refusal cases: an open the engine settles on the spot writes
+ * nothing, so these cases only read back an unchanged record, and one project laid down by the
+ * engine serves them all. The cases whose write really lands keep a project of their own.
+ */
+let refusalStage = null
+async function sharedRefusalProject() {
+  if (refusalStage === null) refusalStage = await project()
+  return refusalStage
+}
+
+after(() => {
+  if (refusalStage !== null) refusalStage.done()
+})
+
 /** The words layer's own seams for a project: the root it answers at, and the plugins this package ships. */
 function ioOf(root) {
   return { root, pluginsDir: shippedPluginsDir() }
@@ -267,7 +285,7 @@ test('Reading settings: every line the engine printed parses into the table, and
     assert.ok(reading.text.length > 0, 'the success branch carries the lines the engine printed')
     assert.equal(reading.entries['worktree_mode']?.value, 'fork', 'the value written to the project layer is here')
     assert.equal(reading.entries['worktree_mode']?.layer, 'project', 'the layer it was written to is the layer the tag reads')
-    assert.deepEqual(reading.entries['worktree_mode']?.options, (await declaredKnobs())['worktree_mode']?.options, 'the declaration\'s candidates ride along')
+    assert.deepEqual(reading.entries['worktree_mode']?.options, (await knobsDeclared)['worktree_mode']?.options, 'the declaration\'s candidates ride along')
     assert.equal(reading.entries['max_agents']?.layer, 'default', 'an unwritten key reads as the factory default')
   } finally {
     stage.done()
@@ -287,7 +305,7 @@ test('The global layer: a value written into the home copy reads as global, and 
 
     assert.equal(reading.ok, true, reading.refusal?.detail)
     assert.deepEqual(reading.entries['max_agents'], {
-      value: '3', layer: 'global', layers: (await declaredKnobs())['max_agents'].layers,
+      value: '3', layer: 'global', layers: (await knobsDeclared)['max_agents'].layers,
     }, 'the home copy outranks the factory default, the layer tag reads global')
   } finally {
     rmSync(join(pinned.home, '.superworker'), { recursive: true, force: true })
@@ -296,61 +314,45 @@ test('The global layer: a value written into the home copy reads as global, and 
 })
 
 test('An empty sentence and an unknown scope are settled on the spot, and the record moves not one character', async () => {
-  const stage = await project()
-  try {
-    const gateway = new SuperworkerRecordsGateway(context(stage.root))
-    const blank = await gateway.addInstruction('s1', '', '   ', 'global', '')
-    const odd = await gateway.addInstruction('s1', '', 'one sentence', 'everywhere', '')
+  const stage = await sharedRefusalProject()
+  const gateway = new SuperworkerRecordsGateway(context(stage.root))
+  const blank = await gateway.addInstruction('s1', '', '   ', 'global', '')
+  const odd = await gateway.addInstruction('s1', '', 'one sentence', 'everywhere', '')
 
-    assert.deepEqual(blank, { ok: false, code: 'empty-text' }, 'an empty sentence has nothing to record')
-    assert.deepEqual(odd, { ok: false, code: 'scope-unknown', detail: 'everywhere' }, 'an unknown scope puts itself into detail')
-    assert.deepEqual(instructionsOnDisk(stage.root), [], 'neither landed on disk')
-  } finally {
-    stage.done()
-  }
+  assert.deepEqual(blank, { ok: false, code: 'empty-text' }, 'an empty sentence has nothing to record')
+  assert.deepEqual(odd, { ok: false, code: 'scope-unknown', detail: 'everywhere' }, 'an unknown scope puts itself into detail')
+  assert.deepEqual(instructionsOnDisk(stage.root), [], 'neither landed on disk')
 })
 
 test('A non-zero engine answer: ok is false, detail is its own sentence, the record unchanged', async () => {
-  const stage = await project()
-  try {
-    const gateway = new SuperworkerRecordsGateway(context(stage.root))
-    const outcome = await gateway.archiveInstruction('s1', '', 'i-nope')
+  const stage = await sharedRefusalProject()
+  const gateway = new SuperworkerRecordsGateway(context(stage.root))
+  const outcome = await gateway.archiveInstruction('s1', '', 'i-nope')
 
-    assert.equal(outcome.ok, false)
-    assert.equal(outcome.code, 'tool-refused')
-    assert.match(outcome.detail, /i-nope/u, 'the engine itself said which id: that sentence comes back as it was, no translation on its behalf')
-  } finally {
-    stage.done()
-  }
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.code, 'tool-refused')
+  assert.match(outcome.detail, /i-nope/u, 'the engine itself said which id: that sentence comes back as it was, no translation on its behalf')
 })
 
 test('Whether a value is legal is the engine\'s call: the sentence it refuses comes back as it was, nothing stays on disk', async () => {
-  const stage = await project()
-  try {
-    const gateway = new SuperworkerRecordsGateway(context(stage.root))
-    const outcome = await gateway.setConfig('s1', '', 'max_agents', '0')
+  const stage = await sharedRefusalProject()
+  const gateway = new SuperworkerRecordsGateway(context(stage.root))
+  const outcome = await gateway.setConfig('s1', '', 'max_agents', '0')
 
-    assert.equal(outcome.ok, false)
-    assert.equal(outcome.code, 'tool-refused')
-    assert.match(outcome.detail, /max_agents/u)
-    assert.match(outcome.detail, /positive integer/u, 'the engine\'s own verdict stays in detail as it was')
-    assert.equal(configOnDisk(stage.root).max_agents, undefined, 'not one character of the refused write went down')
-  } finally {
-    stage.done()
-  }
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.code, 'tool-refused')
+  assert.match(outcome.detail, /max_agents/u)
+  assert.match(outcome.detail, /positive integer/u, 'the engine\'s own verdict stays in detail as it was')
+  assert.equal(configOnDisk(stage.root).max_agents, undefined, 'not one character of the refused write went down')
 })
 
 test('An unregistered key is still handed over: this side keeps no allow-list, the engine refuses', async () => {
-  const stage = await project()
-  try {
-    const gateway = new SuperworkerRecordsGateway(context(stage.root))
-    const outcome = await gateway.setConfig('s1', '', 'spawner', 'dsh')
+  const stage = await sharedRefusalProject()
+  const gateway = new SuperworkerRecordsGateway(context(stage.root))
+  const outcome = await gateway.setConfig('s1', '', 'spawner', 'dsh')
 
-    assert.equal(outcome.ok, false)
-    assert.equal(outcome.code, 'tool-refused')
-    assert.match(outcome.detail, /spawner/u, 'the key name is in that sentence')
-    assert.equal(configOnDisk(stage.root).spawner, undefined, 'an unknown key never lands on disk')
-  } finally {
-    stage.done()
-  }
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.code, 'tool-refused')
+  assert.match(outcome.detail, /spawner/u, 'the key name is in that sentence')
+  assert.equal(configOnDisk(stage.root).spawner, undefined, 'an unknown key never lands on disk')
 })

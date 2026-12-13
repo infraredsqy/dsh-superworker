@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { isRecordError } from '../src/errors';
 import { open } from '../src/open';
 
@@ -18,16 +18,35 @@ let superworker: ReturnType<typeof open>;
 /** The seconds-form timestamp: 2026-…T…:…:…Z. */
 const SECONDS_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
+/**
+ * The pristine template, built once for the whole file: `init` writes the layout files and nothing
+ * else, and every one of them is a constant (no stamp, no path of the root), so a copy of this tree
+ * is byte for byte the tree `init` would land in a fresh root. Each case still gets a root of its
+ * own — a case that writes cannot reach the next one.
+ */
+let pristineRoot: string;
+let pristine: string;
+
+beforeAll(async () => {
+  pristineRoot = mkdtempSync(join(tmpdir(), 'superworker-cycle-cmd-pristine-'));
+  await open(pristineRoot).ledger.init();
+  pristine = join(pristineRoot, '.superworker');
+});
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'superworker-cycle-cmd-'));
+  cpSync(pristine, join(root, '.superworker'), { recursive: true });
   superworker = open(root);
-  return superworker.ledger.init();
 });
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
   root = undefined!;
   superworker = undefined!;
+});
+
+afterAll(() => {
+  rmSync(pristineRoot, { recursive: true, force: true });
 });
 
 async function addNode(title: string, options: { mode?: 'auto' | 'checkpoint' | 'manual'; dependsOn?: string } = {}) {

@@ -1,8 +1,8 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
@@ -22,22 +22,51 @@ const KIT = ['code', 'pipeline', 'file-split', 'issue', 'test-audit'] as const;
 
 let roots: string[] = [];
 
+/**
+ * The pristine template, built once for the whole file: one init-ed project carrying the shipped
+ * kit. `init` with a named preset lands constants only (no stamp, no path of the root), so a copy
+ * of its record tree is byte for byte what a fresh `init` would lay down.
+ */
+let templateRoot: string;
+
+beforeAll(async () => {
+  templateRoot = mkdtempSync(join(tmpdir(), 'superworker-config-describe-tpl-'));
+  const home = join(templateRoot, '_home');
+  mkdirSync(home, { recursive: true });
+  await open(templateRoot).ledger.init({ homeDir: home, preset: 'code' });
+  for (const name of KIT) cpSync(join(SHIPPED, name), join(templateRoot, 'plugins', name), { recursive: true });
+});
+
+afterAll(() => {
+  rmSync(templateRoot, { recursive: true, force: true });
+});
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-async function kitProject(): Promise<{ root: string; home: string }> {
+/**
+ * One project per case: the template's record tree copied in small, and the shipped kit read in
+ * place from the package. Only a case that lays its own plugin folder into `plugins/` (the guide
+ * carriers below) gets the kit copied beside it, so the folder holds both.
+ */
+async function kitProject(ownPlugins = false): Promise<{ root: string; home: string }> {
   const root = mkdtempSync(join(tmpdir(), 'superworker-config-describe-'));
   roots.push(root);
   const home = join(root, '_home');
   mkdirSync(home, { recursive: true });
-  await open(root).ledger.init({ homeDir: home, preset: 'code' });
-  for (const name of KIT) cpSync(join(SHIPPED, name), join(root, 'plugins', name), { recursive: true });
+  cpSync(join(templateRoot, '.superworker'), join(root, '.superworker'), { recursive: true });
+  if (ownPlugins) cpSync(join(templateRoot, 'plugins'), join(root, 'plugins'), { recursive: true });
   return { root, home };
 }
 
 function io(root: string, home: string, extra: Partial<WordsIO> = {}): WordsIO {
-  return { root, homeDir: home, pluginsDir: join(root, 'plugins'), ...extra };
+  return {
+    root,
+    homeDir: home,
+    pluginsDir: existsSync(join(root, 'plugins')) ? join(root, 'plugins') : SHIPPED,
+    ...extra,
+  };
 }
 
 /** One `config describe` line, answered the way the tool answers it. */
@@ -262,7 +291,7 @@ describe('the guides block', () => {
   });
 
   it('the {lang} path resolves wanted language first, falling back to what is on disk', async () => {
-    const { root, home } = await kitProject();
+    const { root, home } = await kitProject(true);
     guidePlugin(root, 'guidey', { 'docs/en/intro.md': '# intro (en)\n' });
     // The host's wanted language ('zh' here) names nothing on disk: the fallback answers.
     const wanted = (await askDescribe(root, home, [], { language: 'zh' })).stdout;
@@ -273,7 +302,7 @@ describe('the guides block', () => {
   });
 
   it('the wanted language is preferred when its file is on disk', async () => {
-    const { root, home } = await kitProject();
+    const { root, home } = await kitProject(true);
     guidePlugin(root, 'guidey', {
       'docs/zh/intro.md': '# intro (zh)\n',
       'docs/en/intro.md': '# intro (en)\n',
@@ -284,7 +313,7 @@ describe('the guides block', () => {
   });
 
   it('a when_knob on the guide itself gates it against the asked scope', async () => {
-    const { root, home } = await kitProject();
+    const { root, home } = await kitProject(true);
     guidePlugin(root, 'guidey', { 'docs/zh/intro.md': '# intro\n' }, 'code');
     const on = (await askDescribe(root, home)).stdout;
     expect(on).toContain('guidey/docs/zh/intro.md');

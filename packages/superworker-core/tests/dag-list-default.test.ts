@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
@@ -29,22 +29,27 @@ interface Fixture {
 
 let nodes: Fixture;
 
-function io(): WordsIO {
-  return { root, homeDir: join(root, '_home'), executor: new SimulatedExecutor(), openerAvailable: true };
-}
+/**
+ * The fixture graph, built once for the whole file: five nodes and their statuses are constants, so
+ * one real build stands as the template and every case starts from a copy of it — byte for byte the
+ * tree a fresh fixture build would land, without paying the writes again per case. A case that
+ * writes (a line coloring a node in, a history piling up) cannot reach the next one.
+ */
+let pristineRoot: string;
+let pristineRecords: string;
 
-beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'superworker-dag-list-'));
-  superworker = open(root);
-  await superworker.ledger.init();
-  const openOne = await superworker.ledger.dag.add({ title: 'an open node' });
-  const openTagged = await superworker.ledger.dag.add({ title: 'an open tagged node' });
-  const parked = await superworker.ledger.dag.add({ title: 'a parked node' });
-  const done = await superworker.ledger.dag.add({ title: 'a delivered node' });
-  const doneTagged = await superworker.ledger.dag.add({ title: 'a delivered tagged node' });
-  await superworker.ledger.dag.setStatus(parked.id, 'shelved');
-  await superworker.ledger.dag.setStatus(done.id, 'completed');
-  await superworker.ledger.dag.setStatus(doneTagged.id, 'completed');
+beforeAll(async () => {
+  pristineRoot = mkdtempSync(join(tmpdir(), 'superworker-dag-list-tpl-'));
+  const template = open(pristineRoot);
+  await template.ledger.init();
+  const openOne = await template.ledger.dag.add({ title: 'an open node' });
+  const openTagged = await template.ledger.dag.add({ title: 'an open tagged node' });
+  const parked = await template.ledger.dag.add({ title: 'a parked node' });
+  const done = await template.ledger.dag.add({ title: 'a delivered node' });
+  const doneTagged = await template.ledger.dag.add({ title: 'a delivered tagged node' });
+  await template.ledger.dag.setStatus(parked.id, 'shelved');
+  await template.ledger.dag.setStatus(done.id, 'completed');
+  await template.ledger.dag.setStatus(doneTagged.id, 'completed');
   nodes = {
     open: openOne.id,
     openTagged: openTagged.id,
@@ -52,12 +57,27 @@ beforeEach(async () => {
     done: done.id,
     doneTagged: doneTagged.id,
   };
+  pristineRecords = join(pristineRoot, '.superworker');
+});
+
+function io(): WordsIO {
+  return { root, homeDir: join(root, '_home'), executor: new SimulatedExecutor(), openerAvailable: true };
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'superworker-dag-list-'));
+  cpSync(pristineRecords, join(root, '.superworker'), { recursive: true });
+  superworker = open(root);
 });
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
   root = undefined!;
   superworker = undefined!;
+});
+
+afterAll(() => {
+  rmSync(pristineRoot, { recursive: true, force: true });
 });
 
 /** One word's answer, with the listing parsed off stdout. */

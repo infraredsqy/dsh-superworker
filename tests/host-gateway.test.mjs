@@ -57,6 +57,9 @@ const wired = await Promise.all([
   import('@deepseek-ai/dsh-typert-registry').then(() => true, () => false),
 ]).then((flags) => flags.every(Boolean))
 
+/* The shipped plugins' own declaration table is static for the whole file: read it once. */
+const knobsDeclared = declaredKnobs()
+
 /** Build a minimal record: a little content in each of the four files, enough for a reading to pick up; plus one session note. */
 function syntheticWorkspace({ note = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'superworker-gateway-'))
@@ -271,90 +274,85 @@ async function liveGateway(workspace, { records = workspace, sandbox = workspace
   }
 }
 
+/**
+ * One read-only stage for the endpoint cases that only read: one synthetic workspace and one live
+ * gateway, built on first use and stopped once at the end of the file (`after` below). A read never
+ * writes, so sharing the tree and the gateway cannot move what any of these cases judges. A case
+ * needing another fixture shape (a tree without session notes) or judging where a write landed
+ * keeps a stage of its own.
+ */
+let readStage = null
+async function sharedReadGateway() {
+  if (readStage === null) {
+    const root = syntheticWorkspace()
+    readStage = { root, ...(await liveGateway(root)) }
+  }
+  return readStage
+}
+
+after(() => {
+  if (readStage !== null) readStage.ctx.stop?.()
+})
+
 test('Every endpoint answers in source mode: the signature gate first, other errors aside', { skip: !wired }, async () => {
-  const root = syntheticWorkspace()
-  const { ctx, call } = await liveGateway(root)
-  try {
-    for (const method of ENDPOINTS) {
-      const answer = await call(method, {})
-      assert.notEqual(answer.code, 'gateway/signature-invalid', `${method}: the gateway judged the signature unreadable: ${String(answer.message)}`)
-      assert.notEqual(answer.code, 'gateway/invocation-unavailable', `${method} was not recognized by the gateway: ${String(answer.message)}`)
-    }
-  } finally {
-    await ctx.stop?.()
+  const { call } = await sharedReadGateway()
+  for (const method of ENDPOINTS) {
+    const answer = await call(method, {})
+    assert.notEqual(answer.code, 'gateway/signature-invalid', `${method}: the gateway judged the signature unreadable: ${String(answer.message)}`)
+    assert.notEqual(answer.code, 'gateway/invocation-unavailable', `${method} was not recognized by the gateway: ${String(answer.message)}`)
   }
 })
 
 test('The channel endpoint is a real stream: the gateway opens it as one and its first frame carries both halves', { skip: !wired }, async () => {
-  const root = syntheticWorkspace()
-  const { ctx, gateway } = await liveGateway(root)
+  const { root, gateway } = await sharedReadGateway()
   const peer = { signal: new AbortController().signal, principal: { kind: 'owner' } }
-  try {
-    /* Through the gateway's own stream opener, which is the only road a stream endpoint has: calling it
-     * as a plain call is refused by design, and that refusal is what proves the marker landed. */
-    const stream = await gateway.stream({ namespace: 'superworker', method: 'watch', args: { sessionId: 's1', workspaceRoot: '' }, peer })
-    const frames = []
-    for await (const frame of stream) {
-      frames.push(frame)
-      break
-    }
-    assert.equal(frames.length, 1, 'the channel sent no first frame')
-    assert.equal(frames[0].workspaceRoot, root)
-    assert.deepEqual(frames[0].reading.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'missing' })
-    assert.equal(frames[0].sessions.state, 'read', 'the frame carried no session half')
-    assert.equal(typeof frames[0].at, 'number')
-  } finally {
-    await ctx.stop?.()
+  /* Through the gateway's own stream opener, which is the only road a stream endpoint has: calling it
+   * as a plain call is refused by design, and that refusal is what proves the marker landed. */
+  const stream = await gateway.stream({ namespace: 'superworker', method: 'watch', args: { sessionId: 's1', workspaceRoot: '' }, peer })
+  const frames = []
+  for await (const frame of stream) {
+    frames.push(frame)
+    break
   }
+  assert.equal(frames.length, 1, 'the channel sent no first frame')
+  assert.equal(frames[0].workspaceRoot, root)
+  assert.deepEqual(frames[0].reading.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'missing' })
+  assert.equal(frames[0].sessions.state, 'read', 'the frame carried no session half')
+  assert.equal(typeof frames[0].at, 'number')
 })
 
 test('The read endpoint: the gateway reads the named workspace into a real reading', { skip: !wired }, async () => {
-  const root = syntheticWorkspace()
-  const { ctx, call } = await liveGateway(root)
-  try {
-    const answer = await call('read', { sessionId: 's1', workspaceRoot: '', options: {} })
-    assert.equal(answer.ok, true, String(answer.message))
-    assert.equal(answer.value.workspaceRoot, root)
-    assert.deepEqual(answer.value.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'missing' })
-    assert.deepEqual(Object.keys(answer.value.nodes), ['n-1'])
-    assert.equal(answer.value.cycles.length, 1)
-  } finally {
-    await ctx.stop?.()
-  }
+  const { root, call } = await sharedReadGateway()
+  const answer = await call('read', { sessionId: 's1', workspaceRoot: '', options: {} })
+  assert.equal(answer.ok, true, String(answer.message))
+  assert.equal(answer.value.workspaceRoot, root)
+  assert.deepEqual(answer.value.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'missing' })
+  assert.deepEqual(Object.keys(answer.value.nodes), ['n-1'])
+  assert.equal(answer.value.cycles.length, 1)
 })
 
 test('The read endpoint: the named root wins, wherever this session itself sits', { skip: !wired }, async () => {
-  const mine = syntheticWorkspace()
+  const { call } = await sharedReadGateway()
   const other = syntheticWorkspace()
-  const { ctx, call } = await liveGateway(mine)
-  try {
-    const answer = await call('read', { sessionId: 's1', workspaceRoot: other, options: {} })
-    assert.equal(answer.ok, true, String(answer.message))
-    assert.equal(answer.value.workspaceRoot, other)
-    assert.deepEqual(answer.value.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'missing' })
-  } finally {
-    await ctx.stop?.()
-  }
+  const answer = await call('read', { sessionId: 's1', workspaceRoot: other, options: {} })
+  assert.equal(answer.ok, true, String(answer.message))
+  assert.equal(answer.value.workspaceRoot, other)
+  assert.deepEqual(answer.value.sources, { nodes: 'read', cycles: 'read', instructions: 'read', issues: 'read', sparks: 'missing' })
 })
 
 test('The session-notes endpoint: the gateway carries the per-node notes under that layer back as they are', { skip: !wired }, async () => {
-  const root = syntheticWorkspace()
-  const { ctx, call } = await liveGateway(root)
-  try {
-    const answer = await call('readSessions', { sessionId: 's1', workspaceRoot: '' })
-    assert.equal(answer.ok, true, String(answer.message))
-    assert.equal(answer.value.workspaceRoot, root)
-    assert.equal(answer.value.state, 'read')
-    assert.deepEqual(Object.keys(answer.value.notes), ['n-1.json'])
-    assert.deepEqual(JSON.parse(answer.value.notes['n-1.json']), {
-      node: 'n-1',
-      v: 1,
-      discussion: [{ session: 'session-talk', at: '2026-10-01T00:00:00Z' }],
-      run: [{ session: 'session-run', at: '2026-10-02T00:00:00Z' }],
-    })
-  } finally {
-    await ctx.stop?.()
-  }
+  const { root, call } = await sharedReadGateway()
+  const answer = await call('readSessions', { sessionId: 's1', workspaceRoot: '' })
+  assert.equal(answer.ok, true, String(answer.message))
+  assert.equal(answer.value.workspaceRoot, root)
+  assert.equal(answer.value.state, 'read')
+  assert.deepEqual(Object.keys(answer.value.notes), ['n-1.json'])
+  assert.deepEqual(JSON.parse(answer.value.notes['n-1.json']), {
+    node: 'n-1',
+    v: 1,
+    discussion: [{ session: 'session-talk', at: '2026-10-01T00:00:00Z' }],
+    run: [{ session: 'session-run', at: '2026-10-02T00:00:00Z' }],
+  })
 })
 
 test('The session-notes endpoint: with that directory absent it answers empty, no throw', { skip: !wired }, async () => {
@@ -878,7 +876,7 @@ test('The three write endpoints and the two settings ones also answer through th
     assert.ok(Object.keys(listed.value.entries).length > 0, 'those lines parse into settings entries')
     assert.deepEqual(
       listed.value.entries['test_tier']?.options,
-      (await declaredKnobs())['test_tier']?.options,
+      (await knobsDeclared)['test_tier']?.options,
       'the declaration\'s candidates survive the wire: the panel reads them off this reading',
     )
     await call('setConfig', { sessionId: 's1', workspaceRoot: '', key: 'test_tier', value: 'minimal' })

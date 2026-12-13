@@ -1,7 +1,7 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createConductorNamespace, warningsOf } from '../src/conductor';
 import { readRouteSession, recordRouteSession } from '../src/sessions';
 import { makeLab, putSignal, stageCycle, type PluginLab } from './helpers/plugin-lab';
@@ -46,6 +46,36 @@ function putForkGrounds(
 const SINCE = '2020-01-01T00:00:02Z';
 const ROUND_ENDED_AT = '2020-01-01T00:00:03Z';
 
+/**
+ * The pristine drained scene, laid once for the whole file: the init-ed records with the work node
+ * completed and ticketed, the plain line staged, the config word down, the fork grounds in place,
+ * and the shipped plugin installed. Every one of these writes is a constant (the stamps are fixed
+ * dates; the tree carries no path of its root), so one copy per case is the scene `seeded` used to
+ * lay segment by segment — only what a case varies is written after the copy.
+ */
+let pristineRoot: string;
+
+beforeAll(async () => {
+  const lab = makeLab('sw-review-pristine-');
+  await lab.superworker.ledger.init({ preset: 'code' });
+  const work = (await lab.superworker.ledger.dag.add({ title: 'the work' })).id;
+  await lab.superworker.ledger.dag.setStatus(work, 'completed');
+  putSignal(lab.root, 'c1', work);
+  stageCycle(lab.root, 'c1', [work], { since: SINCE, nodes: [work], path: [] });
+  writeFileSync(
+    join(lab.root, '.superworker', 'config.json'),
+    JSON.stringify({ review_auto: 'on' }, null, 2),
+    'utf8',
+  );
+  putForkGrounds(lab, 'c1');
+  installShipped(lab);
+  pristineRoot = lab.root;
+});
+
+afterAll(() => {
+  rmSync(pristineRoot, { recursive: true, force: true });
+});
+
 function walkedPath(walked: readonly string[]) {
   return walked.map((node) => ({ node, started_at: null, ended_at: ROUND_ENDED_AT, result: 'completed' }));
 }
@@ -61,7 +91,7 @@ function closer(lab: PluginLab) {
   return createConductorNamespace(lab.root, undefined, { homeDir: lab.home });
 }
 
-/** Lay out a drained scene: an init-ed root, work the line walked, and the plugin installed. */
+/** Lay out a drained scene: the pristine copy, then the rounds and grounds this case varies. */
 async function seeded(
   prefix: string,
   options: {
@@ -73,8 +103,10 @@ async function seeded(
   } = {},
 ) {
   const lab = makeLab(prefix);
-  await lab.superworker.ledger.init({ preset: 'code' });
-  const work = (await lab.superworker.ledger.dag.add({ title: 'the work' })).id;
+  cpSync(join(pristineRoot, '.superworker'), join(lab.root, '.superworker'), { recursive: true });
+  cpSync(join(pristineRoot, 'plugins'), join(lab.root, 'plugins'), { recursive: true });
+  // The work node comes with the copy: its id on the copied graph is the one the whole scene names.
+  const work = (await lab.superworker.ledger.dag.list()).find((row) => row.title === 'the work')!.id;
   // The line's real shape below the ceiling: each review round is followed by the follow-up work it
   // added; the cell in hand is the ordinary work the drain judges last.
   const walked: string[] = [];
@@ -99,7 +131,8 @@ async function seeded(
     'utf8',
   );
   putForkGrounds(lab, 'c1', { fork: options.fork, anchor: options.anchor });
-  installShipped(lab);
+  // The template carries the default anchor; a case that states none lays none, so the copied file goes.
+  if (options.anchor === false) rmSync(join(lab.root, '.superworker', 'meta', 'routes', 'c1.json'), { force: true });
   return { lab, work, reviewIds: walked.filter((_, i) => i % 2 === 0) };
 }
 

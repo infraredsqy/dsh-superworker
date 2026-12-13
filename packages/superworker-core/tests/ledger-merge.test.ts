@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { runMergeDriver, type MergeDriverRequest } from '../src/ledgermerge/driver';
 import { open } from '../src/open';
 import { ledgerLockPath, recordPaths } from '../src/paths';
@@ -22,7 +22,7 @@ import { SLOW } from './helpers/slow';
  *
  * The byte-for-byte half replays `LEDGER_MERGE_CASES`: expected bytes collected from real
  * `git merge` runs (the rules are in that data file's header). This file only lays the three
- * sides into a temp project root, runs the driver and compares bytes; no process is started.
+ * sides beside a shared record root, runs the driver and compares bytes; no process is started.
  * The other describe blocks pin the merge rules themselves.
  */
 
@@ -31,15 +31,27 @@ const EOL = '\n';
 
 let root: string;
 
-beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'superworker-merge-'));
+/**
+ * One init-ed record root for the whole read-only half: the driver only reads the marks init lays
+ * (the write gate) and writes the side files beside them, so these cases share one tree instead of
+ * paying mkdtemp + init + rmSync each. A case that writes lays a root of its own over this (the
+ * two describes below), and a case that needs a bare tree already makes its own.
+ */
+let sharedRoot: string;
+
+beforeAll(async () => {
+  sharedRoot = mkdtempSync(join(tmpdir(), 'superworker-merge-shared-'));
   // init lays the marks that act as the driver's write gate (same shape as git's `.superworker`).
-  await open(root).ledger.init();
+  await open(sharedRoot).ledger.init();
 });
 
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
-  root = undefined!;
+beforeEach(() => {
+  root = sharedRoot;
+});
+
+afterAll(() => {
+  rmSync(sharedRoot, { recursive: true, force: true });
+  sharedRoot = undefined!;
 });
 
 /** One driver reading: the exit code, the words, and how `%A` finally looks. */
@@ -243,6 +255,18 @@ describe('one side has no such file', () => {
  * where the side file should be reproduces exactly that failure family.
  */
 describe('a side that is present but unreadable: exit 2, a line on stderr, not a byte written', () => {
+  // This describe plants a directory where a side file should be, so it writes: each case lays a
+  // root of its own instead of sharing the read-only one.
+  let ownRoot: string;
+  beforeEach(() => {
+    ownRoot = mkdtempSync(join(tmpdir(), 'superworker-merge-unread-'));
+    root = ownRoot;
+  });
+  afterEach(() => {
+    rmSync(ownRoot, { recursive: true, force: true });
+    ownRoot = undefined!;
+  });
+
   const ideas = JSON.stringify(
     {
       nodes: {
@@ -964,6 +988,19 @@ describe('the tables: one reading of a list-or-mapping shape', () => {
  * landing spot.
  */
 describe('the writing half of the driver: the record lock and the default landing spot', () => {
+  // These cases write into the record tree itself (the lock, a nested init), so each lays a root
+  // of its own over the shared one — init-ed, or the write gate stops the driver before the lock.
+  let ownRoot: string;
+  beforeEach(async () => {
+    ownRoot = mkdtempSync(join(tmpdir(), 'superworker-merge-write-'));
+    await open(ownRoot).ledger.init();
+    root = ownRoot;
+  });
+  afterEach(() => {
+    rmSync(ownRoot, { recursive: true, force: true });
+    ownRoot = undefined!;
+  });
+
   const nodeA = 'aaaaaaaa-1111-4111-8111-111111111111';
   const nodeB = 'bbbbbbbb-2222-4222-8222-222222222222';
 
