@@ -510,7 +510,8 @@ async function recoverCell(
     budgets = new BoundedMap<string, CellRecovery>(PER_ROOT_STATE_CAP)
     recoveryBudgets.set(ctx, budgets)
   }
-  const key = `${cycle}/${node}`
+  const cellLabel = `${cycle}/${node}`
+  const key = `${root}\0${cellLabel}`
   const spent = budgets.get(key) ?? { attempts: 0, modelIndex: 0 }
   const redispatchOnAntigravity = (stage: string, model: string | undefined): Promise<ExternalJudgeOutcome> =>
     chained(async () => {
@@ -518,10 +519,10 @@ async function recoverCell(
         const handle = dispatchHandleOf(ctx, sessionId, root)
         await handle.ledger.cycles.retry(cycle, node, { drop: true })
         const receipt = await handle.conductor.dispatch({ cycle, node, ...(model === undefined ? {} : { model }) })
-        logLineOf(ctx, 'info', `dispatch relay recovery ${key}: ${stage} — the cell re-dispatched (${receipt.action})`)
+        logLineOf(ctx, 'info', `dispatch relay recovery ${cellLabel}: ${stage} — the cell re-dispatched (${receipt.action})`)
         return 'settled'
       } catch (error) {
-        logLineOf(ctx, 'warn', `dispatch relay recovery ${key}: ${stage} refused — ${messageOf(error)}`)
+        logLineOf(ctx, 'warn', `dispatch relay recovery ${cellLabel}: ${stage} refused — ${messageOf(error)}`)
         return 'refused'
       }
     })
@@ -539,17 +540,17 @@ async function recoverCell(
   logLineOf(
     ctx,
     'warn',
-    `dispatch relay recovery ${key}: antigravity recovery spent (${limit} same-model retries, ${spent.modelIndex}/${models.length} fallback models; terminationReason=${RETRYABLE_TERMINATION_REASON}${summary}) — falling back to this host's own adapter`,
+    `dispatch relay recovery ${cellLabel}: antigravity recovery spent (${limit} same-model retries, ${spent.modelIndex}/${models.length} fallback models; terminationReason=${RETRYABLE_TERMINATION_REASON}${summary}) — falling back to this host's own adapter`,
   )
   return chained(async () => {
     try {
       const handle = dispatchHandleOf(ctx, sessionId, root, dshExecutorOf(ctx, sessionId, root))
       await handle.ledger.cycles.retry(cycle, node, { drop: true })
       await handle.conductor.dispatch({ cycle, node })
-      logLineOf(ctx, 'info', `dispatch relay recovery ${key}: opened on this host's own adapter`)
+      logLineOf(ctx, 'info', `dispatch relay recovery ${cellLabel}: opened on this host's own adapter`)
       return 'settled'
     } catch (error) {
-      logLineOf(ctx, 'warn', `dispatch relay recovery ${key}: the local fallback refused — ${messageOf(error)}`)
+      logLineOf(ctx, 'warn', `dispatch relay recovery ${cellLabel}: the local fallback refused — ${messageOf(error)}`)
       return 'refused'
     }
   })

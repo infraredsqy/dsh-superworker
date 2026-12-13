@@ -961,3 +961,33 @@ test('The routed dispatch with an unattended policy runs without a preflight wor
     failedRig.cleanup()
   }
 })
+
+test('recoveryBudgets are scoped per workspaceRoot so two workspaces with the same cycle/node do not share retry budgets', async () => {
+  const rig = errorRig(
+    { dispatchHost: 'antigravity', antigravityErrorRetryLimit: 1, antigravityErrorBackoffMs: 0, antigravityFallbackModels: [] },
+    { delay: async () => {} },
+  )
+  const rootB = rigRecordRoot(['n-1'])
+  writeFileSync(
+    join(rig.machine.deps.homedir(), '.gemini', 'config', 'projects', 'proj-2.json'),
+    JSON.stringify({ id: 'proj-2', projectResources: { resources: [{ gitFolder: { folderUri: fileUriOfAg(realpathSync(rootB)) } }] } }),
+  )
+  try {
+    await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
+    /* Spend rig.root's 1 retry, then hit DSH fallback on the second error. */
+    assert.equal(await judgeExternalStop(rig.ctx, 'conv-a1', rig.root, 'c-1', { terminationReason: 'ERROR' }, 'n-1'), 'settled')
+    assert.equal(rig.machine.createdCount(), 2, 'rootA used its 1 antigravity retry')
+    assert.equal(await judgeExternalStop(rig.ctx, 'conv-a2', rig.root, 'c-1', { terminationReason: 'ERROR' }, 'n-1'), 'settled')
+    assert.equal(rig.agents.created.length, 1, 'rootA fell back to DSH once its own retry was spent')
+
+    /* rootB has the exact same cycle/node ("c-1/n-1") on the same ctx, but must still have its own 1 antigravity retry. */
+    await dispatchCell(rig.ctx, 'caller', rootB, 'c-1', 'n-1')
+    const countBefore = rig.machine.createdCount()
+    assert.equal(await judgeExternalStop(rig.ctx, 'conv-b1', rootB, 'c-1', { terminationReason: 'ERROR' }, 'n-1'), 'settled')
+    assert.equal(rig.machine.createdCount(), countBefore + 1, 'rootB kept its own antigravity retry budget')
+    assert.equal(rig.agents.created.length, 1, 'rootB did not prematurely fall back to DSH')
+  } finally {
+    rmSync(rootB, { recursive: true, force: true })
+    rig.cleanup()
+  }
+})

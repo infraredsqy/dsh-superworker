@@ -124,13 +124,8 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.antigravityApprovalHandling]: live(
       z.union([...ANTIGRAVITY_APPROVAL_HANDLINGS]).default(PANEL_PREF_DEFAULTS.antigravityApprovalHandling),
     ),
-    /* The bounded recovery chain an ERROR-terminated Antigravity round walks: same-model retries,
-     * then the fallback model list, then this host's own adapter. No range on the two numbers on
-     * purpose — a hand-edited document naming any number must still load, and the reading side
-     * (`antigravityErrorRetryLimitOf` / `antigravityErrorBackoffMsOf` in `src/host/seams.ts`)
-     * floors a negative at zero and answers the factory for a value this build cannot read, the
-     * same rule `configWidth` above is read under. The model list is loose for the same reason:
-     * the reading side keeps only the non-empty `provider/model` words it can spell. */
+    /* The model list is loose for the same reason: the reading side keeps only the non-empty
+     * Antigravity model IDs it can spell. */
     [PANEL_PREF_FIELDS.antigravityErrorRetryLimit]: live(
       z.number().default(PANEL_PREF_DEFAULTS.antigravityErrorRetryLimit),
     ),

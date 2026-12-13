@@ -216,8 +216,11 @@ const METADATA_COMMAND = 'get-conversation-metadata'
 /** The key the preflight searches the metadata answer for, at any depth. */
 const POLICY_KEY = 'commandExecutionPolicy'
 
+/** The live LS terminal auto-execution key (authoritative in Antigravity `staticConfig`). */
+const AUTO_EXECUTION_POLICY_KEY = 'autoExecutionPolicy'
+
 /** How deep the policy search descends into the metadata answer before it gives up looking. */
-const POLICY_SEARCH_DEPTH_CAP = 6
+const POLICY_SEARCH_DEPTH_CAP = 12
 
 /**
  * The policies this module knows as unattended — a session on one runs its commands without ever
@@ -226,7 +229,11 @@ const POLICY_SEARCH_DEPTH_CAP = 6
  * approval (said out loud, never silently), so an unknown future word fails loud rather than
  * letting a node hang. This list is the one place to extend.
  */
-export const UNATTENDED_COMMAND_POLICIES: readonly string[] = ['TURBO']
+export const UNATTENDED_COMMAND_POLICIES: readonly string[] = [
+  'TURBO',
+  'CASCADE_COMMANDS_AUTO_EXECUTION_EAGER',
+  'JETSKI_MODE_TURBO',
+]
 
 /**
  * The default loopback HTTP seam: plain `node:http`, `agent: false`, one request one socket. This
@@ -394,7 +401,7 @@ function runHiddenChild(command: string, args: readonly string[], options?: Chil
     }
     const timer = setTimeout(() => {
       child.kill()
-      finish({ code: null, stdout, stderr: `${stderr}send-message timed out after ${SEND_TIMEOUT_MS}ms`.trim() })
+      finish({ code: null, stdout, stderr: `${stderr}${args[0] ?? command} timed out after ${SEND_TIMEOUT_MS}ms`.trim() })
     }, SEND_TIMEOUT_MS)
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (text: string) => {
@@ -799,13 +806,16 @@ export function conversationIdsOfList(listText: string): readonly string[] {
 }
 
 /**
- * The `commandExecutionPolicy` a metadata answer carries, read tolerantly: the key is searched to
- * a bounded depth — top level first, then nested records, then arrays — and a value that is not a
- * plain string is read through the wrapper fields a policy object could carry (`policy`, `value`,
- * `mode`). A key that is present but empty is a reading too — the machine records "no explicit
- * policy" as `""`, and the preflight, not this reader, decides what an empty word is worth. An
- * answer without the key, an unparseable body, or a value that is not a string is `undefined`:
- * the preflight says so and degrades, it never invents a policy word.
+ * The command execution policy a metadata answer carries, read tolerantly up to
+ * {@link POLICY_SEARCH_DEPTH_CAP}:
+ * 1. `autoExecutionPolicy` (non-empty string or wrapped `{ policy | value | mode }`): the
+ *    authoritative terminal auto-execution policy in live Antigravity `staticConfig` (at depth 9).
+ * 2. `activeTags` containing a `jetski_mode_*` tag (e.g. `jetski_mode_turbo`) when
+ *    `autoExecutionPolicy` is absent.
+ * 3. `commandExecutionPolicy` (including `""` when present as empty string — the machine records
+ *    "no explicit policy" as `""`, and the preflight decides what an empty word is worth).
+ * An answer without any of these keys, an unparseable body, or `staticConfig: null` returns
+ * `undefined`: the preflight says so and degrades, never inventing a policy word.
  */
 export function commandPolicyOf(metadataText: string): string | undefined {
   let parsed: unknown
@@ -814,21 +824,15 @@ export function commandPolicyOf(metadataText: string): string | undefined {
   } catch {
     return undefined
   }
-  return policyValueIn(parsed, 0)
+  const autoPolicy = nonEmptyPolicyByKey(parsed, AUTO_EXECUTION_POLICY_KEY, 0)
+  if (autoPolicy !== undefined) return autoPolicy
+  const jetskiTag = jetskiModeTagIn(parsed, 0)
+  if (jetskiTag !== undefined) return jetskiTag
+  return policyValueIn(parsed, POLICY_KEY, 0)
 }
 
-/** One level of the policy search (see {@link commandPolicyOf}). */
-function policyValueIn(node: unknown, depth: number): string | undefined {
-  if (depth > POLICY_SEARCH_DEPTH_CAP || node === null || typeof node !== 'object') return undefined
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      const hit = policyValueIn(item, depth + 1)
-      if (hit !== undefined) return hit
-    }
-    return undefined
-  }
-  const record = node as Record<string, unknown>
-  const direct = record[POLICY_KEY]
+/** Extract a string policy word from a direct string or `{ policy | value | mode }` wrapper. */
+function readPolicyField(direct: unknown): string | undefined {
   if (typeof direct === 'string') return direct.trim()
   if (direct !== null && typeof direct === 'object') {
     for (const field of ['policy', 'value', 'mode'] as const) {
@@ -836,8 +840,74 @@ function policyValueIn(node: unknown, depth: number): string | undefined {
       if (typeof held === 'string') return held.trim()
     }
   }
+  return undefined
+}
+
+/** Search `node` up to {@link POLICY_SEARCH_DEPTH_CAP} for a non-empty policy under `key`. */
+function nonEmptyPolicyByKey(node: unknown, key: string, depth: number): string | undefined {
+  if (depth > POLICY_SEARCH_DEPTH_CAP || node === null || typeof node !== 'object') return undefined
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const hit = nonEmptyPolicyByKey(item, key, depth + 1)
+      if (hit !== undefined) return hit
+    }
+    return undefined
+  }
+  const record = node as Record<string, unknown>
+  if (key in record) {
+    const val = readPolicyField(record[key])
+    if (val !== undefined && val.length > 0) return val
+  }
   for (const child of Object.values(record)) {
-    const hit = policyValueIn(child, depth + 1)
+    const hit = nonEmptyPolicyByKey(child, key, depth + 1)
+    if (hit !== undefined) return hit
+  }
+  return undefined
+}
+
+/** Search `node` up to {@link POLICY_SEARCH_DEPTH_CAP} for an `activeTags` entry starting with `jetski_mode_`. */
+function jetskiModeTagIn(node: unknown, depth: number): string | undefined {
+  if (depth > POLICY_SEARCH_DEPTH_CAP || node === null || typeof node !== 'object') return undefined
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const hit = jetskiModeTagIn(item, depth + 1)
+      if (hit !== undefined) return hit
+    }
+    return undefined
+  }
+  const record = node as Record<string, unknown>
+  const tags = record['activeTags']
+  if (Array.isArray(tags)) {
+    for (const tag of tags) {
+      if (typeof tag === 'string' && tag.trim().toLowerCase().startsWith('jetski_mode_')) {
+        return tag.trim()
+      }
+    }
+  }
+  for (const child of Object.values(record)) {
+    const hit = jetskiModeTagIn(child, depth + 1)
+    if (hit !== undefined) return hit
+  }
+  return undefined
+}
+
+/** One level of the policy search (see {@link commandPolicyOf}). */
+function policyValueIn(node: unknown, key: string, depth: number): string | undefined {
+  if (depth > POLICY_SEARCH_DEPTH_CAP || node === null || typeof node !== 'object') return undefined
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const hit = policyValueIn(item, key, depth + 1)
+      if (hit !== undefined) return hit
+    }
+    return undefined
+  }
+  const record = node as Record<string, unknown>
+  if (key in record) {
+    const val = readPolicyField(record[key])
+    if (val !== undefined) return val
+  }
+  for (const child of Object.values(record)) {
+    const hit = policyValueIn(child, key, depth + 1)
     if (hit !== undefined) return hit
   }
   return undefined

@@ -274,7 +274,7 @@ export const PANEL_PREF_DEFAULTS = {
    * the upstream hook's knock (its own timeout is five seconds), so a backoff at or past that would
    * answer every knock as a timeout. Zero waits nothing. */
   antigravityErrorBackoffMs: 2_000,
-  /* The model routes tried in order once the same-model retries are spent, in the ecosystem's own
-   * `provider/model` spelling. Empty (the factory) is a chain of one: retries, then this host. */
+  /* The model routes tried in order once the same-model retries are spent, in Antigravity's own
+   * bare model ID spelling (e.g. `flash`, `gemini-4-hydrogen-tiered-high`). Empty (the factory) is a chain of one: retries, then this host. */
   antigravityFallbackModels: [] as readonly string[],
 } as const

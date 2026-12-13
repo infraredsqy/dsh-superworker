@@ -508,8 +508,8 @@ test('the policy reader finds commandExecutionPolicy tolerantly, and the unatten
     for (let level = 0; level < levels; level += 1) node = `{"l${level}":${node}}`
     return node
   }
-  assert.equal(commandPolicyOf(deep(6)), 'deep', 'the search reaches its depth bound')
-  assert.equal(commandPolicyOf(deep(7)), undefined, 'and stops there rather than walking forever')
+  assert.equal(commandPolicyOf(deep(12)), 'deep', 'the search reaches its depth bound')
+  assert.equal(commandPolicyOf(deep(13)), undefined, 'and stops there rather than walking forever')
   assert.deepEqual(
     conversationIdsOfList('{"conversations":[{"id":"c-1"},{"conversationId":"c-2"},{"conversation":{"id":"c-3"}},{"nope":true}]}'),
     ['c-1', 'c-2', 'c-3'],
@@ -517,11 +517,93 @@ test('the policy reader finds commandExecutionPolicy tolerantly, and the unatten
   )
   assert.deepEqual(conversationIdsOfList('{"conversations":[]}'), [], 'an empty hub names none')
   assert.deepEqual(conversationIdsOfList('garbage'), [], 'an unparseable list names none')
-  assert.deepEqual([...UNATTENDED_COMMAND_POLICIES], ['TURBO'], 'the unattended set is the measured vocabulary, spelled once')
+  assert.deepEqual(
+    [...UNATTENDED_COMMAND_POLICIES],
+    ['TURBO', 'CASCADE_COMMANDS_AUTO_EXECUTION_EAGER', 'JETSKI_MODE_TURBO'],
+    'the unattended set is the measured vocabulary, spelled once',
+  )
   assert.equal(isUnattendedCommandPolicy('TURBO'), true)
   assert.equal(isUnattendedCommandPolicy('  turbo '), true, 'case and padding do not change the word')
+  assert.equal(isUnattendedCommandPolicy('CASCADE_COMMANDS_AUTO_EXECUTION_EAGER'), true)
+  assert.equal(isUnattendedCommandPolicy('jetski_mode_turbo'), true)
   assert.equal(isUnattendedCommandPolicy('request-review'), false)
+  assert.equal(isUnattendedCommandPolicy('CASCADE_COMMANDS_AUTO_EXECUTION_OFF'), false)
   assert.equal(isUnattendedCommandPolicy('SOMETHING_NEW'), false, 'an unknown word is not waved through as unattended')
+
+  const realEagerMetadata = JSON.stringify({
+    response: {
+      conversationMetadata: {
+        metadata: {
+          staticConfig: {
+            commandExecutionPolicy: 'sandbox',
+            activeTags: ['jetski_mode_turbo'],
+            cascadeConfig: {
+              plannerConfig: {
+                toolConfig: {
+                  runCommand: {
+                    autoCommandConfig: {
+                      autoExecutionPolicy: 'CASCADE_COMMANDS_AUTO_EXECUTION_EAGER',
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  assert.equal(
+    commandPolicyOf(realEagerMetadata),
+    'CASCADE_COMMANDS_AUTO_EXECUTION_EAGER',
+    'real LS metadata prioritizes depth-9 autoExecutionPolicy over commandExecutionPolicy="sandbox"',
+  )
+  assert.equal(isUnattendedCommandPolicy(commandPolicyOf(realEagerMetadata) ?? ''), true)
+
+  const realOffMetadata = JSON.stringify({
+    response: {
+      conversationMetadata: {
+        metadata: {
+          staticConfig: {
+            commandExecutionPolicy: 'sandbox',
+            cascadeConfig: {
+              plannerConfig: {
+                toolConfig: {
+                  runCommand: {
+                    autoCommandConfig: {
+                      autoExecutionPolicy: 'CASCADE_COMMANDS_AUTO_EXECUTION_OFF',
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  assert.equal(commandPolicyOf(realOffMetadata), 'CASCADE_COMMANDS_AUTO_EXECUTION_OFF')
+  assert.equal(isUnattendedCommandPolicy(commandPolicyOf(realOffMetadata) ?? ''), false)
+
+  const tagOnlyMetadata = JSON.stringify({
+    response: {
+      conversationMetadata: {
+        metadata: {
+          staticConfig: {
+            commandExecutionPolicy: 'sandbox',
+            activeTags: ['jetski_mode_turbo'],
+          },
+        },
+      },
+    },
+  })
+  assert.equal(commandPolicyOf(tagOnlyMetadata), 'jetski_mode_turbo')
+  assert.equal(isUnattendedCommandPolicy(commandPolicyOf(tagOnlyMetadata) ?? ''), true)
+
+  const nullStaticConfig = JSON.stringify({
+    response: { conversationMetadata: { metadata: { staticConfig: null } } },
+  })
+  assert.equal(commandPolicyOf(nullStaticConfig), undefined, 'staticConfig: null safe-degrades as unreadable')
 })
 
 test('stop answers the contract\'s not-carried refusal, naming the verb', async () => {
