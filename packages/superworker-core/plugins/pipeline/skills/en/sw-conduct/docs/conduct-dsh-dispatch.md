@@ -1,7 +1,7 @@
 # DSH Dispatch Chain (Conduct Pipeline)
 
 > For session-facing procedures, see [`close-and-handoff.md`](close-and-handoff.md) (close-out and `advance`) and [`startup.md`](startup.md) (manual start-up).
-> This reference documents **why the chain is structured this way** and **how to troubleshoot failures**. On the default route only three components participate: the panel relay (`src/host/relay.ts`), the native session opener (`src/host/executor.ts`), and the engine dispatcher (`packages/superworker-core/src/conductor.ts`); when the `dispatchHost` routing knob names the external harness, the relay opens through the external harness adapter (`src/host/antigravity-adapter.ts`) instead, and completions come back to the same judge through the external stop bridge (`src/host/stop-bridge.ts`). There is no external spawner script and no step builds a CLI `argv`.
+> This reference documents **why the chain is structured this way** and **how to troubleshoot failures**. On the default route only three components participate: the panel relay (`src/host/relay.ts`), the native session opener (`src/host/executor.ts`), and the engine dispatcher (`packages/superworker-core/src/conductor.ts`); when the `dispatchHost` routing knob names the external harness, the relay opens through the external harness adapter (`src/host/antigravity-adapter/`) instead, and completions come back to the same judge through the external stop bridge (`src/host/stop-bridge.ts`). There is no external spawner script and no step builds a CLI `argv`.
 
 ## 1. Who Opens the Session
 

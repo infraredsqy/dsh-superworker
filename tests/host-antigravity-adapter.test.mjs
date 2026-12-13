@@ -23,18 +23,15 @@ import http from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
+import { antigravityAdapterOf } from '../src/host/antigravity-adapter/adapter.ts'
+import { conversationRunState, conversationIdsOfList } from '../src/host/antigravity-adapter/hub.ts'
+import { batchTargetOfText, defaultAntigravityDeps, loopbackRequest } from '../src/host/antigravity-adapter/machine.ts'
 import {
-  antigravityAdapterOf,
-  batchTargetOfText,
   commandPolicyOf,
-  conversationRunState,
-  conversationIdsOfList,
-  defaultAntigravityDeps,
   isUnattendedCommandPolicy,
-  loopbackRequest,
-  projectIdForRoot,
   UNATTENDED_COMMAND_POLICIES,
-} from '../src/host/antigravity-adapter.ts'
+} from '../src/host/antigravity-adapter/preflight.ts'
+import { projectIdForRoot } from '../src/host/antigravity-adapter/project.ts'
 import { antigravityApprovalHandlingOf, antigravityLaunchCommandOf } from '../src/host/seams.ts'
 
 /** One hub discovery file's content: pid doubles as the port number, so stubs stay readable. */

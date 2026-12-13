@@ -53,7 +53,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { open, type Executor } from 'superworker-core'
-import { antigravityAdapterOf } from './antigravity-adapter.ts'
+import { antigravityAdapterOf } from './antigravity-adapter/adapter.ts'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { dshAdapterOf, type SessionOpenOutcome } from './dsh-adapter.ts'
 import type { RecordRefusalCode } from './failure.ts'

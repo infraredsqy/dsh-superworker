@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
-import { defaultAntigravityDeps, loopbackRequest } from '../src/host/antigravity-adapter.ts'
+import { defaultAntigravityDeps, loopbackRequest } from '../src/host/antigravity-adapter/machine.ts'
 import { dispatchCell, installRelay } from '../src/host/relay.ts'
 import {
   antigravityErrorBackoffMsOf,

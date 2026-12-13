@@ -1,7 +1,7 @@
 # DSH 派发链（conduct 管线）
 
 > 面向会话的操作指引见 [`close-and-handoff.md`](close-and-handoff.md)（收尾与 `advance` 动作）和 [`startup.md`](startup.md)（手动开局）。
-> 本文件记录**设计原因**与**故障排查**，供定位派发问题时对照。默认路由下整条派发链仅涉及三个模块：面板接力（`src/host/relay.ts`）、原生会话启动器（`src/host/executor.ts`）与引擎派发入口（`packages/superworker-core/src/conductor.ts`）；路由旋钮 `dispatchHost` 指向外部宿主时，接力改走外部宿主适配器（`src/host/antigravity-adapter.ts`），完成通知经外部停止桥（`src/host/stop-bridge.ts`）送回同一个判定。不存在外部 spawner 脚本，也没有任何步骤拼接 CLI `argv`。
+> 本文件记录**设计原因**与**故障排查**，供定位派发问题时对照。默认路由下整条派发链仅涉及三个模块：面板接力（`src/host/relay.ts`）、原生会话启动器（`src/host/executor.ts`）与引擎派发入口（`packages/superworker-core/src/conductor.ts`）；路由旋钮 `dispatchHost` 指向外部宿主时，接力改走外部宿主适配器（`src/host/antigravity-adapter/`），完成通知经外部停止桥（`src/host/stop-bridge.ts`）送回同一个判定。不存在外部 spawner 脚本，也没有任何步骤拼接 CLI `argv`。
 
 ## 1. 会话由谁启动
 

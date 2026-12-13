@@ -36,15 +36,9 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import {
-  conversationRunState,
-  defaultAntigravityDeps,
-  discoverHub,
-  discoverSidecar,
-  type AntigravityDeps,
-  sidecarSessionPhase,
-  sidecarSessionState,
-} from './antigravity-adapter.ts'
+import { conversationRunState, discoverHub } from './antigravity-adapter/hub.ts'
+import { defaultAntigravityDeps, type AntigravityDeps } from './antigravity-adapter/machine.ts'
+import { discoverSidecar, sidecarSessionPhase, sidecarSessionState } from './antigravity-adapter/sidecar.ts'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { judgeExternalStop, type ExternalStopNotice } from './relay.ts'
 import { boundedErrorTextOf, dispatchHostOf, logLineOf, messageOf } from './seams.ts'
