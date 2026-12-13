@@ -32,10 +32,12 @@ import type { AgentOptions, AgentRegistry } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { AgentToolSource } from './agent-tools.ts'
 import {
+  ANTIGRAVITY_APPROVAL_HANDLINGS,
   DISPATCH_HOSTS,
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
   PLUGGABLE_PLUGIN_IDS,
+  type AntigravityApprovalHandling,
   type DispatchHost,
   type PluggablePluginId,
 } from './settings-fields.ts'
@@ -991,6 +993,24 @@ export function antigravityLaunchCommandOf(config: unknown): string | undefined 
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
   return trimmed.length > 0 ? trimmed : undefined
+}
+
+/**
+ * What a dispatch does when the Antigravity preflight reads a `commandExecutionPolicy` that needs
+ * a manual approval, read loosely off the line's resolved settings the way {@link dispatchHostOf}
+ * reads its knob: the volatile unwrap first, then a word the value set spells. Anything else — no
+ * settings object, a field this build does not spell, an unknown word — answers the factory
+ * `warn`: a document this build cannot read must never choose the strict refusal on its own.
+ */
+export function antigravityApprovalHandlingOf(config: unknown): AntigravityApprovalHandling {
+  if (config === null || typeof config !== 'object') return PANEL_PREF_DEFAULTS.antigravityApprovalHandling
+  const held = (config as Record<string, unknown>)[PANEL_PREF_FIELDS.antigravityApprovalHandling]
+  const value = held !== null && typeof held === 'object' && typeof (held as { get?: unknown }).get === 'function'
+    ? (held as { get: () => unknown }).get()
+    : held
+  return ANTIGRAVITY_APPROVAL_HANDLINGS.includes(value as AntigravityApprovalHandling)
+    ? (value as AntigravityApprovalHandling)
+    : PANEL_PREF_DEFAULTS.antigravityApprovalHandling
 }
 
 /**

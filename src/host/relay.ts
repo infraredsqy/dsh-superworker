@@ -48,7 +48,16 @@ import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { dshAdapterOf, type SessionOpenOutcome } from './dsh-adapter.ts'
 import type { RecordRefusalCode } from './failure.ts'
 import type { ExternalStopHandle } from './stop-bridge.ts'
-import { antigravityLaunchCommandOf, busOf, dispatchHostOf, disabledPluginsOf, logLineOf, messageOf, workspaceRootOf } from './seams.ts'
+import {
+  antigravityApprovalHandlingOf,
+  antigravityLaunchCommandOf,
+  busOf,
+  dispatchHostOf,
+  disabledPluginsOf,
+  logLineOf,
+  messageOf,
+  workspaceRootOf,
+} from './seams.ts'
 import { shippedPluginsDir } from './skill-paths.ts'
 
 /** The engine handle one dispatch-side call reads: `open`'s own answer, read off the open itself so this file carries no second name for it. */
@@ -122,11 +131,15 @@ export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceR
   const bridge = stopBridges.get(ctx)
   const config = relayConfigs.get(ctx)
   const launchCommand = antigravityLaunchCommandOf(config)
+  const approvalHandling = antigravityApprovalHandlingOf(config)
   const adapter = dispatchHostOf(config) === 'antigravity'
     ? antigravityAdapterOf({
         workspaceRoot,
         ...(bridge?.adapterDeps === undefined ? {} : { deps: bridge.adapterDeps }),
         ...(launchCommand === undefined ? {} : { launchCommand }),
+        approvalHandling,
+        /* The preflight's warning lines are the host's log: structured, one line each, warn level. */
+        logWarn: (line) => logLineOf(ctx, 'warn', line),
       })
     : dshAdapterOf(ctx, sessionId, workspaceRoot, (session, cycle) => remember(session, workspaceRoot, cycle))
   return {

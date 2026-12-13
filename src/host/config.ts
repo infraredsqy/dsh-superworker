@@ -7,6 +7,7 @@
  */
 import type { Schema, Schemastery } from '@deepseek-ai/schemastery'
 import {
+  ANTIGRAVITY_APPROVAL_HANDLINGS,
   DISPATCH_HOSTS,
   LEGACY_LAST_TABS,
   MAP_LENS_BASES,
@@ -114,6 +115,14 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
      * launching a desktop app on a word nobody wrote is the one thing the schema must not cause. */
     [PANEL_PREF_FIELDS.antigravityLaunchCommand]: live(
       z.string().default(PANEL_PREF_DEFAULTS.antigravityLaunchCommand),
+    ),
+    /* What a dispatch does when the Antigravity preflight reads a commandExecutionPolicy that
+     * needs a manual approval. A hand-edited document naming a word this build does not spell
+     * still loads: the reading side (`antigravityApprovalHandlingOf` in `src/host/seams.ts`)
+     * answers the factory `warn` for it — a broken word must never choose the strict refusal on
+     * the reader's behalf. */
+    [PANEL_PREF_FIELDS.antigravityApprovalHandling]: live(
+      z.union([...ANTIGRAVITY_APPROVAL_HANDLINGS]).default(PANEL_PREF_DEFAULTS.antigravityApprovalHandling),
     ),
   })
 }

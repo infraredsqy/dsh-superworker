@@ -119,6 +119,7 @@ export const PANEL_PREF_FIELDS = {
   configWidth: 'configWidth',
   dispatchHost: 'dispatchHost',
   antigravityLaunchCommand: 'antigravityLaunchCommand',
+  antigravityApprovalHandling: 'antigravityApprovalHandling',
 } as const
 
 /**
@@ -129,6 +130,17 @@ export const DISPATCH_HOSTS = ['dsh', 'antigravity'] as const
 
 /** One routing word, as the schema and the loose reader both spell it. */
 export type DispatchHost = (typeof DISPATCH_HOSTS)[number]
+
+/**
+ * What a dispatch does when the Antigravity preflight reads a `commandExecutionPolicy` that is not
+ * an unattended one — a session that will sit on a manual command-approval the pipeline can never
+ * answer. `warn` (the factory) says so in the host log and dispatches anyway; `refuse` says so and
+ * refuses the dispatch, so a stalled cell never opens at all.
+ */
+export const ANTIGRAVITY_APPROVAL_HANDLINGS = ['warn', 'refuse'] as const
+
+/** One handling word, as the schema and the loose reader both spell it. */
+export type AntigravityApprovalHandling = (typeof ANTIGRAVITY_APPROVAL_HANDLINGS)[number]
 
 /** The six views, ordered as the row of tabs. */
 export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'issue', 'notes', 'spark', 'config']
@@ -239,4 +251,11 @@ export const PANEL_PREF_DEFAULTS = {
    * so the offline refusal — "start the Antigravity desktop app first" — stays the whole answer
    * until the person writes the command down. */
   antigravityLaunchCommand: '',
+  /* What a dispatch does when the Antigravity preflight finds the session's commandExecutionPolicy
+   * demands a manual approval the pipeline can never give. `warn` is the factory: the risk is made
+   * loud in the host log, but an unattended pipeline the person pointed at Antigravity still runs —
+   * refusing every such dispatch by default would turn a missing preset into silent dead graph
+   * nodes. `refuse` is the strict word for a deployment that would rather not open the cell at
+   * all. Both spellings act only on the Antigravity route; the factory DSH path never asks. */
+  antigravityApprovalHandling: 'warn',
 } as const

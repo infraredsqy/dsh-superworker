@@ -9,7 +9,7 @@
  * seam, the project mapping's containment and its explicit miss, the create-and-read flow's
  * headers and body, the contract's verb set — `open`, the guarded rework wake, the zero-token
  * transcript usage, the not-carried stop — and the optional offline pull-up's launch-then-poll —
- * never an LS envelope snapshot.
+ * and the dispatch preflight's policy readings — never an LS envelope snapshot.
  *
  *   node --test tests/
  */
@@ -21,12 +21,17 @@ import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import {
   antigravityAdapterOf,
+  batchTargetOfText,
+  commandPolicyOf,
   conversationRunState,
+  conversationIdsOfList,
   defaultAntigravityDeps,
+  isUnattendedCommandPolicy,
   loopbackRequest,
   projectIdForRoot,
+  UNATTENDED_COMMAND_POLICIES,
 } from '../src/host/antigravity-adapter.ts'
-import { antigravityLaunchCommandOf } from '../src/host/seams.ts'
+import { antigravityApprovalHandlingOf, antigravityLaunchCommandOf } from '../src/host/seams.ts'
 
 /** One hub discovery file's content: pid doubles as the port number, so stubs stay readable. */
 const hubBody = (port, overrides = {}) => ({
@@ -488,6 +493,37 @@ test('conversationRunState maps the LS vocabulary, CANCELLING before RUNNING', a
   }
 })
 
+test('the policy reader finds commandExecutionPolicy tolerantly, and the unattended set stays the measured one', () => {
+  assert.equal(commandPolicyOf('{"commandExecutionPolicy":"TURBO"}'), 'TURBO')
+  assert.equal(commandPolicyOf('{"conversation":{"effectiveConfig":{"commandExecutionPolicy":"request-review"}}}'), 'request-review', 'a nested key is found')
+  assert.equal(commandPolicyOf('{"commandExecutionPolicy":{"policy":"TURBO"}}'), 'TURBO', 'a policy object is read through its value fields')
+  assert.equal(commandPolicyOf('{"list":[{"commandExecutionPolicy":{"mode":"TURBO"}}]}'), 'TURBO', 'arrays are walked too')
+  assert.equal(commandPolicyOf('not json at all'), undefined, 'an unparseable body names no policy')
+  assert.equal(commandPolicyOf('{"model":"gemini","skills":[]}'), undefined, 'an answer without the key names no policy')
+  assert.equal(commandPolicyOf('{"commandExecutionPolicy":""}'), '', 'a present-but-empty value is a reading — the machine records "no explicit policy" as the empty word')
+  assert.equal(commandPolicyOf('{"commandExecutionPolicy":"   "}'), '', 'a blank value reads the same way')
+  assert.equal(commandPolicyOf('{"commandExecutionPolicy":{"policy":""}}'), '', 'the wrapper fields read an empty word too')
+  const deep = (levels) => {
+    let node = '{"commandExecutionPolicy":"deep"}'
+    for (let level = 0; level < levels; level += 1) node = `{"l${level}":${node}}`
+    return node
+  }
+  assert.equal(commandPolicyOf(deep(6)), 'deep', 'the search reaches its depth bound')
+  assert.equal(commandPolicyOf(deep(7)), undefined, 'and stops there rather than walking forever')
+  assert.deepEqual(
+    conversationIdsOfList('{"conversations":[{"id":"c-1"},{"conversationId":"c-2"},{"conversation":{"id":"c-3"}},{"nope":true}]}'),
+    ['c-1', 'c-2', 'c-3'],
+    'the list reader takes the envelope spellings it knows and skips the rest',
+  )
+  assert.deepEqual(conversationIdsOfList('{"conversations":[]}'), [], 'an empty hub names none')
+  assert.deepEqual(conversationIdsOfList('garbage'), [], 'an unparseable list names none')
+  assert.deepEqual([...UNATTENDED_COMMAND_POLICIES], ['TURBO'], 'the unattended set is the measured vocabulary, spelled once')
+  assert.equal(isUnattendedCommandPolicy('TURBO'), true)
+  assert.equal(isUnattendedCommandPolicy('  turbo '), true, 'case and padding do not change the word')
+  assert.equal(isUnattendedCommandPolicy('request-review'), false)
+  assert.equal(isUnattendedCommandPolicy('SOMETHING_NEW'), false, 'an unknown word is not waved through as unattended')
+})
+
 test('stop answers the contract\'s not-carried refusal, naming the verb', async () => {
   const place = hubHome({})
   try {
@@ -520,15 +556,16 @@ test('wake sends the rework-marked message through the app CLI, carrying the hub
     const adapter = antigravityAdapterOf({ workspaceRoot: root, deps })
     const answer = await adapter.wake({ sessionId: 'conv-1' }, 'fix the failing test and re-report')
     assert.deepEqual(answer, { ok: true, reading: undefined })
-    assert.equal(sent.length, 1, 'exactly one send rode the CLI')
+    assert.equal(sent.length, 2, 'the preflight metadata read, then the send: two CLI children, no more')
+    assert.deepEqual(sent[0].args, ['get-conversation-metadata', 'conv-1'], 'the preflight reads this conversation\'s own metadata first')
     const cliPath = join(place.home, '.gemini', 'antigravity', 'bin', process.platform === 'win32' ? 'agentapi.bat' : 'agentapi')
-    assert.equal(sent[0].command, cliPath, 'the send runs the app-installed CLI, not a guess on PATH')
-    assert.deepEqual(sent[0].args.slice(0, 2), ['send-message', 'conv-1'], 'a plain send-message to the conversation')
-    const content = sent[0].args[2]
+    assert.equal(sent[1].command, cliPath, 'the send runs the app-installed CLI, not a guess on PATH')
+    assert.deepEqual(sent[1].args.slice(0, 2), ['send-message', 'conv-1'], 'a plain send-message to the conversation')
+    const content = sent[1].args[2]
     assert.ok(content.includes('[superworker rework]'), `the delivered text states its origin: ${content}`)
     assert.ok(content.includes('fix the failing test and re-report'), 'the instruction itself rides whole')
-    assert.equal(sent[0].options.env.ANTIGRAVITY_LS_ADDRESS, '127.0.0.1:4', 'the CLI is addressed by the hub\'s own port')
-    assert.equal(sent[0].options.env.ANTIGRAVITY_CSRF_TOKEN, 'tok-4', 'and carries the hub\'s own token')
+    assert.equal(sent[1].options.env.ANTIGRAVITY_LS_ADDRESS, '127.0.0.1:4', 'the CLI is addressed by the hub\'s own port')
+    assert.equal(sent[1].options.env.ANTIGRAVITY_CSRF_TOKEN, 'tok-4', 'and carries the hub\'s own token')
     assert.deepEqual(calls.map(trailOf), [
       '4/healthz',
       '4/product.v1.ConversationService/ListConversations',
@@ -630,6 +667,252 @@ test('wake refuses an offline hub, a missing CLI, a failed send, and a blank mes
   } finally {
     place.restore()
     bare.restore()
+  }
+})
+
+test('open preflights the standing policy: TURBO passes in silence, an approval policy warns and still dispatches', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeCli(place.home)
+    const named = { status: 200, text: '{"conversations":[{"id":"conv-standing"}]}' }
+    const cli = []
+    const warnings = []
+    const turbo = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, ListConversations: named },
+      run: async (command, args) => {
+        cli.push(args)
+        return { code: 0, stdout: '{"commandExecutionPolicy":"TURBO"}', stderr: '' }
+      },
+    })
+    const turboAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: turbo.deps, logWarn: (line) => warnings.push(line) })
+    assert.deepEqual(await turboAdapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }), { sessionId: 'conv-9', host: 'antigravity' })
+    assert.deepEqual(cli, [['get-conversation-metadata', 'conv-standing']], 'the standing preset is read off the conversation the hub names')
+    assert.deepEqual(warnings, [], 'an unattended policy is not worth a line')
+    assert.ok(turbo.calls.some((call) => call.url.endsWith('CreateConversation')), 'the create went out')
+
+    const warned = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, ListConversations: named },
+      run: async () => ({ code: 0, stdout: '{"commandExecutionPolicy":"request-review"}', stderr: '' }),
+    })
+    const warnLines = []
+    const warnedAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: warned.deps, logWarn: (line) => warnLines.push(line) })
+    assert.deepEqual(await warnedAdapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }), { sessionId: 'conv-9', host: 'antigravity' }, 'the factory handling dispatches anyway')
+    assert.equal(warnLines.length, 1, 'one structured warning, not a flood')
+    assert.ok(warnLines[0].includes('commandExecutionPolicy="request-review"'), `the policy word is named: ${warnLines[0]}`)
+    assert.ok(warnLines[0].includes('requires-manual-approval') && warnLines[0].includes('handling=warn'), `the reading and the handling are named: ${warnLines[0]}`)
+    assert.ok(warnLines[0].includes('cell=c1/n1'), `the cell is named: ${warnLines[0]}`)
+    assert.ok(warned.calls.some((call) => call.url.endsWith('CreateConversation')), 'the create still went out')
+
+    /* The empty word is the shape the machine records "no explicit policy" with: the query did
+     * not fail, but it names no effective value to judge — so it rides the safe-degrade road, in
+     * warn handling and in refuse handling alike (the refusal is for policies, not for machines
+     * that said nothing). */
+    const empty = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, ListConversations: named },
+      run: async () => ({ code: 0, stdout: '{"staticConfig":{"commandExecutionPolicy":""}}', stderr: '' }),
+    })
+    const emptyLines = []
+    const emptyAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: empty.deps, logWarn: (line) => emptyLines.push(line) })
+    assert.deepEqual(await emptyAdapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }), { sessionId: 'conv-9', host: 'antigravity' }, 'the empty word is a warning, never a block')
+    assert.equal(emptyLines.length, 1)
+    assert.ok(emptyLines[0].includes('commandExecutionPolicy=""') && emptyLines[0].includes('safe degrade'), `the empty word degrades as such: ${emptyLines[0]}`)
+    assert.ok(emptyLines[0].includes('no explicit policy'), `the empty word's meaning is said: ${emptyLines[0]}`)
+    assert.ok(empty.calls.some((call) => call.url.endsWith('CreateConversation')), 'warn handling dispatched')
+
+    const emptyRefuseLines = []
+    const emptyRefuse = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, ListConversations: named },
+      run: async () => ({ code: 0, stdout: '{"staticConfig":{"commandExecutionPolicy":""}}', stderr: '' }),
+    })
+    const emptyRefuseAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: emptyRefuse.deps, approvalHandling: 'refuse', logWarn: (line) => emptyRefuseLines.push(line) })
+    assert.deepEqual(
+      await emptyRefuseAdapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }),
+      { sessionId: 'conv-9', host: 'antigravity' },
+      'refuse handling still lets an empty word through: it refuses policies, not silences',
+    )
+    assert.equal(emptyRefuseLines.length, 1, 'one degrade warning in refuse handling too')
+    assert.ok(emptyRefuseLines[0].includes('safe degrade'), `the degrade is said under refuse as well: ${emptyRefuseLines[0]}`)
+    assert.ok(emptyRefuse.calls.some((call) => call.url.endsWith('CreateConversation')), 'refuse handling dispatched too: zero refusals on the empty word')
+  } finally {
+    place.restore()
+  }
+})
+
+test('open with refuse handling refuses an approval-requiring policy before any create', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeCli(place.home)
+    const warnings = []
+    const { deps, calls } = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, ListConversations: { status: 200, text: '{"conversations":[{"id":"conv-standing"}]}' } },
+      run: async () => ({ code: 0, stdout: '{"commandExecutionPolicy":"request-review"}', stderr: '' }),
+    })
+    const adapter = antigravityAdapterOf({ workspaceRoot: root, deps, approvalHandling: 'refuse', logWarn: (line) => warnings.push(line) })
+    await assert.rejects(adapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }), (error) => {
+      assert.ok(error.message.startsWith('approval-required: '), `the refusal names its kind first: ${error.message}`)
+    assert.ok(error.message.includes('"request-review"'), `the policy word rides: ${error.message}`)
+      assert.ok(error.message.includes('antigravityApprovalHandling'), `the way out is named: ${error.message}`)
+      return true
+    })
+    assert.equal(calls.some((call) => call.url.endsWith('CreateConversation')), false, 'nothing was created')
+    assert.ok(warnings.some((line) => line.includes('handling=refuse')), `the refusal was said in the log too: ${warnings.join(' | ')}`)
+  } finally {
+    place.restore()
+  }
+})
+
+test('open degrades safely when the policy cannot be read at all', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeCli(place.home)
+    /* An empty hub list: nothing exists to read the standing preset off. */
+    const bareLines = []
+    const bare = rig({ home: place.home, ports: ALIVE_PORTS, map: ALIVE_MAP })
+    const bareAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: bare.deps, logWarn: (line) => bareLines.push(line) })
+    assert.deepEqual(await bareAdapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }), { sessionId: 'conv-9', host: 'antigravity' })
+    assert.equal(bareLines.length, 1, 'the unreadable reading is said once')
+    assert.ok(bareLines[0].includes('asked=none') && bareLines[0].includes('safe degrade'), `the degrade is said as such: ${bareLines[0]}`)
+    assert.ok(bare.calls.some((call) => call.url.endsWith('CreateConversation')), 'the dispatch went out anyway')
+
+    /* The CLI answers a failure: same degrade, the failure's own words ride as the detail. */
+    const named = { status: 200, text: '{"conversations":[{"id":"conv-standing"}]}' }
+    const failLines = []
+    const failing = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, ListConversations: named },
+      run: async () => ({ code: 1, stdout: '', stderr: 'connection refused' }),
+    })
+    const failingAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: failing.deps, logWarn: (line) => failLines.push(line) })
+    assert.deepEqual(await failingAdapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }), { sessionId: 'conv-9', host: 'antigravity' })
+    assert.equal(failLines.length, 1)
+    assert.ok(failLines[0].includes('get-conversation-metadata answered 1') && failLines[0].includes('safe degrade'), `the failure is the detail: ${failLines[0]}`)
+
+    /* The CLI cannot start at all — still no throw out of open. */
+    const throwLines = []
+    const throwing = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, ListConversations: named },
+      run: async () => {
+        throw new Error('spawn ENOENT')
+      },
+    })
+    const throwingAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: throwing.deps, logWarn: (line) => throwLines.push(line) })
+    assert.deepEqual(await throwingAdapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }), { sessionId: 'conv-9', host: 'antigravity' })
+    assert.ok(throwLines[0].includes('could not run') && throwLines[0].includes('safe degrade'), `a thrown child is a degrade too: ${throwLines[0]}`)
+
+    /* An answer without the key: degrade, never a guessed policy. */
+    const keylessLines = []
+    const keyless = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, ListConversations: named },
+      run: async () => ({ code: 0, stdout: '{"model":"gemini"}', stderr: '' }),
+    })
+    const keylessAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: keyless.deps, logWarn: (line) => keylessLines.push(line) })
+    assert.deepEqual(await keylessAdapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }), { sessionId: 'conv-9', host: 'antigravity' })
+    assert.ok(keylessLines[0].includes('named no commandExecutionPolicy'), `the absent key is named: ${keylessLines[0]}`)
+  } finally {
+    place.restore()
+  }
+})
+
+test('wake preflights the target conversation: an approval policy warns and sends, or refuses when the handling says refuse', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeCli(place.home)
+    writeTranscript(place.home, 'conv-1', [{ input_tokens: 1 }])
+    const idle = { status: 200, text: '{"state":{"runState":"RUN_STATE_IDLE"}}' }
+    const warns = []
+    const sent = []
+    const warningRig = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, GetConversation: idle },
+      run: async (command, args) => {
+        sent.push(args)
+        return args[0] === 'get-conversation-metadata'
+          ? { code: 0, stdout: '{"commandExecutionPolicy":"request-review"}', stderr: '' }
+          : { code: 0, stdout: '{}', stderr: '' }
+      },
+    })
+    const warningAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: warningRig.deps, logWarn: (line) => warns.push(line) })
+    assert.deepEqual(await warningAdapter.wake({ sessionId: 'conv-1' }, 'go'), { ok: true, reading: undefined }, 'the factory handling sends anyway')
+    assert.deepEqual(sent[0], ['get-conversation-metadata', 'conv-1'], 'the target\'s own metadata is read first')
+    assert.deepEqual(sent[1].slice(0, 2), ['send-message', 'conv-1'], 'then the send rides')
+    assert.equal(warns.length, 1, 'one warning for the approval policy')
+    assert.ok(
+      warns[0].includes('wake') && warns[0].includes('commandExecutionPolicy="request-review"') && warns[0].includes('handling=warn'),
+      `the wake warning names the door and the word: ${warns[0]}`,
+    )
+
+    const refuseLines = []
+    const refused = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, GetConversation: idle },
+      run: async () => ({ code: 0, stdout: '{"commandExecutionPolicy":"request-review"}', stderr: '' }),
+    })
+    const refusedAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: refused.deps, approvalHandling: 'refuse', logWarn: (line) => refuseLines.push(line) })
+    const answer = await refusedAdapter.wake({ sessionId: 'conv-1' }, 'go')
+    assert.ok(!answer.ok && answer.code === 'verb-refused' && answer.detail.includes('approval-required'), `the wake is refused by the handling: ${JSON.stringify(answer)}`)
+    assert.ok(refuseLines.some((line) => line.includes('handling=refuse')), 'the refusal was said in the log too')
+
+    const turboLines = []
+    const turboSent = []
+    const turbo = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, GetConversation: idle },
+      run: async (command, args) => {
+        turboSent.push(args)
+        return args[0] === 'get-conversation-metadata'
+          ? { code: 0, stdout: '{"commandExecutionPolicy":"TURBO"}', stderr: '' }
+          : { code: 0, stdout: '{}', stderr: '' }
+      },
+    })
+    const turboAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: turbo.deps, logWarn: (line) => turboLines.push(line) })
+    assert.deepEqual(await turboAdapter.wake({ sessionId: 'conv-1' }, 'go'), { ok: true, reading: undefined })
+    assert.deepEqual(turboLines, [], 'TURBO passes in silence')
+    assert.equal(turboSent.length, 2, 'the read and the send, nothing held back')
+
+    /* The empty word rides the safe-degrade road at the wake verb too — even under refuse
+     * handling, which refuses policies, not machines that said nothing. */
+    const emptySent = []
+    const emptyLines = []
+    const empty = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, GetConversation: idle },
+      run: async (command, args) => {
+        emptySent.push(args)
+        return args[0] === 'get-conversation-metadata'
+          ? { code: 0, stdout: '{"staticConfig":{"commandExecutionPolicy":""}}', stderr: '' }
+          : { code: 0, stdout: '{}', stderr: '' }
+      },
+    })
+    const emptyAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: empty.deps, approvalHandling: 'refuse', logWarn: (line) => emptyLines.push(line) })
+    assert.deepEqual(await emptyAdapter.wake({ sessionId: 'conv-1' }, 'go'), { ok: true, reading: undefined }, 'refuse handling still sends on the empty word')
+    assert.equal(emptySent.length, 2, 'the read and the send rode')
+    assert.equal(emptyLines.length, 1, 'one degrade warning')
+    assert.ok(emptyLines[0].includes('safe degrade') && emptyLines[0].includes('commandExecutionPolicy=""'), `the empty word's degrade is said: ${emptyLines[0]}`)
+  } finally {
+    place.restore()
   }
 })
 
@@ -791,6 +1074,37 @@ test('the seam reads the launch command loosely: absent, blank, wrapped and fore
     'app.exe --flag',
     'the command arrives trimmed, whole with its arguments',
   )
+})
+
+test('the approval-handling seam reads loosely: absent, wrapped and foreign values all say the factory warn', () => {
+  assert.equal(antigravityApprovalHandlingOf(undefined), 'warn')
+  assert.equal(antigravityApprovalHandlingOf(null), 'warn')
+  assert.equal(antigravityApprovalHandlingOf({}), 'warn')
+  assert.equal(antigravityApprovalHandlingOf({ antigravityApprovalHandling: 'warn' }), 'warn')
+  assert.equal(antigravityApprovalHandlingOf({ antigravityApprovalHandling: 'refuse' }), 'refuse', 'the strict word reads through')
+  assert.equal(
+    antigravityApprovalHandlingOf({ antigravityApprovalHandling: { get: () => 'refuse' } }),
+    'refuse',
+    'a schema-wrapped field answers through its getter',
+  )
+  assert.equal(antigravityApprovalHandlingOf({ antigravityApprovalHandling: 'some-future-word' }), 'warn', 'a word this build does not spell answers the factory')
+  assert.equal(antigravityApprovalHandlingOf({ antigravityApprovalHandling: 42 }), 'warn')
+})
+
+test('the windows batch wrapper resolves to the executable it names, its fixed words riding in front', () => {
+  assert.deepEqual(
+    batchTargetOfText('@echo off\r\n"C:\\apps\\ls.exe" agentapi %*\r\n'),
+    { file: 'C:\\apps\\ls.exe', fixedArgs: ['agentapi'] },
+    'the shape the app ships: one quoted executable, one fixed word, then %*',
+  )
+  assert.deepEqual(
+    batchTargetOfText('"C:\\tools\\x.cmd" --flag --other %*'),
+    { file: 'C:\\tools\\x.cmd', fixedArgs: ['--flag', '--other'] },
+    'several fixed words all ride',
+  )
+  assert.deepEqual(batchTargetOfText('"C:\\apps\\ls.exe"'), { file: 'C:\\apps\\ls.exe', fixedArgs: [] }, 'a bare executable line carries no fixed words')
+  assert.equal(batchTargetOfText('@echo off\r\necho hello\r\n'), undefined, 'a wrapper naming no quoted executable has no direct target')
+  assert.equal(batchTargetOfText(''), undefined, 'an empty wrapper has no target either')
 })
 
 test('loopback requests reach 127.0.0.1 with a full proxy environment pointed elsewhere', async () => {

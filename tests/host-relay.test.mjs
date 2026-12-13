@@ -16,13 +16,15 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
+import { defaultAntigravityDeps } from '../src/host/antigravity-adapter.ts'
 import { open } from 'superworker-core'
 import { dispatchCell, installRelay, trackedExecutorOf } from '../src/host/relay.ts'
+import { installStopBridge } from '../src/host/stop-bridge.ts'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { fakeAgents } from './helpers/agents-registry.mjs'
@@ -632,5 +634,154 @@ test('Parallel cycles: two cycles running side by side relay independently by th
   } finally {
     installOff()
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+/* ── the Antigravity route's preflight wiring: the dispatch rides the relay's adapter seams, the
+ *    handling knob read off the line's settings decides the ending, and the structured warning
+ *    lands in the host's log. The machine is stand-ins (a temp home, a stub loopback seam, a stub
+ *    CLI child), so no case reads this machine's own `~/.gemini`. ── */
+
+/** `file://` spelling of a plain path — the URI form the project configs carry. */
+function fileUriOfAg(path) {
+  const slashed = path.split(sep).join('/')
+  return `file://${slashed.startsWith('/') ? '' : '/'}${slashed}`
+}
+
+/** A temp home holding one alive Antigravity hub (pid 4 on port 4) and the project claiming `folder`. */
+function agHome(folder) {
+  const home = mkdtempSync(join(tmpdir(), 'superworker-relay-ag-'))
+  const daemon = join(home, '.gemini', 'antigravity', 'daemon')
+  const projectDir = join(home, '.gemini', 'config', 'projects')
+  const bin = join(home, '.gemini', 'antigravity', 'bin')
+  mkdirSync(daemon, { recursive: true })
+  mkdirSync(projectDir, { recursive: true })
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(daemon, 'hub_4.json'), JSON.stringify({ pid: 4, httpPort: 4, csrfToken: 'tok-4' }))
+  utimesSync(join(daemon, 'hub_4.json'), new Date(4000), new Date(4000))
+  writeFileSync(join(bin, process.platform === 'win32' ? 'agentapi.bat' : 'agentapi'), 'cli\r\n')
+  writeFileSync(
+    join(projectDir, 'proj-1.json'),
+    JSON.stringify({ id: 'proj-1', projectResources: { resources: [{ gitFolder: { folderUri: fileUriOfAg(folder) } }] } }),
+  )
+  return { home, restore: () => rmSync(home, { recursive: true, force: true }) }
+}
+
+/**
+ * The Antigravity machine as stubs: the loopback seam answers a live hub whose list names
+ * `conv-standing`, each create mints `conv-<n>` in arrival order, and the CLI child (the metadata
+ * road) answers whatever `metadata` says for the policy read. Every call — HTTP and CLI — is
+ * recorded, the CLI ones under a `cli://` URL, so a case can count both.
+ */
+function agMachine({ home, metadata }) {
+  const calls = []
+  let created = 0
+  const request = async (url, init = {}) => {
+    calls.push({ url, init })
+    if (url.endsWith('/healthz')) return { status: 200, text: '{"status":"ok"}' }
+    if (url.endsWith('ListConversations')) return { status: 200, text: '{"conversations":[{"id":"conv-standing"}]}' }
+    if (url.endsWith('CreateConversation')) {
+      created += 1
+      return { status: 200, text: JSON.stringify({ id: `conv-${created}` }) }
+    }
+    return { status: 404, text: `unexpected ${url}` }
+  }
+  const deps = {
+    ...defaultAntigravityDeps(),
+    homedir: () => home,
+    pidIsAlive: () => true,
+    listeningPorts: async () => new Map([[4, [4]]]),
+    request,
+    runHidden: async (_command, args) => {
+      calls.push({ url: `cli://${args[0]}`, init: { args } })
+      return metadata(args)
+    },
+  }
+  return { deps, calls, createdCount: () => created }
+}
+
+/** The approval-requiring metadata answer, as the CLI would spell the policy it read. */
+const approvalMetadata = () => ({ code: 0, stdout: JSON.stringify({ commandExecutionPolicy: 'request-review' }), stderr: '' })
+
+/** One routed rig: the record root, the stand-in machine, the bridge (armed by the knob) and the relay carrying its seat. */
+function agRig(config, metadata = approvalMetadata) {
+  const root = rigRecordRoot(['n-1'])
+  const agents = fakeAgents()
+  const host = context({ root, agents, config })
+  const place = agHome(realpathSync(root))
+  const machine = agMachine({ home: place.home, metadata })
+  const bridge = installStopBridge(host.ctx, config, { antigravityDeps: machine.deps })
+  const installOff = installRelay(host.ctx, config, bridge)
+  const cleanup = () => {
+    installOff()
+    bridge.dispose()
+    place.restore()
+    rmSync(root, { recursive: true, force: true })
+  }
+  return { root, agents, ctx: host.ctx, warnings: host.warnings, machine, cleanup }
+}
+
+test('The routed dispatch carries the preflight: the factory warn handling dispatches anyway and says so in the host log', async () => {
+  const rig = agRig({ dispatchHost: 'antigravity' })
+  try {
+    const outcome = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
+    assert.equal(outcome.ok, true, JSON.stringify(outcome))
+    assert.equal(outcome.session, 'conv-1', 'the external host minted the session')
+    assert.equal(rig.agents.created.length, 0, 'no session of this host is built for an external cell')
+    assert.equal(rig.machine.createdCount(), 1, 'the create went out: warn handling dispatches anyway')
+    const said = rig.warnings.filter((line) => line.includes('antigravity dispatch preflight'))
+    assert.equal(said.length, 1, 'one structured preflight warning reached the host log')
+    assert.ok(
+      said[0].includes('commandExecutionPolicy="request-review"') && said[0].includes('handling=warn'),
+      `the warning names the word and the handling: ${said[0]}`,
+    )
+    assert.ok(existsSync(claimPath(rig.root, 'c-1', 'n-1')), 'the claim lands as any dispatch would')
+  } finally {
+    rig.cleanup()
+  }
+})
+
+test('The routed dispatch with refuse handling turns an approval-requiring policy into a refused dispatch: no create, no claim', async () => {
+  const rig = agRig({ dispatchHost: 'antigravity', antigravityApprovalHandling: 'refuse' })
+  try {
+    const outcome = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.code, 'dispatch-refused')
+    assert.ok((outcome.detail ?? '').includes('approval-required'), `the refusal names its kind: ${outcome.detail}`)
+    assert.ok((outcome.detail ?? '').includes('"request-review"'), `the policy word rides: ${outcome.detail}`)
+    assert.equal(rig.machine.createdCount(), 0, 'nothing was created')
+    assert.equal(rig.agents.created.length, 0, 'no session anywhere')
+    assert.ok(!existsSync(claimPath(rig.root, 'c-1', 'n-1')), 'no session, no claim')
+    const said = rig.warnings.filter((line) => line.includes('antigravity dispatch preflight'))
+    assert.ok(said.some((line) => line.includes('handling=refuse')), `the refusal was said in the log too: ${said.join(' | ')}`)
+  } finally {
+    rig.cleanup()
+  }
+})
+
+test('The routed dispatch with an unattended policy runs without a preflight word, and an unreadable one degrades to allow', async () => {
+  const turboRig = agRig({ dispatchHost: 'antigravity' }, () => ({ code: 0, stdout: JSON.stringify({ commandExecutionPolicy: 'TURBO' }), stderr: '' }))
+  try {
+    const outcome = await dispatchCell(turboRig.ctx, 'caller', turboRig.root, 'c-1', 'n-1')
+    assert.equal(outcome.ok, true, JSON.stringify(outcome))
+    assert.equal(turboRig.machine.createdCount(), 1, 'TURBO dispatches')
+    assert.equal(
+      turboRig.warnings.filter((line) => line.includes('antigravity dispatch preflight')).length,
+      0,
+      'an unattended policy is not worth a line',
+    )
+  } finally {
+    turboRig.cleanup()
+  }
+  const failedRig = agRig({ dispatchHost: 'antigravity' }, () => ({ code: 1, stdout: '', stderr: 'connection refused' }))
+  try {
+    const outcome = await dispatchCell(failedRig.ctx, 'caller', failedRig.root, 'c-1', 'n-1')
+    assert.equal(outcome.ok, true, `an unreadable policy is a safe degrade, not a refusal: ${JSON.stringify(outcome)}`)
+    assert.equal(failedRig.machine.createdCount(), 1, 'the degrade let the dispatch through')
+    const said = failedRig.warnings.filter((line) => line.includes('antigravity dispatch preflight'))
+    assert.equal(said.length, 1, 'the degrade was said once')
+    assert.ok(said[0].includes('safe degrade') && said[0].includes('connection refused'), `the degrade names its reason: ${said[0]}`)
+  } finally {
+    failedRig.cleanup()
   }
 })

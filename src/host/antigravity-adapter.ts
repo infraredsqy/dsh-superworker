@@ -54,13 +54,30 @@
  * through it (hidden child, no console window) and poll discovery on an interval inside a bounded
  * timeout; the poll *is* the `/healthz` road, every round re-walking the same validation chain.
  * With no command configured the offline refusal above stays the whole answer.
+ *
+ * Every dispatch this adapter lets through first walks one permission preflight (the B4 guard):
+ * before a conversation is created — and before a rework message is dropped into one — the adapter
+ * reads the `commandExecutionPolicy` in force through the app's own `agentapi
+ * get-conversation-metadata` road. A new session inherits the person's preset, and no conversation
+ * exists yet to ask, so `open` reads the policy off a conversation the hub's list already names —
+ * the validation walk's own `ListConversations` answer, no second call; `wake` asks the target
+ * conversation's own metadata, which is the exact fact. A policy the module knows as unattended
+ * (`TURBO`) passes in silence; a policy word that is clearly an approval-requiring value is said
+ * out loud in a structured `warn` line, and the dispatch then follows the configured handling:
+ * the factory `warn` dispatches anyway, `refuse` refuses it by name before any session or message
+ * exists. Every reading without an effective value to judge — CLI missing, LS unreachable, the
+ * key absent, or the empty word the machine records as "no explicit policy" — warns and degrades
+ * to allow in both handlings: the refusal is for policies, not for machines that said nothing,
+ * and the one thing the preflight never does is block the host on its own account.
  */
 import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { readdir as nodeReaddir, readFile as nodeReadFile, stat as nodeStat } from 'node:fs/promises'
 import http from 'node:http'
 import { homedir as nodeHomedir } from 'node:os'
 import { resolve as nodeResolve, sep } from 'node:path'
 import type { DispatchRequest, OpenedSession } from 'superworker-core'
+import type { AntigravityApprovalHandling } from './settings-fields.ts'
 import type {
   HarnessAdapter,
   HarnessSessionRef,
@@ -190,6 +207,26 @@ const SEND_TIMEOUT_MS = 10_000
 const REWORK_MARKER =
   '[superworker rework] This message arrives from the superworker dispatch relay as a rework ' +
   'instruction for this conversation — it was not typed in the app.'
+
+/** The one CLI command the preflight reads a conversation's effective configuration through — the
+ * road the cross-harness probes measured answering the session-effective keys, the policy among
+ * them, to an outside process carrying the hub's address and token. */
+const METADATA_COMMAND = 'get-conversation-metadata'
+
+/** The key the preflight searches the metadata answer for, at any depth. */
+const POLICY_KEY = 'commandExecutionPolicy'
+
+/** How deep the policy search descends into the metadata answer before it gives up looking. */
+const POLICY_SEARCH_DEPTH_CAP = 6
+
+/**
+ * The policies this module knows as unattended — a session on one runs its commands without ever
+ * asking a person, so an unattended pipeline on it cannot stall on an approval. The words are the
+ * measured vocabulary, not a guess; a spelling that is not listed here is treated as needing
+ * approval (said out loud, never silently), so an unknown future word fails loud rather than
+ * letting a node hang. This list is the one place to extend.
+ */
+export const UNATTENDED_COMMAND_POLICIES: readonly string[] = ['TURBO']
 
 /**
  * The default loopback HTTP seam: plain `node:http`, `agent: false`, one request one socket. This
@@ -329,10 +366,19 @@ export function defaultAntigravityDeps(options: AntigravityDepsOptions = {}): An
  * The default hidden-child seam: `windowsHide: true` on every platform, the caller's environment
  * layered over the process's own, both channels collected, and one timeout that kills the child
  * and answers what it had said — a hung send is a refusal, not a wedged dispatch.
+ *
+ * On Windows the app's CLI is a `.bat` wrapper, and Node refuses to spawn a batch file directly
+ * (EINVAL), while `shell: true` would push the arguments through `cmd.exe`'s expansion — a rework
+ * message naming `%PATH%` would arrive expanded and a multiline instruction would not survive the
+ * line. The wrapper the app ships is one quoted executable line carrying fixed words and `%*`, so
+ * the seam reads the wrapper once and spawns the executable it names directly, fixed words in
+ * front: argv escaping stays Node's own. A wrapper of any other shape falls back to the
+ * `cmd.exe /d /s /c` road, quoted — slow and expansion-prone, but a road.
  */
 function runHiddenChild(command: string, args: readonly string[], options?: ChildRunOptions): Promise<ChildRunAnswer> {
   return new Promise<ChildRunAnswer>((resolve, reject) => {
-    const child = spawn(command, [...args], {
+    const { file, argv } = childRoadOf(command, args)
+    const child = spawn(file, argv, {
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...options?.env },
@@ -366,6 +412,45 @@ function runHiddenChild(command: string, args: readonly string[], options?: Chil
       finish({ code, stdout, stderr })
     })
   })
+}
+
+/**
+ * One CLI invocation's real road: the command itself, except a Windows batch wrapper, which is
+ * resolved once to the executable its text names ({@link batchTargetOfText}), falling back to the
+ * quoted `cmd.exe` road when the wrapper says something else.
+ */
+function childRoadOf(command: string, args: readonly string[]): { readonly file: string; readonly argv: readonly string[] } {
+  if (process.platform !== 'win32' || !/\.(bat|cmd)$/i.test(command)) return { file: command, argv: [...args] }
+  let target: ReturnType<typeof batchTargetOfText>
+  try {
+    target = batchTargetOfText(readFileSync(command, 'utf8'))
+  } catch {
+    target = undefined
+  }
+  if (target !== undefined) return { file: target.file, argv: [...target.fixedArgs, ...args] }
+  return {
+    file: process.env.comspec ?? 'cmd.exe',
+    argv: ['/d', '/s', '/c', [command, ...args].map((arg) => `"${arg.replaceAll('"', '""')}"`).join(' ')],
+  }
+}
+
+/**
+ * One batch wrapper's target, read off its own text: the first live line's quoted executable, with
+ * the fixed words it carries in front of `%*` — `undefined` when the text is not that shape (no
+ * quoted executable to spawn directly).
+ */
+export function batchTargetOfText(text: string): { readonly file: string; readonly fixedArgs: readonly string[] } | undefined {
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (line.length === 0 || line.startsWith('@') || line.toLowerCase().startsWith('rem ')) continue
+    const quoted = /^"([^"]+)"/.exec(line)
+    if (quoted === null) continue
+    const exe = quoted[1]
+    if (exe === undefined) continue
+    const fixed = line.slice(quoted[0].length).trim().replace(/%\*$/, '').trim()
+    return { file: exe, fixedArgs: fixed.length > 0 ? fixed.split(/\s+/) : [] }
+  }
+  return undefined
 }
 
 /**
@@ -410,7 +495,7 @@ interface HubCandidate {
 }
 
 export type HubDiscovery =
-  | { readonly ok: true; readonly hub: AntigravityHub }
+  | { readonly ok: true; readonly hub: AntigravityHub; readonly conversationIds: readonly string[] }
   | { readonly ok: false; readonly code: 'no-alive-hub'; readonly detail: string }
 
 /**
@@ -418,7 +503,9 @@ export type HubDiscovery =
  * back the first file that survives the whole validation chain — live pid, the port held by that
  * pid, an unauthenticated `/healthz` 200, an authenticated `ListConversations` 200. The refusal
  * names the directory and every candidate's own reason, so "the app is not running" is said in
- * those words instead of as a bare timeout.
+ * those words instead of as a bare timeout. The surviving answer also carries the conversation ids
+ * the validation list named — the same call the chain already made, parsed once more for the
+ * preflight — so `open` can read the standing preset without a second request.
  */
 export async function discoverHub(deps: AntigravityDeps): Promise<HubDiscovery> {
   const dir = joinUnder(deps.homedir(), [...HUB_DIR_SEGMENTS])
@@ -503,6 +590,7 @@ export async function discoverHub(deps: AntigravityDeps): Promise<HubDiscovery> 
         ...(lsVersion === undefined ? {} : { lsVersion }),
         csrfToken,
       },
+      conversationIds: conversationIdsOfList(listed.text),
     }
   }
   const reasons = refusals.map((refusal) => `${refusal.file} ${refusal.reason}`).join('; ')
@@ -679,6 +767,207 @@ export function phaseOfRunState(runState: string): 'idle' | 'running' | 'cancell
   return 'other'
 }
 
+/** Whether a `commandExecutionPolicy` word names an unattended policy (see {@link UNATTENDED_COMMAND_POLICIES}). */
+export function isUnattendedCommandPolicy(policy: string): boolean {
+  return UNATTENDED_COMMAND_POLICIES.includes(policy.trim().toUpperCase())
+}
+
+/**
+ * The conversation ids a `ListConversations` answer names, read tolerantly: the envelope spelling
+ * the LS ships today (`conversations[].id`) first, then the shapes a wrapper could put around the
+ * same fact (`conversationId`, a nested `conversation.id`). An answer that parses to none — an
+ * empty hub, a foreign shape — is an empty list, never a guess.
+ */
+export function conversationIdsOfList(listText: string): readonly string[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(listText)
+  } catch {
+    return []
+  }
+  const conversations = (parsed as { conversations?: unknown } | null | undefined)?.conversations
+  if (!Array.isArray(conversations)) return []
+  const ids: string[] = []
+  for (const entry of conversations) {
+    if (entry === null || typeof entry !== 'object') continue
+    const record = entry as Record<string, unknown>
+    const conversation = record['conversation'] as Record<string, unknown> | undefined
+    const id = asText(record['id']) ?? asText(record['conversationId']) ?? asText(conversation?.['id'])
+    if (id !== undefined && !ids.includes(id)) ids.push(id)
+  }
+  return ids
+}
+
+/**
+ * The `commandExecutionPolicy` a metadata answer carries, read tolerantly: the key is searched to
+ * a bounded depth — top level first, then nested records, then arrays — and a value that is not a
+ * plain string is read through the wrapper fields a policy object could carry (`policy`, `value`,
+ * `mode`). A key that is present but empty is a reading too — the machine records "no explicit
+ * policy" as `""`, and the preflight, not this reader, decides what an empty word is worth. An
+ * answer without the key, an unparseable body, or a value that is not a string is `undefined`:
+ * the preflight says so and degrades, it never invents a policy word.
+ */
+export function commandPolicyOf(metadataText: string): string | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(metadataText)
+  } catch {
+    return undefined
+  }
+  return policyValueIn(parsed, 0)
+}
+
+/** One level of the policy search (see {@link commandPolicyOf}). */
+function policyValueIn(node: unknown, depth: number): string | undefined {
+  if (depth > POLICY_SEARCH_DEPTH_CAP || node === null || typeof node !== 'object') return undefined
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const hit = policyValueIn(item, depth + 1)
+      if (hit !== undefined) return hit
+    }
+    return undefined
+  }
+  const record = node as Record<string, unknown>
+  const direct = record[POLICY_KEY]
+  if (typeof direct === 'string') return direct.trim()
+  if (direct !== null && typeof direct === 'object') {
+    for (const field of ['policy', 'value', 'mode'] as const) {
+      const held = (direct as Record<string, unknown>)[field]
+      if (typeof held === 'string') return held.trim()
+    }
+  }
+  for (const child of Object.values(record)) {
+    const hit = policyValueIn(child, depth + 1)
+    if (hit !== undefined) return hit
+  }
+  return undefined
+}
+
+/** What one conversation's metadata reading came to: the policy word, or why none could be read. */
+export type CommandPolicyReading =
+  | { readonly ok: true; readonly policy: string; readonly unattended: boolean }
+  | { readonly ok: false; readonly detail: string }
+
+/**
+ * Read one conversation's effective `commandExecutionPolicy` off the hub, through the app's own
+ * `agentapi` CLI — the road a plain outside process is measured to use, addressed with the hub's
+ * port and token exactly as the wake's send is. Every way the reading can fail (CLI absent, child
+ * unrunnable, non-zero exit, body without the key) is a refusal that names what happened; the
+ * caller warns and degrades on it, and nothing here throws.
+ */
+export async function conversationCommandPolicy(
+  deps: AntigravityDeps,
+  hub: Pick<AntigravityHub, 'httpPort' | 'csrfToken'>,
+  conversationId: string,
+): Promise<CommandPolicyReading> {
+  const cli = agentCliPath(deps.homedir())
+  try {
+    await deps.mtimeMs(cli)
+  } catch {
+    return {
+      ok: false,
+      detail: `the agentapi CLI was not found at ${cli} — the Antigravity app installs it beside its hub`,
+    }
+  }
+  let answer: ChildRunAnswer
+  try {
+    answer = await deps.runHidden(cli, [METADATA_COMMAND, conversationId], {
+      env: { ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${hub.httpPort}`, ANTIGRAVITY_CSRF_TOKEN: hub.csrfToken },
+    })
+  } catch (error) {
+    return { ok: false, detail: `${METADATA_COMMAND} could not run (${messageOf(error)})` }
+  }
+  if (answer.code !== 0) {
+    const evidence = answer.stderr.length > 0 ? answer.stderr : answer.stdout
+    return { ok: false, detail: `${METADATA_COMMAND} answered ${answer.code ?? 'no exit'}: ${bound(evidence)}` }
+  }
+  const policy = commandPolicyOf(answer.stdout)
+  if (policy === undefined) {
+    return { ok: false, detail: `the metadata answer named no ${POLICY_KEY}: ${bound(answer.stdout)}` }
+  }
+  return { ok: true, policy, unattended: isUnattendedCommandPolicy(policy) }
+}
+
+/** What one preflight settled: whether the dispatch may proceed, and the refusal sentence when it may not. */
+interface ApprovalPreflight {
+  readonly proceed: boolean
+  readonly refusal?: string
+}
+
+/** The settings words the preflight reads: how to act on an approval-requiring policy, and where its warning lines go. */
+interface ApprovalPreflightOptions {
+  readonly approvalHandling?: AntigravityApprovalHandling
+  readonly logWarn?: (line: string) => void
+}
+
+/**
+ * The dispatch preflight: read the policy in force, and let the dispatch through or refuse it by
+ * the configured handling. `asked` is the conversation whose metadata stands in for the fact —
+ * the target itself for a wake, a conversation the hub's list names for an open (a new session
+ * inherits the person's preset, and no conversation of its own exists yet). An unattended policy
+ * passes in silence; a policy word that is clearly an approval-requiring value warns through the
+ * host log and then follows the handling — the factory `warn` dispatches anyway, `refuse` refuses
+ * with the fix in the sentence. Every reading without an effective value to judge — the query
+ * failing, the key absent, or the empty word the machine records as "no explicit policy" — warns
+ * and degrades to allow in **both** handlings: the refusal is for policies, not for machines that
+ * said nothing. The preflight is a guard, never a second way for a dispatch to die on a hiccup.
+ */
+async function dispatchApprovalPreflight(
+  deps: AntigravityDeps,
+  hub: Pick<AntigravityHub, 'httpPort' | 'csrfToken'>,
+  asked: string | undefined,
+  subject: string,
+  options: ApprovalPreflightOptions,
+): Promise<ApprovalPreflight> {
+  const warn = (line: string) => options.logWarn?.(line)
+  if (asked === undefined || asked.trim().length === 0) {
+    warn(
+      `antigravity dispatch preflight: ${subject} asked=none ${POLICY_KEY} unreadable ` +
+        `(the hub's list names no conversation to read the standing preset off) — continuing dispatch (safe degrade)`,
+    )
+    return { proceed: true }
+  }
+  const reading = await conversationCommandPolicy(deps, hub, asked)
+  if (!reading.ok) {
+    warn(
+      `antigravity dispatch preflight: ${subject} asked=${asked} ${POLICY_KEY} unreadable ` +
+        `(${reading.detail}) — continuing dispatch (safe degrade)`,
+    )
+    return { proceed: true }
+  }
+  /* The empty word: the query succeeded but names no effective policy this module could judge —
+   * the machine records "no explicit policy" exactly so. It rides the same safe-degrade road the
+   * unreadable readings ride, in both handlings: `refuse` acts only on a policy value that is
+   * clearly an approval-requiring word, never on a machine that said nothing. */
+  if (reading.policy.trim().length === 0) {
+    warn(
+      `antigravity dispatch preflight: ${subject} asked=${asked} ${POLICY_KEY}=${JSON.stringify(reading.policy)} ` +
+        `(the conversation records no explicit policy) — continuing dispatch (safe degrade)`,
+    )
+    return { proceed: true }
+  }
+  if (reading.unattended) return { proceed: true }
+  if ((options.approvalHandling ?? 'warn') === 'refuse') {
+    warn(
+      `antigravity dispatch preflight: ${subject} asked=${asked} ${POLICY_KEY}=${JSON.stringify(reading.policy)} ` +
+        `requires-manual-approval handling=refuse — dispatch refused`,
+    )
+    return {
+      proceed: false,
+      refusal:
+        `approval-required: the conversation's ${POLICY_KEY} is ${JSON.stringify(reading.policy)}, which is not a policy ` +
+        `this module knows as unattended (${UNATTENDED_COMMAND_POLICIES.join(', ')}) — ` +
+        `a session on it sits on a manual command approval the pipeline cannot answer. ` +
+        `Set antigravityApprovalHandling to "warn" in the panel settings to dispatch anyway.`,
+    }
+  }
+  warn(
+    `antigravity dispatch preflight: ${subject} asked=${asked} ${POLICY_KEY}=${JSON.stringify(reading.policy)} ` +
+      `requires-manual-approval handling=warn — dispatching anyway`,
+  )
+  return { proceed: true }
+}
+
 /** One ConversationService call through the hub's httpPort, with the CSRF header the LS demands. */
 async function conversationCall(
   deps: AntigravityDeps,
@@ -721,6 +1010,19 @@ export interface AntigravityAdapterOptions {
    * guessed here.
    */
   readonly launchCommand?: string
+  /**
+   * What a dispatch does when the preflight reads a policy word that is clearly an
+   * approval-requiring value: `warn` (the factory) says so in the log and dispatches anyway,
+   * `refuse` says so and refuses. A reading without an effective value (the empty word, the key
+   * absent, the query failing) rides the safe-degrade road in both handlings. Read off the
+   * settings by the seam (`antigravityApprovalHandlingOf` in `seams.ts`); absent is the factory.
+   */
+  readonly approvalHandling?: AntigravityApprovalHandling
+  /**
+   * Where the preflight's warning lines go — the host's logger, as the caller wires it. Absent
+   * (a bare adapter, a test rig) the warnings are still decided, only not written anywhere.
+   */
+  readonly logWarn?: (line: string) => void
 }
 
 /** The one answer a verb this harness does not carry returns: the contract's own refusal, naming the verb. */
@@ -730,10 +1032,12 @@ function notCarried<Reading>(verb: string): HarnessVerbOutcome<Reading> {
 
 /**
  * The Antigravity harness adapter for one workspace root: `open` is the hub road above — with the
- * optional configured launch command pulling the app back up when no hub is alive — `status` reads
- * the live hub's runState, `wake` is the guarded plain send-message road, and `usage` sums the
- * brain transcript off disk. `stop` refuses by name rather than fabricate: the cancel road is the
- * app's sidecar's, not an outside process's. The engine seams hang on the same
+ * optional configured launch command pulling the app back up when no hub is alive, and the
+ * permission preflight standing between the mapped project and the create — `status` reads the
+ * live hub's runState, `wake` is the guarded plain send-message road (the same preflight asked of
+ * the target's own metadata), and `usage` sums the brain transcript off disk. `stop` refuses by
+ * name rather than fabricate: the cancel road is the app's sidecar's, not an outside process's.
+ * The engine seams hang on the same
  * {@link HarnessAdapter} the DSH adapter answers, so a line can route to either host without the
  * engine learning which one took the cell.
  */
@@ -741,6 +1045,8 @@ export function antigravityAdapterOf(options: AntigravityAdapterOptions): Harnes
   const deps = options.deps ?? defaultAntigravityDeps()
   const workspaceRoot = options.workspaceRoot
   const launchCommand = options.launchCommand
+  const approvalHandling = options.approvalHandling
+  const logWarn = options.logWarn
   return {
     async open(request: DispatchRequest): Promise<OpenedSession> {
       /* A drill is answered before anything is probed: no hub walk, no create, no note. */
@@ -755,6 +1061,16 @@ export function antigravityAdapterOf(options: AntigravityAdapterOptions): Harnes
       if (!hub.ok) throw new Error(`${hub.code}: ${hub.detail}`)
       const project = await projectIdForRoot(deps, workspaceRoot)
       if (!project.ok) throw new Error(`${project.code}: ${project.detail}`)
+      /* The permission preflight runs last before the create, so a refusal it would add never
+       * masks the structural refusals above: when it refuses, nothing exists to clean up. */
+      const preflight = await dispatchApprovalPreflight(
+        deps,
+        hub.hub,
+        hub.conversationIds[0],
+        `cell=${cycle}/${node}`,
+        { ...(approvalHandling === undefined ? {} : { approvalHandling }), ...(logWarn === undefined ? {} : { logWarn }) },
+      )
+      if (!preflight.proceed) throw new Error(preflight.refusal)
       const payload: Record<string, unknown> = {
         title: `superworker ${cycle}/${node}`,
         tags: ['superworker', cycle, node],
@@ -792,12 +1108,14 @@ export function antigravityAdapterOf(options: AntigravityAdapterOptions): Harnes
     },
 
     /**
-     * Wake one conversation with its next instruction — the rework road. Three guards stand before
-     * one byte is sent, each the difference between a round that starts and a message that hangs
-     * in a queue forever: the conversation must still be there, it must be idle, and it must have
-     * run its first round (the brain transcript is the receipt). The delivered text carries the
-     * rework marker ahead of the instruction, because the app injects plain outside messages as a
-     * system `[Message]` — the model should know the words came from the pipeline, not the person.
+      * Wake one conversation with its next instruction — the rework road. Four guards stand before
+      * one byte is sent, each the difference between a round that starts and a message that hangs
+      * in a queue forever: the conversation must still be there, it must be idle, and it must have
+      * run its first round (the brain transcript is the receipt), and the permission preflight
+      * must let the instruction through (a conversation whose policy asks for a manual approval
+      * would take the message and then sit on the approval). The delivered text carries the rework
+      * marker ahead of the instruction, because the app injects plain outside messages as a system
+      * `[Message]` — the model should know the words came from the pipeline, not the person.
      */
     async wake(ref: HarnessSessionRef, message: string): Promise<HarnessVerbOutcome<undefined>> {
       if (ref.sessionId.trim().length === 0) return verbRefused<undefined>('wake names no conversation id')
@@ -828,6 +1146,17 @@ export function antigravityAdapterOf(options: AntigravityAdapterOptions): Harnes
       } catch {
         return verbRefused<undefined>(`the agentapi CLI was not found at ${cli} — the Antigravity app installs it beside its hub`)
       }
+      /* The same preflight, asked of this conversation's own metadata — the exact fact, not the
+       * standing preset a new session would inherit. It runs after the guards above (a conversation
+       * that cannot be woken at all is refused before the policy is read) and before the send. */
+      const preflight = await dispatchApprovalPreflight(
+        deps,
+        hub.hub,
+        ref.sessionId,
+        'wake',
+        { ...(approvalHandling === undefined ? {} : { approvalHandling }), ...(logWarn === undefined ? {} : { logWarn }) },
+      )
+      if (!preflight.proceed) return verbRefused<undefined>(preflight.refusal ?? 'the preflight refused the wake')
       let answer: ChildRunAnswer
       try {
         answer = await deps.runHidden(cli, ['send-message', ref.sessionId, `${REWORK_MARKER}\n\n${message}`], {
