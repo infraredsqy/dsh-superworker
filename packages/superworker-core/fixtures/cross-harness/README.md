@@ -85,6 +85,11 @@ what another harness (or any local tool) programs against; the shapes above pin 
   | GET | `/sessions/status?sessionId=…` | query `sessionId` | `session` |
   | POST | `/sessions/stop` | `sessionId` | `session` |
   | POST | `/shutdown` | — | — |
+  | POST | `/dsh/sessions/create` | `path` (must be registered), `prompt`, `model` | `session` |
+  | POST | `/dsh/sessions/wake` | `sessionId`, `prompt` | `session` |
+  | GET | `/dsh/sessions/status?sessionId=…` | query `sessionId` | `session` |
+  | POST | `/dsh/sessions/stop` | `sessionId` | `session` |
+  | GET | `/dsh/usage?sessionId=…` | query `sessionId` | `usage` |
 
   Before a session is created, the sidecar checks the project's record tree through the engine's
   own record-dir contract; a project without a readable record directory is refused with
@@ -94,6 +99,24 @@ what another harness (or any local tool) programs against; the shapes above pin 
   executor-level failure answers 200 with `ok: false` and an `error` word. Protocol-level problems
   use the status codes: 400 invalid JSON or body, 401 unauthorized, 404 unknown route, session or
   project, 405 wrong method, 413 oversized body.
+
+- **The reverse dispatch face (`/dsh/…`)**: the same control plane also carries the sidecar's own
+  DSH adapter (the AG → DSH road), so the dispatching direction can run both ways against one
+  bearer token and one envelope. The create opens a DSH session on a registered project — the
+  same registration and record-tree gates as the executor sessions — with the workspace root as
+  the DSH session's `cwd`; the model, when named, must be a full `provider/model` route. The
+  road's own failures answer 200 with a mapped word instead of an executor's: `dsh_offline` (the
+  DSH web interface did not answer), `dsh_unauthorized` (the deployment refused the sidecar),
+  `dsh_invalid_response` (an answer that is not the envelope), `dsh_refused` (the road refused
+  the verb). DSH sessions are not the executor registry's: the reverse face speaks only for
+  sessions its own process minted, and an unknown session is `404 session_not_found`. On the DSH
+  side the wire is the web carrier's unary RPC (`POST /api/<namespace>/<method>`, the
+  `client-request` / `server-response` envelope): `open` rides `session/create` +
+  `session/selectModel` (when a route is named) + `session/prompt` (queue mode), `wake` and
+  `stop` ride `session/prompt` and `session/cancel`, `status` rides `session/state`
+  (`session/not-found` is the one gone), and `usage` walks `session/events` pages, where
+  `beforeSeq` is the exclusive upper offset of an older page, summing each
+  `assistant/message`'s token counts.
 
 ## Byte rules of a record
 

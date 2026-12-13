@@ -1,6 +1,6 @@
 {
   "$id": "control-plane-response",
-  "description": "The envelope every control-plane answer shares: ok carries the outcome, protocolVersion echoes the serving side's version, error lands only next to ok:false. The remaining keys are the per-endpoint payloads, drawn from one closed set. The session shape repeats sidecar-session here because the checker subset carries no $ref; sidecar-session.schema.json stays the named authority for it.",
+  "description": "The envelope every control-plane answer shares: ok carries the outcome, protocolVersion echoes the serving side's version, error lands only next to ok:false. The remaining keys are the per-endpoint payloads, drawn from one closed set. The session shape repeats sidecar-session here because the checker subset carries no $ref; sidecar-session.schema.json stays the named authority for it. usage is the reverse dispatch face's per-session reading (GET /dsh/usage on the Antigravity sidecar): the session it names and the token counts the serving harness's own journal carries, with the harness contract's field names (input / cacheRead / output); a count the harness cannot say is 0, never absent.",
   "type": "object",
   "additionalProperties": false,
   "required": ["ok"],
@@ -11,6 +11,18 @@
     "pid": { "type": "integer", "minimum": 1 },
     "uptimeMs": { "type": "integer", "minimum": 0 },
     "sessions": { "type": "integer", "minimum": 0 },
+    "usage": {
+      "$comment": "entry",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["session", "input", "cacheRead", "output"],
+      "properties": {
+        "session": { "type": "string", "minLength": 1 },
+        "input": { "type": "integer", "minimum": 0 },
+        "cacheRead": { "type": "integer", "minimum": 0 },
+        "output": { "type": "integer", "minimum": 0 }
+      }
+    },
     "project": {
       "$comment": "entry",
       "type": "object",
