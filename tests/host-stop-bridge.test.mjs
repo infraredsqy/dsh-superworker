@@ -425,18 +425,23 @@ test('The poll catches a missed knock: idle judges once and the watch ends; runn
 })
 
 test('The poll reads a gone session as the end of the watch: it judges once and stops probing', async () => {
-  const rig = await bridgeRig({ probe: async () => 'gone' })
+  const probeCalls = []
+  let phase = 'running'
+  const rig = await bridgeRig({ probe: async (sessionId) => { probeCalls.push({ sessionId, phase }); return phase } })
   try {
     await openFirstLeg(rig)
     await settleClose(rig.root, 'n-1', 'n-2')
+    phase = 'gone'
     await until(
       () => rig.machine.createdCount() >= 2 && existsSync(claimPath(rig.root, 'c-1', 'n-2')),
       'the next leg opened by the poll after the gone reading',
     )
     await drainFor(150)
     const afterJudge = rig.machine.createdCount()
+    const probesAfterJudge = probeCalls.length
     await drainFor(300)
     assert.equal(rig.machine.createdCount(), afterJudge, 'a gone session is judged once, not every tick')
+    assert.equal(probeCalls.length, probesAfterJudge, 'the watch ended with its judged notice: the poll stops probing it')
   } finally {
     rig.cleanup()
   }
