@@ -120,6 +120,9 @@ export const PANEL_PREF_FIELDS = {
   dispatchHost: 'dispatchHost',
   antigravityLaunchCommand: 'antigravityLaunchCommand',
   antigravityApprovalHandling: 'antigravityApprovalHandling',
+  antigravityErrorRetryLimit: 'antigravityErrorRetryLimit',
+  antigravityErrorBackoffMs: 'antigravityErrorBackoffMs',
+  antigravityFallbackModels: 'antigravityFallbackModels',
 } as const
 
 /**
@@ -258,4 +261,20 @@ export const PANEL_PREF_DEFAULTS = {
    * nodes. `refuse` is the strict word for a deployment that would rather not open the cell at
    * all. Both spellings act only on the Antigravity route; the factory DSH path never asks. */
   antigravityApprovalHandling: 'warn',
+  /* The bounded recovery chain an `ERROR`-terminated Antigravity round walks before the cell gives
+   * up on that host. First `antigravityErrorRetryLimit` re-dispatches on the same model, each
+   * preceded by an `antigravityErrorBackoffMs` wait (the transient environment's chance to heal);
+   * then every route in `antigravityFallbackModels` once, in order, with the same wait ahead of
+   * each; and when that list is spent the cell falls back to this host's own DSH adapter — the
+   * chain's last resort, always armed while the route is Antigravity. The counts are per cell and
+   * bounded by construction, so a persistently broken upstream can never turn one stop notice into
+   * an endless loop. */
+  antigravityErrorRetryLimit: 2,
+  /* The wait ahead of each Antigravity re-dispatch. Modest on purpose: the whole judge runs inside
+   * the upstream hook's knock (its own timeout is five seconds), so a backoff at or past that would
+   * answer every knock as a timeout. Zero waits nothing. */
+  antigravityErrorBackoffMs: 2_000,
+  /* The model routes tried in order once the same-model retries are spent, in the ecosystem's own
+   * `provider/model` spelling. Empty (the factory) is a chain of one: retries, then this host. */
+  antigravityFallbackModels: [] as readonly string[],
 } as const

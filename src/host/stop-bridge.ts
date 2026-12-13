@@ -43,8 +43,8 @@ import {
   type AntigravityDeps,
 } from './antigravity-adapter.ts'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
-import { judgeExternalStop } from './relay.ts'
-import { dispatchHostOf, logLineOf, messageOf } from './seams.ts'
+import { judgeExternalStop, type ExternalStopNotice } from './relay.ts'
+import { boundedErrorTextOf, dispatchHostOf, logLineOf, messageOf } from './seams.ts'
 
 /** The cookie the door demands: the self-signed token this bridge minted at install. */
 export const STOP_COOKIE = 'sw_stop'
@@ -86,7 +86,7 @@ export type ExternalProbe = (sessionId: string) => Promise<ExternalPhase>
  * so a test's stand-in machine seams reach both the opens and the door through one object.
  */
 export interface ExternalStopHandle {
-  readonly register: (sessionId: string, workspaceRoot: string, cycle: string) => void
+  readonly register: (sessionId: string, workspaceRoot: string, cycle: string, node: string) => void
   readonly adapterDeps?: AntigravityDeps
 }
 
@@ -113,6 +113,24 @@ export interface InstalledStopBridge extends ExternalStopHandle {
 interface WatchedSession {
   readonly root: string
   readonly cycle: string
+  readonly node: string
+}
+
+/**
+ * The upstream words one knock carries besides the fact of the stop, as this
+ * door parses them: `terminationReason` when it is a non-empty string, and the
+ * `error` text bounded at the boundary — the outside world's words, so the
+ * outside world does not write this host's memory or its log lines whole.
+ * Nothing here is guessed: a knock that names neither judges exactly as it
+ * always has.
+ */
+function noticeOf(parsed: Record<string, unknown>): ExternalStopNotice {
+  const reason = parsed['terminationReason']
+  const error = parsed['error']
+  return {
+    ...(typeof reason === 'string' && reason.trim().length > 0 ? { terminationReason: reason.trim() } : {}),
+    ...(typeof error === 'string' && error.length > 0 ? { error: boundedErrorTextOf(error) } : {}),
+  }
 }
 
 /** The judge's three answers, mapped from the relay's own judge. */
@@ -239,7 +257,9 @@ async function handleStop(
     logLineOf(door.ctx, 'info', `external stop ignored ${sessionId}: not fully idle, the watch stays`)
     return respond(response, 200, { ok: true, action: 'ignored', reason: 'not-fully-idle' })
   }
-  const outcome = await judgeExternalStop(door.ctx, sessionId as SessionId, entry.root, entry.cycle)
+  /* The notice rides after the gate: an errored round still owes this door its fully idle stop,
+   * and only a judged knock hands the upstream words to the relay's judge. */
+  const outcome = await judgeExternalStop(door.ctx, sessionId as SessionId, entry.root, entry.cycle, noticeOf(parsed), entry.node)
   /* The notice is consumed unless the advance refused: a settled or wait answer is the judge's own
    * word on this round's completion, and a conversation on an external host has no further rounds
    * for this line in Phase 1 — keeping the watch would only re-judge an already judged notice. */
@@ -309,7 +329,9 @@ export function installStopBridge(ctx: Context, config?: unknown, deps: StopBrid
   const judge = async (sessionId: string): Promise<BridgeJudgeOutcome> => {
     const entry = table.get(sessionId)
     if (entry === undefined) return 'settled'
-    return judgeExternalStop(ctx, sessionId as SessionId, entry.root, entry.cycle)
+    /* The poll carries no notice — it reads a runState, not the app's own words — but it hands
+     * the watch's node down, so a judge that wants to re-dispatch the cell can name it. */
+    return judgeExternalStop(ctx, sessionId as SessionId, entry.root, entry.cycle, undefined, entry.node)
   }
   const timer = setInterval(() => {
     void tickPoll(table, probe, judge).catch((error: unknown) => {
@@ -319,9 +341,9 @@ export function installStopBridge(ctx: Context, config?: unknown, deps: StopBrid
   timer.unref()
   return {
     ...(deps.antigravityDeps === undefined ? {} : { adapterDeps: deps.antigravityDeps }),
-    register: (sessionId, workspaceRoot, cycle) => {
+    register: (sessionId, workspaceRoot, cycle, node) => {
       if (sessionId.length === 0 || cycle.length === 0) return
-      table.set(sessionId, { root: workspaceRoot, cycle })
+      table.set(sessionId, { root: workspaceRoot, cycle, node })
       /* The discovery file is best-effort: a door that came up mid-listen writes on the next
        * registration, and a failed write is one warn line — the watch itself is memory-side. */
       if (port === undefined) return

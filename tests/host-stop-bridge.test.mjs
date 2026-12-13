@@ -18,7 +18,13 @@ import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { defaultAntigravityDeps, loopbackRequest } from '../src/host/antigravity-adapter.ts'
 import { dispatchCell, installRelay } from '../src/host/relay.ts'
-import { dispatchHostOf } from '../src/host/seams.ts'
+import {
+  antigravityErrorBackoffMsOf,
+  antigravityErrorRetryLimitOf,
+  antigravityFallbackModelsOf,
+  dispatchHostOf,
+  STOP_ERROR_TEXT_CAP,
+} from '../src/host/seams.ts'
 import { antigravityProbeOf, installStopBridge, STOP_COOKIE, STOP_PATH } from '../src/host/stop-bridge.ts'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { pinHome } from './helpers/env.mjs'
@@ -182,20 +188,20 @@ const agConfig = { dispatchHost: 'antigravity' }
  * carrying the bridge's seat. The poll is fast enough for a case to wait out, and every case's
  * `finally` must call `cleanup()`.
  */
-async function bridgeRig({ pollIntervalMs = 30, probe, onGet } = {}) {
+async function bridgeRig({ pollIntervalMs = 30, probe, onGet, config = agConfig } = {}) {
   const root = rigRecordRoot(['n-1'])
   const real = realpathSync(root)
   const agents = fakeAgents()
-  const host = context({ root, agents, config: agConfig })
+  const host = context({ root, agents, config })
   const ctx = host.ctx
   const place = agHome(real)
   const machine = antigravityDepsStub({ home: place.home, onGet })
-  const bridge = installStopBridge(ctx, agConfig, {
+  const bridge = installStopBridge(ctx, config, {
     antigravityDeps: machine.deps,
     ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
     ...(probe === undefined ? {} : { probe }),
   })
-  const installOff = installRelay(ctx, agConfig, bridge)
+  const installOff = installRelay(ctx, config, bridge)
   await until(() => bridge.portOf() !== undefined, 'the door came up')
   let cleanupDone = false
   const cleanup = () => {
@@ -252,7 +258,7 @@ test('The factory routing arms nothing: no door, no token, a register that answe
     try {
       assert.equal(bridge.portOf(), undefined, 'no listener is bound')
       assert.equal(bridge.token, '', 'no credential is minted')
-      bridge.register('conv-x', join(tmpdir()), 'c-1')
+      bridge.register('conv-x', join(tmpdir()), 'c-1', 'n-x')
       assert.equal(bridge.portOf(), undefined, 'a registration through the inert seat still arms nothing')
       bridge.dispose()
     } finally {
@@ -476,5 +482,93 @@ test('The real probe reads the hub and maps the runState vocabulary; it never re
   } finally {
     place.restore()
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+/* ── the error-aware notice: the upstream words the door parses and the recovery they arm ── */
+
+test('The recovery knobs read loosely: factories on junk, floors on numbers, lists trimmed and deduped', () => {
+  assert.equal(antigravityErrorRetryLimitOf(undefined), 2, 'no settings at all answers the factory')
+  assert.equal(antigravityErrorRetryLimitOf({ antigravityErrorRetryLimit: { get: () => 5 } }), 5, 'a schema-wrapped field answers through its getter')
+  assert.equal(antigravityErrorRetryLimitOf({ antigravityErrorRetryLimit: 0 }), 0, 'zero is a chain of one (the fallback road)')
+  assert.equal(antigravityErrorRetryLimitOf({ antigravityErrorRetryLimit: -3 }), 0, 'a negative is floored at the bound')
+  assert.equal(antigravityErrorRetryLimitOf({ antigravityErrorRetryLimit: 2.9 }), 2, 'a fraction is floored to a whole attempt')
+  assert.equal(antigravityErrorRetryLimitOf({ antigravityErrorRetryLimit: 'many' }), 2, 'a word this build cannot read answers the factory')
+  assert.equal(antigravityErrorBackoffMsOf(undefined), 2000)
+  assert.equal(antigravityErrorBackoffMsOf({ antigravityErrorBackoffMs: { get: () => 0 } }), 0, 'zero waits nothing')
+  assert.equal(antigravityErrorBackoffMsOf({ antigravityErrorBackoffMs: -50 }), 0)
+  assert.equal(antigravityErrorBackoffMsOf({ antigravityErrorBackoffMs: null }), 2000)
+  assert.deepEqual(antigravityFallbackModelsOf(undefined), [])
+  assert.deepEqual(
+    antigravityFallbackModelsOf({ antigravityFallbackModels: { get: () => [' prov/a ', 'prov/b', 'prov/a', 42, '   '] } }),
+    ['prov/a', 'prov/b'],
+    'only trimmed non-empty routes survive, repeats dropped, order kept',
+  )
+  assert.deepEqual(antigravityFallbackModelsOf({ antigravityFallbackModels: 'prov/a' }), [], 'a scalar where a list belongs is the factory list')
+})
+
+test('An errored round passes through the door: the reason and its bounded error reach the judge, and the recovery re-dispatches the same cell', async () => {
+  const rig = await bridgeRig({ config: { dispatchHost: 'antigravity', antigravityErrorRetryLimit: 2, antigravityErrorBackoffMs: 0 } })
+  try {
+    await openFirstLeg(rig)
+    const upstream = 'region blocked by upstream gateways: '.repeat(40)
+    const answer = await knock(rig.bridge.portOf(), {
+      token: rig.bridge.token,
+      sessionId: 'conv-1',
+      fullyIdle: true,
+      body: JSON.stringify({ sessionId: 'conv-1', fullyIdle: true, terminationReason: 'ERROR', error: upstream }),
+    })
+    /* The judge ran inside the knock: the recovery chain answered by re-dispatching the cell. */
+    assert.deepEqual(answerOf(answer), { ok: true, action: 'settled' })
+    const creates = rig.machine.calls.filter((call) => call.url.endsWith('CreateConversation'))
+    assert.equal(creates.length, 2, 'the errored round was re-dispatched to the external host')
+    const retried = JSON.parse(creates[1].init.body)
+    assert.deepEqual(retried.tags, ['superworker', 'c-1', 'n-1'], 'the recovery re-dispatches the same cell')
+    assert.equal(retried.model, undefined, 'the same-model stage names no route of its own')
+
+    const observed = rig.warnings.find((line) => line.includes('terminationReason=ERROR') && line.includes('retriable=yes'))
+    assert.ok(observed !== undefined, `the judge observed the upstream reason: ${JSON.stringify(rig.warnings)}`)
+    const at = observed.indexOf('error="')
+    assert.ok(at > 0, 'the error summary rides the observation')
+    const carried = observed.slice(at + 7, observed.lastIndexOf('"'))
+    assert.ok(carried.startsWith('region blocked'), `the summary names the upstream words: ${carried.slice(0, 60)}`)
+    assert.ok(carried.endsWith('…'), 'the truncation announces itself')
+    assert.ok(carried.length - 1 <= STOP_ERROR_TEXT_CAP, `the carried text is the capped slice plus the marker (${carried.length} chars)`)
+
+    /* The re-dispatched session is registered like any routed one: its own plain knock is judged. */
+    const retriedKnock = await knock(rig.bridge.portOf(), { token: rig.bridge.token, sessionId: 'conv-2', fullyIdle: true })
+    assert.deepEqual(answerOf(retriedKnock), { ok: true, action: 'wait' }, 'the plan says wait, and a notice without a reason recovers nothing')
+    const spent = await knock(rig.bridge.portOf(), { token: rig.bridge.token, sessionId: 'conv-1', fullyIdle: true })
+    assert.deepEqual(answerOf(spent), { ok: true, action: 'ignored', reason: 'session-not-registered' }, 'the first notice was consumed with its judge')
+  } finally {
+    rig.cleanup()
+  }
+})
+
+test('The door is not weakened by the notice: an errored round with background work out is still ignored, and wrong credentials still lose', async () => {
+  const rig = await bridgeRig({ config: { dispatchHost: 'antigravity', antigravityErrorRetryLimit: 2, antigravityErrorBackoffMs: 0 } })
+  try {
+    await openFirstLeg(rig)
+    const middle = await knock(rig.bridge.portOf(), {
+      token: rig.bridge.token,
+      sessionId: 'conv-1',
+      fullyIdle: false,
+      body: JSON.stringify({ sessionId: 'conv-1', fullyIdle: false, terminationReason: 'ERROR', error: 'boom' }),
+    })
+    assert.equal(middle.status, 200)
+    assert.deepEqual(answerOf(middle), { ok: true, action: 'ignored', reason: 'not-fully-idle' })
+    await drainFor(150)
+    assert.equal(rig.machine.createdCount(), 1, 'an errored intermediate stop judges nothing and opens nothing')
+    const stranger = await knock(rig.bridge.portOf(), {
+      token: 'not-the-minted-token',
+      sessionId: 'conv-1',
+      fullyIdle: true,
+      body: JSON.stringify({ sessionId: 'conv-1', fullyIdle: true, terminationReason: 'ERROR', error: 'boom' }),
+    })
+    assert.equal(stranger.status, 403, 'the credential check precedes the body, notice or not')
+    await drainFor(150)
+    assert.equal(rig.machine.createdCount(), 1, 'a refused knock opens no recovery either')
+  } finally {
+    rig.cleanup()
   }
 })

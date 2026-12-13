@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { defaultAntigravityDeps } from '../src/host/antigravity-adapter.ts'
 import { open } from 'superworker-core'
-import { dispatchCell, installRelay, trackedExecutorOf } from '../src/host/relay.ts'
+import { dispatchCell, installRelay, judgeExternalStop, trackedExecutorOf } from '../src/host/relay.ts'
 import { installStopBridge } from '../src/host/stop-bridge.ts'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
@@ -673,7 +673,7 @@ function agHome(folder) {
  * road) answers whatever `metadata` says for the policy read. Every call — HTTP and CLI — is
  * recorded, the CLI ones under a `cli://` URL, so a case can count both.
  */
-function agMachine({ home, metadata }) {
+function agMachine({ home, metadata, createAnswer }) {
   const calls = []
   let created = 0
   const request = async (url, init = {}) => {
@@ -682,7 +682,9 @@ function agMachine({ home, metadata }) {
     if (url.endsWith('ListConversations')) return { status: 200, text: '{"conversations":[{"id":"conv-standing"}]}' }
     if (url.endsWith('CreateConversation')) {
       created += 1
-      return { status: 200, text: JSON.stringify({ id: `conv-${created}` }) }
+      return createAnswer !== undefined
+        ? createAnswer(created, init)
+        : { status: 200, text: JSON.stringify({ id: `conv-${created}` }) }
     }
     return { status: 404, text: `unexpected ${url}` }
   }
@@ -699,6 +701,180 @@ function agMachine({ home, metadata }) {
   }
   return { deps, calls, createdCount: () => created }
 }
+
+/**
+ * One routed rig for the recovery chain's direct judges: no bridge seat (a case calls
+ * `judgeExternalStop` itself, with the notice a knock would carry), and the backoff wait handed
+ * in — recorded, never slept. The machine's metadata road answers an unattended policy, so the
+ * preflight stays silent and the chain's own log lines are what the cases read.
+ */
+function errorRig(config, { delay = async () => {}, createAnswer } = {}) {
+  const root = rigRecordRoot(['n-1'])
+  const agents = fakeAgents()
+  const host = context({ root, agents, config })
+  const place = agHome(realpathSync(root))
+  const machine = agMachine({
+    home: place.home,
+    metadata: () => ({ code: 0, stdout: JSON.stringify({ commandExecutionPolicy: 'TURBO' }), stderr: '' }),
+    createAnswer,
+  })
+  /* The adapter seams reach the machine through the seat's `adapterDeps` — the same object a real
+   * bridge carries — and the seat's register is a no-op: these cases call `judgeExternalStop`
+   * directly, so there is no door and nothing to register. */
+  const seat = { register: () => undefined, adapterDeps: machine.deps }
+  const installOff = installRelay(host.ctx, config, seat, { delay })
+  return {
+    root,
+    agents,
+    ctx: host.ctx,
+    warnings: host.warnings,
+    machine,
+    cleanup: () => {
+      installOff()
+      place.restore()
+      rmSync(root, { recursive: true, force: true })
+    },
+  }
+}
+
+test('An ERROR-terminated round walks the bounded chain: same-model retries, then the fallback models, then this host', async () => {
+  const waits = []
+  const rig = errorRig(
+    { dispatchHost: 'antigravity', antigravityErrorRetryLimit: 2, antigravityErrorBackoffMs: 1234, antigravityFallbackModels: ['prov/alt-a', 'prov/alt-b'] },
+    { delay: async (ms) => { waits.push(ms) } },
+  )
+  try {
+    const first = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
+    assert.equal(first.ok, true, JSON.stringify(first))
+    assert.equal(rig.machine.createdCount(), 1)
+    const creates = () => rig.machine.calls.filter((call) => call.url.endsWith('CreateConversation'))
+    const noticeOf = (error) => ({ terminationReason: 'ERROR', ...(error === undefined ? {} : { error }) })
+
+    /* Round one errors: the first same-model retry, behind the configured backoff. */
+    let answer = await judgeExternalStop(rig.ctx, 'conv-1', rig.root, 'c-1', noticeOf('region blocked'), 'n-1')
+    assert.equal(answer, 'settled')
+    assert.equal(rig.machine.createdCount(), 2, 'the same-model stage re-dispatched the cell')
+    assert.equal(JSON.parse(creates()[1].init.body).model, undefined, 'the first stage keeps the model the cell already had')
+    /* Round two errors again: the second and last same-model retry. */
+    await judgeExternalStop(rig.ctx, 'conv-2', rig.root, 'c-1', noticeOf(), 'n-1')
+    assert.equal(rig.machine.createdCount(), 3)
+    /* Round three: the fallback model list takes over, in its own order. */
+    await judgeExternalStop(rig.ctx, 'conv-3', rig.root, 'c-1', noticeOf('still blocked'), 'n-1')
+    assert.equal(JSON.parse(creates()[3].init.body).model, 'prov/alt-a', 'the first fallback route rode the re-dispatch')
+    /* Round four: the second fallback model. */
+    await judgeExternalStop(rig.ctx, 'conv-4', rig.root, 'c-1', noticeOf(), 'n-1')
+    assert.equal(JSON.parse(creates()[4].init.body).model, 'prov/alt-b')
+    /* Round five: every Antigravity road is spent — the cell falls back to this host. */
+    answer = await judgeExternalStop(rig.ctx, 'conv-5', rig.root, 'c-1', noticeOf('and again'), 'n-1')
+    assert.equal(answer, 'settled')
+    assert.equal(rig.agents.created.length, 1, "the spent cell opened on this host's own adapter")
+    assert.equal(rig.machine.createdCount(), 5, 'the fallback road never goes back to the external host')
+
+    /* The bound holds across notices: a sixth errored round spends no further external attempt. */
+    await judgeExternalStop(rig.ctx, 'conv-6', rig.root, 'c-1', noticeOf('persistent'), 'n-1')
+    assert.equal(rig.agents.created.length, 2, 'only the local fallback still answers an errored round')
+    assert.equal(rig.machine.createdCount(), 5, 'four external re-dispatches, ever: the chain is bounded across notices')
+
+    assert.deepEqual(waits, [1234, 1234, 1234, 1234], 'each external re-dispatch waited the backoff; the host switch waited none')
+    assert.ok(rig.warnings.some((line) => line.includes('terminationReason=ERROR') && line.includes('retriable=yes') && line.includes('region blocked')), 'the judge observed the upstream reason and its bounded error')
+    assert.ok(rig.warnings.some((line) => line.includes('fallback model prov/alt-a (1/2)')), 'the model switch is a log line')
+    assert.ok(rig.warnings.some((line) => line.includes('antigravity recovery spent') && line.includes('falling back to this host')), 'the fallback decision is a log line')
+    assert.ok(rig.warnings.some((line) => line.includes('recovery c-1/n-1: opened on this host')), 'the local open is a log line')
+  } finally {
+    rig.cleanup()
+  }
+})
+
+test('A budget-gate termination is observed and never retried: no re-dispatch, no backoff, no fallback', async () => {
+  const waits = []
+  const rig = errorRig({ dispatchHost: 'antigravity' }, { delay: async (ms) => { waits.push(ms) } })
+  try {
+    const first = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
+    assert.equal(first.ok, true, JSON.stringify(first))
+    for (const reason of ['TERMINAL_CUSTOM_HOOK', 'MAX_INVOCATIONS', 'SOME_NEW_UPSTREAM_WORD']) {
+      const answer = await judgeExternalStop(rig.ctx, 'conv-1', rig.root, 'c-1', { terminationReason: reason, error: 'budget spent' }, 'n-1')
+      assert.equal(answer, 'wait', `${reason} is the plain wait it always was`)
+    }
+    assert.equal(rig.machine.createdCount(), 1, 'no stage of the chain re-dispatched the cell')
+    assert.equal(rig.agents.created.length, 0, 'no local fallback either')
+    assert.deepEqual(waits, [], 'no backoff was waited')
+    assert.ok(rig.warnings.some((line) => line.includes('terminationReason=TERMINAL_CUSTOM_HOOK') && line.includes('retriable=no')), 'the gate word is observed as not retriable')
+    /* A second notice naming the same terminal reason spends nothing either: these are not a
+     * budget the cell can out-wait, and a fresh notice re-arms nothing. */
+    const again = await judgeExternalStop(rig.ctx, 'conv-2', rig.root, 'c-1', { terminationReason: 'TERMINAL_CUSTOM_HOOK' }, 'n-1')
+    assert.equal(again, 'wait')
+    assert.equal(rig.machine.createdCount(), 1)
+    assert.equal(rig.agents.created.length, 0)
+  } finally {
+    rig.cleanup()
+  }
+})
+
+test('A normally ended round still carries the line: NO_TOOL_CALL is observed, never recovered', async () => {
+  const waits = []
+  const rig = errorRig(
+    { dispatchHost: 'antigravity', antigravityErrorRetryLimit: 2, antigravityErrorBackoffMs: 1234 },
+    { delay: async (ms) => { waits.push(ms) } },
+  )
+  try {
+    const first = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
+    assert.equal(first.ok, true, JSON.stringify(first))
+    await settleClose(rig.root, 'n-1', 'n-2')
+    const answer = await judgeExternalStop(rig.ctx, 'conv-1', rig.root, 'c-1', { terminationReason: 'NO_TOOL_CALL' }, 'n-1')
+    assert.equal(answer, 'settled', 'the plain judge carried the line')
+    await until(
+      () => rig.machine.createdCount() >= 2 && existsSync(claimPath(rig.root, 'c-1', 'n-2')),
+      "the next leg opened by the plain judge and its claim",
+      rig.warnings,
+    )
+    const next = JSON.parse(rig.machine.calls.filter((call) => call.url.endsWith('CreateConversation'))[1].init.body)
+    assert.deepEqual(next.tags, ['superworker', 'c-1', 'n-2'], "the line carried to the plan's next cell")
+    assert.deepEqual(waits, [], 'a normal end walks no recovery')
+    assert.ok(rig.warnings.some((line) => line.includes('terminationReason=NO_TOOL_CALL') && line.includes('retriable=no')))
+  } finally {
+    rig.cleanup()
+  }
+})
+
+test('The factory route arms no recovery: an ERROR notice on a DSH line is judged plainly', async () => {
+  const waits = []
+  const root = rigRecordRoot(['n-1'])
+  const agents = fakeAgents()
+  const { ctx, warnings } = context({ root, agents })
+  const installOff = installRelay(ctx, { dispatchHost: 'dsh' }, undefined, { delay: async (ms) => { waits.push(ms) } })
+  try {
+    const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+    assert.equal(first.ok, true, JSON.stringify(first))
+    assert.equal(agents.created.length, 1, 'the factory route opened a session of this host')
+    const answer = await judgeExternalStop(ctx, 'conv-1', root, 'c-1', { terminationReason: 'ERROR', error: 'x' }, 'n-1')
+    assert.equal(answer, 'wait', 'the plan says wait, and the recovery never armed on this route')
+    assert.equal(agents.created.length, 1, 'no re-dispatch, no fallback')
+    assert.deepEqual(waits, [], 'no backoff was waited')
+    /* A notice-less judge is exactly what it always was. */
+    assert.equal(await judgeExternalStop(ctx, 'conv-1', root, 'c-1'), 'wait')
+  } finally {
+    installOff()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('A recovery stage whose re-dispatch refuses is a log line, not a throw', async () => {
+  const rig = errorRig(
+    { dispatchHost: 'antigravity', antigravityErrorRetryLimit: 1, antigravityErrorBackoffMs: 0 },
+    { createAnswer: (created) => (created === 1 ? { status: 200, text: JSON.stringify({ id: 'conv-1' }) } : { status: 500, text: 'hub on fire' }) },
+  )
+  try {
+    const first = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
+    assert.equal(first.ok, true, JSON.stringify(first))
+    const answer = await judgeExternalStop(rig.ctx, 'conv-1', rig.root, 'c-1', { terminationReason: 'ERROR', error: 'boom' }, 'n-1')
+    assert.equal(answer, 'refused', "the stage answered the door's own refusal word")
+    assert.equal(rig.machine.createdCount(), 2, 'the retry went out to the hub and was refused there (two create calls, the second failing)')
+    assert.ok(rig.warnings.some((line) => line.includes('recovery c-1/n-1') && line.includes('refused')), 'the refusal is a log line, never a throw')
+    assert.ok(!existsSync(claimPath(rig.root, 'c-1', 'n-1')), 'the dead session\u2019s claim came down: the cell is dispatchable again')
+  } finally {
+    rig.cleanup()
+  }
+})
 
 /** The approval-requiring metadata answer, as the CLI would spell the policy it read. */
 const approvalMetadata = () => ({ code: 0, stdout: JSON.stringify({ commandExecutionPolicy: 'request-review' }), stderr: '' })

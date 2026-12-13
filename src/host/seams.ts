@@ -950,14 +950,24 @@ export function weightsFolderOf(ctx: unknown): string | null | undefined {
  * own answer (everything installed) and reads back as itself.
  */
 export function disabledPluginsOf(config: unknown): readonly PluggablePluginId[] {
-  if (config === null || typeof config !== 'object') return [...PANEL_PREF_DEFAULTS.disabledPlugins]
-  const held = (config as Record<string, unknown>)[PANEL_PREF_FIELDS.disabledPlugins]
-  const value = held !== null && typeof held === 'object' && typeof (held as { get?: unknown }).get === 'function'
-    ? (held as { get: () => unknown }).get()
-    : held
+  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.disabledPlugins)
   if (!Array.isArray(value)) return [...PANEL_PREF_DEFAULTS.disabledPlugins]
   const set = new Set<string>(value.filter((entry): entry is string => typeof entry === 'string'))
   return PLUGGABLE_PLUGIN_IDS.filter((id) => set.has(id))
+}
+
+/**
+ * One settings field's raw value, read loosely: a schema-wrapped (volatile) field answers through
+ * its own getter, a plain field as it stands, and no settings object at all answers `undefined`.
+ * The unwrapping is the same three lines every loose reader below used to spell inline — one
+ * reading, one place, so a new field shape lands here once.
+ */
+function volatileFieldOf(config: unknown, field: string): unknown {
+  if (config === null || typeof config !== 'object') return undefined
+  const held = (config as Record<string, unknown>)[field]
+  return held !== null && typeof held === 'object' && typeof (held as { get?: unknown }).get === 'function'
+    ? (held as { get: () => unknown }).get()
+    : held
 }
 
 /**
@@ -968,11 +978,7 @@ export function disabledPluginsOf(config: unknown): readonly PluggablePluginId[]
  * a field the schema wrapped answers through its own getter.
  */
 export function dispatchHostOf(config: unknown): DispatchHost {
-  if (config === null || typeof config !== 'object') return PANEL_PREF_DEFAULTS.dispatchHost
-  const held = (config as Record<string, unknown>)[PANEL_PREF_FIELDS.dispatchHost]
-  const value = held !== null && typeof held === 'object' && typeof (held as { get?: unknown }).get === 'function'
-    ? (held as { get: () => unknown }).get()
-    : held
+  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.dispatchHost)
   return DISPATCH_HOSTS.includes(value as DispatchHost) ? (value as DispatchHost) : PANEL_PREF_DEFAULTS.dispatchHost
 }
 
@@ -985,11 +991,7 @@ export function dispatchHostOf(config: unknown): DispatchHost {
  * spread can leave the option out whole.
  */
 export function antigravityLaunchCommandOf(config: unknown): string | undefined {
-  if (config === null || typeof config !== 'object') return undefined
-  const held = (config as Record<string, unknown>)[PANEL_PREF_FIELDS.antigravityLaunchCommand]
-  const value = held !== null && typeof held === 'object' && typeof (held as { get?: unknown }).get === 'function'
-    ? (held as { get: () => unknown }).get()
-    : held
+  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.antigravityLaunchCommand)
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
   return trimmed.length > 0 ? trimmed : undefined
@@ -1003,14 +1005,50 @@ export function antigravityLaunchCommandOf(config: unknown): string | undefined 
  * `warn`: a document this build cannot read must never choose the strict refusal on its own.
  */
 export function antigravityApprovalHandlingOf(config: unknown): AntigravityApprovalHandling {
-  if (config === null || typeof config !== 'object') return PANEL_PREF_DEFAULTS.antigravityApprovalHandling
-  const held = (config as Record<string, unknown>)[PANEL_PREF_FIELDS.antigravityApprovalHandling]
-  const value = held !== null && typeof held === 'object' && typeof (held as { get?: unknown }).get === 'function'
-    ? (held as { get: () => unknown }).get()
-    : held
+  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.antigravityApprovalHandling)
   return ANTIGRAVITY_APPROVAL_HANDLINGS.includes(value as AntigravityApprovalHandling)
     ? (value as AntigravityApprovalHandling)
     : PANEL_PREF_DEFAULTS.antigravityApprovalHandling
+}
+
+/**
+ * How many times one cell's `ERROR`-terminated round may be re-dispatched to the Antigravity host
+ * on the model it already had before the fallback model list is consulted, read loosely off the
+ * line's resolved settings the way {@link dispatchHostOf} reads its knob. A number this build can
+ * read is floored at zero (the bound is the point); anything else answers the factory — a document
+ * this build cannot read must never choose the looser chain on its own.
+ */
+export function antigravityErrorRetryLimitOf(config: unknown): number {
+  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.antigravityErrorRetryLimit)
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.floor(value))
+    : PANEL_PREF_DEFAULTS.antigravityErrorRetryLimit
+}
+
+/**
+ * The wait ahead of each Antigravity re-dispatch, read loosely the same way. A number this build
+ * can read is floored at zero (a negative wait is no wait); anything else answers the factory.
+ */
+export function antigravityErrorBackoffMsOf(config: unknown): number {
+  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.antigravityErrorBackoffMs)
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.floor(value))
+    : PANEL_PREF_DEFAULTS.antigravityErrorBackoffMs
+}
+
+/**
+ * The model routes tried in order once the same-model retries are spent, read loosely the same
+ * way: only non-empty strings survive, trimmed, repeats dropped, in the order the list stands.
+ * Anything that is not a list answers the factory (an empty list — a chain of one).
+ */
+export function antigravityFallbackModelsOf(config: unknown): readonly string[] {
+  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.antigravityFallbackModels)
+  if (!Array.isArray(value)) return [...PANEL_PREF_DEFAULTS.antigravityFallbackModels]
+  const routes = value
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+  return [...new Set(routes)]
 }
 
 /**
@@ -1052,4 +1090,17 @@ export function effectOf(ctx: unknown): EffectFace | undefined {
 /** An error's own words, or its string form: the one spelling of "say what was refused" in this half. */
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * The slice of one upstream error text a notice may carry, in a log line and in memory alike: a
+ * backend error is the outside world's words, and a listener reads no essays. Whitespace folds to
+ * single spaces (the text travels inside one log line), the cap slices it, and the ellipsis says
+ * so — the full text stays wherever the upstream wrote it.
+ */
+export const STOP_ERROR_TEXT_CAP = 512
+
+export function boundedErrorTextOf(text: string): string {
+  const folded = text.replace(/\s+/gu, ' ').trim()
+  return folded.length <= STOP_ERROR_TEXT_CAP ? folded : `${folded.slice(0, STOP_ERROR_TEXT_CAP)}…`
 }

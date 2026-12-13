@@ -36,6 +36,16 @@
  *   registered with the stop bridge (`stop-bridge.ts`), whose callback door and
  *   low poll knock with the same judge — the bus never hears of those sessions
  *   at all, so the bridge is the only road their completion can arrive on.
+ *   That road is error-aware: the notice a knock carries may name why the
+ *   upstream round ended (`terminationReason`), and an `ERROR` — the one word
+ *   the cross-harness probes read as transient (roadmap B5) — walks a bounded
+ *   recovery chain before the line gives up on that host: re-dispatch the same
+ *   cell after a backoff wait, a bounded number of times; then switch through
+ *   the configured fallback models, one each; then open the cell on this host's
+ *   own DSH adapter. Every other word — the budget gate `TERMINAL_CUSTOM_HOOK`,
+ *   `MAX_INVOCATIONS`, an unknown word — is observed in the log and judged
+ *   plainly, never retried: a cell whose round was cut by a gate must not be
+ *   driven into that gate again and again.
  *
  * The relay never throws into the event bus: a refused trigger logs one line
  * and the panel's button reports its own refusal to the reader.
@@ -51,7 +61,11 @@ import type { ExternalStopHandle } from './stop-bridge.ts'
 import {
   antigravityApprovalHandlingOf,
   antigravityLaunchCommandOf,
+  antigravityErrorBackoffMsOf,
+  antigravityErrorRetryLimitOf,
+  antigravityFallbackModelsOf,
   busOf,
+  boundedErrorTextOf,
   dispatchHostOf,
   disabledPluginsOf,
   logLineOf,
@@ -96,6 +110,28 @@ const tracked = new BoundedMap<string, TrackedSession>(PER_ROOT_STATE_CAP)
  * carries no runtime import of the bridge, so the two modules load in either order.
  */
 const stopBridges = new WeakMap<Context, ExternalStopHandle>()
+
+/**
+ * The wait one backoff step takes, per context: the factory is a real timer,
+ * and a test's rig swaps this so the recovery chain's timing is counted, never
+ * slept. Set by {@link installRelay}'s recovery seat.
+ */
+const recoveryDelays = new WeakMap<Context, (ms: number) => Promise<void>>()
+
+/**
+ * One cell's recovery ledger, per context: how many of its same-model retries
+ * and fallback-model switches the chain has spent. Keyed by `cycle/node` and
+ * bounded like every per-root table here — the counts are what make the chain
+ * bounded *across* notices, not only within one: each stop notice spends one
+ * stage at most, and a persistently broken upstream walks the stages once per
+ * cell, then lives on this host.
+ */
+interface CellRecovery {
+  readonly attempts: number
+  readonly modelIndex: number
+}
+
+const recoveryBudgets = new WeakMap<Context, BoundedMap<string, CellRecovery>>()
 
 /**
  * The one writer of that table: a session this relay opened, and the root + cycle it
@@ -145,7 +181,9 @@ export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceR
   return {
     dispatch: async (request) => {
       const opened = await adapter.open(request)
-      if (opened.host === 'antigravity') bridge?.register(opened.sessionId ?? '', workspaceRoot, request.cycle ?? '')
+      if (opened.host === 'antigravity') {
+        bridge?.register(opened.sessionId ?? '', workspaceRoot, request.cycle ?? '', request.node ?? '')
+      }
       return opened
     },
   }
@@ -162,13 +200,26 @@ export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceR
  */
 const relayConfigs = new WeakMap<Context, unknown>()
 
-function dispatchHandleOf(ctx: Context, sessionId: SessionId, workspaceRoot: string): EngineHandle {
+function dispatchHandleOf(ctx: Context, sessionId: SessionId, workspaceRoot: string, executor?: Executor): EngineHandle {
   const disabledPlugins = disabledPluginsOf(relayConfigs.get(ctx))
   return open(workspaceRoot, {
-    executor: trackedExecutorOf(ctx, sessionId, workspaceRoot),
+    executor: executor ?? trackedExecutorOf(ctx, sessionId, workspaceRoot),
     pluginsDir: shippedPluginsDir(),
     ...(disabledPlugins.length > 0 ? { disabledPlugins } : {}),
   })
+}
+
+/**
+ * The executor of the last resort: the DSH adapter, whatever the routing knob
+ * says — the recovery chain's fallback road opens a spent cell on this host.
+ * The sessions it mints are remembered in this relay's table exactly as a
+ * routed dispatch's are, so their turn ends trigger the same judge.
+ */
+function dshExecutorOf(ctx: Context, sessionId: SessionId, workspaceRoot: string): Executor {
+  return {
+    dispatch: async (request) =>
+      dshAdapterOf(ctx, sessionId, workspaceRoot, (session, cycle) => remember(session, workspaceRoot, cycle)).open(request),
+  }
 }
 
 /** What a dispatch receipt carries once a session is really out. */
@@ -268,7 +319,7 @@ export function advanceLine(
  * One engine-touching step, appended to the process-wide chain: a refusal in front does not poison
  * the line, and two entries never interleave their engine calls.
  */
-function chained(step: () => Promise<DispatchOutcome>): Promise<DispatchOutcome> {
+function chained<T>(step: () => Promise<T>): Promise<T> {
   const mine = inFlight.then(step, step)
   inFlight = mine.then(() => undefined, () => undefined)
   return mine
@@ -294,14 +345,44 @@ async function carryLine(
   }
 }
 
+/** What one judge did with the plan it read: carried the line on, or found the plan saying wait, or could not. */
+type JudgeAnswer = 'advanced' | 'wait' | 'refused'
+
 /**
- * The relay's answer to either notice: read the plan read-only, and carry the line on when the plan
- * asks for it (`dispatch` / `open_node` to open or claim the next cell, `stop_pipeline` to park a line
- * that has nothing left). A plan that says `wait` is never overridden — the ticket owed, or the
- * session already out, is the caller's business — so a dead cell cannot be driven through, and the
- * two notices cannot double-dispatch: the first pass writes the claim the second one reads. A refusal
- * is a log line, never a throw into the event bus: the plan's own note (or the panel's button) is
- * where a person acts.
+ * The plan read both judges share: the root settled to its one canonical spelling, and whether the
+ * plan asks for a step (`dispatch` / `open_node` to open or claim the next cell). Every other
+ * action — `wait`, `stop_pipeline`, `ask_user`, no line yet — reads as "nothing to carry".
+ */
+async function judgePlanOf(
+  ctx: Context,
+  sessionId: SessionId,
+  workspaceRoot: string,
+  cycle: string,
+): Promise<{ readonly root: string; readonly dispatchable: boolean }> {
+  const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
+  const plan = await dispatchHandleOf(ctx, sessionId, root).conductor.next({ cycle })
+  return { root, dispatchable: plan.action === 'dispatch' || plan.action === 'open_node' }
+}
+
+/**
+ * The advance both judges carry a dispatchable line with: one `conductor.advance` on the process
+ * chain, and a refusal as a log line, never a throw — the plan's own note (or the panel's button)
+ * is where a person acts.
+ */
+async function carryOrRefuse(ctx: Context, sessionId: SessionId, root: string, cycle: string): Promise<JudgeAnswer> {
+  const outcome = await chained(() => carryLine(ctx, sessionId, root, cycle))
+  if (!outcome.ok) {
+    logLineOf(ctx, 'warn', `dispatch relay could not advance ${cycle}: ${outcome.detail ?? outcome.code}`)
+    return 'refused'
+  }
+  return 'advanced'
+}
+
+/**
+ * The relay's answer to either bus notice: read the plan read-only, and carry the line on when the
+ * plan asks for it. A plan that says `wait` is never overridden — the ticket owed, or the session
+ * already out, is the caller's business — so a dead cell cannot be driven through, and the two
+ * notices cannot double-dispatch: the first pass writes the claim the second one reads.
  *
  * The root arrives from the relay's own table, whose spelling depends on whoever opened the session:
  * a dispatch wrote the canonical spelling in, while a session the agent-facing tool opened was
@@ -313,19 +394,10 @@ async function carryLine(
  * answer here; it states the same door as the two entries above, and keeps this trigger from being
  * the one place in this file where an empty name would be read as "not named".
  */
-/** What one judge did with the plan it read: carried the line on, or found the plan saying wait, or could not. */
-type JudgeAnswer = 'advanced' | 'wait' | 'refused'
-
 async function judge(ctx: Context, sessionId: SessionId, workspaceRoot: string, cycle: string): Promise<JudgeAnswer> {
-  const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
-  const plan = await dispatchHandleOf(ctx, sessionId, root).conductor.next({ cycle })
-  if (plan.action !== 'dispatch' && plan.action !== 'open_node') return 'wait'
-  const outcome = await chained(() => carryLine(ctx, sessionId, root, cycle))
-  if (!outcome.ok) {
-    logLineOf(ctx, 'warn', `dispatch relay could not advance ${cycle}: ${outcome.detail ?? outcome.code}`)
-    return 'refused'
-  }
-  return 'advanced'
+  const { root, dispatchable } = await judgePlanOf(ctx, sessionId, workspaceRoot, cycle)
+  if (!dispatchable) return 'wait'
+  return carryOrRefuse(ctx, sessionId, root, cycle)
 }
 
 /**
@@ -336,14 +408,151 @@ async function judge(ctx: Context, sessionId: SessionId, workspaceRoot: string, 
  */
 export type ExternalJudgeOutcome = 'settled' | 'wait' | 'refused'
 
+/**
+ * The upstream words one knock may carry besides the fact of the stop: why the round ended, and
+ * the error text the app's `Stop` hook passes through. Both optional — an older hook names
+ * neither — and the text is already bounded by the door that parsed it.
+ */
+export interface ExternalStopNotice {
+  readonly terminationReason?: string
+  readonly error?: string
+}
+
+/**
+ * The one upstream reason the recovery treats as transient: the cross-harness probes' own reading
+ * (roadmap B5) — a round that died on the environment (region, proxy, quota) may succeed on the
+ * next attempt, so the chain re-dispatches it. Every other word is terminal on this road: the
+ * budget gate `TERMINAL_CUSTOM_HOOK`, `MAX_INVOCATIONS`, `NO_TOOL_CALL`'s normal end, and any
+ * word a newer app coins — observed, judged, never retried.
+ */
+export const RETRYABLE_TERMINATION_REASON = 'ERROR'
+
+/**
+ * One external completion notice, judged: the answer the stop bridge maps its decisions onto.
+ * `settled` — the judge carried the line on (or parked it), `wait` — the plan says wait,
+ * `refused` — the advance could not run. The caller decides what each answer means for its own
+ * watch; the judge itself is the same one the bus triggers run, canonical root included.
+ *
+ * The notice is what makes this judge error-aware. The plan decides first, exactly as the bus
+ * judges do: a plan that says dispatch means the cell closed and the next leg is due, and no
+ * upstream word re-opens a closed cell. A plan that says wait means the round ended without
+ * closing it — and there, and only there, an `ERROR` notice walks the bounded recovery chain
+ * below, while any other reason (or no notice at all) is the plain `wait` it always was.
+ */
 export async function judgeExternalStop(
   ctx: Context,
   sessionId: SessionId,
   workspaceRoot: string,
   cycle: string,
+  notice?: ExternalStopNotice,
+  node?: string,
 ): Promise<ExternalJudgeOutcome> {
-  const answer = await judge(ctx, sessionId, workspaceRoot, cycle)
-  return answer === 'advanced' ? 'settled' : answer
+  const { root, dispatchable } = await judgePlanOf(ctx, sessionId, workspaceRoot, cycle)
+  const reason = notice?.terminationReason
+  const summary = notice?.error === undefined ? '' : ` error="${boundedErrorTextOf(notice.error)}"`
+  const retriable = reason === RETRYABLE_TERMINATION_REASON
+  if (reason !== undefined) {
+    /* The one observable line every reasoned notice leaves, retriable or not, carried or spent:
+     * the upstream word and its bounded error summary are the facts a person reads the line's
+     * state through. */
+    logLineOf(ctx, 'info', `external stop ${sessionId} on ${cycle}: terminationReason=${reason} retriable=${retriable ? 'yes' : 'no'}${summary}`)
+  }
+  if (dispatchable) {
+    const answer = await carryOrRefuse(ctx, sessionId, root, cycle)
+    return answer === 'advanced' ? 'settled' : answer
+  }
+  if (reason === undefined) return 'wait'
+  if (!retriable || node === undefined || node.length === 0) return 'wait'
+  if (dispatchHostOf(relayConfigs.get(ctx)) !== 'antigravity') return 'wait'
+  return recoverCell(ctx, sessionId, root, cycle, node, summary)
+}
+
+/** The factory wait: one real timer, unref'd, so a backoff in flight never holds the process up. */
+function realDelay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    timer.unref()
+  })
+}
+
+/**
+ * The bounded recovery chain one errored cell walks, one stage per notice:
+ *
+ * 1. `antigravityErrorRetryLimit` re-dispatches on the model the cell already had, each preceded
+ *    by an `antigravityErrorBackoffMs` wait — the transient environment's chance to heal;
+ * 2. then each route of `antigravityFallbackModels`, in order, one attempt each, same wait ahead;
+ * 3. then the cell falls back to this host's own DSH adapter, with no wait — a host switch, not
+ *    another bet on the failing environment.
+ *
+ * The per-cell ledger is what bounds the chain *across* notices: each stage spends one counter,
+ * and a spent counter never comes back, so a persistently broken upstream is re-dispatched at
+ * most `limit + models.length` times per cell, ever — after that the fallback road is all that
+ * runs, and it is retried only by the poll's own low cadence. Every stage goes through the
+ * engine's `conductor.dispatch` (the same marks a routed dispatch leaves), and the dead session's
+ * claim comes down first through the engine's own retry verb — the one that exists for exactly
+ * this: a session that died with the cell still in its hand.
+ */
+async function recoverCell(
+  ctx: Context,
+  sessionId: SessionId,
+  root: string,
+  cycle: string,
+  node: string,
+  summary: string,
+): Promise<ExternalJudgeOutcome> {
+  const config = relayConfigs.get(ctx)
+  const limit = antigravityErrorRetryLimitOf(config)
+  const models = antigravityFallbackModelsOf(config)
+  const backoffMs = antigravityErrorBackoffMsOf(config)
+  const delay = recoveryDelays.get(ctx) ?? realDelay
+  let budgets = recoveryBudgets.get(ctx)
+  if (budgets === undefined) {
+    budgets = new BoundedMap<string, CellRecovery>(PER_ROOT_STATE_CAP)
+    recoveryBudgets.set(ctx, budgets)
+  }
+  const key = `${cycle}/${node}`
+  const spent = budgets.get(key) ?? { attempts: 0, modelIndex: 0 }
+  const redispatchOnAntigravity = (stage: string, model: string | undefined): Promise<ExternalJudgeOutcome> =>
+    chained(async () => {
+      try {
+        const handle = dispatchHandleOf(ctx, sessionId, root)
+        await handle.ledger.cycles.retry(cycle, node, { drop: true })
+        const receipt = await handle.conductor.dispatch({ cycle, node, ...(model === undefined ? {} : { model }) })
+        logLineOf(ctx, 'info', `dispatch relay recovery ${key}: ${stage} — the cell re-dispatched (${receipt.action})`)
+        return 'settled'
+      } catch (error) {
+        logLineOf(ctx, 'warn', `dispatch relay recovery ${key}: ${stage} refused — ${messageOf(error)}`)
+        return 'refused'
+      }
+    })
+  if (spent.attempts < limit) {
+    budgets.set(key, { ...spent, attempts: spent.attempts + 1 })
+    if (backoffMs > 0) await delay(backoffMs)
+    return redispatchOnAntigravity(`retry ${spent.attempts + 1}/${limit} after ${backoffMs}ms backoff`, undefined)
+  }
+  if (spent.modelIndex < models.length) {
+    const model = models[spent.modelIndex] ?? ''
+    budgets.set(key, { ...spent, modelIndex: spent.modelIndex + 1 })
+    if (backoffMs > 0) await delay(backoffMs)
+    return redispatchOnAntigravity(`fallback model ${model} (${spent.modelIndex + 1}/${models.length}) after ${backoffMs}ms backoff`, model)
+  }
+  logLineOf(
+    ctx,
+    'warn',
+    `dispatch relay recovery ${key}: antigravity recovery spent (${limit} same-model retries, ${spent.modelIndex}/${models.length} fallback models; terminationReason=${RETRYABLE_TERMINATION_REASON}${summary}) — falling back to this host's own adapter`,
+  )
+  return chained(async () => {
+    try {
+      const handle = dispatchHandleOf(ctx, sessionId, root, dshExecutorOf(ctx, sessionId, root))
+      await handle.ledger.cycles.retry(cycle, node, { drop: true })
+      await handle.conductor.dispatch({ cycle, node })
+      logLineOf(ctx, 'info', `dispatch relay recovery ${key}: opened on this host's own adapter`)
+      return 'settled'
+    } catch (error) {
+      logLineOf(ctx, 'warn', `dispatch relay recovery ${key}: the local fallback refused — ${messageOf(error)}`)
+      return 'refused'
+    }
+  })
 }
 
 /**
@@ -361,11 +570,24 @@ export async function judgeExternalStop(
  * works, only the automatic relay is absent. When a stop bridge is handed in,
  * its seat is armed alongside (the routed seam registers external sessions
  * with it); the returned disposer still takes only the bus listeners back —
- * the bridge's own dispose is the entry's to call.
+ * the bridge's own dispose is the entry's to call. The recovery seat is the
+ * judge's timing seam: a rig that hands one in swaps the backoff wait, so the
+ * chain's timing is counted rather than slept.
  */
-export function installRelay(ctx: Context, config?: unknown, stopBridge?: ExternalStopHandle): () => void {
+export interface RelayRecoveryDeps {
+  /** The wait one backoff step takes. Absent is the real timer. */
+  readonly delay?: (ms: number) => Promise<void>
+}
+
+export function installRelay(
+  ctx: Context,
+  config?: unknown,
+  stopBridge?: ExternalStopHandle,
+  recovery?: RelayRecoveryDeps,
+): () => void {
   relayConfigs.set(ctx, config)
   if (stopBridge !== undefined) stopBridges.set(ctx, stopBridge)
+  if (recovery?.delay !== undefined) recoveryDelays.set(ctx, recovery.delay)
   const bus = busOf(ctx)
   if (bus === undefined) return () => undefined
   const offs: (() => void)[] = []
