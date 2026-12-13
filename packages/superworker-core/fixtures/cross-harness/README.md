@@ -1,9 +1,9 @@
 # Cross-harness contract fixture
 
 The shared, platform-neutral contract for the `.superworker/` disk records and the public word
-list. It exists so that several harnesses — this repo's plugin, a future `antigravity-superworker`
-plugin, and the platform-agnostic Python `sw` command-line tool — can each read and write the same
-record tree without the shapes or the vocabulary drifting apart.
+list. It exists so that several harnesses — this repo's plugin, `antigravity-superworker`, and the
+platform-agnostic Python `sw` command-line tool — can each read and write the same record tree
+without the shapes or the vocabulary drifting apart.
 
 Everything in this folder is a **read-only contract sample**: consume it (copy, read, validate
 against it), never treat it as writable state. This folder is self-contained — it references
@@ -19,6 +19,10 @@ nothing outside itself — so an external repository can vendor it as it is.
 | `schemas/issue-ledger.schema.json` | The whole `issues/issues.json` document |
 | `schemas/handoff-record.schema.json` | One handoff ticket: the whole file `signals/<cycle>/<node>.json` |
 | `schemas/session-note.schema.json` | One session file: the whole file `meta/sessions/<node>.json` |
+| `schemas/sidecar-discovery.schema.json` | The Antigravity sidecar's machine-local discovery file: process pid, loopback port, bearer token, protocol version |
+| `schemas/sidecar-session.schema.json` | One sidecar-tracked session: the shape the session endpoints hand back and the registry persists |
+| `schemas/control-plane-request.schema.json` | The closed request-body key set of the control plane's POST endpoints |
+| `schemas/control-plane-response.schema.json` | The response envelope every control-plane endpoint shares |
 | `records/*.json` | One synthetic sample per record, valid against its schema |
 | `words.json` | The public word list: the program name, the verbs, the groups' verbs, the words about the process itself, and the help words |
 | `check.mjs` | A zero-dependency validator for these schemas (`node check.mjs <schema> <value>`; `validate(schema, value)` returns `[]` when valid) |
@@ -55,6 +59,41 @@ default no optional key is written.
   (today's engine writes `dsh`). A reader treats any other spelled word as legacy data, never an
   error; writers write their own host.
 - A cycle's `policies` object is the one place plugin-declared knobs may add their own keys.
+
+## The Antigravity sidecar control plane
+
+The sidecar is a Node process that serves a small control plane over HTTP. The contract below is
+what another harness (or any local tool) programs against; the shapes above pin its JSON.
+
+- **Binding**: the server binds the loopback only (`127.0.0.1`) on a random free port, and every
+  request must carry `Authorization: Bearer <token>` with the token of this process. A missing,
+  malformed, or wrong token is refused with 401 before any route runs.
+- **Discovery file**: at startup, after the port is known, the sidecar writes one machine-local
+  `sidecar-discovery.json` (atomic write: temporary file in the same directory, then rename) with
+  its pid, port, host, token, protocol version and start moment; at exit the file is removed. The
+  file lives in the plugin's data directory by default; a caller may point it elsewhere by
+  configuration. A startup that finds a discovery file whose pid is still alive refuses to run
+  rather than racing the live process.
+- **Endpoints**:
+
+  | Method | Path | Reads | Answers |
+  |---|---|---|---|
+  | GET | `/health` | — | `pid`, `uptimeMs`, `sessions` |
+  | POST | `/projects/register` | `path` | `project` |
+  | POST | `/sessions/create` | `project` (must be registered), `prompt`, `model` | `session` |
+  | POST | `/sessions/wake` | `sessionId`, `prompt` | `session` |
+  | GET | `/sessions/status?sessionId=…` | query `sessionId` | `session` |
+  | POST | `/sessions/stop` | `sessionId` | `session` |
+  | POST | `/shutdown` | — | — |
+
+  Before a session is created, the sidecar checks the project's record tree through the engine's
+  own record-dir contract; a project without a readable record directory is refused with
+  `project_records_unreadable` instead of opening a session on an unknown workspace.
+- **Envelope**: every answer (success or failure) shares the `control-plane-response` envelope.
+  HTTP 200 means the request was protocol-valid; the envelope's `ok` mirrors the outcome, and an
+  executor-level failure answers 200 with `ok: false` and an `error` word. Protocol-level problems
+  use the status codes: 400 invalid JSON or body, 401 unauthorized, 404 unknown route, session or
+  project, 405 wrong method, 413 oversized body.
 
 ## Byte rules of a record
 

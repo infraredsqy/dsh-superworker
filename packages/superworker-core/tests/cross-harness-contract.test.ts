@@ -50,6 +50,10 @@ const SAMPLE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['issue-ledger', 'issue-ledger'],
   ['handoff-record', 'handoff-record'],
   ['session-note', 'session-note'],
+  ['sidecar-discovery', 'sidecar-discovery'],
+  ['sidecar-session', 'sidecar-session'],
+  ['control-plane-request', 'control-plane-request'],
+  ['control-plane-response', 'control-plane-response'],
 ];
 
 // ── arm 1: hygiene ───────────────────────────────────────────────────────────
@@ -88,6 +92,7 @@ describe('cross-harness fixture samples', () => {
     const node = readJson(SCHEMA('node-record'));
     const cycle = readJson(SCHEMA('cycle-record'));
     const handoff = readJson(SCHEMA('handoff-record'));
+    const discovery = readJson(SCHEMA('sidecar-discovery'));
 
     // an unexpected key: the record shapes are closed
     const extraKey = { ...readJson(SAMPLE('handoff-record')), extra: 1 };
@@ -104,6 +109,10 @@ describe('cross-harness fixture samples', () => {
     // a constant that moved
     const movedConstant = { ...readJson(SAMPLE('cycle-record')), paused: false };
     expect(validate(cycle, movedConstant).some((line: string) => line.includes('paused'))).toBe(true);
+
+    // the control plane only ever binds the loopback
+    const remoteHost = { ...readJson(SAMPLE('sidecar-discovery')), host: '0.0.0.0' };
+    expect(validate(discovery, remoteHost).some((line: string) => line.includes('0.0.0.0'))).toBe(true);
   });
 
   it('the fixture lists every word the public table answers, and only those', () => {

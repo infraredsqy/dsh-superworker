@@ -29,6 +29,9 @@ entries, `lib/types/**/*.d.ts`, `locale/*.json`, `cordis.patch.yml`, the built e
 `packages/superworker-core/plugins/**/*`. Plugin folders ship whole so bundled skills stay paired
 with their sibling reference files and match the exact engine build. Intermediate client build
 artifacts (such as `lib/client-body.js`) are removed after bundling and never enter the tarball.
+The engine package carries its own manifest `files` admitting only `dist`: packing
+`packages/superworker-core` alone yields the dist-only tarball an external harness inlines (the
+Antigravity sidecar vendors the engine under its sidecar).
 
 ### Runtime Entrypoints
 
