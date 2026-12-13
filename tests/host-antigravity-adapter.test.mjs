@@ -7,7 +7,9 @@
  * is pinned is behaviour and identity: the newest-first validation chain over stale and mislisted
  * hub files, the explicit refusal when no hub survives, the no-proxy property of the loopback
  * seam, the project mapping's containment and its explicit miss, the create-and-read flow's
- * headers and body, and the contract's verb set — never an LS envelope snapshot.
+ * headers and body, the contract's verb set — `open`, the guarded rework wake, the zero-token
+ * transcript usage, the not-carried stop — and the optional offline pull-up's launch-then-poll —
+ * never an LS envelope snapshot.
  *
  *   node --test tests/
  */
@@ -24,6 +26,7 @@ import {
   loopbackRequest,
   projectIdForRoot,
 } from '../src/host/antigravity-adapter.ts'
+import { antigravityLaunchCommandOf } from '../src/host/seams.ts'
 
 /** One hub discovery file's content: pid doubles as the port number, so stubs stay readable. */
 const hubBody = (port, overrides = {}) => ({
@@ -98,7 +101,7 @@ function requestStub(map = {}) {
 }
 
 /** The adapter's seams: real temp files, stubbed pid table and stubbed loopback HTTP. */
-function rig({ home, pidAlive, ports, map = {} } = {}) {
+function rig({ home, pidAlive, ports, map = {}, run, launch, delay } = {}) {
   const { request, calls } = requestStub(map)
   const deps = {
     ...defaultAntigravityDeps(),
@@ -106,8 +109,28 @@ function rig({ home, pidAlive, ports, map = {} } = {}) {
     pidIsAlive: pidAlive ?? (() => true),
     listeningPorts: async () => ports ?? new Map(),
     request,
+    runHidden: run ?? (async () => ({ code: 0, stdout: '{}', stderr: '' })),
+    launchDetached: launch ?? (async () => undefined),
+    delay: delay ?? (async () => undefined),
   }
   return { deps, calls }
+}
+
+/** The `agentapi` CLI as the app installs it, under the temp home — the wake's send road. */
+function writeCli(home) {
+  const bin = join(home, '.gemini', 'antigravity', 'bin')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, process.platform === 'win32' ? 'agentapi.bat' : 'agentapi'), 'cli\r\n')
+  return join(bin, process.platform === 'win32' ? 'agentapi.bat' : 'agentapi')
+}
+
+/** One conversation's brain transcript: JSON lines, or raw text when a case needs a broken file. */
+function writeTranscript(home, conversationId, lines) {
+  const dir = join(home, '.gemini', 'antigravity', 'brain', conversationId, '.system_generated', 'logs')
+  mkdirSync(dir, { recursive: true })
+  const body = typeof lines === 'string' ? lines : lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line))).join('\n') + '\n'
+  writeFileSync(join(dir, 'transcript_full.jsonl'), body, 'utf8')
+  return join(dir, 'transcript_full.jsonl')
 }
 
 /** `port + path` of one recorded call — the walk's trail, readable at a glance. */
@@ -465,19 +488,309 @@ test('conversationRunState maps the LS vocabulary, CANCELLING before RUNNING', a
   }
 })
 
-test('wake, stop and usage answer the contract\'s not-carried refusal, naming the verb', async () => {
+test('stop answers the contract\'s not-carried refusal, naming the verb', async () => {
   const place = hubHome({})
   try {
     const { root } = worktreeOf(place.home)
     const { deps, calls } = rig({ home: place.home })
     const adapter = antigravityAdapterOf({ workspaceRoot: root, deps })
-    assert.deepEqual(await adapter.wake({ sessionId: 'conv-1' }, 'carry on'), { ok: false, code: 'verb-not-carried', detail: 'wake' })
     assert.deepEqual(await adapter.stop({ sessionId: 'conv-1' }), { ok: false, code: 'verb-not-carried', detail: 'stop' })
-    assert.deepEqual(await adapter.usage(), { ok: false, code: 'verb-not-carried', detail: 'usage' })
     assert.equal(calls.length, 0, 'a not-carried verb never reaches for the machine')
   } finally {
     place.restore()
   }
+})
+
+test('wake sends the rework-marked message through the app CLI, carrying the hub address and token', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeCli(place.home)
+    writeTranscript(place.home, 'conv-1', [{ type: 'USER_INPUT' }, { input_tokens: 100, cache_read_tokens: 0, output_tokens: 5 }])
+    const sent = []
+    const { deps, calls } = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, GetConversation: { status: 200, text: '{"state":{"runState":"RUN_STATE_IDLE"}}' } },
+      run: async (command, args, options) => {
+        sent.push({ command, args, options })
+        return { code: 0, stdout: '{"response":{}}', stderr: '' }
+      },
+    })
+    const adapter = antigravityAdapterOf({ workspaceRoot: root, deps })
+    const answer = await adapter.wake({ sessionId: 'conv-1' }, 'fix the failing test and re-report')
+    assert.deepEqual(answer, { ok: true, reading: undefined })
+    assert.equal(sent.length, 1, 'exactly one send rode the CLI')
+    const cliPath = join(place.home, '.gemini', 'antigravity', 'bin', process.platform === 'win32' ? 'agentapi.bat' : 'agentapi')
+    assert.equal(sent[0].command, cliPath, 'the send runs the app-installed CLI, not a guess on PATH')
+    assert.deepEqual(sent[0].args.slice(0, 2), ['send-message', 'conv-1'], 'a plain send-message to the conversation')
+    const content = sent[0].args[2]
+    assert.ok(content.includes('[superworker rework]'), `the delivered text states its origin: ${content}`)
+    assert.ok(content.includes('fix the failing test and re-report'), 'the instruction itself rides whole')
+    assert.equal(sent[0].options.env.ANTIGRAVITY_LS_ADDRESS, '127.0.0.1:4', 'the CLI is addressed by the hub\'s own port')
+    assert.equal(sent[0].options.env.ANTIGRAVITY_CSRF_TOKEN, 'tok-4', 'and carries the hub\'s own token')
+    assert.deepEqual(calls.map(trailOf), [
+      '4/healthz',
+      '4/product.v1.ConversationService/ListConversations',
+      '4/product.v1.ConversationService/GetConversation',
+    ], 'the walk, then the state read — the message itself never rides loopback HTTP')
+  } finally {
+    place.restore()
+  }
+})
+
+test('wake refuses a conversation that is not idle, one that never ran, and one that is gone', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeCli(place.home)
+    writeTranscript(place.home, 'conv-1', [{ input_tokens: 1 }])
+    const sent = []
+    const run = async () => {
+      sent.push(true)
+      return { code: 0, stdout: '{}', stderr: '' }
+    }
+    const stateOf = (runState) => ({ status: 200, text: JSON.stringify({ state: { runState } }) })
+    const busy = rig({
+      home: place.home, ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, GetConversation: stateOf('RUN_STATE_RUNNING') },
+      run,
+    })
+    const busyAnswer = await antigravityAdapterOf({ workspaceRoot: root, deps: busy.deps }).wake({ sessionId: 'conv-1' }, 'go')
+    assert.ok(!busyAnswer.ok && busyAnswer.code === 'verb-refused')
+    assert.ok(busyAnswer.detail.includes('RUN_STATE_RUNNING') && busyAnswer.detail.includes('not idle'), `the round state is named: ${busyAnswer.detail}`)
+    const cancelling = rig({
+      home: place.home, ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, GetConversation: stateOf('RUN_STATE_CANCELLING') },
+      run,
+    })
+    const cancellingAnswer = await antigravityAdapterOf({ workspaceRoot: root, deps: cancelling.deps }).wake({ sessionId: 'conv-1' }, 'go')
+    assert.ok(!cancellingAnswer.ok && cancellingAnswer.detail.includes('not idle'), 'a cancelling round refuses the same way')
+    const empty = rig({
+      home: place.home, ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, GetConversation: stateOf('RUN_STATE_IDLE') },
+      run,
+    })
+    const emptyAnswer = await antigravityAdapterOf({ workspaceRoot: root, deps: empty.deps }).wake({ sessionId: 'conv-empty' }, 'go')
+    assert.ok(!emptyAnswer.ok && emptyAnswer.detail.includes('never run its first round'), `the empty-conversation line is the reason: ${emptyAnswer.detail}`)
+    assert.ok(emptyAnswer.detail.includes('transcript_full.jsonl'), 'the missing receipt is named by its path')
+    const gone = rig({
+      home: place.home, ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, GetConversation: { status: 404, text: 'not_found' } },
+      run,
+    })
+    const goneAnswer = await antigravityAdapterOf({ workspaceRoot: root, deps: gone.deps }).wake({ sessionId: 'conv-1' }, 'go')
+    assert.ok(!goneAnswer.ok && goneAnswer.detail.includes('gone from the hub'), `a deleted conversation has nothing to wake: ${goneAnswer.detail}`)
+    assert.equal(sent.length, 0, 'not one refusal reached for the send road')
+  } finally {
+    place.restore()
+  }
+})
+
+test('wake refuses an offline hub, a missing CLI, a failed send, and a blank message', async () => {
+  const place = alivePlace()
+  const bare = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeTranscript(place.home, 'conv-1', [{ input_tokens: 1 }])
+    writeCli(place.home)
+    const sent = []
+    const run = async () => {
+      sent.push(true)
+      return { code: 0, stdout: '{}', stderr: '' }
+    }
+    const quit = rig({ home: place.home, pidAlive: () => false, map: ALIVE_MAP, run })
+    const offline = await antigravityAdapterOf({ workspaceRoot: root, deps: quit.deps }).wake({ sessionId: 'conv-1' }, 'go')
+    assert.ok(!offline.ok && offline.code === 'verb-refused', 'the hub being down is a refusal, never a send')
+    assert.ok(offline.detail.includes('Antigravity hub'), `the offline answer names itself: ${offline.detail}`)
+    const bareRoot = worktreeOf(bare.home).root
+    writeTranscript(bare.home, 'conv-1', [{ input_tokens: 1 }])
+    const noCli = rig({
+      home: bare.home, ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, GetConversation: { status: 200, text: '{"state":{"runState":"RUN_STATE_IDLE"}}' } },
+      run,
+    })
+    const missing = await antigravityAdapterOf({ workspaceRoot: bareRoot, deps: noCli.deps }).wake({ sessionId: 'conv-1' }, 'go')
+    assert.ok(!missing.ok && missing.detail.includes('agentapi CLI was not found'), `the send road is named when absent: ${missing.detail}`)
+    const failing = rig({
+      home: place.home, ports: ALIVE_PORTS,
+      map: { ...ALIVE_MAP, GetConversation: { status: 200, text: '{"state":{"runState":"RUN_STATE_IDLE"}}' } },
+      run: async () => ({ code: 1, stdout: '', stderr: 'conversation not found' }),
+    })
+    const failed = await antigravityAdapterOf({ workspaceRoot: root, deps: failing.deps }).wake({ sessionId: 'conv-1' }, 'go')
+    assert.ok(!failed.ok && failed.detail.includes('answered 1'), `the CLI's exit code is the refusal's spine: ${failed.detail}`)
+    assert.ok(failed.detail.includes('conversation not found'), 'the CLI\'s own words ride as evidence')
+    const blank = rig({ home: place.home, ports: ALIVE_PORTS, map: ALIVE_MAP, run })
+    const blankAnswer = await antigravityAdapterOf({ workspaceRoot: root, deps: blank.deps }).wake({ sessionId: 'conv-1' }, '   ')
+    assert.ok(!blankAnswer.ok && blankAnswer.detail.includes('carries no message'), 'an empty instruction is refused before anything runs')
+    const noId = rig({ home: place.home, map: ALIVE_MAP, run })
+    const noIdAnswer = await antigravityAdapterOf({ workspaceRoot: root, deps: noId.deps }).wake({ sessionId: '  ' }, 'go')
+    assert.ok(!noIdAnswer.ok && noIdAnswer.detail.includes('names no conversation id'), 'an unnamed conversation is refused at the door')
+    assert.equal(sent.length, 0, 'none of the refusals sent anything')
+  } finally {
+    place.restore()
+    bare.restore()
+  }
+})
+
+test('usage sums the transcript\'s token counts off disk, and asks no hub', async () => {
+  const place = hubHome({})
+  try {
+    const { root } = worktreeOf(place.home)
+    writeTranscript(place.home, 'conv-1', [
+      { step_index: 0, type: 'USER_INPUT', content: 'hello' },
+      { step_index: 1, type: 'PLANNER_RESPONSE', model: 'gemini-4-hydrogen', input_tokens: 11438, cache_read_tokens: 0, output_tokens: 100 },
+      { step_index: 2, type: 'SYSTEM_MESSAGE', content: '[Message] again' },
+      { step_index: 3, type: 'PLANNER_RESPONSE', model: 'gemini-4-hydrogen', input_tokens: 2200, cache_read_tokens: 9389, output_tokens: 50 },
+    ])
+    const { deps, calls } = rig({ home: place.home })
+    const adapter = antigravityAdapterOf({ workspaceRoot: root, deps })
+    assert.deepEqual(await adapter.usage({ sessionId: 'conv-1' }), {
+      ok: true,
+      reading: { session: 'conv-1', input: 13638, cacheRead: 9389, output: 150 },
+    }, 'only the model steps carry counts, and they fold whole')
+    assert.equal(calls.length, 0, 'the zero-token road: the reading is the file, no hub is asked')
+  } finally {
+    place.restore()
+  }
+})
+
+test('usage refuses a missing, a broken, and an unnamed transcript instead of fabricating zeros', async () => {
+  const place = hubHome({})
+  try {
+    const { root } = worktreeOf(place.home)
+    const { deps, calls } = rig({ home: place.home })
+    const adapter = antigravityAdapterOf({ workspaceRoot: root, deps })
+    const missing = await adapter.usage({ sessionId: 'conv-1' })
+    assert.ok(!missing.ok && missing.code === 'verb-refused', 'an absent transcript is a refusal, never zeros')
+    assert.ok(missing.detail.includes('missing or unreadable') && missing.detail.includes('conv-1'), `the absent run is named: ${missing.detail}`)
+    const corruptPath = writeTranscript(place.home, 'conv-broken', [
+      '{"step_index":0,"input_tokens":10}',
+      '{"step_index":1,"input_tok',
+    ])
+    const corrupt = await adapter.usage({ sessionId: 'conv-broken' })
+    assert.ok(!corrupt.ok && corrupt.detail.includes('unparseable'), `a half-written line refuses the whole sum: ${corrupt.detail}`)
+    assert.ok(corrupt.detail.includes('line 2') && corrupt.detail.includes(corruptPath), 'the broken line is named by number and file')
+    writeTranscript(place.home, 'conv-array', '[[1,2]]\n')
+    const array = await adapter.usage({ sessionId: 'conv-array' })
+    assert.ok(!array.ok && array.detail.includes('is not an object'), `a JSON line that is not a step refuses too: ${array.detail}`)
+    writeTranscript(place.home, 'conv-negative', [{ input_tokens: -5 }])
+    const bad = await adapter.usage({ sessionId: 'conv-negative' })
+    assert.ok(!bad.ok && bad.detail.includes('unreadable input_tokens count'), `a nonsense count is corruption, not a deduction: ${bad.detail}`)
+    assert.ok(bad.detail.includes('line 1'), 'the line number rides')
+    assert.ok((await adapter.usage({ sessionId: 'conv-negative' })).detail.includes('-5'), 'the offending value rides verbatim')
+    const unnamed = await adapter.usage()
+    assert.ok(!unnamed.ok && unnamed.detail.includes('usage without a session'), 'the unnamed form is refused by name')
+    assert.ok((await adapter.usage({ sessionId: '  ' })).detail.includes('usage without a session'), 'a blank id names no session either')
+    assert.equal(calls.length, 0, 'no refusal on this road asked the hub either')
+  } finally {
+    place.restore()
+  }
+})
+
+test('open with a configured launch command pulls the app up and polls until a hub survives', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    let up = false
+    const launched = []
+    let ticks = 0
+    const { deps, calls } = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: {
+        '/healthz': () => (up ? ALIVE : { status: 500, text: 'warming up' }),
+        ListConversations: LIST_OK,
+        CreateConversation: CREATE_OK,
+      },
+      launch: async (command) => {
+        launched.push(command)
+        up = true
+      },
+      delay: async () => {
+        ticks += 1
+      },
+    })
+    const adapter = antigravityAdapterOf({ workspaceRoot: root, deps, launchCommand: 'C:\\apps\\Antigravity.exe --silent' })
+    const receipt = await adapter.open({ cycle: 'c1', node: 'n1', prompt: 'first instruction' })
+    assert.deepEqual(receipt, { sessionId: 'conv-9', host: 'antigravity' }, 'once a hub survives the chain, the dispatch rides it')
+    assert.deepEqual(launched, ['C:\\apps\\Antigravity.exe --silent'], 'the configured command is the one child, launched once')
+    assert.ok(ticks >= 1, 'the launch was followed by polls, not an immediate retry')
+    const healthzCalls = calls.filter((call) => call.url.endsWith('/healthz'))
+    assert.ok(healthzCalls.length >= 2, `the cold walk plus at least one poll: ${healthzCalls.length}`)
+    assert.equal(healthzCalls[0].answer.status, 500, 'the first walk met the app still down')
+  } finally {
+    place.restore()
+  }
+})
+
+test('the launch road keeps its bounds: a failed launch refuses at once, a stalled app refuses after polling, none relaunch', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    const broken = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { '/healthz': { status: 500, text: 'down' } },
+      launch: async () => {
+        throw new Error('spawn ENOENT')
+      },
+    })
+    const failedAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: broken.deps, launchCommand: 'no-such-app.exe' })
+    await assert.rejects(failedAdapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }), (error) => {
+      assert.ok(error.message.includes('launch command failed'), `the launch failure is said: ${error.message}`)
+      assert.ok(error.message.includes('spawn ENOENT'), 'the launcher\'s own error rides')
+      return true
+    })
+    const failedHealthz = broken.calls.filter((call) => call.url.endsWith('/healthz')).length
+    assert.equal(failedHealthz, 1, 'a launch that never started is refused without polling')
+
+    let launched = 0
+    const stalled = rig({
+      home: place.home,
+      ports: ALIVE_PORTS,
+      map: { '/healthz': { status: 500, text: 'down' } },
+      launch: async () => {
+        launched += 1
+      },
+      delay: async () => undefined,
+    })
+    const stalledAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: stalled.deps, launchCommand: 'slow-app.exe' })
+    await assert.rejects(stalledAdapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }), (error) => {
+      assert.ok(error.message.includes('opened no hub within 60s'), `the bounded wait is named with its bound: ${error.message}`)
+      assert.ok(error.message.includes('no-alive-hub: '), 'the refusal still answers under the contract\'s offline code')
+      return true
+    })
+    assert.equal(launched, 1, 'the app is launched once, never in a loop')
+    const polled = stalled.calls.filter((call) => call.url.endsWith('/healthz')).length
+    assert.ok(polled >= 3, `the poll ran past the cold walk: ${polled} healthz rounds`)
+
+    const offline = rig({ home: place.home, pidAlive: () => false, map: {} })
+    const offlineAdapter = antigravityAdapterOf({ workspaceRoot: root, deps: offline.deps })
+    await assert.rejects(offlineAdapter.open({ cycle: 'c1', node: 'n1', prompt: 'go' }), /no-alive-hub/)
+    assert.equal(offline.calls.filter((call) => String(call.init.body ?? '').length > 0 && call.url.endsWith('CreateConversation')).length, 0, 'nothing opened')
+  } finally {
+    place.restore()
+  }
+})
+
+test('the seam reads the launch command loosely: absent, blank, wrapped and foreign values all say "not configured"', async () => {
+  assert.equal(antigravityLaunchCommandOf(undefined), undefined)
+  assert.equal(antigravityLaunchCommandOf(null), undefined)
+  assert.equal(antigravityLaunchCommandOf({}), undefined)
+  assert.equal(antigravityLaunchCommandOf({ antigravityLaunchCommand: '' }), undefined, 'the factory empty string is "never launch"')
+  assert.equal(antigravityLaunchCommandOf({ antigravityLaunchCommand: '   ' }), undefined, 'all space is not a command')
+  assert.equal(antigravityLaunchCommandOf({ antigravityLaunchCommand: 42 }), undefined, 'a non-string is not configured')
+  assert.equal(
+    antigravityLaunchCommandOf({ antigravityLaunchCommand: { get: () => 'C:\\apps\\Antigravity.exe' } }),
+    'C:\\apps\\Antigravity.exe',
+    'a schema-wrapped field answers through its getter',
+  )
+  assert.equal(
+    antigravityLaunchCommandOf({ antigravityLaunchCommand: '  app.exe --flag  ' }),
+    'app.exe --flag',
+    'the command arrives trimmed, whole with its arguments',
+  )
 })
 
 test('loopback requests reach 127.0.0.1 with a full proxy environment pointed elsewhere', async () => {

@@ -108,6 +108,13 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.dispatchHost]: live(
       z.union([...DISPATCH_HOSTS]).default(PANEL_PREF_DEFAULTS.dispatchHost),
     ),
+    /* The command that may pull the Antigravity app back up when no alive hub is found. A
+     * hand-edited document naming anything but a string still loads: the reading side
+     * (`antigravityLaunchCommandOf` in `src/host/seams.ts`) answers "not configured" for it, and
+     * launching a desktop app on a word nobody wrote is the one thing the schema must not cause. */
+    [PANEL_PREF_FIELDS.antigravityLaunchCommand]: live(
+      z.string().default(PANEL_PREF_DEFAULTS.antigravityLaunchCommand),
+    ),
   })
 }
 

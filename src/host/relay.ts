@@ -48,7 +48,7 @@ import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { dshAdapterOf, type SessionOpenOutcome } from './dsh-adapter.ts'
 import type { RecordRefusalCode } from './failure.ts'
 import type { ExternalStopHandle } from './stop-bridge.ts'
-import { busOf, dispatchHostOf, disabledPluginsOf, logLineOf, messageOf, workspaceRootOf } from './seams.ts'
+import { antigravityLaunchCommandOf, busOf, dispatchHostOf, disabledPluginsOf, logLineOf, messageOf, workspaceRootOf } from './seams.ts'
 import { shippedPluginsDir } from './skill-paths.ts'
 
 /** The engine handle one dispatch-side call reads: `open`'s own answer, read off the open itself so this file carries no second name for it. */
@@ -120,10 +120,13 @@ let inFlight: Promise<unknown> = Promise.resolve()
  */
 export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceRoot: string): Executor {
   const bridge = stopBridges.get(ctx)
-  const adapter = dispatchHostOf(relayConfigs.get(ctx)) === 'antigravity'
+  const config = relayConfigs.get(ctx)
+  const launchCommand = antigravityLaunchCommandOf(config)
+  const adapter = dispatchHostOf(config) === 'antigravity'
     ? antigravityAdapterOf({
         workspaceRoot,
         ...(bridge?.adapterDeps === undefined ? {} : { deps: bridge.adapterDeps }),
+        ...(launchCommand === undefined ? {} : { launchCommand }),
       })
     : dshAdapterOf(ctx, sessionId, workspaceRoot, (session, cycle) => remember(session, workspaceRoot, cycle))
   return {

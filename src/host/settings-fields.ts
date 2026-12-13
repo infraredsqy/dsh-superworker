@@ -118,6 +118,7 @@ export const PANEL_PREF_FIELDS = {
   guideVersions: 'guideVersions',
   configWidth: 'configWidth',
   dispatchHost: 'dispatchHost',
+  antigravityLaunchCommand: 'antigravityLaunchCommand',
 } as const
 
 /**
@@ -232,4 +233,10 @@ export const PANEL_PREF_DEFAULTS = {
    * app whose finished rounds knock on the stop bridge. The factory is this host — the route is
    * opt-in, and a deployment that never asked for it must not change how its pipeline runs. */
   dispatchHost: 'dsh',
+  /* The command that may pull the Antigravity app back up when a dispatch or a wake finds no alive
+   * hub, spelled whole (path, arguments and quoting included) and launched as one hidden child.
+   * Empty is the factory: launching a GUI application on an unattended machine is an explicit act,
+   * so the offline refusal — "start the Antigravity desktop app first" — stays the whole answer
+   * until the person writes the command down. */
+  antigravityLaunchCommand: '',
 } as const

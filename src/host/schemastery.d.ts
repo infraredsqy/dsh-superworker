@@ -42,6 +42,8 @@ declare module '@deepseek-ai/schemastery' {
     object(dict: Readonly<Record<string, Schema>>): Schema<Record<string, unknown>>
     boolean(): Schema<boolean>
     number(): Schema<number>
+    /** Free text: a field whose value is the string itself. */
+    string(): Schema<string>
     /** Any value at all: a node that carries a shape without judging one. */
     any<T = unknown>(): Schema<T>
     /** The value must be one of these words. */

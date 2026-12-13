@@ -433,6 +433,7 @@ function fakeSchemastery() {
     made,
     boolean: () => field('boolean'),
     number: () => field('number'),
+    string: () => field('string'),
     union: (values) => field('union', { values: [...values] }),
     /* Judges nothing: it is the list's item schema, so a case can see the field carries no candidate list of its own. */
     any: () => field('any'),
@@ -518,6 +519,14 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     extra: {},
   })
   assert.equal(PANEL_PREF_DEFAULTS.injectInstructions, true)
+  /* The Antigravity launch command is free text the person spells whole; the factory is the empty
+   * string — "never launch" — and the schema judges nothing but that it is a string. */
+  assert.deepEqual(read(PANEL_PREF_FIELDS.antigravityLaunchCommand), {
+    kind: 'string',
+    defaults: [PANEL_PREF_DEFAULTS.antigravityLaunchCommand],
+    extra: {},
+  })
+  assert.equal(PANEL_PREF_DEFAULTS.antigravityLaunchCommand, '')
   assert.equal(dict[PANEL_PREF_FIELDS.guideVersions].kind, 'dict', 'guideVersions is a dictionary keyed by guide id')
 })
 

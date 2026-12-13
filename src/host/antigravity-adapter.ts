@@ -34,11 +34,26 @@
  * the platform's own id spelling — this adapter does not translate the engine's `provider/model`
  * routes) and answers the receipt the moment the conversation id comes back: the run starts with
  * the prompt, and how the round goes is the conversation's business, never this call's answer.
- * `status` reads `GetConversation`'s `runState` off the live hub. The contract's other three verbs
- * stay not-carried here on purpose: waking needs the send-message road that must never be pointed
- * at a conversation that has not run once (it would only queue, and hang), stopping needs the
- * sidecar door the app itself must hold open, and usage sums the run transcript — each is later
- * work with its own seam, not a fabricated reading here.
+ * `status` reads `GetConversation`'s `runState` off the live hub. `wake` is the platform's one
+ * plain send-message road — the app's own `agentapi` CLI, addressed with the hub's port and token —
+ * and it guards the two conversations a message must never be dropped on: one that has not run its
+ * first round (no brain transcript yet — the message would only queue there and hang forever) and
+ * one that is not idle; the delivered text is marked as a pipeline rework so the system-injected
+ * `[Message]` states where it came from. `usage` reads the conversation's `transcript_full.jsonl`
+ * straight off the brain directory — no model call, the transcript's own token counts are the
+ * reading — and refuses rather than fabricates when the file is missing or broken. `stop` stays
+ * not-carried: cancelling needs the sidecar door the app itself must hold open.
+ *
+ * The brain directory is where the app keeps one log tree per conversation ever run on this
+ * machine — `brain/<id>/.system_generated/logs/transcript_full.jsonl` under the same
+ * `~/.gemini/antigravity/` root the hub files sit in. Both `wake`'s ran-once guard and `usage`'s
+ * sums read it through the same file seams discovery reads the hub files with; a root that does
+ * not exist is the honest refusal, never a guessed path.
+ *
+ * When no hub is alive and the settings name a launch command, `open` and `wake` pull the app up
+ * through it (hidden child, no console window) and poll discovery on an interval inside a bounded
+ * timeout; the poll *is* the `/healthz` road, every round re-walking the same validation chain.
+ * With no command configured the offline refusal above stays the whole answer.
  */
 import { spawn } from 'node:child_process'
 import { readdir as nodeReaddir, readFile as nodeReadFile, stat as nodeStat } from 'node:fs/promises'
@@ -59,6 +74,12 @@ const HUB_DIR_SEGMENTS = ['.gemini', 'antigravity', 'daemon'] as const
 
 /** Where the app keeps one config file per project ever opened in it, under the machine's home. */
 const PROJECT_DIR_SEGMENTS = ['.gemini', 'config', 'projects'] as const
+
+/** Where the app keeps one log tree per conversation ever run, under the machine's home. */
+const BRAIN_DIR_SEGMENTS = ['.gemini', 'antigravity', 'brain'] as const
+
+/** Where the app installs its `agentapi` CLI, under the machine's home. */
+const CLI_DIR_SEGMENTS = ['.gemini', 'antigravity', 'bin'] as const
 
 /** One hub discovery file's content: the fields this adapter reads, verbatim as the app writes them. */
 export interface AntigravityHub {
@@ -85,6 +106,18 @@ export interface LoopbackRequestInit {
   readonly timeoutMs?: number
 }
 
+/** What one hidden child run answers: its exit code (`null` when it was killed or never spawned), and both channels as text. */
+export interface ChildRunAnswer {
+  readonly code: number | null
+  readonly stdout: string
+  readonly stderr: string
+}
+
+/** What one hidden child run is told: extra environment entries layered over the process's own. */
+export interface ChildRunOptions {
+  readonly env?: Record<string, string>
+}
+
 /**
  * The seams an adapter call reads the machine through. The defaults touch the real machine (home
  * directory, files, process liveness, the listening-port table, loopback HTTP); a caller — the
@@ -101,6 +134,19 @@ export interface AntigravityDeps {
   /** One snapshot of this machine's listening TCP ports, mapped to the pids that hold them. */
   readonly listeningPorts: () => Promise<Map<number, readonly number[]>>
   readonly request: (url: string, init?: LoopbackRequestInit) => Promise<LoopbackResponse>
+  /**
+   * Run one command as a hidden child and wait for it to finish — the road the wake's `agentapi`
+   * send rides. A child that cannot start at all throws; one that runs and exits non-zero answers
+   * its code, and the verb turns that into a refusal with the channels as evidence.
+   */
+  readonly runHidden: (command: string, args: readonly string[], options?: ChildRunOptions) => Promise<ChildRunAnswer>
+  /**
+   * Launch one command detached and answer as soon as the process exists — the road the configured
+   * app pull-up rides. Hidden the same way: no console window pops on any platform.
+   */
+  readonly launchDetached: (command: string) => Promise<void>
+  /** The launch poll's wait between rounds; the real seam sleeps, a stand-in answers at once. */
+  readonly delay: (ms: number) => Promise<void>
 }
 
 export interface AntigravityDepsOptions {
@@ -119,6 +165,31 @@ const DETAIL_REASON_CAP = 8
 
 /** How many characters of an LS answer body ride in a refusal detail. */
 const DETAIL_BODY_CAP = 300
+
+/**
+ * How long a configured launch may take to open a hub: the app is a GUI program whose language
+ * server is ready when it is ready, so the bound is generous — sixty seconds, polled every two
+ * (thirty attempts). The spec named no number, so this is the module's own default; it is a
+ * constant here on purpose, not a second settings knob beside the launch command itself.
+ */
+const LAUNCH_READY_TIMEOUT_MS = 60_000
+
+/** The interval between a launch's discovery polls; each poll re-walks the whole validation chain. */
+const LAUNCH_POLL_INTERVAL_MS = 2_000
+
+/** The attempt count the two numbers above fold into — the loop's bound, so a stubbed delay in a
+ * test answers the same attempt count a real two-second cadence would spend. */
+const LAUNCH_POLL_ATTEMPTS = Math.ceil(LAUNCH_READY_TIMEOUT_MS / LAUNCH_POLL_INTERVAL_MS)
+
+/** One send-message's cap on the CLI child: the call is a loopback answer, but the CLI is a real
+ * process startup (a `.bat` launcher into Node) — an order above the loopback seam's two seconds. */
+const SEND_TIMEOUT_MS = 10_000
+
+/** The marker every wake delivers ahead of its instruction, so a message the app injects as a
+ * system `[Message]` still says who sent it — the pipeline's rework road, not the person typing. */
+const REWORK_MARKER =
+  '[superworker rework] This message arrives from the superworker dispatch relay as a rework ' +
+  'instruction for this conversation — it was not typed in the app.'
 
 /**
  * The default loopback HTTP seam: plain `node:http`, `agent: false`, one request one socket. This
@@ -248,7 +319,81 @@ export function defaultAntigravityDeps(options: AntigravityDepsOptions = {}): An
     },
     listeningPorts: () => (process.platform === 'win32' ? listeningPortsByNetstat() : listeningPortsByLsof()),
     request: (url, init) => loopbackRequest(url, { ...init, timeoutMs: init?.timeoutMs ?? timeoutMs }),
+    runHidden: (command, args, childOptions) => runHiddenChild(command, args, childOptions),
+    launchDetached: (command) => launchDetachedProcess(command),
+    delay: (ms) => delayMs(ms),
   }
+}
+
+/**
+ * The default hidden-child seam: `windowsHide: true` on every platform, the caller's environment
+ * layered over the process's own, both channels collected, and one timeout that kills the child
+ * and answers what it had said — a hung send is a refusal, not a wedged dispatch.
+ */
+function runHiddenChild(command: string, args: readonly string[], options?: ChildRunOptions): Promise<ChildRunAnswer> {
+  return new Promise<ChildRunAnswer>((resolve, reject) => {
+    const child = spawn(command, [...args], {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, ...options?.env },
+    })
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    const finish = (answer: ChildRunAnswer) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(answer)
+    }
+    const timer = setTimeout(() => {
+      child.kill()
+      finish({ code: null, stdout, stderr: `${stderr}send-message timed out after ${SEND_TIMEOUT_MS}ms`.trim() })
+    }, SEND_TIMEOUT_MS)
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (text: string) => {
+      stdout += text
+    })
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', (text: string) => {
+      stderr += text
+    })
+    child.on('error', (error: Error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.on('close', (code) => {
+      finish({ code, stdout, stderr })
+    })
+  })
+}
+
+/**
+ * The default detached-launch seam: through the shell (the command is the person's own line, args
+ * and quoting included), hidden, detached and unref'd — the app outlives this call, and the answer
+ * is the moment the process exists, not the moment the app is ready (that is the poll's answer).
+ */
+function launchDetachedProcess(command: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    try {
+      const child = spawn(command, { shell: true, windowsHide: true, detached: true, stdio: 'ignore' })
+      child.once('error', reject)
+      child.once('spawn', () => {
+        child.unref()
+        resolve()
+      })
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error(String(error)))
+    }
+  })
+}
+
+/** The default wait: a real sleep that never holds the host's exit open past its own tick. */
+function delayMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    timer.unref?.()
+  })
 }
 
 /** One hub candidate's refusal: the file and its own reason, in the order the walk met them. */
@@ -370,6 +515,53 @@ export async function discoverHub(deps: AntigravityDeps): Promise<HubDiscovery> 
       (reasons.length > 0 ? ` — ${reasons}` : ' — none found') +
       '; start the Antigravity desktop app first',
   }
+}
+
+/**
+ * Find the hub, and when none is alive and the settings name a launch command, pull the app up and
+ * poll for it: the launch is one detached hidden child, and every poll re-walks discovery's whole
+ * validation chain (live pid, port held by that pid, `/healthz` without credentials, authenticated
+ * `ListConversations`) — so "ready" is never an assumption, it is a hub that survived the same
+ * chain a cold one must. The bound is {@link LAUNCH_READY_TIMEOUT_MS}; past it the refusal carries
+ * the launch story and the walk's last own reason. A failed launch, or no command configured,
+ * answers the plain offline refusal — the one thing this never does is pretend the app came up.
+ */
+async function ensureHub(deps: AntigravityDeps, launchCommand: string | undefined): Promise<HubDiscovery> {
+  const first = await discoverHub(deps)
+  const command = launchCommand?.trim()
+  if (first.ok || command === undefined || command.length === 0) return first
+  try {
+    await deps.launchDetached(command)
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'no-alive-hub',
+      detail: `the configured launch command failed before any hub appeared (${messageOf(error)}); ${first.detail}`,
+    }
+  }
+  let last: HubDiscovery = first
+  for (let attempt = 0; attempt < LAUNCH_POLL_ATTEMPTS; attempt += 1) {
+    await deps.delay(LAUNCH_POLL_INTERVAL_MS)
+    last = await discoverHub(deps)
+    if (last.ok) return last
+  }
+  return {
+    ok: false,
+    code: 'no-alive-hub',
+    detail:
+      `the launched Antigravity app opened no hub within ${Math.round(LAUNCH_READY_TIMEOUT_MS / 1000)}s ` +
+      `of ${LAUNCH_POLL_ATTEMPTS} polls; ${last.detail}`,
+  }
+}
+
+/** One conversation's brain transcript: the file the app writes every model step's token counts into. */
+function brainTranscriptPath(home: string, conversationId: string): string {
+  return joinUnder(home, [...BRAIN_DIR_SEGMENTS, conversationId, '.system_generated', 'logs', 'transcript_full.jsonl'])
+}
+
+/** The app's own `agentapi` CLI, the one road a plain (non-sidecar) message can ride. */
+function agentCliPath(home: string): string {
+  return joinUnder(home, [...CLI_DIR_SEGMENTS, process.platform === 'win32' ? 'agentapi.bat' : 'agentapi'])
 }
 
 /** One project config's mapping candidate: the project id, its name when the config says one, and its folder. */
@@ -522,6 +714,13 @@ export interface AntigravityAdapterOptions {
   readonly workspaceRoot: string
   /** Stand-in machine seams; absent reads the real machine through {@link defaultAntigravityDeps}. */
   readonly deps?: AntigravityDeps
+  /**
+   * The command that may pull the desktop app back up when a call finds no alive hub, exactly as
+   * the settings spell it. Absent or blank is "never launch": the offline refusal stays the whole
+   * answer. Read off the settings by the seam (`antigravityLaunchCommandOf` in `seams.ts`), never
+   * guessed here.
+   */
+  readonly launchCommand?: string
 }
 
 /** The one answer a verb this harness does not carry returns: the contract's own refusal, naming the verb. */
@@ -530,15 +729,18 @@ function notCarried<Reading>(verb: string): HarnessVerbOutcome<Reading> {
 }
 
 /**
- * The Antigravity harness adapter for one workspace root: `open` is the hub road above, `status`
- * reads the live hub's runState, and the verbs the platform cannot answer from outside — wake,
- * stop, usage — refuse by name rather than fabricate. The engine seams hang on the same
+ * The Antigravity harness adapter for one workspace root: `open` is the hub road above — with the
+ * optional configured launch command pulling the app back up when no hub is alive — `status` reads
+ * the live hub's runState, `wake` is the guarded plain send-message road, and `usage` sums the
+ * brain transcript off disk. `stop` refuses by name rather than fabricate: the cancel road is the
+ * app's sidecar's, not an outside process's. The engine seams hang on the same
  * {@link HarnessAdapter} the DSH adapter answers, so a line can route to either host without the
  * engine learning which one took the cell.
  */
 export function antigravityAdapterOf(options: AntigravityAdapterOptions): HarnessAdapter {
   const deps = options.deps ?? defaultAntigravityDeps()
   const workspaceRoot = options.workspaceRoot
+  const launchCommand = options.launchCommand
   return {
     async open(request: DispatchRequest): Promise<OpenedSession> {
       /* A drill is answered before anything is probed: no hub walk, no create, no note. */
@@ -549,7 +751,7 @@ export function antigravityAdapterOf(options: AntigravityAdapterOptions): Harnes
         throw new Error('the dispatch request named no cell (cycle and node are both required here)')
       }
       if (request.prompt.trim().length === 0) throw new Error(`prompt-missing: ${cycle}/${node}`)
-      const hub = await discoverHub(deps)
+      const hub = await ensureHub(deps, launchCommand)
       if (!hub.ok) throw new Error(`${hub.code}: ${hub.detail}`)
       const project = await projectIdForRoot(deps, workspaceRoot)
       if (!project.ok) throw new Error(`${project.code}: ${project.detail}`)
@@ -589,13 +791,133 @@ export function antigravityAdapterOf(options: AntigravityAdapterOptions): Harnes
       return { ok: false, code: 'verb-refused', detail: state.detail }
     },
 
-    /* Waking would send a follow-up message, which must never be pointed at a conversation that has
-     * not run its first round yet (it only queues there, and hangs); stopping would need the cancel
-     * road the app's sidecar holds; usage sums the run transcript. Each is its own later seam. */
-    wake: async (_ref: HarnessSessionRef, _message: string) => notCarried<undefined>('wake'),
+    /**
+     * Wake one conversation with its next instruction — the rework road. Three guards stand before
+     * one byte is sent, each the difference between a round that starts and a message that hangs
+     * in a queue forever: the conversation must still be there, it must be idle, and it must have
+     * run its first round (the brain transcript is the receipt). The delivered text carries the
+     * rework marker ahead of the instruction, because the app injects plain outside messages as a
+     * system `[Message]` — the model should know the words came from the pipeline, not the person.
+     */
+    async wake(ref: HarnessSessionRef, message: string): Promise<HarnessVerbOutcome<undefined>> {
+      if (ref.sessionId.trim().length === 0) return verbRefused<undefined>('wake names no conversation id')
+      if (message.trim().length === 0) return verbRefused<undefined>('wake carries no message')
+      const hub = await ensureHub(deps, launchCommand)
+      if (!hub.ok) return { ok: false, code: 'verb-refused', detail: hub.detail }
+      const state = await conversationRunState(deps, hub.hub, ref.sessionId)
+      if (!state.ok && state.state === 'gone') {
+        return verbRefused<undefined>(`the conversation is gone from the hub (${bound(state.detail)}) — nothing to wake`)
+      }
+      if (!state.ok) return { ok: false, code: 'verb-refused', detail: state.detail }
+      if (state.phase !== 'idle') {
+        return verbRefused<undefined>(
+          `the conversation is ${state.runState}, not idle — waking it now would only queue the message behind the running round`,
+        )
+      }
+      const transcriptPath = brainTranscriptPath(deps.homedir(), ref.sessionId)
+      try {
+        await deps.mtimeMs(transcriptPath)
+      } catch {
+        return verbRefused<undefined>(
+          `the conversation has never run its first round (no transcript at ${transcriptPath}) — a plain message would only queue there forever`,
+        )
+      }
+      const cli = agentCliPath(deps.homedir())
+      try {
+        await deps.mtimeMs(cli)
+      } catch {
+        return verbRefused<undefined>(`the agentapi CLI was not found at ${cli} — the Antigravity app installs it beside its hub`)
+      }
+      let answer: ChildRunAnswer
+      try {
+        answer = await deps.runHidden(cli, ['send-message', ref.sessionId, `${REWORK_MARKER}\n\n${message}`], {
+          env: { ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${hub.hub.httpPort}`, ANTIGRAVITY_CSRF_TOKEN: hub.hub.csrfToken },
+        })
+      } catch (error) {
+        return verbRefused<undefined>(`send-message could not run (${messageOf(error)})`)
+      }
+      if (answer.code !== 0) {
+        const evidence = answer.stderr.length > 0 ? answer.stderr : answer.stdout
+        return verbRefused<undefined>(`send-message answered ${answer.code ?? 'no exit'}: ${bound(evidence)}`)
+      }
+      return { ok: true, reading: undefined }
+    },
+
     stop: async (_ref: HarnessSessionRef) => notCarried<undefined>('stop'),
-    usage: async () => notCarried<HarnessUsageReading>('usage'),
+
+    /**
+     * Sum one conversation's spend straight off its brain transcript — the zero-token road: no
+     * model call, no hub call, the file's own per-step counts are the reading. A missing or broken
+     * transcript is a refusal that names the file and the line, never a fabricated zero: a run
+     * this adapter cannot read is not a run that cost nothing.
+     */
+    async usage(ref?: HarnessSessionRef): Promise<HarnessVerbOutcome<HarnessUsageReading>> {
+      const sessionId = ref?.sessionId.trim() ?? ''
+      if (sessionId.length === 0) {
+        return verbRefused<HarnessUsageReading>(
+          "usage without a session is not carried here — the brain transcript is one conversation's, so name the session",
+        )
+      }
+      const path = brainTranscriptPath(deps.homedir(), sessionId)
+      let text: string
+      try {
+        text = await deps.readText(path)
+      } catch (error) {
+        return verbRefused<HarnessUsageReading>(
+          `the transcript is missing or unreadable at ${path} (${messageOf(error)}) — no reading is fabricated from an absent run`,
+        )
+      }
+      let input = 0
+      let cacheRead = 0
+      let output = 0
+      const lines = text.split(/\r?\n/)
+      for (let index = 0; index < lines.length; index += 1) {
+        const line = (lines[index] ?? '').trim()
+        if (line.length === 0) continue
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(line)
+        } catch {
+          return verbRefused<HarnessUsageReading>(
+            `the transcript is unparseable at ${path} line ${index + 1} — refusing rather than summing a partial run`,
+          )
+        }
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return verbRefused<HarnessUsageReading>(
+            `the transcript step at ${path} line ${index + 1} is not an object — refusing rather than guessing`,
+          )
+        }
+        const step = parsed as Record<string, unknown>
+        for (const [field, running] of [['input_tokens', () => input], ['cache_read_tokens', () => cacheRead], ['output_tokens', () => output]] as const) {
+          const counted = sumTokenCount(running(), step[field], field)
+          if (typeof counted === 'string') return verbRefused<HarnessUsageReading>(counted.replaceAll('<line>', String(index + 1)))
+          if (field === 'input_tokens') input = counted
+          else if (field === 'cache_read_tokens') cacheRead = counted
+          else output = counted
+        }
+      }
+      return { ok: true, reading: { session: sessionId, input, cacheRead, output } }
+    },
   }
+}
+
+/**
+ * One token field folded into its running total. A step that names no count (the transcript's
+ * non-model lines) adds nothing; a count that names nonsense — negative, or not a finite number —
+ * is corruption, and the answer is the refusal sentence with the line number standing in for
+ * `<line>`, not a quietly dropped value.
+ */
+function sumTokenCount(total: number, value: unknown, field: string): number | string {
+  if (value === undefined) return total
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return `the transcript step at line <line> names an unreadable ${field} count (${JSON.stringify(value)}) — refusing rather than summing a broken run`
+  }
+  return total + value
+}
+
+/** The one answer a carried verb gives when it refuses this call: the contract's own refusal, with the reason verbatim. */
+function verbRefused<Reading>(detail: string): HarnessVerbOutcome<Reading> {
+  return { ok: false, code: 'verb-refused', detail }
 }
 
 /** Join segments under a base the way the platform spells paths. */

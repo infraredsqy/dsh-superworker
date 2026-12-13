@@ -975,6 +975,25 @@ export function dispatchHostOf(config: unknown): DispatchHost {
 }
 
 /**
+ * The command that may pull the Antigravity app back up when a call finds no alive hub, read
+ * loosely off the line's resolved settings the same way {@link dispatchHostOf} reads its knob: the
+ * volatile unwrap first, then a string that survives trimming. Anything else — no settings object,
+ * a field this build does not spell, a non-string, an all-space value — is "not configured", and
+ * the adapter keeps its plain offline refusal. `undefined` is the one answer, so the caller's
+ * spread can leave the option out whole.
+ */
+export function antigravityLaunchCommandOf(config: unknown): string | undefined {
+  if (config === null || typeof config !== 'object') return undefined
+  const held = (config as Record<string, unknown>)[PANEL_PREF_FIELDS.antigravityLaunchCommand]
+  const value = held !== null && typeof held === 'object' && typeof (held as { get?: unknown }).get === 'function'
+    ? (held as { get: () => unknown }).get()
+    : held
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
+/**
  * Subscribe to changes on a volatile settings field when the host wraps it with `.subscribe(...)`.
  * Returns `undefined` when the field is not subscribable.
  */
