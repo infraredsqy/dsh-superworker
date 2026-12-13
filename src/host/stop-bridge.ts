@@ -150,6 +150,7 @@ export function antigravityProbeOf(deps: AntigravityDeps): ExternalProbe {
       if (state.ok) return sidecarSessionPhase(state.session.state)
       return state.state === 'gone' ? 'gone' : 'unreachable'
     }
+    if (sidecar.code === 'sidecar-unauthorized') return 'unreachable'
     const hub = await discoverHub(deps)
     if (!hub.ok) return 'unreachable'
     const state = await conversationRunState(deps, hub.hub, sessionId)

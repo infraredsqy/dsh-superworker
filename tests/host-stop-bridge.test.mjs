@@ -540,6 +540,18 @@ test('The real probe prefers the sidecar road: the registry word maps to the pha
     }
     const refused = deps(() => ({ status: 401, text: 'unauthorized' }))
     assert.equal(await antigravityProbeOf(refused)('conv-1'), 'unreachable', 'an auth refusal is unanswerable, never a gone')
+    const healthUnauthorized = {
+      ...deps(() => session('idle')),
+      request: async (url) => {
+        if (url.endsWith('/health')) return { status: 401, text: 'unauthorized' }
+        throw new Error(`unexpected fallback call to ${url}`)
+      },
+    }
+    assert.equal(
+      await antigravityProbeOf(healthUnauthorized)('conv-1'),
+      'unreachable',
+      'sidecar-unauthorized returns unreachable without falling back to the hub',
+    )
     const asked = deps((init) => {
       assert.equal(init.headers.authorization, 'Bearer tok-sidecar-0123456789abcdef', 'the status call carries the file\'s bearer token')
       return session('idle')
