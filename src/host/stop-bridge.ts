@@ -40,7 +40,10 @@ import {
   conversationRunState,
   defaultAntigravityDeps,
   discoverHub,
+  discoverSidecar,
   type AntigravityDeps,
+  sidecarSessionPhase,
+  sidecarSessionState,
 } from './antigravity-adapter.ts'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { judgeExternalStop, type ExternalStopNotice } from './relay.ts'
@@ -137,13 +140,22 @@ function noticeOf(parsed: Record<string, unknown>): ExternalStopNotice {
 type BridgeJudgeOutcome = 'settled' | 'wait' | 'refused'
 
 /**
- * The real probe: walk the hub once and read the conversation's `runState`, mapped through the
- * adapter's own vocabulary. A hub that cannot be found is `unreachable` — the poll never reads a
- * question it could not ask as an answer about the session, and a 404 is the one reading that
- * may say gone (the adapter's own rule, borrowed verbatim here).
+ * The real probe: the sidecar road first — a session the control plane tracks is readable there
+ * even when the app's own hub is down — then the hub walk, read exactly as before. On the sidecar
+ * road the registry's state word is mapped through the adapter's own vocabulary; a skipped sidecar
+ * (no file, dead pid, failed probe) falls through to the hub, and an auth refusal is `unreachable`
+ * — the poll never reads a question it could not ask, or could not authenticate, as an answer
+ * about the session, and a 404 is the one reading that may say gone (the adapter's own rule,
+ * borrowed verbatim on both roads).
  */
 export function antigravityProbeOf(deps: AntigravityDeps): ExternalProbe {
   return async (sessionId) => {
+    const sidecar = await discoverSidecar(deps)
+    if (sidecar.ok) {
+      const state = await sidecarSessionState(deps, sidecar.sidecar, sessionId)
+      if (state.ok) return sidecarSessionPhase(state.session.state)
+      return state.state === 'gone' ? 'gone' : 'unreachable'
+    }
     const hub = await discoverHub(deps)
     if (!hub.ok) return 'unreachable'
     const state = await conversationRunState(deps, hub.hub, sessionId)

@@ -485,6 +485,76 @@ test('The real probe reads the hub and maps the runState vocabulary; it never re
   }
 })
 
+test('The real probe prefers the sidecar road: the registry word maps to the phase vocabulary, the hub only after a skip', async () => {
+  const root = rigRecordRoot(['n-1'])
+  const place = agHome(realpathSync(root))
+  try {
+    /* One alive hub (pid 4) and one alive sidecar (pid 6) in the same temp home: the probe must
+     * prefer the sidecar whenever its discovery file survives the chain. */
+    const dataDir = join(place.home, '.gemini', 'config', 'plugins', 'antigravity-superworker', 'data')
+    mkdirSync(dataDir, { recursive: true })
+    const discoveryFile = join(dataDir, 'sidecar-discovery.json')
+    writeFileSync(
+      discoveryFile,
+      JSON.stringify({
+        kind: 'superworker-sidecar',
+        plugin: 'antigravity-superworker',
+        protocolVersion: '1',
+        pid: 6,
+        port: 6,
+        host: '127.0.0.1',
+        token: 'tok-sidecar-0123456789abcdef',
+        startedAt: '2026-01-01T00:00:00Z',
+      }),
+    )
+    const session = (state) => ({
+      status: 200,
+      text: JSON.stringify({ ok: true, session: { id: 'conv-1', project: '/ws', state, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' } }),
+    })
+    const deps = (onStatus) => ({
+      ...defaultAntigravityDeps(),
+      homedir: () => place.home,
+      pidIsAlive: (pid) => pid === 4 || pid === 6,
+      listeningPorts: async () => new Map([[4, [4]]]),
+      request: async (url, init = {}) => {
+        if (url.endsWith('/health')) return { status: 200, text: JSON.stringify({ ok: true, pid: 6, uptimeMs: 1, sessions: 1 }) }
+        if (url.includes('/sessions/status')) return onStatus(init, url)
+        if (url.endsWith('/healthz')) return { status: 200, text: '{"status":"ok"}' }
+        if (url.endsWith('ListConversations')) return { status: 200, text: '{"conversations":[]}' }
+        if (url.endsWith('GetConversation')) return { status: 200, text: JSON.stringify({ state: { runState: 'RUN_STATE_IDLE' } }) }
+        return { status: 404, text: `unexpected ${url}` }
+      },
+    })
+    const cases = [
+      ['idle', 'idle'],
+      ['running', 'running'],
+      ['stopping', 'cancelling'],
+      ['stopped', 'gone'],
+      ['failed', 'other'],
+      ['created', 'other'],
+      ['unknown', 'other'],
+    ]
+    for (const [word, expected] of cases) {
+      const machine = deps(() => session(word))
+      assert.equal(await antigravityProbeOf(machine)('conv-1'), expected, `a ${word} session maps to ${expected}`)
+    }
+    const refused = deps(() => ({ status: 401, text: 'unauthorized' }))
+    assert.equal(await antigravityProbeOf(refused)('conv-1'), 'unreachable', 'an auth refusal is unanswerable, never a gone')
+    const asked = deps((init) => {
+      assert.equal(init.headers.authorization, 'Bearer tok-sidecar-0123456789abcdef', 'the status call carries the file\'s bearer token')
+      return session('idle')
+    })
+    assert.equal(await antigravityProbeOf(asked)('conv-1'), 'idle')
+    /* The skip road: with the discovery file gone the probe walks the hub again. */
+    rmSync(discoveryFile)
+    const hubRoad = deps(() => session('idle'))
+    assert.equal(await antigravityProbeOf(hubRoad)('conv-1'), 'idle', 'a skipped sidecar falls through to the hub walk')
+  } finally {
+    place.restore()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 /* ── the error-aware notice: the upstream words the door parses and the recovery they arm ── */
 
 test('The recovery knobs read loosely: factories on junk, floors on numbers, lists trimmed and deduped', () => {

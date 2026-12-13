@@ -8,8 +8,12 @@
  * hub files, the explicit refusal when no hub survives, the no-proxy property of the loopback
  * seam, the project mapping's containment and its explicit miss, the create-and-read flow's
  * headers and body, the contract's verb set — `open`, the guarded rework wake, the zero-token
- * transcript usage, the not-carried stop — and the optional offline pull-up's launch-then-poll —
- * and the dispatch preflight's policy readings — never an LS envelope snapshot.
+ * transcript usage, the not-carried stop on the hub road and the controlled cancel on the sidecar
+ * road — the optional offline pull-up's launch-then-poll, the dispatch preflight's policy readings
+ * — never an LS envelope snapshot — and the sidecar road: a discovery file that survives the
+ * pid-and-health chain takes open, wake, status and stop through the control plane, a dead pid, a
+ * failed probe or a malformed file skips to the hub road, and a tokenless file or a 401 answers
+ * as an auth error, never a silent fall-back.
  *
  *   node --test tests/
  */
@@ -136,6 +140,46 @@ function writeTranscript(home, conversationId, lines) {
   const body = typeof lines === 'string' ? lines : lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line))).join('\n') + '\n'
   writeFileSync(join(dir, 'transcript_full.jsonl'), body, 'utf8')
   return join(dir, 'transcript_full.jsonl')
+}
+
+/* ── the sidecar control plane, as stand-ins: a discovery file laid into the plugin data dir, and
+ *    control-plane answers keyed by route. ── */
+
+/** One sidecar discovery file's content: pid doubles as the port number, so stubs stay readable. */
+const sidecarBody = (port, overrides = {}) => ({
+  kind: 'superworker-sidecar',
+  plugin: 'antigravity-superworker',
+  protocolVersion: '1',
+  pid: port,
+  port,
+  host: '127.0.0.1',
+  token: 'tok-sidecar-0123456789abcdef',
+  startedAt: '2026-01-01T00:00:00Z',
+  ...overrides,
+})
+
+/** Lay one sidecar discovery file into the plugin data dir; raw text when a case needs a broken file. */
+function writeSidecar(home, port, overrides) {
+  const dataDir = join(home, '.gemini', 'config', 'plugins', 'antigravity-superworker', 'data')
+  mkdirSync(dataDir, { recursive: true })
+  const path = join(dataDir, 'sidecar-discovery.json')
+  writeFileSync(path, typeof overrides === 'string' ? overrides : JSON.stringify(sidecarBody(port, overrides)))
+  return path
+}
+
+/** The sidecar control plane's answers, keyed by route: health names the file's pid, the session routes answer `state`.
+ * The status route is keyed whole — its `sessionId` query rides in the URL the stub matches on. */
+function sidecarMap(port, { state = 'idle', sessionId = 'sc-9' } = {}) {
+  const session = { id: sessionId, project: '/ws', state, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }
+  const envelope = (body) => ({ status: 200, text: JSON.stringify({ ok: true, protocolVersion: '1', ...body }) })
+  return {
+    '/health': { status: 200, text: JSON.stringify({ ok: true, pid: port, uptimeMs: 3, sessions: 1 }) },
+    '/projects/register': (init) => envelope({ project: { path: JSON.parse(init.body).path, registeredAt: '2026-01-01T00:00:00Z' } }),
+    '/sessions/create': envelope({ session: { ...session, id: 'sc-1' } }),
+    [`/sessions/status?sessionId=${sessionId}`]: envelope({ session }),
+    '/sessions/wake': envelope({ session: { ...session, state: 'running' } }),
+    '/sessions/stop': envelope({ session: { ...session, state: 'stopped' } }),
+  }
 }
 
 /** `port + path` of one recorded call — the walk's trail, readable at a glance. */
@@ -434,7 +478,7 @@ test('status reads the live hub: alive on 200, gone only on 404, refused when it
     })
     assert.deepEqual(await antigravityAdapterOf({ workspaceRoot: root, deps: alive.deps }).status({ sessionId: 'conv-1' }), {
       ok: true,
-      reading: { session: 'conv-1', state: 'alive' },
+      reading: { session: 'conv-1', state: 'alive', channel: 'hub' },
     })
     const gone = rig({
       home: place.home,
@@ -443,7 +487,7 @@ test('status reads the live hub: alive on 200, gone only on 404, refused when it
     })
     assert.deepEqual(await antigravityAdapterOf({ workspaceRoot: root, deps: gone.deps }).status({ sessionId: 'conv-1' }), {
       ok: true,
-      reading: { session: 'conv-1', state: 'gone' },
+      reading: { session: 'conv-1', state: 'gone', channel: 'hub' },
     })
     const broken = rig({
       home: place.home,
@@ -614,6 +658,208 @@ test('stop answers the contract\'s not-carried refusal, naming the verb', async 
     const adapter = antigravityAdapterOf({ workspaceRoot: root, deps })
     assert.deepEqual(await adapter.stop({ sessionId: 'conv-1' }), { ok: false, code: 'verb-not-carried', detail: 'stop' })
     assert.equal(calls.length, 0, 'a not-carried verb never reaches for the machine')
+  } finally {
+    place.restore()
+  }
+})
+
+/* ── the sidecar road: the stable discovery file takes the roads when it survives the chain,
+ *    skips to the hub road when it does not, and refuses loud on auth. ── */
+
+test('A healthy sidecar takes the open: register then create ride the control plane, the hub is never walked', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeSidecar(place.home, 5)
+    const warnings = []
+    const { deps, calls } = rig({
+      home: place.home,
+      pidAlive: (pid) => pid === 5,
+      map: { ...ALIVE_MAP, ...sidecarMap(5) },
+    })
+    const adapter = antigravityAdapterOf({ workspaceRoot: root, deps, logWarn: (line) => warnings.push(line) })
+    const receipt = await adapter.open({ cycle: 'c1', node: 'n1', prompt: 'first instruction', model: 'flash' })
+    assert.deepEqual(receipt, { sessionId: 'sc-1', host: 'antigravity' })
+    /* The whole walk is the sidecar's: health, register, create — no hub file is read for a road, no LS call is made. */
+    assert.deepEqual(calls.map(trailOf), ['5/health', '5/projects/register', '5/sessions/create'])
+    const register = calls[1]
+    assert.equal(register.init.headers.authorization, 'Bearer tok-sidecar-0123456789abcdef', 'every control-plane call carries the file\'s bearer token')
+    assert.equal(JSON.parse(register.init.body).path, root, 'the register hands the workspace root itself')
+    const create = calls[2]
+    assert.equal(JSON.parse(create.init.body).project, root, 'the create names the project the register answered')
+    assert.equal(JSON.parse(create.init.body).prompt, 'first instruction')
+    assert.equal(JSON.parse(create.init.body).model, 'flash')
+    const preflight = warnings.find((line) => line.includes('preflight'))
+    assert.ok(
+      preflight !== undefined && preflight.includes('channel=sidecar') && preflight.includes('safe degrade'),
+      `the sidecar road says its preflight degrade out loud: ${JSON.stringify(warnings)}`,
+    )
+  } finally {
+    place.restore()
+  }
+})
+
+test('A healthy sidecar carries wake, status and stop: the verbs ride the session endpoints and name the channel', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeSidecar(place.home, 5)
+    writeTranscript(place.home, 'sc-9', [{ input_tokens: 1 }])
+    const { deps, calls } = rig({ home: place.home, pidAlive: (pid) => pid === 5, map: sidecarMap(5) })
+    const adapter = antigravityAdapterOf({ workspaceRoot: root, deps })
+    assert.deepEqual(await adapter.status({ sessionId: 'sc-9' }), {
+      ok: true,
+      reading: { session: 'sc-9', state: 'alive', channel: 'sidecar' },
+    })
+    const status = calls.find((call) => call.url.includes('/sessions/status'))
+    assert.equal(new URL(status.url).searchParams.get('sessionId'), 'sc-9', 'the status names the session in the query')
+    assert.equal(status.init.headers.authorization, 'Bearer tok-sidecar-0123456789abcdef')
+    const woke = await adapter.wake({ sessionId: 'sc-9' }, 'carry on')
+    assert.deepEqual(woke, { ok: true, reading: undefined })
+    const wake = calls.find((call) => call.url.endsWith('/sessions/wake'))
+    assert.equal(JSON.parse(wake.init.body).sessionId, 'sc-9')
+    const prompt = JSON.parse(wake.init.body).prompt
+    assert.ok(prompt.startsWith('[superworker rework]') && prompt.includes('carry on'), 'the wake carries the rework marker ahead of the instruction')
+    const stopped = await adapter.stop({ sessionId: 'sc-9' })
+    assert.deepEqual(stopped, { ok: true, reading: undefined }, 'the controlled cancel is carried on the sidecar road')
+    const stop = calls.find((call) => call.url.endsWith('/sessions/stop'))
+    assert.deepEqual(JSON.parse(stop.init.body), { sessionId: 'sc-9' })
+    assert.equal(calls.some((call) => call.url.includes('ConversationService')), false, 'no hub road was asked')
+  } finally {
+    place.restore()
+  }
+})
+
+test('The sidecar status reading maps the registry vocabulary: stopped is gone, a refused answer is never a gone', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeSidecar(place.home, 5)
+    const gone = rig({ home: place.home, pidAlive: (pid) => pid === 5, map: sidecarMap(5, { state: 'stopped' }) })
+    assert.deepEqual(await antigravityAdapterOf({ workspaceRoot: root, deps: gone.deps }).status({ sessionId: 'sc-9' }), {
+      ok: true,
+      reading: { session: 'sc-9', state: 'gone', channel: 'sidecar' },
+    })
+    const broken = rig({
+      home: place.home,
+      pidAlive: (pid) => pid === 5,
+      map: { ...sidecarMap(5), '/sessions/status?sessionId=sc-9': { status: 500, text: 'boom' } },
+    })
+    const refused = await antigravityAdapterOf({ workspaceRoot: root, deps: broken.deps }).status({ sessionId: 'sc-9' })
+    assert.ok(!refused.ok && refused.code === 'verb-refused', 'a broken answer is a refusal, never a fabricated gone')
+    assert.ok(refused.detail.includes('500'), 'the refusal names what the control plane answered')
+  } finally {
+    place.restore()
+  }
+})
+
+test('The sidecar wake keeps its guards: a running session, a never-run session, and a refused word all answer as refusals', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeSidecar(place.home, 5)
+    const running = rig({ home: place.home, pidAlive: (pid) => pid === 5, map: sidecarMap(5, { state: 'running' }) })
+    const refusedRunning = await antigravityAdapterOf({ workspaceRoot: root, deps: running.deps }).wake({ sessionId: 'sc-9' }, 'go')
+    assert.ok(!refusedRunning.ok && refusedRunning.detail.includes('running') && refusedRunning.detail.includes('not idle'), 'a running session is refused')
+    assert.equal(running.calls.some((call) => call.url.endsWith('/sessions/wake')), false, 'no byte is sent past the guard')
+    const neverRan = rig({ home: place.home, pidAlive: (pid) => pid === 5, map: sidecarMap(5) })
+    const refusedNever = await antigravityAdapterOf({ workspaceRoot: root, deps: neverRan.deps }).wake({ sessionId: 'sc-9' }, 'go')
+    assert.ok(!refusedNever.ok && refusedNever.detail.includes('never run its first round'), 'a session with no transcript is refused')
+    const gone = rig({
+      home: place.home,
+      pidAlive: (pid) => pid === 5,
+      map: {
+        '/health': sidecarMap(5)['/health'],
+        '/sessions/status?sessionId=sc-9': { status: 404, text: '{"ok":false,"error":"session_not_found"}' },
+      },
+    })
+    const refusedGone = await antigravityAdapterOf({ workspaceRoot: root, deps: gone.deps }).wake({ sessionId: 'sc-9' }, 'go')
+    assert.ok(!refusedGone.ok && refusedGone.detail.includes('gone from the sidecar'), 'a session the sidecar does not hold is refused')
+    writeTranscript(place.home, 'sc-9', [{ input_tokens: 1 }])
+    const refusedWord = rig({
+      home: place.home,
+      pidAlive: (pid) => pid === 5,
+      map: { ...sidecarMap(5), '/sessions/wake': { status: 200, text: '{"ok":false,"error":"executor_failed"}' } },
+    })
+    const refusedBySidecar = await antigravityAdapterOf({ workspaceRoot: root, deps: refusedWord.deps }).wake({ sessionId: 'sc-9' }, 'go')
+    assert.ok(!refusedBySidecar.ok && refusedBySidecar.detail.includes('executor_failed'), 'the sidecar\'s own refusal word rides verbatim')
+    assert.equal(refusedWord.calls.some((call) => call.url.endsWith('/sessions/wake')), true, 'the refusal is the sidecar\'s answer, not a guard')
+  } finally {
+    place.restore()
+  }
+})
+
+test('A dead pid, a failed probe, or a malformed file is skipped: the open falls through to the hub road', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeSidecar(place.home, 5, { pid: 8 })
+    const dead = rig({ home: place.home, pidAlive: (pid) => pid !== 8, ports: ALIVE_PORTS, map: { ...sidecarMap(5), ...ALIVE_MAP } })
+    const receipt = await antigravityAdapterOf({ workspaceRoot: root, deps: dead.deps }).open({ cycle: 'c1', node: 'n1', prompt: 'first instruction' })
+    assert.deepEqual(receipt, { sessionId: 'conv-9', host: 'antigravity' }, 'the hub road took the open')
+    assert.equal(dead.calls.some((call) => call.url.endsWith('/health')), false, 'a dead pid is skipped before any probe')
+    assert.equal(dead.calls.some((call) => call.url.includes('CreateConversation')), true)
+    writeSidecar(place.home, 5)
+    const broken = rig({
+      home: place.home,
+      pidAlive: (pid) => pid === 5 || pid === 4,
+      ports: ALIVE_PORTS,
+      map: { ...sidecarMap(5), '/health': { status: 503, text: 'down' }, ...ALIVE_MAP },
+    })
+    const brokenReceipt = await antigravityAdapterOf({ workspaceRoot: root, deps: broken.deps }).open({ cycle: 'c1', node: 'n1', prompt: 'first instruction' })
+    assert.deepEqual(brokenReceipt, { sessionId: 'conv-9', host: 'antigravity' }, 'a failed probe skips to the hub road too')
+    writeSidecar(place.home, 5)
+    const torn = rig({
+      home: place.home,
+      pidAlive: (pid) => pid === 5 || pid === 4,
+      ports: ALIVE_PORTS,
+      map: { ...sidecarMap(5), '/health': () => { throw new Error('socket torn') }, ...ALIVE_MAP },
+    })
+    const tornReceipt = await antigravityAdapterOf({ workspaceRoot: root, deps: torn.deps }).open({ cycle: 'c1', node: 'n1', prompt: 'first instruction' })
+    assert.deepEqual(tornReceipt, { sessionId: 'conv-9', host: 'antigravity' }, 'a probe that cannot be asked skips the same way')
+    writeSidecar(place.home, 5, 'not json at all')
+    const junk = rig({ home: place.home, pidAlive: () => true, ports: ALIVE_PORTS, map: { ...ALIVE_MAP } })
+    const junkReceipt = await antigravityAdapterOf({ workspaceRoot: root, deps: junk.deps }).open({ cycle: 'c1', node: 'n1', prompt: 'first instruction' })
+    assert.deepEqual(junkReceipt, { sessionId: 'conv-9', host: 'antigravity' }, 'a malformed file is a skip, not a roadblock')
+    assert.equal(junk.calls.length, 3, 'the malformed skip made only the hub road\'s calls')
+  } finally {
+    place.restore()
+  }
+})
+
+test('A discovery file without a usable token, or a 401 from the control plane, is an auth error, never a silent fall-back', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+    writeSidecar(place.home, 5, { token: '' })
+    const noToken = rig({ home: place.home, pidAlive: () => true, map: { ...sidecarMap(5), ...ALIVE_MAP } })
+    await assert.rejects(
+      antigravityAdapterOf({ workspaceRoot: root, deps: noToken.deps }).open({ cycle: 'c1', node: 'n1', prompt: 'first instruction' }),
+      (error) => {
+        assert.ok(error.message.startsWith('sidecar-auth:'), 'the refusal is named as what it is')
+        assert.ok(error.message.includes('sidecar-discovery.json'), 'the refusal names the file to fix')
+        return true
+      },
+    )
+    assert.equal(noToken.calls.length, 0, 'a tokenless file is refused before any call — no probe, no hub road')
+    writeSidecar(place.home, 5)
+    const mismatch = rig({
+      home: place.home,
+      pidAlive: () => true,
+      map: { ...sidecarMap(5), '/health': { status: 401, text: 'unauthorized' }, ...ALIVE_MAP },
+    })
+    await assert.rejects(
+      antigravityAdapterOf({ workspaceRoot: root, deps: mismatch.deps }).open({ cycle: 'c1', node: 'n1', prompt: 'first instruction' }),
+      (error) => {
+        assert.ok(error.message.includes('sidecar-auth:') && error.message.includes('401'), 'a refused token says so')
+        return true
+      },
+    )
+    assert.equal(mismatch.calls.some((call) => call.url.includes('CreateConversation')), false, 'the auth refusal never re-opens the work on the hub road')
+    const stopped = await antigravityAdapterOf({ workspaceRoot: root, deps: mismatch.deps }).stop({ sessionId: 'sc-9' })
+    assert.ok(!stopped.ok && stopped.code === 'verb-refused' && stopped.detail.includes('sidecar-auth:'), 'stop answers the auth refusal too')
+    const status = await antigravityAdapterOf({ workspaceRoot: root, deps: mismatch.deps }).status({ sessionId: 'sc-9' })
+    assert.ok(!status.ok && status.code === 'verb-refused' && status.detail.includes('sidecar-auth:'), 'status answers the auth refusal too')
   } finally {
     place.restore()
   }

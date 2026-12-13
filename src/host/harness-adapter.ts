@@ -45,6 +45,12 @@ export interface HarnessStatusReading {
   readonly session: string
   /** Whether the harness still holds the session, as far as it can say. */
   readonly state: 'alive' | 'gone' | 'unknown'
+  /**
+   * Which road answered, when a harness carries more than one — the Antigravity adapter reads the
+   * sidecar control plane first and names `sidecar`, falling back to the hub and naming `hub`.
+   * Diagnostics only: no verb or decision reads it, and a harness with one road names none.
+   */
+  readonly channel?: 'sidecar' | 'hub'
 }
 
 /** What one usage reading sums — for one session when one is named, for the harness when not. */
