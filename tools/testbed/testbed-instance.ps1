@@ -933,8 +933,21 @@ function Get-RestartCriterion {
 }
 
 # Completion criterion 5's readings: the isolated home held no credentials before the first start, the
-# first start really printed its URL, and after it started only the browser-session record the web app
-# issues itself appeared. No model credentials are supplied by the provisioner, so none may show up.
+# first start really printed its URL, and after it started only the grants the web app issues for its
+# own device appeared. No model credentials are supplied by the provisioner, so none may show up.
+#
+# The self-issued families are matched by name, never by count, because the web app grows them: DSH
+# 0.2.2 wrote one browser-session grant, and 0.3.0 writes a second one for its remote connection plus a
+# per-device authentication token. Widening this list is the reviewable part of a pin bump; a model
+# provider's key (what this criterion is really about) matches none of these prefixes and still fails.
+function Get-SelfIssuedCredentialPatterns {
+  return @(
+    '^client-connection/browser-session$',
+    '^client-remote-connection/browser-session$',
+    '^host-authentication-token/device-credentials-[0-9a-f]{16,}$'
+  )
+}
+
 function Get-CredentialsCriterion {
   param(
     [Parameter(Mandatory=$true)][bool]$PresentBeforeStart,
@@ -950,12 +963,16 @@ function Get-CredentialsCriterion {
     if ($line -match '^  ([^\s:]+):\s*$') { $recordKeys.Add($Matches[1]); continue }
     if ($line -match '^\S') { $inRecords = $false }
   }
-  $unexpectedKeys = @($recordKeys | Where-Object { $_ -ne 'client-connection/browser-session' })
+  $selfIssued = Get-SelfIssuedCredentialPatterns
+  $unexpectedKeys = @($recordKeys | Where-Object {
+    $key = $_
+    -not ($selfIssued | Where-Object { $key -match $_ })
+  })
   $lines = New-Object System.Collections.Generic.List[string]
   $lines.Add("credentials file present before the first start: $PresentBeforeStart")
   $lines.Add("isolated home: $TestbedHome")
   $lines.Add("first start printed: $UrlLine")
-  $lines.Add("credential record keys after the first start: $($recordKeys -join ', ') (expected: the web app's own client-connection/browser-session grant only)")
+  $lines.Add("credential record keys after the first start: $($recordKeys -join ', ') (allowed: the web app's own grants, $($selfIssued -join ' | '))")
   $lines.Add("unexpected credential keys: $($unexpectedKeys.Count)")
   $lines.Add('model credentials supplied by the provisioner: none; no fake model service was mounted')
   $passed = ((-not $PresentBeforeStart) -and ($UrlLine -match 'dsh web:') -and ($unexpectedKeys.Count -eq 0))
