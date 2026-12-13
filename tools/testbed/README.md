@@ -22,18 +22,18 @@ The gate's test subject is **pinned**. With no `-DshCmd`, `up` and `check` run a
 install — never whatever `dsh` happens to be on `PATH`, so a machine-wide DSH upgrade cannot
 silently change what the gate verifies.
 
-- **What**: `@deepseek-ai/dsh@0.2.2-rc.1` (the pin constant `$script:TestbedDshPin` in
+- **What**: `@deepseek-ai/dsh@0.3.0-rc.1` (the pin constant `$script:TestbedDshPin` in
   `testbed-lib.ps1`).
 - **Where**: `%LOCALAPPDATA%\dsh-superworker-testbed-pin` — a sibling of the testbed root, because
   a provision deletes the root itself.
 - **Why this version**: it is the exact build this repo's own toolchain develops against (every
   `@deepseek-ai/dsh-*` devDependency carries it) and the floor of `engines.dsh`'s compatibility
-  range (`>=0.2.2-rc.1 <0.3.0-0` in `package.json`). The fixture's on-disk session format is
+  range (`>=0.3.0-rc.1 <0.4.0-0` in `package.json`). The fixture's on-disk session format is
   authored and validated against this build.
 - **Bootstrap** (once, needs the npm registry):
 
   ```
-  npm install --prefix "%LOCALAPPDATA%\dsh-superworker-testbed-pin" "@deepseek-ai/dsh@0.2.2-rc.1"
+  npm install --prefix "%LOCALAPPDATA%\dsh-superworker-testbed-pin" "@deepseek-ai/dsh@0.3.0-rc.1"
   ```
 
   A missing pin is a hard error naming this command — there is no fallback to PATH.
@@ -75,7 +75,7 @@ metadata (`<Root>\logs\fixture.json`, `dsh` block: `cmd`, `version`, `pinSpec`, 
 abort — the report prints:
 
 ```
-dsh comparison (…): fixture authored for pin @deepseek-ai/dsh@0.2.2-rc.1 | fixture generated with <version> (<cmd>) | this check ran <version> (<cmd>) | drift=<bool>
+dsh comparison (…): fixture authored for pin @deepseek-ai/dsh@0.3.0-rc.1 | fixture generated with <version> (<cmd>) | this check ran <version> (<cmd>) | drift=<bool>
 ```
 
 so a contract break (e.g. a newer DSH rejecting a fixture shape) reads as version drift instead of

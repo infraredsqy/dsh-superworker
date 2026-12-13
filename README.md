@@ -1,7 +1,7 @@
 # dsh-superworker
 
 [![npm version](https://img.shields.io/npm/v/dsh-superworker)](https://www.npmjs.com/package/dsh-superworker)
-![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1%20%3C0.3.0-blueviolet)
+![DSH](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1%20%3C0.4.0-blueviolet)
 [![GitHub Stars](https://img.shields.io/github/stars/infraredsqy/dsh-superworker)](https://github.com/infraredsqy/dsh-superworker/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -23,7 +23,7 @@ English | [中文](README.zh.md)
 
 `dsh-superworker` is in early developer preview. The `.superworker/` record format is still evolving alongside real-world pipeline usage.
 
-- **Requires DSH**: `>=0.2.2-rc.1 <0.3.0` (`engines.dsh`)
+- **Requires DSH**: `>=0.3.0-rc.1 <0.4.0` (`engines.dsh`)
 
 See [docs/publish.md](docs/publish.md) for compatibility policy and release details.
 

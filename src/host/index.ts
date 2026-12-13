@@ -68,9 +68,10 @@ export { SuperworkerRecordsGateway }
  * files back out of `<dshHome>/skills` (`skills/legacy.ts`). The registration and its
  * invalidation triggers hang on this line's own fiber, so an unload takes them back.
  *
- * The tool wake's listeners live here too: `installToolWake` registers the agent-facing tool once,
- * into this line's own context, with one condition the registry asks on every step — what that
- * condition reads and why the registration is global are `wake.ts`'s to say.
+ * The tool wake's listeners live here too: `installToolWake` includes the agent-facing tool once,
+ * into this line's own context, and adds it to the individual agents that have a reason to see it —
+ * what that question reads, and why the set is per agent rather than per step, are `wake.ts`'s and
+ * `agent-tools.ts`'s to say.
  *
  * @returns the skills install's own settled promise, so a caller (or a test) can wait for the
  * attempt to settle.

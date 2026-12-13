@@ -30,6 +30,7 @@ import { projectRootOf } from 'superworker-core'
 import type {} from '@deepseek-ai/dsh-agent'
 import type { AgentOptions, AgentRegistry } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { AgentToolSource } from './agent-tools.ts'
 import {
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
@@ -57,33 +58,18 @@ export interface BusFace {
 }
 
 /**
- * One model step, as far as a tool's own condition reads it: the agent preparing the step. The
- * registry hands the rest along too (the captured model selection, the preparation's abort
- * signal); this half asks only about the agent, and the port stays narrow because it is this
- * half's reading, not the host's contract.
- */
-export interface ToolActivation {
-  readonly agent: object
-}
-
-export interface ToolRegistrationOptions {
-  /** Asked once per step; `false` keeps the tool out of that step's declarations and dispatch. */
-  when(context: ToolActivation): boolean | Promise<boolean>
-}
-
-/**
- * A tool registry as an agent's own scope carries it, when it gates: one `register` answered with
- * the off function, and the per-step `resolve` that makes a condition mean anything.
+ * The tool registry's inclusion half: the one member the wake uses to show a tool to individual
+ * agents, and the off function it answers.
  *
- * The `resolve` member is the capability line, read once here: a 0.2.1 host answers a `register`
- * that takes one argument and honors no condition, so a silent extra argument would leave the tool
- * visible to every agent. A registry without `resolve` therefore reads as *absent* below, and the
- * wake arms nothing rather than arming everyone: the stricter engine range is what keeps this line
- * off such a host in the first place.
+ * The capability line is `include`, read once here. DSH 0.3 removed `register(tool, { when })` —
+ * the per-step condition this line was written against — and replaced it with per-agent sets: a
+ * registry is included in `ctx.tools`, and each agent inherits its entries only once the provider
+ * adds them for that agent (DSH's `tool-registry-roots` guide, {@link createAgentToolSet}). A host
+ * that answers no `include` cannot be handed a tool by this line at all, and the wake says so and
+ * arms nothing — the one failure it must never produce is a tool every agent sees.
  */
-export interface ToolRegistryPort<Definition> {
-  register(definition: Definition, options?: ToolRegistrationOptions): () => void
-  resolve(context: ToolActivation): Promise<unknown>
+export interface ToolInclusionPort {
+  include(source: AgentToolSource<unknown>): unknown
 }
 
 /** The session identity one agent stands for (`agent.id`), when the object carries a non-empty string. */
@@ -93,16 +79,15 @@ export function agentIdOf(agent: object): string | undefined {
 }
 
 /**
- * The tool registry this context carries, when it answers that shape. Called with the plugin's own
- * context, which has no scope: the registration lands in the registry's global layer, visible to
- * every agent and admitted per step by the registration's condition.
+ * The tool registry this context carries, when it can include another registry. Called with the
+ * plugin's own context, which has no scope: the inclusion lands in the registry's global layer, and
+ * what an agent sees of it is the included source's own per-agent answer.
  */
-export function toolsOf<Definition>(ctx: unknown): ToolRegistryPort<Definition> | undefined {
+export function toolInclusionOf(ctx: unknown): ToolInclusionPort | undefined {
   const tools = (ctx as { tools?: unknown } | null | undefined)?.tools
   if (tools === null || typeof tools !== 'object') return undefined
-  if (typeof (tools as { register?: unknown }).register !== 'function') return undefined
-  if (typeof (tools as { resolve?: unknown }).resolve !== 'function') return undefined
-  return tools as ToolRegistryPort<Definition>
+  if (typeof (tools as { include?: unknown }).include !== 'function') return undefined
+  return tools as ToolInclusionPort
 }
 
 /** The effect seam (cordis's own): run once, with the result collected as an effect of the calling plugin. */

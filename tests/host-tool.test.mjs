@@ -1,25 +1,24 @@
-/* The agent-facing `superworker` tool and its wake: one registration, made once in the plugin's own
- * context (the registry's global layer), and one condition the registry asks on every step. The
- * condition is the fact this line has always read — the workspace holds a `.superworker/` record,
- * or a recognizable record directory under the old name (which is what keeps `migrate` reachable) —
+/* The agent-facing `superworker` tool and its wake: one registry included once in the plugin's own
+ * context (the registry's global layer), and one per-agent set that decides who inherits it. The
+ * question is the fact this line has always read — the workspace holds a `.superworker/` record, or
+ * a recognizable record directory under the old name (which is what keeps `migrate` reachable) —
  * plus the two triggers that speak for an agent: a successful load through the `skill` tool, and a
  * user's `/sw-*` invocation claimed for a step.
  *
- * - **never declared**: registration is not a trigger. An unrelated tool's settled call, a failed
- *   skill load and a `/some-skill` invocation arm nothing, and the step carries no declaration.
- * - **one registration, before any agent**: the entry is in the registry the moment the line
- *   applies, so a session's *first* request is judged like every other one.
- * - **asked every step**: a record that appears mid-session is carried by the very next step, and a
- *   session that walks out of the workspace stops carrying it.
+ * - **never declared**: offering is not a trigger. An unrelated tool's settled call, a failed
+ *   skill load and a `/some-skill` invocation arm nothing, and the agent's request carries nothing.
+ * - **one inclusion, before any agent**: the source is in the registry the moment the line applies,
+ *   so a session's *first* step is judged like every other one — through `agent/created`.
+ * - **re-read where a step can still see it**: a record that appears or goes away between two turns
+ *   is carried (or dropped) by the next turn's claim, and by the settle of a skill load.
  * - **the two triggers land where the host already knows**: a `/sw-*` claim happens inside the step
  *   proposal, before that step's tools are resolved, so it speaks for the request that carries the
  *   skill's instructions — and it is the *user's* message that carries the gesture, read out of its
  *   text the same way the host's skill plugin reads it (the message naming the skill in its `source`
  *   is the body that plugin injects later); a `skill` tool result settles after the request went
  *   out, so it speaks for the next one.
- * - **total**: a reading that throws answers "no" instead of failing the step (`ToolActivationError`
- *   would take the whole step preparation down), and a registry that cannot gate is never handed a
- *   tool every agent would see.
+ * - **total**: a reading that throws answers "no" rather than failing somebody else's step or
+ *   create, and a registry that cannot include is never handed a registration every agent would see.
  *
  *   node --test tests/
  */
@@ -67,17 +66,28 @@ const context = (options = {}) => fakeContext({
   sandboxRoot: 'C:\\tool-root',
   bus: true,
   tools: true,
+  logger: true,
   provide: true,
   effect: true,
+  /* The live agents an opener already created: `agents.list()` is what the load-time sweep reads. */
+  services: options.agents === undefined ? {} : { agents: { list: () => options.agents } },
 })
 
 /** One agent as the condition reads it: the identity, and whatever the session service says of it. */
 const agentOf = (id = 'agent-1') => ({ id })
 
-/** The tool names this step's request carries, asked through the host's own rule. */
-async function stepToolsOf(ctx, agent) {
-  return [...(await ctx.tools.resolve({ agent })).keys()]
+/** The host's own road for a new session, and the only one that reaches the wake before a step. */
+function createAgent(events, agent) {
+  events.emit('agent/created', { agent })
 }
+
+/** The tool names this agent's step carries, asked through the host's own rule. */
+function stepToolsOf(ctx, agent) {
+  return ctx.tools.getAll(agent).map((definition) => definition.name)
+}
+
+/** The tool as the unscoped view lists it — every registered tool, whatever agent may see it. */
+const toolOf = (ctx) => ctx.tools.getAll()[0]
 
 /** Settle one tool call through every `tools/post-execute` listener the context holds. */
 async function firePostExecute(events, exec, result) {
@@ -92,36 +102,40 @@ function claimMessage(events, agent, source, text) {
   events.emit('agent/inbox/claimed', { agent, message, turn: 1 })
 }
 
-test('One registration, made before any agent exists: the entry is in the registry the moment the line applies', () => {
+test('One inclusion, made before any agent exists: the source is in the registry the moment the line applies, and no agent has it yet', () => {
   const { ctx } = context()
   apply(ctx)
 
-  assert.equal(ctx.tools.entries.length, 1, 'registered once, globally — not once per agent')
-  assert.equal(ctx.tools.entries[0].definition.name, TOOL_NAME)
-  assert.equal(typeof ctx.tools.entries[0].when, 'function', 'and it carries the one per-step condition')
+  assert.equal(ctx.tools.includes.length, 1, 'included once, globally — not once per agent')
+  assert.equal(ctx.tools.entries.length, 0, 'and nothing is registered unconditionally, which would reach every agent')
+  assert.equal(toolOf(ctx).name, TOOL_NAME, 'the unscoped view lists it, so tool order and restrictions can name it')
+  assert.deepEqual(stepToolsOf(ctx, agentOf()), [], 'as a per-agent set it reaches nobody until an agent is offered it')
 })
 
 test('Never declared: an unrelated tool call, a failed skill load, another skill name — the step carries nothing', async () => {
   const { ctx, events } = context()
   apply(ctx)
   const agent = agentOf()
+  createAgent(events, agent)
 
   await firePostExecute(events, { name: 'bash', agent }, { isError: false })
   await firePostExecute(events, { name: 'skill', agent }, { isError: true })
   claimMessage(events, agent, { kind: 'user' }, '/some-skill list')
   claimMessage(events, agent, { kind: 'user' }, 'see /usr/bin and 5/8 for details')
 
-  assert.deepEqual(await stepToolsOf(ctx, agent), [], 'no trigger spoke for this agent, so its request carries nothing')
+  assert.deepEqual(stepToolsOf(ctx, agent), [], 'no trigger spoke for this agent, so its request carries nothing')
 })
 
 test('The fact wake: a workspace holding .superworker carries the tool on the first step, with no trigger at all', async () => {
   const root = mkdtempSync(join(tmpdir(), 'superworker-workspace-'))
   mkdirSync(join(root, '.superworker'), { recursive: true })
   try {
-    const { ctx } = context({ cwd: root })
+    const { ctx, events } = context({ cwd: root })
     apply(ctx)
+    const agent = agentOf()
+    createAgent(events, agent)
 
-    assert.deepEqual(await stepToolsOf(ctx, agentOf()), [TOOL_NAME], 'the first request of a session already carries it')
+    assert.deepEqual(stepToolsOf(ctx, agent), [TOOL_NAME], 'the first request of a session already carries it')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -134,46 +148,53 @@ test('A user\'s /sw-* invocation is claimed before the step resolves, so the sam
   /* The user's own message: an ordinary `user` message whose text carries the `/sw-*` gesture —
    * the same token the host's skill plugin reads to decide to inject the skill's body. */
   const asked = agentOf('agent-sw')
+  createAgent(events, asked)
   claimMessage(events, asked, { kind: 'user' }, '/sw-route 帮我把这个需求谈成一个节点')
-  assert.deepEqual(await stepToolsOf(ctx, asked), [TOOL_NAME], 'the request that carries the skill\'s instructions carries the tool')
+  assert.deepEqual(stepToolsOf(ctx, asked), [TOOL_NAME], 'the request that carries the skill\'s instructions carries the tool')
 
   /* A host that names the skill in the source instead of the text is not missed either. */
   const structured = agentOf('agent-structured')
+  createAgent(events, structured)
   claimMessage(events, structured, { kind: 'skill-invocation', name: 'sw-conduct' })
-  assert.deepEqual(await stepToolsOf(ctx, structured), [TOOL_NAME])
+  assert.deepEqual(stepToolsOf(ctx, structured), [TOOL_NAME])
 
   const other = agentOf('agent-quiet')
-  assert.deepEqual(await stepToolsOf(ctx, other), [], 'the mark is per agent, not per line')
+  createAgent(events, other)
+  assert.deepEqual(stepToolsOf(ctx, other), [], 'the mark is per agent, not per line')
 })
 
 test('A skill the model loads settles after the request went out: that request keeps nothing, the next one carries it', async () => {
   const { ctx, events } = context()
   apply(ctx)
   const agent = agentOf()
+  createAgent(events, agent)
 
-  assert.deepEqual(await stepToolsOf(ctx, agent), [], 'the step that carried the skill call was resolved without the tool')
+  assert.deepEqual(stepToolsOf(ctx, agent), [], 'the step that carried the skill call was resolved without the tool')
   await firePostExecute(events, { name: 'skill', agent }, { isError: false })
-  assert.deepEqual(await stepToolsOf(ctx, agent), [TOOL_NAME], 'the next request carries it, beside the skill\'s answer')
+  assert.deepEqual(stepToolsOf(ctx, agent), [TOOL_NAME], 'the next request carries it, beside the skill\'s answer')
 })
 
-test('Asked every step: no record means no declaration, a record that appears is carried by the next step, and walking out takes it away', async () => {
+test('Re-read where a step can still see it: no record means no declaration, a record that appears reaches the next turn, and walking out takes it away', async () => {
   const root = mkdtempSync(join(tmpdir(), 'superworker-workspace-'))
   const elsewhere = mkdtempSync(join(tmpdir(), 'superworker-elsewhere-'))
   const live = { 'agent-1': { header: { cwd: root } } }
   try {
-    const { ctx } = context({ live })
+    const { ctx, events } = context({ live })
     apply(ctx)
     const agent = agentOf()
+    createAgent(events, agent)
 
     assert.equal(hasPipelineRecord(root), false)
-    assert.deepEqual(await stepToolsOf(ctx, agent), [], 'an unrelated workspace gets not one byte more')
+    assert.deepEqual(stepToolsOf(ctx, agent), [], 'an unrelated workspace gets not one byte more')
 
     mkdirSync(join(root, '.superworker'), { recursive: true })
     assert.equal(hasPipelineRecord(root), true)
-    assert.deepEqual(await stepToolsOf(ctx, agent), [TOOL_NAME], 'once the record appears, the next step carries it')
+    claimMessage(events, agent, { kind: 'user' }, 'carry on')
+    assert.deepEqual(stepToolsOf(ctx, agent), [TOOL_NAME], 'once the record appears, the next turn carries it')
 
     live['agent-1'].header.cwd = elsewhere
-    assert.deepEqual(await stepToolsOf(ctx, agent), [], 'the session walked out: the tool goes with the workspace')
+    claimMessage(events, agent, { kind: 'user' }, 'carry on')
+    assert.deepEqual(stepToolsOf(ctx, agent), [], 'the session walked out: the tool goes with the workspace')
   } finally {
     rmSync(root, { recursive: true, force: true })
     rmSync(elsewhere, { recursive: true, force: true })
@@ -189,17 +210,20 @@ test('Fact wake, the old directory: an unmigrated workspace still carries the to
    * this case fails loudly here instead of arming on somebody else's directory. */
   mkdirSync(join(root, LEGACY_DIR_NAME), { recursive: true })
   try {
-    const { ctx } = context({ cwd: root })
+    const { ctx, events } = context({ cwd: root })
     apply(ctx)
+    const agent = agentOf()
+    createAgent(events, agent)
 
     assert.equal(hasPipelineRecord(root), false, 'an unrecognized old directory is somebody else\'s: it counts as nothing')
-    assert.deepEqual(await stepToolsOf(ctx, agentOf()), [], 'no recognizable record, no declaration')
+    assert.deepEqual(stepToolsOf(ctx, agent), [], 'no recognizable record, no declaration')
 
     writeFileSync(join(root, LEGACY_DIR_NAME, '.gitignore'), '', 'utf8')
     writeFileSync(join(root, LEGACY_DIR_NAME, '.gitattributes'), '', 'utf8')
     assert.ok(isRecognizableLegacyRecord(root), 'the fixture is now one the engine recognizes')
     assert.equal(hasPipelineRecord(root), true, 'the old directory alone is a fact that offers the tool')
-    assert.deepEqual(await stepToolsOf(ctx, agentOf()), [TOOL_NAME], 'an unmigrated workspace gets the tool, so it reaches migrate')
+    claimMessage(events, agent, { kind: 'user' }, 'carry on')
+    assert.deepEqual(stepToolsOf(ctx, agent), [TOOL_NAME], 'an unmigrated workspace gets the tool, so it reaches migrate')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -225,20 +249,22 @@ test('A session working in a linked worktree reads the record where it is: the m
     assert.equal(existsSync(join(worktree, '.superworker')), false, 'the checkout carries no record of its own')
     assert.equal(statSync(join(worktree, '.git')).isFile(), true, 'git made this a linked worktree')
 
-    const { ctx } = context({ cwd: worktree })
+    const { ctx, events } = context({ cwd: worktree })
     apply(ctx)
     const agent = agentOf()
+    createAgent(events, agent)
 
     assert.equal(hasPipelineRecord(main), false, 'the main tree holds no record yet either')
     assert.equal(hasPipelineRecord(worktree), false, 'a checkout of a recordless main tree is no record')
     assert.equal(offersTool(ctx, agent), false)
-    assert.deepEqual(await stepToolsOf(ctx, agent), [], 'and its request carries nothing')
+    assert.deepEqual(stepToolsOf(ctx, agent), [], 'and its request carries nothing')
 
     mkdirSync(join(main, '.superworker'), { recursive: true })
     assert.equal(hasPipelineRecord(main), true, 'the record is the main tree\'s own')
     assert.equal(hasPipelineRecord(worktree), true, 'the checkout resolves to it instead of reading its own empty root')
     assert.equal(offersTool(ctx, agent), true)
-    assert.deepEqual(await stepToolsOf(ctx, agent), [TOOL_NAME], 'so the worktree session gets the tool the main tree earns')
+    claimMessage(events, agent, { kind: 'user' }, 'carry on')
+    assert.deepEqual(stepToolsOf(ctx, agent), [TOOL_NAME], 'so the worktree session gets the tool the main tree earns')
   } finally {
     rmSync(holder, { recursive: true, force: true })
     rmSync(main, { recursive: true, force: true })
@@ -247,8 +273,8 @@ test('A session working in a linked worktree reads the record where it is: the m
 
 test('The condition is total: an unreadable session and a missing agent answer no, they never fail the step', () => {
   const { ctx } = context()
-  /* The registry turns a condition that throws into `ToolActivationError`, which takes the whole
-   * step preparation down — so every way of not knowing has to answer "no" here instead. */
+  /* The answer is written into a per-agent set, and a throw on that road would surface inside
+   * another plugin's create or step — so every way of not knowing answers "no" here instead. */
   const broken = { ...ctx, sessions: { get() { throw new Error('the session is gone') } } }
   assert.equal(offersTool(broken, { id: 'agent-1' }), false)
   assert.equal(offersTool(ctx, undefined), false)
@@ -283,21 +309,22 @@ test('A step with nothing to place gets no root: the sandbox policy root does no
   }
 })
 
-test('A registry that cannot gate is left alone: without `resolve` a tool would be handed to every agent, so none is registered', () => {
-  const { ctx } = context()
-  let called = false
-  /* The capability line `toolsOf` reads: `register` without `resolve` is a registry that would
-   * show an unconditional tool to everybody. */
-  ctx.tools = { register() { called = true; return () => undefined } }
+test('A registry that cannot include is left alone, out loud: no registration is made, since one would reach every agent', () => {
+  const { ctx, warnings } = context()
+  let registered = false
+  /* The capability line the wake reads: a registry answering no `include` (DSH 0.2's executor-era
+   * shape) can only be handed a global registration, which is exactly what must not happen. */
+  ctx.tools = { register() { registered = true; return () => undefined } }
   installToolWake(toolHost(ctx))
-  assert.equal(called, false, 'an ungateable registry is never handed a tool every agent would see')
+  assert.equal(registered, false, 'an unincludable registry is never handed a tool every agent would see')
+  assert.ok(warnings.some((line) => line.includes('no tool-registry inclusion')), 'and the absence is said once, not swallowed')
 })
 
 test('The tool\'s shape: name, parameters and output are all the declared surface', () => {
   const { ctx } = context()
   apply(ctx)
 
-  const tool = ctx.tools.entries[0].definition
+  const tool = toolOf(ctx)
   assert.equal(tool.name, TOOL_NAME)
   assert.deepEqual(Object.keys(tool.parameters.properties ?? {}), ['word', 'args', 'help'])
   assert.deepEqual(tool.parameters.required, undefined, 'no required parameters: word names are not enumerated')
@@ -319,7 +346,7 @@ test('The tool\'s four layers of help: argv is composed from word / args / help,
 
   const { ctx } = context()
   apply(ctx)
-  const answer = await ctx.tools.entries[0].definition.execute({ help: true }, { agent: agentOf() })
+  const answer = await toolOf(ctx).execute({ help: true }, { agent: agentOf() })
   assert.equal(answer.code, 0, answer.stderr)
   assert.match(answer.stdout, /superworker -- the agent pipeline/u, 'asked empty-handed, it answers the whole index')
 })
@@ -336,7 +363,7 @@ test('A real verb run is the session walking in: help never marks it, a run does
 
     const { ctx } = context({ cwd: stage.root })
     apply(ctx)
-    const tool = ctx.tools.entries[0].definition
+    const tool = toolOf(ctx)
     const agent = { id: 'agent-walkin' }
 
     // Before any call of its own, the session carries nothing — not even the standing rule.
@@ -374,7 +401,7 @@ test('The tool hands its session identity to the words: the line the session cre
   try {
     const { ctx } = context({ cwd: stage.root })
     apply(ctx)
-    const tool = ctx.tools.entries[0].definition
+    const tool = toolOf(ctx)
     const said = await tool.execute({ word: 'cycle', args: ['create', 'c1'] }, { agent: { id: 'agent-router' } })
     assert.equal(said.code, 0, said.stderr)
     const anchor = JSON.parse(readFileSync(join(stage.root, '.superworker', 'meta', 'routes', 'c1.json'), 'utf8'))
@@ -384,17 +411,20 @@ test('The tool hands its session identity to the words: the line the session cre
   }
 })
 
-test('Unloading: the line\'s effects take both trigger lines back and unregister the tool', async () => {
+test('Unloading: the line\'s effects take both trigger lines back and drop the inclusion', async () => {
   const { ctx, events, effects } = context()
   apply(ctx)
   assert.equal(events.listenersOf('tools/post-execute').length, 1)
   assert.equal(events.listenersOf('agent/inbox/claimed').length, 1)
-  assert.equal(ctx.tools.entries.length, 1)
+  assert.equal(events.listenersOf('agent/created').length, 1)
+  assert.equal(ctx.tools.includes.length, 1)
 
   for (const dispose of effects) if (typeof dispose === 'function') dispose()
   assert.equal(events.listenersOf('tools/post-execute').length, 0, 'the post-execute line is gone')
   assert.equal(events.listenersOf('agent/inbox/claimed').length, 0, 'the claim line is gone')
-  assert.equal(ctx.tools.entries.length, 0, 'and the registration went with them')
+  assert.equal(events.listenersOf('agent/created').length, 0, 'the create line is gone')
+  assert.equal(ctx.tools.includes.length, 0, 'and the inclusion went with them')
+  assert.deepEqual(ctx.tools.getAll(), [], 'leaving not one entry behind')
 })
 
 test('A landed config write reaches the skills provider\'s entry: a code write forwards its argv, a refused one and a non-config word say nothing', async () => {

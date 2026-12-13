@@ -35,16 +35,18 @@ $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 # The pin is the testbed's explicit answer to "which DSH does this fixture expect?":
 #   * spec/version —— the exact npm spec this repo's own toolchain develops against (every
 #     @deepseek-ai/dsh-* devDependency carries the same version) and the floor of engines.dsh's
-#     compatibility range ("$script:...>=0.2.2-rc.1 <0.3.0-0" in package.json).
+#     compatibility range ("$script:...>=0.3.0-rc.1 <0.4.0-0" in package.json).
 #   * The default -DshCmd in both entry scripts resolves to a local fixed install of this spec
 #     under %LOCALAPPDATA%\dsh-superworker-testbed-pin — never to whatever is on PATH, so a
 #     machine-wide DSH upgrade cannot silently change the release gate's test subject.
 #   * Upgrading the pin is an explicit, reviewable action: install the candidate into the pin
 #     root (command in README.md), run check against it with -DshCmd, then move this constant —
 #     the fixture's on-disk metadata (fixture.json dsh block) records which build generated it.
+#     A bump also re-measures the fixture's assumptions about DSH's own on-disk formats; the 0.3.0
+#     move changed which self-issued credential records a fresh web start writes.
 $script:TestbedDshPin = [ordered]@{
-  spec    = '@deepseek-ai/dsh@0.2.2-rc.1'
-  version = '0.2.2-rc.1'
+  spec    = '@deepseek-ai/dsh@0.3.0-rc.1'
+  version = '0.3.0-rc.1'
 }
 
 # The controlled install root. Sits outside the testbed -Root on purpose: a provision deletes
