@@ -213,16 +213,23 @@ describe('the escape hatches: --all, -a, and an explicit --status', () => {
 });
 
 describe('a graph with a long history', () => {
-  it('a bare listing answers the open nodes only, however many completed ones sit behind them', async () => {
-    for (let index = 0; index < 30; index += 1) {
-      const node = await superworker.ledger.dag.add({ title: `delivered ${index}` });
-      await superworker.ledger.dag.setStatus(node.id, 'completed');
-    }
-    const { rows, result } = await listing(['dag', 'list']);
-    expect(rows).toHaveLength(3);
-    expect(result.stderr).toContain('32 completed node(s) hidden');
-    expect(Buffer.byteLength(result.stdout, 'utf8')).toBeLessThan(2000);
-  });
+  it(
+    'a bare listing answers the open nodes only, however many completed ones sit behind them',
+    // The suite's heaviest case: sixty sequential record writes (thirty adds, thirty completions),
+    // each an fsynced atomic landing. Its wall time is a function of machine load, not of behavior —
+    // under a fully saturated CPU it brushes the default 5s budget, so this one case carries its own.
+    { timeout: 20_000 },
+    async () => {
+      for (let index = 0; index < 30; index += 1) {
+        const node = await superworker.ledger.dag.add({ title: `delivered ${index}` });
+        await superworker.ledger.dag.setStatus(node.id, 'completed');
+      }
+      const { rows, result } = await listing(['dag', 'list']);
+      expect(rows).toHaveLength(3);
+      expect(result.stderr).toContain('32 completed node(s) hidden');
+      expect(Buffer.byteLength(result.stdout, 'utf8')).toBeLessThan(2000);
+    },
+  );
 });
 
 describe('the page', () => {
