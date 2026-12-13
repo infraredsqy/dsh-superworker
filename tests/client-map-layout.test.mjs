@@ -33,6 +33,7 @@ import {
   rankedOf,
   rubberView,
   wirePath,
+  wirePathThrough,
   zoomAt,
 } from '../src/client/map-layout.ts'
 
@@ -67,6 +68,7 @@ function grid(w, h) {
     drawn: [],
     columns,
     pos,
+    routes: {},
     width: PAD * 2 + w * CARD_W + (w - 1) * COL_GAP,
     height: PAD * 2 + h * CARD_H + (h - 1) * ROW_GAP,
     up: {},
@@ -291,6 +293,102 @@ test('wires: out of the previous cell\'s right edge, into the next cell\'s left 
   assert.match(path, /^M(\d+(\.\d+)?) 40C/u)
   assert.equal(path.slice(1).split(' ')[0], String(100 + CARD_W / 2), 'the start is the prerequisite cell\'s right edge')
   assert.equal(pieces[pieces.length - 1].trim().split(' ')[0], String(600 - CARD_W / 2), 'the end is the waiting cell\'s left edge')
+})
+
+test('wires: a wire with no reserved slots is the plain wire', () => {
+  assert.equal(wirePathThrough({ x: 100, y: 40 }, { x: 600, y: 90 }, []), wirePath({ x: 100, y: 40 }, { x: 600, y: 90 }))
+})
+
+test('wires: a wire that spans columns owns a slot per crossed column, and no card of the crossed column shares its row', () => {
+  const reading = readingOf({
+    nodes: {
+      root: node(),
+      mid: node({ dependencies: ['root'] }),
+      helper: node({ dependencies: ['root'] }),
+      far: node({ dependencies: ['root', 'helper'] }),
+    },
+  })
+  const placement = place({ nodes: reading.nodes, edges: reading.graph.edges })
+
+  const slots = placement.routes['root>far']
+  assert.equal(slots?.length, 1, 'one column stands between root and far, so the wire owns one slot')
+  assert.equal(slots[0].x, placement.pos['far'].x - (CARD_W + COL_GAP), 'the slot sits in the column the wire crosses')
+  for (const id of ['mid', 'helper']) {
+    assert.ok(Math.abs(slots[0].y - placement.pos[id].y) >= CARD_H - 1e-9,
+      `the slot's row is the wire's own: no card of the crossed column shares it (${id})`)
+  }
+})
+
+test('wires: one slot per crossed column, in the wire\'s own order, when it spans several', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e']
+  const reading = readingOf({
+    nodes: Object.fromEntries(ids.map((id, index) => [
+      id,
+      node(index === 0 ? {} : index < 4 ? { dependencies: [ids[index - 1]] } : { dependencies: ['a', 'd'] }),
+    ])),
+  })
+  const placement = place({ nodes: reading.nodes, edges: reading.graph.edges })
+
+  const slots = placement.routes['a>e']
+  assert.equal(slots?.length, 3, 'a→e crosses three columns, so it owns three slots')
+  for (let i = 1; i < slots.length; i += 1) {
+    assert.equal(slots[i].x - slots[i - 1].x, CARD_W + COL_GAP, 'slots stand one column apart, in the wire\'s own order')
+  }
+})
+
+test('wires: the drawn route crosses no card, on a drawing whose plain wire would cut one', () => {
+  /* The incident's own shape: a wire from the first column to the third, with two cards parked in
+   * the column it crosses. The slots give the wire its own row there, so no sample of the drawn
+   * path lands inside any card. */
+  const reading = readingOf({
+    nodes: {
+      root: node(),
+      mid: node({ dependencies: ['root'] }),
+      helper: node({ dependencies: ['root'] }),
+      far: node({ dependencies: ['root', 'helper'] }),
+    },
+  })
+  const placement = place({ nodes: reading.nodes, edges: reading.graph.edges })
+
+  const walk = (x1, y1, x2, y2) => {
+    const found = []
+    const bend = Math.max(36, (x2 - x1) * 0.5)
+    for (let i = 0; i <= 240; i += 1) {
+      const t = i / 240, u = 1 - t
+      found.push([
+        u * u * u * x1 + 3 * u * u * t * (x1 + bend) + 3 * u * t * t * (x2 - bend) + t * t * t * x2,
+        u * u * u * y1 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y2,
+      ])
+    }
+    return found
+  }
+  const drawn = reading.graph.edges.map((edge) => {
+    const slots = placement.routes[`${edge.from}>${edge.to}`] ?? []
+    const from = placement.pos[edge.from]
+    const to = placement.pos[edge.to]
+    const samples = []
+    let x = from.x + CARD_W / 2
+    let y = from.y
+    for (const slot of slots) {
+      samples.push(...walk(x, y, slot.x - CARD_W / 2, slot.y))
+      for (let i = 1; i <= 16; i += 1) samples.push([slot.x - CARD_W / 2 + (CARD_W * i) / 16, slot.y])
+      x = slot.x + CARD_W / 2
+      y = slot.y
+    }
+    samples.push(...walk(x, y, to.x - CARD_W / 2, to.y))
+    return { from: edge.from, to: edge.to, samples }
+  })
+
+  for (const item of reading.nodes) {
+    const at = placement.pos[item.id]
+    const rx1 = at.x - CARD_W / 2 - 3, rx2 = at.x + CARD_W / 2 + 3
+    const ry1 = at.y - CARD_H / 2 - 3, ry2 = at.y + CARD_H / 2 + 3
+    for (const wire of drawn) {
+      if (wire.from === item.id || wire.to === item.id) continue
+      assert.ok(!wire.samples.some(([x, y]) => x >= rx1 && x <= rx2 && y >= ry1 && y <= ry2),
+        `no sample of the ${wire.from}→${wire.to} wire lands inside ${item.id}`)
+    }
+  }
 })
 
 test('inking: the focus, what it owes, what owes it, plus its own hit scope', () => {

@@ -202,6 +202,8 @@ export interface Placement {
   readonly columns: readonly (readonly string[])[]
   /** Where each drawn card's centre sits. */
   readonly pos: Readonly<Record<string, Point>>
+  /** The slots each long wire owns, keyed `from>to`: the wire is drawn through them in order. */
+  readonly routes: Readonly<Record<string, readonly Point[]>>
   /** The drawing's own box, margin included. */
   readonly width: number
   readonly height: number
@@ -304,6 +306,8 @@ function medianOf(values: readonly number[]): number | null {
 /** One island laid out on its own: where its cards sit, and the box they fill. */
 interface Island {
   readonly pos: Readonly<Record<string, Point>>
+  /** This island's long wires' slots, keyed `from>to`, each slot at its own centre. */
+  readonly routes: Readonly<Record<string, Point[]>>
   readonly width: number
   readonly height: number
   /** How many of its cards still owe someone something. */
@@ -334,7 +338,6 @@ function layoutIsland(
   members: readonly string[],
   edges: readonly Wire[],
   up: ReadonlyMap<string, readonly string[]>,
-  down: ReadonlyMap<string, readonly string[]>,
   rank: ReadonlyMap<string, number>,
   open: ReadonlySet<string>,
   cluster: ReadonlyMap<string, string>,
@@ -343,9 +346,56 @@ function layoutIsland(
   const wires = edges.filter((edge) => inside.has(edge.from) && inside.has(edge.to))
   const depth = depthsOf(members, up)
 
+  /* A wire that spans columns owns the columns between its ends: each crossed column gets a
+   * virtual slot, one more member the ordering passes and the row solver have to place, so the
+   * wire keeps a lane of its own instead of cutting through whatever the solver would otherwise
+   * park in the middle. A slot is a card-shaped absence — one member per column row, exactly where
+   * the wire's flat stretch runs — so the reservation asks nothing new of the solver's own rule
+   * that a column never puts two members on one row. */
+  const slotDepth = new Map<string, number>()
+  const chainUp = new Map<string, string[]>()
+  const chainDown = new Map<string, string[]>()
+  const chainCluster = new Map<string, string>()
+  const chainRank = new Map<string, number>()
+  const seed = (id: string, source: string): void => {
+    chainUp.set(id, [])
+    chainDown.set(id, [])
+    const mine = cluster.get(source)
+    if (mine !== undefined) chainCluster.set(id, mine)
+    chainRank.set(id, rank.get(source) ?? 0)
+  }
+  for (const id of members) seed(id, id)
+  const segments: [string, string][] = []
+  const slotIds = new Map<string, string[]>()
+  for (const edge of wires) {
+    const span = (depth.get(edge.to) ?? 0) - (depth.get(edge.from) ?? 0)
+    const key = `${edge.from}>${edge.to}`
+    let prev = edge.from
+    if (span >= 2 && !slotIds.has(key)) {
+      const slots: string[] = []
+      for (let at = 1; at < span; at += 1) {
+        const id = `${key}#${String(at)}`
+        slots.push(id)
+        slotDepth.set(id, (depth.get(edge.from) ?? 0) + at)
+        inside.add(id)
+        seed(id, edge.from)
+        segments.push([prev, id])
+        prev = id
+      }
+      slotIds.set(key, slots)
+    }
+    segments.push([prev, edge.to])
+    ;(chainDown.get(prev) as string[]).push(edge.to)
+    ;(chainUp.get(edge.to) as string[]).push(prev)
+  }
+
   const layers: string[][] = []
   for (const id of members) {
     const at = depth.get(id) ?? 0
+    while (layers.length <= at) layers.push([])
+    ;(layers[at] as string[]).push(id)
+  }
+  for (const [id, at] of slotDepth) {
     while (layers.length <= at) layers.push([])
     ;(layers[at] as string[]).push(id)
   }
@@ -357,7 +407,7 @@ function layoutIsland(
   }
   const orderBy = (layer: string[], toward: 'up' | 'down'): void => {
     const keyed = layer.map((id, at) => {
-      const near = ((toward === 'up' ? up.get(id) : down.get(id)) ?? [])
+      const near = ((toward === 'up' ? chainUp.get(id) : chainDown.get(id)) ?? [])
         .filter((other) => inside.has(other))
         .map((other) => position.get(other))
         .filter((value) => value !== undefined)
@@ -377,8 +427,8 @@ function layoutIsland(
     let count = 0
     for (let i = 0; i < left.length; i += 1) {
       for (let j = i + 1; j < left.length; j += 1) {
-        for (const a of down.get(left[i] as string) ?? []) {
-          for (const b of down.get(left[j] as string) ?? []) {
+        for (const a of chainDown.get(left[i] as string) ?? []) {
+          for (const b of chainDown.get(left[j] as string) ?? []) {
             if ((order.get(a) ?? 0) > (order.get(b) ?? 0)) count += 1
           }
         }
@@ -412,8 +462,8 @@ function layoutIsland(
    * this is the soft half — a card with wires follows its neighbours — so this is a seed, not a
    * cage. */
   for (const layer of layers) {
-    layer.sort((left, right) => clusterBefore(cluster.get(left), cluster.get(right))
-      || (rank.get(left) ?? 0) - (rank.get(right) ?? 0))
+    layer.sort((left, right) => clusterBefore(chainCluster.get(left), chainCluster.get(right))
+      || (chainRank.get(left) ?? 0) - (chainRank.get(right) ?? 0))
   }
   layers.forEach(sync)
   for (let index = 1; index < layers.length; index += 1) {
@@ -455,7 +505,7 @@ function layoutIsland(
         const layer = layers[index] as string[]
         for (let at = 0; at < layer.length; at += 1) {
           const id = layer[at] as string
-          const near = [...(up.get(id) ?? []), ...(down.get(id) ?? [])]
+          const near = [...(chainUp.get(id) ?? []), ...(chainDown.get(id) ?? [])]
             .filter((other) => inside.has(other))
             .map((other) => row.get(other))
             .filter((value) => value !== undefined)
@@ -486,7 +536,9 @@ function layoutIsland(
   }
 
   const pitch = CARD_H + ROW_GAP
-  const cost = (): number => wires.reduce((sum, edge) => sum + Math.abs((row.get(edge.to) ?? 0) - (row.get(edge.from) ?? 0)), 0)
+  /* One chain segment per hop, so a long wire's cost is the stairs it actually draws, not the crow
+   * flight it no longer takes. */
+  const cost = (): number => segments.reduce((sum, [from, to]) => sum + Math.abs((row.get(to) ?? 0) - (row.get(from) ?? 0)), 0)
   resetRows()
   solveRows(ROW_ROUNDS)
   /* Re-ordering the columns against the rows the solver found, then solving again, lets a crowded
@@ -508,17 +560,27 @@ function layoutIsland(
   for (const value of row.values()) top = Math.min(top, value)
   const pos: Record<string, Point> = {}
   let used = 1
+  const atOf = (id: string): number => (row.get(id) ?? 0) - top
   for (const id of members) {
-    const at = (row.get(id) ?? 0) - top
+    const at = atOf(id)
     used = Math.max(used, at + 1)
     pos[id] = {
       x: (depth.get(id) ?? 0) * (CARD_W + COL_GAP) + CARD_W / 2,
       y: at * pitch + CARD_H / 2,
     }
   }
+  for (const id of slotDepth.keys()) used = Math.max(used, atOf(id) + 1)
+  const routes: Record<string, Point[]> = {}
+  for (const [key, slots] of slotIds) {
+    routes[key] = slots.map((id) => ({
+      x: (slotDepth.get(id) as number) * (CARD_W + COL_GAP) + CARD_W / 2,
+      y: atOf(id) * pitch + CARD_H / 2,
+    }))
+  }
 
   return {
     pos,
+    routes,
     width: layers.length * CARD_W + (layers.length - 1) * COL_GAP,
     height: (used - 1) * pitch + CARD_H,
     open: members.filter((id) => open.has(id)).length,
@@ -578,7 +640,7 @@ export function place(input: PlaceInput): Placement {
   const open = new Set(drawn.filter((node) => node.state !== 'completed').map((node) => node.id))
 
   const islands = islandsOf(ids, wires)
-    .map((members) => layoutIsland(members, wires, up, down, rank, open, cluster))
+    .map((members) => layoutIsland(members, wires, up, rank, open, cluster))
     .sort((left, right) => (right.open > 0 ? 1 : 0) - (left.open > 0 ? 1 : 0)
       || right.open - left.open
       || right.width * right.height - left.width * left.height)
@@ -600,6 +662,7 @@ export function place(input: PlaceInput): Placement {
   }
 
   const pos: Record<string, Point> = {}
+  const routes: Record<string, Point[]> = {}
   let top = PAD
   let width = PAD * 2 + CARD_W
   for (const items of shelves) {
@@ -607,6 +670,9 @@ export function place(input: PlaceInput): Placement {
     let tall = 0
     for (const island of items) {
       for (const [id, at] of Object.entries(island.pos)) pos[id] = { x: x + at.x, y: top + at.y }
+      for (const [key, slots] of Object.entries(island.routes)) {
+        routes[key] = slots.map((slot) => ({ x: x + slot.x, y: top + slot.y }))
+      }
       x += island.width + ISLAND_GAP
       tall = Math.max(tall, island.height)
     }
@@ -630,6 +696,7 @@ export function place(input: PlaceInput): Placement {
     drawn,
     columns,
     pos,
+    routes,
     width,
     height,
     /* Restricted to what is drawn: the emphasis set and the wire set are both read off this. */
@@ -638,12 +705,37 @@ export function place(input: PlaceInput): Placement {
   }
 }
 
+/** One cubic stretch with the wire's horizontal ease out of and into whatever it touches. */
+const wireSegment = (x1: number, y1: number, x2: number, y2: number): string => {
+  const bend = Math.max(36, (x2 - x1) * 0.5)
+  return `C${String(x1 + bend)} ${String(y1)},${String(x2 - bend)} ${String(y2)},${String(x2)} ${String(y2)}`
+}
+
 /** One wire: from the right edge of a prerequisite to the left edge of what waits on it. */
 export function wirePath(from: Point, to: Point): string {
   const x1 = from.x + CARD_W / 2
-  const x2 = to.x - CARD_W / 2
-  const bend = Math.max(36, (x2 - x1) * 0.5)
-  return `M${String(x1)} ${String(from.y)}C${String(x1 + bend)} ${String(from.y)},${String(x2 - bend)} ${String(to.y)},${String(x2)} ${String(to.y)}`
+  return `M${String(x1)} ${String(from.y)}${wireSegment(x1, from.y, to.x - CARD_W / 2, to.y)}`
+}
+
+/**
+ * One wire drawn through the slots it owns: an ease into a slot's left edge, flat across the slot
+ * at the slot's own row, an ease out of its right edge. Inside a slot the wire runs at exactly one
+ * height across exactly one column — the column the slot reserved — and every ease lives in a
+ * column gap where no card stands, so the drawn wire touches nothing it does not own.
+ */
+export function wirePathThrough(from: Point, to: Point, slots: readonly Point[]): string {
+  if (slots.length === 0) return wirePath(from, to)
+  let x = from.x + CARD_W / 2
+  let y = from.y
+  let d = `M${String(x)} ${String(y)}`
+  for (const slot of slots) {
+    d += wireSegment(x, y, slot.x - CARD_W / 2, slot.y)
+    d += `L${String(slot.x + CARD_W / 2)} ${String(slot.y)}`
+    x = slot.x + CARD_W / 2
+    y = slot.y
+  }
+  d += wireSegment(x, y, to.x - CARD_W / 2, to.y)
+  return d
 }
 
 /**
@@ -880,4 +972,3 @@ export function lodOf(s: number): Lod {
   if (s < FULL_AT) return 'mid'
   return 'full'
 }
-

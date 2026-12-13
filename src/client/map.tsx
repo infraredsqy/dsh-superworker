@@ -29,7 +29,7 @@ import {
   place,
   rankedOf,
   rubberView,
-  wirePath,
+  wirePathThrough,
   zoomAt,
   type LensBase,
   type Size,
@@ -601,7 +601,7 @@ export function MapBody(props: {
                     className={`superworker-mwire${emphasis.lit.has(edge.from) && emphasis.lit.has(edge.to) ? ' is-lit' : ''}`}
                     data-from={edge.from}
                     data-to={edge.to}
-                    d={wirePath(placement.pos[edge.from] as { x: number; y: number }, placement.pos[edge.to] as { x: number; y: number })}
+                    d={wirePathThrough(placement.pos[edge.from] as { x: number; y: number }, placement.pos[edge.to] as { x: number; y: number }, placement.routes[`${edge.from}>${edge.to}`] ?? [])}
                   />
                 ))}
             </g>
