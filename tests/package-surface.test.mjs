@@ -78,21 +78,25 @@ test('package face: the engine build ships with the package, and the build chain
 })
 
 /*
- * The build chain has one home: `package.json`'s `build:products`. `prepack` and `npm test` both
- * call it, and the four steps are written only there — a step dropped from the chain, or a caller
- * drifting off it, ships an artifact nobody can load while every other case stays green.
- * `docs/publish.md` and `tools/test-all.mjs` point back at this name instead of repeating the steps;
- * prose cannot be asserted, so this case is what holds the name in place.
+ * The build chain has one home: `package.json`'s `build:products` — the publishing face. `prepack`
+ * calls it whole, and the four steps are written only there — a step dropped from the chain, or a
+ * caller drifting off it, ships an artifact nobody can load while every other case stays green.
+ * The test side walks the same four steps through `tools/test-all.mjs`, split so each suite starts
+ * as soon as the build it stands on has settled; these manifest pins hold both spellings in place,
+ * since prose cannot be asserted.
  */
-test('package face: the build chain has one home, prepack and test both call it, and each of the four steps is in the chain', () => {
+test('package face: the build chain has one home, prepack calls it whole, test hands the same steps to its orchestrator', () => {
   const scripts = manifest.scripts ?? {}
-  for (const caller of ['prepack', 'test']) {
-    assert.match(
-      scripts[caller] ?? '',
-      /npm run build:products/u,
-      `${caller} does not walk the same build chain: ${caller}=${JSON.stringify(scripts[caller])}`,
-    )
-  }
+  assert.match(
+    scripts.prepack ?? '',
+    /npm run build:products/u,
+    `prepack does not walk the same build chain: prepack=${JSON.stringify(scripts.prepack)}`,
+  )
+  assert.match(
+    scripts.test ?? '',
+    /node tools\/test-all\.mjs/u,
+    `test does not hand the pipeline to tools/test-all.mjs: test=${JSON.stringify(scripts.test)}`,
+  )
   const chain = scripts['build:products'] ?? ''
   const steps = [
     ['engine build', /pnpm --filter superworker-core build/u],

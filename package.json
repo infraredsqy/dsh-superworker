@@ -45,7 +45,7 @@
     "types:model": "tsc -p src/model/tsconfig.json",
     "types:client": "tsc -p src/client/tsconfig.json",
     "typecheck": "tsc -b tsconfig.host.json --noEmit && tsc -p src/model/tsconfig.json && tsc -p src/client/tsconfig.json && pnpm --filter superworker-core run typecheck",
-    "test": "npm run build:products && node tools/test-all.mjs"
+    "test": "node tools/test-all.mjs"
   },
   "dsh": {
     "client": {

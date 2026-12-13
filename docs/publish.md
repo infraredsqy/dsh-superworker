@@ -15,7 +15,8 @@
 
 End users never run build steps. All shipped artifacts are prebuilt once in this repository through a
 single authoritative chain in `package.json`: `build:products` (engine build -> types -> host half ->
-browser half). Both `prepack` and `npm test` invoke `build:products`.
+browser half). `prepack` invokes `build:products`; `npm test` walks the same four steps through
+`tools/test-all.mjs`, split so the engine suite starts as soon as the engine build lands.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -188,7 +189,9 @@ following are verified:
 Run all four before cutting a release:
 
 - `npm test` — builds all artifacts and runs the fast lane of both the plugin and engine unit suites
-  (including rendering the browser half against in-memory records with zero console errors).
+  (including rendering the browser half against in-memory records with zero console errors). The
+  build is pipelined: the engine suite starts as soon as the engine build lands, while the plugin
+  half's build runs beside it and gates the plugin suite.
 - `SW_SLOW=1 npm test` — the full tier of those same two commands: also the cases that lay down real
   `git` worktrees, wait on the real clock, mount the whole panel or bundle the engine.
 - `node tools/css-check.mjs` — validates stylesheet scoping, token usage, theme contrast floors, the

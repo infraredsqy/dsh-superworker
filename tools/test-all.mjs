@@ -16,14 +16,18 @@
 // `tests/helpers/slow.ts` already does. So `npm test` is the fast lane and `SW_SLOW=1 npm test` is
 // the full one — the same switch on both halves.
 //
-// The applicable suites run in PARALLEL: once the build has happened (in `npm test` the products
-// build first — the one place that chain is written; this file does not restate it), the plugin fast
-// lane, the plugin slow tier when `SW_SLOW=1`, and the engine suite launch side by side as sibling
-// processes and run to completion together. That is safe because the suites are independent: each
-// makes its own mkdtemp fixtures, each writes only its own raw-output file under `.tmp/test-all/`,
-// and nothing one suite writes does another read. Because the spans overlap, each suite line's
-// seconds is that suite's own duration, while the total line's seconds is the wall clock of the
-// whole parallel phase and says so — summed spans would overstate what a caller waited.
+// The build is split in two so each suite starts as soon as the build it stands on has settled. The
+// engine suite reads one artifact of the engine build (`dist/merge-ledger.mjs`) and imports the rest
+// of the engine from `src/`, so `pnpm --filter superworker-core build` gates it alone: it starts the
+// moment that build lands. The plugin half's build (`types` -> `bundle` -> `bundle:client` — the
+// same steps `build:products` walks after the engine build, the name `tests/package-surface.test.mjs`
+// holds in place for publishing) runs BESIDE the engine suite and gates the plugin suite's start.
+// The suites run to completion together as sibling processes. That is safe because the suites are
+// independent — each makes its own mkdtemp fixtures, each writes only its own raw-output file under
+// `.tmp/test-all/`, and nothing one suite writes does another read — and the rest-build writes only
+// `lib/`, which the engine suite never reads. Because the spans overlap, each suite line's seconds
+// is that suite's own duration, while the total line's seconds is the wall clock of the whole run —
+// builds included — and says so; summed spans would overstate what a caller waited.
 //
 // It prints one start line per suite, one summary line per suite as it finishes — test files, cases
 // and the seconds it took — plus one total line: files and cases summed across the suites, and the
@@ -31,8 +35,7 @@
 // `.tmp/test-all/<suite>.log` (gitignored; the path is printed) and its tail is echoed here; one
 // suite failing never stops the others, and the run exits 0 only when every launched suite did.
 //
-// Run this file alone without a prior build and the packaging case in `tests/` skips itself with
-// the reason.
+// Run this file alone and it builds everything it needs first — no prior build is required.
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
@@ -41,6 +44,13 @@ import { fileURLToPath } from 'node:url'
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const engineDir = join(root, 'packages', 'superworker-core')
 const logDir = join(root, '.tmp', 'test-all')
+const coreLog = join(logDir, 'build-core.log')
+const restLog = join(logDir, 'build-rest.log')
+
+// The package-manager names: on Windows their entries are `.cmd` shims node will not spawn directly,
+// so every child carrying one goes through the shell with a whole command line.
+const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
+const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 
 mkdirSync(logDir, { recursive: true })
 
@@ -141,9 +151,31 @@ function report(label, detail, readings) {
   total.cases += readings.cases
 }
 
-/** One start line per launched suite: what is starting, and where its raw output lands. */
+/** One start line per launched lane: what is starting, and where its raw output lands. */
 function announce(label, detail, logPath) {
   console.log(`${'start'.padEnd(13)} ${label.padEnd(13)} ${detail.padEnd(42)} → ${relative(root, logPath)}`)
+}
+
+/**
+ * One finished build phase, in the shared shape: a build names no files or cases, only its seconds.
+ * A red build lands in `failures` under its own label, so the tail echo prints its log — the phase
+ * that failed names its own step.
+ */
+function reportBuild(label, detail, logPath, child) {
+  const cells = ['---- files', '---- cases', `${child.seconds.toFixed(2).padStart(6)}s`]
+  console.log(`${label.padEnd(13)} ${detail.padEnd(42)} ${cells.join('  ')}`)
+  if (child.code !== 0) failures.push([label, logPath])
+}
+
+/**
+ * One lane held back because the build it stands on went red: nothing ran, so the lane reports green
+ * and the reason is written where its output would have landed — the build's own red line above
+ * carries the failure, and the tail echo prints this reason beside it.
+ */
+function holdNotStarted(label, logPath, reason) {
+  writeFileSync(logPath, `${reason}\n`)
+  console.log(`${'held out'.padEnd(13)} ${label.padEnd(13)} ${reason}`)
+  return 0
 }
 
 /**
@@ -201,8 +233,11 @@ const engineJson = join(logDir, 'engine.json')
 const engineJsonArg = relative(engineDir, engineJson).split(sep).join('/')
 const engineScript = engineTestScript()
 
-// Every applicable suite announces itself first, then all of them start side by side; the phase's
-// clock starts with the first spawn and stops when the last suite settles.
+// Every lane announces itself first, then the pipeline starts: the engine build first — the spawn
+// every other lane chains from — and each suite the moment the build it stands on has settled. The
+// run's clock starts with that first spawn and stops when the last lane settles.
+announce('build core', 'pnpm --filter superworker-core build', coreLog)
+announce('build rest', 'npm run types && bundle && bundle:client', restLog)
 announce('plugin suite', 'node --test (fast tests/*.test.mjs)', pluginLog)
 if (slowTier) announce('plugin slow', 'node --test (slow tests/*.slow.test.mjs)', slowLog)
 else {
@@ -213,8 +248,30 @@ else {
 announce('engine suite', 'pnpm --filter superworker-core test', engineLog)
 const phaseStart = process.hrtime.bigint()
 
-const pluginFinished =
-  pluginFiles.length === 0
+// The engine's product: the one artifact the engine suite reads from disk (`dist/merge-ledger.mjs`)
+// and the half the host will import. A red engine build holds everything back — the lanes it gates
+// report green only because nothing of them ran, and this line's red is what the verdict carries.
+const coreFinished = runChild(`${pnpm} --filter superworker-core build`, [], root, coreLog, true).then((child) => {
+  reportBuild('build core', 'pnpm --filter superworker-core build', coreLog, child)
+  return child.code
+})
+
+// The plugin half's build, beside the engine suite: the same steps `build:products` walks after the
+// engine build, as one child so a failing step's own message lands in the log the tail echoes.
+const restFinished = coreFinished.then((coreCode) =>
+  coreCode === 0
+    ? runChild(`${npm} run types && ${npm} run bundle && ${npm} run bundle:client`, [], root, restLog, true).then((child) => {
+        reportBuild('build rest', 'npm run types && bundle && bundle:client', restLog, child)
+        return child.code
+      })
+    : Promise.resolve(holdNotStarted('build rest', restLog, 'the engine build went red: the plugin half builds nothing')),
+)
+
+const pluginFinished = restFinished.then((restCode) => {
+  if (restCode !== 0) {
+    return holdNotStarted('plugin suite', pluginLog, 'the plugin half build went red: the plugin suite does not start')
+  }
+  return pluginFiles.length === 0
     ? Promise.resolve(
         skipEmptyLane(
           'plugin suite',
@@ -234,31 +291,37 @@ const pluginFinished =
           cases: summaryNumber(readFileSync(pluginLog, 'utf8'), 'tests') ?? 0,
         })),
       )
+})
 
 // The plugin suite's slow tier: its own child, its own report line, its readings folded into the
 // total. Held out of the fast lane its line up above says so — the debt is named, not hidden.
 const slowFinished = !slowTier
   ? Promise.resolve(0)
-  : slowPluginFiles.length === 0
-    ? Promise.resolve(
-        skipEmptyLane(
-          'plugin slow',
-          'node --test (slow tests/*.slow.test.mjs)',
-          slowLog,
-          `tests/ holds no slow test file: an empty list skips the child, because node --test with no positional files would rediscover tests from the directory — the fast files included`,
-        ),
-      )
-    : runChild(
-        process.execPath,
-        ['--test', '--test-reporter=tap', ...slowPluginFiles],
-        root,
-        slowLog,
-      ).then((child) =>
-        finishSuite('plugin slow', 'node --test (slow tests/*.slow.test.mjs)', slowLog, child, () => ({
-          files: slowPluginFiles.length,
-          cases: summaryNumber(readFileSync(slowLog, 'utf8'), 'tests') ?? 0,
-        })),
-      )
+  : restFinished.then((restCode) => {
+      if (restCode !== 0) {
+        return holdNotStarted('plugin slow', slowLog, 'the plugin half build went red: the slow tier does not start')
+      }
+      return slowPluginFiles.length === 0
+        ? Promise.resolve(
+            skipEmptyLane(
+              'plugin slow',
+              'node --test (slow tests/*.slow.test.mjs)',
+              slowLog,
+              `tests/ holds no slow test file: an empty list skips the child, because node --test with no positional files would rediscover tests from the directory — the fast files included`,
+            ),
+          )
+        : runChild(
+            process.execPath,
+            ['--test', '--test-reporter=tap', ...slowPluginFiles],
+            root,
+            slowLog,
+          ).then((child) =>
+            finishSuite('plugin slow', 'node --test (slow tests/*.slow.test.mjs)', slowLog, child, () => ({
+              files: slowPluginFiles.length,
+              cases: summaryNumber(readFileSync(slowLog, 'utf8'), 'tests') ?? 0,
+            })),
+          )
+    })
 
 let engineFinished
 if (engineScript.reason !== undefined) {
@@ -270,32 +333,36 @@ if (engineScript.reason !== undefined) {
   )
 } else {
   const engineCommand = [
-    process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+    pnpm,
     '--filter', 'superworker-core', 'test',
     // Two reporters: `default` for the failure detail, `json` for the counts; `.json=` scopes the
     // output file to the JSON one alone, so the default reporter keeps printing to stdout.
     '--reporter=default', '--reporter=json', `--outputFile.json=${engineJsonArg}`,
   ].join(' ')
-  engineFinished = runChild(engineCommand, [], root, engineLog, true).then((child) =>
-    finishSuite('engine suite', 'pnpm --filter superworker-core test', engineLog, child, () => {
-      const json = existsSync(engineJson) ? JSON.parse(readFileSync(engineJson, 'utf8')) : undefined
-      return {
-        files: Array.isArray(json?.testResults) ? json.testResults.length : 0,
-        cases: typeof json?.numTotalTests === 'number' ? json.numTotalTests : 0,
-      }
-    }),
+  engineFinished = coreFinished.then((coreCode) =>
+    coreCode === 0
+      ? runChild(engineCommand, [], root, engineLog, true).then((child) =>
+          finishSuite('engine suite', 'pnpm --filter superworker-core test', engineLog, child, () => {
+            const json = existsSync(engineJson) ? JSON.parse(readFileSync(engineJson, 'utf8')) : undefined
+            return {
+              files: Array.isArray(json?.testResults) ? json.testResults.length : 0,
+              cases: typeof json?.numTotalTests === 'number' ? json.numTotalTests : 0,
+            }
+          }),
+        )
+      : holdNotStarted('engine suite', engineLog, 'the engine build went red: the engine suite does not start'),
   )
 }
 
-// All the launched suites are in flight at once, each printing its own line as it finishes. Wait for
-// every one of them — a red one must not cut the others short — and only then close the phase: the
-// total's seconds is this whole span, the wall clock a caller actually waited, not a sum of the
-// overlapping per-suite spans.
+// The lanes overlap and start at different moments — the engine suite beside the rest-build, the
+// plugin suites behind it — and each prints its own line as it settles. Wait for every one of them —
+// a red one must not cut the others short — and only then close the run: the total's seconds is the
+// whole pipeline's wall clock, from the first build spawn to the last settle, not a sum of spans.
 const codes = await Promise.all([pluginFinished, slowFinished, engineFinished])
 const wallSeconds = Number(process.hrtime.bigint() - phaseStart) / 1e9
 
 console.log(
-  `${'both suites'.padEnd(13)} ${'all lanes in parallel'.padEnd(42)} ${String(total.files).padStart(4)} files  ${String(total.cases).padStart(4)} cases  (wall ${wallSeconds.toFixed(2)}s, parallel)`,
+  `${'both suites'.padEnd(13)} ${'build and suites, overlapped'.padEnd(42)} ${String(total.files).padStart(4)} files  ${String(total.cases).padStart(4)} cases  (wall ${wallSeconds.toFixed(2)}s)`,
 )
 
 for (const [label, logPath] of failures) {
