@@ -146,10 +146,15 @@ export interface WordsIO {
    * fallbacks answer alone.
    */
   readonly language?: string;
+  /** Optional read-only host preflight probe for `cycle preflight`. */
+  readonly preflightHost?: HostPreflightProbe;
+  /** Host name of the driving process when node/cycle/project layers leave `host` unset. */
+  readonly drivingHost?: string;
 }
 
 import type { Executor } from '../executor.ts';
 import type { GitRunner } from '../git.ts';
+import type { HostPreflightProbe } from '../preflight.ts';
 
 /** What one verb answers with: the two streams and the exit code. */
 export interface VerbAnswer {

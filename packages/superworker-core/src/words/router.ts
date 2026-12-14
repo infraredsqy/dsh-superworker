@@ -78,6 +78,7 @@ const HANDLERS: Record<string, VerbHandler> = {
   'cycle close': verbs.cycleCloseVerb,
   'cycle retry': verbs.cycleRetryVerb,
   'cycle rm': verbs.cycleRmVerb,
+  'cycle preflight': verbs.cyclePreflightVerb,
   'dag add': verbs.dagAddVerb,
   'dag split': verbs.dagSplitVerb,
   'dag rm': verbs.dagRmVerb,

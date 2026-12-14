@@ -1,0 +1,142 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { SimulatedExecutor } from '../src/executor';
+import { open } from '../src/open';
+import { answer } from '../src/words/router';
+
+const roots: string[] = [];
+
+function tempRoot(prefix: string): string {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  roots.push(root);
+  return root;
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+describe('advance per-cell isolation', () => {
+  it('continues dispatching ready siblings when one cell throws in a parallel wave', async () => {
+    const root = tempRoot('sw-advance-iso-');
+    const homeDir = tempRoot('sw-home-iso-');
+    const setup = open(root, { homeDir });
+    await setup.ledger.init();
+    const n1 = await setup.ledger.dag.add({ title: 'Node 1' });
+    const n2 = await setup.ledger.dag.add({ title: 'Node 2' });
+    const n3 = await setup.ledger.dag.add({ title: 'Node 3' });
+    await setup.ledger.cycles.start({
+      id: 'wave',
+      title: 'Parallel wave',
+      parallel: 3,
+      nodes: [n1.id, n2.id, n3.id],
+    });
+
+    const executor = new SimulatedExecutor((req) => (req.node === n2.id ? 'throw' : 'open'));
+    const driver = open(root, { homeDir, executor });
+    const receipt = await driver.conductor.advance({ cycle: 'wave' });
+
+    expect(receipt.dispatches.map((d) => d.node_id).sort()).toEqual([n1.id, n3.id].sort());
+    expect(receipt.failures).toHaveLength(1);
+    expect(receipt.failures?.[0]?.node_id).toBe(n2.id);
+    expect(receipt.failures?.[0]?.error).toContain('simulated executor');
+
+    const started = await driver.conductor.startedHolding({ cycle: 'wave' });
+    expect(started.sort()).toEqual([n1.id, n3.id].sort());
+    expect(started).not.toContain(n2.id);
+  });
+
+  it('surfaces failures in advance --json and exits 3 when every cell in the wave fails', async () => {
+    const root = tempRoot('sw-advance-cli-');
+    const homeDir = tempRoot('sw-home-cli-');
+    const setup = open(root, { homeDir });
+    await setup.ledger.init();
+    const n1 = await setup.ledger.dag.add({ title: 'Only node' });
+    await setup.ledger.cycles.start({
+      id: 'solo',
+      title: 'Solo wave',
+      nodes: [n1.id],
+    });
+
+    const executor = new SimulatedExecutor('throw');
+    const res = await answer(['advance', '--json'], {
+      root,
+      homeDir,
+      executor,
+      openerAvailable: true,
+    });
+    expect(res.code).toBe(3);
+    const parsed = JSON.parse(res.stdout);
+    expect(parsed.spawned).toEqual([]);
+    expect(parsed.failures).toHaveLength(1);
+    expect(parsed.failures[0].node_id).toBe(n1.id);
+  });
+});
+
+describe('cycle preflight', () => {
+  it('groups unfinished nodes by resolved host, flags antigravity provider/model format, and runs injected preflightHost', async () => {
+    const root = tempRoot('sw-preflight-');
+    const homeDir = tempRoot('sw-home-preflight-');
+    const setup = open(root, { homeDir });
+    await setup.ledger.init();
+
+    const dshNode = await setup.ledger.dag.add({ title: 'DSH node' });
+    const agNode = await setup.ledger.dag.add({ title: 'AG node' });
+    const doneNode = await setup.ledger.dag.add({ title: 'Done node' });
+    await setup.config.set('host', 'antigravity', { node: agNode.id });
+
+    await setup.ledger.cycles.start({
+      id: 'mix',
+      title: 'Mixed host cycle',
+      nodes: [dshNode.id, agNode.id, doneNode.id],
+    });
+    await setup.ledger.dag.setStatus(doneNode.id, 'completed');
+    await setup.config.set('model', 'deepseek/chat', { cycle: 'mix' });
+
+    const seenHosts: string[] = [];
+    const blockRes = await answer(['cycle', 'preflight', 'mix', '--json'], {
+      root,
+      homeDir,
+      drivingHost: 'dsh',
+      preflightHost: async ({ host }) => {
+        seenHosts.push(host);
+        if (host === 'antigravity') {
+          return [
+            {
+              check: 'host-workspace-unregistered',
+              severity: 'block',
+              summary: 'workspace not registered in Antigravity',
+              remediation: 'Open this folder in Antigravity once.',
+            },
+          ];
+        }
+        return [{ check: 'dsh-ready', severity: 'ok', summary: 'DSH ready' }];
+      },
+    });
+
+    expect(seenHosts).toEqual(['dsh', 'antigravity']);
+    expect(blockRes.code).toBe(2);
+    const report = JSON.parse(blockRes.stdout);
+    expect(report.ok).toBe(false);
+    expect(report.status).toBe('block');
+    const agHost = report.hosts.find((h: any) => h.host === 'antigravity');
+    expect(agHost.nodes).toEqual([agNode.id]);
+    expect(agHost.checks.some((c: any) => c.check === 'model-format' && c.severity === 'warn')).toBe(true);
+    expect(agHost.checks.some((c: any) => c.check === 'host-workspace-unregistered' && c.severity === 'block')).toBe(true);
+
+    const warnRes = await answer(['cycle', 'preflight', 'mix'], {
+      root,
+      homeDir,
+      drivingHost: 'dsh',
+      preflightHost: async ({ host }) => [{ check: `${host}-ok`, severity: 'ok', summary: `${host} reachable` }],
+    });
+    expect(warnRes.code).toBe(0);
+    expect(warnRes.stdout).toContain('PREFLIGHT: mix [warn]');
+    expect(warnRes.stdout).toContain('host dsh (1 unfinished node(s))');
+    expect(warnRes.stdout).toContain('host antigravity (1 unfinished node(s))');
+  });
+});

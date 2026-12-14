@@ -80,6 +80,27 @@ type EngineHandle = ReturnType<typeof open>
 /** The one refusal this layer adds: the engine (or the opener inside it) said no. */
 export type DispatchRefusalCode = RecordRefusalCode | 'dispatch-refused'
 
+/** Map adapter/engine error prefixes to structured refusal codes while keeping detail verbatim. */
+export function classifyDispatchFailure(detail: string): {
+  readonly ok: false
+  readonly code: DispatchRefusalCode
+  readonly detail: string
+} {
+  if (/^project-not-mapped\b/i.test(detail)) {
+    return { ok: false, code: 'host-workspace-unregistered', detail }
+  }
+  if (/^(?:no-hub|sidecar-unreachable|host-offline)\b/i.test(detail)) {
+    return { ok: false, code: 'host-offline', detail }
+  }
+  if (/^(?:sidecar-auth|sidecar-unauthorized)\b/i.test(detail)) {
+    return { ok: false, code: 'host-auth-failed', detail }
+  }
+  if (/^approval-required\b/i.test(detail)) {
+    return { ok: false, code: 'host-approval-required', detail }
+  }
+  return { ok: false, code: 'dispatch-refused', detail }
+}
+
 /** What one dispatch answers: the session it opened, or why it refused. */
 export type DispatchOutcome = SessionOpenOutcome
 
@@ -246,10 +267,7 @@ async function runDispatch(
     rememberReceipt(receipt, root, cycle)
     return { ok: true, session: receipt.session?.sessionId ?? '' }
   } catch (error) {
-    /* The engine's own words ride as the detail, verbatim: they name the cell,
-     * the gate that blocked it, or the open that failed — another program's
-     * reasons are not this layer's to rephrase. */
-    return { ok: false, code: 'dispatch-refused', detail: messageOf(error) }
+    return classifyDispatchFailure(messageOf(error))
   }
 }
 
@@ -333,10 +351,18 @@ async function carryLine(
   try {
     const receipt = await dispatchHandleOf(ctx, sessionId, root).conductor.advance({ cycle })
     for (const cell of receipt.dispatches) rememberReceipt(cell.receipt, root, cycle)
+    if (receipt.failures !== undefined && receipt.failures.length > 0) {
+      if (receipt.dispatches.length === 0) {
+        return classifyDispatchFailure(receipt.failures[0]!.error)
+      }
+      for (const failure of receipt.failures) {
+        logLineOf(ctx, 'warn', `advance partial failure in ${cycle} (${failure.node_id}): ${failure.error}`)
+      }
+    }
     const first = receipt.dispatches[0]?.receipt
     return { ok: true, session: first?.session?.sessionId ?? '' }
   } catch (error) {
-    return { ok: false, code: 'dispatch-refused', detail: messageOf(error) }
+    return classifyDispatchFailure(messageOf(error))
   }
 }
 

@@ -29,12 +29,16 @@ Make the commit from Step 5 of `SKILL.md` (the "do it now" outputs). The records
 Run:
 ```pwsh
 plan --cycle <line> --json
+cycle preflight <line> --json
 ```
-(Omit `--cycle` when only one cycle is currently running.)
+(Omit `--cycle` and `<line>` when only one cycle is currently running.)
 
-- The output must point to a dispatchable node.
+- `plan` output must point to a dispatchable node.
 - If no node is ready, go back and fix the graph; if blocked by a gate, the pause bit, or the derived archive, report the `reason` verbatim (a pause lifts with `cycle resume <line>`; an archived line runs again once `cycle add` colors unfinished work back in)—**never hand over a command that cannot run**.
 - If the user named a specific node, also check `dag info <node_id>`: it must be `todo` with every dependency `completed`. Otherwise report its current state and wait until it is ready.
+- **Check host & workspace readiness with `cycle preflight`**:
+  - Any `block` item (e.g., target host offline, workspace never opened in Antigravity, unknown host name): **stop before launching** and report the blocking findings and remediation steps to the user instead of dispatching or handing over keys.
+  - Any `warn` item (e.g., non-unattended execution policy, cross-host `model` format mismatch): surface it clearly to the user alongside the launch or handoff report.
 
 ## 4. Launch
 

@@ -159,6 +159,7 @@ export type { PresetValue, StarterPresetName, StarterPresetStanding } from './pr
 export type { SessionNoteRole, SessionNoteSummary, SessionShow, SessionsNamespace } from './sessions';
 export type { PreparedDispatch, PreparedNode } from './prepare';
 export type {
+  AdvanceFailure,
   AdvanceReceipt,
   ConductorAdvanceInput,
   ConductorDispatchInput,
@@ -179,6 +180,15 @@ export type {
   SettlePreview,
   SettlePreviewSeam,
 } from './conductor';
+export type {
+  CyclePreflightHostReport,
+  CyclePreflightOptions,
+  CyclePreflightReport,
+  HostPreflightCheck,
+  HostPreflightInput,
+  HostPreflightProbe,
+  PreflightSeverity,
+} from './preflight';
 
 export type {
   // plugin contract: the declaration surface, the closed set of timings and actions, the shape of an offer and of the host context

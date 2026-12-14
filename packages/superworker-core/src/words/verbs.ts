@@ -601,6 +601,38 @@ export const cycleRetryVerb = run("cycle retry", async (call) => {
   };
 });
 
+/** `cycle preflight [id] [--json]`: read-only check of unfinished nodes by effective host. */
+export const cyclePreflightVerb = run("cycle preflight", async (call) => {
+  const { values, superworker } = call;
+  const id = call.at(0);
+  const report = await superworker.conductor.preflight({
+    ...(id === undefined || id === '' ? {} : { cycle: id }),
+  });
+  if (values.json === true) {
+    return {
+      ...(report.ok ? {} : { code: EXIT.refused }),
+      stdout: pyIndented(report),
+    };
+  }
+  const lines: string[] = [`PREFLIGHT: ${report.cycle} [${report.status}]`];
+  if (report.hosts.length === 0) {
+    lines.push('  (no unfinished nodes in this cycle)');
+  }
+  for (const host of report.hosts) {
+    lines.push(`  host ${host.host} (${host.nodes.length} unfinished node(s)):`);
+    for (const check of host.checks) {
+      lines.push(`    [${check.severity}] ${check.check}: ${check.summary}`);
+      if (check.remediation !== undefined && check.remediation !== '') {
+        lines.push(`      -> ${check.remediation}`);
+      }
+    }
+  }
+  return {
+    ...(report.ok ? {} : { code: EXIT.refused }),
+    stdout: lines.join('\n'),
+  };
+});
+
 // ═══ dag: the graph ══════════════════════════════════════════════════════════
 
 /**

@@ -13,7 +13,7 @@
  * folder it ships (`shippedPluginsDir()`) rather than reading that switch, so
  * moving it moves the engine's view and not the panel's.
  */
-import { answer, STARTER_PRESETS, STARTER_PRESET_NAMES, type Executor, type StarterPresetName, type WordsIO } from 'superworker-core'
+import { answer, STARTER_PRESETS, STARTER_PRESET_NAMES, type Executor, type HostPreflightProbe, type StarterPresetName, type WordsIO } from 'superworker-core'
 import type { RecordOutcome } from './failure.ts'
 import { hostGitRunner } from './git.ts'
 import { DEFAULT_LANGUAGE, shippedPackageRoot, shippedPluginsDir } from './skill-paths.ts'
@@ -33,6 +33,7 @@ export function answerHandleOf(
   root: string,
   opener?: { readonly executor: Executor },
   disabledPlugins?: readonly string[],
+  preflightHost?: HostPreflightProbe,
 ): WordsIO {
   return {
     root,
@@ -42,9 +43,11 @@ export function answerHandleOf(
     // The language this half serves its reader: a declared guide's `{lang}` resolves wanted-first
     // off it, so `config describe` names the documents in the reader's own language.
     language: DEFAULT_LANGUAGE,
+    drivingHost: 'dsh',
     git: hostGitRunner(),
     ...(opener === undefined ? {} : { executor: opener.executor, openerAvailable: true }),
     ...(disabledPlugins !== undefined && disabledPlugins.length > 0 ? { disabledPlugins } : {}),
+    ...(preflightHost === undefined ? {} : { preflightHost }),
   }
 }
 

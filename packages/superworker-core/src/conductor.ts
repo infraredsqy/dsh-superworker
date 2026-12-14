@@ -3,6 +3,8 @@ import { createDagNamespace } from './dag';
 import { nowSeconds } from './clock';
 import { DOCTOR_GIT_TIMEOUT_MS, mergeDriverCheck, migrationChecks, presetChecks, recordChecks } from './doctor';
 import type { DoctorCheck, DoctorReport } from './doctor';
+import { preflightCycle } from './preflight';
+import type { CyclePreflightReport, HostPreflightProbe } from './preflight';
 import { pluginAssemblyOf, type PluginAssembly } from './plugins/assembly';
 import { CORE_COMMAND_WORDS } from './words/core-words';
 import { createContext, routeCommand, warnLine } from './plugins/context';
@@ -115,12 +117,19 @@ export interface ConductorAdvanceInput extends ConductorTarget {
  * executor (with their receipts), whether it turned the line out of service, and the plan read after the
  * steps — the line's state as the next caller will read it.
  */
+export interface AdvanceFailure {
+  readonly node_id: string;
+  readonly error: string;
+}
+
 export interface AdvanceReceipt {
   readonly cycle: string;
   /** The nodes this call pinned (empty when there was no free slot, a stop gate applies, or nothing in the picking range). */
   readonly pinned: readonly string[];
   /** The cells this call dispatched, in plan order; `receipt.action` says opened or already open. */
   readonly dispatches: ReadonlyArray<{ node_id: string; receipt: DispatchReceipt }>;
+  /** Cells whose dispatch failed in this wave; absent when every cell opened or was already open. */
+  readonly failures?: readonly AdvanceFailure[];
   /** The plan read after these steps. */
   readonly plan: NextPlan;
 }
@@ -276,6 +285,10 @@ export interface ConductorNamespaceOptions {
   readonly disabledPlugins?: readonly string[];
   /** The bound on one git question the check-up asks (milliseconds); `DOCTOR_GIT_TIMEOUT_MS` by default — a caller that cannot wait it out (a test standing in a git that never answers) hands in a much smaller one. */
   readonly gitTimeoutMs?: number;
+  /** Optional read-only host preflight probe invoked by `preflight()`. */
+  readonly preflightHost?: HostPreflightProbe;
+  /** Host name of the driving process when node/cycle/project layers leave `host` unset. */
+  readonly drivingHost?: string;
 }
 
 export interface ConductorNamespace {
@@ -341,6 +354,8 @@ export interface ConductorNamespace {
   handoffForm(input?: ConductorTarget): Promise<HandoffForm>;
   /** Check-up: the installed plugins are listed one by one, the records are complete, no reference dangles, nothing cycles; the merge-driver cell is asked with the git handed in on this call (without one it is not asked). */
   doctor(options?: ConductorDoctorOptions): Promise<DoctorReport>;
+  /** Read-only preflight over a cycle's unfinished nodes, grouped by resolved host. */
+  preflight(input?: { readonly cycle?: string }): Promise<CyclePreflightReport>;
 }
 
 /**
@@ -775,13 +790,25 @@ export function createConductorNamespace(
     }
     const plan = await planNext(root, { cycle: cycleId }, chainOptions);
     const dispatches: Array<{ node_id: string; receipt: DispatchReceipt }> = [];
+    const failures: AdvanceFailure[] = [];
     if (plan.action === 'dispatch' && options.openSessions && options.dispatch !== undefined) {
+      // Isolate each cell in a parallel wave so one host's refusal does not abort ready siblings.
       for (const cell of plan.nodes) {
-        dispatches.push({ node_id: cell.node_id, receipt: await options.dispatch(cell.node_id) });
+        try {
+          dispatches.push({ node_id: cell.node_id, receipt: await options.dispatch(cell.node_id) });
+        } catch (error) {
+          failures.push({ node_id: cell.node_id, error: messageOf(error) });
+        }
       }
     }
     const after = await planNext(root, { cycle: cycleId }, chainOptions);
-    return { cycle: cycleId, pinned, dispatches, plan: after };
+    return {
+      cycle: cycleId,
+      pinned,
+      dispatches,
+      ...(failures.length > 0 ? { failures } : {}),
+      plan: after,
+    };
   }
 
   const base: Omit<ConductorNamespace, 'advance'> = {
@@ -1109,6 +1136,16 @@ export function createConductorNamespace(
         await mergeDriverCheck(root, input?.git, options.gitTimeoutMs ?? DOCTOR_GIT_TIMEOUT_MS),
       ];
       return { ok: checks.every((check) => check.ok), checks };
+    },
+
+    preflight: async (input) => {
+      assertLedgerInitialized(paths);
+      const cycle = await resolveCycle(input?.cycle);
+      return preflightCycle(root, cycle, {
+        homeDir: options.homeDir,
+        drivingHost: options.drivingHost,
+        preflightHost: options.preflightHost,
+      });
     },
   };
 

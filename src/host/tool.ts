@@ -15,7 +15,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { answer, describe, longResultPointerOf, type Executor } from 'superworker-core'
+import { answer, describe, longResultPointerOf, type Executor, type HostPreflightProbe } from 'superworker-core'
 import { markSuperworkerVerbRun } from './instruction-context.ts'
 import { configWriteTouchesCode } from './skills/provider.ts'
 import { workspaceRootOf } from './seams.ts'
@@ -132,6 +132,8 @@ export interface SuperworkerToolHost {
    * host whose skills step is not served; the tool answers as without it.
    */
   readonly onConfigWrite?: (argv: readonly string[]) => void
+  /** Explicit read-only host preflight probe for `cycle preflight`. */
+  readonly preflightHost?: HostPreflightProbe
 }
 
 /** The tool itself: every call goes through the words layer's one `answer()`. */
@@ -184,7 +186,7 @@ export function defineSuperworkerTool(host: SuperworkerToolHost): SuperworkerToo
       // refuse the line — an attempt is arriving all the same.
       if (runsAVerb(args, argv)) markSuperworkerVerbRun(sessionId)
       const outcome = await answer(argv, {
-        ...answerHandleOf(root, { executor: host.executorOf(sessionId, root) }, host.disabledPluginsOf?.()),
+        ...answerHandleOf(root, { executor: host.executorOf(sessionId, root) }, host.disabledPluginsOf?.(), host.preflightHost),
         // The caller's session identity: the words that create or first bind a line note it as the
         // line's route-session anchor, which the acceptance-review rounds fork from. A CLI caller
         // hands none in and records nothing.

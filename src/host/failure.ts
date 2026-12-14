@@ -35,6 +35,14 @@ export type RecordRefusalCode =
   | 'open-failed'
   /** The dispatch path refused — the engine's gates, preparation or the opener inside it said no; `detail` carries its reason, verbatim. */
   | 'dispatch-refused'
+  /** Target host has not opened/registered this workspace yet (e.g. Antigravity project-not-mapped). */
+  | 'host-workspace-unregistered'
+  /** Target host is offline or unreachable. */
+  | 'host-offline'
+  /** Target host rejected authentication (e.g. sidecar token mismatch). */
+  | 'host-auth-failed'
+  /** Target host requires manual command approval, which is blocked in unattended mode. */
+  | 'host-approval-required'
 
 /** A refusal: which one, plus the untranslatable detail that goes with it. */
 export interface RecordRefusal {

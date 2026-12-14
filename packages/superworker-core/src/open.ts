@@ -1,4 +1,5 @@
 import type { Executor } from './executor';
+import type { HostPreflightProbe } from './preflight';
 import { createConfigNamespace } from './config';
 import type { ConfigNamespace } from './config';
 import { createConductorNamespace } from './conductor';
@@ -30,6 +31,10 @@ export interface RecordOpenOptions {
   readonly pluginsDir?: string;
   /** Plugin folder names disabled by the caller; omitted from scanning, hooks, commands, and knobs. */
   readonly disabledPlugins?: readonly string[];
+  /** Optional read-only host preflight probe for `conductor.preflight` / `cycle preflight`. */
+  readonly preflightHost?: HostPreflightProbe;
+  /** Host name of the process opening this handle, used when node/cycle/project do not pin one. */
+  readonly drivingHost?: string;
 }
 
 /** The superworker handle: the project root plus four namespaces and where the record tree lives. */
@@ -74,6 +79,8 @@ export function open(root: string, options: RecordOpenOptions = {}): Superworker
       homeDir: options.homeDir,
       pluginsDir: options.pluginsDir,
       disabledPlugins: options.disabledPlugins,
+      preflightHost: options.preflightHost,
+      drivingHost: options.drivingHost,
     }),
     // Each call makes its own assembly: the folder on disk is the answer every time.
     config: createConfigNamespace(root, {

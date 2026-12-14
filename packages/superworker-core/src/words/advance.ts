@@ -30,6 +30,10 @@ function receiptText(receipt: Record<string, any>, spawnError?: string): string 
     `spawned: ${opened.length === 0 ? '[]' : pyList(opened.map((cell) => String(cell.receipt.session?.sessionId ?? cell.node_id)))}`,
   );
   if (skipped.length > 0) lines.push(`spawn_skipped: ${pyList(skipped.map((cell) => String(cell.node_id)))}`);
+  const failures = (receipt.failures ?? []) as ReadonlyArray<{ node_id: string; error: string }>;
+  for (const failure of failures) {
+    lines.push(`FAILED: ${short(failure.node_id)} ${failure.error}`);
+  }
   if (spawnError !== undefined) lines.push(`spawn_error: ${spawnError}`);
   if (receipt.plan !== undefined) lines.push('', actionText(receipt.plan as Record<string, any>));
   return lines.join('\n');
@@ -70,20 +74,26 @@ export const advanceVerb = run('advance', async (call) => {
     return { stdout: receiptText(receipt as unknown as Record<string, any>, sentence) };
   }
   const receipt = await superworker.conductor.advance(named);
+  const allFailed = (receipt.failures?.length ?? 0) > 0 && receipt.dispatches.length === 0;
   if (asJson) {
     const { opened, skipped } = openedAndSkipped(receipt.dispatches);
     return {
+      ...(allFailed ? { code: EXIT.noSession } : {}),
       stdout: pyIndented({
         action: 'advance',
         cycle: receipt.cycle,
         pinned: receipt.pinned,
         spawned: opened.map((cell) => cell.receipt.session?.sessionId ?? cell.node_id),
         spawn_skipped: skipped.map((cell) => cell.node_id),
+        ...(receipt.failures !== undefined ? { failures: receipt.failures } : {}),
         plan: receipt.plan,
       }),
     };
   }
-  return { stdout: receiptText(receipt as unknown as Record<string, any>) };
+  return {
+    ...(allFailed ? { code: EXIT.noSession } : {}),
+    stdout: receiptText(receipt as unknown as Record<string, any>),
+  };
 });
 
 /** The sentence a process without an opener answers: no session opens here, and where the material goes. */

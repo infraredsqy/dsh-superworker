@@ -922,7 +922,7 @@ test('The routed dispatch with refuse handling turns an approval-requiring polic
   try {
     const outcome = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
     assert.equal(outcome.ok, false)
-    assert.equal(outcome.code, 'dispatch-refused')
+    assert.equal(outcome.code, 'host-approval-required')
     assert.ok((outcome.detail ?? '').includes('approval-required'), `the refusal names its kind: ${outcome.detail}`)
     assert.ok((outcome.detail ?? '').includes('"request-review"'), `the policy word rides: ${outcome.detail}`)
     assert.equal(rig.machine.createdCount(), 0, 'nothing was created')

@@ -29,6 +29,7 @@ import { Config } from './config.ts'
 import { SuperworkerRecordsGateway } from './gateway.ts'
 import { installInstructionContext } from './instruction-context.ts'
 import { installInboundDoor } from './inbound-door.ts'
+import { hostPreflightProbeOf } from './preflight.ts'
 import { installSkillsProvider } from './skills/provider.ts'
 import { installRelay, trackedExecutorOf } from './relay.ts'
 import { installStopBridge } from './stop-bridge.ts'
@@ -106,6 +107,7 @@ export function apply(ctx: Context, config?: unknown): unknown {
     executorOf: (sessionId, root) => trackedExecutorOf(ctx, sessionId, root),
     disabledPluginsOf: () => disabledPluginsOf(config),
     onConfigWrite: skills.afterConfigWrite,
+    preflightHost: hostPreflightProbeOf(ctx, config),
   })
   const own = effectOf(ctx)
   own?.(() => relayOff, 'dsh-superworker: dispatch relay')

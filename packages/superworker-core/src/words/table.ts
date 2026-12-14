@@ -757,6 +757,29 @@ const GROUPS = {
         "options": [],
         "group": "cycle",
         "summary": "Remove unstarted cycle(s) from state.json"
+      },
+      {
+        "word": "preflight",
+        "prog": "cycle preflight",
+        "description": "Read-only preflight over all unfinished nodes in a cycle, grouped by effective host. Checks host reachability, workspace registration, execution policy, and obvious config mismatches without starting any session or background probe.",
+        "positionals": [
+          {
+            "name": "id",
+            "metavar": "id",
+            "required": false,
+            "help": "Cycle id (default: the single running cycle)"
+          }
+        ],
+        "options": [
+          {
+            "flags": [
+              "--json"
+            ],
+            "help": "Print raw JSON"
+          }
+        ],
+        "group": "cycle",
+        "summary": "Read-only preflight over unfinished cycle nodes by effective host"
       }
     ]
   },
