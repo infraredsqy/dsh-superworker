@@ -516,9 +516,10 @@ test('settings renders sticky token bar when connected and shows experimental/up
     assert.equal(bar.querySelector('.superworker-settings-token-level')?.textContent, t('settings.token.level.3'))
 
     const tagOf = (id) => mounted.holder.querySelector(`.superworker-settings-mod[data-module="${id}"] .superworker-settings-plugin-tag`)
-    assert.equal(tagOf('review')?.textContent, t('settings.plugin.experimental'))
-    assert.equal(tagOf('review')?.classList.contains('is-updated'), false)
-    assert.equal(tagOf('file-split')?.textContent, t('settings.plugin.experimental'))
+    assert.equal(tagOf('review'), null)
+    assert.equal(tagOf('file-split'), null)
+    assert.equal(tagOf('interop')?.textContent, t('settings.plugin.experimental'))
+    assert.equal(tagOf('interop')?.classList.contains('is-updated'), false)
     assert.equal(tagOf('test-audit')?.textContent, t('settings.plugin.updated'))
     assert.equal(tagOf('test-audit')?.classList.contains('is-updated'), true)
     assert.equal(tagOf('issue'), null)
@@ -546,6 +547,9 @@ test('settings renders sticky token bar when connected and shows experimental/up
 test('settings renders cross-host interop switch (default on, experimental) and writes inboundDoor on toggle', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
+    const groups = [...mounted.holder.querySelectorAll('.superworker-settings-adv-group')].map((el) => el.textContent)
+    assert.ok(groups.indexOf(t('settings.advanced.group.interop')) >= 0)
+    assert.ok(groups.indexOf(t('settings.advanced.group.general')) > groups.indexOf(t('settings.advanced.group.interop')))
     const interop = mounted.holder.querySelector('.superworker-settings-mod[data-module="interop"]')
     assert.notEqual(interop, null)
     assert.equal(interop.querySelector('.superworker-settings-plugin-tag')?.textContent, t('settings.plugin.experimental'))

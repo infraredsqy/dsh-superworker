@@ -178,6 +178,11 @@
   padding: 0 0 26px;
 }
 
+/* Embedded global settings fills the resizable column so its right edge aligns with the scope band. */
+.superworker-page .superworker-cfgpage > * {
+  max-width: none;
+}
+
 /* ---- section heads -------------------------------------------------------------------------
  * The category's name over a hairline to the page's right edge. The head does not pin: the page's
  * own fold control is the advanced block's, and a second sticky band over the rows would fight it. */

@@ -568,6 +568,22 @@ function ModulesTree(props: {
 
   return (
     <div className="superworker-settings-modules">
+      <div className="superworker-settings-adv-group">{t('settings.advanced.group.interop')}</div>
+      <CollapsibleModule
+        id="interop"
+        title={t('settings.interop.inbound.name')}
+        desc={t('settings.interop.inbound.desc')}
+        tag="experimental"
+        canExpand={false}
+        rightControl={(
+          <SwitchButton
+            checked={props.inboundDoor}
+            label={t('settings.interop.inbound.name')}
+            onClick={() => props.write(PANEL_PREF_FIELDS.inboundDoor, !props.inboundDoor)}
+          />
+        )}
+      />
+
       <div className="superworker-settings-adv-group">{t('settings.advanced.group.general')}</div>
       <CollapsibleModule
         id="core"
@@ -673,7 +689,6 @@ function ModulesTree(props: {
         desc={t('settings.plugin.review.desc')}
         capability={{ skills: ['/sw-review'] }}
         notice={!reviewInstalled ? 'settings.cap.disabled' : undefined}
-        tag="experimental"
         canExpand
         rightControl={(
           <SwitchButton
@@ -834,7 +849,6 @@ function ModulesTree(props: {
         desc={t('settings.plugin.file-split.desc')}
         capability={{ skills: ['/sw-split'] }}
         notice={fileSplitGated ? 'settings.cap.gated' : !fileSplitInstalled ? 'settings.cap.disabled' : undefined}
-        tag="experimental"
         gated={fileSplitGated}
         canExpand
         rightControl={(
@@ -864,22 +878,6 @@ function ModulesTree(props: {
           disabled={fileSplitGated || !fileSplitInstalled || !fileSplitOn}
         />
       </CollapsibleModule>
-
-      <div className="superworker-settings-adv-group">{t('settings.advanced.group.interop')}</div>
-      <CollapsibleModule
-        id="interop"
-        title={t('settings.interop.inbound.name')}
-        desc={t('settings.interop.inbound.desc')}
-        tag="experimental"
-        canExpand={false}
-        rightControl={(
-          <SwitchButton
-            checked={props.inboundDoor}
-            label={t('settings.interop.inbound.name')}
-            onClick={() => props.write(PANEL_PREF_FIELDS.inboundDoor, !props.inboundDoor)}
-          />
-        )}
-      />
 
       {props.machine.failure === null ? null : (
         <p className="superworker-settings-msg" role="status">
