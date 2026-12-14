@@ -468,7 +468,7 @@ test('wake hands a door session its next instruction; status reads alive and, pa
 
     const status = envelopeOf(await knock(port, '/status', { token, method: 'POST', body: { sessionId } }))
     assert.equal(status.ok, true)
-    assert.deepEqual(status.reading, { session: sessionId, state: 'alive' }, 'the reading rides in its own envelope seat')
+    assert.deepEqual(status.reading, { session: sessionId, state: 'alive', running: false }, 'the reading rides in its own envelope seat')
 
     rig.agents.drop(sessionId)
     const gone = envelopeOf(await knock(port, '/status', { token, method: 'POST', body: { sessionId } }))
@@ -541,6 +541,53 @@ test('A journal whose adapters reported no counts reads as the fixed reading at 
     const answer = envelopeOf(await knock(port, '/usage', { token, method: 'POST', body: { sessionId: open.sessionId } }))
     assert.equal(answer.ok, true)
     assert.deepEqual(answer.reading, { session: open.sessionId, input: 0, cacheRead: 0, output: 0 }, 'a zero reading is the reading, not an estimate')
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+    workspace.cleanup()
+  }
+})
+
+test('close leaves the discovery file in place when its token no longer matches this door', async () => {
+  const rig = doorContext()
+  const { door, file } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  try {
+    const original = discoveryOf(file)
+    const rotated = { ...original, token: `${original.token}-rotated` }
+    writeFileSync(file, `${JSON.stringify(rotated, null, 2)}\n`, 'utf8')
+
+    door.dispose()
+    await until(() => door.portOf() === undefined, 'the door closed its listener')
+    /* Give the async close path a tick to finish its ownership check before asserting. */
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.equal(existsSync(file), true, 'a door file rewritten with another token is not deleted')
+    assert.equal(discoveryOf(file).token, rotated.token)
+  } finally {
+    door.dispose()
+    rmSync(file, { force: true })
+  }
+})
+
+test('status reports running true or false when the live agent exposes its status', async () => {
+  const rig = doorContext()
+  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  const workspace = rigWorkspace()
+  try {
+    const token = discoveryOf(file).token
+    const open = envelopeOf(await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction' } }))
+    const sessionId = open.sessionId
+    const agent = rig.agents.registry.get(sessionId)
+
+    agent.status = 'running'
+    const runningAnswer = envelopeOf(await knock(port, '/status', { token, method: 'POST', body: { sessionId } }))
+    assert.equal(runningAnswer.ok, true)
+    assert.deepEqual(runningAnswer.reading, { session: sessionId, state: 'alive', running: true })
+
+    agent.status = 'idle'
+    const idleAnswer = envelopeOf(await knock(port, '/status', { token, method: 'POST', body: { sessionId } }))
+    assert.equal(idleAnswer.ok, true)
+    assert.deepEqual(idleAnswer.reading, { session: sessionId, state: 'alive', running: false })
+
     await disarmDoor(door, file)
   } finally {
     door.dispose()

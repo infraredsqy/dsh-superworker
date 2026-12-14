@@ -132,17 +132,17 @@ async function writeDoorFile(file: string, door: DoorDiscovery): Promise<void> {
 
 /**
  * Take one discovery file back, only when it is still ours: the content must name this process's
- * own pid and this door's kind before the unlink runs. A file that names someone else — a pid
- * reuse that let another process claim this name between our write and our close — is left in
- * place and reported, because deleting a door we did not open would strand its reader. A file
- * that cannot be read at all is ours by process (we wrote it, and a truncated residue still sits
- * on our name), so it goes too.
+ * own pid, this door's kind, and this door's own token before the unlink runs. A file that names
+ * someone else — a pid reuse or token rotation that let another process claim this name between
+ * our write and our close — is left in place and reported, because deleting a door we did not open
+ * would strand its reader. A file that cannot be read at all is ours by process (we wrote it, and
+ * a truncated residue still sits on our name), so it goes too.
  */
-async function removeOwnDoorFile(file: string): Promise<boolean> {
+async function removeOwnDoorFile(file: string, token: string): Promise<boolean> {
   let own = true
   try {
     const parsed = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>
-    own = parsed['pid'] === process.pid && parsed['kind'] === DOOR_KIND
+    own = parsed['pid'] === process.pid && parsed['kind'] === DOOR_KIND && parsed['token'] === token
   } catch {
     own = true
   }
@@ -376,7 +376,11 @@ async function handleDoorCall(
       const named = doorSessionOf(handle, body)
       if (!('sessionId' in named)) return named
       return verbAnswer(await dshSessionStatus(handle.ctx, named.sessionId), (reading) => ({
-        reading: { session: reading.session, state: reading.state },
+        reading: {
+          session: reading.session,
+          state: reading.state,
+          ...(typeof reading.running === 'boolean' ? { running: reading.running } : {}),
+        },
       }))
     }
     case '/stop': {
@@ -502,7 +506,7 @@ async function closeDoor(ctx: Context): Promise<void> {
   if (held === undefined) return
   held.server.close()
   ownFiles.delete(held.file)
-  const removed = await removeOwnDoorFile(held.file)
+  const removed = await removeOwnDoorFile(held.file, held.token)
   if (!removed) {
     logLineOf(ctx, 'warn', `the file at ${held.file} no longer names this door's own discovery and was left in place`)
   }

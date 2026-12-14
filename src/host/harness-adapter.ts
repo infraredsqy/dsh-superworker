@@ -45,6 +45,8 @@ export interface HarnessStatusReading {
   readonly session: string
   /** Whether the harness still holds the session, as far as it can say. */
   readonly state: 'alive' | 'gone' | 'unknown'
+  /** Whether a live agent driver is currently running (`true`) or idle (`false`), when known. */
+  readonly running?: boolean
   /**
    * Which road answered, when a harness carries more than one — the Antigravity adapter reads the
    * sidecar control plane first and names `sidecar`, falling back to the hub and naming `hub`.

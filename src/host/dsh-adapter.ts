@@ -445,7 +445,14 @@ export async function dshSessionStatus(ctx: Context, sessionId: string): Promise
   if (agents === undefined) return { ok: true, reading: { session: sessionId, state: 'unknown' } }
   const agent = agents.get(sessionId as SessionId)
   if (agent === undefined) return { ok: true, reading: { session: sessionId, state: 'gone' } }
-  return { ok: true, reading: { session: sessionId, state: 'alive' } }
+  return {
+    ok: true,
+    reading: {
+      session: sessionId,
+      state: 'alive',
+      ...(typeof agent.status === 'string' ? { running: agent.status === 'running' } : {}),
+    },
+  }
 }
 
 /**
