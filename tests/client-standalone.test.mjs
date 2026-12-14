@@ -162,10 +162,21 @@ test('the artifact mounts the panel on a plain page from a mock port, switches v
       port,
       sessionId: SESSION,
       prefs: staticPrefs(),
+      host: 'antigravity',
     })
 
     /* The panel drew, and every word on it comes from the bundled table — never a lookup key. */
     await until(() => container.querySelector('.superworker-page') !== null, 'the panel did not draw on the plain page')
+    const noticeDoor = container.querySelector('#superworker-notice-door')
+    assert.notEqual(noticeDoor, null, 'the notice door is missing')
+    noticeDoor.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await until(() => container.querySelector('.superworker-tour.is-notice') !== null, 'notice modal did not open')
+    assert.equal(container.querySelector('.superworker-tour.is-notice .superworker-notice-stage')?.getAttribute('data-host'), 'antigravity')
+    assert.equal(container.querySelector('.superworker-tour.is-notice .superworker-notice-name')?.textContent, 'Antigravity')
+    assert.equal(container.querySelector('.superworker-tour.is-notice .superworker-notice-grid')?.getAttribute('data-count'), '3')
+    assert.equal(container.querySelectorAll('.superworker-tour.is-notice .superworker-notice-item').length, 3)
+    container.querySelector('.superworker-tour.is-notice .superworker-tour-btn.is-primary')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await until(() => container.querySelector('.superworker-tour.is-notice') === null, 'notice modal did not close')
     const overviewTab = container.querySelector('.superworker-tab[aria-controls="pane-overview"]')
     assert.notEqual(overviewTab, null, 'the overview tab is not in the row')
     assert.equal(overviewTab.textContent, word('view.overview'), 'the tab does not read the bundled table')

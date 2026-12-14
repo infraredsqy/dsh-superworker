@@ -902,3 +902,46 @@ test('noRecord empty state offers a Quick Start /sw-route button and the standin
   }
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
+
+test('notice door opens DeepSeek Harness usage notice and closes on button or Escape; tour embeds it at step 3', { skip: bundleSkip }, async () => {
+  const mounted = await mountBuiltPanel({ record: record(), guideSeen: true })
+  const { window, act, container } = mounted
+  const noticeDoor = () => container.querySelector('#superworker-notice-door')
+  const guideDoor = () => container.querySelector('#superworker-guide-door')
+  const noticeModal = () => container.querySelector('.superworker-tour.is-notice')
+
+  try {
+    const rightButtons = [...container.querySelectorAll('.superworker-head-right > button')]
+    assert.equal(rightButtons[0]?.id, 'superworker-notice-door', 'i button sits left of ?')
+    assert.equal(rightButtons[1]?.id, 'superworker-guide-door')
+
+    await act(async () => { noticeDoor().dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    assert.notEqual(noticeModal(), null, 'pressing i opens the usage notice dialog')
+    assert.equal(noticeDoor().getAttribute('aria-pressed'), 'true')
+    assert.equal(noticeModal().querySelector('.superworker-notice-stage')?.getAttribute('data-host'), 'dsh')
+    assert.equal(noticeModal().querySelector('.superworker-notice-name')?.textContent, 'DeepSeek Harness')
+    const grid = noticeModal().querySelector('.superworker-notice-grid')
+    assert.equal(grid?.getAttribute('data-count'), '2')
+    assert.equal(noticeModal().querySelectorAll('.superworker-notice-item').length, 2)
+
+    await act(async () => { window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    assert.equal(noticeModal(), null, 'Escape closes the usage notice dialog')
+    assert.equal(noticeDoor().getAttribute('aria-pressed'), 'false')
+
+    await act(async () => { noticeDoor().dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    assert.notEqual(noticeModal(), null)
+    await act(async () => { noticeModal().querySelector('.superworker-tour-btn.is-primary').dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    assert.equal(noticeModal(), null, 'primary button closes the usage notice dialog')
+
+    await act(async () => { guideDoor().dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    const tour = container.querySelector('.superworker-tour')
+    assert.notEqual(tour, null)
+    const dots = [...tour.querySelectorAll('.superworker-tour-dot')]
+    assert.equal(dots.length, 7, 'Quick Start tour has 7 screens')
+    await act(async () => { dots[2].dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
+    assert.equal(tour.querySelector('.superworker-tour-scene.is-on .superworker-notice-stage')?.getAttribute('data-host'), 'dsh')
+  } finally {
+    await mounted.unmount()
+  }
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+})

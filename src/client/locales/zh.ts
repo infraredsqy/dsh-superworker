@@ -774,6 +774,27 @@ export const zh = {
   'tour.stage.go.answer.ideaText': '是随手记点子的地方，挑中了一键就变成计划节点。',
   'tour.stage.go.placeholder': '说出你的想法…',
   'tour.stage.go.idea': '给我的博客加上暗色模式',
+
+  /* ── Usage notice (standalone modal + tour step) ──────────────────────────────────────────── */
+  'notice.door': '使用须知',
+  'notice.title': '使用须知',
+  'notice.body': '超级工坊会在子对话中全自动推进任务。开始之前，请先了解当前平台的运行要求与限制。',
+  'notice.ok': '知道了',
+  'notice.host.dsh': 'DeepSeek Harness',
+  'notice.host.antigravity': 'Antigravity',
+  'notice.dsh.i1.title': '开启完全权限',
+  'notice.dsh.i1.desc': '在 DeepSeek Harness 设置中开启完全权限，避免子会话自动推进时被审批弹窗打断。',
+  'notice.dsh.i2.title': '保持应用开启',
+  'notice.dsh.i2.desc': '后台节点自动推进由宿主面板驱动，管线运行期间请保持 DeepSeek Harness 打开。',
+  'notice.ag.i1.title': '开启无值守策略（Turbo）',
+  'notice.ag.i1.desc': '将终端执行策略设为无值守，避免子会话执行命令时被确认弹窗打断。',
+  'notice.ag.i2.title': '新工作区先在应用内打开一次',
+  'notice.ag.i2.desc': 'Antigravity 无法通过接口自动注册新工作区目录，首次使用或跨宿主派发前请先打开该文件夹一次。',
+  'notice.ag.i3.title': '保持应用开启',
+  'notice.ag.i3.desc': '自动推进与跨宿主派发依赖本机应用在线，运行期间请保持 Antigravity 打开。',
+  'tour.notice.title': '运行前的小须知',
+  'tour.notice.hint.lead': '* 随时点右上角',
+  'tour.notice.hint.tail': '再次查看本须知',
 } as const
 
 /**

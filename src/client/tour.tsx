@@ -15,6 +15,7 @@ import * as React from 'react'
 import type { SuperworkerConfigReading } from '../host/project-config.ts'
 import { useT } from './locale.ts'
 import { presetSwitchHasCost } from './preset-picker.tsx'
+import { UsageNoticeStage, type PanelHost } from './notice.tsx'
 import {
   TourSceneCurrent,
   TourSceneGo,
@@ -26,9 +27,10 @@ import {
 } from './tour-scenes.tsx'
 
 /** How many screens the card has: the pager, the rails and the last-screen rules all read it. */
-const SCREENS = 6
+const SCREENS = 7
 
 export function TourDialog(props: {
+  readonly host?: PanelHost | undefined
   readonly canStart: boolean
   readonly busy: boolean
   /** Whether a preset choice can land at all: a machine layer the panel can write through. */
@@ -42,6 +44,7 @@ export function TourDialog(props: {
 }): React.ReactElement {
   const t = useT()
   const { canStart, busy, onStart, onSkip } = props
+  const host: PanelHost = props.host ?? 'dsh'
   /* `from` is the screen being left, which is the only one that gets an exit shift: without it
    * every screen behind the front one would slide out in the entering screen's own direction. */
   const [nav, setNav] = React.useState({ step: 0, from: 0, dir: 1 })
@@ -116,10 +119,11 @@ export function TourDialog(props: {
               }}
             />
             <TourSceneWelcome state={sceneState(1)} />
-            <TourScenePlus state={sceneState(2)} />
-            <TourSceneCurrent state={sceneState(3)} />
-            <TourSceneOverview state={sceneState(4)} />
-            <TourSceneGo state={sceneState(5)} />
+            <UsageNoticeStage host={host} state={sceneState(2)} />
+            <TourScenePlus state={sceneState(3)} />
+            <TourSceneCurrent state={sceneState(4)} />
+            <TourSceneOverview state={sceneState(5)} />
+            <TourSceneGo state={sceneState(6)} />
           </div>
         </div>
 
@@ -138,7 +142,18 @@ export function TourDialog(props: {
             </p>
           </div>
           <div className={words(2)}>
-            <h2 id="superworker-tour-title-2">{t('tour.s2.title')}</h2>
+            <h2 id="superworker-tour-title-2">{t('tour.notice.title')}</h2>
+            <p>{t('notice.body')}</p>
+            <span className="superworker-tour-hint">
+              {t('tour.notice.hint.lead')}
+              {' '}
+              <b>i</b>
+              {' '}
+              {t('tour.notice.hint.tail')}
+            </span>
+          </div>
+          <div className={words(3)}>
+            <h2 id="superworker-tour-title-3">{t('tour.s2.title')}</h2>
             <p>{t('tour.s2.lead')}</p>
             <ul className="superworker-tour-list">
               <li>
@@ -153,21 +168,21 @@ export function TourDialog(props: {
               </li>
             </ul>
           </div>
-          <div className={words(3)}>
-            <h2 id="superworker-tour-title-3">{t('tour.s3.title')}</h2>
+          <div className={words(4)}>
+            <h2 id="superworker-tour-title-4">{t('tour.s3.title')}</h2>
             <p>{t('tour.s3.body')}</p>
           </div>
-          <div className={words(4)}>
-            <h2 id="superworker-tour-title-4">{t('tour.s4.title')}</h2>
+          <div className={words(5)}>
+            <h2 id="superworker-tour-title-5">{t('tour.s4.title')}</h2>
             <p>
               {t('tour.s4.body')}
               <span className="superworker-tour-nw">{t('tour.s4.name')}</span>
               {t('tour.s4.tail')}
             </p>
           </div>
-          <div className={`${words(5)} superworker-tour-words--end`}>
+          <div className={`${words(6)} superworker-tour-words--end`}>
             <div className="superworker-tour-words-main">
-              <h2 id="superworker-tour-title-5">{t('tour.s5.title')}</h2>
+              <h2 id="superworker-tour-title-6">{t('tour.s5.title')}</h2>
               <p>
                 {t('tour.s5.body1')}
                 <br />

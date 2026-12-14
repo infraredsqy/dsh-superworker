@@ -24,6 +24,7 @@ import { LocaleProvider, type LocaleSource } from './locale.ts'
 
 export { SuperworkerPanel } from './panel.tsx'
 export type { PanelProps } from './panel.tsx'
+export type { PanelHost } from './notice.tsx'
 export { SettingsSection } from './settings.tsx'
 export type { SettingsSectionProps } from './settings.tsx'
 

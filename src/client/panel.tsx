@@ -43,6 +43,7 @@ import type { NodeGo } from './map.tsx'
 import { ConfigPane } from './config.tsx'
 import { DeleteConfirm } from './delete-confirm.tsx'
 import { GuideDoor, clearLegacyGuideSeen, readLegacyGuideSeen } from './guide.tsx'
+import { NoticeDoor, UsageNoticeDialog, type PanelHost } from './notice.tsx'
 import { TourDialog } from './tour.tsx'
 import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
@@ -79,6 +80,8 @@ export interface PanelProps {
   readonly windows?: SessionWindows | undefined
   /** Standalone / non-DSH hosts: expose the machine-global settings view inside the panel's settings gear. */
   readonly includeGlobalSettings?: boolean | undefined
+  /** Which host desktop app runs this panel (`'dsh'` by default); drives the host-specific usage notice. */
+  readonly host?: PanelHost | undefined
 }
 
 /** The notes when there is no session yet: no pane has anywhere to go. */
@@ -295,6 +298,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * asking to look at the guide again is not a fact to remember after the look. */
   const [coreGuideVersion, setCoreGuideVersion] = usePreference<number>(guideVersionOf(stored, CORE_GUIDE_ID))
   const [guideDoor, setGuideDoor] = React.useState(false)
+  const [noticeOpen, setNoticeOpen] = React.useState(false)
+  const host: PanelHost = props.host ?? 'dsh'
   const [guideGlobalReading, setGuideGlobalReading] = React.useState<SuperworkerConfigReading | null>(null)
   const [guideGlobalTick, setGuideGlobalTick] = React.useState(0)
   /* What the settings document is to the automatic open, in one of three states. `pending`: no answer
@@ -959,7 +964,26 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           </div>
         </div>
         <div className="superworker-head-right">
-          <GuideDoor active={guideOpen} onPress={() => setGuideDoor((open) => !open)} />
+          <NoticeDoor
+            active={noticeOpen}
+            onPress={() => {
+              setNoticeOpen((open) => {
+                const next = !open
+                if (next) setGuideDoor(false)
+                return next
+              })
+            }}
+          />
+          <GuideDoor
+            active={guideOpen}
+            onPress={() => {
+              setGuideDoor((open) => {
+                const next = !open
+                if (next) setNoticeOpen(false)
+                return next
+              })
+            }}
+          />
           {props.includeGlobalSettings === true || ((nothing === null || noRecord) && legacy === null) ? (
             <SettingsDoor active={effectiveTab === 'config'} onPress={pressSettings} />
           ) : null}
@@ -1120,6 +1144,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
 
       {guideOpen ? (
         <TourDialog
+          host={host}
           canStart={workspaceRoot !== '' && !pickedNone}
           busy={consulting}
           canPreset={!pickedNone}
@@ -1128,6 +1153,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           onStart={startFromGuide}
           onSkip={closeGuide}
         />
+      ) : null}
+
+      {noticeOpen ? (
+        <UsageNoticeDialog host={host} onClose={() => setNoticeOpen(false)} />
       ) : null}
 
       {deleting === null ? null : (
