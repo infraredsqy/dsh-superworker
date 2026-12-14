@@ -47,12 +47,15 @@
  *
  * The contract's other four verbs name what a harness may carry for sessions it has already
  * opened: handing one its next instruction, reading its state, stopping it, summing what it
- * spent. This harness carries none of them today — DSH drives its sessions by the notices they
- * leave (the relay's turn-end and dispose triggers), not by pushing at them from outside, and it
- * keeps no usage reading of its own — so each answers the contract's own not-carried refusal,
- * naming the verb, rather than a fabricated reading. When one of them arrives here for real, its
- * DSH seam belongs in this module beside the open; the extension point itself is the contract,
- * not this file.
+ * spent. This harness carries all four on the host's own in-process seams, spelled once each in
+ * this module: a wake is the live agent's own follow-up turn (the same inbox road the open's
+ * first instruction rides), a status reads the live registry (a session the registry does not
+ * hold is gone; a host that cannot say answers unknown, never a fabricated gone), a stop is the
+ * agent's own cancel with the pending inbox kept, and a usage sums the session journal's
+ * `assistant/message` token counts — the durable record, read back, not a meter of its own. The
+ * pipeline still drives its sessions by the notices they leave; these roads exist for a caller
+ * that pushes at a session from outside (the inbound door), and an agent-less host answers each
+ * with the contract's own refusal, naming the reason.
  */
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
@@ -69,6 +72,7 @@ import { NEVER_ABORT, isAbsent, readWholeFile, type SuperworkerScope } from './r
 import { REVIEW_INSERTED_BY, ensureHostCapability, openReviewSession } from './review.ts'
 import {
   agentsOf,
+  canonicalRootOf,
   logLineOf,
   messageOf,
   modelSelectionOf,
@@ -351,14 +355,153 @@ export async function openNodeSession(
   return { ok: true, session: opened }
 }
 
-/** The one answer a verb this harness does not carry returns: the contract's own refusal, naming the verb. */
-function notCarried<Reading>(verb: string): HarnessVerbOutcome<Reading> {
-  return { ok: false, code: 'verb-not-carried', detail: verb }
+/** The one answer a verb that refuses this one call returns: the contract's own refusal, with the reason. */
+function verbRefused<Reading>(detail: string): HarnessVerbOutcome<Reading> {
+  return { ok: false, code: 'verb-refused', detail }
+}
+
+/**
+ * Open a session from a caller that names everything itself — the inbound door's open: the
+ * workspace root, the first instruction and an optional model route arrive in the call, not in a
+ * plan. The road is the same one a node's open walks — the canonical spelling taken once, the
+ * standing preset composed through, the session minted under the root and joined to its
+ * workspace, the prompt handed over as the first instruction, all inside the per-workspace queue —
+ * minus the record's own parts: no launch prompt is read and no session note is written, because
+ * no cell of the record is being claimed. The root is validated before anything is minted, so a
+ * workspace that names no record tree is a refusal naming the tree, never a session opened at
+ * nothing.
+ *
+ * @param cwd - The workspace root the caller named, verbatim; the canonical spelling is taken here.
+ * @param prompt - The first instruction, verbatim; a blank one refuses.
+ * @param model - The route this session opens with, when the caller named one.
+ */
+export async function openDispatchSession(
+  ctx: Context,
+  cwd: string,
+  prompt: string,
+  model?: string,
+): Promise<SessionOpenOutcome> {
+  const side = sessionSideOf(ctx)
+  if ('code' in side) return side
+  if (prompt.trim().length === 0) return { ok: false, code: 'prompt-missing', detail: cwd }
+  const root = await canonicalRootOf(cwd)
+  const preset = await presetSideOf(ctx)
+  if ('code' in preset) return preset
+  const opened = `session-${randomUUID()}` as SessionId
+  const selection = modelSelectionOf(ctx, model)
+  try {
+    const agent = await inLine(root, () =>
+      openSessionSides(ctx, side, root, 'the session a foreign harness opened through the inbound door', opened, prompt, preset, selection),
+    )
+    const skills = skillHostOf(ctx)
+    reportSkillView(skills, await confirmSkillsForWorkspace(ctx, root, agent))
+  } catch (error) {
+    return openFailure(messageOf(error))
+  }
+  return { ok: true, session: opened }
+}
+
+/** The refusal one verb that reached for a session it cannot reach returns, as a type of its own. */
+type SessionVerbRefusal = { readonly ok: false; readonly code: 'verb-refused'; readonly detail: string }
+
+/** The live agent one session id names, or the refusal that says why it cannot be reached. */
+function liveAgentOf(ctx: Context, sessionId: string): Agent | SessionVerbRefusal {
+  const agents = agentsOf(ctx)
+  if (agents === undefined) return { ok: false, code: 'verb-refused', detail: 'this host exposes no agent registry' }
+  const agent = agents.get(sessionId as SessionId)
+  if (agent === undefined) return { ok: false, code: 'verb-refused', detail: `the session ${sessionId} is not live in this host` }
+  return agent
+}
+
+/**
+ * Wake one session in this host: the live agent's own follow-up turn — the same inbox road the
+ * open's first instruction rides. A running session takes the message as its next turn, the way
+ * the host's own prompt surface queues it; a session the host does not hold is refused, never
+ * queued into nothing.
+ */
+export async function dshSessionWake(ctx: Context, sessionId: string, message: string): Promise<HarnessVerbOutcome<undefined>> {
+  const reached = liveAgentOf(ctx, sessionId)
+  if ('code' in reached) return reached
+  if (message.trim().length === 0) return verbRefused<undefined>('wake carries no message')
+  try {
+    reached.followup(createUserMessage({
+      content: [{ type: 'text', text: message }],
+      source: { kind: 'user' },
+    }))
+    return { ok: true, reading: undefined }
+  } catch (error) {
+    return verbRefused<undefined>(messageOf(error))
+  }
+}
+
+/**
+ * Read one session's state off this host: the live registry's own answer. A held session names
+ * whether its driver is running; a session the registry does not hold is gone — the registry is
+ * the one authority on what is live here, so no answer is guessed past it. A host that exposes no
+ * registry cannot say, and says unknown rather than a fabricated gone.
+ */
+export async function dshSessionStatus(ctx: Context, sessionId: string): Promise<HarnessVerbOutcome<HarnessStatusReading>> {
+  const agents = agentsOf(ctx)
+  if (agents === undefined) return { ok: true, reading: { session: sessionId, state: 'unknown' } }
+  const agent = agents.get(sessionId as SessionId)
+  if (agent === undefined) return { ok: true, reading: { session: sessionId, state: 'gone' } }
+  return { ok: true, reading: { session: sessionId, state: 'alive' } }
+}
+
+/**
+ * Stop one session this host holds: the live agent's own cancel. The pending inbox is kept, so a
+ * cancelled round's queued instructions survive for whoever decides to wake the session again —
+ * the stop is the active turn's, not the session record's. A session the host does not hold is
+ * refused: stopping nothing must not read as a stop that happened.
+ */
+export async function dshSessionStop(ctx: Context, sessionId: string): Promise<HarnessVerbOutcome<undefined>> {
+  const reached = liveAgentOf(ctx, sessionId)
+  if ('code' in reached) return reached
+  try {
+    reached.cancel({ kind: 'user' }, { keepInbox: true })
+    return { ok: true, reading: undefined }
+  } catch (error) {
+    return verbRefused<undefined>(messageOf(error))
+  }
+}
+
+/**
+ * Sum what one session spent, off its own durable journal: the `assistant/message` events' token
+ * counts, read back through the live agent's session. Counts the adapters reported travel in the
+ * journal; a count that was never reported is absent here too — nothing is estimated. Only the
+ * per-session reading is carried (the journal is one session's), and a session the host does not
+ * hold is refused rather than summed to zero.
+ */
+export async function dshSessionUsage(ctx: Context, sessionId?: string): Promise<HarnessVerbOutcome<HarnessUsageReading>> {
+  if (sessionId === undefined || sessionId.length === 0) {
+    return verbRefused<HarnessUsageReading>("usage without a session is not carried here — the journal is one session's, so name the session")
+  }
+  const reached = liveAgentOf(ctx, sessionId)
+  if ('code' in reached) return reached
+  try {
+    const events = await reached.session.readEvents()
+    let input = 0
+    let cacheRead = 0
+    let output = 0
+    let counted = false
+    for (const event of events) {
+      if (event.type !== 'assistant/message') continue
+      const usage = event.data.usage
+      if (usage === undefined) continue
+      counted = true
+      if (typeof usage.inputTokens === 'number') input += usage.inputTokens
+      if (typeof usage.cacheReadTokens === 'number') cacheRead += usage.cacheReadTokens
+      if (typeof usage.outputTokens === 'number') output += usage.outputTokens
+    }
+    return { ok: true, reading: { session: sessionId, ...(counted ? { input, cacheRead, output } : {}) } }
+  } catch (error) {
+    return verbRefused<HarnessUsageReading>(messageOf(error))
+  }
 }
 
 /**
  * The DSH harness adapter for one caller's scope: the open verb carries the whole session-open
- * path above, and the verbs this harness does not carry answer the contract's own refusal. The
+ * path above, and the other four ride the in-process seams this module spells once each. The
  * engine seams hang on it — the opener's `executorOf` hands this adapter to the engine as its
  * executor, and the relay's tracked seam hands the tracked one, so every entry this half has
  * opens through this one road.
@@ -418,9 +561,9 @@ export function dshAdapterOf(
       if (!outcome.ok) throw new Error(`${outcome.code}: ${outcome.detail ?? '(no detail)'}`)
       return { sessionId: outcome.session, host: 'dsh' }
     },
-    wake: async (_ref: HarnessSessionRef, _message: string) => notCarried<undefined>('wake'),
-    status: async (_ref: HarnessSessionRef) => notCarried<HarnessStatusReading>('status'),
-    stop: async (_ref: HarnessSessionRef) => notCarried<undefined>('stop'),
-    usage: async () => notCarried<HarnessUsageReading>('usage'),
+    wake: async (ref: HarnessSessionRef, message: string) => dshSessionWake(ctx, ref.sessionId, message),
+    status: async (ref: HarnessSessionRef) => dshSessionStatus(ctx, ref.sessionId),
+    stop: async (ref: HarnessSessionRef) => dshSessionStop(ctx, ref.sessionId),
+    usage: async (ref?: HarnessSessionRef) => dshSessionUsage(ctx, ref?.sessionId),
   }
 }

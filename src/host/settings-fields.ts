@@ -118,6 +118,7 @@ export const PANEL_PREF_FIELDS = {
   guideVersions: 'guideVersions',
   configWidth: 'configWidth',
   dispatchHost: 'dispatchHost',
+  inboundDoor: 'inboundDoor',
   antigravityLaunchCommand: 'antigravityLaunchCommand',
   antigravityApprovalHandling: 'antigravityApprovalHandling',
   antigravityErrorRetryLimit: 'antigravityErrorRetryLimit',
@@ -248,6 +249,13 @@ export const PANEL_PREF_DEFAULTS = {
    * app whose finished rounds knock on the stop bridge. The factory is this host — the route is
    * opt-in, and a deployment that never asked for it must not change how its pipeline runs. */
   dispatchHost: 'dsh',
+  /* The inbound local door: a loopback listener a foreign harness's sidecar knocks on to open and
+   * drive sessions on this host. Closed is the factory — a listener with the power to mint
+   * sessions is an explicit act, and a deployment that never asked for the reverse dispatch runs
+   * with exactly the footprint it had before. Opening it is one boolean: the door binds
+   * `127.0.0.1` only, mints its own bearer token (never the stop bridge's), and publishes both in
+   * a discovery file under the DSH home that names this process. */
+  inboundDoor: false,
   /* The command that may pull the Antigravity app back up when a dispatch or a wake finds no alive
    * hub, spelled whole (path, arguments and quoting included) and launched as one hidden child.
    * Empty is the factory: launching a GUI application on an unattended machine is an explicit act,

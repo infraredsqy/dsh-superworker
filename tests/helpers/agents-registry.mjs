@@ -13,19 +13,25 @@
  * - `recordTools` — the agent carries a `ctx.tools` face that records every registration onto the
  *   record (`registered`, and `sequence` beside the followups), so a case can prove the open never
  *   registers a tool into a session's own scope: the wake includes its tool once, globally, and
- *   adds it per agent through that included source's `set`.
+ *   adds it per agent through that included source's `set`;
+ * - `events` — the agent carries a `session.readEvents()` face answering the given event list, so
+ *   a usage reading has a journal to fold.
  */
-export function fakeAgents({ gate, asksWait, recordTools } = {}) {
+export function fakeAgents({ gate, asksWait, recordTools, events } = {}) {
   const created = []
   return {
     created,
     registry: {
       create(options) {
-        const record = { options, followups: [], registered: [], sequence: [], waitAsked: 0 }
+        const record = { options, followups: [], registered: [], sequence: [], waitAsked: 0, cancels: [] }
         created.push(record)
         const agent = {
           id: options.sessionId,
           status: 'idle',
+          cancel(cause, cancelOptions) {
+            record.cancels.push({ cause, options: cancelOptions })
+          },
+          ...(events === undefined ? {} : { session: { readEvents: async () => events } }),
           ...(recordTools === true
             ? {
                 ctx: {
@@ -65,6 +71,16 @@ export function fakeAgents({ gate, asksWait, recordTools } = {}) {
         const held = gate?.(record, created.length - 1) ?? Promise.resolve()
         return held.then(() => ({ agent, dispose: async () => {} }))
       },
+      /* The live lookup the in-process verbs read: an agent this registry created is live until
+       * the case drops it, the way a real registry's `get` answers. */
+      get(id) {
+        return created.find((record) => record.options.sessionId === id)?.agent
+      },
+    },
+    /** Take one created agent out of the registry's live set: a session this host no longer holds. */
+    drop(id) {
+      const at = created.findIndex((record) => record.options.sessionId === id)
+      if (at >= 0) created.splice(at, 1)
     },
   }
 }

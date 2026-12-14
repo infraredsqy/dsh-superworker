@@ -28,6 +28,7 @@ import type {} from '@deepseek-ai/dsh-session'
 import { Config } from './config.ts'
 import { SuperworkerRecordsGateway } from './gateway.ts'
 import { installInstructionContext } from './instruction-context.ts'
+import { installInboundDoor } from './inbound-door.ts'
 import { installSkillsProvider } from './skills/provider.ts'
 import { installRelay, trackedExecutorOf } from './relay.ts'
 import { installStopBridge } from './stop-bridge.ts'
@@ -92,6 +93,11 @@ export function apply(ctx: Context, config?: unknown): unknown {
    * nothing — no listener, no timer. */
   const stopBridge = installStopBridge(ctx, config)
   const relayOff = installRelay(ctx, config, stopBridge)
+  /* The inbound door arms itself behind its own switch (closed by factory) and follows the same
+   * lifecycle rule the relay and the bridge do: the disposer rides a fiber effect, so an unload —
+   * or a live switch flip — takes the listener and its discovery file back. It shares nothing with
+   * the stop bridge: its own token, its own discovery directory, its own verbs. */
+  const inboundDoor = installInboundDoor(ctx, config)
   /* The tool's wake is armed with the opener seam this line tracks its own
    * sessions with, so a session opened from a tool call is as real to the
    * trigger as one the panel's button opened. */
@@ -104,6 +110,7 @@ export function apply(ctx: Context, config?: unknown): unknown {
   const own = effectOf(ctx)
   own?.(() => relayOff, 'dsh-superworker: dispatch relay')
   own?.(() => stopBridge.dispose, 'dsh-superworker: external stop bridge')
+  own?.(() => inboundDoor.dispose, 'dsh-superworker: inbound door')
   own?.(() => wakeOff, 'dsh-superworker: tool wake')
   /* The injection: the standing constraints in force in a session's workspace, carried into every
    * step as runtime context. An optional contribution to the host's prompt service — a host without

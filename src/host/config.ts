@@ -109,6 +109,12 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.dispatchHost]: live(
       z.union([...DISPATCH_HOSTS]).default(PANEL_PREF_DEFAULTS.dispatchHost),
     ),
+    /* The inbound local door, armed by one boolean and re-read live: the loose reader
+     * (`inboundDoorEnabledOf` in `src/host/seams.ts`) answers closed for anything but `true`, so a
+     * hand-edited document this build cannot read never opens a listener on its own. */
+    [PANEL_PREF_FIELDS.inboundDoor]: live(
+      z.boolean().default(PANEL_PREF_DEFAULTS.inboundDoor),
+    ),
     /* The command that may pull the Antigravity app back up when no alive hub is found. A
      * hand-edited document naming anything but a string still loads: the reading side
      * (`antigravityLaunchCommandOf` in `src/host/seams.ts`) answers "not configured" for it, and

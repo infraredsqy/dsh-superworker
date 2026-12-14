@@ -983,6 +983,39 @@ export function dispatchHostOf(config: unknown): DispatchHost {
 }
 
 /**
+ * Whether the inbound local door is wanted, read loosely off the line's resolved settings the way
+ * {@link dispatchHostOf} reads its knob. The switch is a boolean and the factory is closed, so the
+ * reading is strict on purpose: only a stored `true` opens a listener — no settings object, a
+ * field this build does not spell, or any other value answers closed, because a door that can mint
+ * sessions must never be opened by a document this build cannot read.
+ */
+export function inboundDoorEnabledOf(config: unknown): boolean {
+  return volatileFieldOf(config, PANEL_PREF_FIELDS.inboundDoor) === true
+}
+
+/**
+ * The profile this host booted, read loosely off the host's own profile context. The name labels
+ * the door's discovery file, so the sidecar reading it can say which profile of this machine the
+ * sessions it opens will land in. A host that carries no profile context (a headless composition,
+ * a stand-in) — or one that refuses the read the way a real context refuses an undeclared name —
+ * answers the deployment-neutral `default`: a missing label must not stop the door, and `default`
+ * is what a deployment that never named a profile is.
+ */
+export const DEFAULT_PROFILE_NAME = 'default'
+
+export function profileNameOf(ctx: Context): string {
+  let held: unknown
+  try {
+    held = serviceOf(ctx, 'profileContext')
+  } catch {
+    return DEFAULT_PROFILE_NAME
+  }
+  const name = (held as { name?: unknown } | undefined)?.name
+  const spelled = typeof name === 'string' ? name.trim() : ''
+  return spelled.length > 0 ? spelled : DEFAULT_PROFILE_NAME
+}
+
+/**
  * The command that may pull the Antigravity app back up when a call finds no alive hub, read
  * loosely off the line's resolved settings the same way {@link dispatchHostOf} reads its knob: the
  * volatile unwrap first, then a string that survives trimming. Anything else — no settings object,

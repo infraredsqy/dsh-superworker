@@ -6,9 +6,10 @@
  * interface without the contract learning its types. The DSH adapter is judged at its behavior:
  * its verb set is exactly the contract's five, `open` is the DSH session-open path (the plan
  * prompt verbatim as the first instruction, the note on disk, the drill receipt, the refusal
- * thrown in the engine seam's own `code: detail` shape), the four verbs this harness does not
- * carry answer the contract's own not-carried refusal naming the verb, and the engine seams hand
- * the adapter out — the opener's `executorOf` dispatches through the same DSH road.
+ * thrown in the engine seam's own `code: detail` shape), the four session verbs ride the host's
+ * own in-process seams — a session the registry does not hold is refused or read as gone, never
+ * fabricated — and the engine seams hand the adapter out — the opener's `executorOf` dispatches
+ * through the same DSH road.
  *
  *   node --test tests/
  */
@@ -135,20 +136,34 @@ test('An open refusal travels thrown, in the engine seam\'s own code-first shape
   }
 })
 
-test('The verbs this harness does not carry answer the contract\'s own refusal, naming the verb', async () => {
+test('The four session verbs ride the host\'s own seams, and a session the host does not hold is never fabricated', async () => {
   const rigging = rig()
   try {
     const adapter = dshAdapterOf(rigging.ctx, 's1', rigging.root)
-    const outcomes = [
-      ['wake', await adapter.wake({ sessionId: 'session-x' }, 'carry on')],
-      ['status', await adapter.status({ sessionId: 'session-x' })],
-      ['stop', await adapter.stop({ sessionId: 'session-x' })],
-      ['usage', await adapter.usage()],
-    ]
-    for (const [verb, outcome] of outcomes) {
-      assert.deepEqual(outcome, { ok: false, code: 'verb-not-carried', detail: verb })
-    }
-    assert.equal(rigging.agents.created.length, 0, 'a not-carried verb opens nothing either')
+    /* No agents registry on this host: wake and stop refuse naming the piece, status cannot say
+     * (unknown is never read as gone), and the unnamed usage is not carried at all. */
+    const bare = dshAdapterOf(fakeContext({}).ctx, 's1', rigging.root)
+    assert.deepEqual(await bare.wake({ sessionId: 'session-x' }, 'carry on'), {
+      ok: false,
+      code: 'verb-refused',
+      detail: 'this host exposes no agent registry',
+    })
+    assert.deepEqual(await bare.status({ sessionId: 'session-x' }), {
+      ok: true,
+      reading: { session: 'session-x', state: 'unknown' },
+    })
+    assert.equal((await bare.stop({ sessionId: 'session-x' })).ok, false)
+    assert.equal((await bare.usage()).ok, false, 'the unnamed usage is not carried — the journal is one session\'s')
+
+    /* With a registry: a session it does not hold is refused by wake and stop, read gone by
+     * status — the registry, not a guess, is the authority on what is live here. */
+    assert.equal((await adapter.wake({ sessionId: 'session-x' }, 'carry on')).ok, false)
+    assert.deepEqual(await adapter.status({ sessionId: 'session-x' }), {
+      ok: true,
+      reading: { session: 'session-x', state: 'gone' },
+    })
+    assert.equal((await adapter.stop({ sessionId: 'session-x' })).ok, false)
+    assert.equal(rigging.agents.created.length, 0, 'none of these verbs opened anything either')
   } finally {
     rmSync(rigging.root, { recursive: true, force: true })
   }

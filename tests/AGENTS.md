@@ -6,7 +6,7 @@
 
 - `*.slow.test.mjs` — The slow tier: a file slow by nature carries this suffix and the fast lane holds it out, while a single real-clock or real-`git` case in a fast file writes `{ skip: !SLOW }` from `helpers/slow.mjs`; `npm test` is the fast lane, `SW_SLOW=1 npm test` the full one
 - `client-*.test.mjs` — The browser half: the panel's own modules under Node, and the built `lib/client.js` booted under a mounted shell. Read when changing what a client module does
-- `host-*.test.mjs` — The host half: record endpoints and writes, the session opener, the dispatch relay, the plugin line and skills, the instruction injection and the preset notice, the watch stream, the weight table, and the one workspace root. Read when changing the host half
+- `host-*.test.mjs` — The host half: record endpoints and writes, the session opener, the dispatch relay, the inbound local door, the plugin line and skills, the instruction injection and the preset notice, the watch stream, the weight table, and the one workspace root. Read when changing the host half
 - `model-*.test.mjs` — The model layer: readings computed from the five records, one instant at a time
 - `model-overview/` — One model suite kept as a directory of theme test files: the runner discovers each `*.test.mjs` under it on its own, and the suite's shared fixtures stay in a local `helpers.mjs` it does not pick up
 - `helpers/` — The stand-ins the files share: real worktrees laid down by a git runner, the host context, agents and settings, the skill catalog, the built panel's boot
