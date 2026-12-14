@@ -19,9 +19,10 @@
 // The build is split in two so each suite starts as soon as the build it stands on has settled. The
 // engine suite reads one artifact of the engine build (`dist/merge-ledger.mjs`) and imports the rest
 // of the engine from `src/`, so `pnpm --filter superworker-core build` gates it alone: it starts the
-// moment that build lands. The plugin half's build (`types` -> `bundle` -> `bundle:client` — the
-// same steps `build:products` walks after the engine build, the name `tests/package-surface.test.mjs`
-// holds in place for publishing) runs BESIDE the engine suite and gates the plugin suite's start.
+// moment that build lands. The plugin half's build (`types` -> `bundle` -> `bundle:client` ->
+// `bundle:standalone-ui` — the same steps `build:products` walks after the engine build, the name
+// `tests/package-surface.test.mjs` holds in place for publishing) runs BESIDE the engine suite
+// and gates the plugin suite's start.
 // The suites run to completion together as sibling processes. That is safe because the suites are
 // independent — each makes its own mkdtemp fixtures, each writes only its own raw-output file under
 // `.tmp/test-all/`, and nothing one suite writes does another read — and the rest-build writes only
@@ -237,7 +238,7 @@ const engineScript = engineTestScript()
 // every other lane chains from — and each suite the moment the build it stands on has settled. The
 // run's clock starts with that first spawn and stops when the last lane settles.
 announce('build core', 'pnpm --filter superworker-core build', coreLog)
-announce('build rest', 'npm run types && bundle && bundle:client', restLog)
+announce('build rest', 'npm run types && bundle && bundle:client && bundle:standalone-ui', restLog)
 announce('plugin suite', 'node --test (fast tests/*.test.mjs)', pluginLog)
 if (slowTier) announce('plugin slow', 'node --test (slow tests/*.slow.test.mjs)', slowLog)
 else {
@@ -260,8 +261,8 @@ const coreFinished = runChild(`${pnpm} --filter superworker-core build`, [], roo
 // engine build, as one child so a failing step's own message lands in the log the tail echoes.
 const restFinished = coreFinished.then((coreCode) =>
   coreCode === 0
-    ? runChild(`${npm} run types && ${npm} run bundle && ${npm} run bundle:client`, [], root, restLog, true).then((child) => {
-        reportBuild('build rest', 'npm run types && bundle && bundle:client', restLog, child)
+    ? runChild(`${npm} run types && ${npm} run bundle && ${npm} run bundle:client && ${npm} run bundle:standalone-ui`, [], root, restLog, true).then((child) => {
+        reportBuild('build rest', 'npm run types && bundle && bundle:client && bundle:standalone-ui', restLog, child)
         return child.code
       })
     : Promise.resolve(holdNotStarted('build rest', restLog, 'the engine build went red: the plugin half builds nothing')),

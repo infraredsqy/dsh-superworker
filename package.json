@@ -22,6 +22,8 @@
     "./client": {
       "default": "./lib/client.js"
     },
+    "./standalone-ui/superworker-ui.js": "./lib/standalone-ui/superworker-ui.js",
+    "./standalone-ui/superworker-ui.css": "./lib/standalone-ui/superworker-ui.css",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
@@ -29,6 +31,7 @@
   "files": [
     "lib/host/index.js",
     "lib/client.js",
+    "lib/standalone-ui/**/*",
     "lib/types/**/*.d.ts",
     "locale/*.json",
     "cordis.patch.yml",
@@ -36,10 +39,11 @@
     "packages/superworker-core/plugins/**/*"
   ],
   "scripts": {
-    "build:products": "pnpm --filter superworker-core build && npm run types && npm run bundle && npm run bundle:client",
+    "build:products": "pnpm --filter superworker-core build && npm run types && npm run bundle && npm run bundle:client && npm run bundle:standalone-ui",
     "prepack": "npm run build:products",
     "bundle": "tsdown",
     "bundle:client": "node tools/build-client.mjs",
+    "bundle:standalone-ui": "node tools/build-standalone-ui.mjs",
     "watch": "tsdown --watch",
     "types": "node tools/gen-instruction-scope-types.mjs && tsc -b tsconfig.host.json && node tools/prune-type-only-emits.mjs",
     "types:model": "tsc -p src/model/tsconfig.json",

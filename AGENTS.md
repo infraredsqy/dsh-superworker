@@ -11,5 +11,5 @@
 - `docs/` — This repo's law and publishing practice (see `docs/AGENTS.md`). Read before changing the UI or shipping a version
 - `packages/superworker-core/` — The engine package: the records, the word table, the plugins and their skills (see `packages/superworker-core/AGENTS.md`)
 - `.superworker/` — This checkout's own pipeline record (gitignored, local to the machine); read when a change has to follow the record's shape
-- `package.json`, `tsconfig*.json`, `tsdown.config.ts` — How the two entries are emitted and how the engine package gets inlined. Read when changing the build or the publishing surface
+- `package.json`, `tsconfig*.json`, `tsdown.config.ts` — How the two entries and the standalone export are emitted and how the engine package gets inlined. Read when changing the build or the publishing surface
 - `cordis.patch.yml` — The line this package mounts into a profile. Read when changing how the panel gets hooked in

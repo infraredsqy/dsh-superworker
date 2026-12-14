@@ -19,57 +19,13 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rolldown } from 'rolldown'
-import { cssBlocks } from './lib/cssrules.mjs'
+import { assertScopedProduct, cssBlocks } from './lib/cssrules.mjs'
 import { LAYER_CLASSES, SHEETS } from './lib/sheets.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 
 const STYLES = join(root, 'src', 'client', 'styles')
-
-/**
- * Whether this selector segment carries the layer's class — compared per token, not by substring:
- * split on combinators first, then split each segment on `.` / `#` / `:` / `[` into tokens; only a
- * whole token equal to `superworker-page` counts.
- *
- * A substring version (`part.includes('.superworker-page')`) would treat names like `.superworker-pagewrap` and
- * `.superworker-pagefoot` as "already inside the panel layer", letting the whole rule escape onto the page
- * root; their tokens are `superworker-pagewrap` and the like, unequal to `superworker-page`, so the leak is caught.
- */
-function hasScopeClass(part, className) {
-  return part
-    .split(/[\s>+~]+/u)
-    .flatMap((segment) => segment.split(/[.#:[\]]/u))
-    .some((token) => token === className)
-}
-
-/**
- * The layer ruler: every selector that ships must lead with one of the layer classes — the first
- * segment of a selector must genuinely carry it.
- *
- * A wrong prefix, or a segment the split fails to recognize (classes like `.superworker-pagewrap` that embed
- * the panel root's name), escapes it. Rules that miss their layer fail silently on the page while
- * styling DSH's shell, so this step stops the build instead.
- *
- * @param css - The joined sheet body.
- * @param roots - Every layer class that ships, one per sheet — taken from the sheet table's own
- *   `root` column (tools/lib/sheets.mjs), not written out again here.
- * @returns Selectors leading with no layer; empty list if none.
- */
-function assertScopedProduct(css, roots) {
-  const classes = roots.map((root) => root.replace(/^\./u, ''))
-  const leaked = []
-  /* The walk is the shared one (tools/lib/cssrules.mjs), containers descended into and
-   * @keyframes carried whole — the same rules the artifact carries are the rules checked. */
-  for (const block of cssBlocks(css)) {
-    if (block.kind !== 'rule') continue
-    for (const part of block.prelude.split(',').map((one) => one.trim()).filter((one) => one.length > 0)) {
-      const head = part.split(/[\s>+~]+/u)[0]
-      if (!classes.some((className) => hasScopeClass(head, className))) leaked.push(part)
-    }
-  }
-  return [...new Set(leaked)]
-}
 
 /* A sheet the manifest marks `standalone` is one a slot of its own mounts (the panel's settings
  * section, drawn outside the panel's page root). It is **not** joined into the product: the slot
