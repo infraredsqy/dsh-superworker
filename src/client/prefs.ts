@@ -106,6 +106,8 @@ export interface PanelPrefs {
   readonly guideVersions: Readonly<Record<string, number>>
   /** The settings column's width in px: where the reader last dragged its edge. */
   readonly configWidth: number
+  /** Whether the inbound local door is enabled for cross-host interop. */
+  readonly inboundDoor: boolean
 }
 
 export const DEFAULT_PREFS: PanelPrefs = {
@@ -122,6 +124,7 @@ export const DEFAULT_PREFS: PanelPrefs = {
   guideSeen: PANEL_PREF_DEFAULTS.guideSeen,
   guideVersions: PANEL_PREF_DEFAULTS.guideVersions,
   configWidth: PANEL_PREF_DEFAULTS.configWidth,
+  inboundDoor: PANEL_PREF_DEFAULTS.inboundDoor,
 }
 
 function parseGuideVersions(raw: unknown): Readonly<Record<string, number>> {
@@ -196,6 +199,9 @@ export function prefsFromSection(section: unknown): PanelPrefs {
       && Number.isFinite(held[PANEL_PREF_FIELDS.configWidth])
       ? clampConfigWidth(held[PANEL_PREF_FIELDS.configWidth] as number)
       : DEFAULT_PREFS.configWidth,
+    inboundDoor: typeof held[PANEL_PREF_FIELDS.inboundDoor] === 'boolean'
+      ? (held[PANEL_PREF_FIELDS.inboundDoor] as boolean)
+      : DEFAULT_PREFS.inboundDoor,
   }
 }
 

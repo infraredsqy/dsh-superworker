@@ -96,21 +96,22 @@ const envelopeOf = (response) => JSON.parse(response.text)
 /** The discovery file at its path, as the JSON the sidecar reader parses. */
 const discoveryOf = (file) => JSON.parse(readFileSync(file, 'utf8'))
 
-/* ── the switch: read loosely, closed by factory ── */
+/* ── the switch: read loosely, open by factory ── */
 
-test('The inbound door switch reads loosely: only a stored true opens the door', () => {
-  assert.equal(inboundDoorEnabledOf(undefined), false)
-  assert.equal(inboundDoorEnabledOf(null), false)
-  assert.equal(inboundDoorEnabledOf({}), false)
+test('The inbound door switch reads loosely: explicit false closes it, missing/unreadable falls back to factory true', () => {
+  assert.equal(inboundDoorEnabledOf(undefined), true)
+  assert.equal(inboundDoorEnabledOf(null), true)
+  assert.equal(inboundDoorEnabledOf({}), true)
   assert.equal(inboundDoorEnabledOf({ [PANEL_PREF_FIELDS.inboundDoor]: true }), true)
+  assert.equal(inboundDoorEnabledOf({ [PANEL_PREF_FIELDS.inboundDoor]: false }), false)
   assert.equal(inboundDoorEnabledOf({ [PANEL_PREF_FIELDS.inboundDoor]: { get: () => true } }), true, 'a schema-wrapped field answers through its getter')
   assert.equal(inboundDoorEnabledOf({ [PANEL_PREF_FIELDS.inboundDoor]: { get: () => false } }), false)
-  assert.equal(inboundDoorEnabledOf({ [PANEL_PREF_FIELDS.inboundDoor]: 'open' }), false, 'a word this build cannot read answers closed')
-  assert.equal(inboundDoorEnabledOf({ [PANEL_PREF_FIELDS.inboundDoor]: 1 }), false, 'a truthy non-boolean is not a stored true')
+  assert.equal(inboundDoorEnabledOf({ [PANEL_PREF_FIELDS.inboundDoor]: 'open' }), true, 'a word this build cannot read falls back to factory true')
+  assert.equal(inboundDoorEnabledOf({ [PANEL_PREF_FIELDS.inboundDoor]: 1 }), true, 'a non-boolean falls back to factory true')
 })
 
-test('The factory switch arms nothing: no listener, no token, no discovery file', async () => {
-  for (const config of [undefined, {}, { [PANEL_PREF_FIELDS.inboundDoor]: false }]) {
+test('Explicit false arms nothing: no listener, no token, no discovery file', async () => {
+  for (const config of [{ [PANEL_PREF_FIELDS.inboundDoor]: false }, { [PANEL_PREF_FIELDS.inboundDoor]: { get: () => false } }]) {
     const { ctx } = doorContext()
     const door = installInboundDoor(ctx, config)
     try {

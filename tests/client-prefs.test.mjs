@@ -95,6 +95,7 @@ test('a fully written settings document reads as those panel values', () => {
     showClosedSparks: true,
     injectInstructions: false,
     configWidth: 1024,
+    inboundDoor: false,
   })
   assert.deepEqual(prefs, {
     tab: 'nodes',
@@ -110,6 +111,7 @@ test('a fully written settings document reads as those panel values', () => {
     guideSeen: true,
     guideVersions: { core: 2, issue: 1 },
     configWidth: 1024,
+    inboundDoor: false,
   })
 })
 
@@ -133,7 +135,7 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
   assert.deepEqual(
     prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, guideVersions: {}, configWidth: DEFAULT_PREFS.configWidth },
+    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, guideVersions: {}, configWidth: DEFAULT_PREFS.configWidth, inboundDoor: DEFAULT_PREFS.inboundDoor },
   )
   /* Off unless the document says exactly `true`: a document that never named it, or an unreadable value, must not put the closed history on the page. */
   assert.equal(prefsFromSection({}).closedSparks, false)
@@ -302,7 +304,7 @@ test('once the form is attached the reading is that section, revision and all', 
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, guideVersions: {}, configWidth: DEFAULT_PREFS.configWidth })
+  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, guideVersions: {}, configWidth: DEFAULT_PREFS.configWidth, inboundDoor: DEFAULT_PREFS.inboundDoor })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)

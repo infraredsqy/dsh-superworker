@@ -82,6 +82,7 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         : null}
       <ModulesTree
         disabledPlugins={prefs.disabledPlugins}
+        inboundDoor={prefs.inboundDoor}
         machine={machine}
         machineEntries={machineEntries}
         write={write}
@@ -520,6 +521,7 @@ function CollapsibleModule(props: {
 
 function ModulesTree(props: {
   readonly disabledPlugins: readonly PluggablePluginId[]
+  readonly inboundDoor: boolean
   readonly machine: MachineLayer
   readonly machineEntries: Readonly<Record<string, ConfigEntry>>
   readonly write: (field: PrefField, value: unknown) => void
@@ -547,7 +549,7 @@ function ModulesTree(props: {
   const factory = PANEL_PREF_DEFAULTS.disabledPlugins
   const pluginsAtFactory = factory.length === disabledSet.size && factory.every((id) => disabledSet.has(id))
   const anyGlobalEntry = Object.values(entries).some((entry) => entry.layer === 'global')
-  const atFactory = pluginsAtFactory && !anyGlobalEntry
+  const atFactory = pluginsAtFactory && props.inboundDoor === PANEL_PREF_DEFAULTS.inboundDoor && !anyGlobalEntry
 
   const issueInstalled = !disabledSet.has('issue')
   const issueGated = gateOf('issue')
@@ -863,6 +865,22 @@ function ModulesTree(props: {
         />
       </CollapsibleModule>
 
+      <div className="superworker-settings-adv-group">{t('settings.advanced.group.interop')}</div>
+      <CollapsibleModule
+        id="interop"
+        title={t('settings.interop.inbound.name')}
+        desc={t('settings.interop.inbound.desc')}
+        tag="experimental"
+        canExpand={false}
+        rightControl={(
+          <SwitchButton
+            checked={props.inboundDoor}
+            label={t('settings.interop.inbound.name')}
+            onClick={() => props.write(PANEL_PREF_FIELDS.inboundDoor, !props.inboundDoor)}
+          />
+        )}
+      />
+
       {props.machine.failure === null ? null : (
         <p className="superworker-settings-msg" role="status">
           {failureWord(t, props.machine.failure)}
@@ -898,6 +916,7 @@ function ModulesTree(props: {
               onClick={() => {
                 setConfirmReset(false)
                 props.write(PANEL_PREF_FIELDS.disabledPlugins, [...factory])
+                props.write(PANEL_PREF_FIELDS.inboundDoor, PANEL_PREF_DEFAULTS.inboundDoor)
                 props.machine.resetAll()
               }}
             >

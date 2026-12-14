@@ -24,6 +24,8 @@ import { LocaleProvider, type LocaleSource } from './locale.ts'
 
 export { SuperworkerPanel } from './panel.tsx'
 export type { PanelProps } from './panel.tsx'
+export { SettingsSection } from './settings.tsx'
+export type { SettingsSectionProps } from './settings.tsx'
 
 /** What a mount call takes: the panel's own props, a container to draw into, and the language source when the host owns one. */
 export interface SuperworkerPanelMount extends PanelProps {
@@ -45,13 +47,13 @@ export interface PanelHandle {
  * down never reaches a panel a host stood up beside it.
  */
 export function mountSuperworkerPanel(mount: SuperworkerPanelMount): PanelHandle {
-  const { container, locale, ...props } = mount
+  const { container, locale, includeGlobalSettings = true, ...props } = mount
   const root = createRoot(container)
   root.render(
     React.createElement(
       LocaleProvider,
       { source: locale },
-      React.createElement(SuperworkerPanel, props),
+      React.createElement(SuperworkerPanel, { ...props, includeGlobalSettings }),
     ),
   )
   return { unmount: () => root.unmount() }

@@ -165,6 +165,9 @@ export const zh = {
   'settings.defaults.review-limit.desc': '复审到顶仍有未解决项时的默认处理（可按项目或管线覆盖）。',
   'settings.advanced.group.general': '通用能力',
   'settings.advanced.group.code': '代码工程',
+  'settings.advanced.group.interop': '跨宿主协同',
+  'settings.interop.inbound.name': '本机跨宿主协同',
+  'settings.interop.inbound.desc': '允许本机其他 Superworker 宿主通过回环门协同派发与接力节点',
   'settings.cap.label': '包含能力',
   'settings.cap.tab': '面板页',
   'settings.cap.skills': '技能',
@@ -367,6 +370,7 @@ export const zh = {
    * the only place the page says what is inside it — the head cannot name three kinds of row. */
   'config.scope.aria': '设置作用域',
   'config.grip.aria': '设置列的宽度',
+  'config.scope.global': '全局设置',
   'config.scope.project': '项目默认',
   'config.scope.line': '单条管线',
   'config.section.common': '运行参数',

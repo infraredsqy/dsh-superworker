@@ -63,13 +63,22 @@ import type { WordKey } from './locales/index.ts'
 import { lineHover, lineName } from './nodes.ts'
 import type { Load as LoadOf, Note } from './outcome.ts'
 import { writeToNote } from './outcome.ts'
+import { SettingsSection } from './settings.tsx'
+import type { PrefsSource } from './prefs.ts'
 import { clampConfigWidth, type PluggablePluginId } from './prefs.ts'
 import { estimateTokenFootprint, TOKEN_LEVEL_KEYS } from './token-footprint.ts'
 import { presetStandingWords } from './words.ts'
 import { CommitNumberInput, CountModeInput, Grip, LensControl, PaneFrame } from './widgets.tsx'
 
-/** The two scopes, in the order the band offers them: the project's defaults, then one line. */
-const SCOPES: readonly ConfigScope[] = ['project', 'line']
+/** The two project/line scopes, in the order the band offers them. */
+const PROJECT_SCOPES: readonly ConfigScope[] = ['project', 'line']
+
+type ConfigPaneScope = 'global' | ConfigScope
+
+const ALL_SCOPE_WORDS: Readonly<Record<ConfigPaneScope, WordKey>> = {
+  global: 'config.scope.global',
+  ...SCOPE_WORDS,
+}
 
 /** How far one keyboard step of the column's edge travels, and the big one under Shift. */
 const CFG_WIDTH_STEP = 24
@@ -121,15 +130,19 @@ export interface ConfigPaneProps {
   readonly onWidth: (px: number) => void
   /** The width the reader settled on: the one value that is written back to the document. */
   readonly onWidthCommit: (px: number) => void
+  /** Standalone / non-DSH hosts: expose the machine-global SettingsSection as a top-level scope. */
+  readonly includeGlobal?: boolean | undefined
+  /** Host preferences source passed to SettingsSection when `includeGlobal` is enabled. */
+  readonly prefs?: PrefsSource | undefined
 }
 
 export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
-  const { port, sessionId, workspaceRoot, noNodes, active, cycles, disabledPlugins = [], width, onWidth, onWidthCommit } = props
+  const { port, sessionId, workspaceRoot, noNodes, active, cycles, disabledPlugins = [], width, onWidth, onWidthCommit, includeGlobal = false } = props
   /* Every word this pane prints comes from here; the translator reads the active language at call
    * time, so a redraw after a language switch says the new one. */
   const t = useT()
   const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
-  const [scope, setScope] = React.useState<ConfigScope>('project')
+  const [scope, setScope] = React.useState<ConfigPaneScope>(includeGlobal && noNodes ? 'global' : 'project')
   const [tick, setTick] = React.useState(0)
   /* The line the line page reads: the reader's own pick. Derived beside the reading, not stored as
    * truth: the in-service line wins until the reader picks, and a line the record no longer has
@@ -142,9 +155,13 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
       ?? cycles.find((one) => one.state === 'waiting')
       ?? cycles[cycles.length - 1]
     )?.id ?? null
-  /* The scope in force: a record with no lines has no line page to offer, so the project page stands
-   * even when the reader left the band on the other choice. */
-  const scopeNow: ConfigScope = cycles.length > 0 ? scope : 'project'
+  /* The scope in force: a record with no lines has no line page to offer, and a workspace with
+   * no .superworker/ record only offers global settings when `includeGlobal` is active. */
+  const availableScopes: readonly ConfigPaneScope[] = includeGlobal
+    ? (noNodes ? ['global'] : cycles.length > 0 ? ['global', ...PROJECT_SCOPES] : ['global', 'project'])
+    : (cycles.length > 0 ? PROJECT_SCOPES : ['project'])
+  const scopeNow: ConfigPaneScope = availableScopes.includes(scope) ? scope : availableScopes[0]!
+  const projectScope: ConfigScope = scopeNow === 'line' ? 'line' : 'project'
   /* This pane's own last word on the note line, kept as the exact note object it handed over: a
    * successful read takes back only what this pane said, and only while the line still holds that
    * object — a note another pane left in between stays where it is. (The shell's `keep` writes the
@@ -199,9 +216,9 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   /* The wide page, read only while this pane is actually visible: one read costs a tool command, and
    * panes nobody is looking at need not spend it. */
   React.useEffect(() => {
-    if (noNodes || !active || sessionId.length === 0) return undefined
+    if (noNodes || !active || sessionId.length === 0 || scopeNow === 'global') return undefined
     return readInto(() => port.readConfig(sessionId, workspaceRoot), setLoad)
-  }, [noNodes, active, sessionId, workspaceRoot, port, tick, readInto])
+  }, [noNodes, active, sessionId, workspaceRoot, scopeNow, port, tick, readInto])
 
   /* The picked line's page, read only while the line scope is the one in hand — the project page
    * costs one read, and a reader who never opens a line should not pay for its chain. Kept a second
@@ -280,19 +297,21 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     send(() => port.backfillProjectPreset(sessionId, workspaceRoot, standing.globalPreset ?? 'custom'))
   }, [standing, port, sessionId, workspaceRoot, send])
 
+  const showStage = scopeNow === 'global' || reading !== null
+
   return (
-    <PaneFrame id="config" active={active} noNodes={noNodes} fill ariaLabel={t('common.settings')}>
-      {reading === null ? null : (
+    <PaneFrame id="config" active={active} noNodes={includeGlobal ? false : noNodes} fill ariaLabel={t('common.settings')}>
+      {!showStage ? null : (
         <div className="superworker-cfgstage">
           <ConfigGrip side="left" width={width} onWidth={onWidth} onWidthCommit={onWidthCommit} />
           <div className="superworker-cfg" style={{ ['--superworker-cfg-w' as string]: `${String(width)}px` }}>
             <div className="superworker-cfgband">
               <div className="superworker-cfgband-top">
-                {cycles.length === 0
-                  ? <span className="superworker-cfgscope">{t(SCOPE_WORDS.project)}</span>
+                {availableScopes.length <= 1
+                  ? <span className="superworker-cfgscope">{t(ALL_SCOPE_WORDS[scopeNow])}</span>
                   : (
                     <div className="superworker-seg" role="group" aria-label={t('config.scope.aria')}>
-                      {SCOPES.map((one) => (
+                      {availableScopes.map((one) => (
                         <button
                           key={one}
                           type="button"
@@ -300,17 +319,17 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                           aria-pressed={scopeNow === one}
                           onClick={() => setScope(one)}
                         >
-                          {t(SCOPE_WORDS[one])}
+                          {t(ALL_SCOPE_WORDS[one])}
                         </button>
                       ))}
                     </div>
                   )}
                 {scopeNow === 'line' && held !== null ? <LinePicker cycles={cycles} line={line} onPick={setPicked} /> : null}
                 <code className="superworker-cfgband-path">
-                  {scopeNow === 'line' ? 'state.json · policies' : '.superworker/config.json'}
+                  {scopeNow === 'global' ? '~/.superworker/config.json' : scopeNow === 'line' ? 'state.json · policies' : '.superworker/config.json'}
                 </code>
               </div>
-              {page === null ? null : <ConfigTokenRow disabledPlugins={disabledPlugins} entries={entries} />}
+              {scopeNow === 'global' || page === null ? null : <ConfigTokenRow disabledPlugins={disabledPlugins} entries={entries} />}
             </div>
             <div
               className="superworker-cfgpage"
@@ -318,7 +337,9 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
               aria-label={t('common.settings')}
               tabIndex={0}
             >
-              {page === null ? null : (
+              {scopeNow === 'global' ? (
+                <SettingsSection source={props.prefs} port={port} />
+              ) : page === null ? null : (
               <React.Fragment>
                 {notice === null ? null : (
                   <div className="superworker-cfgnotice">
@@ -343,7 +364,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                     globalEntries={globalEntries}
                     routes={routes}
                     revision={tick}
-                    scope={scopeNow}
+                    scope={projectScope}
                     write={write}
                   />
                 ) : null}
@@ -353,7 +374,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                   globalEntries={globalEntries}
                   routes={routes}
                   revision={tick}
-                  scope={scopeNow}
+                  scope={projectScope}
                   write={write}
                 />
               </React.Fragment>

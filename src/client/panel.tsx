@@ -77,6 +77,8 @@ export interface PanelProps {
   readonly sessions?: unknown
   /** The session-event windows the overview's rows fold from; without it the windows draw their words alone. */
   readonly windows?: SessionWindows | undefined
+  /** Standalone / non-DSH hosts: expose the machine-global settings view inside the panel's settings gear. */
+  readonly includeGlobalSettings?: boolean | undefined
 }
 
 /** The notes when there is no session yet: no pane has anywhere to go. */
@@ -958,7 +960,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
         </div>
         <div className="superworker-head-right">
           <GuideDoor active={guideOpen} onPress={() => setGuideDoor((open) => !open)} />
-          {(nothing === null || noRecord) && legacy === null ? (
+          {props.includeGlobalSettings === true || ((nothing === null || noRecord) && legacy === null) ? (
             <SettingsDoor active={effectiveTab === 'config'} onPress={pressSettings} />
           ) : null}
         </div>
@@ -1073,9 +1075,31 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             width={cfgWidth}
             onWidth={setCfgWidth}
             onWidthCommit={(px) => keep(PANEL_PREF_FIELDS.configWidth, px)}
+            includeGlobal={props.includeGlobalSettings}
+            prefs={props.prefs}
           />
         </div>
       </div>
+      ) : props.includeGlobalSettings === true && effectiveTab === 'config' ? (
+        <div className="superworker-stage">
+          <div className="superworker-frame is-fill" id="frame">
+            <ConfigPane
+              port={port}
+              sessionId={sessionId ?? ''}
+              workspaceRoot={workspaceRoot}
+              noNodes
+              active
+              cycles={[]}
+              disabledPlugins={stored.disabledPlugins}
+              onNote={setNote}
+              width={cfgWidth}
+              onWidth={setCfgWidth}
+              onWidthCommit={(px) => keep(PANEL_PREF_FIELDS.configWidth, px)}
+              includeGlobal
+              prefs={props.prefs}
+            />
+          </div>
+        </div>
       ) : (
         <div className="superworker-none">
           <p>{nothing}</p>

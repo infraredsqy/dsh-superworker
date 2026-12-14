@@ -984,13 +984,13 @@ export function dispatchHostOf(config: unknown): DispatchHost {
 
 /**
  * Whether the inbound local door is wanted, read loosely off the line's resolved settings the way
- * {@link dispatchHostOf} reads its knob. The switch is a boolean and the factory is closed, so the
- * reading is strict on purpose: only a stored `true` opens a listener — no settings object, a
- * field this build does not spell, or any other value answers closed, because a door that can mint
- * sessions must never be opened by a document this build cannot read.
+ * {@link dispatchHostOf} reads its knob. The switch is a boolean and the factory is open, so an
+ * explicit `false` closes the listener while a missing or unreadable field falls back to the
+ * factory `true` — only a boolean is read, never a truthy non-boolean.
  */
 export function inboundDoorEnabledOf(config: unknown): boolean {
-  return volatileFieldOf(config, PANEL_PREF_FIELDS.inboundDoor) === true
+  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.inboundDoor)
+  return typeof value === 'boolean' ? value : PANEL_PREF_DEFAULTS.inboundDoor
 }
 
 /**

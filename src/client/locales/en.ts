@@ -132,6 +132,9 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.defaults.review-limit.desc': 'When a capped review still has unresolved items (overridable per project or line).',
   'settings.advanced.group.general': 'General',
   'settings.advanced.group.code': 'Code engineering',
+  'settings.advanced.group.interop': 'Cross-host interop',
+  'settings.interop.inbound.name': 'Local cross-host interop',
+  'settings.interop.inbound.desc': 'Allow other local Superworker hosts to dispatch and hand off nodes over the loopback door',
   'settings.cap.label': 'Provides',
   'settings.cap.tab': 'Panel tab',
   'settings.cap.skills': 'Skills',
@@ -313,6 +316,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   /* ── Project settings ─────────────────────────────────────────────────────────────────────── */
   'config.scope.aria': 'Settings scope',
   'config.grip.aria': 'Width of the settings column',
+  'config.scope.global': 'Global',
   'config.scope.project': 'Project defaults',
   'config.scope.line': 'One pipeline',
   'config.section.common': 'Runtime',

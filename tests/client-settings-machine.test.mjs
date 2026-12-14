@@ -53,7 +53,8 @@ function machineReading(over = {}, presetMode = null) {
 }
 
 function fakeSource() {
-  const snapshot = {
+  const listeners = new Set()
+  let snapshot = {
     prefs: {
       tab: 'overview',
       pinned: ['overview', 'nodes', 'issue'],
@@ -68,6 +69,7 @@ function fakeSource() {
       guideSeen: true,
       guideVersions: { core: 2 },
       configWidth: 920,
+      inboundDoor: true,
     },
     status: 'ready',
     settled: true,
@@ -75,7 +77,18 @@ function fakeSource() {
     writable: true,
     refused: false,
   }
-  return { subscribe: () => () => {}, getSnapshot: () => snapshot, write: async () => true }
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    getSnapshot: () => snapshot,
+    write: async (field, value) => {
+      snapshot = { ...snapshot, prefs: { ...snapshot.prefs, [field]: value } }
+      for (const listener of listeners) listener()
+      return true
+    },
+  }
 }
 
 async function openSection({ over = {} } = {}) {
@@ -114,11 +127,12 @@ async function openSection({ over = {} } = {}) {
     },
   }
 
+  const source = fakeSource()
   const holder = window.document.createElement('div')
   window.document.body.appendChild(holder)
   const root = createRoot(holder)
   await act(async () => {
-    root.render(React.createElement(client.SettingsSection, { source: fakeSource(), port }))
+    root.render(React.createElement(client.SettingsSection, { source, port }))
   })
   for (let round = 0; round < 3; round += 1) {
     await act(async () => { await Promise.resolve() })
@@ -128,6 +142,7 @@ async function openSection({ over = {} } = {}) {
     window,
     act,
     holder,
+    source,
     writes,
     reads: () => reads,
     consoleErrors: [],
@@ -264,11 +279,12 @@ test('the preset cards wait for the landed read: the first frame draws no card, 
     async resetGlobalConfig() { return { ok: true, text: '' } },
   }
 
+  const source = fakeSource()
   const holder = window.document.createElement('div')
   window.document.body.appendChild(holder)
   const root = createRoot(holder)
   await act(async () => {
-    root.render(React.createElement(client.SettingsSection, { source: fakeSource(), port }))
+    root.render(React.createElement(client.SettingsSection, { source, port }))
   })
   try {
     /* The read is still out (`load` is null): no preset cards yet so no factory word flashes first. */
@@ -524,5 +540,24 @@ test('settings renders sticky token bar when connected and shows experimental/up
   } finally {
     await React.act(async () => { root.unmount() })
     holder.remove()
+  }
+})
+
+test('settings renders cross-host interop switch (default on, experimental) and writes inboundDoor on toggle', { skip: bundleSkip }, async () => {
+  const mounted = await openSection()
+  try {
+    const interop = mounted.holder.querySelector('.superworker-settings-mod[data-module="interop"]')
+    assert.notEqual(interop, null)
+    assert.equal(interop.querySelector('.superworker-settings-plugin-tag')?.textContent, t('settings.plugin.experimental'))
+    const sw = interop.querySelector('.superworker-settings-switch')
+    assert.notEqual(sw, null)
+    assert.equal(sw.getAttribute('aria-checked'), 'true')
+
+    await mounted.act(async () => { sw.click() })
+    await mounted.settle()
+    assert.equal(sw.getAttribute('aria-checked'), 'false')
+    assert.equal(mounted.source.getSnapshot().prefs.inboundDoor, false)
+  } finally {
+    await mounted.unmount()
   }
 })

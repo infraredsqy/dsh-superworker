@@ -46,12 +46,27 @@ if (leaked.length > 0) {
 rmSync(OUT, { recursive: true, force: true })
 mkdirSync(OUT, { recursive: true })
 
+const standalone = SHEETS.filter(({ standalone: alone }) => alone === true)
+const standaloneBodies = new Map(standalone.map(({ sheet }) => [`virtual:superworker-${sheet.replace(/\.css$/u, '')}`, bodyOf(sheet)]))
+
 const bundle = await rolldown({
   input: join(root, 'src/client/standalone.ts'),
   platform: 'browser',
   resolve: {
     extensions: ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.json'],
   },
+  plugins: [
+    {
+      name: 'superworker-standalone-styles',
+      resolveId(source) {
+        return standaloneBodies.has(source) ? source : null
+      },
+      load(id) {
+        const body = standaloneBodies.get(id)
+        return body === undefined ? null : `export default ${JSON.stringify(body)}`
+      },
+    },
+  ],
   /* Nothing is external: the runtime rides inside, that is what makes the artifact standalone.
    * NODE_ENV is pinned so the React copy the bundle carries is the one built for a page, not a
    * development bench — the branch it guards is decided here, not on the host page. Rolldown takes

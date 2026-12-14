@@ -81,6 +81,8 @@ function mockPort() {
     },
     read: async () => { throw new Error('the mock port answers frames, not reads') },
     readSessions: async () => SESSIONS,
+    readConfig: async () => ({ workspaceRoot: ROOT, ok: true, text: '', refusal: null, entries: {} }),
+    readLineConfig: async () => ({ workspaceRoot: ROOT, ok: true, text: '', refusal: null, entries: {} }),
     readGlobalConfig: async () => ({ workspaceRoot: ROOT, ok: true, text: '', refusal: null, presetMode: 'general', entries: {} }),
   }
 }
@@ -188,6 +190,17 @@ test('the artifact mounts the panel on a plain page from a mock port, switches v
     await until(() => container.querySelector('#pane-nodes .superworker-mnode') !== null, 'a new frame did not reach the drawing')
     assert.equal(container.querySelector('#pane-nodes .superworker-mtitle')?.textContent, 'a cell',
       'the drawn cell is not the record\'s own')
+
+    /* Opening the settings gear on standalone mounts exposes the Global scope alongside Project & Line. */
+    const gear = container.querySelector('#superworker-settings-door')
+    assert.notEqual(gear, null, 'the settings gear is missing')
+    gear.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await until(() => container.querySelector('#pane-config .superworker-seg') !== null, 'config pane did not open')
+    const scopeButtons = [...container.querySelectorAll('#pane-config .superworker-segbtn')].map((btn) => btn.textContent)
+    assert.deepEqual(scopeButtons, [word('config.scope.global'), word('config.scope.project'), word('config.scope.line')])
+    const globalBtn = container.querySelectorAll('#pane-config .superworker-segbtn')[0]
+    globalBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await until(() => container.querySelector('#pane-config .superworker-settings-mod[data-module="interop"]') !== null, 'global settings section did not render inside config pane')
 
     /* Unmount is the handle's move, and it takes the whole panel off the page. */
     handle.unmount()
