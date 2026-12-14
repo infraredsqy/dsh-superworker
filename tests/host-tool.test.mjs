@@ -26,8 +26,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { LEGACY_DIR_NAME, isRecognizableLegacyRecord, answer } from 'superworker-core'
+import { join, sep } from 'node:path'
+import { LEGACY_DIR_NAME, isRecognizableLegacyRecord, answer, open } from 'superworker-core'
 import { apply } from '../src/host/index.ts'
 import { executorOf } from '../src/host/executor.ts'
 import { TOOL_NAME, argvOf, defineSuperworkerTool } from '../src/host/tool.ts'
@@ -37,7 +37,8 @@ import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { pinHome } from './helpers/env.mjs'
 import { gitIn } from './helpers/git.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
-import { project as throwaway } from './helpers/superworker-project.mjs'
+import { layRecordTree } from './helpers/record-layout.mjs'
+import { configOnDisk, project as throwaway } from './helpers/superworker-project.mjs'
 import { SLOW } from './helpers/slow.mjs'
 
 /**
@@ -326,9 +327,218 @@ test('The tool\'s shape: name, parameters and output are all the declared surfac
 
   const tool = toolOf(ctx)
   assert.equal(tool.name, TOOL_NAME)
-  assert.deepEqual(Object.keys(tool.parameters.properties ?? {}), ['word', 'args', 'help'])
+  assert.deepEqual(Object.keys(tool.parameters.properties ?? {}), ['word', 'args', 'help', 'cwd'])
   assert.deepEqual(tool.parameters.required, undefined, 'no required parameters: word names are not enumerated')
   assert.deepEqual(Object.keys(tool.output.schema.properties ?? {}), ['code', 'stdout', 'stderr'])
+})
+
+test('An optional cwd answers at that absolute workspace root: reads, init and plan all land there', async () => {
+  const sessionStage = await throwaway('superworker-tool-cwd-session-')
+  const bare = mkdtempSync(join(tmpdir(), 'superworker-tool-cwd-bare-'))
+  const target = mkdtempSync(join(tmpdir(), 'superworker-tool-cwd-target-'))
+  try {
+    await open(sessionStage.root).ledger.dag.add({ title: 'session node' })
+    layRecordTree(target, {
+      nodes: { 'n-1': { status: 'todo', title: 'target node', mode: 'auto', dependencies: [] } },
+      cycles: [{ id: 'c-1', holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] }],
+      prompts: [{ cycle: 'c-1', node: 'n-1', text: '/sw-conduct n-1 [pipeline]\n' }],
+    })
+
+    const { ctx } = context({ cwd: sessionStage.root })
+    apply(ctx)
+    const tool = toolOf(ctx)
+    const agent = { id: 'agent-cwd-valid' }
+
+    const listed = await tool.execute({ word: 'dag', args: ['list'], cwd: target }, { agent })
+    assert.equal(listed.code, 0, listed.stderr)
+    assert.match(listed.stdout, /target node/u, 'the read did not land on the target workspace')
+    assert.doesNotMatch(listed.stdout, /session node/u, 'the read fell back to the session workspace')
+
+    const planned = await tool.execute({ word: 'plan', cwd: target }, { agent })
+    assert.equal(planned.code, 0, planned.stderr)
+    assert.match(planned.stdout, /target node/u, 'the plan was not read off the target workspace')
+
+    const inited = await tool.execute({ word: 'init', cwd: bare }, { agent })
+    assert.equal(inited.code, 0, inited.stderr)
+    assert.ok(existsSync(join(bare, '.superworker', 'config.json')), 'init did not lay the record down in the target workspace')
+    assert.ok(existsSync(join(bare, '.superworker', 'meta')), 'the target workspace carries no record directories')
+  } finally {
+    sessionStage.done()
+    rmSync(bare, { recursive: true, force: true })
+    rmSync(target, { recursive: true, force: true })
+  }
+})
+
+test('A cwd reaches the opener seam: advance opens at the target root, not the session workspace', async () => {
+  const sessionStage = await throwaway('superworker-tool-cwd-advance-session-')
+  const target = mkdtempSync(join(tmpdir(), 'superworker-tool-cwd-advance-target-'))
+  try {
+    layRecordTree(target, {
+      nodes: { 'n-1': { status: 'todo', title: 'target node', mode: 'auto', dependencies: [] } },
+      cycles: [{ id: 'c-1', holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] }],
+      prompts: [{ cycle: 'c-1', node: 'n-1', text: '/sw-conduct n-1 [pipeline]\n' }],
+    })
+    const { ctx } = context({ cwd: sessionStage.root })
+    const opened = []
+    const tool = defineSuperworkerTool({
+      ...toolHost(ctx),
+      executorOf: (sessionId, root) => {
+        opened.push({ sessionId, root })
+        return { dispatch: async () => ({ host: 'dsh', sessionId: 'session-cross-target' }) }
+      },
+    })
+    const agent = { id: 'agent-cwd-advance' }
+
+    const said = await tool.execute({ word: 'advance', cwd: target }, { agent })
+    assert.equal(said.code, 0, said.stderr)
+    assert.ok(opened.length > 0, 'the advance never asked for an executor')
+    assert.ok(opened.every((call) => call.root === target), `the executor was handed another root: ${JSON.stringify(opened)}`)
+    assert.ok(opened.every((call) => call.sessionId === agent.id), 'the executor was handed another session identity')
+    assert.ok(
+      existsSync(join(target, '.superworker', 'meta', 'launch', 'c-1', 'n-1', 'started')),
+      'advance did not claim the cell in the target workspace',
+    )
+    assert.ok(
+      !existsSync(join(sessionStage.root, '.superworker', 'meta', 'launch', 'c-1', 'n-1', 'started')),
+      'advance claimed a cell in the session workspace',
+    )
+  } finally {
+    sessionStage.done()
+    rmSync(target, { recursive: true, force: true })
+  }
+})
+
+test('An invalid cwd is refused with code 2, never falling back to the session workspace', async () => {
+  const sessionRoot = mkdtempSync(join(tmpdir(), 'superworker-tool-cwd-invalid-'))
+  const file = join(sessionRoot, 'a-file.txt')
+  writeFileSync(file, 'not a directory\n', 'utf8')
+  try {
+    const { ctx } = context({ cwd: sessionRoot })
+    apply(ctx)
+    const tool = toolOf(ctx)
+    const agent = { id: 'agent-bad-cwd' }
+    const shapes = [
+      42,
+      null,
+      {},
+      [],
+      '',
+      '   ',
+      '.',
+      'relative/path',
+      join(sessionRoot, 'missing-dir'),
+      file,
+      join(sessionRoot, 'missing-dir', 'child'),
+    ]
+
+    for (const cwd of shapes) {
+      const said = await tool.execute({ word: 'init', cwd }, { agent })
+      assert.equal(said.code, 2, `cwd ${JSON.stringify(cwd)} was not refused: ${said.stdout}${said.stderr}`)
+      assert.equal(said.stdout, '', `cwd ${JSON.stringify(cwd)} answered on stdout`)
+      assert.ok(said.stderr.trim().length > 0, `cwd ${JSON.stringify(cwd)} gave no reason`)
+    }
+
+    const helped = await tool.execute({ help: true, cwd: 'relative/path' }, { agent })
+    assert.equal(helped.code, 2, 'help:true silently ignored an invalid cwd')
+    assert.equal(existsSync(join(sessionRoot, '.superworker')), false, 'an invalid cwd wrote into the session workspace')
+    assert.equal(readFileSync(file, 'utf8'), 'not a directory\n', 'an invalid cwd touched the file it was handed')
+  } finally {
+    rmSync(sessionRoot, { recursive: true, force: true })
+  }
+})
+
+test('A cross-workspace call isolates the calling session\'s side effects, while the target still writes', async () => {
+  const caller = await throwaway('superworker-tool-cwd-caller-')
+  const target = await throwaway('superworker-tool-cwd-isolation-')
+  try {
+    const globalRule = 'a global rule in the target workspace'
+    const added = await answer(['instruction', 'add', '--scope', 'global', '--text', globalRule], {
+      root: target.root,
+      pluginsDir: shippedPluginsDir(),
+    })
+    assert.equal(added.code, 0, added.stderr)
+
+    const { ctx } = context({ cwd: caller.root })
+    const landed = []
+    const tool = defineSuperworkerTool({
+      ...toolHost(ctx),
+      onConfigWrite: (argv) => landed.push([...argv]),
+    })
+    const agent = { id: 'agent-cross-cwd' }
+
+    const created = await tool.execute({ word: 'cycle', args: ['create', 'c-cross'], cwd: target.root }, { agent })
+    assert.equal(created.code, 0, created.stderr)
+    assert.equal(
+      existsSync(join(target.root, '.superworker', 'meta', 'routes', 'c-cross.json')),
+      false,
+      'a cross-workspace create anchored the line to the calling session',
+    )
+    assert.equal(
+      existsSync(join(caller.root, '.superworker', 'meta', 'routes', 'c-cross.json')),
+      false,
+      'the cross-workspace create wrote into the calling session\'s workspace',
+    )
+
+    const config = await tool.execute({ word: 'config', args: ['set', 'code', 'off'], cwd: target.root }, { agent })
+    assert.equal(config.code, 0, config.stderr)
+    assert.deepEqual(landed, [], 'a cross-workspace config write refreshed the calling session\'s skills')
+    assert.equal(configOnDisk(target.root).code, 'off', 'the target workspace did not receive the config write')
+
+    const run = await tool.execute({ word: 'instruction', args: ['list'], cwd: target.root }, { agent })
+    assert.equal(run.code, 0, run.stderr)
+    assert.equal(
+      await instructionContextTextOf(target.root, agent.id),
+      '',
+      'a cross-workspace verb marked the calling session as having walked into the pipeline',
+    )
+  } finally {
+    caller.done()
+    target.done()
+  }
+})
+
+test('A cwd naming the session workspace itself is not cross-workspace, however it is spelled', async () => {
+  const stage = await throwaway('superworker-tool-cwd-equivalent-')
+  try {
+    const globalRule = 'a rule for the equivalent cwd'
+    const added = await answer(['instruction', 'add', '--scope', 'global', '--text', globalRule], {
+      root: stage.root,
+      pluginsDir: shippedPluginsDir(),
+    })
+    assert.equal(added.code, 0, added.stderr)
+
+    const { ctx } = context({ cwd: stage.root })
+    const landed = []
+    const tool = defineSuperworkerTool({
+      ...toolHost(ctx),
+      onConfigWrite: (argv) => landed.push([...argv]),
+    })
+    const agent = { id: 'agent-equivalent-cwd' }
+    const forms = [`${stage.root}${sep}`, `${stage.root}${sep}.`]
+    if (process.platform === 'win32') forms.push(stage.root.toUpperCase())
+
+    for (const [index, cwd] of forms.entries()) {
+      const id = `c-equivalent-${index}`
+      const created = await tool.execute({ word: 'cycle', args: ['create', id], cwd }, { agent })
+      assert.equal(created.code, 0, created.stderr)
+      const anchor = JSON.parse(readFileSync(join(stage.root, '.superworker', 'meta', 'routes', `${id}.json`), 'utf8'))
+      assert.equal(anchor.session, agent.id, `cwd ${JSON.stringify(cwd)} was treated as cross-workspace`)
+
+      const run = await tool.execute({ word: 'instruction', args: ['list'], cwd }, { agent })
+      assert.equal(run.code, 0, run.stderr)
+    }
+
+    assert.ok(
+      (await instructionContextTextOf(stage.root, agent.id)).includes(globalRule),
+      'a same-workspace verb did not mark the calling session',
+    )
+
+    const config = await tool.execute({ word: 'config', args: ['set', 'code', 'off'], cwd: forms[0] }, { agent })
+    assert.equal(config.code, 0, config.stderr)
+    assert.deepEqual(landed, [['config', 'set', 'code', 'off']], 'a same-workspace config write did not refresh the session')
+  } finally {
+    stage.done()
+  }
 })
 
 test('The tool\'s four layers of help: argv is composed from word / args / help, help adds to args, the words layer answers itself', async () => {

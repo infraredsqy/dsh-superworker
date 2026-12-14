@@ -15,6 +15,8 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { stat } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 import { answer, describe, longResultPointerOf, type Executor, type HostPreflightProbe } from 'superworker-core'
 import { markSuperworkerVerbRun } from './instruction-context.ts'
 import { configWriteTouchesCode } from './skills/provider.ts'
@@ -33,6 +35,7 @@ export interface SuperworkerToolArgs {
   readonly word?: unknown
   readonly args?: unknown
   readonly help?: unknown
+  readonly cwd?: unknown
 }
 
 /** The caller identity one execution carries, as far as this layer reads it. */
@@ -65,11 +68,71 @@ export function toolDescriptionOf(): string {
   const index = describe()
   const what = index.shape.split('\n')[0] ?? 'superworker — the pipeline words'
   return (
-    `${what}. The words answer from this session's workspace. ` +
+    `${what}. The words answer from this session's workspace, or from cwd when given. ` +
     'help:true gives the word index; help:true plus a word gives that word\'s own page; ' +
     'help:true plus a word and its args gives that exact call\'s page (word:"dag", args:["list"] ' +
     'asks dag list --help). A word with args and no help runs it.'
   )
+}
+
+/** One refused call: the tool's answer shape, with the reason on stderr. */
+function refusedCwd(detail: string): SuperworkerToolValue {
+  return { code: 2, stdout: '', stderr: detail }
+}
+
+/** How two canonical roots are compared: case-insensitively on Windows, where one directory has two letter spellings. */
+function rootCompareKey(root: string): string {
+  return process.platform === 'win32' ? root.toLowerCase() : root
+}
+
+/**
+ * Settle the optional `cwd` argument into the root this call answers at, and whether that root is
+ * another workspace than the calling session's own.
+ *
+ * An absent `cwd` keeps the session root and is never cross-workspace — the existing behaviour,
+ * filesystem calls included. An explicit one is held to the tool's own rule instead of falling
+ * back: it must be a non-empty absolute path naming a real directory, or the call refuses with
+ * code 2 before any word runs. The gate does not require `.superworker/` there, so a cross-workspace
+ * `init` can lay the record down.
+ */
+async function targetOf(
+  host: SuperworkerToolHost,
+  sessionId: SessionId,
+  cwd: unknown,
+): Promise<
+  | { readonly ok: true; readonly targetRoot: string; readonly isCrossWorkspace: boolean }
+  | { readonly ok: false; readonly value: SuperworkerToolValue }
+> {
+  if (cwd === undefined) {
+    const root = (await workspaceRootOf(host.ctx, { sessionId })).root
+    return { ok: true, targetRoot: root, isCrossWorkspace: false }
+  }
+  if (typeof cwd !== 'string') {
+    return { ok: false, value: refusedCwd(`cwd must be a non-empty absolute path, not ${typeof cwd}`) }
+  }
+  const trimmed = cwd.trim()
+  if (trimmed.length === 0) {
+    return { ok: false, value: refusedCwd('cwd must be a non-empty absolute path, not blank') }
+  }
+  if (!isAbsolute(trimmed)) {
+    return { ok: false, value: refusedCwd(`cwd must be an absolute path, got ${JSON.stringify(cwd)}`) }
+  }
+  const target = await workspaceRootOf(host.ctx, { sessionId, named: trimmed, emptyNamed: 'root' })
+  try {
+    const info = await stat(target.root)
+    if (!info.isDirectory()) {
+      return { ok: false, value: refusedCwd(`cwd is not a directory: ${target.root}`) }
+    }
+  } catch {
+    return { ok: false, value: refusedCwd(`cwd does not exist or is not reachable: ${target.root}`) }
+  }
+  const session = await workspaceRootOf(host.ctx, { sessionId })
+  const [targetCanonical, sessionCanonical] = await Promise.all([target.canonicalRoot(), session.canonicalRoot()])
+  return {
+    ok: true,
+    targetRoot: target.root,
+    isCrossWorkspace: rootCompareKey(targetCanonical) !== rootCompareKey(sessionCanonical),
+  }
 }
 
 /**
@@ -147,6 +210,10 @@ export function defineSuperworkerTool(host: SuperworkerToolHost): SuperworkerToo
         word: { type: 'string', description: 'the word to answer or run ("help" answers the index)' },
         args: { type: 'array', items: { type: 'string' }, description: "the rest of the line for a word that takes one" },
         help: { type: 'boolean', description: 'true: answer the index (no word), that word\'s own page (word only), or that exact call\'s page (word plus args), instead of running it' },
+        cwd: {
+          type: 'string',
+          description: "optional absolute path to target workspace root; defaults to this session's workspace",
+        },
       },
       additionalProperties: false,
     },
@@ -179,18 +246,20 @@ export function defineSuperworkerTool(host: SuperworkerToolHost): SuperworkerToo
         return { code: 2, stdout: '', stderr: 'this tool call carries no session identity, so it has no workspace to answer from' }
       }
       const sessionId = raw as SessionId
-      const root = (await workspaceRootOf(host.ctx, { sessionId })).root
+      const target = await targetOf(host, sessionId, args.cwd)
+      if (!target.ok) return target.value
+      const { targetRoot: root, isCrossWorkspace } = target
       const argv = argvOf(args)
       // A real verb run is the session walking into the pipeline: from here on, the account's
       // globals reach this session's context (see `instruction-context.ts`). The word may still
       // refuse the line — an attempt is arriving all the same.
-      if (runsAVerb(args, argv)) markSuperworkerVerbRun(sessionId)
+      if (!isCrossWorkspace && runsAVerb(args, argv)) markSuperworkerVerbRun(sessionId)
       const outcome = await answer(argv, {
         ...answerHandleOf(root, { executor: host.executorOf(sessionId, root) }, host.disabledPluginsOf?.(), host.preflightHost),
         // The caller's session identity: the words that create or first bind a line note it as the
         // line's route-session anchor, which the acceptance-review rounds fork from. A CLI caller
         // hands none in and records nothing.
-        ...(sessionId.length > 0 ? { callerSession: sessionId } : {}),
+        ...(!isCrossWorkspace && sessionId.length > 0 ? { callerSession: sessionId } : {}),
         // The tool call carries its cells as argv and owns no stream: `-o -` has no source here, so
         // it is answered with a named refusal instead of waiting on this process's stdin, which
         // has no end coming inside the host.
@@ -199,7 +268,7 @@ export function defineSuperworkerTool(host: SuperworkerToolHost): SuperworkerToo
       // A landed settings write that named `code` reaches the skills provider's one entry, so a
       // flip the model makes lands on the `/` menu without a restart; every other word is the
       // shared check's to leave alone.
-      if (outcome.code === 0 && configWriteTouchesCode(argv)) host.onConfigWrite?.(argv)
+      if (!isCrossWorkspace && outcome.code === 0 && configWriteTouchesCode(argv)) host.onConfigWrite?.(argv)
       // The long-answer contract comes from the words layer, never restated here: an
       // oversized answer travels whole, with the pointer as its own last line. The word
       // a pointer is asked about is the line's first two cells (`dag list`), the way the

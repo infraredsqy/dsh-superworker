@@ -252,6 +252,46 @@ test('One session, every door: the same root, and one canonical spelling of it',
 })
 
 /**
+ * The tool's optional `cwd` is judged in canonical spelling too: a junction alias of the session's
+ * tree is the same workspace (the line anchors to the calling session), while another real tree is
+ * cross-workspace (the line records no anchor). A raw string comparison would get both backwards.
+ */
+test('The tool\'s cwd is canonical: a junction alias of the session tree is the same workspace, another tree is not', async () => {
+  const real = await rigRecord()
+  const alias = aliasOf(real)
+  const other = await rigRecord()
+  try {
+    const fake = context({ sessionCwd: alias, sandboxRoot: alias })
+    const tool = defineSuperworkerTool({
+      ctx: fake.ctx,
+      executorOf: (sessionId, root) => executorOf(fake.ctx, sessionId, root),
+    })
+    const agent = { id: 's-cwd-parity' }
+
+    const same = await tool.execute({ word: 'cycle', args: ['create', 'c-same'], cwd: real }, { agent })
+    assert.equal(same.code, 0, same.stderr)
+    const anchor = JSON.parse(readFileSync(join(real, '.superworker', 'meta', 'routes', 'c-same.json'), 'utf8'))
+    assert.equal(anchor.session, agent.id, 'a junction spelling of the session tree was treated as cross-workspace')
+
+    const cross = await tool.execute({ word: 'cycle', args: ['create', 'c-cross'], cwd: other }, { agent })
+    assert.equal(cross.code, 0, cross.stderr)
+    assert.equal(
+      existsSync(join(other, '.superworker', 'meta', 'routes', 'c-cross.json')),
+      false,
+      'a cross-workspace create anchored the line to the calling session',
+    )
+    assert.ok(
+      !existsSync(join(real, '.superworker', 'meta', 'routes', 'c-cross.json')),
+      'the cross-workspace create wrote into the session\'s workspace',
+    )
+  } finally {
+    rmSync(alias, { recursive: true, force: true })
+    rmSync(real, { recursive: true, force: true })
+    rmSync(other, { recursive: true, force: true })
+  }
+})
+
+/**
  * A linked worktree checkout: git itself writes the pointer these doors read, so the `.git` file is
  * the one production meets — and the checkout carries no record of its own, the account stays in the
  * main tree.
