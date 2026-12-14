@@ -518,3 +518,47 @@ describe('the unnamed line with two running lines: a refusal that names them, ne
     expect(existsSync(markerOf(lab.root, 'first', n1))).toBe(false);
   });
 });
+
+describe('host inheritance: call > node > cycle > project > unset', () => {
+  it('resolves host through config layers and forwards it on dispatchPreview, dispatch, and advance', async () => {
+    const lab = freshLab('superworker-host-chain-');
+    const nProject = (await lab.superworker.ledger.dag.add({ title: 'inherits project', mode: 'auto' })).id;
+    const nCycle = (await lab.superworker.ledger.dag.add({ title: 'inherits cycle', mode: 'auto' })).id;
+    const nNode = (await lab.superworker.ledger.dag.add({ title: 'overrides at node', mode: 'auto' })).id;
+    await lab.superworker.ledger.cycles.create({ id: 'c1', nodes: [nProject, nCycle, nNode] });
+    await lab.superworker.ledger.cycles.setPolicy('c1', 'parallel', 3);
+
+    const sim = new SimulatedExecutor();
+    const superworker = open(lab.root, { executor: sim });
+
+    // Unset everywhere: preview carries no host.
+    await superworker.ledger.cycles.hold('c1', nProject);
+    expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nProject })).host).toBeUndefined();
+
+    // Project < cycle < node < call.
+    await superworker.config.set('host', 'dsh', { project: true });
+    expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nProject })).host).toBe('dsh');
+
+    await superworker.ledger.cycles.hold('c1', nCycle);
+    await superworker.config.set('host', 'antigravity', { cycle: 'c1' });
+    expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nCycle })).host).toBe('antigravity');
+
+    await superworker.ledger.cycles.hold('c1', nNode);
+    await superworker.config.set('host', 'dsh', { node: nNode });
+    expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nNode })).host).toBe('dsh');
+    expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nNode, host: 'antigravity' })).host).toBe('antigravity');
+
+    // Clear project/cycle so nProject is unset and nCycle inherits cycle, while nNode keeps node override.
+    await superworker.config.unset('host', { project: true });
+    await superworker.config.unset('host', { cycle: 'c1' });
+    expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nProject })).host).toBeUndefined();
+
+    await superworker.config.set('host', 'antigravity', { cycle: 'c1' });
+    await superworker.conductor.advance({ cycle: 'c1' });
+    expect(sim.dispatched).toHaveLength(3);
+    const byNode = new Map(sim.dispatched.map((req) => [req.node, req.host]));
+    expect(byNode.get(nProject)).toBe('antigravity');
+    expect(byNode.get(nCycle)).toBe('antigravity');
+    expect(byNode.get(nNode)).toBe('dsh');
+  });
+});

@@ -737,7 +737,7 @@ function errorRig(config, { delay = async () => {}, createAnswer } = {}) {
   }
 }
 
-test('An ERROR-terminated round walks the bounded chain: same-model retries, then the fallback models, then this host', async () => {
+test('An ERROR-terminated round walks the bounded same-host chain: same-model retries, then fallback models, then stops with no cross-host fallback', async () => {
   const waits = []
   const rig = errorRig(
     { dispatchHost: 'antigravity', antigravityErrorRetryLimit: 2, antigravityErrorBackoffMs: 1234, antigravityFallbackModels: ['prov/alt-a', 'prov/alt-b'] },
@@ -764,22 +764,22 @@ test('An ERROR-terminated round walks the bounded chain: same-model retries, the
     /* Round four: the second fallback model. */
     await judgeExternalStop(rig.ctx, 'conv-4', rig.root, 'c-1', noticeOf(), 'n-1')
     assert.equal(JSON.parse(creates()[4].init.body).model, 'prov/alt-b')
-    /* Round five: every Antigravity road is spent — the cell falls back to this host. */
+    /* Round five: every Antigravity road is spent — the cell stops in place with no cross-host fallback. */
     answer = await judgeExternalStop(rig.ctx, 'conv-5', rig.root, 'c-1', noticeOf('and again'), 'n-1')
-    assert.equal(answer, 'settled')
-    assert.equal(rig.agents.created.length, 1, "the spent cell opened on this host's own adapter")
-    assert.equal(rig.machine.createdCount(), 5, 'the fallback road never goes back to the external host')
+    assert.equal(answer, 'wait')
+    assert.equal(rig.agents.created.length, 0, 'no cross-host fallback to DSH')
+    assert.equal(rig.machine.createdCount(), 5, 'no further external session is opened once recovery is spent')
 
-    /* The bound holds across notices: a sixth errored round spends no further external attempt. */
-    await judgeExternalStop(rig.ctx, 'conv-6', rig.root, 'c-1', noticeOf('persistent'), 'n-1')
-    assert.equal(rig.agents.created.length, 2, 'only the local fallback still answers an errored round')
+    /* The bound holds across notices: a sixth errored round still stops cleanly. */
+    answer = await judgeExternalStop(rig.ctx, 'conv-6', rig.root, 'c-1', noticeOf('persistent'), 'n-1')
+    assert.equal(answer, 'wait')
+    assert.equal(rig.agents.created.length, 0, 'still no cross-host fallback to DSH')
     assert.equal(rig.machine.createdCount(), 5, 'four external re-dispatches, ever: the chain is bounded across notices')
 
-    assert.deepEqual(waits, [1234, 1234, 1234, 1234], 'each external re-dispatch waited the backoff; the host switch waited none')
+    assert.deepEqual(waits, [1234, 1234, 1234, 1234], 'each external re-dispatch waited the backoff')
     assert.ok(rig.warnings.some((line) => line.includes('terminationReason=ERROR') && line.includes('retriable=yes') && line.includes('region blocked')), 'the judge observed the upstream reason and its bounded error')
     assert.ok(rig.warnings.some((line) => line.includes('fallback model prov/alt-a (1/2)')), 'the model switch is a log line')
-    assert.ok(rig.warnings.some((line) => line.includes('antigravity recovery spent') && line.includes('falling back to this host')), 'the fallback decision is a log line')
-    assert.ok(rig.warnings.some((line) => line.includes('recovery c-1/n-1: opened on this host')), 'the local open is a log line')
+    assert.ok(rig.warnings.some((line) => line.includes('antigravity recovery spent') && line.includes('no cross-host fallback')), 'the stop-in-place decision is a log line')
   } finally {
     rig.cleanup()
   }
@@ -974,20 +974,70 @@ test('recoveryBudgets are scoped per workspaceRoot so two workspaces with the sa
   )
   try {
     await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
-    /* Spend rig.root's 1 retry, then hit DSH fallback on the second error. */
+    /* Spend rig.root's 1 retry, then stop with no DSH fallback on the second error. */
     assert.equal(await judgeExternalStop(rig.ctx, 'conv-a1', rig.root, 'c-1', { terminationReason: 'ERROR' }, 'n-1'), 'settled')
     assert.equal(rig.machine.createdCount(), 2, 'rootA used its 1 antigravity retry')
-    assert.equal(await judgeExternalStop(rig.ctx, 'conv-a2', rig.root, 'c-1', { terminationReason: 'ERROR' }, 'n-1'), 'settled')
-    assert.equal(rig.agents.created.length, 1, 'rootA fell back to DSH once its own retry was spent')
+    assert.equal(await judgeExternalStop(rig.ctx, 'conv-a2', rig.root, 'c-1', { terminationReason: 'ERROR' }, 'n-1'), 'wait')
+    assert.equal(rig.agents.created.length, 0, 'rootA stopped in place with no DSH fallback once its own retry was spent')
 
     /* rootB has the exact same cycle/node ("c-1/n-1") on the same ctx, but must still have its own 1 antigravity retry. */
     await dispatchCell(rig.ctx, 'caller', rootB, 'c-1', 'n-1')
     const countBefore = rig.machine.createdCount()
     assert.equal(await judgeExternalStop(rig.ctx, 'conv-b1', rootB, 'c-1', { terminationReason: 'ERROR' }, 'n-1'), 'settled')
     assert.equal(rig.machine.createdCount(), countBefore + 1, 'rootB kept its own antigravity retry budget')
-    assert.equal(rig.agents.created.length, 1, 'rootB did not prematurely fall back to DSH')
+    assert.equal(rig.agents.created.length, 0, 'no DSH fallback on rootB either')
   } finally {
     rmSync(rootB, { recursive: true, force: true })
     rig.cleanup()
+  }
+})
+
+test('Per-node and per-cycle host routing: node > cycle > project > driving host, and unsupported host refuses without fallback', async () => {
+  const root = rigRecordRoot(['n-ag', 'n-dsh', 'n-bad'])
+  const agents = fakeAgents()
+  const host = context({ root, agents, config: { dispatchHost: 'dsh' } })
+  const place = agHome(realpathSync(root))
+  const machine = agMachine({
+    home: place.home,
+    metadata: () => ({ code: 0, stdout: JSON.stringify({ commandExecutionPolicy: 'TURBO' }), stderr: '' }),
+  })
+  const registered = []
+  const seat = {
+    register: (sessionId, workspaceRoot, cycle, node) => registered.push({ sessionId, workspaceRoot, cycle, node }),
+    adapterDeps: machine.deps,
+  }
+  const installOff = installRelay(host.ctx, { dispatchHost: 'dsh' }, seat)
+  try {
+    const engine = open(root, { pluginsDir: shippedPluginsDir() })
+    await engine.config.set('host', 'dsh', { project: true })
+    await engine.config.set('host', 'antigravity', { cycle: 'c-1' })
+    await engine.config.set('host', 'dsh', { node: 'n-dsh' })
+    await engine.config.set('host', 'codex', { node: 'n-bad' })
+
+    // n-ag inherits cycle host 'antigravity' over project 'dsh' and driving host 'dsh'.
+    const agRes = await dispatchCell(host.ctx, 'caller', root, 'c-1', 'n-ag')
+    assert.equal(agRes.ok, true, JSON.stringify(agRes))
+    assert.equal(machine.createdCount(), 1, 'n-ag routed to antigravityAdapterOf')
+    assert.equal(registered.length, 1, 'n-ag registered on stopBridge')
+    assert.equal(registered[0].node, 'n-ag')
+    assert.equal(agents.created.length, 0, 'n-ag did not open a DSH session')
+
+    // n-dsh overrides cycle 'antigravity' at the node layer.
+    const dshRes = await dispatchCell(host.ctx, 'caller', root, 'c-1', 'n-dsh')
+    assert.equal(dshRes.ok, true, JSON.stringify(dshRes))
+    assert.equal(agents.created.length, 1, 'n-dsh routed to DSH')
+    assert.equal(machine.createdCount(), 1, 'n-dsh did not open an AG session')
+
+    // n-bad specifies an unsupported host and refuses without falling back.
+    const badRes = await dispatchCell(host.ctx, 'caller', root, 'c-1', 'n-bad')
+    assert.equal(badRes.ok, false)
+    assert.equal(badRes.code, 'dispatch-refused')
+    assert.match(badRes.detail ?? '', /unsupported dispatch host "codex"/)
+    assert.equal(agents.created.length, 1, 'no DSH fallback for unsupported host')
+    assert.equal(machine.createdCount(), 1, 'no AG fallback for unsupported host')
+  } finally {
+    installOff()
+    place.restore()
+    rmSync(root, { recursive: true, force: true })
   }
 })

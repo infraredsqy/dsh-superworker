@@ -411,6 +411,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.row.split_line_threshold.caption': 'A changed source file must reach this line count before a split evaluation is inserted',
   'config.row.model.name': 'Pipeline model',
   'config.row.model.caption': 'Model the sessions of this project pipelines open with; leave blank to follow DSH’s own default model',
+  'config.row.host.name': 'Dispatch host',
+  'config.row.host.caption': 'Default execution harness for this project (such as dsh or antigravity); leave blank to use the driving host',
   /* The line category's rows: the engine's own line-layer knobs, then the kit's, the per-node
    * review's and the plugin knobs a line may carry — the knobs keep the names the project rows use,
    * and speak these captions under the picker. */
@@ -420,6 +422,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.line.row.parallel.caption': 'Maximum number of nodes and sessions this pipeline runs concurrently; leave blank to inherit the project or global setting',
   'config.line.row.model.name': 'Session model',
   'config.line.row.model.caption': 'Model this pipeline sessions open with; leave blank to inherit the project setting',
+  'config.line.row.host.name': 'Pipeline host',
+  'config.line.row.host.caption': 'Execution harness for this pipeline (such as dsh or antigravity); leave blank to inherit the project setting',
   'config.model.inherit': 'Inherit the project setting',
   'config.model.host-default': 'Use DSH’s own default model',
   'config.line.row.code.caption': 'Whether this pipeline carries the code engineering kit; overrides project setting',

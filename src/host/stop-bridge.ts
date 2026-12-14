@@ -304,67 +304,95 @@ async function tickPoll(
 }
 
 /**
- * Arm the bridge: the door, the poll, and the table they both judge through — but only when the
- * routing knob names the external host. The factory (`dsh`) installs nothing: no listener, no
- * timer, and a register that answers nothing, so a deployment that never asked for the route runs
- * with exactly the footprint it had before.
+ * Arm the bridge: the door, the poll, and the table they both judge through. When the routing knob
+ * names the external host (`antigravity`), the listener and poll arm eagerly at install; when the
+ * factory (`dsh`) is in force, the bridge stays completely inert (no listener, no token, no timer)
+ * until a node- or cycle-level `host: antigravity` dispatch calls {@link InstalledStopBridge.register},
+ * at which point it arms lazily and flushes the discovery file once bound.
  */
 export function installStopBridge(ctx: Context, config?: unknown, deps: StopBridgeDeps = {}): InstalledStopBridge {
-  if (dispatchHostOf(config) !== 'antigravity') {
-    return { register: () => undefined, portOf: () => undefined, token: '', dispose: () => undefined }
-  }
-  const token = randomBytes(32).toString('base64url')
   const table = new BoundedMap<string, WatchedSession>(PER_ROOT_STATE_CAP)
-  const probe = deps.probe ?? antigravityProbeOf(deps.antigravityDeps ?? defaultAntigravityDeps())
+  const pendingRoots = new Set<string>()
+  let token = ''
   let port: number | undefined
-  const server: Server = createServer((request, response) => {
-    void handleStop(request, response, { ctx, token, table }).catch((error: unknown) => {
-      logLineOf(ctx, 'warn', `external stop door failed one knock: ${messageOf(error)}`)
-      respond(response, 500, { ok: false, action: 'refused', reason: 'door-error' })
-    })
-  })
-  /* A listener that cannot come up is a log line, not a broken install: the poll still runs, and
-   * the door comes back with the next install. */
-  server.on('error', (error: unknown) => {
-    logLineOf(ctx, 'warn', `external stop door failed: ${messageOf(error)}`)
-  })
-  server.listen(0, '127.0.0.1', () => {
-    const address = server.address()
-    port = typeof address === 'object' && address !== null ? address.port : undefined
-  })
-  server.unref()
-  const judge = async (sessionId: string): Promise<BridgeJudgeOutcome> => {
-    const entry = table.get(sessionId)
-    if (entry === undefined) return 'settled'
-    /* The poll carries no notice — it reads a runState, not the app's own words — but it hands
-     * the watch's node down, so a judge that wants to re-dispatch the cell can name it. */
-    return judgeExternalStop(ctx, sessionId as SessionId, entry.root, entry.cycle, undefined, entry.node)
+  let armed = false
+  let disposed = false
+  let server: Server | undefined
+  let timer: ReturnType<typeof setInterval> | undefined
+
+  const publishDiscovery = (root: string, boundPort: number): void => {
+    void writeDiscoveryFile(root, { kind: 'superworker-stop-callback', port: boundPort, path: STOP_PATH, cookie: STOP_COOKIE, token })
+      .catch((error: unknown) => {
+        logLineOf(ctx, 'warn', `external stop discovery file not written for ${root}: ${messageOf(error)}`)
+      })
   }
-  const timer = setInterval(() => {
-    void tickPoll(table, probe, judge).catch((error: unknown) => {
-      logLineOf(ctx, 'warn', `external stop poll failed: ${messageOf(error)}`)
+
+  const arm = (): void => {
+    if (armed || disposed) return
+    armed = true
+    token = randomBytes(32).toString('base64url')
+    const probe = deps.probe ?? antigravityProbeOf(deps.antigravityDeps ?? defaultAntigravityDeps())
+    const activeServer = createServer((request, response) => {
+      void handleStop(request, response, { ctx, token, table }).catch((error: unknown) => {
+        logLineOf(ctx, 'warn', `external stop door failed one knock: ${messageOf(error)}`)
+        respond(response, 500, { ok: false, action: 'refused', reason: 'door-error' })
+      })
     })
-  }, deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS)
-  timer.unref()
+    server = activeServer
+    /* A listener that cannot come up is a log line, not a broken install: the poll still runs, and
+     * the door comes back with the next install. */
+    activeServer.on('error', (error: unknown) => {
+      logLineOf(ctx, 'warn', `external stop door failed: ${messageOf(error)}`)
+    })
+    activeServer.listen(0, '127.0.0.1', () => {
+      if (disposed) return
+      const address = activeServer.address()
+      port = typeof address === 'object' && address !== null ? address.port : undefined
+      if (port === undefined) return
+      for (const root of pendingRoots) publishDiscovery(root, port)
+      pendingRoots.clear()
+    })
+    activeServer.unref()
+    const judge = async (sessionId: string): Promise<BridgeJudgeOutcome> => {
+      const entry = table.get(sessionId)
+      if (entry === undefined) return 'settled'
+      /* The poll carries no notice — it reads a runState, not the app's own words — but it hands
+       * the watch's node down, so a judge that wants to re-dispatch the cell can name it. */
+      return judgeExternalStop(ctx, sessionId as SessionId, entry.root, entry.cycle, undefined, entry.node)
+    }
+    timer = setInterval(() => {
+      void tickPoll(table, probe, judge).catch((error: unknown) => {
+        logLineOf(ctx, 'warn', `external stop poll failed: ${messageOf(error)}`)
+      })
+    }, deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS)
+    timer.unref()
+  }
+
+  if (dispatchHostOf(config) === 'antigravity') arm()
+
   return {
     ...(deps.antigravityDeps === undefined ? {} : { adapterDeps: deps.antigravityDeps }),
     register: (sessionId, workspaceRoot, cycle, node) => {
-      if (sessionId.length === 0 || cycle.length === 0) return
+      if (disposed || sessionId.length === 0 || cycle.length === 0) return
+      arm()
       table.set(sessionId, { root: workspaceRoot, cycle, node })
-      /* The discovery file is best-effort: a door that came up mid-listen writes on the next
-       * registration, and a failed write is one warn line — the watch itself is memory-side. */
-      if (port === undefined) return
-      void writeDiscoveryFile(workspaceRoot, { kind: 'superworker-stop-callback', port, path: STOP_PATH, cookie: STOP_COOKIE, token })
-        .catch((error: unknown) => {
-          logLineOf(ctx, 'warn', `external stop discovery file not written for ${sessionId}: ${messageOf(error)}`)
-        })
+      if (port === undefined) {
+        pendingRoots.add(workspaceRoot)
+        return
+      }
+      publishDiscovery(workspaceRoot, port)
     },
     portOf: () => port,
-    token,
+    get token() {
+      return token
+    },
     dispose: () => {
-      clearInterval(timer)
+      if (disposed) return
+      disposed = true
+      if (timer !== undefined) clearInterval(timer)
       table.clear()
-      server.close()
+      pendingRoots.clear()
+      server?.close()
     },
   }
 }

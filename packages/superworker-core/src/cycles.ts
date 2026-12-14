@@ -495,6 +495,24 @@ export async function cycleModel(
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+/**
+ * Which harness opens sessions for a node or line: the node layer, then the line's `host` policy,
+ * then the project's `host` setting — read off the settings chain so all three layers follow the same
+ * resolution rule. Returns `undefined` when unset everywhere (the driving host stays in charge).
+ */
+export async function cycleHost(
+  root: string,
+  options: CycleChainOptions & { cycle?: string; node?: string } = {},
+): Promise<string | undefined> {
+  const readings = await resolveConfig(root, {
+    homeDir: options.homeDir,
+    cycle: options.cycle,
+    ...(options.node === undefined ? {} : { node: options.node }),
+  });
+  const value = readings['host']?.value;
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
 /** One policy value on the write side: `off` / null clears the entry; the value is judged by the one gate (`parsePolicyValue`), and a value that fails it is refused. */
 function policyValueForRecord(key: string, value: CyclePolicyValue): string | number | null {
   const spec = cycleGateTable()[key];
@@ -763,11 +781,13 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
     const whenShelved = await cycleWhenShelved(root, { homeDir: options.homeDir, cycle: id });
     const parallel = await cycleParallel(root, { homeDir: options.homeDir, cycle: id });
     const model = await cycleModel(root, { homeDir: options.homeDir, cycle: id });
+    const host = await cycleHost(root, { homeDir: options.homeDir, cycle: id });
     return {
       ...cyclePolicy(record),
       when_shelved: whenShelved,
       parallel,
       ...(model === undefined ? {} : { model }),
+      ...(host === undefined ? {} : { host }),
     };
   }
 

@@ -38,6 +38,7 @@ import {
   createCyclesNamespace,
   cycleDrainReady,
   cycleHoldingIds,
+  cycleHost,
   cycleModel,
   cycleRecordOrRefuse,
   cycleScheduleBlock,
@@ -92,14 +93,16 @@ export type {
  */
 export interface ConductorDispatchInput extends ConductorTarget {
   model?: string;
+  host?: string;
 }
 
 /**
  * What one advance names on the call itself: which line, and — handed down to every session it opens — the
- * model route. The line defaults to the one active line, as every verb of this namespace does.
+ * model route and optional host override. The line defaults to the one active line, as every verb of this namespace does.
  */
 export interface ConductorAdvanceInput extends ConductorTarget {
   model?: string;
+  host?: string;
   /**
    * Whether this step opens sessions. `false` claims the free slots and lands their material only —
    * what a process with no opener can do, and what `close` asks for. Absent means `true`.
@@ -162,6 +165,7 @@ export interface DispatchPreview {
   readonly prompt_text: string;
   readonly material: 'on_disk' | 'to_land';
   readonly model?: string;
+  readonly host?: string;
   readonly blocked: readonly string[];
   readonly warnings: readonly string[];
 }
@@ -737,6 +741,12 @@ export function createConductorNamespace(
     return envModel();
   }
 
+  /** Which harness opens this cell: call override > node > cycle > project; absent leaves the driving host in charge. */
+  async function hostOf(line: CycleRecord, nodeId: string, named: string | undefined): Promise<string | undefined> {
+    if (named !== undefined && named !== '') return named;
+    return cycleHost(root, { homeDir: options.homeDir, cycle: String(line.id ?? ''), node: nodeId });
+  }
+
   /**
    * The mechanical steps behind a plan, in one place: claim the nodes the line has free slots for, hand the
    * cells in hand to the executor, and park a line that stopped with nothing left to run.
@@ -895,6 +905,7 @@ export function createConductorNamespace(
         material = slot;
       }
       const model = await modelOf(cycle, input?.model);
+      const host = await hostOf(cycle, nodeId, input?.host);
       const dryRun = envSpawnDryRun();
       const request: DispatchRequest = {
         cycle: cycleId,
@@ -905,6 +916,7 @@ export function createConductorNamespace(
         ...(known.inserted_by === undefined ? {} : { inserted_by: known.inserted_by }),
         prompt: material.prompt_text,
         ...(model === undefined ? {} : { model }),
+        ...(host === undefined ? {} : { host }),
         ...(dryRun ? { dryRun: true } : {}),
       };
       const session = await executor.dispatch(request);
@@ -947,6 +959,7 @@ export function createConductorNamespace(
       const blocked = await collectGates('dispatch', ctx, folders, warnings, true, assembly);
       const prompt = launchPromptPath(paths, cycleId, nodeId);
       const model = await modelOf(cycle, input?.model);
+      const host = await hostOf(cycle, nodeId, input?.host);
       return {
         action: 'dispatch' as const,
         dry_run: true as const,
@@ -957,6 +970,7 @@ export function createConductorNamespace(
         prompt_text: promptTextOf(nodeId),
         material: (cell.prompt_on_disk ? 'on_disk' : 'to_land') as 'on_disk' | 'to_land',
         ...(model === undefined ? {} : { model }),
+        ...(host === undefined ? {} : { host }),
         blocked,
         warnings,
       };
@@ -1111,6 +1125,7 @@ export function createConductorNamespace(
     const cycleId = String(cycle.id ?? '');
     const shared = {
       ...(input?.model === undefined ? {} : { model: input.model }),
+      ...(input?.host === undefined ? {} : { host: input.host }),
     };
     return applySteps(cycleId, {
       openSessions: input?.openSessions !== false,

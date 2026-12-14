@@ -247,6 +247,12 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
     layers: ['cycle', 'project'],
     summary: "which model the sessions this line opens use (`provider/model`, carried whole to the opener; a call's own --model wins over it); a line that states none inherits the project layer, and unset everywhere leaves the call and the host's own default in charge",
   },
+  host: {
+    kind: 'word',
+    default: null,
+    layers: ['node', 'cycle', 'project'],
+    summary: "which harness opens this cell (e.g. dsh, antigravity); resolves node > cycle > project, and unset everywhere leaves the driving host in charge",
+  },
 };
 
 /** Who declares a cell: the engine's own list (the gate applies) or a plugin's `plugin.json` data (the gate is not put on it). */

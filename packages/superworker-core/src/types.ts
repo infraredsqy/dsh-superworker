@@ -83,6 +83,8 @@ export interface CyclePolicies {
   parallel?: number;
   /** The model route the sessions this line opens use, as `provider/model`. A line that states none inherits the project layer, then the call's own `--model`, the machine's `DSH_CONDUCT_MODEL` and the host's default. */
   model?: string;
+  /** The harness that opens sessions for this line (e.g. `dsh`, `antigravity`). A line that states none inherits the project layer, and unset everywhere leaves the driving host in charge. */
+  host?: string;
   /** Knobs a plugin declares and that are allowed to be declared on the line layer. */
   [key: string]: unknown;
 }

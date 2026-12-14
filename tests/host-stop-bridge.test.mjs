@@ -12,7 +12,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
@@ -25,7 +25,7 @@ import {
   dispatchHostOf,
   STOP_ERROR_TEXT_CAP,
 } from '../src/host/seams.ts'
-import { antigravityProbeOf, installStopBridge, STOP_COOKIE, STOP_PATH } from '../src/host/stop-bridge.ts'
+import { antigravityProbeOf, installStopBridge, STOP_COOKIE, STOP_DISCOVERY_SEGMENTS, STOP_PATH } from '../src/host/stop-bridge.ts'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
@@ -252,17 +252,22 @@ test('The routing knob reads loosely: the factory is this host, a wrapped field 
   assert.equal(dispatchHostOf({ dispatchHost: 42 }), 'dsh')
 })
 
-test('The factory routing arms nothing: no door, no token, a register that answers nothing', () => {
+test('The factory routing starts inert (no door, no token) and arms lazily on first external register', async () => {
   for (const config of [undefined, { dispatchHost: 'dsh' }]) {
+    const root = mkdtempSync(join(tmpdir(), 'sw-lazy-bridge-'))
     const bridge = installStopBridge(fakeContext({}).ctx, config)
     try {
-      assert.equal(bridge.portOf(), undefined, 'no listener is bound')
-      assert.equal(bridge.token, '', 'no credential is minted')
-      bridge.register('conv-x', join(tmpdir()), 'c-1', 'n-x')
-      assert.equal(bridge.portOf(), undefined, 'a registration through the inert seat still arms nothing')
-      bridge.dispose()
+      assert.equal(bridge.portOf(), undefined, 'no listener is bound before any external registration')
+      assert.equal(bridge.token, '', 'no credential is minted before any external registration')
+      bridge.register('conv-x', root, 'c-1', 'n-x')
+      await until(() => bridge.portOf() !== undefined && existsSync(join(root, ...STOP_DISCOVERY_SEGMENTS)), 'lazy arm binds port and writes discovery file')
+      assert.ok(bridge.token.length > 0, 'token is minted when lazily armed')
+      const discovery = JSON.parse(readFileSync(join(root, ...STOP_DISCOVERY_SEGMENTS), 'utf8'))
+      assert.equal(discovery.port, bridge.portOf())
+      assert.equal(discovery.token, bridge.token)
     } finally {
       bridge.dispose()
+      rmSync(root, { recursive: true, force: true })
     }
   }
 })

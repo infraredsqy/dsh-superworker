@@ -24,6 +24,12 @@ export interface DispatchRequest {
    */
   readonly model?: string;
   /**
+   * Which harness opens this session (e.g. `dsh`, `antigravity`). Resolved in order: call override >
+   * node layer > cycle layer > project layer; absent when unset everywhere so the driving host uses
+   * its own default.
+   */
+  readonly host?: string;
+  /**
    * The drill switch was on for this call: the call is made and its result is reported, but no session
    * may actually be opened. Absent means off (the ordinary state).
    */

@@ -39,13 +39,13 @@
  *   That road is error-aware: the notice a knock carries may name why the
  *   upstream round ended (`terminationReason`), and an `ERROR` — the one word
  *   the cross-harness probes read as transient (roadmap B5) — walks a bounded
- *   recovery chain before the line gives up on that host: re-dispatch the same
- *   cell after a backoff wait, a bounded number of times; then switch through
- *   the configured fallback models, one each; then open the cell on this host's
- *   own DSH adapter. Every other word — the budget gate `TERMINAL_CUSTOM_HOOK`,
- *   `MAX_INVOCATIONS`, an unknown word — is observed in the log and judged
- *   plainly, never retried: a cell whose round was cut by a gate must not be
- *   driven into that gate again and again.
+ *   same-host recovery chain before the cell gives up on that host: re-dispatch
+ *   the same cell after a backoff wait, a bounded number of times; then switch
+ *   through the configured fallback models on that same host, one each; then
+ *   stop cleanly in place with no cross-host fallback. Every other word — the
+ *   budget gate `TERMINAL_CUSTOM_HOOK`, `MAX_INVOCATIONS`, an unknown word — is
+ *   observed in the log and judged plainly, never retried: a cell whose round
+ *   was cut by a gate must not be driven into that gate again and again.
  *
  * The relay never throws into the event bus: a refused trigger logs one line
  * and the panel's button reports its own refusal to the reader.
@@ -168,23 +168,31 @@ export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceR
   const config = relayConfigs.get(ctx)
   const launchCommand = antigravityLaunchCommandOf(config)
   const approvalHandling = antigravityApprovalHandlingOf(config)
-  const adapter = dispatchHostOf(config) === 'antigravity'
-    ? antigravityAdapterOf({
-        workspaceRoot,
-        ...(bridge?.adapterDeps === undefined ? {} : { deps: bridge.adapterDeps }),
-        ...(launchCommand === undefined ? {} : { launchCommand }),
-        approvalHandling,
-        /* The preflight's warning lines are the host's log: structured, one line each, warn level. */
-        logWarn: (line) => logLineOf(ctx, 'warn', line),
-      })
-    : dshAdapterOf(ctx, sessionId, workspaceRoot, (session, cycle) => remember(session, workspaceRoot, cycle))
+  let agAdapter: ReturnType<typeof antigravityAdapterOf> | undefined
+  let dshAdapter: ReturnType<typeof dshAdapterOf> | undefined
+  const agOf = () => (agAdapter ??= antigravityAdapterOf({
+    workspaceRoot,
+    ...(bridge?.adapterDeps === undefined ? {} : { deps: bridge.adapterDeps }),
+    ...(launchCommand === undefined ? {} : { launchCommand }),
+    approvalHandling,
+    /* The preflight's warning lines are the host's log: structured, one line each, warn level. */
+    logWarn: (line) => logLineOf(ctx, 'warn', line),
+  }))
+  const dshOf = () => (dshAdapter ??= dshAdapterOf(ctx, sessionId, workspaceRoot, (session, cycle) => remember(session, workspaceRoot, cycle)))
   return {
     dispatch: async (request) => {
-      const opened = await adapter.open(request)
-      if (opened.host === 'antigravity') {
-        bridge?.register(opened.sessionId ?? '', workspaceRoot, request.cycle ?? '', request.node ?? '')
+      const targetHost = request.host !== undefined && request.host.length > 0 ? request.host : dispatchHostOf(config)
+      if (targetHost === 'antigravity') {
+        const opened = await agOf().open(request)
+        if (opened.host === 'antigravity') {
+          bridge?.register(opened.sessionId ?? '', workspaceRoot, request.cycle ?? '', request.node ?? '')
+        }
+        return opened
       }
-      return opened
+      if (targetHost === 'dsh') {
+        return dshOf().open(request)
+      }
+      throw new Error(`unsupported dispatch host "${targetHost}" (this host supports "dsh" and "antigravity")`)
     },
   }
 }
@@ -207,19 +215,6 @@ function dispatchHandleOf(ctx: Context, sessionId: SessionId, workspaceRoot: str
     pluginsDir: shippedPluginsDir(),
     ...(disabledPlugins.length > 0 ? { disabledPlugins } : {}),
   })
-}
-
-/**
- * The executor of the last resort: the DSH adapter, whatever the routing knob
- * says — the recovery chain's fallback road opens a spent cell on this host.
- * The sessions it mints are remembered in this relay's table exactly as a
- * routed dispatch's are, so their turn ends trigger the same judge.
- */
-function dshExecutorOf(ctx: Context, sessionId: SessionId, workspaceRoot: string): Executor {
-  return {
-    dispatch: async (request) =>
-      dshAdapterOf(ctx, sessionId, workspaceRoot, (session, cycle) => remember(session, workspaceRoot, cycle)).open(request),
-  }
 }
 
 /** What a dispatch receipt carries once a session is really out. */
@@ -463,7 +458,15 @@ export async function judgeExternalStop(
   }
   if (reason === undefined) return 'wait'
   if (!retriable || node === undefined || node.length === 0) return 'wait'
-  if (dispatchHostOf(relayConfigs.get(ctx)) !== 'antigravity') return 'wait'
+  let configuredHost: string | undefined
+  try {
+    const reading = await dispatchHandleOf(ctx, sessionId, root).config.get('host', { node })
+    if (typeof reading.value === 'string' && reading.value.length > 0) configuredHost = reading.value
+  } catch {
+    /* A missing node/cycle reading falls back to the driving host setting below. */
+  }
+  const effectiveHost = configuredHost ?? dispatchHostOf(relayConfigs.get(ctx))
+  if (effectiveHost !== 'antigravity') return 'wait'
   return recoverCell(ctx, sessionId, root, cycle, node, summary)
 }
 
@@ -476,21 +479,20 @@ function realDelay(ms: number): Promise<void> {
 }
 
 /**
- * The bounded recovery chain one errored cell walks, one stage per notice:
+ * The bounded same-host recovery chain one errored cell walks, one stage per notice:
  *
  * 1. `antigravityErrorRetryLimit` re-dispatches on the model the cell already had, each preceded
  *    by an `antigravityErrorBackoffMs` wait — the transient environment's chance to heal;
  * 2. then each route of `antigravityFallbackModels`, in order, one attempt each, same wait ahead;
- * 3. then the cell falls back to this host's own DSH adapter, with no wait — a host switch, not
- *    another bet on the failing environment.
+ * 3. once that chain is spent, the cell stops in place (`'wait'`) with no cross-host fallback —
+ *    preserving the node's assigned host contract for human intervention.
  *
  * The per-cell ledger is what bounds the chain *across* notices: each stage spends one counter,
  * and a spent counter never comes back, so a persistently broken upstream is re-dispatched at
- * most `limit + models.length` times per cell, ever — after that the fallback road is all that
- * runs, and it is retried only by the poll's own low cadence. Every stage goes through the
- * engine's `conductor.dispatch` (the same marks a routed dispatch leaves), and the dead session's
- * claim comes down first through the engine's own retry verb — the one that exists for exactly
- * this: a session that died with the cell still in its hand.
+ * most `limit + models.length` times per cell, ever. Every stage goes through the engine's
+ * `conductor.dispatch` (the same marks a routed dispatch leaves), and the dead session's claim
+ * comes down first through the engine's own retry verb — the one that exists for exactly this:
+ * a session that died with the cell still in its hand.
  */
 async function recoverCell(
   ctx: Context,
@@ -540,20 +542,9 @@ async function recoverCell(
   logLineOf(
     ctx,
     'warn',
-    `dispatch relay recovery ${cellLabel}: antigravity recovery spent (${limit} same-model retries, ${spent.modelIndex}/${models.length} fallback models; terminationReason=${RETRYABLE_TERMINATION_REASON}${summary}) — falling back to this host's own adapter`,
+    `dispatch relay recovery ${cellLabel}: antigravity recovery spent (${limit} same-model retries, ${spent.modelIndex}/${models.length} fallback models; terminationReason=${RETRYABLE_TERMINATION_REASON}${summary}) — stopping on this host with no cross-host fallback`,
   )
-  return chained(async () => {
-    try {
-      const handle = dispatchHandleOf(ctx, sessionId, root, dshExecutorOf(ctx, sessionId, root))
-      await handle.ledger.cycles.retry(cycle, node, { drop: true })
-      await handle.conductor.dispatch({ cycle, node })
-      logLineOf(ctx, 'info', `dispatch relay recovery ${cellLabel}: opened on this host's own adapter`)
-      return 'settled'
-    } catch (error) {
-      logLineOf(ctx, 'warn', `dispatch relay recovery ${cellLabel}: the local fallback refused — ${messageOf(error)}`)
-      return 'refused'
-    }
-  })
+  return 'wait'
 }
 
 /**

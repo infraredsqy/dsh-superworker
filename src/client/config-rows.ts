@@ -367,6 +367,12 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     caption: 'config.row.model.caption',
     kind: 'model',
   },
+  host: {
+    key: 'host',
+    name: 'config.row.host.name',
+    caption: 'config.row.host.caption',
+    kind: 'text',
+  },
   max_agents: {
     key: 'max_agents',
     name: 'config.row.max_agents.name',
@@ -457,7 +463,7 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
 }
 
 /** The frequent rows of the project page, in the order readers meet them. */
-export const PROJECT_COMMON_KEYS: readonly string[] = ['model', 'parallel', 'when_shelved', 'max_agents']
+export const PROJECT_COMMON_KEYS: readonly string[] = ['model', 'host', 'parallel', 'when_shelved', 'max_agents']
 
 /** The code kit's own knobs, in the order readers meet them; the kit switch leads. */
 export const KIT_KNOB_KEYS: readonly string[] = ['code', 'test_tier', 'doc_sync']
@@ -469,7 +475,7 @@ export const PROJECT_REVIEW_KEYS: readonly string[] = ['node_review_rounds', 'on
 export const PROJECT_SETTINGS_KEYS: readonly string[] = ['worktree_mode', 'answer']
 
 /** The frequent rows of a line's page, in the order readers meet them. */
-export const LINE_COMMON_KEYS: readonly string[] = ['model', 'parallel', 'when_shelved']
+export const LINE_COMMON_KEYS: readonly string[] = ['model', 'host', 'parallel', 'when_shelved']
 
 /** The caption under unregistered keys: the key name is already in the name cell, so this only says who judges the value. */
 const UNREGISTERED_CAPTION: WordKey = 'config.unregistered-caption'
@@ -489,6 +495,12 @@ const KNOWN_LINE_ROWS: Readonly<Record<string, ConfigRow>> = {
     name: 'config.line.row.model.name',
     caption: 'config.line.row.model.caption',
     kind: 'model',
+  },
+  host: {
+    key: 'host',
+    name: 'config.line.row.host.name',
+    caption: 'config.line.row.host.caption',
+    kind: 'text',
   },
   parallel: {
     key: 'parallel',

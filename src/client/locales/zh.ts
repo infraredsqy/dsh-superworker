@@ -470,6 +470,8 @@ export const zh = {
   'config.row.split_line_threshold.caption': '改动过的源码文件达到该行数才触发拆分评估',
   'config.row.model.name': '管线默认模型',
   'config.row.model.caption': '本项目各管线会话使用的模型，留空则沿用 DSH 自己的默认模型',
+  'config.row.host.name': '默认执行宿主',
+  'config.row.host.caption': '本项目各管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则由当前驱动宿主负责',
   /* The line category's rows: the engine's own line-layer knobs, then the kit's, the per-node
    * review's and the plugin knobs a line may carry — the knobs keep the names the project rows use,
    * and speak these captions under the picker. */
@@ -479,6 +481,8 @@ export const zh = {
   'config.line.row.parallel.caption': '该管线同时执行的最大节点与会话数量，留空则继承项目或全局配置',
   'config.line.row.model.name': '指定模型',
   'config.line.row.model.caption': '该管线会话使用的模型，留空则继承项目配置',
+  'config.line.row.host.name': '指定宿主',
+  'config.line.row.host.caption': '该管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则继承项目配置',
   /* The route control's one non-route choice: a line inherits the project's route, and the project's
    * own layer inherits whatever DSH itself opens a session with. */
   'config.model.inherit': '继承项目配置',
