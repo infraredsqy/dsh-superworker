@@ -740,6 +740,23 @@ const GROUPS = {
         ],
         "group": "cycle",
         "summary": "Take a node signal out of the way (retries): rewrite it as pending, or --drop to leave no ticket at all"
+      },
+      {
+        "word": "rm",
+        "prog": "cycle rm",
+        "description": "Remove one or more unstarted cycles from `state.json` (all-or-nothing batch). Refuses any cycle holding nodes, carrying walked `path` history, or already `archived`. Colored-but-unstarted nodes return to `unassigned`, `current` is cleared if pointed at a removed cycle, and removed ids may be reused.",
+        "positionals": [
+          {
+            "name": "id",
+            "metavar": "id",
+            "required": true,
+            "nargs": "+",
+            "help": "Cycle id(s) to remove"
+          }
+        ],
+        "options": [],
+        "group": "cycle",
+        "summary": "Remove unstarted cycle(s) from state.json"
       }
     ]
   },

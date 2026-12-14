@@ -330,6 +330,7 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 | --- | --- | --- |
 | `ledger.cycles.create` | `create(input)` | 立一条线；`id` 必带，没写的键一个都不落 |
 | `ledger.cycles.start` | `start(input)` | 立线、把开线节点染进 `nodes` 子图、钉住其中就绪的（点名已交付的节点当场拒下，线也不立——与 `attach` 同一判定）；同时写 state.json 顶层的 `current` 默认线指针 |
+| `ledger.cycles.remove` | `remove(ids)` | 批量摘除未开跑的线（`cycle rm`，一把锁全落或全不落）：任一目标手里握着节点、走过步（`path` 非空）或已 `archived` 则整批拒绝；未开跑的染色节点回到 `unassigned`，若 `current` 指向被删线则一并清掉，随后清扫对应的 `signals/<id>/`、`meta/launch/<id>/` 与 `meta/routes/<id>.json`；被删 id 允许重用 |
 | `ledger.cycles.attach` | `attach(id, nodes)` | 把节点染进这条线的 `nodes` 子图（收编 `unassigned`；对已归档线染色即显式解除归档）；点名已交付（`completed`）的节点当场拒下——与 `start` 同一判定；一个未完成节点同一时刻只归属一条线，一批是一次写入、要么整批落、要么一个字节都不落 |
 | `ledger.cycles.pause` | `pause(id)` | 写上显式暂停位：不再认领、不再开会话（在手的照常结算）。幂等 |
 | `ledger.cycles.resume` | `resume(id)` | 摘掉暂停位。幂等 |

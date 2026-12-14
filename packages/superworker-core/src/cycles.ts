@@ -1,7 +1,8 @@
+import { join } from 'node:path';
 import { acceptedLayers, BUILTIN_KNOBS, parseConfigValue, resolveConfig } from './config.ts';
 import { nowSeconds } from './clock.ts';
 import { RecordError } from './errors.ts';
-import { unlinkWithRetry } from './fs-helpers.ts';
+import { rmDirWithRetry, unlinkWithRetry } from './fs-helpers.ts';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio.ts';
 import { assertLedgerInitialized } from './initledger.ts';
 import type {
@@ -15,7 +16,7 @@ import type {
   CyclesNamespace,
 } from './ledger.ts';
 import { withLedgerLock } from './ledgerlock.ts';
-import { recordPaths, signalPath, startedMarkerPath, type RecordPaths } from './paths.ts';
+import { launchDir, recordPaths, routeSessionPath, signalPath, startedMarkerPath, type RecordPaths } from './paths.ts';
 import type {
   CycleHolding,
   CyclePolicies,
@@ -217,15 +218,31 @@ export function defaultRunningCycle(cycles: readonly CycleRecord[]): DefaultRunn
   return { kind: 'several', ids: running.map((record) => String(record.id)) };
 }
 
+/** Whether a line id is a single safe path segment for cleaning per-cycle directories and route files. */
+function isSafeCycleSegment(id: string): boolean {
+  return id !== '' && id !== '.' && id !== '..' && !id.includes('/') && !id.includes('\\');
+}
+
+/** Whether a line has no colored subgraph, no active claims, and no walked history. */
+export function isEmptyCycle(record: CycleRecord): boolean {
+  return (
+    cycleNodesOf(record).length === 0 &&
+    cycleHoldingIds(record).length === 0 &&
+    (!Array.isArray(record.path) || record.path.length === 0)
+  );
+}
+
 /**
  * The default-line pointer of one state.json reading: the top-level `current` key, a line id. Absent,
- * empty, or naming a line that is not on the record all read as "no pointer" — the fallback derivation
- * answers instead, so a hand-edited or half-merged pointer can never blackhole the unnamed reading.
+ * empty, naming a line that is not on the record, or naming an empty line (no subgraph, no claims, no
+ * walked history) all read as "no pointer" — the fallback derivation answers instead, so a hand-edited,
+ * half-merged, or emptied pointer can never blackhole the unnamed reading.
  */
 export function defaultCycleId(ledger: StateLedger): string | null {
   const pointer = ledger.data['current'];
   if (typeof pointer !== 'string' || pointer === '') return null;
-  return ledger.cycles.some((record) => record.id === pointer) ? pointer : null;
+  const record = ledger.cycles.find((r) => r.id === pointer);
+  return record !== undefined && !isEmptyCycle(record) ? pointer : null;
 }
 
 /**
@@ -641,6 +658,9 @@ export function dropNodeFromCycles(ledger: StateLedger, nodeId: string): string[
     if (coloredChanged) setNodes(record, keptColored);
     if (heldChanged) setHolding(record, keptHeld);
     if (pathChanged) record.path = keptPath;
+    if (ledger.data['current'] === record.id && isEmptyCycle(record)) {
+      delete ledger.data['current'];
+    }
     record.updated_at = nowSeconds();
     changed.push(String(record.id ?? ''));
   }
@@ -979,6 +999,65 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
           await writeState(ledger);
         }
         return viewOf(record);
+      });
+    },
+
+    async remove(ids: string | readonly string[]): Promise<CycleRecord[]> {
+      const raw = typeof ids === 'string' ? [ids] : [...ids];
+      const wanted: string[] = [];
+      const seen = new Set<string>();
+      for (const id of raw) {
+        if (id === '' || seen.has(id)) continue;
+        seen.add(id);
+        wanted.push(id);
+      }
+      if (wanted.length === 0) {
+        throw new Error('remove needs at least one cycle id; nothing was changed.');
+      }
+      return mutate(async (ledger) => {
+        const { nodes: graph } = await readNodeTable(paths);
+        const targets: CycleRecord[] = [];
+        for (const id of wanted) {
+          const record = cycleRecordOrRefuse(paths, ledger, id);
+          const held = cycleHoldingIds(record);
+          if (held.length > 0) {
+            throw new Error(
+              `cycle "${id}" is currently holding ${held.map(short).join(', ')} ` +
+                '-- close or drop its claims first; nothing was changed.',
+            );
+          }
+          const path = Array.isArray(record.path) ? record.path : [];
+          if (path.length > 0) {
+            throw new Error(
+              `cycle "${id}" has walked ${path.length} step(s) (history cannot be removed); nothing was changed.`,
+            );
+          }
+          if (cycleArchived(record, graph)) {
+            throw new Error(
+              `cycle "${id}" is archived (a milestone cannot be removed); nothing was changed.`,
+            );
+          }
+          targets.push(record);
+        }
+        const removed = targets.map((record) => viewOf(record));
+        const targetSet = new Set(wanted);
+        for (let index = ledger.cycles.length - 1; index >= 0; index -= 1) {
+          const id = ledger.cycles[index]?.id;
+          if (typeof id === 'string' && targetSet.has(id)) {
+            ledger.cycles.splice(index, 1);
+          }
+        }
+        if (typeof ledger.data['current'] === 'string' && targetSet.has(ledger.data['current'])) {
+          delete ledger.data['current'];
+        }
+        await writeState(ledger);
+        for (const id of wanted) {
+          if (!isSafeCycleSegment(id)) continue;
+          await rmDirWithRetry(join(paths.signalsDir, id));
+          await rmDirWithRetry(launchDir(paths, id));
+          await unlinkWithRetry(routeSessionPath(paths, id));
+        }
+        return removed;
       });
     },
 

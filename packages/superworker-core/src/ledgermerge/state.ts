@@ -11,8 +11,8 @@
  *   machines coloring different work into one line is two claims, not a disagreement.
  * - legacy `status` keys left by older records are dropped on merge rather than conflicting, and so are the
  *   retired `tags` keys.
- * - line entries are never deleted: neither side's engine has a command that deletes one, so an absent entry is
- *   "this side never had it" and it comes back (`propagateDelete` off).
+ * - line deletions propagate: one side removing an unstarted line (`cycle rm`) while the other leaves it
+ *   alone drops it, and removing vs editing it is a delete-vs-edit conflict (`propagateDelete` on).
  */
 
 import {
@@ -45,6 +45,7 @@ export function mergeState(
         key: 'cycles',
         resolveEntry: mergeCycle,
         indexOf: indexCycles,
+        propagateDelete: true,
         asList: true,
       },
     ],

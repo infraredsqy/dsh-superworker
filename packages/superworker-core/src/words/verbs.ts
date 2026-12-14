@@ -453,6 +453,18 @@ export const cycleRenameVerb = run("cycle rename", async (call) => {
   return { stdout: `RENAMED: "${record.id}" → "${record.title}"` };
 });
 
+export const cycleRmVerb = run("cycle rm", async (call) => {
+  const { positionals, superworker } = call;
+  const ids = (positionals[0] ?? []).filter((id) => id !== '');
+  if (ids.length === 0) {
+    return refuse('cycle rm names at least one cycle id. Nothing was changed.', EXIT.refused);
+  }
+  const removed = await superworker.ledger.cycles.remove(ids);
+  return {
+    stdout: removed.map((record) => `REMOVED: cycle "${record.id}"`).join('\n'),
+  };
+});
+
 export const cycleListVerb = run("cycle list", async (call) => {
   const { superworker, root } = call;
   const cycles = await superworker.ledger.cycles.list();

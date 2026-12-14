@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { isRecordError } from '../src/errors';
 import { open } from '../src/open';
+import { answer } from '../src/words/router';
 
 /**
  * The cycle command surface: creating, starting, coloring, pause/resume, claim exclusion, path and
@@ -570,5 +571,110 @@ describe('one id spelling: blanks around an id read the same everywhere', () => 
     expect(shown.nodes).toEqual([base.id]);
     const info = await superworker.ledger.dag.info(dependent.id);
     expect(info.depends_on).toEqual([{ id: base.id, title: 'named by both sides' }]);
+  });
+});
+
+describe('empty-cycle default pointer and cycle rm', () => {
+  it('removing the only node of a started cycle clears current so unnamed plan does not stop_pipeline', async () => {
+    const node = await superworker.ledger.dag.add({ title: 'only node' });
+    await superworker.ledger.cycles.start({ id: 'ghost', title: 'started', nodes: [node.id] });
+    expect((await superworker.ledger.cycles.current())?.id).toBe('ghost');
+
+    await superworker.ledger.dag.remove(node.id);
+    expect(await superworker.ledger.cycles.current()).toBeNull();
+    const state = JSON.parse(readFileSync(join(root, '.superworker', 'state.json'), 'utf8')) as {
+      current?: string;
+    };
+    expect('current' in state).toBe(false);
+
+    const plan = await superworker.conductor.next();
+    expect(plan.action).toBe('ask_user');
+  });
+
+  it('a hand-crafted current pointer to an empty cycle falls back to the running cycle', async () => {
+    const runningNode = await superworker.ledger.dag.add({ title: 'active work' });
+    await superworker.ledger.cycles.start({ id: 'active', title: 'Active', nodes: [runningNode.id] });
+    await superworker.ledger.cycles.create({ id: 'empty-shell', title: 'Empty' });
+
+    const statePath = join(root, '.superworker', 'state.json');
+    const state = JSON.parse(readFileSync(statePath, 'utf8')) as { current?: string };
+    state.current = 'empty-shell';
+    writeFileSync(statePath, JSON.stringify(state, null, 2), 'utf8');
+
+    expect((await superworker.ledger.cycles.current())?.id).toBe('active');
+    const plan = await superworker.conductor.next();
+    expect(plan.action).toBe('dispatch');
+  });
+
+  it('cycle rm removes unstarted cycles, returns colored nodes to unassigned, clears current, cleans sidecars, and allows id reuse', async () => {
+    const coloredNode = await superworker.ledger.dag.add({ title: 'colored but unstarted' });
+    await superworker.ledger.cycles.create({ id: 'draft', title: 'Draft' });
+    await superworker.ledger.cycles.attach('draft', [coloredNode.id]);
+
+    const sigDir = join(root, '.superworker', 'signals', 'draft');
+    const launchDir = join(root, '.superworker', 'meta', 'launch', 'draft');
+    const routeFile = join(root, '.superworker', 'meta', 'routes', 'draft.json');
+    mkdirSync(sigDir, { recursive: true });
+    mkdirSync(launchDir, { recursive: true });
+    mkdirSync(dirname(routeFile), { recursive: true });
+    writeFileSync(join(sigDir, `${coloredNode.id}.json`), '{}', 'utf8');
+    writeFileSync(join(launchDir, 'prompt.txt'), 'hi', 'utf8');
+    writeFileSync(routeFile, '{}', 'utf8');
+
+    // Point current at draft to verify current cleanup too.
+    const statePath = join(root, '.superworker', 'state.json');
+    const before = JSON.parse(readFileSync(statePath, 'utf8')) as { current?: string };
+    before.current = 'draft';
+    writeFileSync(statePath, JSON.stringify(before, null, 2), 'utf8');
+
+    const res = await answer(['cycle', 'rm', 'draft'], { root });
+    expect(res.code ?? 0).toBe(0);
+    expect(res.stdout).toContain('REMOVED: cycle "draft"');
+
+    expect((await superworker.ledger.cycles.list()).map((c) => c.id)).toEqual([]);
+    const after = JSON.parse(readFileSync(statePath, 'utf8')) as { current?: string };
+    expect('current' in after).toBe(false);
+    expect(existsSync(sigDir)).toBe(false);
+    expect(existsSync(launchDir)).toBe(false);
+    expect(existsSync(routeFile)).toBe(false);
+
+    const listed = await superworker.ledger.dag.list();
+    expect(listed.find((n) => n.id === coloredNode.id)?.unassigned).toBe(true);
+
+    // Reusing the removed id succeeds cleanly.
+    const recreated = await superworker.ledger.cycles.create({ id: 'draft', title: 'Draft 2' });
+    expect(recreated.id).toBe('draft');
+  });
+
+  it('cycle rm is atomic across a batch and refuses holding, walked, or archived cycles', async () => {
+    const n1 = await superworker.ledger.dag.add({ title: 'held node' });
+    const n2 = await superworker.ledger.dag.add({ title: 'walked node' });
+    const n3 = await superworker.ledger.dag.add({ title: 'archived node' });
+
+    await superworker.ledger.cycles.create({ id: 'clean-a' });
+    await superworker.ledger.cycles.create({ id: 'clean-b' });
+    await superworker.ledger.cycles.start({ id: 'held', nodes: [n1.id] });
+
+    await superworker.ledger.cycles.start({ id: 'walked', nodes: [n2.id] });
+    await superworker.ledger.cycles.close('walked', { node: n2.id, result: 'failed' });
+
+    await superworker.ledger.cycles.start({ id: 'archived', nodes: [n3.id] });
+    await superworker.ledger.dag.setStatus(n3.id, 'completed');
+    await superworker.ledger.cycles.close('archived', { node: n3.id, result: 'completed' });
+
+    // Batch with one bad id removes nothing.
+    await expect(superworker.ledger.cycles.remove(['clean-a', 'missing'])).rejects.toThrow('not found');
+    expect((await superworker.ledger.cycles.list()).some((c) => c.id === 'clean-a')).toBe(true);
+
+    // Refuses holding, walked, archived (including in a batch with clean-a).
+    await expect(superworker.ledger.cycles.remove(['clean-a', 'held'])).rejects.toThrow('currently holding');
+    await expect(superworker.ledger.cycles.remove(['clean-a', 'walked'])).rejects.toThrow('walked');
+    await expect(superworker.ledger.cycles.remove(['clean-a', 'archived'])).rejects.toThrow('archived');
+    expect((await superworker.ledger.cycles.list()).some((c) => c.id === 'clean-a')).toBe(true);
+
+    // Batch of two clean cycles removes both in one write.
+    const removed = await superworker.ledger.cycles.remove(['clean-a', 'clean-b']);
+    expect(removed.map((c) => c.id)).toEqual(['clean-a', 'clean-b']);
+    expect((await superworker.ledger.cycles.list()).some((c) => c.id === 'clean-a' || c.id === 'clean-b')).toBe(false);
   });
 });

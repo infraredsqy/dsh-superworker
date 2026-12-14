@@ -357,6 +357,14 @@ export interface CycleHolder {
 export interface CyclesNamespace {
   create(input: CycleCreateInput): Promise<CycleRecord>;
   start(input: CycleStartInput): Promise<CycleRecord>;
+  /**
+   * Remove one or more unstarted lines from `state.json` (batch all-or-nothing under one lock):
+   * refuses if any target is holding a node, has walked any step (`path` non-empty), or is `archived`.
+   * Any colored-but-unstarted nodes return to `unassigned`; `current` is cleared if it pointed to a
+   * removed line; sidecar directories (`signals/<id>/`, `meta/launch/<id>/`, `meta/routes/<id>.json`)
+   * are cleaned after the ledger write; removed ids may be reused.
+   */
+  remove(ids: string | readonly string[]): Promise<CycleRecord[]>;
   rename(id: string, title: string): Promise<CycleRecord>;
   /**
    * Color nodes into one line's subgraph (the word `cycle add`): explicit ownership, exclusive per

@@ -1532,3 +1532,43 @@ describe('a top-level own key named __proto__ stays in the merge result', () => 
     expect(landed['__proto__']).toEqual(proto);
   });
 });
+
+describe('cycles propagate deletion on merge', () => {
+  const cycle = (id: string, title: string) => ({
+    id,
+    title,
+    holding: [] as string[],
+    path: [] as unknown[],
+    created_at: '2026-02-01T00:00:00Z',
+    updated_at: '2026-02-01T00:00:00Z',
+  });
+
+  it('one side removes a cycle while the other leaves it alone -> dropped from result', async () => {
+    const base = JSON.stringify({ cycles: [cycle('draft', 'Draft'), cycle('keep', 'Keep')] }, null, 2);
+    const ours = JSON.stringify({ cycles: [cycle('keep', 'Keep')] }, null, 2);
+    const theirs = JSON.stringify({ cycles: [cycle('draft', 'Draft'), cycle('keep', 'Keep')] }, null, 2);
+    const run1 = await run({ base, ours, theirs, path: '.superworker/state.json' });
+    expect(run1.code).toBe(0);
+    const merged = JSON.parse(run1.oursBytes.toString('utf8')) as { cycles: { id: string }[] };
+    expect(merged.cycles.map((c) => c.id)).toEqual(['keep']);
+  });
+
+  it('both sides remove the same cycle -> dropped from result', async () => {
+    const base = JSON.stringify({ cycles: [cycle('draft', 'Draft')] }, null, 2);
+    const ours = JSON.stringify({ cycles: [] }, null, 2);
+    const theirs = JSON.stringify({ cycles: [] }, null, 2);
+    const run1 = await run({ base, ours, theirs, path: '.superworker/state.json' });
+    expect(run1.code).toBe(0);
+    const merged = JSON.parse(run1.oursBytes.toString('utf8')) as { cycles: { id: string }[] };
+    expect(merged.cycles).toEqual([]);
+  });
+
+  it('one side removes a cycle while the other edits it -> delete vs edit conflict', async () => {
+    const base = JSON.stringify({ cycles: [cycle('draft', 'Draft')] }, null, 2);
+    const ours = JSON.stringify({ cycles: [] }, null, 2);
+    const theirs = JSON.stringify({ cycles: [cycle('draft', 'Edited Draft')] }, null, 2);
+    const run1 = await run({ base, ours, theirs, path: '.superworker/state.json' });
+    expect(run1.code).toBe(1);
+    expect(run1.stderr).toContain('<deleted on this side>');
+  });
+});

@@ -513,9 +513,10 @@ export function indexBy(
  *
  * A key only one side has is taken whole from that side — there is no field on the other side to compare.
  *
- * `propagateDelete` decides **what an absence means**. With it off (lines, instructions) an absence is "this side
- * never had it": the entry comes back, because neither side's engine has a command that deletes it, so reviving it
- * costs nothing. With it on (the graph: `ledger.dag.remove` is a command a person really uses) base decides:
+ * `propagateDelete` decides **what an absence means**. With it off (the anonymous `by-entry` fallback) an
+ * absence is "this side never had it": the entry comes back, because the generic driver cannot know whether
+ * the record's owner has a delete command, so reviving it costs nothing. With it on (the graph, lines, and
+ * instructions: `dag rm`, `cycle rm`, `instruction rm`) base decides:
  *
  *   base has it, one side deleted it, the other left it alone   -> deleted (not in the result)
  *   base has it, one side deleted it, the other edited it       -> a conflict (delete vs edit)
