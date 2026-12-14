@@ -27,7 +27,7 @@ You are the **conductor** for this node: concrete edits and checks are handled b
 | `checkpoint` | Runs | Completes the loop and close-out, then stops for user's "continue" (see [`docs/close-and-handoff.md`](docs/close-and-handoff.md)) |
 | `auto` | Runs | Relays automatically; stop after settling and let the host open the next session. Escalate only on stuck loops or conflicting requirements |
 
-- **`checkpoint` and `auto` nodes must never call `ask_user_question`**: when uncertain, pick the option closest to intent and log the choice and rationale under "Autonomous decisions" in `run.md`. `manual` nodes have no such restriction.
+- **`checkpoint` and `auto` nodes must never call interactive user-question tools (do not pause to ask the user)**: when uncertain, pick the option closest to intent and log the choice and rationale under "Autonomous decisions" in `run.md`. `manual` nodes have no such restriction.
 - See [`docs/conduct-state.md`](docs/conduct-state.md) for confirmation points and derived stop gates.
 
 ### Weight (`weight`)

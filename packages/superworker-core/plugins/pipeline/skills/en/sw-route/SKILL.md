@@ -36,7 +36,7 @@ Write in a crisp, professional specification register rather than prose. Choose 
 
 1. Read `shared/superworker/philosophy.md`; communicate with the user following `shared/superworker/talking.md` (one question at a time, all four elements, terminology matched to `config get answer`).
 2. Read the project's `docs/` and relevant specifications.
-3. **Cold-start initialization**: if the current workspace does not have a `.superworker/` record yet, run `superworker init` first (confirm the target workspace root with the user first if the request points to a subfolder) before reading or writing the graph.
+3. **Cold-start initialization**: if the current workspace does not have a `.superworker/` record yet, run `init` first (confirm the target workspace root with the user first if the request points to a subfolder) before reading or writing the graph.
 4. **When creating or modifying the graph** (skip for pure queries):
    - Run `config describe` (add `--all` to also inspect inactive knobs) to read every active knob's legal values, current value, source layer, and `guides:` absolute paths in one shot; whenever detailed knob semantics are needed, read the guide path returned under `guides:`.
    - **On first entry to a workspace for graph design**, compare directory traits (e.g., code repository and build setup vs. writing, research, or general office workspace) against the current readings from `config describe`. If clearly mismatched, propose an adjustment to the user and write via `config set` only after they confirm.

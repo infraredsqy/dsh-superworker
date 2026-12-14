@@ -36,7 +36,7 @@ disable-model-invocation: true
 
 1. 读 `shared/superworker/philosophy.md`；与用户沟通遵守 `shared/superworker/talking.md`（每次一个问题、四要素齐全、术语层级按 `config get answer`）。
 2. 读项目 `docs/` 与相关规格文档。
-3. **首次冷启动初始化**：若当前工作区还没有 `.superworker/` 台账，先执行 `superworker init` 初始化（若用户意图落在子目录且工作区位置有歧义，先向用户确认目录），再继续读图或建图。
+3. **首次冷启动初始化**：若当前工作区还没有 `.superworker/` 台账，先执行 `init` 初始化（若用户意图落在子目录且工作区位置有歧义，先向用户确认目录），再继续读图或建图。
 4. **建图或改图时**（纯查图跳过）：
    - 运行 `config describe`（需要一并查看未激活旋钮时加 `--all`），一次读齐当前工作区所有生效旋钮的合法取值、当前值、来源层与 `guides:` 绝对路径；需要某项旋钮的详细语义时，按 `guides:` 返回的对应指南路径读取。
    - **首次进入工作区建图时**，核对目录特征（例如是否包含代码仓库与构建配置，抑或属于文案、科研或通用办公目录）与 `config describe` 返回的当前配置是否明显错配；若明显错配，向用户提议调整，由用户拍板后执行 `config set` 写入。
