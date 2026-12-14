@@ -12,8 +12,11 @@ import { asNumber, asText, bound, messageOf } from './reading.ts'
 import { REWORK_MARKER, verbRefused } from './verbs.ts'
 /* ── The sidecar control plane: the stable discovery file and the roads it opens. ── */
 
-/** Where the installed Antigravity plugin's sidecar keeps its data directory, under the machine's home. */
-const SIDECAR_DATA_SEGMENTS = ['.gemini', 'config', 'plugins', 'antigravity-superworker', 'data'] as const
+/** Where Antigravity's hosted plugin writes `PLUGIN_DATA`, under the machine's home. */
+const HOSTED_SIDECAR_DATA_SEGMENTS = ['.gemini', 'antigravity', 'plugin_data', 'antigravity-superworker'] as const
+
+/** Legacy/standalone data directory under the installed plugin tree, under the machine's home. */
+const LEGACY_SIDECAR_DATA_SEGMENTS = ['.gemini', 'config', 'plugins', 'antigravity-superworker', 'data'] as const
 
 /** The discovery file's name, as the sidecar writes it atomically at startup and removes at exit. */
 const SIDECAR_DISCOVERY_FILE = 'sidecar-discovery.json'
@@ -49,9 +52,13 @@ export type SidecarDiscovery =
       readonly detail: string
     }
 
-/** The discovery file's path: the caller's explicit file when named, else the plugin's data directory under the home. */
-function sidecarDiscoveryPath(home: string, discoveryFile?: string): string {
-  return discoveryFile ?? joinUnder(home, [...SIDECAR_DATA_SEGMENTS, SIDECAR_DISCOVERY_FILE])
+/** Candidate discovery file paths: the caller's explicit file when named, else hosted `plugin_data` then legacy `data/`. */
+function sidecarDiscoveryPaths(home: string, discoveryFile?: string): readonly string[] {
+  if (discoveryFile !== undefined) return [discoveryFile]
+  return [
+    joinUnder(home, [...HOSTED_SIDECAR_DATA_SEGMENTS, SIDECAR_DISCOVERY_FILE]),
+    joinUnder(home, [...LEGACY_SIDECAR_DATA_SEGMENTS, SIDECAR_DISCOVERY_FILE]),
+  ]
 }
 
 /** Whether one `/health` body is this sidecar's health envelope: `ok` true, and the file's own pid. */
@@ -68,7 +75,7 @@ function sidecarHealthOk(text: string, pid: number): boolean {
 }
 
 /**
- * Read the sidecar's discovery file and validate it along the chain that leaves no trap open: the
+ * Read one discovery candidate and validate it along the chain that leaves no trap open: the
  * file must parse to the contract's shape, its pid must be a live process, and a `GET /health`
  * bearing the file's token must answer 200 with the envelope's `ok` and *this file's* pid. A file
  * that is absent, unreadable, malformed, pid-dead, or probe-failed is a skip (`no-sidecar`) whose
@@ -78,8 +85,7 @@ function sidecarHealthOk(text: string, pid: number): boolean {
  * gate is auth, so a call that cannot authenticate is answered with the error and the fix, never
  * by quietly re-opening the session on the undocumented hub channel.
  */
-export async function discoverSidecar(deps: AntigravityDeps, discoveryFile?: string): Promise<SidecarDiscovery> {
-  const path = sidecarDiscoveryPath(deps.homedir(), discoveryFile)
+async function probeSidecarAt(deps: AntigravityDeps, path: string): Promise<SidecarDiscovery> {
   let parsed: Record<string, unknown>
   try {
     parsed = JSON.parse(await deps.readText(path)) as Record<string, unknown>
@@ -165,6 +171,30 @@ export async function discoverSidecar(deps: AntigravityDeps, discoveryFile?: str
     }
   }
   return { ok: true, sidecar: { path, protocolVersion, pid, port, token, startedAt } }
+}
+
+/**
+ * Discover the live Antigravity superworker sidecar across the hosted `plugin_data` location and
+ * the legacy/standalone plugin `data/` location. Returns immediately on a live sidecar or an auth
+ * refusal (`sidecar-unauthorized`); falls through `no-sidecar` skips so a stale file in one place
+ * does not shadow a live sidecar in the other.
+ */
+export async function discoverSidecar(deps: AntigravityDeps, discoveryFile?: string): Promise<SidecarDiscovery> {
+  let lastSkip: SidecarDiscovery | undefined
+  for (const path of sidecarDiscoveryPaths(deps.homedir(), discoveryFile)) {
+    const verdict = await probeSidecarAt(deps, path)
+    if (verdict.ok || verdict.code === 'sidecar-unauthorized') return verdict
+    if (lastSkip === undefined || !verdict.detail.startsWith('no readable sidecar discovery file')) {
+      lastSkip = verdict
+    }
+  }
+  return (
+    lastSkip ?? {
+      ok: false,
+      code: 'no-sidecar',
+      detail: 'no readable sidecar discovery file — the hub road proceeds',
+    }
+  )
 }
 
 /** One sidecar control-plane call: the bearer header rides on every route, as the contract demands. */

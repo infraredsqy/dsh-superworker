@@ -155,9 +155,18 @@ const sidecarBody = (port, overrides = {}) => ({
   ...overrides,
 })
 
-/** Lay one sidecar discovery file into the plugin data dir; raw text when a case needs a broken file. */
+/** Lay one sidecar discovery file into the legacy plugin data dir; raw text when a case needs a broken file. */
 function writeSidecar(home, port, overrides) {
   const dataDir = join(home, '.gemini', 'config', 'plugins', 'antigravity-superworker', 'data')
+  mkdirSync(dataDir, { recursive: true })
+  const path = join(dataDir, 'sidecar-discovery.json')
+  writeFileSync(path, typeof overrides === 'string' ? overrides : JSON.stringify(sidecarBody(port, overrides)))
+  return path
+}
+
+/** Lay one sidecar discovery file into Antigravity's hosted PLUGIN_DATA dir. */
+function writeHostedSidecar(home, port, overrides) {
+  const dataDir = join(home, '.gemini', 'antigravity', 'plugin_data', 'antigravity-superworker')
   mkdirSync(dataDir, { recursive: true })
   const path = join(dataDir, 'sidecar-discovery.json')
   writeFileSync(path, typeof overrides === 'string' ? overrides : JSON.stringify(sidecarBody(port, overrides)))
@@ -857,6 +866,46 @@ test('A discovery file without a usable token, or a 401 from the control plane, 
     assert.ok(!stopped.ok && stopped.code === 'verb-refused' && stopped.detail.includes('sidecar-auth:'), 'stop answers the auth refusal too')
     const status = await antigravityAdapterOf({ workspaceRoot: root, deps: mismatch.deps }).status({ sessionId: 'sc-9' })
     assert.ok(!status.ok && status.code === 'verb-refused' && status.detail.includes('sidecar-auth:'), 'status answers the auth refusal too')
+  } finally {
+    place.restore()
+  }
+})
+
+test('Sidecar discovery checks hosted plugin_data first, falls through stale skips to legacy, and surfaces auth refusals immediately', async () => {
+  const place = alivePlace()
+  try {
+    const { root } = worktreeOf(place.home)
+
+    // 1. Live hosted plugin_data discovery succeeds on its own.
+    const hostedPath = writeHostedSidecar(place.home, 15)
+    const hostedOnly = rig({ home: place.home, pidAlive: (pid) => pid === 15, map: sidecarMap(15) })
+    const hostedReceipt = await antigravityAdapterOf({ workspaceRoot: root, deps: hostedOnly.deps }).open({ cycle: 'c1', node: 'n1', prompt: 'first instruction' })
+    assert.deepEqual(hostedReceipt, { sessionId: 'sc-1', host: 'antigravity' })
+    assert.equal(hostedOnly.calls.some((call) => call.url.startsWith('http://127.0.0.1:15/')), true)
+
+    // 2. When both hosted and legacy are live, hosted plugin_data wins (pid 15 on port 15).
+    writeSidecar(place.home, 16)
+    const bothLive = rig({ home: place.home, pidAlive: (pid) => pid === 15 || pid === 16, map: sidecarMap(15) })
+    const winnerReceipt = await antigravityAdapterOf({ workspaceRoot: root, deps: bothLive.deps }).open({ cycle: 'c1', node: 'n1', prompt: 'first instruction' })
+    assert.deepEqual(winnerReceipt, { sessionId: 'sc-1', host: 'antigravity' })
+    assert.equal(bothLive.calls.every((call) => call.url.startsWith('http://127.0.0.1:15/')), true)
+
+    // 3. Dead pid in hosted plugin_data falls through to a live legacy sidecar (pid 18 on port 18).
+    writeHostedSidecar(place.home, 17, { pid: 17 })
+    writeSidecar(place.home, 18, { pid: 18 })
+    const fallback = rig({ home: place.home, pidAlive: (pid) => pid === 18, map: sidecarMap(18) })
+    const fallbackReceipt = await antigravityAdapterOf({ workspaceRoot: root, deps: fallback.deps }).open({ cycle: 'c1', node: 'n1', prompt: 'first instruction' })
+    assert.deepEqual(fallbackReceipt, { sessionId: 'sc-1', host: 'antigravity' })
+    assert.equal(fallback.calls.every((call) => call.url.startsWith('http://127.0.0.1:18/')), true)
+
+    // 4. Auth refusal in hosted plugin_data stops immediately without falling through to legacy.
+    writeHostedSidecar(place.home, 19, { token: '' })
+    const authBlocked = rig({ home: place.home, pidAlive: () => true, map: sidecarMap(18) })
+    await assert.rejects(
+      antigravityAdapterOf({ workspaceRoot: root, deps: authBlocked.deps }).open({ cycle: 'c1', node: 'n1', prompt: 'first instruction' }),
+      (error) => error.message.startsWith('sidecar-auth:') && error.message.includes(hostedPath),
+    )
+    assert.equal(authBlocked.calls.length, 0)
   } finally {
     place.restore()
   }
