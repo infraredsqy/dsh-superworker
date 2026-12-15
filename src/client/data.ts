@@ -73,13 +73,13 @@ export interface PanelPort {
   /** Write one project setting; it always lands on this project's layer. */
   setConfig(sessionId: string, workspaceRoot: string, key: string, value: string): Promise<Outcome>
   /** Take one project setting off this project's layer, so the wider layer (or the host's own default) shows through. */
-  unsetConfig(sessionId: string, workspaceRoot: string, key: string): Promise<Outcome>
+  unsetConfig(sessionId: string, workspaceRoot: string, key: string, host: string): Promise<Outcome>
   /** What one line can see: the chain named at that line, its own policies included. */
   readLineConfig(sessionId: string, workspaceRoot: string, cycle: string): Promise<SuperworkerConfigReading>
   /** Write one setting onto one line's layer. */
   setLineConfig(sessionId: string, workspaceRoot: string, cycle: string, key: string, value: string): Promise<Outcome>
   /** Take one setting off one line's layer, letting the next layer show through. */
-  unsetLineConfig(sessionId: string, workspaceRoot: string, cycle: string, key: string): Promise<Outcome>
+  unsetLineConfig(sessionId: string, workspaceRoot: string, cycle: string, key: string, host: string): Promise<Outcome>
   /** The machine layer alone: the person's own defaults, before any project states anything. */
   readGlobalConfig(sessionId: string, workspaceRoot: string): Promise<SuperworkerConfigReading>
   /** Write one setting onto the machine layer. */
@@ -275,10 +275,10 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   dropSpark: ['sessionId', 'workspaceRoot', 'id'],
   readConfig: ['sessionId', 'workspaceRoot'],
   setConfig: ['sessionId', 'workspaceRoot', 'key', 'value'],
-  unsetConfig: ['sessionId', 'workspaceRoot', 'key'],
+  unsetConfig: ['sessionId', 'workspaceRoot', 'key', 'host'],
   readLineConfig: ['sessionId', 'workspaceRoot', 'cycle'],
   setLineConfig: ['sessionId', 'workspaceRoot', 'cycle', 'key', 'value'],
-  unsetLineConfig: ['sessionId', 'workspaceRoot', 'cycle', 'key'],
+  unsetLineConfig: ['sessionId', 'workspaceRoot', 'cycle', 'key', 'host'],
   readGlobalConfig: ['sessionId', 'workspaceRoot'],
   setGlobalConfig: ['sessionId', 'workspaceRoot', 'key', 'value'],
   unsetGlobalConfig: ['sessionId', 'workspaceRoot', 'key'],
@@ -432,7 +432,7 @@ const PANEL_FACE = {
   unsetConfig: {
     endpoint: 'unsetConfig',
     unfold: 'refuse',
-    args: (sessionId: string, workspaceRoot: string, key: string) => ({ sessionId, workspaceRoot, key }),
+    args: (sessionId: string, workspaceRoot: string, key: string, host: string) => ({ sessionId, workspaceRoot, key, host }),
   },
   readLineConfig: {
     endpoint: 'readLineConfig',
@@ -447,7 +447,7 @@ const PANEL_FACE = {
   unsetLineConfig: {
     endpoint: 'unsetLineConfig',
     unfold: 'refuse',
-    args: (sessionId: string, workspaceRoot: string, cycle: string, key: string) => ({ sessionId, workspaceRoot, cycle, key }),
+    args: (sessionId: string, workspaceRoot: string, cycle: string, key: string, host: string) => ({ sessionId, workspaceRoot, cycle, key, host }),
   },
   readGlobalConfig: {
     endpoint: 'readGlobalConfig',

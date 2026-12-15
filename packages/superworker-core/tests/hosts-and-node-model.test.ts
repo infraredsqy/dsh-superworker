@@ -48,10 +48,11 @@ describe('node-level opaque model resolution', () => {
       await sw.config.set('model', { antigravity: 'flash_lite' }, { node: n2.id });
       const p2Node = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n2.id, host: 'antigravity' });
       expect(p2Node.model).toBe('flash_lite');
-      // ...and the node's own map replaces the line's whole: it does not name dsh, so that host reads
-      // the machine's own default rather than inheriting a route the node meant for the other harness.
+      // ...and the node's entry is laid on the line's host by host: it speaks for antigravity alone, so
+      // dsh keeps the route the line gave it. One host naming one model is not a statement about the
+      // other hosts, which is the whole reason the cell is keyed that way.
       const p2NodeDsh = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n2.id, host: 'dsh' });
-      expect(p2NodeDsh.model).toBe('env/model');
+      expect(p2NodeDsh.model).toBe('zhipu/glm-5.3-flash');
 
       // n3 still inherits the cycle's dsh entry
       const p3 = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n3.id });

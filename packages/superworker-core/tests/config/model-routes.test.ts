@@ -156,6 +156,132 @@ describe('`config set model` speaks one host at a time', () => {
   });
 });
 
+describe('a route map is laid on host by host, never as one whole cell', () => {
+  it('a narrower layer naming one host leaves every other host on the wider layer\'s answer', async () => {
+    const { root } = await makeProject();
+    try {
+      seedCycle(root, 'c1');
+      const sw = open(root, { drivingHost: 'dsh' });
+      await sw.config.set('model', { dsh: 'ollama/qwen3-4b' }, { project: true });
+      // The line states the other harness and says nothing about dsh.
+      await answer(['config', 'set', 'model', 'hydrogen', '--host', 'antigravity', '--cycle', 'c1'], {
+        root,
+        drivingHost: 'dsh',
+      });
+      /* The reading at the line is the merge, host by host: the line's antigravity entry wins where it
+       * speaks, and dsh keeps the project's route. Stating one harness's model is not a statement about
+       * the others — the failure this rules out is a line silently dropping the project's default for
+       * the harness it did not mention. */
+      expect((await sw.config.get('model', { cycle: 'c1' })).value).toEqual({
+        dsh: 'ollama/qwen3-4b',
+        antigravity: 'hydrogen',
+      });
+      // And the cell that lands on the line is the line's own statement alone: the write did not copy
+      // the project's map onto the line, so a project edited later still reaches this line.
+      expect((await sw.ledger.cycles.show('c1')).policies).toEqual({ model: { antigravity: 'hydrogen' } });
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  it('switching a line\'s host back keeps what the wider layer said for that host', async () => {
+    const { root } = await makeProject();
+    try {
+      seedCycle(root, 'c1');
+      const sw = open(root, { drivingHost: 'dsh' });
+      await sw.config.set('model', { dsh: 'ollama/qwen3-4b' }, { project: true });
+      const node = (await sw.ledger.dag.add({ title: 'one node' })).id;
+      await sw.ledger.cycles.hold('c1', node);
+      // A line that runs on the other harness, with only that host's entry stated.
+      await sw.config.set('host', 'antigravity', { cycle: 'c1' });
+      await sw.config.set('model', { antigravity: 'hydrogen' }, { cycle: 'c1' });
+      // Routed at antigravity: its own entry.
+      expect((await sw.conductor.dispatchPreview({ cycle: 'c1', node })).model).toBe('hydrogen');
+      // The cell is switched back to dsh — the line still states nothing for it, so the project answers.
+      await sw.config.unset('host', { cycle: 'c1' });
+      expect((await sw.conductor.dispatchPreview({ cycle: 'c1', node })).model).toBe('ollama/qwen3-4b');
+    } finally {
+      cleanup(root);
+    }
+  });
+});
+
+describe('the two ways one write reaches a host-keyed cell', () => {
+  it('takes a whole map as JSON, which is the road a reader editing one entry uses', async () => {
+    const { root } = await makeProject();
+    try {
+      seedCycle(root, 'c1');
+      // Exactly what the settings page sends: the cell it read back, with one entry changed. A map is
+      // not one host's route and must not be wrapped as one — that would store the JSON as a route.
+      const res = await answer(
+        ['config', 'set', 'model', JSON.stringify({ dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }), '--cycle', 'c1'],
+        { root, drivingHost: 'dsh' },
+      );
+      expect(res.code).toBe(0);
+      expect((await open(root).config.get('model', { cycle: 'c1' })).value).toEqual({
+        dsh: 'zhipu/glm-5.3-flash',
+        antigravity: 'hydrogen',
+      });
+      // A whole map already names its hosts, so an explicit `--host` beside it is refused rather than
+      // silently ignored: one of the two spellings has to go.
+      const both = await answer(
+        ['config', 'set', 'model', JSON.stringify({ dsh: 'a/b' }), '--host', 'dsh', '--cycle', 'c1'],
+        { root, drivingHost: 'dsh' },
+      );
+      expect(both.code).not.toBe(0);
+      expect(both.stderr).toContain('--host');
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  it('a write never absorbs the wider layers it inherited, so a later project edit still reaches the line', async () => {
+    const { root } = await makeProject();
+    try {
+      seedCycle(root, 'c1');
+      const sw = open(root, { drivingHost: 'dsh' });
+      await sw.config.set('model', { dsh: 'project/first' }, { project: true });
+      // The line states one host. Reading the chain here rather than the layer's own cell would have
+      // copied `project/first` onto the line — and the project's later edit would never arrive.
+      await answer(['config', 'set', 'model', 'hydrogen', '--host', 'antigravity', '--cycle', 'c1'], {
+        root,
+        drivingHost: 'dsh',
+      });
+      expect((await sw.ledger.cycles.show('c1')).policies).toEqual({ model: { antigravity: 'hydrogen' } });
+      // The project changes its dsh route; the line, which never stated one, follows it.
+      await sw.config.set('model', { dsh: 'project/second' }, { project: true });
+      expect((await sw.config.get('model', { cycle: 'c1' })).value).toEqual({
+        dsh: 'project/second',
+        antigravity: 'hydrogen',
+      });
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  it('`config unset model --host` drops one host and leaves the others stated', async () => {
+    const { root } = await makeProject();
+    try {
+      seedCycle(root, 'c1');
+      const sw = open(root, { drivingHost: 'dsh' });
+      await sw.config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }, { cycle: 'c1' });
+      const res = await answer(['config', 'unset', 'model', '--host', 'antigravity', '--cycle', 'c1'], {
+        root,
+        drivingHost: 'dsh',
+      });
+      expect(res.code).toBe(0);
+      // The other host's route is still stated on this layer: clearing one harness's model is not a
+      // statement about the rest.
+      expect((await sw.ledger.cycles.show('c1')).policies).toEqual({ model: { dsh: 'zhipu/glm-5.3-flash' } });
+      // Dropping the last entry takes the cell itself off the layer, so the wider one shows through.
+      await answer(['config', 'unset', 'model', '--host', 'dsh', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
+      expect((await sw.ledger.cycles.show('c1')).policies).toEqual({});
+    } finally {
+      cleanup(root);
+    }
+  });
+});
+
 describe('the doctor names the two model shapes', () => {
   /** Lay a project with one held node and a line, so `modelChecks` has cells to judge. */
   async function seeded(): Promise<{ root: string; node: string }> {

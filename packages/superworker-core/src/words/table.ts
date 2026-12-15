@@ -1512,6 +1512,13 @@ const GROUPS = {
           },
           {
             "flags": [
+              "--host"
+            ],
+            "metavar": "HOST",
+            "help": "For a host-keyed knob (`model`), drop only this host's entry: the other hosts keep the routes they were given",
+          },
+          {
+            "flags": [
               "--project"
             ],
             "metavar": "PROJECT",

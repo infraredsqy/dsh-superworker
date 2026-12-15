@@ -1024,12 +1024,18 @@ export function routeOfHost(entry: ConfigEntry | undefined, host: string): strin
 }
 
 /**
- * The `model` cell this host's route should be written into, as the engine's JSON spelling: one host's
- * entry laid on the map the layer already states, every other host's entry kept as it is. A write from
- * this panel therefore never erases what another host's cell was given.
+ * The `model` value this host's route should be written as: **this host's entry alone**, in the
+ * engine's JSON spelling.
+ *
+ * Only the one entry, deliberately. The engine lays a written map onto the layer's *own* cell host by
+ * host, so an entry this layer already stated for another host survives, and an entry it never
+ * stated keeps following the layer below. Sending the whole map back — which is what the row's
+ * reading happens to hold, since a reading is the merged chain — would copy every inherited entry
+ * onto this layer, and the layer would stop following a project whose routes change later. That is
+ * the same "an extra write nobody meant" trap, one layer over.
  */
-export function withRouteOfHost(entry: ConfigEntry | undefined, host: string, route: string): string {
-  return JSON.stringify({ ...routeMapOf(entry), [host]: route })
+export function withRouteOfHost(host: string, route: string): string {
+  return JSON.stringify({ [host]: route })
 }
 
 /**
@@ -1039,6 +1045,32 @@ export function withRouteOfHost(entry: ConfigEntry | undefined, host: string, ro
  */
 export function routesOfferableFor(host: string): boolean {
   return host === LOCAL_HOST
+}
+
+/**
+ * Whether a `model` row is overridden **for one host** on the page's own layer: that host's entry is
+ * stated on the layer the page edits, and not inherited from below.
+ *
+ * The plain {@link overriddenOn} question — "is this row's value from this page's layer" — is the
+ * wrong one for a host-keyed cell. The layer may hold entries for other hosts while stating nothing
+ * about this one, and a reset offered there would drop every entry at once (it takes the whole cell
+ * off). Asking per host is what makes the row's own reset mean "this host goes back to following the
+ * layer below", which is the only promise that button can keep.
+ */
+export function routeStatedOn(
+  entry: ConfigEntry | undefined,
+  scope: ConfigScope,
+  host: string,
+  globalEntry?: ConfigEntry | undefined,
+): boolean {
+  if (entry === undefined) return false
+  if (scope === 'line' ? entry.layer !== 'cycle' : entry.layer !== 'project') return false
+  const held = routeOfHost(entry, host)
+  if (held.length === 0) return false
+  /* The project page's own global rule (`overriddenOn`): an entry identical to the machine layer's is
+   * the machine's word showing through, not this project's, and it carries no reset. */
+  if (scope === 'project' && globalEntry !== undefined && routeOfHost(globalEntry, host) === held) return false
+  return true
 }
 
 /**

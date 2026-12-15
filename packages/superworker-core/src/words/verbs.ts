@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobInForce, knobSpecs, mootOf, routeForHostOf, type ConfigLayer, type ConfigLayerName, type KnobSpec } from '../config';
+import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobInForce, knobSpecs, layerValuesOf, mootOf, routeForHostOf, type ConfigLayer, type ConfigLayerName, type ConfigRouteMap, type KnobSpec } from '../config';
 import { MISSING_CODE_HINT } from '../doctor';
 import { readNodeTable } from '../graph';
 import type { DagAddManyRow, LedgerMigrateOptions, NodeSummary } from '../ledger';
@@ -1054,6 +1054,34 @@ const shownValue = (value: unknown): string => {
   return pyScalar(value);
 };
 
+/**
+ * A whole route map spelled as JSON on the command line, moved into the map it stands for; `null`
+ * when the word is not one.
+ *
+ * One host's route is also a legal word and may contain slashes and spaces, so the test is narrow on
+ * purpose: only text that starts with `{` and parses to an object of non-empty string routes is a
+ * map. Everything else is one host's route, which is what `--host` names. This is the road a caller
+ * takes when it already holds a whole map — the shape `config get model` prints without `--host`.
+ */
+function routeMapText(raw: string): ConfigRouteMap | null {
+  const text = raw.trim();
+  if (!text.startsWith('{')) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const out: Record<string, string> = {};
+  for (const [host, route] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof route !== 'string' || route.trim().length === 0) return null;
+    if (host.trim().length === 0) return null;
+    out[host] = route;
+  }
+  return Object.keys(out).length === 0 ? null : out;
+}
+
 function targetLayer(values: Record<string, any>): { layer: string; at: ConfigLayer } {
   if (values.global === true) return { layer: 'global', at: { global: true } };
   if (values.cycle !== undefined) return { layer: 'cycle', at: { cycle: values.cycle } };
@@ -1125,15 +1153,45 @@ export const configSetVerb = run("config set", async (call) => {
   const host = typeof values.host === 'string' && values.host !== '' ? values.host : io.drivingHost;
   const kind = await knobKindOf(root, io, key);
   if (kind === 'routes') {
+    /* The value may arrive two ways, and they mean the same thing:
+     *
+     * - one host's route — `config set model zhipu/glm-5.3-flash --host dsh` — laid onto the map the
+     *   layer already states;
+     * - a whole map as JSON — `{"dsh":"a/b","antigravity":"hydrogen"}` — for a caller that holds the
+     *   map already (the shape `config get model` prints, and the road a hand edit takes).
+     *
+     * The read is the *layer's own* cell (`layerValuesOf`), never the chain's reading: taking the chain
+     * here would copy the project's whole map onto the line, and the line would stop following a
+     * project whose routes change later. */
+    const whole = routeMapText(raw);
+    if (whole !== null) {
+      /* A map already names its hosts, so an explicitly named `--host` has nothing left to say and the
+       * two spellings would fight. The resolved default is not that: it is this harness standing in
+       * for an absent flag, and it never overrides a map that says more than the flag could. */
+      const namedHost = typeof values.host === 'string' && values.host !== '' ? values.host : '';
+      if (namedHost !== '') {
+        throw new Error(
+          `config set ${key} took a whole map and --host ${namedHost} together: a map already names its ` +
+            'hosts, so the flag has nothing left to say. Drop one of the two.',
+        );
+      }
+      await superworker.config.set(key, whole, target.at);
+      const reading = await superworker.config.get(key, target.at);
+      return {
+        stdout:
+          `CONFIG: ${key} = ${shownValue(whole)} (written to ${layerLabel(target.layer, values.cycle, values.node)})\n` +
+          `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${layerLabel(reading.source, values.cycle, values.node)})`,
+      };
+    }
     if (host === undefined || host === '') {
       throw new Error(
         `config set ${key} needs the host this route belongs to: pass --host <name> ` +
           '(a route is a word only the host that serves it can read, so one value cannot stand for every host)',
       );
     }
-    const held = (await superworker.config.get(key, target.at)).value;
+    const held = (await layerValuesOf(root, target.at, { homeDir: io.homeDir }))[key];
     const map: Record<string, string> = {};
-    if (held !== null && typeof held === 'object' && !Array.isArray(held)) {
+    if (held !== null && held !== undefined && typeof held === 'object' && !Array.isArray(held)) {
       for (const [name, route] of Object.entries(held as Record<string, unknown>)) {
         if (typeof route === 'string') map[name] = route;
       }
@@ -1159,9 +1217,34 @@ export const configSetVerb = run("config set", async (call) => {
 });
 
 export const configUnsetVerb = run("config unset", async (call) => {
-  const { values, superworker } = call;
+  const { values, io, superworker, root } = call;
   const key = call.at(0)!;
   const target = targetLayer(values);
+  /* A host-keyed knob is taken off one host at a time when `--host` names one: dropping the *whole*
+   * cell would erase the other hosts' routes as well, and a reader clearing one harness's model would
+   * silently unroute the rest. The layer's own cell is read and rewritten with that one entry gone;
+   * with no `--host` (and nothing but this harness standing in, which is not a statement) the whole
+   * cell goes, which is what "take this setting off this layer" means for a cell that names no host. */
+  const namedHost = typeof values.host === 'string' && values.host !== '' ? values.host : '';
+  if (namedHost !== '' && (await knobKindOf(root, io, key)) === 'routes') {
+    const held = (await layerValuesOf(root, target.at, { homeDir: io.homeDir }))[key];
+    if (held !== null && held !== undefined && typeof held === 'object' && !Array.isArray(held)) {
+      const kept: Record<string, string> = {};
+      for (const [name, route] of Object.entries(held as Record<string, unknown>)) {
+        if (name !== namedHost && typeof route === 'string') kept[name] = route;
+      }
+      /* The last host's entry going leaves an empty cell, and an empty map is a hand edit with no
+       * meaning to honour (`parseRouteMap` refuses `{}`) — so the cell itself comes off the layer. */
+      if (Object.keys(kept).length === 0) await superworker.config.unset(key, target.at);
+      else await superworker.config.set(key, kept, target.at);
+      const after = await superworker.config.get(key, target.at);
+      return {
+        stdout:
+          `CONFIG: ${key}[${namedHost}] dropped from ${layerLabel(target.layer, values.cycle, values.node)}\n` +
+          `CONFIG: effective ${key} = ${shownValue(after.value)} (from ${layerLabel(after.source, values.cycle, values.node)})`,
+      };
+    }
+  }
   await superworker.config.unset(key, target.at);
   const reading = await superworker.config.get(key, target.at);
   return {

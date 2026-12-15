@@ -105,9 +105,12 @@ export type ConfigRouteMap = Readonly<Record<string, string>>;
 /**
  * A setting value: word, number, true/false, or a host-keyed route map (the one `routes` kind).
  *
- * A route map is a value like the rest — one cell of one layer — and it travels the chain as a whole:
- * a narrower layer's map replaces a wider one's rather than merging into it, so "the route in force"
- * is always one layer's own statement about the hosts it names, never a blend of two layers' guesses.
+ * A route map is one cell of one layer, but it does not travel the chain as a whole: the `routes` kind
+ * reads per host, so the value in force is the layers' maps laid one on another with the narrower
+ * layer winning **for each host separately** (`chainValues`). One layer naming the host it cares about
+ * therefore never silences a wider layer's answer for the hosts it did not mention — which is the
+ * whole point of keying by host: a harness's route is that harness's business, and stating one is not
+ * a statement about the rest.
  */
 export type ConfigValue = string | number | boolean | ConfigRouteMap;
 
@@ -270,7 +273,7 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
     // nor the project states a route. A free-word cell has no vocabulary to fall back into (`assertDefault`).
     default: null,
     layers: ['node', 'cycle', 'project'],
-    summary: "which model the sessions this node or line opens use, per host: a map of host name to that host's own route, so a project naming both a local model and a remote one never hands one host the other's word (resolves node > cycle > project, and a call's own --model wins over it); a host the map does not name opens on that host's own default, which is the only thing one host may say about another",
+    summary: "which model the sessions this node or line opens use, per host: a map of host name to that host's own route, so a project naming both a local model and a remote one never hands one host the other's word. The map is laid on host by host (node > cycle > project): a narrower layer stating one host leaves every other host on the wider layer's entry, so stating a model for one harness never silences the inherited default for another. Only a host no layer names opens on that host's own default, which is the only thing one host may say about another; a call's own --model wins over the whole chain",
   },
   host: {
     kind: 'word',
@@ -922,10 +925,42 @@ async function chainValues(
   }
   for (const [layer, values] of stated) {
     for (const [key, value] of Object.entries(values)) {
-      out[key] = { value, source: layer };
+      /* A `routes` cell is keyed by host, and its entries are not interchangeable: a narrower layer
+       * naming one host says nothing about the others. So it is laid on host by host — the narrower
+       * layer's entry wins where it speaks, and every host it does not mention keeps the answer the
+       * wider layer already gave. Reading a whole cell as one unit would make "the line routes its
+       * sessions to another harness" silently drop the project's default for this one, which is the
+       * trap keying by host exists to remove.
+       *
+       * `source` stays the layer that spoke *last*, not each host's own origin: it is one word for
+       * one cell, and it means "this is the narrowest layer with something to say here". A caller
+       * asking about one host reads that host's route out of the merged value (`routeForHostOf`);
+       * a caller asking which layer to attribute it to is asking a question this one word cannot
+       * answer per host, and no current reader asks it. */
+      const spec = specs[key];
+      const merged = spec !== undefined && spec.kind === 'routes'
+        ? mergeRoutes(out[key]?.value, value)
+        : null;
+      out[key] = merged === null ? { value, source: layer } : { value: merged, source: layer };
     }
   }
   return out;
+}
+
+/**
+ * Two `routes` cells laid one on another, the narrower (`over`) winning host by host: every host the
+ * narrower cell names takes its route, and every host it leaves out keeps what the wider cell said.
+ * `null` when the pair is not two route maps to merge — the caller then lays the value whole, which is
+ * how a legacy bare-string cell and the factory default both travel.
+ *
+ * A legacy bare string on the wider side is not a map and cannot be keyed for another host, so it is
+ * left to `routeForHostOf`'s own rule: merging it here would have to guess which host it belonged to,
+ * and the one host it does belong to is the one reading the record.
+ */
+function mergeRoutes(wider: ConfigValue | null | undefined, over: ConfigValue): ConfigRouteMap | null {
+  if (typeof over !== 'object' || over === null) return null;
+  if (wider !== null && wider !== undefined && (typeof wider !== 'object' || wider === null)) return null;
+  return { ...(wider ?? {}), ...over };
 }
 
 /** The chain one named layer asks for: reading up to `global` stops at the machine layer, up to `project` takes both wide layers, and the two narrow layers add themselves on top. */
@@ -972,12 +1007,42 @@ export async function withNodeLayer(
   );
   const out: Record<string, ConfigReading> = { ...readings };
   for (const [key, value] of Object.entries(stated)) {
-    out[key] = { value, source: 'node' };
+    /* The same host-by-host lay the chain makes (`chainValues`): a node naming one host leaves the
+     * other hosts on whatever the line or the project said for them. */
+    const spec = specs[key];
+    const merged = spec !== undefined && spec.kind === 'routes' ? mergeRoutes(out[key]?.value, value) : null;
+    out[key] = merged === null ? { value, source: 'node' } : { value: merged, source: 'node' };
   }
   return out;
 }
 
 // ── writing: one layer at a time ────────────────────────────────────────────
+
+/**
+ * One layer's own cell for every knob it states, and nothing inherited.
+ *
+ * The chain reads (`resolveConfig`, `get`, `list`) answer "the value in force"; a host-keyed cell
+ * also has to be written back without absorbing its wider layers, or `config set model X --host h`
+ * would copy the project's whole map onto the line and freeze it there — the line would then stop
+ * following a project edited later. So a read-modify-write of one cell reads the cell, not the chain.
+ *
+ * A layer that states nothing, or cannot be read, answers an empty table: this is the write side's
+ * preparatory read, and the write itself is where a missing node or line is refused.
+ */
+export async function layerValuesOf(
+  root: string,
+  at: ConfigLayer,
+  options: ConfigResolutionOptions = {},
+): Promise<Record<string, ConfigValue>> {
+  const paths = recordPaths(root);
+  const specs = await specsFor(root, options);
+  const point = layerPointOf(at, 'set');
+  if (point.layer === 'cycle') {
+    const record = await cycleRecordOf(paths, point.cycle);
+    return cycleLayerValues(record.policies, specs);
+  }
+  return readLayerValues(layerPathOf(paths, point, options), specs, point.layer);
+}
 
 /** The read-change-write of one layer file as a whole document: unknown keys are kept as they are, and a document that is not an object is rewritten as an empty table. */
 async function writeLayerFile(path: string, key: string, stored: ConfigValue | null): Promise<void> {

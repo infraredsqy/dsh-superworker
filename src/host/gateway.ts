@@ -534,8 +534,9 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * would be a one-way door.
    * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
    */
-  async unsetConfig(sessionId: SessionId, workspaceRoot: string, key: string): Promise<RecordOutcome> {
-    return this.#superworker(sessionId, workspaceRoot, ['config', 'unset', key], (root) => root)
+  async unsetConfig(sessionId: SessionId, workspaceRoot: string, key: string, host: string): Promise<RecordOutcome> {
+    const args = host === undefined || host === null || host === '' ? [] : ['--host', host]
+    return this.#superworker(sessionId, workspaceRoot, ['config', 'unset', key, ...args], (root) => root)
   }
 
   /**
@@ -579,8 +580,9 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
    * @param cycle - Which line to clear, by line id.
    */
-  async unsetLineConfig(sessionId: SessionId, workspaceRoot: string, cycle: string, key: string): Promise<RecordOutcome> {
-    return this.#superworker(sessionId, workspaceRoot, ['config', 'unset', key, '--cycle', cycle], (root) => root)
+  async unsetLineConfig(sessionId: SessionId, workspaceRoot: string, cycle: string, key: string, host: string): Promise<RecordOutcome> {
+    const args = host === undefined || host === null || host === '' ? [] : ['--host', host]
+    return this.#superworker(sessionId, workspaceRoot, ['config', 'unset', key, '--cycle', cycle, ...args], (root) => root)
   }
 
   /**

@@ -50,6 +50,7 @@ import {
   PLAIN_NUM_KEYS,
   routeGroupsOf,
   routeOfHost,
+  routeStatedOn,
   routeState,
   routesOfferableFor,
   rowWords,
@@ -125,8 +126,12 @@ type Load = LoadOf<SuperworkerConfigReading>
 /**
  * One write's road: a value onto the scope's layer, or `null` to take the entry off it. The scope
  * hands its own door in, so a row never learns there are two.
+ *
+ * The third argument names the host whose entry a host-keyed round is about (`model`): a reset there
+ * drops that one host's route and leaves every other host's alone. A round that is not keyed by host
+ * passes none, and the whole entry is written or taken off.
  */
-type Write = (key: string, value: string | null) => void
+type Write = (key: string, value: string | null, host?: string) => void
 
 export interface ConfigPaneProps {
   readonly port: PanelPort
@@ -336,21 +341,21 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     })
   }, [afterWrite, locks.active, locks.release, locks.start])
 
-  const writeProject = React.useCallback<Write>((key, next): void => {
+  const writeProject = React.useCallback<Write>((key, next, host): void => {
     send(
       () => next === null
-        ? port.unsetConfig(sessionId, workspaceRoot, key)
+        ? port.unsetConfig(sessionId, workspaceRoot, key, host ?? '')
         : port.setConfig(sessionId, workspaceRoot, key, next),
       [configLockKey('project', null, key)],
       { scope: 'project', line: null },
     )
   }, [port, sessionId, workspaceRoot, send])
 
-  const writeLine = React.useCallback<Write>((key, value): void => {
+  const writeLine = React.useCallback<Write>((key, value, host): void => {
     if (line === null) return
     send(
       () => value === null
-        ? port.unsetLineConfig(sessionId, workspaceRoot, line, key)
+        ? port.unsetLineConfig(sessionId, workspaceRoot, line, key, host ?? '')
         : port.setLineConfig(sessionId, workspaceRoot, line, key, value),
       [configLockKey('line', line, key)],
       { scope: 'line', line },
@@ -940,16 +945,22 @@ function Row(props: {
   const { row, entry, scope } = props
   const noteId = `${props.idPrefix}-${row.key}`
   const words = rowWords(t, row)
-  const overridden = overriddenOn(entry, scope, props.globalEntry)
-  const gate = row.gate
-  const disabled = gate !== undefined || props.dimmed === true
-  const nameClass = overridden ? ' is-override' : ''
-  const pending = props.pending
-  /* A `model` row states one host's route, and which host that is comes from the page: a line's own
+  /* A `model` row states one host's entry, and which host that is comes from the page: a line's own
    * `host` when the line page names one, this panel's own harness otherwise. Only this harness's
    * routes are ever offered as choices — another host's are a vocabulary this product does not serve,
    * so that entry is typed instead of listed. */
   const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope) : LOCAL_HOST
+  /* Whether this row is overridden *for the host it speaks for*. Every other row asks the layer
+   * alone; a host-keyed cell cannot, because the layer may well hold entries for other hosts while
+   * stating nothing about this one — and "reset" there must not be offered, since the button would
+   * drop all of them. */
+  const overridden = row.kind === 'model'
+    ? routeStatedOn(entry, scope, modelHost, props.globalEntry)
+    : overriddenOn(entry, scope, props.globalEntry)
+  const gate = row.gate
+  const disabled = gate !== undefined || props.dimmed === true
+  const nameClass = overridden ? ' is-override' : ''
+  const pending = props.pending
   const offerRoutes = row.kind === 'model' && routesOfferableFor(modelHost) && props.routes.length > 0
   const control = (
     <React.Fragment>
@@ -998,7 +1009,7 @@ function Row(props: {
             className="superworker-cfgreset"
             aria-disabled={pending ? true : undefined}
             aria-busy={pending ? true : undefined}
-            onClick={() => props.write(row.key, null)}
+            onClick={() => props.write(row.key, null, row.kind === 'model' ? modelHost : undefined)}
           >
             {t(scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
           </button>
@@ -1090,13 +1101,14 @@ function ModelPick(props: {
           /* The empty choice is the way off this layer: offered always, spent only when there is
            * something on this layer to take off. */
           if (next === '') {
-            if (props.overridden) props.write(props.row.key, null)
+            if (props.overridden) props.write(props.row.key, null, props.host)
             return
           }
           if (next === held.value) return
-          /* One host's entry is written back onto the whole cell: the map's other hosts keep the words
-           * they were given, so choosing a model here never erases what another harness was assigned. */
-          props.write(props.row.key, withRouteOfHost(props.entry, props.host, next))
+          /* Only this host's entry is written. The engine lays it onto the layer's own cell host by
+           * host, so an entry this layer already stated for another host survives, and one it never
+           * stated keeps following the layer below instead of being frozen here. */
+          props.write(props.row.key, withRouteOfHost(props.host, next))
         }}
       >
         <option value="">{t(props.scope === 'line' ? 'config.model.inherit' : 'config.model.host-default')}</option>
@@ -1143,7 +1155,13 @@ function ModelText(props: {
     if (draft === null) return
     setDraft(null)
     if (draft === held) return
-    props.write(props.row.key, draft.length === 0 ? null : withRouteOfHost(props.entry, props.host, draft))
+    /* Clearing the box takes this one host's entry off, not the whole cell: `props.host` travels with
+     * the unset so the other hosts keep the routes this layer already states for them. */
+    props.write(
+      props.row.key,
+      draft.length === 0 ? null : withRouteOfHost(props.host, draft),
+      draft.length === 0 ? props.host : undefined,
+    )
   }
   return (
     <span className="superworker-pick">

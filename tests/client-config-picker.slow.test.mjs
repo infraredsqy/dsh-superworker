@@ -159,9 +159,17 @@ async function openSettings({ project = projectReading(), line = lineReading(), 
   }
   const record4 = (door, args) => { writes.push([door, ...args]) }
   mounted.port.setConfig = async (_session, _root, key, value) => { record4('set', [key, value]); return { ok: true, text: '' } }
-  mounted.port.unsetConfig = async (_session, _root, key) => { record4('unset', [key]); return { ok: true, text: '' } }
+  /* The host rides along on a host-keyed round and is recorded only when it was actually passed: every
+   * other row's unset carries none, and a stand-in that always appended a word would misreport them. */
+  mounted.port.unsetConfig = async (_session, _root, key, host) => {
+    record4('unset', host === undefined || host === '' ? [key] : [key, host])
+    return { ok: true, text: '' }
+  }
   mounted.port.setLineConfig = async (_session, _root, cycle, key, value) => { record4('set-line', [cycle, key, value]); return { ok: true, text: '' } }
-  mounted.port.unsetLineConfig = async (_session, _root, cycle, key) => { record4('unset-line', [cycle, key]); return { ok: true, text: '' } }
+  mounted.port.unsetLineConfig = async (_session, _root, cycle, key, host) => {
+    record4('unset-line', host === undefined || host === '' ? [cycle, key] : [cycle, key, host])
+    return { ok: true, text: '' }
+  }
   mounted.port.backfillProjectPreset = async (_session, _root, preset) => { record4('backfill', [preset]); return { ok: true, text: '' } }
   /* The completion press spends the host's own backfill road, not the per-key loop: if the port
    * loses the endpoint, the legacy bar writes through the road a factory machine refuses mid-run. */
@@ -907,10 +915,12 @@ test('the project route row offers the host catalogue, grouped by provider, and 
       select.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
     })
     await mounted.settle()
-    // The pick states this host's entry of the layer's host-keyed map: the cell is a map now, so what
-    // lands is the map with one key — the paused panel's own harness — rather than a bare route.
+    /* The pick states this host's entry and only that entry: the engine lays it onto the layer's own
+     * cell host by host, so an entry this layer already held for another host survives and one it never
+     * held keeps following the layer below. Sending the whole merged map back would freeze every
+     * inherited entry here. */
     assert.deepEqual(writes, [['set', 'model', '{"dsh":"zai/glm-5.4"}']],
-      'the pick writes this host\'s route into the host-keyed cell, and nothing else')
+      'the pick writes this host\'s one entry, never the whole map it read')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -932,7 +942,9 @@ test('a route the host no longer advertises keeps its own option, and choosing t
       select.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
     })
     await mounted.settle()
-    assert.deepEqual(writes, [['unset', 'model']], 'the empty choice is the one road off this layer')
+    /* The empty choice takes *this host's* entry off, so the write names the host: dropping the whole
+     * cell would erase the routes this layer states for other harnesses. */
+    assert.deepEqual(writes, [['unset', 'model', 'dsh']], 'the empty choice is this host\'s road off this layer')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
