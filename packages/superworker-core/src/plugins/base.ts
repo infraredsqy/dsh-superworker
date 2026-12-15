@@ -16,6 +16,7 @@ import { withRecordLock, type RecordLockOptions } from '../ledgerlock.ts';
 import { hostCapabilityPath, recordPaths, routeSessionPath } from '../paths.ts';
 import { readRouteSession as readRouteSessionAnchor } from '../sessions.ts';
 import type { CycleRecord, NodeRecord } from '../types.ts';
+import { renderListing, type ListingGroup } from '../listing.ts';
 import { PLUGIN_DECLARATION_NAME } from './scan.ts';
 import type { PluginDeclaration } from './types.ts';
 import {
@@ -101,6 +102,13 @@ export interface PluginBase {
   jsonText(value: unknown, indent?: number): string;
   /** One number as a title or a body writes it: six significant digits, trailing zeros dropped, the fixed spelling wherever it stays readable. */
   numberText(value: number): string;
+  /**
+   * One listing of records as text: each status group's heading with its row count, then the rows
+   * under it, a few cells joined by two spaces. The shape is the engine's one copy (`src/listing.ts`)
+   * rather than each plugin's — `dag list` and `issue list` answer the same question, so a reader
+   * learns one shape; what a row's cells are stays the record owner's own.
+   */
+  listing(groups: readonly ListingGroup[]): string;
   /**
    * The node table of the graph at one project root, as the engine reads it: the same reading every
    * graph verb asks (`graph.readNodeTable`), so what a bad document answers and which cells count as
@@ -222,6 +230,7 @@ export function pluginBase(): PluginBase {
     readJson: (path, label) => readJsonFile(path, label),
     jsonText: (value, indent) => jsonText(value, indent),
     numberText: (value) => numberText(value),
+    listing: (groups) => renderListing(groups),
     readGraph: (root) => readGraphSnapshot(recordPaths(root)),
     readCycles: async (root) => {
       const ledger = await readStateLedger(recordPaths(root));

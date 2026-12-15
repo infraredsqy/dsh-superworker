@@ -14,13 +14,13 @@ import { fileURLToPath } from 'node:url';
 import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobInForce, knobSpecs, mootOf, routeForHostOf, type ConfigLayer, type ConfigLayerName, type KnobSpec } from '../config';
 import { MISSING_CODE_HINT } from '../doctor';
 import { readNodeTable } from '../graph';
-import type { DagAddManyRow, LedgerMigrateOptions } from '../ledger';
+import type { DagAddManyRow, LedgerMigrateOptions, NodeSummary } from '../ledger';
 import { runMergeDriver } from '../ledgermerge/driver';
 import { starterPresetStanding, type StarterPresetName } from '../presets';
 import { recordPaths } from '../paths';
 import { handoffFieldSheet } from '../prepare';
 import { cycleDerivedState } from '../planner';
-import { cycleWhenShelved } from '../cycles';
+import { cycleHoldingIds, cycleWhenShelved } from '../cycles';
 import { pluginAssemblyOf } from '../plugins/assembly';
 import { enableKnobOf, group } from '../plugins/cells';
 import { createContext } from '../plugins/context';
@@ -32,6 +32,8 @@ import type { PluginContext, PluginFolder } from '../plugins/types';
 import { declaredKnobSpecs, guidesOf } from '../plugins/tables';
 import { recordRouteSession } from '../sessions';
 import type { NodeResult, NodeStatus } from '../types';
+import { renderListing } from '../listing';
+import type { ListingGroup } from '../listing';
 import { usageError } from './argparse';
 import { CORE_COMMAND_WORDS } from './core-words';
 import {
@@ -858,11 +860,17 @@ export const dagReviveVerb = run("dag revive", async (call) => {
 });
 
 /**
- * `dag list`: the rows as one JSON line (the compact spelling). The default listing keeps `completed`
- * rows back here rather than by the engine's own status filter — completed nodes are history that
- * would pour into the caller's context, and filtering here lets `--limit` count the rows this line
- * shows; the hidden count is one sentence on stderr, never on stdout, whose JSON array is what
- * callers parse.
+ * `dag list`: one line per node under a status heading, the shape `issue list` answers with too
+ * (`src/listing.ts`). The default listing keeps `completed` rows back here rather than by the
+ * engine's own status filter — completed nodes are history that would pour into the caller's
+ * context, and filtering here lets `--limit` count the rows this line shows; the hidden count is one
+ * sentence on stderr, never on stdout.
+ *
+ * A row is the eight-character id a verb takes, the title, and whatever changes what a reader would
+ * do with it: `unassigned` (no line owns this work), `in flight` (a line holds it and its session is
+ * out), `light` / `manual` / `checkpoint` (a non-default weight or mode). Those cells are the
+ * exception and stay sparse, so the common row is two cells. `--verbose` is the other answer
+ * entirely: the full structured rows, dependencies included, for a caller that means to compute.
  */
 export const dagListVerb = run("dag list", async (call) => {
   const { values, superworker } = call;
@@ -877,10 +885,76 @@ export const dagListVerb = run("dag list", async (call) => {
   const listed = await superworker.ledger.dag.list(filter);
   const shown = unfinished ? listed.filter((row) => row.status !== 'completed') : listed;
   const rows = unfinished && limit > 0 ? shown.slice(0, limit) : shown;
-  const stdout = pyCompact(values.verbose === true ? await verboseList(superworker, rows) : rows);
+  const stdout = values.verbose === true
+    ? pyCompact(await verboseList(superworker, rows))
+    : thinListing(rows, await heldNodeIds(superworker), unfinished);
   const hidden = listed.length - shown.length;
   return hidden > 0 ? { stdout, stderr: hiddenNote(hidden) } : { stdout };
 });
+
+/**
+ * The thin listing, or one sentence when it has no row to show: a caller that asked what is on the
+ * graph must not be left with an empty answer it cannot tell from a command that said nothing at
+ * all. The sentence names which view came back empty, because `--all` on a graph with nothing on it
+ * and the default view on a graph whose work is all delivered are two different facts.
+ */
+function thinListing(
+  rows: readonly NodeSummary[],
+  held: ReadonlySet<string>,
+  unfinished: boolean,
+): string {
+  const listing = renderListing(dagGroups(rows, held));
+  if (listing !== '') return listing;
+  return unfinished ? 'No unfinished nodes.' : 'No nodes.';
+}
+
+/**
+ * The graph as the thin listing: one block per status the rows carry, `todo` first (the state a
+ * reader acts on), then `shelved`, then `completed` when `--all` put the history back. The order
+ * inside a block is the one the engine answered with — urgency × importance, or whatever filter the
+ * caller named — so the grouping never reorders the ranking, it only puts a heading over the rows
+ * that already stood together.
+ */
+function dagGroups(rows: readonly NodeSummary[], held: ReadonlySet<string>): ListingGroup[] {
+  const groups = new Map<string, ListingGroup['rows'][number][]>();
+  for (const row of rows) {
+    const bucket = groups.get(row.status) ?? [];
+    bucket.push([short(row.id), row.title, ...nodeMarks(row, held)]);
+    groups.set(row.status, bucket);
+  }
+  const order = ['todo', 'shelved', 'completed'];
+  return order.map((status) => ({
+    header: status,
+    rows: groups.get(status) ?? [],
+  }));
+}
+
+/**
+ * The cells a thin row carries beside its id and title: the sparse marks, in one fixed order. Each
+ * is its own cell — a mark is one word a reader scans for, not a sentence glued onto the row.
+ */
+function nodeMarks(row: NodeSummary, held: ReadonlySet<string>): string[] {
+  const marks: string[] = [];
+  if (row.unassigned === true) marks.push('unassigned');
+  if (held.has(row.id)) marks.push('in flight');
+  if (row.weight === 'light') marks.push('light');
+  if (row.mode !== 'auto') marks.push(row.mode);
+  return marks;
+}
+
+/**
+ * The nodes some line holds right now — the claim, read through the line layer's own reader. The
+ * listing prints it because a node's persisted status cannot say it: a claimed node is still `todo`
+ * on the graph, and "is somebody already on this" is the one thing a reader must not get wrong.
+ */
+async function heldNodeIds(superworker: Superworker): Promise<ReadonlySet<string>> {
+  const cycles = await superworker.ledger.cycles.list();
+  const out = new Set<string>();
+  for (const record of cycles) {
+    for (const id of cycleHoldingIds(record)) out.add(id);
+  }
+  return out;
+}
 
 function hiddenNote(hidden: number): string {
   return `(${hidden} completed node(s) hidden; pass --all or --status completed, or run dag search, to see them)`;

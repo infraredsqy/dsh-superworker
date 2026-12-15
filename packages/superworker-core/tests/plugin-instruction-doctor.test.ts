@@ -65,7 +65,9 @@ describe('the folder taken away', () => {
     // rather than landing somewhere else.
     const nodes = await answer(['dag', 'list'], io);
     expect(nodes.code).toBe(0);
-    expect(nodes.stdout.trim()).toBe('[]');
+    // A graph with nothing unfinished says so in words: an empty answer would be
+    // indistinguishable from a word that said nothing at all.
+    expect(nodes.stdout.trim()).toBe('No unfinished nodes.');
     expect((await answer(['instruction', 'add', '--text', 'x', '--scope', 'global'], io)).code).toBe(2);
     expect(existsSync(join(root, '.superworker', 'instructions.json'))).toBe(false);
   });

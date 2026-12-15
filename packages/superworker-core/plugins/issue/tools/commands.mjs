@@ -67,7 +67,8 @@ function surfaceOf(ctx) {
       blurb: [
         `the issue pool: one file per project, \`<root>/${recordName}/issues/issues.json\`.`,
         'A settled row stays in the pool: it is how a later scan knows the debt was already found. So `list` opens on',
-        'what is still owed -- `--all` puts every row back, `--status resolved` reads one state of it.',
+        'what is still owed -- `--all` puts every row back, `--status resolved` reads one state of it. `list` answers',
+        'one line per row under a status heading; `--verbose` answers the whole records as JSON.',
         'For a count ask `status` (it counts, it prints no rows); for the head of the work ask `top`; for how the owed',
         'rows and their weight fall across modules ask `by-module`.',
       ],
@@ -212,7 +213,6 @@ const FLAGS = {
   plan_path: { long: '--plan-path', kind: 'value' },
   limit: { long: '--limit', short: '-n', kind: 'int' },
   threshold: { long: '--threshold', short: '-t', kind: 'int' },
-  brief: { long: '--brief', kind: 'flag' },
   all: { long: '--all', kind: 'flag' },
   verbose: { long: '--verbose', short: '-v', kind: 'flag' },
 };
@@ -230,7 +230,7 @@ const ADD_ROW_FIELDS = ['id', 'severity', 'decision', 'source', 'module', 'title
 /** One verb's flags and positional bounds. `suppliedBy` names the option whose rows carry the positionals themselves (`update --from-file` needs none); `label` is the placeholder the engine's usage page renders as spelled. */
 const SPECS = {
   add: { options: ['id', 'from_file', 'auto_id', 'severity', 'decision', 'source', 'module', 'title', 'description', 'suggestion', 'reason', 'files', 'functions', 'plan_path'], positional: { min: 0, max: 0 } },
-  list: { options: ['status', 'severity', 'decision', 'source', 'module', 'all', 'limit', 'brief'], positional: { min: 0, max: 0 } },
+  list: { options: ['status', 'severity', 'decision', 'source', 'module', 'all', 'limit', 'verbose'], positional: { min: 0, max: 0 } },
   update: { options: ['from_file', ...UPDATE_FIELDS], positional: { min: 1, max: Number.POSITIVE_INFINITY, suppliedBy: 'from_file', label: '<id…>' } },
   resolve: { options: ['reason', 'plan_path'], positional: { min: 1, max: Number.POSITIVE_INFINITY, label: '<id…>' } },
   reject: { options: ['reason'], positional: { min: 1, max: Number.POSITIVE_INFINITY, label: '<id…>' } },
@@ -239,7 +239,7 @@ const SPECS = {
   'open-plan': { options: [], positional: { min: 1, max: 1, label: '<id>' } },
   status: { options: ['verbose'], positional: { min: 0, max: 0 } },
   weight: { options: ['verbose'], positional: { min: 0, max: 0 } },
-  top: { options: ['limit', 'brief'], positional: { min: 0, max: 0 } },
+  top: { options: ['limit', 'verbose'], positional: { min: 0, max: 0 } },
   'by-module': { options: [], positional: { min: 0, max: 0 } },
   stale: { options: ['threshold'], positional: { min: 0, max: 0 } },
   mark: { options: [], positional: { min: 1, max: Number.POSITIVE_INFINITY, label: '<id…>' } },
@@ -293,10 +293,49 @@ function newestFirst(issues) {
   return [...issues].sort((a, b) => compareText(b.discovered, a.discovered));
 }
 
-function printed(issues, options, base) {
+/** The statuses a listing groups under, in the order a reader acts on them: what is still owed first, then the settled rows `--all` put back. */
+const STATUS_ORDER = [...OWED, ...VALID_STATUSES.filter((status) => !OWED.has(status))];
+
+/**
+ * One listing of the pool: the thin shape `dag list` answers with too — a status heading with its
+ * count, then one line per row. A row is the id a verb takes, the title, and the severity (a P0 and
+ * a P3 are not the same work, and the default read is the one place a reader picks by it). The
+ * status lives in the heading, so printing it on every row would say the same word once per line.
+ *
+ * Grouping changes the order a reader sees: severity, then discovery, is the rule *inside* a group,
+ * while the groups themselves follow the status. A settled row therefore no longer sorts among the
+ * owed ones — that is the point of the grouping, since the owed rows are what a caller acts on.
+ */
+function listed(issues, options, base) {
   const limit = options.limit ?? 0;
   const rows = limit > 0 ? issues.slice(0, limit) : issues;
-  return options.brief ? base.jsonText(rows.map(briefIssue), 0) : base.jsonText(rows);
+  if (options.verbose === true) return base.jsonText(rows);
+  return base.listing(STATUS_ORDER.map((status) => ({
+    header: status,
+    rows: rows
+      .filter((issue) => cellOf(issue, 'status') === status)
+      .map((issue) => [issue.id, cellOf(issue, 'severity'), issue.title === undefined ? '' : issue.title]),
+  })));
+}
+
+/**
+ * A ranked shortlist (`top`): the same thin row as `listed`, without the status headings — this
+ * read already answers "what to pick up next" in rank order, and a heading over a five-row answer
+ * would break the ranking it is meant to show.
+ */
+function ranked(issues, options, base) {
+  const limit = options.limit ?? 0;
+  const rows = limit > 0 ? issues.slice(0, limit) : issues;
+  if (options.verbose === true) return base.jsonText(rows);
+  return base.listing([{
+    header: '',
+    rows: rows.map((issue) => [
+      issue.id,
+      cellOf(issue, 'status'),
+      cellOf(issue, 'severity'),
+      issue.title === undefined ? '' : issue.title,
+    ]),
+  }]);
 }
 
 function countsBy(issues, field) {
@@ -313,15 +352,6 @@ const STALE_CHECK_COUNT = 3;
 
 function staleIssues(issues, threshold) {
   return issues.filter((issue) => PICKABLE.has(issue.status) && (issue.check_count ?? 0) >= threshold);
-}
-
-function briefIssue(issue) {
-  return {
-    id: issue.id,
-    severity: cellOf(issue, 'severity'),
-    status: cellOf(issue, 'status'),
-    title: issue.title === undefined ? '' : issue.title,
-  };
 }
 
 // ═══ Verbs ═══════════════════════════════════════════════════════════════════
@@ -405,7 +435,7 @@ async function cmdList(args, ctx) {
   const issues = filterIssues(view, args.options);
   const sevOrder = severityOrder();
   const rows = stableSort(newestFirst(issues), (issue) => sevOrder[issue.severity] ?? 99);
-  return printed(rows, args.options, ctx.base);
+  return listed(rows, args.options, ctx.base);
 }
 
 // ═══ Update: one patch, one record or a batch ════════════════════════════════
@@ -678,9 +708,9 @@ async function cmdTop(args, ctx) {
     newestFirst(pickable),
     (issue) => [sevOrder[issue.severity] ?? 99, issue.status === 'open' ? 0 : 1],
   );
-  return printed(rows, {
+  return ranked(rows, {
     limit: args.options.limit === undefined ? 5 : args.options.limit,
-    brief: args.options.brief,
+    verbose: args.options.verbose,
   }, ctx.base);
 }
 
@@ -825,7 +855,10 @@ async function cmdSearch(args, ctx) {
     }
   }
   const limit = args.options.limit === undefined ? 10 : args.options.limit;
-  return printed([...tier1, ...tier2, ...tier3], { limit }, ctx.base);
+  // `search` answers a variable-shaped hit (which cell matched, and what it matched) rather than a
+  // row a person scans, so it keeps the structured spelling: a line of cells cannot carry a snippet.
+  const hits = [...tier1, ...tier2, ...tier3];
+  return ctx.base.jsonText(limit > 0 ? hits.slice(0, limit) : hits);
 }
 
 async function cmdExportPlan(args, ctx) {

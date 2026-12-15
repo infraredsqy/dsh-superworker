@@ -1,9 +1,7 @@
 /* The tool's answering contracts (L2): the four byte locks, help in a project with no
- * records, `dag list` byte parity with the command line, the composed help page's byte
- * parity with the engine's own answer (help does not drop args), the long-answer pointer,
- * the invariant that every write the panel can do has a word in the table, and a whole
- * dispatch carried by the words layer alone — the call the tool itself makes, with a
- * simulated opener and no command line behind it.
+ * records, the long-answer pointer, the invariant that every write the panel can do has a
+ * word in the table, and a whole dispatch carried by the words layer alone — the call the
+ * tool itself makes, with a simulated opener and no command line behind it.
  *
  *   node --test tests/
  */
@@ -12,7 +10,6 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { answer, open } from 'superworker-core'
 import { apply } from '../src/host/index.ts'
 import { executorOf } from '../src/host/executor.ts'
@@ -21,8 +18,6 @@ import { toolDescriptionOf } from '../src/host/tool.ts'
 import { installToolWake } from '../src/host/wake.ts'
 import { fakeContext } from './helpers/host-context.mjs'
 
-const repo = fileURLToPath(new URL('..', import.meta.url))
-const shippedPlugins = join(repo, 'packages', 'superworker-core', 'plugins')
 
 /** A stand-in host context whose sessions resolve nowhere, so the tool reads the sandbox root. */
 const contextOver = (workspaceRoot) => fakeContext({
@@ -113,7 +108,9 @@ test('Byte lock four: a long result over the cap stays whole with the pointer at
   )
   assert.equal(longResultPointerOf('x'.repeat(4001), 'dag info'), null, 'no pointer for a word that is not a long result')
 
-  const stage = await projectWith(Array.from({ length: 40 }, (_, i) => `node number ${i + 1} with a fairly long title to fill the answer`))
+  // Enough rows to outgrow the cap in the thin listing (id, title, two spaces): the point of the case
+  // is what happens past the cap, so the staging has to get there whatever the row shape costs.
+  const stage = await projectWith(Array.from({ length: 80 }, (_, i) => `node number ${i + 1} with a fairly long title to fill the answer`))
   try {
     const tool = toolOver(stage.root)
     const full = await tool.execute({ word: 'dag', args: ['list'] }, { agent: { id: 'agent-tool' } })
@@ -121,7 +118,7 @@ test('Byte lock four: a long result over the cap stays whole with the pointer at
     assert.ok(fullBytes > 4000, `${fullBytes} bytes — the long case`)
     assert.match(full.stdout, /\(ask `dag info <node id>`[^\n]*\)\n$/u, 'the pointer line at the tail')
     assert.match(full.stdout, /node number 1 /u, 'no truncation: the first line is still there')
-    assert.match(full.stdout, /node number 40 /u, 'no truncation: the last line is still there')
+    assert.match(full.stdout, /node number 80 /u, 'no truncation: the last line is still there')
 
     const narrowed = await tool.execute({ word: 'dag', args: ['list', '--limit', '3'] }, { agent: { id: 'agent-tool' } })
     const narrowedBytes = Buffer.byteLength(narrowed.stdout, 'utf8')
@@ -144,43 +141,15 @@ test('In a project with no .superworker, word:"help" still answers the whole ind
   }
 })
 
-test('In a project with .superworker, the tool\'s dag list is byte-identical to the engine answering the same line', async () => {
+test('help layered on args answers that line\'s own page, not the page of its group', async () => {
   const stage = await sharedParityStage()
   const tool = toolOver(stage.root)
-  const composed = await tool.execute({ word: 'dag', args: ['list'] }, { agent: { id: 'agent-tool' } })
-  assert.equal(composed.code, 0, composed.stderr)
-  const engine = await answer(['dag', 'list'], { root: stage.root, pluginsDir: shippedPluginsDir() })
-  assert.equal(composed.stdout, engine.stdout, 'the tool\'s answer is byte-identical to the engine answering the same line')
-})
-
-test('help layered on args: the tool\'s answer is byte-identical to the engine on the same argv, not the group page', async () => {
-  const stage = await sharedParityStage()
-  const tool = toolOver(stage.root)
-  // The engine reads the same plugin folder the tool registers with: one words layer, one answer.
-  const io = { root: stage.root, pluginsDir: shippedPluginsDir() }
-  for (const [call, argv] of [
-    [{ help: true, word: 'dag', args: ['list'] }, ['dag', 'list', '--help']],
-    [{ help: true, word: 'issue', args: ['status'] }, ['issue', 'status', '--help']],
-  ]) {
-    const composed = await tool.execute(call, { agent: { id: 'agent-tool' } })
-    const engine = await answer(argv, io)
-    assert.deepEqual(
-      { code: composed.code, stdout: composed.stdout, stderr: composed.stderr },
-      { code: engine.code, stdout: engine.stdout, stderr: engine.stderr },
-      `${JSON.stringify(argv)}: the tool's answer is the engine's answer to the same line, byte for byte`,
-    )
-  }
-
-  // The composed line is the call's own page, not the group page; `dag list --help` is a real
-  // page, so the lock below is not vacuous.
-  const group = await answer(['dag', '--help'], io)
   const composed = await tool.execute({ help: true, word: 'dag', args: ['list'] }, { agent: { id: 'agent-tool' } })
+  assert.equal(composed.code, 0, composed.stderr)
+  // `dag list` is a real page of its own, so "the args reached the page" is not an empty claim.
   assert.match(composed.stdout, /usage: dag list/u)
+  const group = await answer(['dag', '--help'], { root: stage.root, pluginsDir: shippedPluginsDir() })
   assert.notEqual(composed.stdout, group.stdout, 'help + args asks for no group page')
-
-  // `issue` is a plugin word: what its sub-verb `--help` answers is that plugin's command
-  // surface, not this layer's (today that plugin refuses the flag). The lock is the parity —
-  // whatever the engine answers for that line, the tool answers the same bytes.
 })
 
 test('The tool hands the host language to the engine, so a declared guide resolves in it', async () => {

@@ -8,11 +8,15 @@ import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
 
 /**
- * `dag list` opens on the unfinished graph. `completed` nodes are history: they only pile up, and a
- * bare listing of a graph holding hundreds of them would pour all of it into the caller's context.
- * Two escape hatches put the history back — `--all` and an explicit `--status` — and the count the
- * default kept back is one sentence on stderr, never on stdout, whose JSON array is the contract every
- * caller parses.
+ * `dag list` opens on the unfinished graph, as thin lines under a status heading. `completed` nodes
+ * are history: they only pile up, and a bare listing of a graph holding hundreds of them would pour
+ * all of it into the caller's context. Two escape hatches put the history back — `--all` and an
+ * explicit `--status` — and the count the default kept back is one sentence on stderr, never on
+ * stdout, whose rows are what a reader scans. `--verbose` is the structured answer.
+ *
+ * A thin row is the eight-character id and the title, then only what changes what a reader would do
+ * with it (`unassigned`, `in flight`, `light`, a non-auto mode). The assertions below read the rows
+ * by the id they start with, which is the same handle every verb takes.
  */
 
 let root: string;
@@ -80,20 +84,62 @@ afterAll(() => {
   rmSync(pristineRoot, { recursive: true, force: true });
 });
 
-/** One word's answer, with the listing parsed off stdout. */
+/** One row of the thin listing: the heading it sits under, and the cells the line carries. */
+interface ThinRow {
+  readonly status: string;
+  readonly id: string;
+  readonly cells: readonly string[];
+}
+
+/**
+ * The thin listing read back off stdout: one entry per row, under the heading it was printed under.
+ * A heading is a bare status word with its count; a row is indented two spaces. Reading it back this
+ * way keeps the assertions about the answer, not about a parser this file would otherwise be writing.
+ */
+function readThin(stdout: string): ThinRow[] {
+  const rows: ThinRow[] = [];
+  let status = '';
+  for (const line of stdout.split(/\r?\n/u)) {
+    if (line === '') continue;
+    const heading = /^([a-z]+) \(\d+\)$/u.exec(line);
+    if (heading !== null) {
+      status = heading[1]!;
+      continue;
+    }
+    const indented = /^ {2}(\S+)(.*)$/u.exec(line);
+    if (indented === null) continue;
+    rows.push({
+      status,
+      id: indented[1]!,
+      cells: indented[2]!.trim() === '' ? [] : indented[2]!.trim().split(/ {2}/u),
+    });
+  }
+  return rows;
+}
+
+/** One word's answer, with the thin rows read off stdout. The id a row names is its eight-character prefix. */
 async function listing(argv: readonly string[]) {
   const result = await answer(argv, io());
   expect(result.code, `${argv.join(' ')} answered ${result.code}: ${result.stderr}`).toBe(0);
-  const rows = JSON.parse(result.stdout) as Array<{ id: string; status: string }>;
-  return { result, rows, ids: rows.map((row) => row.id).sort() };
+  const rows = readThin(result.stdout);
+  // The rows name the short handle a verb takes; the fixture's own ids are what the cases compare.
+  return { result, rows, ids: rows.map((row) => fullOf(row.id) ?? row.id).sort() };
+}
+
+/** The full fixture id behind a thin row's eight-character prefix; `undefined` for a node added by a case. */
+function fullOf(shortId: string): string | undefined {
+  const all = [nodes.open, nodes.openTagged, nodes.parked, nodes.done, nodes.doneTagged];
+  return all.find((id) => id.startsWith(shortId));
 }
 
 describe('the default listing: unfinished nodes only', () => {
-  it('leaves the completed history out, keeps stdout a plain JSON array, and names the count on stderr', async () => {
+  it('leaves the completed history out, answers thin rows, and names the count on stderr', async () => {
     const { result, rows, ids } = await listing(['dag', 'list']);
     expect(ids).toEqual([nodes.open, nodes.openTagged, nodes.parked].sort());
     expect(rows.every((row) => row.status !== 'completed')).toBe(true);
-    // stdout is the array the callers parse: the note rides on the other stream, in its own words.
+    // A row carries its id and its title, and nothing else beyond the marks that matter.
+    expect(rows.map((row) => row.status)).not.toContain('completed');
+    // The note rides on the other stream, in its own words.
     expect(result.stdout).not.toContain('hidden');
     expect(result.stderr).toContain('2 completed node(s) hidden');
     expect(result.stderr).toContain('--all');
@@ -101,7 +147,16 @@ describe('the default listing: unfinished nodes only', () => {
     expect(result.stderr).toContain('dag search');
   });
 
-  it('nothing is hidden when there is no history: no note, stdout the same array', async () => {
+  it('the rows are grouped under their status: one heading per status present, `todo` before `shelved`', async () => {
+    const { result } = await listing(['dag', 'list']);
+    const headings = result.stdout.split(/\r?\n/u).filter((line) => /^[a-z]+ \(\d+\)$/u.test(line));
+    expect(headings).toEqual(['todo (2)', 'shelved (1)']);
+    // The status is said once per group, never on a row.
+    const body = result.stdout.split(/\r?\n/u).filter((line) => line.startsWith('  '));
+    expect(body.every((line) => !line.includes(' todo') && !line.includes(' shelved'))).toBe(true);
+  });
+
+  it('nothing is hidden when there is no history: no note, the rows alone', async () => {
     const empty = mkdtempSync(join(tmpdir(), 'superworker-dag-list-empty-'));
     try {
       const bare = open(empty);
@@ -109,7 +164,7 @@ describe('the default listing: unfinished nodes only', () => {
       await bare.ledger.dag.add({ title: 'the only node' });
       const answered = await answer(['dag', 'list'], { root: empty, homeDir: join(empty, '_home') });
       expect(answered.code).toBe(0);
-      expect(JSON.parse(answered.stdout)).toHaveLength(1);
+      expect(readThin(answered.stdout)).toHaveLength(1);
       expect(answered.stderr).toBe('');
     } finally {
       rmSync(empty, { recursive: true, force: true });
@@ -123,10 +178,12 @@ describe('the default listing: unfinished nodes only', () => {
     expect(result.stderr).toContain('2 completed node(s) hidden');
   });
 
-  it('--verbose grows the unfinished rows and hides the same way', async () => {
-    const { rows, result } = await listing(['dag', 'list', '--verbose']);
+  it('--verbose is the structured answer: the whole row per node, dependencies included, hiding the same way', async () => {
+    const result = await answer(['dag', 'list', '--verbose'], io());
+    expect(result.code).toBe(0);
+    const rows = JSON.parse(result.stdout) as Array<Record<string, unknown>>;
     expect(rows.every((row) => row.status !== 'completed')).toBe(true);
-    for (const row of rows as unknown as Array<Record<string, unknown>>) {
+    for (const row of rows) {
       expect(Array.isArray(row.deps)).toBe(true);
       expect(Array.isArray(row.dependents)).toBe(true);
     }
@@ -143,19 +200,43 @@ describe('the default listing: unfinished nodes only', () => {
     // No cycle colors anything in yet: the two unfinished todo rows are unassigned, the shelved one
     // is marked too (it is equally waiting for someone), the delivered ones are not.
     const bare = await listing(['dag', 'list']);
-    const byId = new Map(bare.rows.map((row) => [row.id, row as unknown as Record<string, unknown>]));
-    expect(byId.get(nodes.open)!.unassigned).toBe(true);
-    expect(byId.get(nodes.openTagged)!.unassigned).toBe(true);
-    expect(byId.get(nodes.parked)!.unassigned).toBe(true);
+    const byId = new Map(bare.rows.map((row) => [fullOf(row.id), row]));
+    expect(byId.get(nodes.open)!.cells).toContain('unassigned');
+    expect(byId.get(nodes.openTagged)!.cells).toContain('unassigned');
+    expect(byId.get(nodes.parked)!.cells).toContain('unassigned');
 
     // A line colors one of them in: that row loses the mark, the others keep it.
     await superworker.ledger.cycles.create({ id: 'main' });
     await superworker.ledger.cycles.attach('main', nodes.open);
     const colored = await listing(['dag', 'list']);
-    const coloredById = new Map(colored.rows.map((row) => [row.id, row as unknown as Record<string, unknown>]));
-    expect(coloredById.get(nodes.open)!.unassigned).toBeUndefined();
-    expect(coloredById.get(nodes.openTagged)!.unassigned).toBe(true);
-    expect(coloredById.get(nodes.parked)!.unassigned).toBe(true);
+    const coloredById = new Map(colored.rows.map((row) => [fullOf(row.id), row]));
+    expect(coloredById.get(nodes.open)!.cells).not.toContain('unassigned');
+    expect(coloredById.get(nodes.openTagged)!.cells).toContain('unassigned');
+    expect(coloredById.get(nodes.parked)!.cells).toContain('unassigned');
+  });
+
+  it('a node a line holds reads `in flight`: the claim a persisted status cannot carry', async () => {
+    // A claim is not a status: the node is still `todo` on the graph, so the listing has to say it
+    // itself or a reader cannot tell "nobody is on this" from "a session is out already".
+    await superworker.ledger.cycles.create({ id: 'main' });
+    await superworker.ledger.cycles.attach('main', nodes.open);
+    await superworker.ledger.cycles.hold('main', nodes.open);
+    const { rows } = await listing(['dag', 'list']);
+    const byId = new Map(rows.map((row) => [fullOf(row.id), row]));
+    expect(byId.get(nodes.open)!.cells).toContain('in flight');
+    expect(byId.get(nodes.openTagged)!.cells).not.toContain('in flight');
+  });
+
+  it('a light weight and a non-auto mode ride the row as marks, and the default auto/standard row stays two cells', async () => {
+    const light = await superworker.ledger.dag.add({ title: 'a light one', weight: 'light' });
+    const manual = await superworker.ledger.dag.add({ title: 'a discussion node', mode: 'manual' });
+    const { rows } = await listing(['dag', 'list']);
+    const byShort = new Map(rows.map((row) => [row.id, row]));
+    expect(byShort.get(light.id.slice(0, 8))!.cells).toContain('light');
+    expect(byShort.get(manual.id.slice(0, 8))!.cells).toContain('manual');
+    // The ordinary row: this case leaves it unowned, so its only cells are the title and that mark.
+    const plain = byShort.get(nodes.open.slice(0, 8))!;
+    expect(plain.cells).toEqual(['an open node', 'unassigned']);
   });
 });
 

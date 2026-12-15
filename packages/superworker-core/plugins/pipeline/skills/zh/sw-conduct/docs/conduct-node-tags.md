@@ -27,7 +27,7 @@
 
 ## 3. `unassigned`
 
-节点未完成、且没有任何线染色、也没有任何线持有时，读作 `unassigned`。`dag list` 与 `dag info` 给这样的行标 `unassigned: true`；conductor 把它读作「这件工作在等人收编」。
+节点未完成、且没有任何线染色、也没有任何线持有时，读作 `unassigned`。`dag list` 在这样的行尾标 `unassigned`，`dag info` 带 `unassigned: true` 这一格；conductor 把它读作「这件工作在等人收编」。
 
 收编只需一条命令：`cycle add <line> <node…>`（或建节点时就用 `dag add <title> --cycle <line>`）。引擎绝不自动调度 `unassigned` 工作——没有后台收容线。
 

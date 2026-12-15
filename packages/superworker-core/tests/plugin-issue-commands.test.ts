@@ -69,6 +69,18 @@ async function out(argv: string[]): Promise<string> {
   return String(await (issue as (argv: string[], ctx: Ctx) => Promise<unknown>)(argv, ctx));
 }
 
+/**
+ * The ids a `list` answer names, in the order the answer names them: the thin listing is grouped by
+ * status, so the order is "the groups' order, then the order inside each group". Reading it back this
+ * way keeps the cases about the pool's behaviour rather than about a JSON shape.
+ */
+function listedIds(text: string): string[] {
+  return text
+    .split(/\r?\n/u)
+    .filter((line) => line.startsWith('  '))
+    .map((line) => line.trim().split(/ {2}/u)[0]!);
+}
+
 async function err(argv: string[]): Promise<string> {
   try {
     await out(argv);
@@ -343,23 +355,39 @@ describe('list / status / top / by_module / stale: the invariants of the read si
     });
   });
 
-  it('list opens on what is still owed (severity first, then discovery stamp newest first), --all puts the settled rows back; filters, --limit and --brief', async () => {
-    const listed = JSON.parse(await out(['list']));
-    expect(listed.map((r: { id: string }) => r.id)).toEqual(['freshP0', 'oldP0', 'ackP1', 'other']);
-    expect(JSON.parse(await out(['list', '--all'])).map((r: { id: string }) => r.id))
-      .toEqual(['freshP0', 'oldP0', 'doneP0', 'ackP1', 'other']);
+  it('list opens on what is owed, grouped under a status heading (severity first inside a group), and --all puts the settled rows back in their own group', async () => {
+    // The owed rows, grouped by status: the open ones first (severity, then the newest discovery),
+    // then the acknowledged one. The grouping is what reorders — inside a group the severity rule
+    // still holds — and the status is said by the heading, never by a row.
+    expect(listedIds(await out(['list']))).toEqual(['freshP0', 'oldP0', 'other', 'ackP1']);
+    expect(await out(['list'])).toContain('open (3)');
+    expect(await out(['list'])).toContain('acknowledged (1)');
+    expect(await out(['list'])).not.toContain('resolved');
+
+    // --all adds the settled rows as their own block, after the owed ones.
+    const every = await out(['list', '--all']);
+    expect(listedIds(every)).toEqual(['freshP0', 'oldP0', 'other', 'ackP1', 'doneP0']);
+    expect(every).toContain('resolved (1)');
+
     // A named state is a view of its own: --all does not have to be spelled beside it.
-    expect((await out(['list', '--status', 'acknowledged'])).match(/ackP1/)).toBeTruthy();
+    expect(await out(['list', '--status', 'acknowledged'])).toContain('ackP1');
     expect(await out(['list', '--status', 'resolved'])).not.toContain('ackP1');
-    expect(JSON.parse(await out(['list', '--severity', 'P0'])).map((r: { id: string }) => r.id))
-      .toEqual(['freshP0', 'oldP0']);
-    expect(JSON.parse(await out(['list', '--severity', 'P0', '--all'])).map((r: { id: string }) => r.id))
+    expect(listedIds(await out(['list', '--severity', 'P0']))).toEqual(['freshP0', 'oldP0']);
+    expect(listedIds(await out(['list', '--severity', 'P0', '--all'])))
       .toEqual(['freshP0', 'oldP0', 'doneP0']);
-    expect(JSON.parse(await out(['list', '--module', 'ops'])).map((r: { id: string }) => r.id))
-      .toEqual(['other']);
-    expect(JSON.parse(await out(['list', '-n', '2']))).toHaveLength(2);
-    const brief = JSON.parse(await out(['list', '--brief']));
-    expect(Object.keys(brief[0]).sort()).toEqual(['id', 'severity', 'status', 'title']);
+    expect(listedIds(await out(['list', '--module', 'ops']))).toEqual(['other']);
+    expect(listedIds(await out(['list', '-n', '2']))).toHaveLength(2);
+  });
+
+  it('--verbose is the structured answer: the whole record per row, for a caller that means to compute', async () => {
+    const rows = JSON.parse(await out(['list', '--verbose']));
+    expect(rows.map((r: { id: string }) => r.id)).toEqual(['freshP0', 'oldP0', 'ackP1', 'other']);
+    // The whole record: cells the thin listing does not print at all.
+    expect(Object.keys(rows[0]).sort()).toEqual([
+      'check_count', 'decision', 'description', 'discovered', 'files', 'functions', 'id',
+      'module', 'plan_path', 'reason', 'severity', 'source', 'status', 'suggestion', 'title',
+      'updated_at',
+    ]);
   });
 
   it('status counts only unsettled issues by default (resolved/rejected stay out of the buckets) and -v adds total; stale counts pickable issues whose check_count reached 3', async () => {
@@ -374,10 +402,11 @@ describe('list / status / top / by_module / stale: the invariants of the read si
   });
 
   it('top picks only open/acknowledged, open first within a severity, five by default and -n narrows it', async () => {
-    const top = JSON.parse(await out(['top']));
-    expect(top.map((r: { id: string }) => r.id)).toEqual(['freshP0', 'oldP0', 'ackP1', 'other']);
-    expect(top.some((r: { id: string }) => r.id === 'doneP0')).toBe(false);
-    expect(JSON.parse(await out(['top', '-n', '1'])).map((r: { id: string }) => r.id)).toEqual(['freshP0']);
+    // A ranked shortlist carries no heading: the ranking is what the answer is.
+    const top = listedIds(await out(['top']));
+    expect(top).toEqual(['freshP0', 'oldP0', 'ackP1', 'other']);
+    expect(top).not.toContain('doneP0');
+    expect(listedIds(await out(['top', '-n', '1']))).toEqual(['freshP0']);
   });
 
   it('by_module answers a count and a payable weight per module, heaviest first; only a record with no module key lands in unknown', async () => {
@@ -409,7 +438,7 @@ describe('list / status / top / by_module / stale: the invariants of the read si
     });
     const status = JSON.parse(await out(['status', '-v']));
     expect(status.by_source).toEqual({ scan: 7 });
-    expect(JSON.parse(await out(['list', '--source', 'scan'])).map((r: { id: string }) => r.id))
+    expect(listedIds(await out(['list', '--source', 'scan'])))
       .toEqual(expect.arrayContaining(['nullSource', 'noSourceKey']));
     expect(JSON.parse(await out(['search', '--source', 'scan', 'nullSource'])).map((r: { id: string }) => r.id))
       .toEqual(['nullSource']);
@@ -430,7 +459,7 @@ describe('list / status / top / by_module / stale: the invariants of the read si
     // The attached forms (-nVALUE and -n=VALUE), the separated form and the long flag all land on
     // the same limit.
     for (const argv of [['list', '-n2'], ['list', '-n=2'], ['list', '-n', '2'], ['list', '--limit=2']]) {
-      expect(JSON.parse(await out(argv))).toHaveLength(2);
+      expect(listedIds(await out(argv))).toHaveLength(2);
     }
     // Another short flag carrying a value gets the same treatment; attaching letters to -v, which
     // carries no value, still counts as an argument nobody recognizes.
@@ -587,7 +616,8 @@ describe('the gates of the command surface', () => {
 
   it('an absent pool is an empty pool rather than an error: read verbs all answer empty and a write verb raises the dir', async () => {
     expect(await out(['weight'])).toBe(`0${EOL}`);
-    expect(JSON.parse(await out(['list']))).toEqual([]);
+    // No row and no heading: an empty pool reads as an empty answer, not as a status block.
+    expect(await out(['list'])).toBe('');
     expect(await out(['add', '--id', 'a'])).toContain('Issue created: a');
     expect(existsSync(POOL())).toBe(true);
   });
@@ -641,14 +671,14 @@ describe('one pool table, one reading: filter, order and count are shared by the
     // Only the cells a hand-written record cannot leave out.
     seed({ bare: { id: 'bare', title: 'bare', status: 'open', discovered: '2026-01-01T00:00:00.000001Z' } });
     // The filter: an absent source counts as `scan` for both read verbs.
-    expect(JSON.parse(await out(['list', '--source', 'scan'])).map((r: { id: string }) => r.id)).toEqual(['bare']);
+    expect(listedIds(await out(['list', '--source', 'scan']))).toEqual(['bare']);
     expect(JSON.parse(await out(['search', 'bare', '--source', 'scan'])).map((r: { id: string }) => r.id)).toEqual(['bare']);
-    expect(JSON.parse(await out(['list', '--source', 'manual']))).toEqual([]);
+    expect(await out(['list', '--source', 'manual'])).toBe('');
     // The count: `status` and `weight -v` name the missing severity the same way.
     expect(JSON.parse(await out(['status'])).by_severity).toEqual({ '?': 1 });
     expect(JSON.parse(await out(['weight', '-v'])).by_severity).toEqual({ '?': 1 });
-    // The printed row: the brief spelling too.
-    expect(JSON.parse(await out(['list', '--brief']))[0]).toMatchObject({ id: 'bare', severity: '?', status: 'open' });
+    // The printed row: the cells the thin line carries, each through the same fallback.
+    expect(await out(['list'])).toContain('bare  ?  bare');
     // The stale ceiling is one number: `status`'s count and `stale`'s default agree at 3.
     seedMore({ stale: { ...row({ id: 'stale' }), check_count: 3 } });
     expect(JSON.parse(await out(['status'])).stale).toBe(1);

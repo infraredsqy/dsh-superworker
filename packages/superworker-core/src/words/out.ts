@@ -229,6 +229,8 @@ export const LONG_RESULT_LIMIT = 4000;
 const LONG_RESULT_POINTERS: Record<string, string> = {
   'dag list': 'ask `dag info <node id>` for one node in full, or rerun with `--limit <n>`',
   'dag search': 'rerun with `--limit <n>` to narrow this answer, or `dag info <node id>` for one node in full',
+  'issue list': 'rerun with `--limit <n>`, narrow by `--status` / `--severity` / `--module`, or ask `issue top` for what to pick up',
+  'issue top': 'rerun with `--limit <n>`, or ask `issue status` for the counts instead of rows',
   'session list': "ask `session show <node id>` for one node's note in full",
 };
 
@@ -243,4 +245,3 @@ export function longResultPointerOf(stdout: string, word: string): string | null
   if (utf8Bytes(stdout).byteLength <= LONG_RESULT_LIMIT) return null;
   return LONG_RESULT_POINTERS[word] ?? null;
 }
-
