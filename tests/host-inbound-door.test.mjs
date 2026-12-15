@@ -501,8 +501,6 @@ test('GET /health reports DSH host capability metadata and removed verbs return 
     assert.equal(health.ok, true)
     assert.equal(health.host, 'dsh')
     assert.equal(health.modelFormat, '<provider>/<model>')
-    assert.equal(typeof health.modelExample, 'string')
-    assert.ok(health.modelExample.length > 0)
 
     for (const removed of ['/wake', '/status', '/stop', '/usage']) {
       const res = await knock(port, removed, { token, method: 'POST', body: { sessionId: 's1' } })

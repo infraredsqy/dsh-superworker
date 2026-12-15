@@ -11,7 +11,6 @@ export interface HostCapability {
   readonly pid: number;
   readonly port: number;
   readonly modelFormat: string | null;
-  readonly modelExample: string | null;
   readonly defaultModel: string | null;
   /** The capabilities the host advertises in `/health`; an empty list means it named none. */
   readonly capabilities: readonly string[];
@@ -35,7 +34,6 @@ export interface HostModelsReading {
   readonly models: readonly HostModel[];
   readonly complete: boolean;
   readonly modelFormat: string | null;
-  readonly modelExample: string | null;
   readonly requireExplicitModel: boolean | null;
   /** Why the degraded answer was taken, when `/models` itself did not answer. */
   readonly detail?: string;
@@ -212,7 +210,6 @@ async function probeCandidate(candidate: DoorCandidate): Promise<ProbedHost | nu
       pid: candidate.pid,
       port: candidate.port,
       modelFormat: nonEmptyString(body['modelFormat']),
-      modelExample: nonEmptyString(body['modelExample']),
       defaultModel,
       capabilities,
       requireExplicitModel,
@@ -358,7 +355,6 @@ export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODE
     models: [],
     complete: false,
     modelFormat: capability.modelFormat,
-    modelExample: capability.modelExample,
     requireExplicitModel: capability.requireExplicitModel,
     detail,
   });
@@ -386,14 +382,12 @@ export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODE
     models: modelsOf(body['models']),
     complete: body['complete'] === true,
     modelFormat: capability.modelFormat,
-    modelExample: capability.modelExample,
     requireExplicitModel: capability.requireExplicitModel,
   };
 }
 
 function hostLines(host: HostCapability, lines: string[], indent: string): void {
   if (host.modelFormat !== null) lines.push(`${indent}modelFormat:  ${host.modelFormat}`);
-  if (host.modelExample !== null) lines.push(`${indent}modelExample: ${host.modelExample}`);
   lines.push(`${indent}defaultModel: ${host.defaultModel ?? '(host default)'}`);
   if (host.capabilities.length > 0) lines.push(`${indent}capabilities: ${host.capabilities.join(', ')}`);
   if (host.requireExplicitModel !== null) {
@@ -438,7 +432,6 @@ export const hostsVerb = run('hosts', async (call) => {
       if (reading.detail !== undefined) lines.push(`  detail: ${reading.detail}`);
       if (reading.defaultModel !== null) lines.push(`  defaultModel: ${modelLabelOf(reading.defaultModel)}`);
       if (reading.modelFormat !== null) lines.push(`  modelFormat: ${reading.modelFormat}`);
-      if (reading.modelExample !== null) lines.push(`  modelExample: ${reading.modelExample}`);
     }
     return { stdout: lines.join('\n') };
   }

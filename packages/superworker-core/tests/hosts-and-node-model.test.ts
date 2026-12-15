@@ -87,7 +87,6 @@ async function startHost(
   options: {
     readonly defaultModel: string | null;
     readonly modelFormat?: string;
-    readonly modelExample?: string;
     readonly capabilities?: readonly string[];
     readonly requireExplicitModel?: boolean;
     readonly models?: { readonly body: Record<string, unknown> } | { readonly status: number };
@@ -109,7 +108,6 @@ async function startHost(
           pid: process.pid,
           host,
           modelFormat: options.modelFormat,
-          modelExample: options.modelExample,
           defaultModel: options.defaultModel,
           ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }),
           ...(options.requireExplicitModel === undefined ? {} : { requireExplicitModel: options.requireExplicitModel }),
@@ -156,7 +154,6 @@ describe('unified host-door discovery', () => {
       token: zcodeToken,
       defaultModel: 'zed',
       modelFormat: '<model id>',
-      modelExample: 'zed',
       requireExplicitModel: false,
       models: { status: 404 },
     });
@@ -164,7 +161,6 @@ describe('unified host-door discovery', () => {
       token: dshToken,
       defaultModel: 'zhipu/glm-5.3-flash',
       modelFormat: '<provider>/<model>',
-      modelExample: 'zhipu/glm-5.3-flash',
       capabilities: ['models'],
       requireExplicitModel: true,
       models: {
@@ -182,7 +178,6 @@ describe('unified host-door discovery', () => {
       token: agToken,
       defaultModel: null,
       modelFormat: '<model_id | flash_lite | flash | pro>',
-      modelExample: 'flash',
     });
 
     try {
@@ -251,7 +246,6 @@ describe('unified host-door discovery', () => {
       expect(parsed.hosts.find((h) => h['host'] === 'antigravity')).toMatchObject({
         host: 'antigravity',
         port: ag.port,
-        modelExample: 'flash',
         defaultModel: null,
       });
       expect(zcode.hits.models + dsh.hits.models + ag.hits.models).toBe(0);
@@ -284,7 +278,6 @@ describe('targeted host model discovery', () => {
       token: zcodeToken,
       defaultModel: 'zed',
       modelFormat: '<model id>',
-      modelExample: 'zed',
       models: { status: 404 },
     });
     let dshComplete = true;
@@ -292,7 +285,6 @@ describe('targeted host model discovery', () => {
       token: dshToken,
       defaultModel: 'zhipu/glm-5.3-flash',
       modelFormat: '<provider>/<model>',
-      modelExample: 'zhipu/glm-5.3-flash',
       capabilities: ['models'],
       requireExplicitModel: true,
       models: {

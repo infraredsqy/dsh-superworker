@@ -378,7 +378,6 @@ async function handleDoorCall(
       kind: DOOR_KIND,
       host: DOOR_HOST_NAME,
       modelFormat: '<provider>/<model>',
-      modelExample: 'zhipu/glm-5.3-flash',
       ...(defaultModel === undefined ? {} : { defaultModel }),
       capabilities: [...DOOR_CAPABILITIES],
       requireExplicitModel: requireExplicitModelOf(handle.config),

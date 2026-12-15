@@ -133,7 +133,7 @@ older DSH door directory and Antigravity sidecar files; the DSH host writes its 
 the unified one.
 
 Every door answers `GET /health` with a self-description (`ok`, `host`, `pid`, `port`, `modelFormat`,
-`modelExample`, `defaultModel`, `capabilities`, `requireExplicitModel`); the reader tolerates a
+`defaultModel`, `capabilities`, `requireExplicitModel`); the reader tolerates a
 field a host does not state. A host that offers live model discovery advertises
 `capabilities: ["models"]` and answers `GET /models` with
 `defaultModel { id, label }`, `models [{ id, label, group? }]` and `complete` (false when any
