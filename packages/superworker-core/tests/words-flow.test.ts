@@ -258,8 +258,11 @@ describe('cycle add: taking an unassigned node in', () => {
     const line = state(io);
     expect(line.nodes).toEqual([a, b]);
     expect(line.holding).toEqual([]);
-    const listed = JSON.parse((await call(io, ['dag', 'list'])).stdout) as Array<{ id: string; unassigned?: true }>;
-    expect(listed.every((row) => row.unassigned === undefined)).toBe(true);
+    // The thin listing marks a node nobody owns; a colored node carries no such mark on its line.
+    const listed = (await call(io, ['dag', 'list'])).stdout;
+    expect(listed).not.toContain('unassigned');
+    expect(listed).toContain(a!.slice(0, 8));
+    expect(listed).toContain(b!.slice(0, 8));
 
     const refused = await answer(['cycle', 'add', 'c1', 'no-such-node'], io);
     expect(refused.code).toBe(1);

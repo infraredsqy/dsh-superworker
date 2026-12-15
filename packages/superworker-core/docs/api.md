@@ -118,7 +118,7 @@ migrate、合并驱动的进程交接）与其余词一样在词面的表上、�
 从引擎拿（`COMMANDS` 是平铺后的读法：顶层动词按词、组动词按 `"<组> <动词>"`，它由 `GROUPS` 的
 `commands` 现推，组动词只有一份）。`LONG_RESULT_LIMIT`（4000，按 UTF-8 字节计——与 `Buffer.byteLength` 同一把尺子，不是字符数）与
 `longResultPointerOf(stdout, word)` 是长结果的上限与指针，只在这一处定义：`dag list` / `dag search` /
-`session list` 三个词的应答超过上限时，投影层在尾部补指针问的下一句词，绝不静默截断；词面的打印
+`issue list` / `issue top` / `session list` 五个词的应答超过上限时，投影层在尾部补指针问的下一句词，绝不静默截断；词面的打印
 不走它（印出的字节是它自己的契约）。`projectRootOf(named, start)` 是「这一行话落在哪个项目根上」
 那一问的唯一口径：`named` 给了就按它——按进程当前目录解，`start` 不参与——否则按 `start`；linked
 worktree 的 checkout 根（`.git` 是文件、指向 `<主树>/.git/worktrees/<名>`）回溯到真有 `.superworker/`
@@ -736,8 +736,10 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
   结果，每进程只读一次；缺席、读不出、顶层不是对象一律答 `null`）、
   项目设置原文的读（`projectSettings(root)`：
   `.superworker/config.json` 解析成一个对象，缺席、读不出、顶层不是对象一律答 `null`——手改的设置
-  文件里一个笔误不该叫停一次收尾）、命令面向人打印的两件（`jsonText(value, indent?)` 一行 JSON 加本
-  平台行尾、`numberText(value)` 六位有效数字的拼写；进位落进定点写法，999999.7 印成 `1000000`）与
+ 文件里一个笔误不该叫停一次收尾）、命令面向人打印的三件（`jsonText(value, indent?)` 一行 JSON 加本
+ 平台行尾、`numberText(value)` 六位有效数字的拼写；进位落进定点写法，999999.7 印成 `1000000`、
+ `listing(groups)` 一张清单的薄形状——每个状态组一行组头带条数，组下每行几格用两个空格隔开，
+ 与 `dag list` 同一份规则，`src/listing.ts` 是它唯一的一处）与
   命令面骨架
   （一段文本的字节拼写不在这一格：记录永远是 LF，引擎自己那一份从 `src/jsonio.ts` 取，插件要落自己
   的文本时按它自己记录的口径自己编码）；

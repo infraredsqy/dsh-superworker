@@ -125,7 +125,8 @@ describe('the writers queue, the readers do not', () => {
     const reading = run(['list']);
     release();
     await Promise.all([holding, adding]);
-    expect(String(await reading).trim()).toBe('[]');
+    // An empty pool answers no row and no heading: nothing was in it when the reader ran.
+    expect(String(await reading).trim()).toBe('');
     expect(pooledIds()).toEqual(['queued']);
   });
 });

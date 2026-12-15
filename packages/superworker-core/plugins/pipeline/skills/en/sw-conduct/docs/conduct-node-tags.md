@@ -27,7 +27,7 @@ Explicit coloring answers all three: each cycle carries a `nodes` set (its subgr
 
 ## 3. `unassigned`
 
-A node is `unassigned` while it is unfinished and no line colors it in and no line holds it. `dag list` and `dag info` mark such rows with `unassigned: true`; the conductor reads it as "this work is waiting for someone to take it in."
+A node is `unassigned` while it is unfinished and no line colors it in and no line holds it. `dag list` marks such a row with the word `unassigned` at the end of its line, and `dag info` carries an `unassigned: true` cell; the conductor reads it as "this work is waiting for someone to take it in."
 
 Taking it in is one command: `cycle add <line> <node…>` (or `dag add <title> --cycle <line>` at birth). The engine never auto-schedules `unassigned` work—there is no background collector line.
 

@@ -1095,7 +1095,7 @@ const GROUPS = {
       {
         "word": "list",
         "prog": "dag list",
-        "description": "List nodes sorted by urgency × importance. The default listing is the unfinished graph (`todo` and `shelved`); `completed` nodes are history and stay out of it unless `--all` asks for them, and an explicit `--status` lists whatever it names (`--status completed` is how an unfamiliar UUID in `deps` is checked before it is treated as a dangling ref).",
+        "description": "What is on the graph, one line per node under a status heading: the id a verb takes, the title, and the marks that change what you would do with it — `unassigned` (no line owns this work), `in flight` (a line holds it and its session is out), `light`, `manual`, `checkpoint`. The default listing is the unfinished graph (`todo` and `shelved`, ranked by urgency × importance inside each heading); `completed` nodes are history and stay out of it unless `--all` asks for them, and an explicit `--status` lists whatever it names (`--status completed` is how an unfamiliar UUID in `deps` is checked before it is treated as a dangling ref). `--verbose` is the other answer: the whole structured row per node, dependencies and dependents included, for a caller that means to compute rather than look.",
         "positionals": [],
         "options": [
           {
@@ -1129,7 +1129,7 @@ const GROUPS = {
               "--verbose",
               "-v"
             ],
-            "help": "Show dependencies and dependents",
+            "help": "The whole structured row per node, dependencies and dependents included, instead of the thin lines",
           },
           {
             "flags": [
@@ -1141,7 +1141,7 @@ const GROUPS = {
           }
         ],
         "group": "dag",
-        "summary": "List nodes sorted by urgency × importance"
+        "summary": "List the graph as thin lines under status headings"
       },
       {
         "word": "info",
