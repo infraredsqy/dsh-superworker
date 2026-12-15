@@ -49,7 +49,7 @@ When `spec.md` contains `method: <skill name>`, locate that skill's `SKILL.md` f
 
 1. **Graph dependency edges**: determine which nodes **can** run in parallel.
 2. **Cycle `parallel`**: limits how many nodes the cycle **holds** concurrently.
-3. **`max_agents`** (read from `config describe`): outermost hard cap on **in-flight** subagents in this session (check [`shared/superworker/subagents.md`](shared/superworker/subagents.md) before every dispatch).
+3. **`max_agents`** (read via `config get max_agents`): outermost hard cap on **in-flight** subagents in this session (check [`shared/superworker/subagents.md`](shared/superworker/subagents.md) before every dispatch).
 
 ## Entry Routing
 
@@ -79,21 +79,21 @@ Active global and cycle instructions are injected into context; verify with `ins
 
 1. Batch independent lookups in one message:
 
-   | What you need | The word | What it answers |
+   | What you need | Command | What it returns |
    |---|---|---|
    | Node facts | `dag info <id> --verbose` | title, mode, weight, dependencies |
-   | Neighbours | `dag context <id>` | one level of upstream and downstream |
-   | Spec path | `dag open <id>` | one absolute path |
-   | Line policy | `cycle current` | the `Policy:` line (`parallel` / `when_shelved` / `model`) |
-   | This node's knobs | `config describe --node <id> code test_tier doc_sync node_review_rounds on_review_limit` | five values with their sources |
-   | Wide knobs | `config get max_agents`, `config get worktree_mode` | two values, one line each |
+   | Neighbors | `dag context <id>` | direct upstream and downstream |
+   | Spec path | `dag open <id>` | absolute path to `spec.md` |
+   | Cycle policy | `cycle current` | `Policy:` line (`parallel` / `when_shelved` / `model`) |
+   | Node settings | `config describe --node <id> code test_tier doc_sync node_review_rounds on_review_limit` | 5 effective values, source layers, and active guides |
+   | Session settings | `config get max_agents`, `config get worktree_mode` | effective values, one line each |
 
-   Ask for the few settings this node works with: name them, and `config describe` answers those values and their sources alone. Asked with no names, it answers "which knobs does this workspace carry" — the question `sw-route` asks while building the graph. A knob's meaning lives in the `code` kit guide (step 6); the tool answers the value.
+   Name only the settings this node needs so `config describe` returns just those values, their source layers, and active guides (calling it without keys dumps every knob in the workspace, which is for `sw-route`). Full knob semantics are documented in the active guides loaded in step 6.
 2. Read `spec.md` (if missing, stop and ask the user to write it via `sw-route`).
 3. Read sibling `intention.md` if present (strictly read-only); if absent, treat `spec.md` as read-only `intention.md`.
 4. If `spec.md` contains `method: <skill name>`, read that skill's `SKILL.md` from the host catalog and follow "Method."
 5. Read reference files cited in `spec.md` and relevant project docs.
-6. The `guides:` block of `config describe` names absolute paths of the runbooks **this session** follows; read each of them and honour them throughout the run. A guide not listed means its extra stage is not in force, so the core flow is the whole flow. That block lists what this session reads and nothing declared for another role. Record in `run.md` under "Facts checked" what only this round can produce (worktree path and exit branch, verification readings, project conventions) and the guide paths you loaded — **leave the settings out**: they carry a source layer and they move, and `config` is where they live.
+6. If `config describe` returns a `guides:` block, read every listed file by its absolute path and follow it throughout the run (`guides:` lists only runbooks for this session, excluding subagent role cards). Any guide not listed is inactive—proceed along the core flow. Record only run-specific facts in `run.md` under "Facts checked" (worktree path, exit branch, verification readings, project conventions, and loaded guide paths); **do not copy settings into `run.md`**, as `config` is the live source of truth.
 
 ### 3. Validate the Spec (Gate Before Work)
 
@@ -120,7 +120,7 @@ After dispatching subagents, **do not poll**—the runtime wakes you when they f
 - **`standard` nodes**: dispatch an Execute subagent (read/write + commands) with three prompt items:
   1. Read `<this skill dir>/subagent-prompts/execute.md` and follow it
   2. Node docs: `<abs path to intention.md>` (omit if absent) and `<abs path to spec.md>`
-  3. Supplement: `run.md` "Facts checked" (absolute working directory path, subagent cap, loaded guide rules, project conventions), read-only reference paths (if any), node-specific cautions, and required docs. Read the cap with `config get max_agents` as you write the prompt: it is the number you hand the executor, so hand it this round's value
+  3. Supplement: `run.md` "Facts checked" (absolute working directory path, loaded guide rules, project conventions), current `max_agents` cap (read via `config get max_agents`), read-only reference paths (if any), node-specific cautions, and required docs
 - **`light` nodes**: implement, verify, and write `report.md` yourself.
 - **Parallel file groups**: when applying uniform edits across multiple file groups, you may dispatch parallel subagents (within `max_agents`) that **only edit files** (no verification or commit). Once all finish, run a single serial integration subagent to verify and report.
 - Verify all four required sections are present in `report.md`; ask for specifics if vague.
@@ -144,7 +144,7 @@ Execute these 9 steps in order (only Steps 1 and 2 run in parallel):
 | Step | Action |
 |---|---|
 | 1. Pre-close guide actions | If loaded guides declare pre-close actions, run them per the guides; otherwise skip |
-| 2. Write `run.md` | Write `.superworker/nodes/<uuid>/run.md` (four sections: What I did, Autonomous decisions, Known unresolved, Facts checked + change list and report paths; append Step 1 outputs if any). Facts checked carries what only this round has: the worktree path and exit branch, the verification readings, project conventions, which guides you loaded. Settings belong to `config`, and a copy of them here is a second answer that goes stale. Goes in the main tree's `.superworker/` directory |
+| 2. Write `run.md` | Write `.superworker/nodes/<uuid>/run.md` in the main tree (four sections: What I did, Autonomous decisions, Known unresolved, Facts checked + change list and report paths; append Step 1 outputs if any). "Facts checked" records run-specific facts only (worktree path, exit branch, verification readings, project conventions, loaded guide paths)—do not copy `config` settings |
 | 3. Commit / integrate | Follow active guides for merge-back and commit; if no isolation branch is active and inside a git repo, commit directly (skip for non-git workspaces) |
 | 4. Final verification | Verify deliverables, command readings, and format criteria per active guides and `spec.md` |
 | 5. Self-check | Verify all active instructions were followed; confirm deliverables, reports, and `temp/` are in place (`temp/` is never versioned) |
