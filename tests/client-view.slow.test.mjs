@@ -1,13 +1,7 @@
 /* The view the panel shows: which tab is on, and who is allowed to move it.
  *
- * The view is the screen's own state: the reader's pick leads, and the settings document is where a
- * pick is *remembered*, not a second authority that can move the screen back. The settings write is
- * a round trip, so its echo lands after the reader may have picked again; the case below holds the
- * round trip open (`deferred` form) and answers it in issue order — the screen must stay on the
- * reader's latest pick even when an earlier pick's echo lands.
- *
- * The second case is the memory itself: after the overview view's write lands, a fresh mount reads
- * it back and lands on the overview view.
+ * The view is the screen's own state, remembered per browser tab in `sessionStorage`; no settings
+ * round trip can move it back. The first two cases read that memory back across mounts.
  *
  * The third is the row's own arrangement: the row opens on the three anchors and the rest waits
  * under the menu; pinning one puts it in the row, and a fresh mount reads that back too. The entry
@@ -35,9 +29,13 @@ import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { flush } from './helpers/wait.mjs'
 import { zh } from '../src/client/locales/zh.ts'
+import { VIEW_MEMORY_KEY } from '../src/client/view-memory.ts'
 
 /** The word the locale table gives a key, so the copy is never pinned twice. */
 const word = (key) => zh[key]
+
+/** Seed one browser-tab view memory (the mount helper takes raw sessionStorage entries). */
+const viewSeed = (values) => ({ [VIEW_MEMORY_KEY]: JSON.stringify(values) })
 
 /** A record with a cell and its line: enough for the panes to draw, so the tab row is on the page. */
 const record = () => ({
@@ -76,8 +74,8 @@ const tabOf = (container, pane) => {
   return found
 }
 
-test('a write whose echo lands after the reader picked again does not flash the view back', { skip: bundleSkip }, async () => {
-  const form = fakeSettingsForm({}, { deferred: true })
+test('view picks stay on the screen and land in the browser tab, never in the settings document', { skip: bundleSkip }, async () => {
+  const form = fakeSettingsForm({}, { writeLog: true })
   const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
   const { window, act, container } = mounted
 
@@ -85,47 +83,108 @@ test('a write whose echo lands after the reader picked again does not flash the 
     await act(async () => { tabOf(container, pane).dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   }
 
-  /* The panel comes up on the overview: nothing is recorded yet, and that is the factory landing. */
+  /* Nothing is remembered yet: the panel comes up on the factory landing. */
   assert.equal(shown(container), 'pane-overview', 'with nothing recorded the panel lands on the overview')
 
   await press('pane-nodes')
   assert.equal(shown(container), 'pane-nodes', 'pressing the board tab shows the board')
-  assert.equal(form.queued(), 1, 'the pick went out as one write and it is still in flight')
+  assert.deepEqual(JSON.parse(window.sessionStorage.getItem(VIEW_MEMORY_KEY)).lastTab, 'nodes',
+    'the tab remembers the picked view')
 
   await press('pane-overview')
   assert.equal(shown(container), 'pane-overview', 'pressing the overview tab shows the overview')
-  assert.equal(form.queued(), 2, 'the second pick is in flight behind the first')
-
-  /* The board write answers now — it is the echo of the view the reader has already left. */
-  await land(act, form, 1)
-  assert.equal(shown(container), 'pane-overview', 'the echo of an earlier pick must not move the view back')
-
-  /* The overview write is fenced on the revision the board write just moved: it is refused, and the
-   * panel answers that with a no-fence retry, after the document read-back the refusal triggers. */
-  await land(act, form)
-  assert.equal(shown(container), 'pane-overview', 'a fenced write and its document read-back must not move the view back')
-  await land(act, form)
-  assert.equal(shown(container), 'pane-overview', 'the retried overview write lands and the view stays')
-  assert.equal(form.document().lastTab, 'overview', 'the document remembers the overview')
+  assert.equal(JSON.parse(window.sessionStorage.getItem(VIEW_MEMORY_KEY)).lastTab, 'overview',
+    'the second pick replaces only that remembered field')
+  assert.equal(form.writes.length, 0, 'view picks issue no settings write')
+  assert.equal('lastTab' in form.document(), false, 'and no view field reaches the settings document')
 
   await mounted.unmount()
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
-test('the memory still works: the view a reader left is the view a fresh mount lands on', { skip: bundleSkip }, async () => {
-  const form = fakeSettingsForm({}, { deferred: true })
+test('the view memory still works across mounts, and a tab with no storage always starts from defaults', { skip: bundleSkip }, async () => {
+  const form = fakeSettingsForm({}, { writeLog: true })
   const first = await mountBuiltPanel({ record: record(), settingsForm: form })
   await first.act(async () => {
     tabOf(first.container, 'pane-nodes').dispatchEvent(new first.window.MouseEvent('click', { bubbles: true }))
   })
-  await land(first.act, form)
-  assert.equal(form.document().lastTab, 'nodes', 'the pick was written to the settings document')
+  const remembered = first.window.sessionStorage.getItem(VIEW_MEMORY_KEY)
+  assert.equal(JSON.parse(remembered).lastTab, 'nodes', 'the pick landed in the tab memory before unmount')
   await first.unmount()
 
-  const second = await mountBuiltPanel({ record: record(), settingsForm: form })
+  const second = await mountBuiltPanel({
+    record: record(),
+    settingsForm: form,
+    sessionStorageSeed: { [VIEW_MEMORY_KEY]: remembered },
+  })
   assert.equal(shown(second.container), 'pane-nodes', 'a fresh mount lands on the view the reader left')
   await second.unmount()
   assert.deepEqual(second.consoleErrors, [], 'there is an error in the console')
+
+  const noMemory = await mountBuiltPanel({
+    record: record(),
+    settingsForm: form,
+    sessionStorageSeed: { [VIEW_MEMORY_KEY]: remembered },
+    sessionStorage: false,
+  })
+  assert.equal(shown(noMemory.container), 'pane-overview', 'storage unavailable means no memory at all')
+  await noMemory.unmount()
+  assert.deepEqual(noMemory.consoleErrors, [], 'there is an error in the console')
+})
+
+test('the settings document\'s old view fields are ignored, and an unavailable remembered view falls back to the overview', { skip: bundleSkip }, async () => {
+  const old = fakeSettingsForm({
+    guideSeen: true,
+    guideVersions: { core: 2 },
+    lastTab: 'nodes',
+    nodeMode: 'detail',
+    overviewMode: 'brief',
+    mapLens: 'all',
+    showArchived: true,
+    showClosedSparks: true,
+    configWidth: 1200,
+  }, { writeLog: true })
+  const mounted = await mountBuiltPanel({ record: record(), settingsForm: old })
+  try {
+    assert.equal(shown(mounted.container), 'pane-overview', 'old settings view fields do not seed the view')
+    assert.equal(mounted.window.sessionStorage.getItem(VIEW_MEMORY_KEY), null, 'and nothing is written into tab memory by them')
+    assert.equal(old.writes.length, 0, 'and the panel writes none of them back')
+  } finally {
+    await mounted.unmount()
+  }
+
+  const disabled = fakeSettingsForm({
+    guideSeen: true,
+    guideVersions: { core: 2 },
+    disabledPlugins: ['issue'],
+  }, { writeLog: true })
+  const falling = await mountBuiltPanel({
+    record: record(),
+    settingsForm: disabled,
+    sessionStorageSeed: viewSeed({ lastTab: 'issue' }),
+  })
+  try {
+    assert.equal(shown(falling.container), 'pane-overview', 'a remembered view whose plugin is disabled falls back to the overview')
+    assert.equal(JSON.parse(falling.window.sessionStorage.getItem(VIEW_MEMORY_KEY)).lastTab, 'overview',
+      'and the fallback is written into the tab memory so the unavailable id cannot resurface')
+    assert.equal(disabled.writes.length, 0, 'the fallback never writes the settings document')
+  } finally {
+    await falling.unmount()
+  }
+})
+
+test('the remembered board drawing seeds the board', { skip: bundleSkip }, async () => {
+  const board = await mountBuiltPanel({
+    record: record(),
+    sessionStorageSeed: viewSeed({ lastTab: 'nodes', nodeMode: 'milestones' }),
+  })
+  try {
+    assert.equal(shown(board.container), 'pane-nodes', 'the remembered board is in front')
+    assert.equal(board.container.querySelector('#node-mode-milestones')?.getAttribute('aria-pressed'), 'true',
+      'the remembered board drawing is the one pressed')
+  } finally {
+    await board.unmount()
+  }
 })
 
 /* A drag, synthesised the way jsdom allows: there is no `DragEvent` and no `DataTransfer` there, so a
@@ -224,7 +283,7 @@ test('the settings door stands at the header\'s right end, lights while its page
   await act(async () => { gear().dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   assert.equal(shown(), 'pane-issue', 'and hands back that view')
 
-  await land(act, form)
+  assert.equal(form.queued(), 0, 'opening and closing the settings page writes no settings preference')
   await mounted.unmount()
   assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
@@ -381,8 +440,11 @@ test('a view the reader is on that waits under the menu speaks through the trigg
    * the row still has to answer "where am I", so the trigger wears that view's own word and the
    * row's active mark rather than saying the overflow tab's word (`tabs.more`) over a page nobody
    * can name. */
-  const form = fakeSettingsForm({ lastTab: 'spark' })
-  const mounted = await mountBuiltPanel({ record: record(), settingsForm: form })
+  const mounted = await mountBuiltPanel({
+    record: record(),
+    settingsForm: fakeSettingsForm({}),
+    sessionStorageSeed: viewSeed({ lastTab: 'spark' }),
+  })
   try {
     const trigger = mounted.container.querySelector('.superworker-more-trigger')
     assert.notEqual(trigger, null, 'the trigger stands: the row is not holding every view')
@@ -478,12 +540,16 @@ test('the row opens on its three anchors and the menu holds the rest; a pinned v
   /* And it is a stop like any other: pressing it shows its pane. */
   await act(async () => { tabOf(container, 'pane-notes').dispatchEvent(new first.window.MouseEvent('click', { bubbles: true })) })
   assert.equal(shown(container), 'pane-notes', 'pressing the pinned tab shows its pane')
-  await land(act, form)
-  assert.equal(form.document().lastTab, 'notes', 'the pick was written to the settings document')
+  const remembered = first.window.sessionStorage.getItem(VIEW_MEMORY_KEY)
+  assert.equal(JSON.parse(remembered).lastTab, 'notes', 'the pick landed in the browser tab')
   await first.unmount()
 
   /* A fresh mount lands where the reader left, and the pinned view is still in the row. */
-  const second = await mountBuiltPanel({ record: record(), settingsForm: form })
+  const second = await mountBuiltPanel({
+    record: record(),
+    settingsForm: form,
+    sessionStorageSeed: { [VIEW_MEMORY_KEY]: remembered },
+  })
   assert.equal(shown(second.container), 'pane-notes', 'a fresh mount lands on the view the reader left')
   assert.deepEqual(
     second.tabs().map((tab) => tab.getAttribute('aria-controls')),
@@ -495,7 +561,7 @@ test('the row opens on its three anchors and the menu holds the rest; a pinned v
 })
 
 test('a burst of pins is not snapped back by the echoes of its own writes', { skip: bundleSkip }, async () => {
-  /* The row's arrangement takes the same one-way road as the view (`useView`): the settings document
+  /* The row's arrangement takes the same one-way road as the view: the settings document
    * seeds it until the reader changes something, and is a sink from then on. The reader makes several
    * changes in a row here — pin one view after another, before any write has landed — and each write
    * is answered by a document read-back that still carries the arrangement from **before** it. A

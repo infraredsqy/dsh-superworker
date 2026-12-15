@@ -80,7 +80,7 @@
  * one line per step and one line per answer — `model/brief.ts` says which line is which, `brief.ts`
  * says it — and the switch between the two stands on the pane's own corner. That is the node page's
  * arrangement, for the same reason: which drawing is in front is where the reader was, so the pane
- * holds it and the settings document remembers it, and the model is not told at all. Nothing of the
+ * holds it and the browser tab remembers it, and the model is not told at all. Nothing of the
  * concise drawing is new geometry either: its lines are counted in the same rows the boxes are
  * measured over, so a window whose work fits in one line is a window one line tall.
  *

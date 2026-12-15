@@ -4,8 +4,8 @@
  * The scope is a filter over the record's cells — "the whole workspace" is that filter with nothing
  * taken out — and the drawing in front is handed that one answer, so what a reader sees is one line's
  * cells rather than two readings that could disagree. Which drawing stands in front is the reader's
- * pick and is remembered in the settings document (`nodeMode`), the way the tab is; which scope they
- * are looking at is this page's own state and goes away with it.
+ * pick and is remembered in the browser tab (`nodeMode`), the way the tab is; which scope they are
+ * looking at is this page's own state and goes away with it.
  *
  * The band carries exactly two things, and neither of them changes from one drawing to the next: the
  * three-way switch at its left end and the count of what is in hand at its right. It never offers a
@@ -51,7 +51,7 @@ export function BoardPane(props: {
   /** Which drawing stands in front. */
   readonly mode: NodeMode
   readonly onMode: (mode: NodeMode) => void
-  /** The map's base lens with no line picked; the document remembers it, the lens control moves it. */
+  /** The map's base lens with no line picked; the browser tab remembers it, the lens control moves it. */
   readonly lens: LensBase
   /** Set the base lens: the shell persists it, this page takes any picked line off with it. */
   readonly onLens: (lens: LensBase) => void

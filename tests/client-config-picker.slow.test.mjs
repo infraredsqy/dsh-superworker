@@ -27,6 +27,7 @@ import { press, type } from './helpers/client-interact.mjs'
 import { zh } from '../src/client/locales/zh.ts'
 import { estimateTokenFootprint } from '../src/client/token-footprint.ts'
 import { PANEL_PREF_DEFAULTS } from '../src/client/prefs.ts'
+import { VIEW_MEMORY_KEY } from '../src/client/view-memory.ts'
 
 /** The word the locale table gives a key, so the copy is never pinned twice. */
 const word = (key) => zh[key]
@@ -147,8 +148,8 @@ const scopeButton = (mounted, scope) => [...pane(mounted).querySelectorAll('.sup
   .find((one) => one.textContent === scope)
 
 /** Open the settings view with both reads stubbed, and hand the recorded calls back. */
-async function openSettings({ project = projectReading(), line = lineReading(), record = configRecord(), settingsForm = fakeSettingsForm({}) } = {}) {
-  const mounted = await mountBuiltPanel({ record, settingsForm })
+async function openSettings({ project = projectReading(), line = lineReading(), record = configRecord(), settingsForm = fakeSettingsForm({}), sessionStorageSeed } = {}) {
+  const mounted = await mountBuiltPanel({ record, settingsForm, sessionStorageSeed })
   const writes = []
   const lineReads = []
   mounted.port.readConfig = async () => project
@@ -334,8 +335,11 @@ function grabbable(mounted, grip) {
   return grip
 }
 
-/** The document writes this test cares about: the view switch also keeps its own field, so the log holds more than the width's. */
-const widthWrites = (form) => form.writes.filter((entry) => entry.ops.some((op) => op.path[0] === 'configWidth'))
+/** The width the browser tab remembers right now. */
+const rememberedWidth = (mounted) => {
+  const raw = mounted.window.sessionStorage.getItem(VIEW_MEMORY_KEY)
+  return raw === null ? undefined : JSON.parse(raw).configWidth
+}
 
 const dragTo = async (mounted, grip, from, to) => {
   await mounted.act(async () => {
@@ -357,7 +361,7 @@ const release = async (mounted, grip, at) => {
   await mounted.settle()
 }
 
-test('the column has an edge on each side; a drag moves the width live and writes once on release', { skip: bundleSkip }, async () => {
+test('the column has an edge on each side; a drag moves the width live and the tab remembers it once on release', { skip: bundleSkip }, async () => {
   const form = fakeSettingsForm({}, { writeLog: true })
   const { mounted } = await openSettings({ settingsForm: form })
   try {
@@ -367,29 +371,29 @@ test('the column has an edge on each side; a drag moves the width live and write
     assert.equal(edges.length, 2, 'one edge stands on each side of the column')
     const [left, right] = edges.map((grip) => grabbable(mounted, grip))
     const width = () => column.style.getPropertyValue('--superworker-cfg-w')
-    assert.equal(width(), '920px', 'a document that says nothing starts the column at the factory width')
+    assert.equal(width(), '920px', 'a tab that remembers nothing starts the column at the factory width')
 
     /* The right edge dragged outward: the width follows while the pointer moves, and the document
      * hears nothing until the reader lets go. */
     await dragTo(mounted, right, 400, 440)
     assert.equal(width(), '1000px', 'the column follows the drag live: one edge moving Δ widens it by 2Δ')
     assert.equal(right.getAttribute('aria-valuenow'), '1000', 'the edge reports the width it is at')
-    assert.equal(form.document().configWidth, undefined, 'the document has not heard of the drag yet')
+    assert.equal(rememberedWidth(mounted), undefined, 'the tab has not heard of the drag yet')
     await release(mounted, right, 440)
-    assert.equal(form.document().configWidth, 1000, 'the release is what lands on the document')
-    assert.equal(widthWrites(form).length, 1, 'exactly one write went out')
+    assert.equal(rememberedWidth(mounted), 1000, 'the release is what lands in the tab')
+    assert.equal(form.writes.length, 0, 'the width never writes the settings document')
 
     /* The left edge dragged outward widens too: the same pair, mirrored. */
     await dragTo(mounted, left, 400, 380)
     assert.equal(width(), '1040px', 'the left edge moving outward widens the column')
     await release(mounted, left, 380)
-    assert.equal(form.document().configWidth, 1040, 'the mirrored drag lands the same way')
+    assert.equal(rememberedWidth(mounted), 1040, 'the mirrored drag lands the same way')
 
     /* Overshooting the drag stops at the column's ceiling, and one write carries the settled value. */
     await dragTo(mounted, right, 400, 700)
     assert.equal(width(), '1200px', 'the drag stops at the column\'s ceiling')
     await release(mounted, right, 700)
-    assert.equal(form.document().configWidth, 1200, 'the clamped value is what is remembered')
+    assert.equal(rememberedWidth(mounted), 1200, 'the clamped value is what is remembered')
 
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
@@ -398,8 +402,11 @@ test('the column has an edge on each side; a drag moves the width live and write
 })
 
 test('the edges answer the keyboard, and a double-click returns the column to its starting width', { skip: bundleSkip }, async () => {
-  const form = fakeSettingsForm({ configWidth: 920 }, { writeLog: true })
-  const { mounted } = await openSettings({ settingsForm: form })
+  const form = fakeSettingsForm({}, { writeLog: true })
+  const { mounted } = await openSettings({
+    settingsForm: form,
+    sessionStorageSeed: { [VIEW_MEMORY_KEY]: JSON.stringify({ configWidth: 920 }) },
+  })
   try {
     const stage = pane(mounted).querySelector('.superworker-cfgstage')
     const column = stage.querySelector('.superworker-cfg')
@@ -427,15 +434,79 @@ test('the edges answer the keyboard, and a double-click returns the column to it
     assert.equal(width(), '1200px', 'End lands the column at its ceiling')
 
     await release(mounted, right, 0)
-    assert.equal(form.document().configWidth, 1200, 'the keyboard settles like a drag does')
+    assert.equal(rememberedWidth(mounted), 1200, 'the keyboard settles like a drag does')
 
     await mounted.act(async () => {
       right.dispatchEvent(new mounted.window.MouseEvent('dblclick', { bubbles: true, cancelable: true }))
     })
     await mounted.settle()
     assert.equal(width(), '920px', 'a double-click returns the column to the factory width')
-    assert.equal(form.document().configWidth, 920, 'and that return is written back')
+    assert.equal(rememberedWidth(mounted), 920, 'and that return is remembered')
+    assert.equal(form.writes.length, 0, 'the width never writes the settings document')
 
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('a config row locks until its read-back, keeps focus, ignores a second commit, and survives the pane being hidden', { skip: bundleSkip }, async () => {
+  const { mounted } = await openSettings()
+  try {
+    const writes = []
+    let releaseWrite
+    let releaseRead
+    let reads = 0
+    mounted.port.setConfig = (...args) => {
+      writes.push(args)
+      return new Promise((resolve) => { releaseWrite = resolve })
+    }
+    mounted.port.readConfig = () => {
+      reads += 1
+      return new Promise((resolve) => { releaseRead = resolve })
+    }
+
+    const row = rowOf(mounted, 'parallel')
+    const input = row.querySelector('.superworker-numword')
+    input.focus()
+    await type(mounted, input, '2')
+    await enter(mounted, input)
+    assert.equal(writes.length, 1, 'the commit issues one write')
+    assert.equal(rowOf(mounted, 'parallel').classList.contains('is-pending'), true, 'the row is pending')
+    assert.equal(input.getAttribute('aria-disabled'), 'true')
+    assert.equal(input.disabled, false, 'pending does not take native focus away')
+    assert.equal(mounted.window.document.activeElement, input, 'the box keeps keyboard focus')
+
+    await mounted.act(async () => {
+      input.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await mounted.settle()
+    assert.equal(writes.length, 1, 'a second commit while pending is ignored')
+
+    assert.notEqual(await mounted.openView('pane-overview'), undefined, 'the reader leaves the config pane')
+    await mounted.act(async () => {
+      releaseWrite({ ok: true, text: '' })
+      await Promise.resolve()
+    })
+    await drain(mounted)
+    assert.equal(reads, 0, 'a hidden pane does not spend a read to confirm')
+
+    assert.notEqual(await mounted.openView('pane-config'), undefined, 'the reader comes back')
+    await drain(mounted)
+    assert.equal(reads, 1, 'coming back runs the post-write read')
+    assert.equal(rowOf(mounted, 'parallel').classList.contains('is-pending'), true,
+      'the row stays locked until that read lands')
+
+    await mounted.act(async () => {
+      releaseRead(projectReading({ parallel: entry('2', 'project', chain) }))
+      await Promise.resolve()
+    })
+    await drain(mounted)
+    assert.equal(rowOf(mounted, 'parallel').classList.contains('is-pending'), false,
+      'the read-back releases the row')
+    const settled = rowOf(mounted, 'parallel').querySelector('.superworker-numword')
+    assert.equal(settled.getAttribute('aria-disabled'), null)
+    assert.equal(settled.value, '2', 'the confirmed reading paints the new value')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()

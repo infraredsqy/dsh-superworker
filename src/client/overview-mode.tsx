@@ -26,7 +26,7 @@ const DRAW_WORDS: Readonly<Record<OverviewMode, WordKey>> = {
 
 export function OverviewModeControl(props: {
   readonly mode: OverviewMode
-  /** Where a pick goes: the panel owns it and writes it back to the settings document. */
+  /** Where a pick goes: the panel owns it and writes it into the browser tab's view memory. */
   readonly onMode: (mode: OverviewMode) => void
 }): React.ReactElement {
   const t = useT()

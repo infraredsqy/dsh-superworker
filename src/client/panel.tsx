@@ -13,9 +13,9 @@
  * `marks.tsx`.
  *
  * Not a single reading is computed here: the five records arrive through the port, and the pure
- * functions in `src/model` read them into the reading for this moment; this layer only draws it. The
- * panel's own display preferences live in the Host's settings document, read and written through
- * the port in `prefs.ts`.
+ * functions in `src/model` read them into the reading for this moment; this layer only draws it.
+ * Settings-backed preferences travel through the port in `prefs.ts`; where the reader was in the
+ * panel is browser-tab memory (`view-memory.ts`).
  */
 import * as React from 'react'
 import type { SuperworkerConfigReading } from '../host/project-config.ts'
@@ -23,7 +23,8 @@ import type { SuperworkerReading } from '../host/contract.ts'
 import type { InstructionReading, OverviewReading, OverviewSnapshot } from '../model/index.ts'
 import { everySourceIs, owedSessions, readBirthplaces, readJudgement, readOverview, readProject, readSessions, strandedCycleOf } from '../model/index.ts'
 import type { LensBase, NodeMode, OverviewMode, PrefField, PrefsSource, ViewId } from './prefs.ts'
-import { CORE_GUIDE_ID, CORE_GUIDE_VERSION, DEFAULT_PREFS, DEFAULT_SOURCE, PANEL_PREF_FIELDS, disabledViewsOf, guideVersionOf } from './prefs.ts'
+import { CORE_GUIDE_ID, CORE_GUIDE_VERSION, DEFAULT_SOURCE, PANEL_PREF_FIELDS, disabledViewsOf, guideVersionOf } from './prefs.ts'
+import { VIEW_MEMORY_DEFAULTS, readViewMemory, rememberView } from './view-memory.ts'
 import { moveView, pinView, pinnedOrder, unpinView } from './tabs.ts'
 import { SettingsDoor, TabRow, type DropSide } from './tab-row.tsx'
 import { useT } from './locale.ts'
@@ -132,39 +133,8 @@ function usePreference<T>(stored: T): [T, (next: T) => void] {
 }
 
 /**
- * The view this screen is showing: the reader's pick, and nothing else.
- *
- * Which view to show has one authority — this screen. The remembered view in the settings document
- * is a *seed*: it is read until the reader picks (the panel draws before the settings form is in
- * hand, so the seed has to be able to arrive late), and from the first pick on the document is
- * only where the pick is written. It is never read back over the screen.
- *
- * That one-way road is the whole point. A settings write is a round trip (host write → document
- * push → read-back), and the panel's second click in a burst is fenced on a revision the earlier
- * write already moved, so the earlier view's echo — and the read-back of the refused write — land
- * *after* the reader has picked again. Adopting those, as a two-way mirror does, is what flipped
- * the stage back to the view the reader had just left. Unlike the switches, the view has no row on
- * the settings page: nothing but this screen writes it, so there is no change from elsewhere that
- * this one-way road could miss.
- * @param seeded - The remembered view the settings document states at this moment.
- */
-function useView(seeded: ViewId): [ViewId, (next: ViewId) => void] {
-  const [held, setHeld] = React.useState<ViewId>(seeded)
-  /* Whether the reader has picked since this screen came up: after that the document is a sink. */
-  const picked = React.useRef(false)
-  React.useEffect(() => {
-    if (!picked.current) setHeld(seeded)
-  }, [seeded])
-  const pick = React.useCallback((next: ViewId) => {
-    picked.current = true
-    setHeld(next)
-  }, [])
-  return [held, pick]
-}
-
-/**
  * The tab row's arrangement: the reader's pins, collapses and drags, on the same one-way road as
- * {@link useView} and for exactly the same reason.
+ * the view and for exactly the same reason.
  *
  * A settings write is a round trip, and a pin or a drag is the kind of change a reader makes several
  * of in a row — pin one view, drag it to the front, fold another away. Every one of those writes is
@@ -225,36 +195,32 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const store = props.prefs ?? DEFAULT_SOURCE
   const preferences = React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const stored = preferences.prefs
-  /* The view is the one preference that is this screen's own: the document seeds it, the picker
-   * leads it, and a write echo never moves it back (`useView`). The reading preferences below take
-   * the document as the lead instead — nothing but the pane's own control writes one, and that
-   * control writes it back at once, so a document that states a fresh answer is never behind. */
-  const [tab, setTab] = useView(stored.tab)
+  /* Where the reader was in this browser tab. It is seeded synchronously from sessionStorage and
+   * written through on every pick, so no settings round trip can move the screen back under the
+   * reader's hand. */
+  const [viewMemory] = React.useState(() => readViewMemory())
+  const [tab, setTab] = React.useState<ViewId>(viewMemory.lastTab)
   const disabledViews = React.useMemo(() => disabledViewsOf(stored.disabledPlugins), [stored.disabledPlugins])
   const effectiveTab: ViewId = disabledViews.has(tab) ? 'overview' : tab
-  /* The tab row's own arrangement. It takes the view's road (`useView`), not the switches' — the
+  React.useEffect(() => {
+    /* A remembered view whose plugin has since been disabled is not a view this seat can show. The
+     * fallback is remembered in its place so the unavailable id cannot resurface on a later mount. */
+    if (tab === effectiveTab) return
+    setTab('overview')
+    rememberView('lastTab', 'overview')
+  }, [tab, effectiveTab])
+  /* The tab row's own arrangement. It takes the view's one-way road, not the switches' — the
    * document is where it is remembered, and this screen is where it is decided: a write echo that
    * lands after a pin or a drag has to be silence, not an arrangement the reader just replaced. */
   const [pinned, setRow] = useRowOrder(stored.pinned)
   const visiblePinned = React.useMemo(() => pinnedOrder(pinned, disabledViews), [pinned, disabledViews])
-  /* The node page's three drawings: the settings document leads, like the reading preferences
-   * below, because nothing but the pane's own control writes it and that control writes it back at
-   * once. */
-  const [nodeMode, setNodeMode] = usePreference<NodeMode>(stored.nodeMode)
-  /* The overview's two drawings, on the same road as the node page's: the document leads, and the
-   * pane's own corner control writes it back at once. */
-  const [overviewMode, setOverviewMode] = usePreference<OverviewMode>(stored.overviewMode)
-  /* The map's base lens: the document leads, the map's own corner control writes it back at once. */
-  const [mapLens, setMapLens] = usePreference<LensBase>(stored.mapLens)
-  const [otherStates, setOtherStates] = usePreference<boolean>(stored.otherStates)
-  /* The spark pool's own filter: the pane's band flips it, and the document remembers the answer. */
-  const [closedSparks, setClosedSparks] = usePreference<boolean>(stored.closedSparks)
-  /* The instruction book's filter, on the same two hands as the two above: the pane's band leads,
-   * the document remembers — none of the three has a row on the settings page. */
-  const [archived, setArchived] = usePreference<boolean>(stored.archived)
-  /* The settings column's width: the drag leads on the pane, and the release writes the value the
-   * document remembers. */
-  const [cfgWidth, setCfgWidth] = usePreference<number>(stored.configWidth)
+  const [nodeMode, setNodeMode] = React.useState<NodeMode>(viewMemory.nodeMode)
+  const [overviewMode, setOverviewMode] = React.useState<OverviewMode>(viewMemory.overviewMode)
+  const [mapLens, setMapLens] = React.useState<LensBase>(viewMemory.mapLens)
+  const [otherStates, setOtherStates] = React.useState(viewMemory.otherStates)
+  const [closedSparks, setClosedSparks] = React.useState(viewMemory.closedSparks)
+  const [archived, setArchived] = React.useState(viewMemory.archived)
+  const [cfgWidth, setCfgWidth] = React.useState(viewMemory.configWidth)
   const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
   const [notes, setNotes] = React.useState<Readonly<Record<string, string>>>(NO_NOTES)
   /* Where each node was born: the conversation that created it. A different question from `notes`,
@@ -691,9 +657,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * drive, or whether a second may run while one runs, is the session's own question to ask. */
   const runnable = project !== null && project.nodes.some((node) => node.state === 'todo')
 
-  /* The change made on the panel: the changed value leads, then it is written back to the settings
-   * document — every reading the panel shows reads that same form, so the settings page and a second
-   * panel see the new answer on the spot.
+  /* The change made to a settings-backed preference: the changed value leads, then it is written
+   * back to the settings document — every reading the panel shows reads that same form, so the
+   * settings page and a second panel see the new answer on the spot.
    * When the write cannot land, the control does not silently snap back: the sentence in the port's
    * reading lands on the note line below, and when the service has not arrived there is its own
    * sentence for that too. */
@@ -715,8 +681,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
 
   const pickView = React.useCallback((id: ViewId) => {
     setTab(id)
-    keep(PANEL_PREF_FIELDS.lastTab, id)
-  }, [keep])
+    rememberView('lastTab', id)
+  }, [])
 
   /* The quick start, on the same two hands as the switches above: the reader's answer closes the
    * modal on the spot (`usePreference`'s own value leads), and a writable settings document is where
@@ -820,7 +786,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const behind = React.useRef<ViewId | null>(null)
   const pressSettings = React.useCallback(() => {
     if (tab === 'config') {
-      pickView(behind.current ?? pinned[0] ?? DEFAULT_PREFS.tab)
+      pickView(behind.current ?? pinned[0] ?? VIEW_MEMORY_DEFAULTS.lastTab)
       return
     }
     behind.current = tab
@@ -829,42 +795,40 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
 
   const pickOtherStates = React.useCallback((on: boolean) => {
     setOtherStates(on)
-    keep(PANEL_PREF_FIELDS.showOtherStates, on)
-  }, [keep])
+    rememberView('otherStates', on)
+  }, [])
 
-  /* The spark pool's filter, on the same two hands as the issues one above: the pane's own band
-   * leads, the document remembers. */
+  /* The spark pool's filter, on the same browser-tab road as the issues one above. */
   const pickClosedSparks = React.useCallback((on: boolean) => {
     setClosedSparks(on)
-    keep(PANEL_PREF_FIELDS.showClosedSparks, on)
-  }, [keep])
+    rememberView('closedSparks', on)
+  }, [])
 
   const pickArchived = React.useCallback((on: boolean) => {
     setArchived(on)
-    keep(PANEL_PREF_FIELDS.showArchived, on)
-  }, [keep])
+    rememberView('archived', on)
+  }, [])
 
-  /* The node page's drawing: the same two hands as the tab's pick — the screen leads, the document
-   * remembers — because it is the same kind of fact (where the reader was), and no settings row
-   * states it. */
+  /* The node page's drawing: the same browser-tab road as the tab's pick — the screen leads and the
+   * tab remembers — because it is the same kind of fact (where the reader was). */
   const pickNodeMode = React.useCallback((mode: NodeMode) => {
     setNodeMode(mode)
-    keep(PANEL_PREF_FIELDS.nodeMode, mode)
-  }, [keep, setNodeMode])
+    rememberView('nodeMode', mode)
+  }, [])
 
-  /* The map's base lens: the same two hands again — the lens control at the field's corner leads it,
-   * the document remembers it, and no settings row exists for it. */
+  /* The map's base lens: the same browser-tab road again — the lens control at the field's corner
+   * leads it and the tab remembers it. */
   const pickMapLens = React.useCallback((lens: LensBase) => {
     setMapLens(lens)
-    keep(PANEL_PREF_FIELDS.mapLens, lens)
-  }, [keep, setMapLens])
+    rememberView('mapLens', lens)
+  }, [])
 
-  /* The overview's stage drawing: the same two hands as the node page's pick, for the same reason —
-   * the screen leads and the document remembers, because it is where the reader was. */
+  /* The overview's stage drawing: the same browser-tab road as the node page's pick, for the same
+   * reason — the screen leads and the tab remembers, because it is where the reader was. */
   const pickOverviewMode = React.useCallback((mode: OverviewMode) => {
     setOverviewMode(mode)
-    keep(PANEL_PREF_FIELDS.overviewMode, mode)
-  }, [keep, setOverviewMode])
+    rememberView('overviewMode', mode)
+  }, [])
 
   /* The one focus request the overview's own panes raise, and the two doors that raise it.
    *
@@ -1098,7 +1062,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             onNote={setNote}
             width={cfgWidth}
             onWidth={setCfgWidth}
-            onWidthCommit={(px) => keep(PANEL_PREF_FIELDS.configWidth, px)}
+            onWidthCommit={(px) => rememberView('configWidth', px)}
             includeGlobal={props.includeGlobalSettings}
             prefs={props.prefs}
           />
@@ -1118,7 +1082,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               onNote={setNote}
               width={cfgWidth}
               onWidth={setCfgWidth}
-              onWidthCommit={(px) => keep(PANEL_PREF_FIELDS.configWidth, px)}
+              onWidthCommit={(px) => rememberView('configWidth', px)}
               includeGlobal
               prefs={props.prefs}
             />

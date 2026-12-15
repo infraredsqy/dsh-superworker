@@ -25,9 +25,11 @@ import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { pick, press, type } from './helpers/client-interact.mjs'
 import { zh } from '../src/client/locales/zh.ts'
+import { VIEW_MEMORY_KEY } from '../src/client/view-memory.ts'
 
 /** The word the locale table gives a key, so the copy is never pinned twice. */
 const word = (key) => zh[key]
+const viewSeed = (values) => ({ [VIEW_MEMORY_KEY]: JSON.stringify(values) })
 
 /**
  * One line holding two cells, with a ledger to read: a global sentence in force, a newer one bound
@@ -181,7 +183,7 @@ test('the cards keep the ledger\'s own order, and the archived join only with th
     await mounted.unmount()
   }
 
-  const withHistory = await notesPane({ settingsForm: fakeSettingsForm({ showArchived: true }) })
+  const withHistory = await notesPane({ sessionStorageSeed: viewSeed({ archived: true }) })
   try {
     assert.deepEqual(sentences(withHistory), ['the standing sentence', 'the archived sentence', 'the line-bound sentence'],
       'with the filter on the archived joins its scope\'s bucket, counting first')
@@ -195,7 +197,7 @@ test('the cards keep the ledger\'s own order, and the archived join only with th
   }
 })
 
-test('the band over the column is the page\'s one filter: the full segment brings the history in, and the answer is written back', { skip: bundleSkip }, async () => {
+test('the band over the column is the page\'s one filter: the full segment brings the history in, and the tab remembers the answer', { skip: bundleSkip }, async () => {
   const form = fakeSettingsForm({}, { writeLog: true })
   const mounted = await notesPane({ settingsForm: form })
   try {
@@ -213,13 +215,14 @@ test('the band over the column is the page\'s one filter: the full segment bring
     await press(mounted, segments[1])
     assert.equal(segments[1].getAttribute('aria-pressed'), 'true', 'the press puts the filter in the other level')
     assert.notEqual(pane(mounted).querySelector('.superworker-ins.is-out'), null, 'the archived sentence joins the column')
-    assert.ok(form.writes.some((write) => write.ops.some((op) => op.path[0] === 'showArchived' && op.value === true)),
-      'the same change is written back to the settings document')
+    assert.equal(JSON.parse(mounted.window.sessionStorage.getItem(VIEW_MEMORY_KEY)).archived, true,
+      'the same change is remembered for this browser tab')
 
     await press(mounted, segments[0])
     assert.equal(pane(mounted).querySelector('.superworker-ins.is-out'), null, 'the history is held back again')
-    assert.ok(form.writes.some((write) => write.ops.some((op) => op.path[0] === 'showArchived' && op.value === false)),
-      'and the filter back is written back too')
+    assert.equal(JSON.parse(mounted.window.sessionStorage.getItem(VIEW_MEMORY_KEY)).archived, false,
+      'and the filter back is remembered too')
+    assert.equal(form.writes.length, 0, 'the filter never writes the settings document')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()

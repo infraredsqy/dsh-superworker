@@ -24,6 +24,7 @@ import { ANCHOR_VIEW_IDS, VIEW_IDS } from '../src/host/settings-fields.ts'
 import { zh } from '../src/client/locales/zh.ts'
 import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
+import { VIEW_MEMORY_KEY } from '../src/client/view-memory.ts'
 import { json } from './helpers/record-fixtures.mjs'
 
 /** The word the locale table gives a key, so the copy is never pinned twice. */
@@ -587,7 +588,11 @@ test('everything delivered: the recent lens walks the newest delivered line back
   assert.equal(mounted.container.querySelector('#pane-nodes .superworker-mnode[data-id="stray"]'), null,
     'a delivered cell no line owns stays off the recent page')
   await mounted.unmount()
-  const wide = await mountBuiltPanel({ record: record(), settingsForm: fakeSettingsForm({ mapLens: 'all' }) })
+  const wide = await mountBuiltPanel({
+    record: record(),
+    settingsForm: fakeSettingsForm({ mapLens: 'all' }),
+    sessionStorageSeed: { [VIEW_MEMORY_KEY]: JSON.stringify({ mapLens: 'all' }) },
+  })
   await openPane(wide, 'pane-nodes')
   assert.deepEqual(drawnCells(wide.container).sort(), ['o1', 'p1', 'p2', 'stray'],
     '「全部」 takes the record whole, the unowned delivered cell with it')

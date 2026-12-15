@@ -103,8 +103,8 @@ export interface Wire {
 /**
  * The two base lenses, as the reader names them: "recent" keeps the page on the work still moving
  * (or, once nothing is, on what was delivered last), "all" takes the record whole. The base is
- * remembered in the settings document like the tab is; which single line is picked is the pane's
- * own state and is never remembered.
+ * remembered in the browser tab like the tab is; which single line is picked is the pane's own
+ * state and is never remembered.
  */
 export type LensBase = 'recent' | 'all'
 

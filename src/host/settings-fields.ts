@@ -47,8 +47,8 @@ export function disabledViewsOf(disabledPlugins: readonly string[]): ReadonlySet
  * The three drawings of the overview: the map, the delivered past, and the list.
  *
  * One page, three projections of one reading — which cells are in scope — and the reader picks the
- * one they want to read. It is remembered for the same reason the tab is: it is where the reader
- * was, not a choice to offer.
+ * one they want to read. This field stays in the host schema so older documents still load; the
+ * panel now remembers it per browser tab.
  */
 export type NodeMode = 'map' | 'milestones' | 'detail'
 
@@ -61,7 +61,8 @@ export const NODE_MODES: readonly NodeMode[] = ['map', 'milestones', 'detail']
  * One reading, two drawings — the same arrangement the node page already has, and for the same
  * reason: how far a reader wants to be from the detail is where they were, not a choice to offer.
  * `full` draws every row the conversation wrote; `brief` folds each run of work into one line that
- * says what it was (see `src/model/brief.ts`). The words are DSH's own two for its transcript.
+ * says what it was (see `src/model/brief.ts`). The field remains in the host schema for old
+ * documents; the panel remembers the current drawing per browser tab.
  */
 export type OverviewMode = 'full' | 'brief'
 
@@ -74,8 +75,8 @@ export const OVERVIEW_MODES: readonly OverviewMode[] = ['full', 'brief']
  * record whole.
  *
  * The map's own lens control is the only writer — there is no settings row for it, for the same
- * reason `nodeMode` has none: it is where the reader was, not a choice to offer. It lives in this
- * document all the same, so both sides read one field table.
+ * reason `nodeMode` has none: it is where the reader was, not a choice to offer. The field stays in
+ * the host schema so older documents still load, but the panel remembers it per browser tab.
  */
 export type MapLens = 'recent' | 'all'
 
@@ -85,7 +86,7 @@ export const MAP_LENS_BASES: readonly MapLens[] = ['recent', 'all']
 /**
  * The settings column's three widths: where a fresh column starts, the floor and the ceiling the
  * drag stops at. Both sides read this file, so the schema's bounds and the browser's clamp are the
- * same three numbers written once.
+ * same three numbers written once. The remembered width itself is browser-tab memory now.
  */
 export const CONFIG_WIDTH_MIN = 480
 export const CONFIG_WIDTH_MAX = 1200
@@ -151,11 +152,10 @@ export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'issue', 'notes
 
 /**
  * The tab words an older settings document may still name in `lastTab`, which the host schema must
- * therefore tolerate: the browser reader (`LEGACY_TABS` in `src/client/prefs.ts`) maps each one to
- * where its reader left off, and a word the reader can repair must never stop the document from
- * loading — a schema that judges the stored words takes the panel off the workspace entirely, and
- * the reader never gets to run. The same rule `pinnedTabs` is read under; the keep-list of words
- * lives here so the schema and the reader cannot disagree about which words are old.
+ * therefore tolerate. The panel no longer reads `lastTab` at all (view memory is per browser tab),
+ * but a stored word must never stop the document from loading — a schema that judges it would take
+ * the whole line down before the reader ever saw the panel. The keep-list lives here so the next
+ * schema cleanup knows exactly which words older builds could have written.
  */
 export const LEGACY_LAST_TABS = ['map', 'detail', 'milestones'] as const
 
@@ -193,19 +193,16 @@ export const AUX_VIEW_IDS: readonly ViewId[] = TAB_VIEW_IDS.filter((id) => !ANCH
 /**
  * The shape before anything has been recorded.
  *
- * Seven fields have no row in the settings page. Six by the standing rule:
- * they are memory or per-pane state, not choices to offer — `lastTab` (the
- * panel writes it back on every switch), `nodeMode`, `guideSeen` (whether the
- * quick start was already shown is an answer the reader gave once), and the
- * three list filters `showArchived` / `showOtherStates` / `showClosedSparks`,
- * which each pane's own band reads and writes right where the effect is. All
- * six still live in this document and get a factory default here, so the
- * answer survives a reload.
+ * The tab and panel-view fields (`lastTab`, `nodeMode`, `overviewMode`, `mapLens`, `showArchived`,
+ * `showOtherStates`, `showClosedSparks`, `configWidth`) are retained here only so older settings
+ * documents still load. The panel no longer reads or writes them: those facts are remembered per
+ * browser tab (`src/client/view-memory.ts`).
  *
- * The seventh, `injectInstructions`, is a legacy no-op: no row renders for it
- * and the host reads it as a gate nowhere (the instruction listing is governed
- * by the instruction plugin's own switch, `disabledPlugins`). The field and
- * its factory default stay only so an older settings document still loads.
+ * `guideSeen`, `guideVersions`, `disabledPlugins` and `inboundDoor` remain real settings-document
+ * fields. `injectInstructions` is a legacy no-op: no row renders for it and the host reads it as a
+ * gate nowhere (the instruction listing is governed by the instruction plugin's own switch,
+ * `disabledPlugins`). The field and its factory default stay only so an older settings document
+ * still loads.
  */
 export const PANEL_PREF_DEFAULTS = {
   lastTab: 'overview',

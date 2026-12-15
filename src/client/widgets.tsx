@@ -428,6 +428,8 @@ export function CommitNumberInput(props: {
   readonly placeholder?: string | undefined
   /** Further classes this box's own sheet selects on, e.g. a text row that needs more room than a number. */
   readonly className?: string | undefined
+  /** A settings write for this row is settling: keep focus, but take no new input until it lands. */
+  readonly pending?: boolean | undefined
   /** Hands the trimmed text over; `true` when it was taken, `false` to put the reading's copy back. */
   readonly onCommit: (text: string) => boolean
 }): React.ReactElement {
@@ -440,21 +442,26 @@ export function CommitNumberInput(props: {
   const [text, setText] = React.useState(resting)
   React.useEffect(() => { setText(resting) }, [resting, props.revision])
   const commit = (): void => {
+    if (props.pending === true) return
     if (props.onCommit(text.trim())) return
     setText(resting)
   }
+  const pending = props.pending === true
   const box = (
     <input
       className={
         props.stepper === true && props.type !== 'text'
-          ? `superworker-numword${props.unset ? ' is-unset' : ''}`
-          : `superworker-numin${props.unset ? ' is-unset' : ''}${props.className === undefined ? '' : ` ${props.className}`}`
+          ? `superworker-numword${props.unset ? ' is-unset' : ''}${pending ? ' is-pending' : ''}`
+          : `superworker-numin${props.unset ? ' is-unset' : ''}${props.className === undefined ? '' : ` ${props.className}`}${pending ? ' is-pending' : ''}`
       }
       type={props.type ?? 'number'}
       min={props.type === 'text' ? undefined : props.min ?? 1}
       spellCheck={props.spellCheck}
       aria-label={props.label}
       aria-describedby={props.describedBy}
+      aria-disabled={pending ? true : undefined}
+      aria-busy={pending ? true : undefined}
+      readOnly={pending ? true : undefined}
       placeholder={props.unset ? props.placeholder ?? t('common.unset') : ''}
       value={text}
       title={props.title}
@@ -470,6 +477,7 @@ export function CommitNumberInput(props: {
   if (props.stepper !== true || props.type === 'text') return box
   const floor = props.min ?? 1
   const stepBy = (delta: 1 | -1): void => {
+    if (pending) return
     const typed = text.trim()
     const from = typed.length > 0 && Number.isFinite(Number(typed)) ? Number(typed) : floor - 1
     const next = String(Math.max(floor, from + delta))
@@ -481,6 +489,8 @@ export function CommitNumberInput(props: {
       type="button"
       tabIndex={-1}
       aria-label={t(delta === 1 ? 'common.step-up' : 'common.step-down')}
+      aria-disabled={pending ? true : undefined}
+      aria-busy={pending ? true : undefined}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => stepBy(delta)}
     >
@@ -522,6 +532,8 @@ export function CountModeInput(props: {
   readonly label: string
   readonly describedBy: string
   readonly revision?: number
+  /** A settings write for this row is settling: keep focus, but take no new input until it lands. */
+  readonly pending?: boolean | undefined
   /** Hands the chosen state or count over; `null` is the line's way off its own layer. */
   readonly write: (value: string | null) => void
 }): React.ReactElement {
@@ -529,6 +541,7 @@ export function CountModeInput(props: {
   const boxFloor = Math.max(props.floor, 1)
   const numeric = props.held.length > 0 && Number.isFinite(Number(props.held))
   const pass = props.floor === 0 && numeric && Number(props.held) === 0
+  const pending = props.pending === true
   const mode = props.held === UNLIMITED_VALUE ? 'unlimited'
     : pass ? 'pass'
     : props.lineInherit === true && props.held === '' ? 'inherit'
@@ -539,8 +552,11 @@ export function CountModeInput(props: {
         <select
           aria-label={props.label}
           aria-describedby={props.describedBy}
+          aria-disabled={pending ? true : undefined}
+          aria-busy={pending ? true : undefined}
           value={mode}
           onChange={(event) => {
+            if (pending) return
             const next = event.target.value
             if (next === mode) return
             if (next === 'inherit') return props.write(null)
@@ -565,6 +581,7 @@ export function CountModeInput(props: {
           label={props.label}
           describedBy={props.describedBy}
           {...(props.revision === undefined ? {} : { revision: props.revision })}
+          pending={props.pending}
           onCommit={(typed) => {
             if (typed.length === 0) {
               /* An empty box lands on the floor: written when the reading is elsewhere, and put

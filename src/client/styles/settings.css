@@ -290,6 +290,24 @@
   opacity: 0.48;
 }
 
+/* A row whose write is settling: quieter than live, but less dead than a gated row, and it keeps
+ * focus while it waits. */
+.superworker-page .superworker-cfgrow.is-pending .superworker-cfgrowvalue {
+  opacity: 0.62;
+  cursor: progress;
+}
+
+.superworker-page .superworker-cfgrow.is-pending .superworker-cfgrowvalue *,
+.superworker-page .superworker-cfgpreset.is-pending,
+.superworker-page .superworker-cfgreset[aria-disabled='true'] {
+  cursor: progress;
+}
+
+.superworker-page .superworker-cfgpreset.is-pending,
+.superworker-page .superworker-cfgreset[aria-disabled='true'] {
+  opacity: 0.62;
+}
+
 /* The on / off control: a switch in DSH's own shape — the same track and thumb the settings
  * section's rows wear, stated here because that page stands outside the page root this sheet
  * covers (the same reason its pick and count box are drawn there twice). The checked track is the

@@ -31,8 +31,8 @@
  * returns to its place on its own.
  *
  * The page stands as one centered column the reader sizes: a grip on each edge, one edge moving Δ
- * changing the width by 2Δ with the center fixed, and the dragged width remembered in the settings
- * document like every other place-the-reader-was value. The column caps at the stage it stands in,
+ * changing the width by 2Δ with the center fixed, and the dragged width remembered in the browser
+ * tab like every other place-the-reader-was value. The column caps at the stage it stands in,
  * so a narrow pane simply reads the column full width.
  */
 import * as React from 'react'
@@ -69,6 +69,7 @@ import { clampConfigWidth, type PluggablePluginId } from './prefs.ts'
 import { estimateTokenFootprint, TOKEN_LEVEL_KEYS } from './token-footprint.ts'
 import { presetStandingWords } from './words.ts'
 import { CommitNumberInput, CountModeInput, Grip, LensControl, PaneFrame } from './widgets.tsx'
+import { useWriteLocks } from './write-locks.ts'
 
 /** The two project/line scopes, in the order the band offers them. */
 const PROJECT_SCOPES: readonly ConfigScope[] = ['project', 'line']
@@ -83,6 +84,23 @@ const ALL_SCOPE_WORDS: Readonly<Record<ConfigPaneScope, WordKey>> = {
 /** How far one keyboard step of the column's edge travels, and the big one under Shift. */
 const CFG_WIDTH_STEP = 24
 const CFG_WIDTH_BIG = 48
+
+/**
+ * A config row's lock identity: the scope, the picked line when the scope is a line, and the key.
+ * The same key under another scope or line is an independent write.
+ */
+function configLockPrefix(scope: ConfigScope, line: string | null): string {
+  return scope === 'line' ? `line:${line ?? ''}:` : 'project:'
+}
+
+function configLockKey(scope: ConfigScope, line: string | null, key: string): string {
+  return `${configLockPrefix(scope, line)}${key}`
+}
+
+interface WriteTarget {
+  readonly scope: ConfigScope
+  readonly line: string | null
+}
 
 /**
  * What the line picker's head says about the picked line: the record's own five state words, one key
@@ -162,6 +180,18 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     : (cycles.length > 0 ? PROJECT_SCOPES : ['project'])
   const scopeNow: ConfigPaneScope = availableScopes.includes(scope) ? scope : availableScopes[0]!
   const projectScope: ConfigScope = scopeNow === 'line' ? 'line' : 'project'
+  const locks = useWriteLocks()
+  const readEpoch = React.useRef(0)
+  /** Writes whose next successful read-back is what confirms them. */
+  const waitingRead = React.useRef(new Map<number, { readonly prefix: string; readonly epoch: number }>())
+  const currentPrefix = configLockPrefix(projectScope, line)
+  const pendingKeys = React.useMemo((): ReadonlySet<string> => {
+    const out = new Set<string>()
+    for (const key of locks.pending) {
+      if (key.startsWith(currentPrefix)) out.add(key.slice(currentPrefix.length))
+    }
+    return out
+  }, [locks.pending, currentPrefix])
   /* This pane's own last word on the note line, kept as the exact note object it handed over: a
    * successful read takes back only what this pane said, and only while the line still holds that
    * object — a note another pane left in between stays where it is. (The shell's `keep` writes the
@@ -186,13 +216,26 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
    * the write's own business — otherwise every refused write would be wiped away on the spot by the
    * re-read that follows, and the reader would see nothing. The retraction is the updater form and
    * clears only while the line still holds this pane's own note object. */
-  const readInto = React.useCallback((read: () => Promise<SuperworkerConfigReading>, land: (next: Load) => void): (() => void) => {
+  /**
+   * A read-back that lands after a write was marked confirmed. The epoch is the one in force when
+   * the read started: a read that began before a newer write cannot confirm that newer write.
+   */
+  const releaseReadBack = React.useCallback((prefix: string, startedAt: number): void => {
+    for (const [token, entry] of waitingRead.current) {
+      if (entry.prefix !== prefix || entry.epoch > startedAt) continue
+      waitingRead.current.delete(token)
+      locks.release(token)
+    }
+  }, [locks.release])
+
+  const readInto = React.useCallback((read: () => Promise<SuperworkerConfigReading>, land: (next: Load) => void, prefix: string, startedAt: number): (() => void) => {
     let live = true
     read().then(
       (reading) => {
         if (!live) return
         land({ phase: 'ok', reading })
         if (reading.ok) {
+          releaseReadBack(prefix, startedAt)
           const held = said.current
           if (held !== null && held.who === 'read') {
             said.current = null
@@ -211,13 +254,18 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
       },
     )
     return () => { live = false }
-  }, [note])
+  }, [note, releaseReadBack])
 
   /* The wide page, read only while this pane is actually visible: one read costs a tool command, and
    * panes nobody is looking at need not spend it. */
   React.useEffect(() => {
     if (noNodes || !active || sessionId.length === 0 || scopeNow === 'global') return undefined
-    return readInto(() => port.readConfig(sessionId, workspaceRoot), setLoad)
+    return readInto(
+      () => port.readConfig(sessionId, workspaceRoot),
+      setLoad,
+      configLockPrefix('project', null),
+      readEpoch.current,
+    )
   }, [noNodes, active, sessionId, workspaceRoot, scopeNow, port, tick, readInto])
 
   /* The picked line's page, read only while the line scope is the one in hand — the project page
@@ -228,6 +276,8 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     return readInto(
       () => port.readLineConfig(sessionId, workspaceRoot, line),
       (next) => setLineLoad({ line, load: next }),
+      configLockPrefix('line', line),
+      readEpoch.current,
     )
   }, [noNodes, active, sessionId, workspaceRoot, port, scopeNow, line, tick, readInto])
 
@@ -252,24 +302,54 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     note(left)
   }, [note])
 
-  const send = React.useCallback((write: () => Promise<Outcome>): void => {
+  /**
+   * One locked write. The lock is taken before the call goes out; a successful answer waits for the
+   * post-write read-back, a failure releases at once, and a timeout reports through the same note
+   * line without cancelling the write. A late success still bumps the tick so its reading lands.
+   */
+  const send = React.useCallback((write: () => Promise<Outcome>, lockKeys: readonly string[], target: WriteTarget): void => {
+    let token: number | null = null
+    token = locks.start(lockKeys, () => {
+      if (token !== null) waitingRead.current.delete(token)
+      afterWrite({ kind: 'failure', failure: { code: 'config-write-failed' } })
+    })
+    if (token === null) return
     void writeToNote(write, {
       note: afterWrite,
-      after: () => { setTick((round) => round + 1) },
+      after: (landed) => {
+        if (landed) {
+          const epoch = readEpoch.current + 1
+          readEpoch.current = epoch
+          if (locks.active(token)) {
+            waitingRead.current.set(token, { prefix: configLockPrefix(target.scope, target.line), epoch })
+          }
+        } else {
+          locks.release(token)
+        }
+        setTick((round) => round + 1)
+      },
     })
-  }, [afterWrite])
+  }, [afterWrite, locks.active, locks.release, locks.start])
 
   const writeProject = React.useCallback<Write>((key, next): void => {
-    send(() => next === null
-      ? port.unsetConfig(sessionId, workspaceRoot, key)
-      : port.setConfig(sessionId, workspaceRoot, key, next))
+    send(
+      () => next === null
+        ? port.unsetConfig(sessionId, workspaceRoot, key)
+        : port.setConfig(sessionId, workspaceRoot, key, next),
+      [configLockKey('project', null, key)],
+      { scope: 'project', line: null },
+    )
   }, [port, sessionId, workspaceRoot, send])
 
   const writeLine = React.useCallback<Write>((key, value): void => {
     if (line === null) return
-    send(() => value === null
-      ? port.unsetLineConfig(sessionId, workspaceRoot, line, key)
-      : port.setLineConfig(sessionId, workspaceRoot, line, key, value))
+    send(
+      () => value === null
+        ? port.unsetLineConfig(sessionId, workspaceRoot, line, key)
+        : port.setLineConfig(sessionId, workspaceRoot, line, key, value),
+      [configLockKey('line', line, key)],
+      { scope: 'line', line },
+    )
   }, [port, sessionId, workspaceRoot, line, send])
 
   /* The two readings, each drawn only once it really arrived: a failed read is a sentence on the
@@ -294,8 +374,16 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const canComplete = standing !== null && !standing.configUnreadable && standing.missingCode
   const completeStarter = React.useCallback((): void => {
     if (standing === null || standing.configUnreadable || !standing.missingCode) return
-    send(() => port.backfillProjectPreset(sessionId, workspaceRoot, standing.globalPreset ?? 'custom'))
-  }, [standing, port, sessionId, workspaceRoot, send])
+    const affected = [
+      configLockKey('project', null, '@backfill'),
+      ...Object.keys(entries).map((key) => configLockKey('project', null, key)),
+    ]
+    send(
+      () => port.backfillProjectPreset(sessionId, workspaceRoot, standing.globalPreset ?? 'custom'),
+      affected,
+      { scope: 'project', line: null },
+    )
+  }, [standing, entries, port, sessionId, workspaceRoot, send])
 
   const showStage = scopeNow === 'global' || reading !== null
 
@@ -347,7 +435,9 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                     {canComplete ? (
                       <button
                         type="button"
-                        className="superworker-cfgpreset"
+                        className={`superworker-cfgpreset${pendingKeys.has('@backfill') ? ' is-pending' : ''}`}
+                        aria-disabled={pendingKeys.has('@backfill') ? true : undefined}
+                        aria-busy={pendingKeys.has('@backfill') ? true : undefined}
                         onClick={completeStarter}
                       >
                         {notice.complete}
@@ -365,6 +455,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                     routes={routes}
                     revision={tick}
                     scope={projectScope}
+                    pendingKeys={pendingKeys}
                     write={write}
                   />
                 ) : null}
@@ -375,6 +466,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                   routes={routes}
                   revision={tick}
                   scope={projectScope}
+                  pendingKeys={pendingKeys}
                   write={write}
                 />
               </React.Fragment>
@@ -461,6 +553,7 @@ function Section(props: {
   readonly routes: readonly ModelRoute[]
   readonly revision: number
   readonly scope: ConfigScope
+  readonly pendingKeys: ReadonlySet<string>
   readonly write: Write
 }): React.ReactElement {
   return (
@@ -480,6 +573,7 @@ function Section(props: {
             revision={props.revision}
             idPrefix="cfg-note"
             scope={props.scope}
+            pending={props.pendingKeys.has(row.key)}
             write={props.write}
           />
         ))}
@@ -575,6 +669,7 @@ function PluginPairRows(props: {
   readonly routes: readonly ModelRoute[]
   readonly revision: number
   readonly scope: ConfigScope
+  readonly pendingKeys: ReadonlySet<string>
   readonly write: Write
 }): React.ReactElement {
   const { switchRow, limitRow } = props.pair
@@ -590,6 +685,7 @@ function PluginPairRows(props: {
         revision={props.revision}
         idPrefix="cfg-note"
         scope={props.scope}
+        pending={props.pendingKeys.has(switchRow.key)}
         write={props.write}
       />
       {showInlineLimit ? (
@@ -602,6 +698,7 @@ function PluginPairRows(props: {
             revision={props.revision}
             idPrefix="cfg-note"
             scope={props.scope}
+            pending={props.pendingKeys.has(limitRow.key)}
             write={props.write}
           />
         </div>
@@ -617,6 +714,7 @@ function ModulesSection(props: {
   readonly routes: readonly ModelRoute[]
   readonly revision: number
   readonly scope: ConfigScope
+  readonly pendingKeys: ReadonlySet<string>
   readonly write: Write
 }): React.ReactElement | null {
   const t = useT()
@@ -674,6 +772,8 @@ function ModulesSection(props: {
                   <button
                     type="button"
                     className="superworker-cfgreset"
+                    aria-disabled={props.pendingKeys.has(kitSwitch.key) ? true : undefined}
+                    aria-busy={props.pendingKeys.has(kitSwitch.key) ? true : undefined}
                     onClick={() => props.write(kitSwitch.key, null)}
                   >
                     {t(props.scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
@@ -683,6 +783,7 @@ function ModulesSection(props: {
                   row={kitSwitch}
                   entry={kitEntry}
                   noteId={`cfg-note-${kitSwitch.key}`}
+                  pending={props.pendingKeys.has(kitSwitch.key)}
                   write={props.write}
                 />
               </div>
@@ -700,6 +801,7 @@ function ModulesSection(props: {
                     revision={props.revision}
                     idPrefix="cfg-note"
                     scope={props.scope}
+                    pending={props.pendingKeys.has(row.key)}
                     write={props.write}
                   />
                 ))}
@@ -714,6 +816,7 @@ function ModulesSection(props: {
                 routes={props.routes}
                 revision={props.revision}
                 scope={props.scope}
+                pendingKeys={props.pendingKeys}
                 write={props.write}
               />
             ))}
@@ -741,6 +844,7 @@ function ModulesSection(props: {
                     idPrefix="cfg-note"
                     scope={props.scope}
                     dimmed={row.key === 'on_review_limit' && roundsZero}
+                    pending={props.pendingKeys.has(row.key)}
                     write={props.write}
                   />
                 ))}
@@ -754,6 +858,7 @@ function ModulesSection(props: {
                 routes={props.routes}
                 revision={props.revision}
                 scope={props.scope}
+                pendingKeys={props.pendingKeys}
                 write={props.write}
               />
             )}
@@ -778,6 +883,7 @@ function ModulesSection(props: {
                   revision={props.revision}
                   idPrefix="cfg-note"
                   scope={props.scope}
+                  pending={props.pendingKeys.has(row.key)}
                   write={props.write}
                 />
               ))}
@@ -813,6 +919,8 @@ function Row(props: {
   readonly idPrefix: string
   readonly scope: ConfigScope
   readonly dimmed?: boolean | undefined
+  /** This key's write is settling: every control in the row waits, while keeping its focus. */
+  readonly pending: boolean
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
@@ -823,23 +931,29 @@ function Row(props: {
   const gate = row.gate
   const disabled = gate !== undefined || props.dimmed === true
   const nameClass = overridden ? ' is-override' : ''
+  const pending = props.pending
   const control = (
     <React.Fragment>
       {row.kind === 'pick'
-        ? <Pick row={row} entry={entry} noteId={noteId} write={props.write} />
+        ? <Pick row={row} entry={entry} noteId={noteId} pending={pending} write={props.write} />
         : row.kind === 'num'
-          ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} scope={scope} overridden={overridden} write={props.write} />
+          ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} scope={scope} overridden={overridden} pending={pending} write={props.write} />
           : row.kind === 'toggle'
-            ? <Toggle row={row} entry={entry} noteId={noteId} write={props.write} />
+            ? <Toggle row={row} entry={entry} noteId={noteId} pending={pending} write={props.write} />
             : row.kind === 'model' && props.routes.length > 0
               /* A host that can name routes offers them; one that cannot keeps the text box below, so
                * the route is never unreachable — a control with nothing in it is not drawn. */
-              ? <ModelPick row={row} entry={entry} routes={props.routes} noteId={noteId} scope={scope} overridden={overridden} write={props.write} />
-              : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} write={props.write} />}
+              ? <ModelPick row={row} entry={entry} routes={props.routes} noteId={noteId} scope={scope} overridden={overridden} pending={pending} write={props.write} />
+              : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} pending={pending} write={props.write} />}
     </React.Fragment>
   )
   return (
-    <div className={`superworker-cfgrow${disabled ? ' is-gated' : ''}`} data-key={row.key} data-override={overridden ? '' : undefined}>
+    <div
+      className={`superworker-cfgrow${disabled ? ' is-gated' : ''}${pending ? ' is-pending' : ''}`}
+      data-key={row.key}
+      data-override={overridden ? '' : undefined}
+      aria-busy={pending ? true : undefined}
+    >
       <div className="superworker-cfgrowname">
         {/* The key itself rides along as the hint: the name is the reader's word, the record's word is what the tool takes. */}
         <span className="superworker-cfgrowlabel">
@@ -858,6 +972,8 @@ function Row(props: {
           <button
             type="button"
             className="superworker-cfgreset"
+            aria-disabled={pending ? true : undefined}
+            aria-busy={pending ? true : undefined}
             onClick={() => props.write(row.key, null)}
           >
             {t(scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
@@ -875,6 +991,7 @@ function Pick(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly noteId: string
+  readonly pending: boolean
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
@@ -884,8 +1001,11 @@ function Pick(props: {
       <select
         aria-label={rowWords(t, props.row).name}
         aria-describedby={props.noteId}
+        aria-disabled={props.pending ? true : undefined}
+        aria-busy={props.pending ? true : undefined}
         value={pick.value}
         onChange={(event) => {
+          if (props.pending) return
           if (event.target.value === pick.value) return
           props.write(props.row.key, event.target.value)
         }}
@@ -924,6 +1044,7 @@ function ModelPick(props: {
   readonly scope: ConfigScope
   /** Whether the value in force lives on the page's own layer: only then is the empty choice a write. */
   readonly overridden: boolean
+  readonly pending: boolean
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
@@ -934,8 +1055,11 @@ function ModelPick(props: {
       <select
         aria-label={rowWords(t, props.row).name}
         aria-describedby={props.noteId}
+        aria-disabled={props.pending ? true : undefined}
+        aria-busy={props.pending ? true : undefined}
         value={held.value}
         onChange={(event) => {
+          if (props.pending) return
           const next = event.target.value
           /* The empty choice is the way off this layer: offered always, spent only when there is
            * something on this layer to take off. */
@@ -986,6 +1110,7 @@ function NumberBox(props: {
   readonly revision: number
   readonly scope: ConfigScope
   readonly overridden: boolean
+  readonly pending: boolean
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
@@ -1002,6 +1127,7 @@ function NumberBox(props: {
         label={rowWords(t, props.row).name}
         describedBy={props.noteId}
         revision={props.revision}
+        pending={props.pending}
         write={(value) => {
           /* The line's empty choice is the way off this layer, spent only when something stands on
            * it to take off — a chain value shown here is not this layer's own. */
@@ -1027,7 +1153,9 @@ function NumberBox(props: {
       label={rowWords(t, props.row).name}
       describedBy={props.noteId}
       revision={props.revision}
+      pending={props.pending}
       onCommit={(typed) => {
+        if (props.pending) return true
         if (typed.length === 0) {
           /* The empty box is the way off whichever layer this is; nothing stands on this layer to
            * take off, so nothing is written. */
@@ -1062,6 +1190,7 @@ function TextBox(props: {
   readonly noteId: string
   readonly revision: number
   readonly overridden: boolean
+  readonly pending: boolean
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
@@ -1077,7 +1206,9 @@ function TextBox(props: {
       label={rowWords(t, props.row).name}
       describedBy={props.noteId}
       revision={props.revision}
+      pending={props.pending}
       onCommit={(typed) => {
+        if (props.pending) return true
         if (typed.length === 0) {
           if (unset || !props.overridden) return false
           props.write(props.row.key, null)
@@ -1102,6 +1233,7 @@ function Toggle(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly noteId: string
+  readonly pending: boolean
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
@@ -1114,7 +1246,12 @@ function Toggle(props: {
       aria-checked={on}
       aria-label={rowWords(t, props.row).name}
       aria-describedby={props.noteId}
-      onClick={() => props.write(props.row.key, on ? 'off' : 'on')}
+      aria-disabled={props.pending ? true : undefined}
+      aria-busy={props.pending ? true : undefined}
+      onClick={() => {
+        if (props.pending) return
+        props.write(props.row.key, on ? 'off' : 'on')
+      }}
     >
       <span className="superworker-cfgswthumb" />
     </button>

@@ -98,19 +98,11 @@ test('a fully written settings document reads as those panel values', () => {
     inboundDoor: false,
   })
   assert.deepEqual(prefs, {
-    tab: 'nodes',
     pinned: ['nodes', 'overview', 'issue', 'spark'],
-    nodeMode: 'detail',
-    mapLens: 'all',
-    overviewMode: 'brief',
-    archived: true,
-    otherStates: true,
-    closedSparks: true,
     injectInstructions: false,
     disabledPlugins: DEFAULT_PREFS.disabledPlugins,
     guideSeen: true,
     guideVersions: { core: 2, issue: 1 },
-    configWidth: 1024,
     inboundDoor: false,
   })
 })
@@ -121,27 +113,25 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection(null), DEFAULT_PREFS)
   assert.deepEqual(prefsFromSection('not a document'), DEFAULT_PREFS)
   assert.deepEqual(prefsFromSection({}), DEFAULT_PREFS)
-  assert.equal(prefsFromSection({}).tab, 'overview')
-  assert.equal(prefsFromSection({ lastTab: 'nodes' }).tab, 'nodes')
-  assert.equal(prefsFromSection({ lastTab: 'overview' }).tab, 'overview')
-  /* An unreadable tab word lands on the overview; the sample may be renamed, this assertion stays. */
-  assert.equal(prefsFromSection({ lastTab: 'nope' }).tab, 'overview')
   /* Stored records may still hold words written by older versions: unrecognized ones each fall back, the rest read through. */
-  assert.deepEqual(
-    prefsFromSection({ lastTab: 'nope', showArchived: 'yes', nodeMode: 'grid' }),
-    DEFAULT_PREFS,
-  )
+  assert.deepEqual(prefsFromSection({ lastTab: 'nope', showArchived: 'yes', nodeMode: 'grid' }), DEFAULT_PREFS)
   /* A key this version has no field for reads as nothing, so an old document cannot pin where the panel lands. */
   assert.deepEqual(prefsFromSection({ defaultTab: 'map' }), DEFAULT_PREFS)
-  assert.deepEqual(
-    prefsFromSection({ lastTab: 'issue', showArchived: 1, showOtherStates: 0 }),
-    { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: DEFAULT_PREFS.nodeMode, mapLens: DEFAULT_PREFS.mapLens, overviewMode: DEFAULT_PREFS.overviewMode, archived: false, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, guideVersions: {}, configWidth: DEFAULT_PREFS.configWidth, inboundDoor: DEFAULT_PREFS.inboundDoor },
-  )
-  /* Off unless the document says exactly `true`: a document that never named it, or an unreadable value, must not put the closed history on the page. */
-  assert.equal(prefsFromSection({}).closedSparks, false)
-  assert.equal(prefsFromSection({ showClosedSparks: true }).closedSparks, true)
-  assert.equal(prefsFromSection({ showClosedSparks: 'yes' }).closedSparks, false)
-  assert.equal(prefsFromSection({ showClosedSparks: 1 }).closedSparks, false)
+  /* The old view fields are ignored outright: no migration, no value in the model. */
+  const oldView = prefsFromSection({
+    lastTab: 'issue',
+    nodeMode: 'detail',
+    overviewMode: 'brief',
+    mapLens: 'all',
+    showArchived: true,
+    showOtherStates: true,
+    showClosedSparks: true,
+    configWidth: 1024,
+  })
+  assert.deepEqual(oldView, DEFAULT_PREFS)
+  for (const field of ['tab', 'nodeMode', 'overviewMode', 'mapLens', 'archived', 'otherStates', 'closedSparks', 'configWidth']) {
+    assert.equal(field in oldView, false, `${field} no longer belongs to the settings-backed prefs model`)
+  }
   /* `autoRelay` is dead weight in an old document, a stored `false` included: the relay is the line's own work, and no old value may stall it. */
   assert.deepEqual(prefsFromSection({ autoRelay: false }), DEFAULT_PREFS)
   assert.deepEqual(prefsFromSection({ autoRelay: true }), DEFAULT_PREFS)
@@ -153,51 +143,9 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   assert.deepEqual(prefsFromSection({ showMilestones: true }), DEFAULT_PREFS)
 })
 
-test('the settings column\'s width reads back into its bounds, and junk reads as the factory width', () => {
-  /* The schema carries any number through on purpose, so the bounds land at this read: an
-   * off-the-end value clamps to the nearest end, an unreadable one falls to the factory width. */
-  assert.equal(prefsFromSection({ configWidth: 720 }).configWidth, 720)
-  assert.equal(prefsFromSection({ configWidth: 100 }).configWidth, 480)
-  assert.equal(prefsFromSection({ configWidth: 5000 }).configWidth, 1200)
-  assert.equal(prefsFromSection({ configWidth: 902.4 }).configWidth, 902)
-  assert.equal(prefsFromSection({ configWidth: 'wide' }).configWidth, DEFAULT_PREFS.configWidth)
-  assert.equal(prefsFromSection({ configWidth: Number.NaN }).configWidth, DEFAULT_PREFS.configWidth)
-})
-
-test('the two views that became one page, and the page that became its second drawing: an old document still lands where the reader left off', () => {
-  /* The old tab words `map`/`detail` read as the nodes page plus the drawing they stood for, so nothing about the pick is lost. */
-  assert.equal(prefsFromSection({ lastTab: 'map' }).tab, 'nodes')
-  assert.equal(prefsFromSection({ lastTab: 'map' }).nodeMode, 'map')
-  assert.equal(prefsFromSection({ lastTab: 'detail' }).tab, 'nodes')
-  assert.equal(prefsFromSection({ lastTab: 'detail' }).nodeMode, 'detail')
-  /* An explicitly stated drawing leads the old tab word — it is the newer fact. */
-  assert.equal(prefsFromSection({ lastTab: 'detail', nodeMode: 'map' }).nodeMode, 'map')
-  /* `milestones` is the other old word: a page of its own, now the board's second drawing. It
-   * leads a stored drawing, because a document that names it says nothing about a drawing pick. */
-  assert.equal(prefsFromSection({ lastTab: 'milestones' }).tab, 'nodes')
-  assert.equal(prefsFromSection({ lastTab: 'milestones' }).nodeMode, 'milestones')
-  assert.equal(prefsFromSection({ lastTab: 'milestones', nodeMode: 'map' }).nodeMode, 'milestones')
-  /* An old pin list carrying a word no view answers to is read as the reader's own list minus that word, never as an error. */
+test('an old document\'s pin list is still repaired, while its old view fields stay ignored', () => {
   assert.deepEqual(prefsFromSection({ lastTab: 'milestones', pinnedTabs: ['milestones', 'overview'] }).pinned, [...ANCHOR_VIEW_IDS])
-  assert.equal(prefsFromSection({ lastTab: 'milestones' }).tab, 'nodes')
-  assert.equal(prefsFromSection({}).nodeMode, 'map')
-  assert.equal(prefsFromSection({ nodeMode: 'grid' }).nodeMode, 'map')
-  assert.equal(prefsFromSection({ nodeMode: 'milestones' }).nodeMode, 'milestones')
-})
-
-test('the overview\'s own drawing reads through, and a word no drawing answers to falls back to the full one', () => {
-  assert.equal(prefsFromSection({ overviewMode: 'brief' }).overviewMode, 'brief')
-  assert.equal(prefsFromSection({ overviewMode: 'full' }).overviewMode, 'full')
-  assert.equal(prefsFromSection({ overviewMode: 'compact' }).overviewMode, 'full')
-  assert.equal(prefsFromSection({}).overviewMode, 'full')
-})
-
-test('the map\'s base lens reads through, and a word no lens answers to falls back to the recent one', () => {
-  assert.equal(prefsFromSection({ mapLens: 'all' }).mapLens, 'all')
-  assert.equal(prefsFromSection({ mapLens: 'recent' }).mapLens, 'recent')
-  /* The lens control is the field's only writer — there is no settings row — but it reads like every other field. */
-  assert.equal(prefsFromSection({ mapLens: 'global' }).mapLens, 'recent')
-  assert.equal(prefsFromSection({}).mapLens, 'recent')
+  assert.deepEqual(prefsFromSection({ pinnedTabs: ['overview', 'config', 'issue'] }).pinned, ['overview', 'issue', 'nodes'])
 })
 
 /* ---- the row's arrangement ------------------------------------------------
@@ -253,18 +201,18 @@ test('what waits under the menu is every row-view the row is not holding, in the
 })
 
 test('the write is one top-level set, its path the field table\'s own word', () => {
-  assert.deepEqual(prefsWriteOp(PANEL_PREF_FIELDS.lastTab, 'nodes'), {
+  assert.deepEqual(prefsWriteOp(PANEL_PREF_FIELDS.pinnedTabs, ['overview']), {
     op: 'set',
-    path: ['lastTab'],
-    value: 'nodes',
+    path: ['pinnedTabs'],
+    value: ['overview'],
   })
-  assert.deepEqual(prefsWriteOp(PANEL_PREF_FIELDS.nodeMode, 'detail'), {
+  assert.deepEqual(prefsWriteOp(PANEL_PREF_FIELDS.disabledPlugins, ['review']), {
     op: 'set',
-    path: ['nodeMode'],
-    value: 'detail',
+    path: ['disabledPlugins'],
+    value: ['review'],
   })
   /* A fresh object per call: callers mutating it must not leak elsewhere. */
-  assert.notEqual(prefsWriteOp(PANEL_PREF_FIELDS.showArchived, true), prefsWriteOp(PANEL_PREF_FIELDS.showArchived, true))
+  assert.notEqual(prefsWriteOp(PANEL_PREF_FIELDS.inboundDoor, true), prefsWriteOp(PANEL_PREF_FIELDS.inboundDoor, true))
 })
 
 test('the settings service has not arrived: the factory values, and the write does not count', async () => {
@@ -279,7 +227,7 @@ test('the settings service has not arrived: the factory values, and the write do
     writable: false,
     refused: false,
   })
-  assert.equal(await source.write(PANEL_PREF_FIELDS.lastTab, 'nodes'), false)
+  assert.equal(await source.write(PANEL_PREF_FIELDS.inboundDoor, false), false)
 })
 
 test('the assembly settled with no form: the silence becomes a fact, and stays one', () => {
@@ -300,11 +248,11 @@ test('a form that attaches settles the port, whatever its own word is', () => {
 })
 
 test('once the form is attached the reading is that section, revision and all', () => {
-  const form = fakeForm({ nodeMode: 'detail', lastTab: 'issue', showArchived: true })
+  const form = fakeForm({ nodeMode: 'detail', lastTab: 'issue', showArchived: true, inboundDoor: false })
   const source = createPrefsSource()
   source.attach(form)
   const snapshot = source.getSnapshot()
-  assert.deepEqual(snapshot.prefs, { tab: 'issue', pinned: DEFAULT_PREFS.pinned, nodeMode: 'detail', mapLens: DEFAULT_PREFS.mapLens, overviewMode: 'full', archived: true, otherStates: false, closedSparks: false, injectInstructions: true, disabledPlugins: DEFAULT_PREFS.disabledPlugins, guideSeen: false, guideVersions: {}, configWidth: DEFAULT_PREFS.configWidth, inboundDoor: DEFAULT_PREFS.inboundDoor })
+  assert.deepEqual(snapshot.prefs, { ...DEFAULT_PREFS, inboundDoor: false })
   assert.equal(snapshot.status, 'ready')
   assert.equal(snapshot.revision, 1)
   assert.equal(snapshot.writable, true)
@@ -315,19 +263,19 @@ test('the write carries the revision it read; the second carries the latest one'
   const source = createPrefsSource()
   source.attach(form)
 
-  assert.equal(await source.write(PANEL_PREF_FIELDS.lastTab, 'nodes'), true)
+  assert.equal(await source.write(PANEL_PREF_FIELDS.inboundDoor, false), true)
   assert.deepEqual(form.writes[0], {
-    ops: [{ op: 'set', path: ['lastTab'], value: 'nodes' }],
+    ops: [{ op: 'set', path: ['inboundDoor'], value: false }],
     expected: 1,
   })
   assert.equal(source.getSnapshot().revision, 2)
 
-  assert.equal(await source.write(PANEL_PREF_FIELDS.lastTab, 'notes'), true)
+  assert.equal(await source.write(PANEL_PREF_FIELDS.inboundDoor, true), true)
   assert.deepEqual(form.writes[1], {
-    ops: [{ op: 'set', path: ['lastTab'], value: 'notes' }],
+    ops: [{ op: 'set', path: ['inboundDoor'], value: true }],
     expected: 2,
   })
-  assert.equal(form.document().lastTab, 'notes')
+  assert.equal(form.document().inboundDoor, true)
 })
 
 test('the second write in one round trip: the first is refused with a stale revision, and without the fence it lands on the retry', async () => {
@@ -337,20 +285,20 @@ test('the second write in one round trip: the first is refused with a stale revi
   /* Someone else bumped the document first; this side still holds 1. */
   form.bump()
 
-  assert.equal(await source.write(PANEL_PREF_FIELDS.showArchived, true), true)
+  assert.equal(await source.write(PANEL_PREF_FIELDS.inboundDoor, false), true)
   assert.equal(form.writes.length, 2)
   assert.deepEqual(form.writes[0], {
-    ops: [{ op: 'set', path: ['showArchived'], value: true }],
+    ops: [{ op: 'set', path: ['inboundDoor'], value: false }],
     expected: 1,
   })
   /* After the rejection this write carries no fence: the controller picks up the latest revision itself. */
   assert.deepEqual(form.writes[1], {
-    ops: [{ op: 'set', path: ['showArchived'], value: true }],
+    ops: [{ op: 'set', path: ['inboundDoor'], value: false }],
     expected: undefined,
   })
-  assert.equal(form.document().showArchived, true)
+  assert.equal(form.document().inboundDoor, false)
   assert.equal(source.getSnapshot().refused, false)
-  assert.equal(source.getSnapshot().prefs.archived, true)
+  assert.equal(source.getSnapshot().prefs.inboundDoor, false)
 })
 
 test('two attempts, neither accepted: not silent — the reading says refused, and the next successful write takes it back', async () => {
@@ -359,7 +307,7 @@ test('two attempts, neither accepted: not silent — the reading says refused, a
   source.attach(form)
   form.refuse()
 
-  assert.equal(await source.write(PANEL_PREF_FIELDS.showOtherStates, true), false)
+  assert.equal(await source.write(PANEL_PREF_FIELDS.inboundDoor, false), false)
   assert.equal(form.writes.length, 2)
   assert.equal(form.writes[1].expected, undefined)
   /* A fact, not a sentence: wording the refusal is the panel's business, the language the reader's. */
@@ -368,8 +316,9 @@ test('two attempts, neither accepted: not silent — the reading says refused, a
 
   /* A successful write clears it: the fact is about "the previous write did not land". */
   form.refuse(false)
-  assert.equal(await source.write(PANEL_PREF_FIELDS.showOtherStates, true), true)
+  assert.equal(await source.write(PANEL_PREF_FIELDS.inboundDoor, false), true)
   assert.equal(source.getSnapshot().refused, false)
+  assert.equal(source.getSnapshot().prefs.inboundDoor, false)
 })
 
 test('a row flipped elsewhere: subscribers get the new reading at once', () => {
@@ -379,8 +328,8 @@ test('a row flipped elsewhere: subscribers get the new reading at once', () => {
   source.attach(form)
   source.subscribe(() => { rounds += 1 })
 
-  form.mutate([prefsWriteOp(PANEL_PREF_FIELDS.showArchived, true)], undefined)
-  assert.equal(source.getSnapshot().prefs.archived, true)
+  form.mutate([prefsWriteOp(PANEL_PREF_FIELDS.inboundDoor, false)], undefined)
+  assert.equal(source.getSnapshot().prefs.inboundDoor, false)
 
   /* One wake-up with the value untouched: the snapshot is not replaced and no further notification
    * happens — `useSyncExternalStore` compares it across reads; a fresh object per read would make
@@ -393,21 +342,21 @@ test('a row flipped elsewhere: subscribers get the new reading at once', () => {
 })
 
 test('a form swapped or taken back: the reading follows, and taking it back returns to the factory values', () => {
-  const first = fakeForm({ lastTab: 'nodes' })
-  const second = fakeForm({ lastTab: 'notes', showOtherStates: true })
+  const first = fakeForm({ inboundDoor: false })
+  const second = fakeForm({ inboundDoor: true, pinnedTabs: ['overview', 'nodes', 'issue', 'spark'] })
   const source = createPrefsSource()
   const off = source.attach(first)
-  assert.equal(source.getSnapshot().prefs.tab, 'nodes')
+  assert.equal(source.getSnapshot().prefs.inboundDoor, false)
 
   source.attach(second)
-  assert.equal(source.getSnapshot().prefs.tab, 'notes')
-  assert.equal(source.getSnapshot().prefs.otherStates, true)
+  assert.equal(source.getSnapshot().prefs.inboundDoor, true)
+  assert.deepEqual(source.getSnapshot().prefs.pinned, ['overview', 'nodes', 'issue', 'spark'])
   first.notify()
-  assert.equal(source.getSnapshot().prefs.tab, 'notes')
+  assert.deepEqual(source.getSnapshot().prefs.pinned, ['overview', 'nodes', 'issue', 'spark'])
 
   off()
   /* `off` means "detach only if it is still my instance"; the second form is the one attached now, so the reading stays. */
-  assert.equal(source.getSnapshot().prefs.tab, 'notes')
+  assert.deepEqual(source.getSnapshot().prefs.pinned, ['overview', 'nodes', 'issue', 'spark'])
   source.attach(null)
   assert.deepEqual(source.getSnapshot().prefs, DEFAULT_PREFS)
   assert.equal(source.getSnapshot().status, 'unavailable')
@@ -605,9 +554,8 @@ const DOCUMENTS = [
   ['a list that names the settings page', { pinnedTabs: ['overview', 'config', 'issue'] }],
   ['a list with repeats and then nothing', { pinnedTabs: ['overview', 'overview', 'issue'] }],
   ['an empty list', { pinnedTabs: [] }],
-  /* Each retired word names a landing the client reader maps (`LEGACY_TABS` in
-   * `src/client/prefs.ts`); a schema that refused one would take the whole line down before that
-   * reader ran — the shape a document left behind by an older build really has. */
+  /* A retired view word must still load: a schema that refused one would take the whole line down
+   * before any panel code ran, even though the client now ignores these fields. */
   ['a document left on a drawing that became the overview', { lastTab: 'map', nodeMode: 'map' }],
   ['a document left on the other drawing', { lastTab: 'detail', nodeMode: 'detail' }],
   ['a document left on the retired achievements page', { lastTab: 'milestones', nodeMode: 'map', pinnedTabs: ['milestones', 'notes'] }],
@@ -635,12 +583,6 @@ test('a stored row the schema let through reads back as a row that is anchored, 
   const Config = buildConfig(realSchemastery)
   /* A volatile field arrives wrapped (a `Volatile` with `.get()`), the exact shape the settings service hands the panel. */
   const unwrap = (value) => (value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value)
-  /* Where the panel's reader lands a retired word: the overview it became, on the drawing the word stood for. */
-  const landings = new Map([
-    ['map', ['nodes', 'map']],
-    ['detail', ['nodes', 'detail']],
-    ['milestones', ['nodes', 'milestones']],
-  ])
   for (const [label, document] of DOCUMENTS) {
     const handed = Config(document)
     const section = {
@@ -653,11 +595,8 @@ test('a stored row the schema let through reads back as a row that is anchored, 
     assert.deepEqual([...ANCHOR_VIEW_IDS].filter((id) => !row.includes(id)), [], `${label}: an anchor is missing`)
     assert.deepEqual(row.filter((id) => !TAB_VIEW_IDS.includes(id)), [], `${label}: a view the row cannot hold stands in it`)
     assert.equal(new Set(row).size, row.length, `${label}: the row holds a view twice`)
-    const landing = landings.get(section.lastTab)
-    if (landing !== undefined) {
-      assert.equal(prefs.tab, landing[0], `${label}: the retired word lands on the overview`)
-      assert.equal(prefs.nodeMode, landing[1], `${label}: the retired word lands on its own drawing`)
-    }
+    assert.equal('tab' in prefs, false, `${label}: the old view fields do not enter the client model`)
+    assert.equal('nodeMode' in prefs, false, `${label}: the old drawing field does not enter the client model`)
   }
 })
 

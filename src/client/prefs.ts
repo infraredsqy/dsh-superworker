@@ -2,10 +2,12 @@
  * The panel's own preferences: the layer between a settings document and the few values the panel
  * reads.
  *
- * Everything the panel remembers lives in the Host's settings document (schema in
- * `src/host/config.ts`). This file reads that section into the values the panel wants and writes a
- * change as the single atomic action the settings service accepts. A bad read is treated the same
- * as no record: the panel stands on the factory defaults.
+ * The preferences that travel with the settings document (schema in `src/host/config.ts`) live
+ * here: the pinned row, the guide memory and the host switches. The reader's place in the panel is
+ * browser-tab memory instead (`view-memory.ts`), never a settings value. This file reads the
+ * section into the values the panel wants and writes a change as the single atomic action the
+ * settings service accepts. A bad read is treated the same as no record: the panel stands on the
+ * factory defaults.
  */
 import type { WordKey } from './locales/index.ts'
 import { createStore, sameList, upstreamBinding } from './store.ts'
@@ -15,7 +17,6 @@ import {
   CONFIG_WIDTH_MIN,
   CORE_GUIDE_ID,
   CORE_GUIDE_VERSION,
-  MAP_LENS_BASES,
   NODE_MODES,
   OVERVIEW_MODES,
   PANEL_PREF_DEFAULTS,
@@ -31,13 +32,21 @@ export type LensBase = MapLens
 export type { NodeMode, OverviewMode, PluggablePluginId, ViewId }
 export { CORE_GUIDE_ID, CORE_GUIDE_VERSION, NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, VIEW_IDS, disabledViewsOf }
 export { AUX_VIEW_IDS, TAB_VIEW_IDS, CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../host/settings-fields.ts'
-/** Which settings-document field the panel writes back to; the names are the document's keys. */
-export type PrefField = (typeof PANEL_PREF_FIELDS)[keyof typeof PANEL_PREF_FIELDS]
+/**
+ * Which settings-document field the panel writes back to; the names are the document's keys.
+ *
+ * View state is deliberately absent: it is remembered per browser tab and has no settings path.
+ */
+export type PrefField =
+  | typeof PANEL_PREF_FIELDS.pinnedTabs
+  | typeof PANEL_PREF_FIELDS.disabledPlugins
+  | typeof PANEL_PREF_FIELDS.guideVersions
+  | typeof PANEL_PREF_FIELDS.inboundDoor
 
 /**
- * The settings column's width, read into its bounds: the one clamp both readers of the dragged
- * width share. A hand-edited document may name any number — rounding and the two ends land here,
- * so the column never draws wider than the schema's own word.
+ * The settings column's width, read into its bounds: the one clamp both the browser-tab memory and
+ * the dragged width share. A stored or dragged number may name any number — rounding and the two
+ * ends land here, so the column never draws wider than the schema's own word.
  */
 export function clampConfigWidth(px: number): number {
   return Math.round(Math.min(CONFIG_WIDTH_MAX, Math.max(CONFIG_WIDTH_MIN, px)))
@@ -54,48 +63,9 @@ export const VIEW_WORDS: Readonly<Record<ViewId, WordKey>> = {
   config: 'view.config',
 }
 
-/**
- * Tab words an older settings document may still carry, mapped to where they land now.
- *
- * `map` and `detail` named the board's two drawings: the word maps to the board and the drawing
- * rides along as the mode, so the reader lands where they left off instead of on the overview for
- * a pick they did make.
- *
- * `milestones` named a page of its own that carried no drawing, so its word is the only fact about
- * where the reader was — `page` marks it, and the landing it names leads the stored `nodeMode`. A
- * drawing-naming word repeats what the stored `nodeMode` already says, and there the stored field
- * is the newer fact.
- */
-interface LegacyTab {
-  readonly tab: ViewId
-  readonly mode: NodeMode
-  /** Whether the word named a whole page rather than one of the overview's drawings. */
-  readonly page: boolean
-}
-
-const LEGACY_TABS: Readonly<Record<string, LegacyTab>> = {
-  map: { tab: 'nodes', mode: 'map', page: false },
-  detail: { tab: 'nodes', mode: 'detail', page: false },
-  milestones: { tab: 'nodes', mode: 'milestones', page: true },
-}
-
 export interface PanelPrefs {
-  /** Which view the panel lands on when shown: the one it was last left on, or the overview when nothing is recorded yet. */
-  readonly tab: ViewId
   /** The views standing in the tab row, in the reader's own order; the three anchors are always among them. */
   readonly pinned: readonly ViewId[]
-  /** Which of the overview's three drawings stands in front: the map, the past, or the list. */
-  readonly nodeMode: NodeMode
-  /** The map's base lens with no line picked: the recent work, or the record whole. */
-  readonly mapLens: LensBase
-  /** How the overview's stage is drawn: the feed whole, or one line per step. */
-  readonly overviewMode: OverviewMode
-  /** Whether the instructions view folds archived entries back into their sections: the pane's band writes it. */
-  readonly archived: boolean
-  /** Whether the issues view also puts the three handled states back on the page: the pane's band writes it. */
-  readonly otherStates: boolean
-  /** Whether the spark view also puts the sparks that were turned into work or set aside back on the page: the pane's band writes it. */
-  readonly closedSparks: boolean
   /** Whether the host carries the constraints in force into every session step as runtime context. */
   readonly injectInstructions: boolean
   /** Pluggable superworker plugins disabled by the user. */
@@ -104,26 +74,16 @@ export interface PanelPrefs {
   readonly guideSeen: boolean
   /** Per-guide seen versions keyed by guide id (`core`, or future plugin ids). */
   readonly guideVersions: Readonly<Record<string, number>>
-  /** The settings column's width in px: where the reader last dragged its edge. */
-  readonly configWidth: number
   /** Whether the inbound local door is enabled for cross-host interop. */
   readonly inboundDoor: boolean
 }
 
 export const DEFAULT_PREFS: PanelPrefs = {
-  tab: PANEL_PREF_DEFAULTS.lastTab,
   pinned: PANEL_PREF_DEFAULTS.pinnedTabs,
-  nodeMode: PANEL_PREF_DEFAULTS.nodeMode,
-  mapLens: PANEL_PREF_DEFAULTS.mapLens,
-  overviewMode: PANEL_PREF_DEFAULTS.overviewMode,
-  archived: PANEL_PREF_DEFAULTS.showArchived,
-  otherStates: PANEL_PREF_DEFAULTS.showOtherStates,
-  closedSparks: PANEL_PREF_DEFAULTS.showClosedSparks,
   injectInstructions: PANEL_PREF_DEFAULTS.injectInstructions,
   disabledPlugins: PANEL_PREF_DEFAULTS.disabledPlugins,
   guideSeen: PANEL_PREF_DEFAULTS.guideSeen,
   guideVersions: PANEL_PREF_DEFAULTS.guideVersions,
-  configWidth: PANEL_PREF_DEFAULTS.configWidth,
   inboundDoor: PANEL_PREF_DEFAULTS.inboundDoor,
 }
 
@@ -159,11 +119,6 @@ export function guideVersionOf(prefs: Pick<PanelPrefs, 'guideSeen' | 'guideVersi
  */
 export function prefsFromSection(section: unknown): PanelPrefs {
   const held = (typeof section === 'object' && section !== null ? section : {}) as Readonly<Record<string, unknown>>
-  const rawTab = held[PANEL_PREF_FIELDS.lastTab]
-  const legacy = typeof rawTab === 'string' ? LEGACY_TABS[rawTab] : undefined
-  const mode = held[PANEL_PREF_FIELDS.nodeMode]
-  const draw = held[PANEL_PREF_FIELDS.overviewMode]
-  const lens = held[PANEL_PREF_FIELDS.mapLens]
   const inject = held[PANEL_PREF_FIELDS.injectInstructions]
   const rawDisabled = held[PANEL_PREF_FIELDS.disabledPlugins]
   /* A document that records a list is read as that list, an empty one included (the reader installed
@@ -175,30 +130,14 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     : DEFAULT_PREFS.disabledPlugins
   const disabledSet = new Set<string>(recordedDisabled)
   const disabledPlugins = PLUGGABLE_PLUGIN_IDS.filter((id) => disabledSet.has(id))
-  const drawn = NODE_MODES.includes(mode as NodeMode) ? (mode as NodeMode) : null
   return {
-    tab: VIEW_IDS.includes(rawTab as ViewId) ? (rawTab as ViewId) : (legacy?.tab ?? DEFAULT_PREFS.tab),
     pinned: pinnedOrder(held[PANEL_PREF_FIELDS.pinnedTabs]),
-    nodeMode: legacy?.page === true
-      ? legacy.mode
-      : (drawn ?? legacy?.mode ?? DEFAULT_PREFS.nodeMode),
-    mapLens: MAP_LENS_BASES.includes(lens as LensBase) ? (lens as LensBase) : DEFAULT_PREFS.mapLens,
-    overviewMode: OVERVIEW_MODES.includes(draw as OverviewMode) ? (draw as OverviewMode) : DEFAULT_PREFS.overviewMode,
-    archived: held[PANEL_PREF_FIELDS.showArchived] === true,
-    otherStates: held[PANEL_PREF_FIELDS.showOtherStates] === true,
-    closedSparks: held[PANEL_PREF_FIELDS.showClosedSparks] === true,
     /* The one field whose default is "on": a workspace that holds standing constraints carries them
      * without anyone visiting this page first, so an unreadable value reads as on. */
     injectInstructions: typeof inject === 'boolean' ? inject : DEFAULT_PREFS.injectInstructions,
     disabledPlugins,
     guideSeen: held[PANEL_PREF_FIELDS.guideSeen] === true,
     guideVersions: parseGuideVersions(held[PANEL_PREF_FIELDS.guideVersions]),
-    /* The schema carries any number through on purpose, so the bounds land here: a hand-edited
-     * document that names a value off the column's floor or ceiling reads as the nearest end. */
-    configWidth: typeof held[PANEL_PREF_FIELDS.configWidth] === 'number'
-      && Number.isFinite(held[PANEL_PREF_FIELDS.configWidth])
-      ? clampConfigWidth(held[PANEL_PREF_FIELDS.configWidth] as number)
-      : DEFAULT_PREFS.configWidth,
     inboundDoor: typeof held[PANEL_PREF_FIELDS.inboundDoor] === 'boolean'
       ? (held[PANEL_PREF_FIELDS.inboundDoor] as boolean)
       : DEFAULT_PREFS.inboundDoor,

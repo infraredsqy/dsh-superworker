@@ -44,11 +44,10 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     return typeof mark === 'function' ? (mark.call(field) as T) : field
   }
   return z.object({
-    /* The landing is a memory, not a choice, so the live words are VIEW_IDS — and the retired tab
-     * words (`LEGACY_LAST_TABS`) ride in the same union: an old document left on one of them has to
-     * load and hand the word to the client reader that maps it (`LEGACY_TABS` in
-     * `src/client/prefs.ts`), and a union that refused it would take the whole line down before
-     * that reader ever ran — the same rule `pinnedTabs` below is read under. */
+    /* Retained for older settings documents only: the panel now remembers the view per browser tab
+     * and never reads this field. The retired tab words (`LEGACY_LAST_TABS`) ride in the same union
+     * so an old document left on one still loads; a schema that refused it would take the whole line
+     * down before the panel ever ran — the same rule `pinnedTabs` below is read under. */
     [PANEL_PREF_FIELDS.lastTab]: live(
       z.union([...VIEW_IDS, ...LEGACY_LAST_TABS]).default(PANEL_PREF_DEFAULTS.lastTab),
     ),
@@ -62,6 +61,9 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.pinnedTabs]: live(
       z.array(z.any()).loose().default([...PANEL_PREF_DEFAULTS.pinnedTabs]),
     ),
+    /* Retained for older documents only: the panel's view memory now lives in sessionStorage. The
+     * schema keeps accepting these fields so a stored document still loads, without the client
+     * reading or writing them. */
     [PANEL_PREF_FIELDS.nodeMode]: live(
       z.union(NODE_MODES).default(PANEL_PREF_DEFAULTS.nodeMode),
     ),
@@ -95,11 +97,9 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.guideVersions]: live(
       z.dict(z.any()).default({ ...PANEL_PREF_DEFAULTS.guideVersions }),
     ),
-    /* The settings column's dragged width. No range here on purpose: the number a hand-edited
-     * document names has to load — the browser reads it back into the bounds (`clampConfigWidth` in
-     * `src/client/prefs.ts`), and a schema that judged the value would take the whole line down
-     * before that reader ran, the same rule `lastTab` above is read under. Writes arrive pre-clamped:
-     * the drag stops at the bounds before the value reaches the road. */
+    /* Retained for older settings documents only: the panel's column width is browser-tab memory
+     * now. No range here on purpose: a number a hand-edited document names still has to load, and a
+     * schema that judged it would take the whole line down before anything could run. */
     [PANEL_PREF_FIELDS.configWidth]: live(
       z.number().default(PANEL_PREF_DEFAULTS.configWidth),
     ),

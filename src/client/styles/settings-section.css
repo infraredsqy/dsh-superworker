@@ -760,6 +760,23 @@
   opacity: 0.48;
 }
 
+/* Pending is not gated: the control keeps focus and its last confirmed reading, but goes quieter
+ * and shows the browser's progress cursor while its write settles. */
+.superworker-settings-page .superworker-settings-sub-row.is-pending {
+  opacity: 0.62;
+}
+
+.superworker-settings-page [aria-disabled='true'] {
+  cursor: progress;
+}
+
+.superworker-settings-page .superworker-settings-switch.is-pending,
+.superworker-settings-page .superworker-settings-reset.is-pending,
+.superworker-settings-page .superworker-settings-btn-primary.is-pending,
+.superworker-settings-page .superworker-settings-preset-card.is-pending {
+  opacity: 0.62;
+}
+
 /* 数字框的壳：fieldset 自带的框线和内边距摘掉，宽度只由里面那只定宽的计数框决定。`flex: none` 是这条
  * 规则的要点——壳里子项的宽度是写死的，壳一旦被当成可压缩的弹性项分走收缩量，收缩只落在壳的边框盒
  * 上，计数框就顶出壳外、越过整行的右缘（说明文字长的那行最先露出来）。让壳不参与收缩，收缩量全部归

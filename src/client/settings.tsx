@@ -8,7 +8,8 @@
 import * as React from 'react'
 import settingsSheet from 'virtual:superworker-settings-section'
 import { DEFAULT_SOURCE, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS } from './prefs.ts'
-import type { PluggablePluginId, PrefField, PrefsForm, PrefsSource, PrefsStore } from './prefs.ts'
+import type { PanelPrefs, PluggablePluginId, PrefField, PrefsForm, PrefsSource, PrefsStore } from './prefs.ts'
+import { sameList } from './store.ts'
 import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
 import { bridgedSessions } from './session-bridge.ts'
@@ -23,10 +24,11 @@ import { localeOf, LOCALE_NS, LocaleProvider, useT, type LocaleSource } from './
 import type { WordKey } from './locales/index.ts'
 import { failureWord } from './words.ts'
 import { SETTINGS_STYLE_ID, dropStyleTag, ensureStyleTag } from './style-tags.ts'
-import { PresetPicker, presetSwitchHasCost } from './preset-picker.tsx'
+import { GLOBAL_PRESET_KEYS, PresetPicker, presetSwitchHasCost } from './preset-picker.tsx'
 import { TOKEN_LEVEL_KEYS, estimateTokenFootprint } from './token-footprint.ts'
 export { estimateTokenFootprint, type TokenFootprint, type TokenLevel } from './token-footprint.ts'
 import { CommitNumberInput, CountModeInput } from './widgets.tsx'
+import { useWriteLocks } from './write-locks.ts'
 
 export const SECTION_SLOT = 'settings.section'
 export const SETTINGS_NAMESPACE = 'superworker'
@@ -59,20 +61,71 @@ export function SettingsSection(props: SettingsSectionProps): React.ReactElement
   )
 }
 
+/** Whether the settings document now states the value a pending preference write asked for. */
+function prefMatches(prefs: PanelPrefs, field: PrefField, value: unknown): boolean {
+  switch (field) {
+    case PANEL_PREF_FIELDS.disabledPlugins:
+      return Array.isArray(value) && sameList(prefs.disabledPlugins, value as readonly PluggablePluginId[])
+    case PANEL_PREF_FIELDS.inboundDoor:
+      return prefs.inboundDoor === value
+    default:
+      return false
+  }
+}
+
 function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   const t = useT()
   const source = props.source ?? DEFAULT_SOURCE
   const snapshot = React.useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot)
   const prefs = snapshot.prefs
-  const write = (field: PrefField, value: unknown): void => {
-    void source.write(field, value)
+  const prefLocks = useWriteLocks()
+  const prefAwaiting = React.useRef(new Map<number, { readonly field: PrefField; readonly value: unknown }>())
+  const [prefAwaitVersion, setPrefAwaitVersion] = React.useState(0)
+  const [prefTimeout, setPrefTimeout] = React.useState(false)
+
+  const write = (field: PrefField, value: unknown): boolean => {
+    let token: number | null = null
+    token = prefLocks.start([`pref:${field}`], () => {
+      if (token !== null) prefAwaiting.current.delete(token)
+      setPrefTimeout(true)
+    })
+    if (token === null) return false
+    setPrefTimeout(false)
+    void source.write(field, value).then(
+      (accepted) => {
+        if (!accepted) {
+          prefLocks.release(token)
+          return
+        }
+        if (!prefLocks.active(token)) return
+        prefAwaiting.current.set(token, { field, value })
+        setPrefAwaitVersion((round) => round + 1)
+      },
+      () => { prefLocks.release(token) },
+    )
+    return true
   }
+
+  React.useEffect(() => {
+    for (const [token, target] of [...prefAwaiting.current]) {
+      if (!prefLocks.active(token)) {
+        prefAwaiting.current.delete(token)
+        continue
+      }
+      if (!prefMatches(prefs, target.field, target.value)) continue
+      prefAwaiting.current.delete(token)
+      prefLocks.release(token)
+    }
+  }, [prefs, prefAwaitVersion, prefLocks.active, prefLocks.release])
 
   const machine = useMachineLayer(props.port)
   const machineReady = machine.connected && machine.load?.phase === 'ok' && machine.load.reading.ok
   const machineEntries = machine.load?.phase === 'ok' && machine.load.reading.ok
     ? machine.load.reading.entries
     : {}
+  const disabledPluginsPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.disabledPlugins}`)
+  const inboundDoorPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.inboundDoor}`)
+  const resetPending = machine.pending.size > 0 || disabledPluginsPending || inboundDoorPending
 
   return (
     <div className="superworker-settings-page">
@@ -85,6 +138,9 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         inboundDoor={prefs.inboundDoor}
         machine={machine}
         machineEntries={machineEntries}
+        disabledPluginsPending={disabledPluginsPending}
+        inboundDoorPending={inboundDoorPending}
+        resetPending={resetPending}
         write={write}
       />
       {snapshot.status === 'unavailable'
@@ -94,7 +150,7 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
           </p>
         )
         : null}
-      {snapshot.refused
+      {snapshot.refused || prefTimeout
         ? <p className="superworker-settings-msg" role="status">{failureWord(t, { code: 'settings-refused' })}</p>
         : null}
     </div>
@@ -106,6 +162,8 @@ interface MachineLayer {
   readonly connected: boolean
   readonly load: LoadOf<SuperworkerConfigReading> | null
   readonly failure: Failure | null
+  /** Keys with a global config write still waiting for its read-back. */
+  readonly pending: ReadonlySet<string>
   write(key: string, value: string): void
   unset(key: string): void
   applyPreset(preset: 'code' | 'general'): void
@@ -116,6 +174,9 @@ interface MachineLayer {
 function useMachineLayer(port: PanelPort | undefined): MachineLayer {
   const sessionId = currentSessionOf(bridgedSessions()) ?? ''
   const connected = port !== undefined && port.source !== 'none'
+  const locks = useWriteLocks()
+  const readEpoch = React.useRef(0)
+  const waitingRead = React.useRef(new Map<number, number>())
   const [load, setLoad] = React.useState<LoadOf<SuperworkerConfigReading> | null>(null)
   const [failure, setFailure] = React.useState<Failure | null>(null)
   const [tick, setTick] = React.useState(0)
@@ -123,46 +184,72 @@ function useMachineLayer(port: PanelPort | undefined): MachineLayer {
   React.useEffect(() => {
     if (!connected) return undefined
     let live = true
+    const startedAt = readEpoch.current
     port.readGlobalConfig(sessionId, '').then(
-      (reading) => { if (live) setLoad({ phase: 'ok', reading }) },
+      (reading) => {
+        if (!live) return
+        setLoad({ phase: 'ok', reading })
+        if (!reading.ok) return
+        for (const [token, epoch] of [...waitingRead.current]) {
+          if (epoch > startedAt) continue
+          waitingRead.current.delete(token)
+          locks.release(token)
+        }
+      },
       (error: unknown) => { if (live) setLoad({ phase: 'failed', failure: failureOf(error) }) },
     )
     return () => { live = false }
-  }, [port, connected, sessionId, tick])
+  }, [port, connected, sessionId, tick, locks.release])
 
-  const settleWrite = React.useCallback((promise: Promise<{ ok: boolean; code?: string; detail?: string }>) => {
-    promise.then(
+  const run = React.useCallback((keys: readonly string[], call: () => Promise<{ ok: boolean; code?: string; detail?: string }>): void => {
+    let token: number | null = null
+    token = locks.start(keys, () => {
+      if (token !== null) waitingRead.current.delete(token)
+      setFailure({ code: 'config-write-failed' })
+    })
+    if (token === null) return
+    call().then(
       (outcome) => {
-        setFailure(outcome.ok ? null : { code: (outcome.code ?? 'tool-refused') as Failure['code'], ...(outcome.detail !== undefined ? { detail: outcome.detail } : {}) })
+        if (outcome.ok) {
+          readEpoch.current += 1
+          if (locks.active(token)) waitingRead.current.set(token, readEpoch.current)
+          setFailure(null)
+        } else {
+          locks.release(token)
+          setFailure({ code: (outcome.code ?? 'tool-refused') as Failure['code'], ...(outcome.detail !== undefined ? { detail: outcome.detail } : {}) })
+        }
         setTick((round) => round + 1)
       },
       (error: unknown) => {
+        locks.release(token)
         setFailure(failureOf(error))
         setTick((round) => round + 1)
       },
     )
-  }, [])
+  }, [locks.active, locks.release, locks.start])
 
   return {
     sessionId,
     connected,
     load,
     failure,
+    pending: locks.pending,
     write: (key: string, value: string) => {
       if (port === undefined || !connected) return
-      settleWrite(port.setGlobalConfig(sessionId, '', key, value))
+      run([`g:${key}`], () => port.setGlobalConfig(sessionId, '', key, value))
     },
     unset: (key: string) => {
       if (port === undefined || !connected) return
-      settleWrite(port.unsetGlobalConfig(sessionId, '', key))
+      run([`g:${key}`], () => port.unsetGlobalConfig(sessionId, '', key))
     },
     applyPreset: (preset: 'code' | 'general') => {
       if (port === undefined || !connected) return
-      settleWrite(port.applyGlobalPreset(sessionId, '', preset))
+      run(['action:preset', ...GLOBAL_PRESET_KEYS.map((key) => `g:${key}`)], () => port.applyGlobalPreset(sessionId, '', preset))
     },
     resetAll: () => {
       if (port === undefined || !connected) return
-      settleWrite(port.resetGlobalConfig(sessionId, ''))
+      const keys = ['action:reset', 'g:starter_preset', ...Object.keys(load?.phase === 'ok' && load.reading.ok ? load.reading.entries : {}).map((key) => `g:${key}`)]
+      run(keys, () => port.resetGlobalConfig(sessionId, ''))
     },
     refresh: () => {
       if (port === undefined || !connected) return
@@ -233,6 +320,7 @@ function PresetModeBar(props: {
                   variant="settings"
                   presetMode={presetMode}
                   hasCost={presetSwitchHasCost(landed)}
+                  pending={props.machine.pending.has('action:preset')}
                   onApply={(preset) => props.machine.applyPreset(preset)}
                 />
               )}
@@ -263,17 +351,24 @@ function SwitchButton(props: {
   readonly checked: boolean
   readonly label: string
   readonly disabled?: boolean | undefined
+  readonly pending?: boolean | undefined
   readonly onClick: () => void
 }): React.ReactElement {
+  const pending = props.pending === true
   return (
     <button
       type="button"
-      className="superworker-settings-switch"
+      className={`superworker-settings-switch${pending ? ' is-pending' : ''}`}
       role="switch"
       aria-checked={props.checked}
       aria-label={props.label}
+      aria-disabled={pending ? true : undefined}
+      aria-busy={pending ? true : undefined}
       disabled={props.disabled}
-      onClick={props.onClick}
+      onClick={() => {
+        if (pending) return
+        props.onClick()
+      }}
     >
       <span className="superworker-settings-swthumb" />
     </button>
@@ -295,9 +390,10 @@ function SubPickRow(props: {
   const candidates = entry.options ?? []
   const isUnsetAuto = props.allowAutoUnset === true && entry.layer !== 'global'
   const selectValue = isUnsetAuto ? '' : entry.value
+  const pending = props.machine.pending.has(`g:${props.knob}`)
 
   return (
-    <div className={`superworker-settings-sub-row${props.disabled ? ' is-disabled' : ''}`}>
+    <div className={`superworker-settings-sub-row${props.disabled ? ' is-disabled' : ''}${pending ? ' is-pending' : ''}`}>
       <div className="superworker-settings-text">
         <span className="superworker-settings-sub-label">{t(props.label)}</span>
         <span className="superworker-settings-desc">{t(props.desc)}</span>
@@ -305,9 +401,12 @@ function SubPickRow(props: {
       <span className="superworker-settings-pick">
         <select
           aria-label={t(props.label)}
+          aria-disabled={pending ? true : undefined}
+          aria-busy={pending ? true : undefined}
           disabled={props.disabled}
           value={selectValue}
           onChange={(event) => {
+            if (pending) return
             const next = event.target.value
             if (props.allowAutoUnset === true && next === '') {
               props.machine.unset(props.knob)
@@ -345,6 +444,7 @@ function SubNumberRow(props: {
   if (entry === undefined) return null
   const held = entry.value
   const numeric = held.length > 0 && Number.isFinite(Number(held))
+  const pending = props.machine.pending.has(`g:${props.knob}`)
 
   /* A row whose states are choices draws the state pick and the stepped count: no bound is a choice
    * of the pick's own, never an empty box, and a pass state is never a typed 0. */
@@ -356,6 +456,7 @@ function SubNumberRow(props: {
       label={t(props.label)}
       describedBy={`superworker-settings-num-${props.knob}`}
       pickClass="superworker-settings-pick"
+      pending={pending}
       write={(value) => { if (value !== null) props.machine.write(props.knob, value) }}
     />
   ) : (
@@ -367,7 +468,9 @@ function SubNumberRow(props: {
       label={t(props.label)}
       describedBy={`superworker-settings-num-${props.knob}`}
       className={PLAIN_NUM_KEYS.includes(props.knob) ? 'superworker-settings-numin' : undefined}
+      pending={pending}
       onCommit={(typed) => {
+        if (pending) return true
         if (typed.length === 0) return false
         if (!/^\d+$/u.test(typed)) return false
         const whole = Number(typed)
@@ -381,7 +484,7 @@ function SubNumberRow(props: {
   )
 
   return (
-    <div className={`superworker-settings-sub-row${props.disabled ? ' is-disabled' : ''}`}>
+    <div className={`superworker-settings-sub-row${props.disabled ? ' is-disabled' : ''}${pending ? ' is-pending' : ''}`}>
       <div className="superworker-settings-text">
         <span className="superworker-settings-sub-label">{t(props.label)}</span>
         <span className="superworker-settings-desc" id={`superworker-settings-num-${props.knob}`}>{t(props.desc)}</span>
@@ -406,8 +509,9 @@ function SubSwitchRow(props: {
   if (entry === undefined) return null
   const on = entry.value === 'on'
   const label = t(props.label)
+  const pending = props.machine.pending.has(`g:${props.knob}`)
   return (
-    <div className={`superworker-settings-sub-row${props.disabled ? ' is-disabled' : ''}`}>
+    <div className={`superworker-settings-sub-row${props.disabled ? ' is-disabled' : ''}${pending ? ' is-pending' : ''}`}>
       <div className="superworker-settings-text">
         <span className="superworker-settings-sub-label">{label}</span>
         <span className="superworker-settings-desc">{t(props.desc)}</span>
@@ -416,6 +520,7 @@ function SubSwitchRow(props: {
         checked={on}
         label={label}
         disabled={props.disabled}
+        pending={pending}
         onClick={() => props.machine.write(props.knob, on ? 'off' : 'on')}
       />
     </div>
@@ -524,10 +629,14 @@ function ModulesTree(props: {
   readonly inboundDoor: boolean
   readonly machine: MachineLayer
   readonly machineEntries: Readonly<Record<string, ConfigEntry>>
-  readonly write: (field: PrefField, value: unknown) => void
+  readonly disabledPluginsPending: boolean
+  readonly inboundDoorPending: boolean
+  readonly resetPending: boolean
+  readonly write: (field: PrefField, value: unknown) => boolean
 }): React.ReactElement {
   const t = useT()
   const [confirmReset, setConfirmReset] = React.useState(false)
+  const [resetStarted, setResetStarted] = React.useState(false)
   const disabledSet = React.useMemo(() => new Set<PluggablePluginId>(props.disabledPlugins), [props.disabledPlugins])
   const entries = props.machineEntries
 
@@ -536,14 +645,15 @@ function ModulesTree(props: {
   const gateOf = (id: PluggablePluginId): boolean => kitEntry !== undefined && !kitOn && KIT_DEPENDENT_IDS.includes(id)
 
   const togglePlugin = (id: PluggablePluginId): void => {
+    if (props.disabledPluginsPending) return
     const next = new Set(disabledSet)
     if (next.has(id)) next.delete(id)
     else next.add(id)
-    props.write(
+    const started = props.write(
       PANEL_PREF_FIELDS.disabledPlugins,
       PLUGGABLE_PLUGIN_IDS.filter((candidate) => next.has(candidate)),
     )
-    props.machine.refresh()
+    if (started) props.machine.refresh()
   }
 
   const factory = PANEL_PREF_DEFAULTS.disabledPlugins
@@ -566,6 +676,12 @@ function ModulesTree(props: {
 
   const roundsZero = entries['node_review_rounds']?.value === '0'
 
+  React.useEffect(() => {
+    if (!resetStarted || props.resetPending) return
+    setResetStarted(false)
+    setConfirmReset(false)
+  }, [resetStarted, props.resetPending])
+
   return (
     <div className="superworker-settings-modules">
       <div className="superworker-settings-adv-group">{t('settings.advanced.group.interop')}</div>
@@ -579,6 +695,7 @@ function ModulesTree(props: {
           <SwitchButton
             checked={props.inboundDoor}
             label={t('settings.interop.inbound.name')}
+            pending={props.inboundDoorPending}
             onClick={() => props.write(PANEL_PREF_FIELDS.inboundDoor, !props.inboundDoor)}
           />
         )}
@@ -662,6 +779,7 @@ function ModulesTree(props: {
           <SwitchButton
             checked={!disabledSet.has('instruction')}
             label={t('settings.plugin.instruction.name')}
+            pending={props.disabledPluginsPending}
             onClick={() => togglePlugin('instruction')}
           />
         )}
@@ -678,6 +796,7 @@ function ModulesTree(props: {
           <SwitchButton
             checked={!disabledSet.has('spark')}
             label={t('settings.plugin.spark.name')}
+            pending={props.disabledPluginsPending}
             onClick={() => togglePlugin('spark')}
           />
         )}
@@ -694,6 +813,7 @@ function ModulesTree(props: {
           <SwitchButton
             checked={reviewInstalled}
             label={t('settings.plugin.review.name')}
+            pending={props.disabledPluginsPending}
             onClick={() => togglePlugin('review')}
           />
         )}
@@ -731,6 +851,7 @@ function ModulesTree(props: {
             <SwitchButton
               checked={kitOn}
               label={t('settings.plugin.code.name')}
+              pending={props.machine.pending.has('g:code')}
               onClick={() => props.machine.write('code', kitOn ? 'off' : 'on')}
             />
           )}
@@ -767,6 +888,7 @@ function ModulesTree(props: {
             checked={issueInstalled}
             label={t('settings.plugin.issue.name')}
             disabled={issueGated}
+            pending={props.disabledPluginsPending}
             onClick={() => togglePlugin('issue')}
           />
         )}
@@ -804,6 +926,7 @@ function ModulesTree(props: {
             checked={testAuditInstalled}
             label={t('settings.plugin.test-audit.name')}
             disabled={testAuditGated}
+            pending={props.disabledPluginsPending}
             onClick={() => togglePlugin('test-audit')}
           />
         )}
@@ -856,6 +979,7 @@ function ModulesTree(props: {
             checked={fileSplitInstalled}
             label={t('settings.plugin.file-split.name')}
             disabled={fileSplitGated}
+            pending={props.disabledPluginsPending}
             onClick={() => togglePlugin('file-split')}
           />
         )}
@@ -889,9 +1013,14 @@ function ModulesTree(props: {
         <span className="superworker-settings-adv-note">{t('settings.advanced.footer')}</span>
         <button
           type="button"
-          className="superworker-settings-reset"
+          className={`superworker-settings-reset${props.resetPending ? ' is-pending' : ''}`}
           disabled={atFactory}
-          onClick={() => setConfirmReset((open) => !open)}
+          aria-disabled={props.resetPending ? true : undefined}
+          aria-busy={props.resetPending ? true : undefined}
+          onClick={() => {
+            if (props.resetPending) return
+            setConfirmReset((open) => !open)
+          }}
         >
           {t('settings.advanced.reset')}
         </button>
@@ -904,15 +1033,20 @@ function ModulesTree(props: {
             <button
               type="button"
               className="superworker-settings-reset"
-              onClick={() => setConfirmReset(false)}
+              aria-disabled={props.resetPending ? true : undefined}
+              aria-busy={props.resetPending ? true : undefined}
+              onClick={() => { if (!props.resetPending) setConfirmReset(false) }}
             >
               {t('common.cancel')}
             </button>
             <button
               type="button"
-              className="superworker-settings-btn-primary"
+              className={`superworker-settings-btn-primary${props.resetPending ? ' is-pending' : ''}`}
+              aria-disabled={props.resetPending ? true : undefined}
+              aria-busy={props.resetPending ? true : undefined}
               onClick={() => {
-                setConfirmReset(false)
+                if (props.resetPending) return
+                setResetStarted(true)
                 props.write(PANEL_PREF_FIELDS.disabledPlugins, [...factory])
                 props.write(PANEL_PREF_FIELDS.inboundDoor, PANEL_PREF_DEFAULTS.inboundDoor)
                 props.machine.resetAll()

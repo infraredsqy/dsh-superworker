@@ -28,6 +28,9 @@ import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { spark, json } from './helpers/record-fixtures.mjs'
 import { press, type } from './helpers/client-interact.mjs'
+import { VIEW_MEMORY_KEY } from '../src/client/view-memory.ts'
+
+const viewSeed = (values) => ({ [VIEW_MEMORY_KEY]: JSON.stringify(values) })
 
 /* ---- the pane itself, on the built panel ------------------------------------------------------ */
 
@@ -138,7 +141,7 @@ test('the park-one form holds still while its write is in flight, clears and clo
 })
 
 test('a parked card wears the set-aside hand; a promoted or dropped card wears none', { skip: bundleSkip }, async () => {
-  const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
+  const mounted = await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) })
   try {
     const cards = [...pane(mounted).querySelectorAll('.superworker-spark-card')]
     const openCard = cards.find((card) => card.classList.contains('is-open'))
@@ -165,7 +168,7 @@ test('a parked card wears the set-aside hand; a promoted or dropped card wears n
 test('an association the record can seat is the way over: the board opens on that line with the cell in focus', { skip: bundleSkip }, async () => {
   const opened = []
   const mounted = await sparkPane({
-    settingsForm: fakeSettingsForm({ showClosedSparks: true }),
+    sessionStorageSeed: viewSeed({ closedSparks: true }),
     openSession: (target) => { opened.push(target) },
     /* The seat's own session hook: the roster the press is admitted by — 'session-run' is held. */
     useSessions: (select) => select({ ids: ['session-run'], byId: {} }),
@@ -196,7 +199,7 @@ test('an association the record can seat is the way over: the board opens on tha
 })
 
 test('an association the record cannot seat stays text: no press, no false way over', { skip: bundleSkip }, async () => {
-  const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
+  const mounted = await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) })
   try {
     const ghostRow = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
       .find((row) => row.textContent.includes('an idea whose target is gone'))
@@ -211,7 +214,7 @@ test('an association the record cannot seat stays text: no press, no false way o
   }
 })
 
-test('the pane\'s own switch leads the filter, and the answer is written back', { skip: bundleSkip }, async () => {
+test('the pane\'s own switch leads the filter, and the browser tab remembers the answer', { skip: bundleSkip }, async () => {
   const form = fakeSettingsForm({}, { watchCount: true, writeLog: true })
   const mounted = await sparkPane({ settingsForm: form })
   try {
@@ -223,13 +226,14 @@ test('the pane\'s own switch leads the filter, and the answer is written back', 
     await press(mounted, segments[1])
     assert.equal(segments[1].getAttribute('aria-pressed'), 'true', 'the press puts the switch in the other level')
     assert.notEqual(pane(mounted).querySelector('.superworker-spark-card.is-promoted'), null, 'the closed history joins the page')
-    assert.ok(form.writes.some((write) => write.ops.some((op) => op.path[0] === 'showClosedSparks' && op.value === true)),
-      'the same change is written back to the settings document')
+    assert.equal(JSON.parse(mounted.window.sessionStorage.getItem(VIEW_MEMORY_KEY)).closedSparks, true,
+      'the same change is remembered for this browser tab')
 
     await press(mounted, segments[0])
     assert.equal(pane(mounted).querySelector('.superworker-spark-card.is-promoted'), null, 'the history is held back again')
-    assert.ok(form.writes.some((write) => write.ops.some((op) => op.path[0] === 'showClosedSparks' && op.value === false)),
-      'and the switch back is written back too')
+    assert.equal(JSON.parse(mounted.window.sessionStorage.getItem(VIEW_MEMORY_KEY)).closedSparks, false,
+      'and the switch back is remembered too')
+    assert.equal(form.writes.length, 0, 'the filter never writes the settings document')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()
@@ -285,7 +289,7 @@ test('a lone parked idea stands as one centred card, with no band over it', { sk
 })
 
 test('a promotion naming a delivered line lands on the map with that line as the scope: the lens reads a picked line whole', { skip: bundleSkip }, async () => {
-  const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
+  const mounted = await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) })
   try {
     const rows = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
     const pastLine = rows.find((row) => row.textContent.includes('an idea turned into a delivered line'))
@@ -307,7 +311,7 @@ test('a promotion naming a delivered line lands on the map with that line as the
 })
 
 test('a promotion naming a delivered cell lands on the map the same road, its line the scope and the cell in focus', { skip: bundleSkip }, async () => {
-  const mounted = await sparkPane({ settingsForm: fakeSettingsForm({ showClosedSparks: true }) })
+  const mounted = await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) })
   try {
     const rows = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
     const pastCell = rows.find((row) => row.textContent.includes('an idea turned into a delivered cell'))

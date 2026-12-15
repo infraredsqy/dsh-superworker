@@ -37,6 +37,8 @@ export interface PresetPickerProps {
   readonly presetMode: 'code' | 'general' | null | undefined
   readonly hasCost: boolean
   readonly disabled?: boolean | undefined
+  /** Applying a preset is settling: keep focus, but take no new pick until it lands. */
+  readonly pending?: boolean | undefined
   readonly active?: boolean | undefined
   readonly onApply: (preset: 'code' | 'general') => void
 }
@@ -140,6 +142,7 @@ export function PresetPicker(props: PresetPickerProps): React.ReactElement {
   const isTour = props.variant === 'tour'
   const active = props.active !== false
   const disabled = Boolean(props.disabled)
+  const pending = props.pending === true
   const options = props.presetMode === null ? CUSTOM_OPTIONS : BASE_OPTIONS
 
   const titleOf = (option: PresetOption): string =>
@@ -152,7 +155,7 @@ export function PresetPicker(props: PresetPickerProps): React.ReactElement {
   }
 
   const handleSelect = (option: PresetOption): void => {
-    if (disabled) return
+    if (disabled || pending) return
     if (option === 'custom') {
       setPendingPreset(null)
       return
@@ -182,14 +185,19 @@ export function PresetPicker(props: PresetPickerProps): React.ReactElement {
         <button
           type="button"
           className={isTour ? 'superworker-tour-btn' : 'superworker-settings-reset'}
-          onClick={() => setPendingPreset(null)}
+          aria-disabled={pending ? true : undefined}
+          aria-busy={pending ? true : undefined}
+          onClick={() => { if (!pending) setPendingPreset(null) }}
         >
           {t('common.cancel')}
         </button>
         <button
           type="button"
-          className={isTour ? 'superworker-tour-btn is-primary' : 'superworker-settings-btn-primary'}
+          className={`${isTour ? 'superworker-tour-btn is-primary' : 'superworker-settings-btn-primary'}${pending ? ' is-pending' : ''}`}
+          aria-disabled={pending ? true : undefined}
+          aria-busy={pending ? true : undefined}
           onClick={() => {
+            if (pending) return
             const chosen = pendingPreset
             setPendingPreset(null)
             props.onApply(chosen)
@@ -211,10 +219,12 @@ export function PresetPicker(props: PresetPickerProps): React.ReactElement {
               <button
                 key={option}
                 type="button"
-                className={`superworker-tour-sp-track is-${option}${picked ? ' is-picked' : ''}`}
+                className={`superworker-tour-sp-track is-${option}${picked ? ' is-picked' : ''}${pending ? ' is-pending' : ''}`}
                 data-preset={option}
                 role="radio"
                 aria-checked={picked}
+                aria-disabled={pending ? true : undefined}
+                aria-busy={pending ? true : undefined}
                 disabled={disabled}
                 tabIndex={active ? 0 : -1}
                 onClick={() => handleSelect(option)}
@@ -249,10 +259,12 @@ export function PresetPicker(props: PresetPickerProps): React.ReactElement {
             <button
               key={option}
               type="button"
-              className={`superworker-settings-preset-card is-${option}${picked ? ' is-picked' : ''}`}
+              className={`superworker-settings-preset-card is-${option}${picked ? ' is-picked' : ''}${pending ? ' is-pending' : ''}`}
               data-preset={option}
               role="radio"
               aria-checked={picked}
+              aria-disabled={pending ? true : undefined}
+              aria-busy={pending ? true : undefined}
               disabled={disabled}
               onClick={() => handleSelect(option)}
             >

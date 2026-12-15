@@ -61,13 +61,18 @@ const clientOf = (loaded, React) => loaded.factory((name) => {
  * the boot: `pretendToBeVisual` so the frame callbacks exist, and `navigator` written separately
  * because it is a getter-only property on Node.
  */
-function bootPage() {
+function bootPage({ sessionStorage = true } = {}) {
   const dom = new JSDOM('<!doctype html><html><head></head><body><div id="app"></div></body></html>', {
     url: 'http://127.0.0.1/',
     pretendToBeVisual: true,
   })
   const globals = ['window', 'document', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'localStorage', 'SVGElement', 'requestAnimationFrame', 'cancelAnimationFrame', 'MutationObserver']
   for (const name of globals) Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true, writable: true })
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    value: sessionStorage ? dom.window.sessionStorage : undefined,
+    configurable: true,
+    writable: true,
+  })
   /* `navigator` is a getter-only property on Node, so its descriptor is written separately. */
   Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true, writable: true })
   return dom.window
@@ -121,8 +126,11 @@ export async function loadSpecOnly() {
  * draws first and `deliverConfigForms()` puts the service in place and fires the injections it
  * completed. That is the shape a settings document that arrives a beat after the first screen has.
  */
-export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false }) {
-  const window = bootPage()
+export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-for-the-render-check', sessionId = 'render-check-session', useSessions, sessionsService, workspaces, settingsForm, onConsult, openSession, agents, weightsFolder, guideSeen = true, withPrefs = true, withConfigForms = true, lateConfigForms = false, sessionStorage = true, sessionStorageSeed }) {
+  const window = bootPage({ sessionStorage })
+  if (sessionStorage && sessionStorageSeed !== undefined) {
+    for (const [key, value] of Object.entries(sessionStorageSeed)) window.sessionStorage.setItem(key, value)
+  }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
   /* Every `console.error` is a failure: this is the one reading a smoke case can take without

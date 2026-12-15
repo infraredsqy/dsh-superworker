@@ -56,19 +56,11 @@ function fakeSource() {
   const listeners = new Set()
   let snapshot = {
     prefs: {
-      tab: 'overview',
       pinned: ['overview', 'nodes', 'issue'],
-      nodeMode: 'map',
-      mapLens: 'recent',
-      overviewMode: 'full',
-      archived: false,
-      otherStates: false,
-      closedSparks: false,
       injectInstructions: true,
       disabledPlugins: ['review', 'file-split', 'test-audit'],
       guideSeen: true,
       guideVersions: { core: 2 },
-      configWidth: 920,
       inboundDoor: true,
     },
     status: 'ready',
