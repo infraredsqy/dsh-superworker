@@ -247,7 +247,13 @@ async function collectCandidates(home: string, homeDir: string | undefined, env:
     if (!byIdentity.has(key)) byIdentity.set(key, candidate);
   };
 
-  for (const file of await jsonFilesIn(globalDoorsDir(homeDir))) {
+  const unifiedDoorsDir =
+    env === process.env
+      ? globalDoorsDir(homeDir)
+      : nonEmptyString(env.SW_DOORS_DIR) ??
+        join(homeDir ?? nonEmptyString(env.SUPERWORKER_HOME_DIR) ?? home, '.superworker', 'doors');
+
+  for (const file of await jsonFilesIn(unifiedDoorsDir)) {
     add(candidateOf(await readJsonSafe(file), null, null));
   }
 

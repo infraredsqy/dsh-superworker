@@ -7,6 +7,7 @@ import { SimulatedExecutor } from '../src/executor';
 import { globalDoorPath, globalDoorsDir } from '../src/index';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
+import { discoverOnlineHosts } from '../src/words/hosts';
 import { makeLab } from './helpers/plugin-lab';
 
 describe('node-level opaque model resolution', () => {
@@ -411,6 +412,54 @@ describe('unified door directory resolution', () => {
         else process.env[name] = value;
       }
       rmSync(fakeHome, { recursive: true, force: true });
+    }
+  });
+
+  it('discoverOnlineHosts honors custom env SW_DOORS_DIR and SUPERWORKER_HOME_DIR', async () => {
+    const fakeRoot = join(tmpdir(), `sw-custom-env-doors-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    const customDoorsDir = join(fakeRoot, 'custom-doors');
+    const customHome = join(fakeRoot, 'custom-home');
+    const homeDoorsDir = join(customHome, '.superworker', 'doors');
+    mkdirSync(customDoorsDir, { recursive: true });
+    mkdirSync(homeDoorsDir, { recursive: true });
+    const token = 'custom-env-token-1234567890';
+    const hostA = await startHost('host-a', { token });
+    const hostB = await startHost('host-b', { token });
+    try {
+      writeDoor(join(customDoorsDir, 'host-a.json'), {
+        kind: 'superworker-door',
+        protocolVersion: '1',
+        host: 'host-a',
+        pid: process.pid,
+        address: '127.0.0.1',
+        port: hostA.port,
+        token,
+        startedAt: '2026-12-15T00:00:01Z',
+      });
+      writeDoor(join(homeDoorsDir, 'host-b.json'), {
+        kind: 'superworker-door',
+        protocolVersion: '1',
+        host: 'host-b',
+        pid: process.pid,
+        address: '127.0.0.1',
+        port: hostB.port,
+        token,
+        startedAt: '2026-12-15T00:00:02Z',
+      });
+
+      const fromDedicated = await discoverOnlineHosts(fakeRoot, { SW_DOORS_DIR: customDoorsDir });
+      expect(fromDedicated.map((h) => h.host)).toEqual(['host-a']);
+
+      const fromHome = await discoverOnlineHosts(undefined, {
+        HOME: fakeRoot,
+        USERPROFILE: fakeRoot,
+        SUPERWORKER_HOME_DIR: customHome,
+      });
+      expect(fromHome.map((h) => h.host)).toEqual(['host-b']);
+    } finally {
+      hostA.server.close();
+      hostB.server.close();
+      rmSync(fakeRoot, { recursive: true, force: true });
     }
   });
 });

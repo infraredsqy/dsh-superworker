@@ -15,6 +15,11 @@
     "defaultModel": { "type": ["string", "null"] },
     "uptimeMs": { "type": "integer", "minimum": 0 },
     "sessions": { "type": "integer", "minimum": 0 },
+    "capabilities": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "requireExplicitModel": { "type": "boolean" },
     "usage": {
       "$comment": "entry",
       "type": "object",
