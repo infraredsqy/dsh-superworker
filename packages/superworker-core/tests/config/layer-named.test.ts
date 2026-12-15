@@ -50,13 +50,11 @@ describe('the layer a write names: one, and never defaulted', () => {
       const nodeRefusal = await refusalOf(() => config.set('max_agents', 4, { node: 'node-x' }));
       expect(nodeRefusal.code).toBe('layer_not_allowed');
       expect(nodeRefusal.message).toContain('project, global');
-      // The read side meets the same wall and says it in its own half of the one sentence: the code, the
-      // layer list and the key are the same text on both sides, and only the "nothing was …" cell differs.
-      const readRefusal = await refusalOf(() => config.get('max_agents', { cycle: 'c1' }));
-      expect(readRefusal.code).toBe('layer_not_allowed');
-      expect(readRefusal.message).toContain('it takes: project, global');
-      expect(readRefusal.message).toContain('nothing was read');
       expect(cycleRefusal.message).toContain('nothing was written');
+      // A write names one layer and lands there, so `max_agents` stays out of the narrow two. A read
+      // names how far up the chain to read, and this knob sits on a layer that read already carries:
+      // refusing it would make the words disagree with the listing that prints it for the same scope.
+      expect(await config.get('max_agents', { cycle: 'c1' })).toEqual({ value: 3, source: 'builtin' });
     } finally {
       cleanup(root);
     }

@@ -1054,8 +1054,8 @@ function defaultText(spec: KnobSpec, root: string): string {
 }
 
 /**
- * `config describe [key ...] [--cycle <id>] [--node <id>] [--global] [--all]`: one scope's knobs in
- * force, and the guides that hold here.
+ * `config describe [key ...] [--cycle <id>] [--node <id>] [--global] [--all] [--verbose]`: one
+ * scope's knobs in force, and the guides that hold here.
  *
  * The listing walks the same merged table and the same chain reading `config list` answers from. What
  * it adds is the zero-leak default: a knob whose declaring plugin is silently dormant this round stays
@@ -1070,15 +1070,26 @@ function defaultText(spec: KnobSpec, root: string): string {
  * while naming one — or asking `--all` — answers its facts with the mark and a reason naming the
  * disabled plugin, visible only on purpose, never poured into a reader's context unasked.
  *
+ * **Two depths.** A knob's own sentence — what the setting means — is the half a caller asking for a
+ * value already has: the skill that dispatched the read carries the meaning of the settings it reads.
+ * So the default answer prints the facts (kind, vocabulary, factory default, accepted layers, the value
+ * in force and its source) and leaves the sentence out; `--verbose` adds it back, for a person reading
+ * the page or an agent that really is exploring a setting for the first time. The cheap answer is the
+ * default because the cheap answer is what a repeated read pays for, and a missing flag may never cost
+ * a reader more than it saves.
+ *
  * The `guides:` block at the end names the absolute paths of the documents the installed plugins
  * declare and that are in force in this scope — the plugin itself usable and switched on, every
- * `requires` ancestor holding, the guide's own `when_knob` in force, and the file really on disk at
- * the language the caller serves (`io.language`, wanted first). No guide in force, no block at all.
+ * `requires` ancestor holding, the guide's own `when_knob` in force, the guide's reader being this
+ * caller (`reader: main`; a `reader: subagent` role card belongs to a session the close dispatches,
+ * and is not poured into the conductor's context), and the file really on disk at the language the
+ * caller serves (`io.language`, wanted first). No guide in force, no block at all.
  */
 export const configDescribeVerb = run("config describe", async (call) => {
   const { values, positionals, io, root, superworker } = call;
   const named = (positionals[0] ?? []).filter((key) => key !== '');
   const showAll = named.length === 0 && values.all === true;
+  const verbose = values.verbose === true;
   const at = readLayerOf(values);
   // One folder scan for the whole word — the same copy the handle's own settings readers fold: the
   // disabled plugins are not loaded at all, so their knobs and guides are out of every table here.
@@ -1188,7 +1199,7 @@ export const configDescribeVerb = run("config describe", async (call) => {
     if (named.length === 0 && !showAll && dormant !== undefined) continue;
     if (lines.length > 0) lines.push('');
     const nameLine = `${key}${dormant === undefined ? '' : ` (inactive: ${dormant})`}`;
-    lines.push(spec.summary === '' ? nameLine : `${nameLine} — ${spec.summary}`);
+    lines.push(!verbose || spec.summary === '' ? nameLine : `${nameLine} — ${spec.summary}`);
     lines.push(`  ${kindText(spec)} — default: ${defaultText(spec, root)} — layers: ${acceptedLayers(spec).join(', ')}`);
     const reading = effective[key] ?? disabledReadings?.[key];
     lines.push(`  value: ${pyScalar(reading?.value ?? null)} (from ${layerLabel(reading?.source ?? 'builtin', values.cycle, values.node)})`);
@@ -1201,9 +1212,13 @@ export const configDescribeVerb = run("config describe", async (call) => {
     if (own !== undefined && !knobInForce(effective[own]?.value)) continue;
     for (const guide of guidesOf(folder)) {
       if (guide.whenKnob !== '' && !knobInForce(effective[guide.whenKnob]?.value)) continue;
+      // A guide's reader decides where it lands: the conductor reads the runbooks it works from, while
+      // a subagent's role card is material for a session the close dispatches — handing that to the
+      // conductor pours another session's brief into this one's context, where it is never acted on.
+      if (guide.reader !== 'main') continue;
       const path = resolveGuidePath(folder.folder, guide.path, io.language);
       if (path === undefined) continue;
-      guideLines.push(`  ${posix(path)}${guide.summary === '' ? '' : ` — ${guide.summary}`}`);
+      guideLines.push(`  ${posix(path)}${!verbose || guide.summary === '' ? '' : ` — ${guide.summary}`}`);
     }
   }
   if (guideLines.length > 0) lines.push(...(lines.length > 0 ? [''] : []), 'guides:', ...guideLines);

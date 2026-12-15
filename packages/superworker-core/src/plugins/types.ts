@@ -79,9 +79,27 @@ export const METRIC_CELL_KEYS: readonly string[] = ['line', 'method'];
 /**
  * The closed set of keys of a guide cell: the path of one document the plugin ships beside itself
  * (`{lang}` is the one placeholder the words layer resolves by language), the knob whose value in
- * force gates the guide, and the one-line description `config describe` prints beside the path.
+ * force gates the guide, who reads it, and the one-line description `config describe` prints beside
+ * the path under `--verbose`.
  */
-export const GUIDE_CELL_KEYS: readonly string[] = ['path', 'when_knob', 'summary'];
+export const GUIDE_CELL_KEYS: readonly string[] = ['path', 'when_knob', 'reader', 'summary'];
+
+/**
+ * Who a declared guide is for. `main` is the session that runs the pipeline — the document is a
+ * runbook it works from, so `config describe` hands its path out. `subagent` is material for a
+ * session the pipeline dispatches (a role card): that session is handed the path when it is
+ * dispatched, and the conductor's own context never carries it. Absent reads as `main` — a document
+ * a plugin bothers to declare is for the run that declared it, unless it says otherwise.
+ */
+export type GuideReader = 'main' | 'subagent';
+
+/** The readers a guide cell may state, in the order the refusal lists them. */
+export const GUIDE_READERS: readonly GuideReader[] = ['main', 'subagent'];
+
+/** What a guide cell's `reader` reads as: the stated reader, or `main` when the cell states none. */
+export function guideReaderOf(cell: { readonly reader?: unknown }): GuideReader {
+  return cell.reader === 'subagent' ? 'subagent' : 'main';
+}
 
 /** The closed set of keys of a source cell: a claimed source names the implementation function that computes this number. */
 export const SOURCE_CELL_KEYS: readonly string[] = ['by'];
@@ -338,12 +356,13 @@ export interface PluginReadingEntry {
   readonly whenKnob: string;
 }
 
-/** One declared guide of one plugin: its name, the document's path inside the plugin folder (`{lang}` as the placeholder), the knob gating it ('' = always), and the one-line description ('' = none). */
+/** One declared guide of one plugin: its name, the document's path inside the plugin folder (`{lang}` as the placeholder), the knob gating it ('' = always), who reads it, and the one-line description ('' = none). */
 export interface PluginGuideEntry {
   readonly plugin: string;
   readonly key: string;
   readonly path: string;
   readonly whenKnob: string;
+  readonly reader: GuideReader;
   readonly summary: string;
 }
 

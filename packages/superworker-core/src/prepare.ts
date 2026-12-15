@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { knobInForce, mootOf, resolveConfig, withNodeLayer } from './config';
-import type { ConfigReading, ConfigValue } from './config';
+import { knobInForce, resolveConfig, withNodeLayer } from './config';
+import type { ConfigReading } from './config';
 import type { ConductorTarget } from './plan-types';
 import { createCyclesNamespace, cycleHoldingIds, cyclePolicy } from './cycles';
 import { createDagNamespace } from './dag';
@@ -90,11 +90,6 @@ export interface PreparedNode {
 export interface PreparedDispatch {
   readonly cycle: string;
   readonly nodes: readonly PreparedNode[];
-}
-
-/** How one settings reading looks to a person: nobody set it, so it is written as null, honestly. */
-function shown(value: ConfigValue | null): string {
-  return value === null ? 'null' : String(value);
 }
 
 /**
@@ -269,7 +264,18 @@ async function readSpecMethod(specPath: string): Promise<string | null> {
   return match === null ? null : match[1]!.trim();
 }
 
-/** The body of the run doc: four fixed sections, "verified facts" filled from the record readings, the other three left for this round's session. */
+/**
+ * The body of the run doc: four fixed sections, "verified facts" filled from the record readings, the
+ * other three left for this round's session.
+ *
+ * **Nothing here restates a setting.** The values in force are the settings chain's to answer, and a
+ * copy written into this document would be the second spelling of them: it carries no source layer,
+ * so a stale copy and a live one are the same bytes, and the session reads it back beside the record
+ * it could have asked. The section therefore carries what no command can answer — which node this is,
+ * where its spec sits, which `method:` line it declares, and the line's own policy folded into one
+ * sentence — and the reading a setting needs is asked of `config` by whoever needs it, in the scope
+ * it is asked from.
+ */
 function buildRunDoc(input: {
   readonly cycle: CycleRecord;
   readonly node: NodeRecord | null;
@@ -282,16 +288,8 @@ function buildRunDoc(input: {
   readonly whenShelved: 'stop' | 'continue';
   /** The route the chain answered for this line; the Policy line spells it beside the width, and its absence there means the opener decides. */
   readonly model: string | undefined;
-  readonly knobs: {
-    readonly code?: ConfigValue | null;
-    readonly test_tier: ConfigValue | null;
-    readonly node_review_rounds?: ConfigValue | null;
-    readonly on_review_limit?: ConfigValue | null;
-    readonly worktree_mode: ConfigValue | null;
-    readonly max_agents: ConfigValue | null;
-  };
 }): string {
-  const { cycle, node, nodeId, specPath, method, knobs } = input;
+  const { cycle, node, nodeId, specPath, method } = input;
   const title = typeof node?.title === 'string' ? node.title : '';
   const mode = typeof node?.mode === 'string' ? node.mode : 'auto';
   const weight = node?.weight ?? 'standard';
@@ -324,14 +322,6 @@ function buildRunDoc(input: {
     ...(method === null ? [] : [`- method: ${method}`]),
     `- cycle ${cycle.id}: Policy: ${policyText}, ` +
       `holding=${pyList(holding)}`,
-    ...(knobs.code == null ? [] : [`- code=${shown(knobs.code)}`]),
-    // The verification tier is the code kit's own fact: a line the kit does not carry — no switch in
-    // force, or one that reads off — spells no such setting, the way it names no code plugin either.
-    ...(knobs.test_tier === null ? [] : [`- test_tier=${shown(knobs.test_tier)}`]),
-    ...(knobs.node_review_rounds == null ? [] : [`- node_review_rounds=${shown(knobs.node_review_rounds)}`]),
-    ...(knobs.on_review_limit == null ? [] : [`- on_review_limit=${shown(knobs.on_review_limit)}`]),
-    `- worktree_mode=${shown(knobs.worktree_mode)}`,
-    `- max_agents=${shown(knobs.max_agents)}`,
   ];
   return `${lines.join('\n')}\n`;
 }
@@ -428,20 +418,6 @@ export async function prepareDispatch(
       model: typeof nodeChain['model']?.value === 'string' && nodeChain['model']!.value !== ''
         ? nodeChain['model']!.value as string
         : undefined,
-      knobs: {
-        code: nodeChain['code']?.value ?? null,
-        // The tier is named only while the kit is mounted and on: the knob's value alone is not the
-        // question, the workspace carrying code work is. Off or absent, the run doc carries no tier.
-        test_tier: nodeChain['code']?.value === 'on' ? nodeChain['test_tier']?.value ?? null : null,
-        node_review_rounds: nodeChain['node_review_rounds']?.value ?? null,
-        // The capped-rounds dormancy is the engine's own moot rule (`config.ts` `mootOf`): with the
-        // review ceiling at 0 the past-the-ceiling action has nothing to govern, so no line names it.
-        on_review_limit: mootOf('on_review_limit', nodeChain) !== undefined
-          ? null
-          : nodeChain['on_review_limit']?.value ?? null,
-        worktree_mode: nodeChain['worktree_mode']?.value ?? null,
-        max_agents: nodeChain['max_agents']?.value ?? null,
-      },
     });
     // The run doc: exclusive creation — the first preparation lands it whole; one already on disk
     // (the session is writing into it) is refused with Node's own EEXIST and stays as it is, not

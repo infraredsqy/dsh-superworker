@@ -38,7 +38,7 @@ disable-model-invocation: true
 2. 读项目 `docs/` 与相关规格文档。
 3. **首次冷启动初始化**：若当前工作区还没有 `.superworker/` 台账，先执行 `init` 初始化（若用户意图落在子目录且工作区位置有歧义，先向用户确认目录），再继续读图或建图。
 4. **建图或改图时**（纯查图跳过）：
-   - 运行 `config describe`（需要一并查看未激活旋钮时加 `--all`），一次读齐当前工作区所有生效旋钮的合法取值、当前值、来源层与 `guides:` 绝对路径；需要某项旋钮的详细语义时，按 `guides:` 返回的对应指南路径读取。
+   - 运行 `config describe --verbose`（需要一并查看未激活旋钮时加 `--all`），一次读齐当前工作区所有生效旋钮的合法取值、当前值、来源层与 `guides:` 绝对路径；建图要判断「配置与这个工作区配不配」，这时候旋钮的含义正是要读的东西，所以带 `--verbose` 拿完整解说。只想确认某几项的值时改成点名 `config get <键…>`。
    - **跨宿主 / 多模型路由时**：先运行 `superworker hosts`（或 MCP `word: "hosts"`）轻量探测本机在线宿主与各自 `modelFormat`；落到具体宿主时，按需运行 `superworker hosts --models <host>` 只向目标宿主定向获取实时模型清单与 `requireExplicitModel` 状态（禁止对全部宿主群发拉取，严禁猜测模型 ID），再通过 `config set host <host> --node <id>` / `config set model <model> --node <id>`（或 `--cycle`）按节点或管线精确落盘。收件方 `requireExplicitModel` 开启时，未指定模型的跨宿主请求会被拒收（`model_required`）。
    - **首次进入工作区建图时**，核对目录特征（例如是否包含代码仓库与构建配置，抑或属于文案、科研或通用办公目录）与 `config describe` 返回的当前配置是否明显错配；若明显错配，向用户提议调整，由用户拍板后执行 `config set` 写入。
    - 若项目需要调整某个未在工作区层显式落盘的旋钮（例如在 demo/快速原型场景下需要切换验证档位），先参考 `config describe` 给出的可选取值与指南说明，只问一次并给出建议，由用户拍板后执行 `config set` 写入 `.superworker/config.json`。**禁止把配置写入项目根的 `AGENTS.md` / `CLAUDE.md`**。
