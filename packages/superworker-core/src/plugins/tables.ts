@@ -1,6 +1,6 @@
 import { BUILTIN_KNOBS, type KnobSpec, type ConfigLayerName } from '../config';
 import { cellOf, declOf, defaultFits, floorCell, group, isKnownKind, isOneWord, layerCell, servedSources, sourceCells, usableFiles, wordsCell } from './cells';
-import type { PluginDeclaration, PluginFolder, PluginGuideEntry, PluginReadingEntry } from './types';
+import { guideReaderOf, type PluginDeclaration, type PluginFolder, type PluginGuideEntry, type PluginReadingEntry } from './types';
 
 /**
  * The merged tables: the declarations read the same way by every reader — command words, metric method
@@ -240,6 +240,7 @@ export function guidesOf(folder: PluginFolder): PluginGuideEntry[] {
       key,
       path,
       whenKnob: typeof cell.when_knob === 'string' ? cell.when_knob : '',
+      reader: guideReaderOf(cell),
       summary: typeof cell.summary === 'string' ? cell.summary : '',
     });
   }

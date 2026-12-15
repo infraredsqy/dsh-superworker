@@ -100,32 +100,44 @@ function guidePlugin(root: string, name: string, docs: Record<string, string>, w
 }
 
 describe('the default listing: every active knob, each with its facts', () => {
-  it('a knob block carries name, kind with its vocabulary, default, layers, value and source, and the summary', async () => {
+  it('a knob block carries name, kind with its vocabulary, default, layers, value and source — and no meaning', async () => {
     const { root, home } = await kitProject();
     const out = (await askDescribe(root, home)).stdout;
-    expect(out).toContain('code — whether this workspace, line or node carries');
+    expect(out).toMatch(/^code$/mu);
     // A switch carries no vocabulary cell: the kind itself is its two legal values; a word knob names its own.
     expect(out).toContain('  switch — default: off — layers: node, cycle, project, global');
     expect(out).toMatch(/  value: on \(from project \.superworker\/config\.json\)/u);
-    expect(out).toContain('test_tier — how this project is verified');
+    expect(out).toMatch(/^test_tier$/mu);
     expect(out).toContain('  word: full / minimal — default: full');
     expect(out).toMatch(/  value: full \(from factory default\)/u);
+    // The meaning is the half a caller asking for a value already has; `--verbose` is the read that
+    // wants it, and it is the only read that prints it.
+    expect(out).not.toContain('whether this workspace, line or node carries');
+    expect(out).not.toContain('how this project is verified');
+  });
+
+  it('--verbose adds each knob\'s meaning back, and the summary beside a guide', async () => {
+    const { root, home } = await kitProject();
+    const out = (await answer(['config', 'describe', '--verbose'], io(root, home))).stdout;
+    expect(out).toContain('code — whether this workspace, line or node carries');
+    expect(out).toContain('test_tier — how this project is verified');
+    expect(out).toContain("the kit's knob readings");
   });
 
   it('the top switch itself stays listed whatever it reads, and the built-ins stay active knobs', async () => {
     const { root, home } = await kitProject();
     const out = (await askDescribe(root, home)).stdout;
-    expect(out).toContain('node_review_rounds —');
-    expect(out).toContain('worktree_mode —');
+    expect(out).toMatch(/^node_review_rounds$/mu);
+    expect(out).toMatch(/^worktree_mode$/mu);
     expect(out).toMatch(/  value: off \(from factory default\)/u); // worktree_mode: off in a non-git project
-    expect(out).toContain('on_review_limit —');
+    expect(out).toMatch(/^on_review_limit$/mu);
   });
 
   it('a plugin whose own switch reads off hides its siblings but keeps the switch', async () => {
     const { root, home } = await kitProject();
     const out = (await askDescribe(root, home)).stdout;
-    expect(out).toContain('issue_pool —'); // the switch itself: factory off, still listed
-    expect(out).not.toContain('issue_pool_weight_limit —');
+    expect(out).toMatch(/^issue_pool$/mu); // the switch itself: factory off, still listed
+    expect(out).not.toMatch(/^issue_pool_weight_limit/mu);
     const named = (await askDescribe(root, home, ['issue_pool_weight_limit'])).stdout;
     expect(named).toContain('issue_pool_weight_limit (inactive: issue_pool = off)');
     expect(named).toMatch(/  value: 40 \(from factory default\)/u);
@@ -137,7 +149,7 @@ describe('the default hiding rules', () => {
     const { root, home } = await kitProject();
     await setKnob(root, home, 'code', 'off');
     const out = (await askDescribe(root, home)).stdout;
-    expect(out).toContain('code —');
+    expect(out).toMatch(/^code$/mu);
     expect(out).toMatch(/  value: off \(from project/u);
     expect(out).not.toContain('test_tier');
     expect(out).not.toContain('doc_sync');
@@ -151,7 +163,7 @@ describe('the default hiding rules', () => {
     const { root, home } = await kitProject();
     await setKnob(root, home, 'node_review_rounds', '0');
     const out = (await askDescribe(root, home)).stdout;
-    expect(out).toContain('node_review_rounds —');
+    expect(out).toMatch(/^node_review_rounds$/mu);
     expect(out).not.toContain('on_review_limit');
   });
 
@@ -162,7 +174,7 @@ describe('the default hiding rules', () => {
     const scoped = (await answer(['config', 'describe', '--cycle', 'c1'], io(root, home))).stdout;
     expect(scoped).not.toContain('on_review_limit');
     const wide = (await askDescribe(root, home)).stdout;
-    expect(wide).toContain('on_review_limit —');
+    expect(wide).toMatch(/^on_review_limit$/mu);
   });
 });
 
@@ -205,7 +217,7 @@ describe('a host-disabled plugin: its knobs are known but dormant', () => {
     expect(refused.code).toBe(2);
     expect(refused.stderr).toContain("invalid choice: 'nope_key'");
     const absent = (await askDescribe(root, home, [], { disabledPlugins: ['no-such-kit'] })).stdout;
-    expect(absent).toMatch(/^code —/mu);
+    expect(absent).toMatch(/^code$/mu);
   });
 });
 
@@ -213,9 +225,9 @@ describe('naming keys: the batch, the refusal and the inactive marks', () => {
   it('a named batch answers exactly those knobs and nothing else', async () => {
     const { root, home } = await kitProject();
     const out = (await askDescribe(root, home, ['code', 'worktree_mode'])).stdout;
-    expect(out).toContain('code —');
-    expect(out).toContain('worktree_mode —');
-    expect(out).not.toContain('max_agents —');
+    expect(out).toMatch(/^code$/mu);
+    expect(out).toMatch(/^worktree_mode$/mu);
+    expect(out).not.toMatch(/^max_agents/mu);
     expect(out).not.toContain('test_tier');
   });
 
@@ -245,21 +257,55 @@ describe('naming keys: the batch, the refusal and the inactive marks', () => {
     expect(out).toContain('file_split (inactive: requires code = off)');
     // The parent question first: with the kit off, the broken chain is the reason, not the pool's own switch.
     expect(out).toContain('issue_pool_weight_limit (inactive: requires code = off)');
-    expect(out).toContain('code —');
+    expect(out).toMatch(/^code$/mu);
+  });
+
+  it('every knob the node scope carries can be named there, the wide ones included', async () => {
+    const { root, home } = await kitProject();
+    expect((await answer(['cycle', 'create', 'c1'], io(root, home))).code).toBe(0);
+    const node = await answer(['dag', 'add', 'a node', '--cycle', 'c1'], io(root, home));
+    expect(node.code, node.stderr).toBe(0);
+    const id = /^Node created: (\S+)/u.exec(node.stdout ?? '')![1]!;
+    // The node's run sees the wide layers too, so its own scope answers those names — the values a
+    // conductor needs before it can dispatch anything.
+    for (const key of ['max_agents', 'worktree_mode', 'code', 'node_review_rounds', 'starter_preset']) {
+      const named = await answer(['config', 'describe', '--node', id, key], io(root, home));
+      expect(named.code, `${key}: ${named.stderr ?? ''}`).toBe(0);
+      expect(named.stdout, key).toContain(key);
+    }
+    // The vocabulary is the chain's, not the layer's: what `list` prints for this scope is what can be
+    // named here, so no name is answered by one word and refused by another.
+    const listed = Object.keys(await open(root, { homeDir: home }).config.list({ node: id }));
+    const nameable = await open(root, { homeDir: home }).config.keys({ node: id });
+    expect(nameable).toEqual([...listed].sort());
   });
 });
 
 describe('the guides block', () => {
-  it('lists the absolute paths of the guides in force, each with its summary', async () => {
+  it('lists the absolute paths of the guides in force, and no summary until --verbose', async () => {
     const { root, home } = await kitProject();
     await setKnob(root, home, 'worktree_mode', 'fork');
     const out = (await askDescribe(root, home)).stdout;
     expect(out).toContain('guides:');
     expect(out).toContain('plugins/code/docs/zh/code.md');
-    expect(out).toContain('the kit\'s knob readings');
-    expect(out).toContain('plugins/code/docs/zh/doc-sync.md');
     expect(out).toContain('plugins/pipeline/skills/zh/sw-conduct/docs/review-fix.md');
     expect(out).toContain('plugins/pipeline/skills/zh/sw-conduct/docs/git-and-worktree.md');
+    expect(out).not.toContain("the kit's knob readings");
+    const verbose = (await answer(['config', 'describe', '--verbose'], io(root, home))).stdout;
+    expect(verbose).toContain("the kit's knob readings");
+  });
+
+  it('a role card declared for a subagent stays out of the conductor\'s block', async () => {
+    const { root, home } = await kitProject();
+    await setKnob(root, home, 'worktree_mode', 'fork');
+    // `doc-sync` is the close's subagent material: that session is handed the path when it is
+    // dispatched, and the conductor's own context never carries it.
+    const out = (await askDescribe(root, home)).stdout;
+    expect(out).not.toContain('plugins/code/docs/zh/doc-sync.md');
+    // The reader decides, not the depth: `--verbose` adds summaries, and this document still has no
+    // place in this session's answer.
+    const verbose = (await answer(['config', 'describe', '--verbose'], io(root, home))).stdout;
+    expect(verbose).not.toContain('plugins/code/docs/zh/doc-sync.md');
   });
 
   it('a guide whose plugin is silent, or whose when_knob is dormant, or whose file is missing, is not listed', async () => {

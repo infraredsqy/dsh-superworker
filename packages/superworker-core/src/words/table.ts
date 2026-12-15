@@ -1402,7 +1402,7 @@ const GROUPS = {
       {
         "word": "describe",
         "prog": "config describe",
-        "description": "One scope's knobs in force, and the guides that hold here. With no keys: every knob active in the named scope -- its kind and legal values, default, accepted layers, the value in force with the layer it came from, and its one-line summary. Dormant knobs stay out of it (a host-disabled plugin's: its knobs are known but dormant, answered by name or listed with --all under the mark, never printed unprompted; a plugin whose `requires` parent is off, so `code = off` hides `test_tier` / `doc_sync`; `on_review_limit` under `node_review_rounds = 0`), while the top switch itself (`code`, `node_review_rounds`, `worktree_mode`) stays listed whatever it reads. Naming keys answers exactly those; an unknown key is refused, and a named key dormant here prints marked `(inactive: ...)` -- a host-disabled plugin's knob answers the same way, the reason naming the disabled plugin. `--all` lists every known knob. The `guides:` block at the end names the absolute paths of the guides in force with their summaries; none in force, no block.",
+        "description": "One scope's knobs in force, and the guides that hold here. With no keys: every knob active in the named scope -- its kind and legal values, factory default, accepted layers, and the value in force with the layer it came from. A knob's one-line meaning is the half a caller asking for a value already has (the skill that sent the read carries it), so the default answer leaves it out and `--verbose` adds it back, with the summaries beside the guides. Dormant knobs stay out of it (a host-disabled plugin's: its knobs are known but dormant, answered by name or listed with --all under the mark, never printed unprompted; a plugin whose `requires` parent is off, so `code = off` hides `test_tier` / `doc_sync`; `on_review_limit` under `node_review_rounds = 0`), while the top switch itself (`code`, `node_review_rounds`, `worktree_mode`) stays listed whatever it reads. Naming keys answers exactly those, and every knob the named scope's chain carries can be named -- `--node` takes all four layers, `--cycle` three, a wide read the two the write verbs reach; an unknown key is refused, and a named key dormant here prints marked `(inactive: ...)` -- a host-disabled plugin's knob answers the same way, the reason naming the disabled plugin. `--all` lists every known knob. The `guides:` block at the end names the absolute paths of the guides in force for the session reading them (a role card declared for a subagent is not among them); none in force, no block.",
         "positionals": [
           {
             "name": "key",
@@ -1445,6 +1445,12 @@ const GROUPS = {
               "--all"
             ],
             "help": "List every known knob, the dormant ones marked (inactive: ...)",
+          },
+          {
+            "flags": [
+              "--verbose"
+            ],
+            "help": "Add each knob's one-line meaning, and the summaries beside the guides",
           }
         ],
         "exclusive": [
@@ -1455,7 +1461,7 @@ const GROUPS = {
           ]
         ],
         "group": "config",
-        "summary": "One scope's knobs in force (type, default, layers, value and source), plus the guides that hold"
+        "summary": "One scope's knobs in force (type, default, layers, value and source), plus the guides that hold; --verbose adds the meanings"
       },
       {
         "word": "unset",

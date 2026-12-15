@@ -47,6 +47,26 @@ describe('guide cells pass the declaration gate by shape alone', () => {
     expect(declarationProblems(folder)).toEqual([]);
   });
 
+  it('a reader the vocabulary does not carry is a declaration problem, and an absent reader reads as main', async () => {
+    lab = makeLab('superworker-plugin-guides-');
+    lab.plugin(
+      'probe',
+      closeInsertDecl({
+        guides: {
+          intro: { path: 'docs/{lang}/intro.md', reader: 'everyone' },
+          roster: { path: 'docs/{lang}/intro.md' },
+        },
+      }),
+      { 'impl.mjs': IMPL, 'docs/zh/intro.md': '# intro\n', 'docs/en/intro.md': '# intro\n' },
+    );
+    const folder = await folderNamed('probe');
+    const problems = declarationProblems(folder);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('guide "intro" takes reader as main or subagent');
+    // The unnamed half answers for the run that declared it: an absent cell is not a gap.
+    expect(guidesOf(folder).find((guide) => guide.key === 'roster')?.reader).toBe('main');
+  });
+
   it('a guide no language carries gates usability, and one fallback language restores it', async () => {
     const missing = await guidePlugin({});
     const sentence = folderProblems(missing).find((line) => line.includes('guide'))!;

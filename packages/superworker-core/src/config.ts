@@ -1065,15 +1065,6 @@ export function createConfigNamespace(
       // and answering it would hand back a function where `{ value, source }` belongs.
       const spec = knobOf(specs, key);
       if (spec === undefined) throw unknownKeyRefusal(paths.configJson, key, specs);
-      if (point !== undefined && !acceptedLayers(spec).includes(point.layer)) {
-        throw layerNotAllowedRefusal(
-          paths.configJson,
-          key,
-          spec,
-          point.layer,
-          'nothing was read',
-        );
-      }
       if (point === undefined && !acceptedLayers(spec).some((layer) => layer === 'project' || layer === 'global')) {
         // A wide read of a knob that only a narrow layer carries has no answer: the value in force
         // would always be the factory cell, and printing it would dress "not a wide setting" up as a
@@ -1113,12 +1104,15 @@ export function createConfigNamespace(
 
     keys: async (at?: ConfigLayer, dir?: string) => {
       const { point, specs } = await scopeOf(at, dir, 'keys', true);
-      // No layer named: the settings a get / set / unset answers about on the wide two (the project layer
-      // or the machine layer, the two the three verbs reach), in the order the help lists them (the names
-      // sorted). A machine-only knob belongs here too — `--global` is the word that names it. A layer
-      // named: that layer's own vocabulary — the line's policies are read off it, so the settings verbs'
-      // `key` widens exactly when the line names one.
-      const wanted: readonly string[] = point === undefined ? ['project', 'global'] : [point.layer];
+      // The names are the chain's, not the layer's: a read named up to a layer answers every knob that
+      // chain carries, which is every knob the layers below that name accept. So `--node` names all
+      // four (a node's run sees the line's policies and the project's wide settings too), `--cycle`
+      // names three, and the wide read names the two the write verbs reach. This is the same
+      // vocabulary `list` prints for that scope — a name `list` answers and `get` refuses would be
+      // one table telling two stories.
+      const wanted: readonly ConfigLayerName[] = point === undefined
+        ? ['project', 'global']
+        : CHAIN_LAYERS.slice(CHAIN_LAYERS.indexOf(point.layer));
       return Object.keys(specs)
         .filter((name) => acceptedLayers(specs[name]!).some((layer) => wanted.includes(layer)))
         .sort();

@@ -27,6 +27,7 @@ import {
   CORE_READING_SOURCES,
   DECLARATION_KEYS,
   GUIDE_CELL_KEYS,
+  GUIDE_READERS,
   KNOB_CELL_KEYS,
   MERGE_CELL_KEYS,
   METRIC_CELL_KEYS,
@@ -372,6 +373,11 @@ export function declarationProblems(folder: PluginFolder): string[] {
     if (when !== undefined && when !== null && !isOneWord(when)) {
       out.push(`plugin ${JSON.stringify(name)}: guide ${JSON.stringify(key)} takes when_knob as the name ` +
         'of one knob, whose value in force gates the guide');
+    }
+    const reader = cell.reader;
+    if (reader !== undefined && reader !== null && !GUIDE_READERS.includes(reader as never)) {
+      out.push(`plugin ${JSON.stringify(name)}: guide ${JSON.stringify(key)} takes reader as ` +
+        `${GUIDE_READERS.join(' or ')} (who the document is for; absent reads as ${GUIDE_READERS[0]})`);
     }
     const summary = cell.summary;
     if (summary !== undefined && summary !== null && (typeof summary !== 'string' || summary.trim() === '')) {

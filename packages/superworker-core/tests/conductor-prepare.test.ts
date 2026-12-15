@@ -113,7 +113,7 @@ describe('dispatch preparation: landing spots and idempotence', () => {
     expect(readdirSync(nodeDir).filter((name) => name.startsWith('run'))).toEqual(['run.md']);
   });
 
-  it('the checked facts in the run doc come from record readings: mode, weight, cycle policy and settings', async () => {
+  it('the checked facts in the run doc come from record readings: mode, weight and cycle policy', async () => {
     const root = freshRoot();
     const { superworker, node } = await stageDispatchable(root);
     await superworker.ledger.dag.update(node.id, { mode: 'checkpoint' });
@@ -126,10 +126,13 @@ describe('dispatch preparation: landing spots and idempotence', () => {
     expect(doc).toContain('# run.md — node');
     expect(doc).toContain(`mode=checkpoint`);
     expect(doc).toContain('Policy: when_shelved=stop, parallel=2');
-    // The verification tier is a code-kit knob: with the shipped plugins scanned, the kit's
-    // declaration is the layer that answers.
-    expect(doc).toContain('- test_tier=full');
     expect(doc).toContain('- spec: ');
+    // A setting's value is the settings chain's to answer. The document states the four sections and
+    // the facts no command can produce; a copy of a knob would carry no source layer and would move
+    // under the session's feet, so the run doc names none of them.
+    for (const knob of ['max_agents', 'worktree_mode', 'test_tier', 'node_review_rounds', 'on_review_limit', 'code']) {
+      expect(doc, knob).not.toContain(`${knob}=`);
+    }
   });
 
   it('the run doc carries no user-instruction cell: the account is on disk elsewhere and the material does not list it', async () => {
@@ -145,8 +148,8 @@ describe('dispatch preparation: landing spots and idempotence', () => {
     const prepared = await prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home') });
     const doc = readFileSync(prepared.nodes[0]!.run_doc, 'utf8');
     expect(doc).not.toContain('User instructions in effect');
-    // The verified facts end with the settings readings: nothing was appended after them.
-    expect(doc.trimEnd().split('\n').at(-1)).toBe('- max_agents=3');
+    // The verified facts end with the line's own policy sentence: no settings block follows it.
+    expect(doc.trimEnd().split('\n').at(-1)).toContain('holding=');
   });
 });
 
@@ -166,46 +169,39 @@ describe('dispatch preparation: the code items follow the kit switch', () => {
   const prepare = (root: string) =>
     prepareDispatch(root, { cycle: 'c1' }, { homeDir: join(root, '_home'), pluginsDir: SHIPPED });
 
-  it('code = off: the run doc names no verification tier, and the handoff template asks for no reading', async () => {
+  it('code = off: the handoff template asks for no reading', async () => {
     const { root, superworker } = await stageKitScene();
     await superworker.config.set('code', 'off', { project: true });
     await superworker.config.set('node_review_rounds', 0, { project: true });
     const prepared = await prepare(root);
     const doc = readFileSync(prepared.nodes[0]!.run_doc, 'utf8');
-    // The tier is a code-engineering fact: a general workspace names no such setting; the kit
-    // switch, the review-round limit and the core settings keep their lines.
-    expect(doc).toContain('- code=off');
+    // Whatever the switch reads, the run doc spells no setting: the values live on the chain.
+    expect(doc).not.toContain('code=');
     expect(doc).not.toContain('test_tier');
-    expect(doc).toContain('- node_review_rounds=0');
-    expect(doc).not.toContain('on_review_limit');
-    expect(doc).toContain('- worktree_mode=');
-    expect(doc).toContain('- max_agents=');
+    expect(doc).not.toContain('node_review_rounds=');
+    expect(doc).not.toContain('max_agents=');
     // The ticket asks for nothing to measure: the kit reading hangs off a plugin whose parent is off.
     expect(prepared.nodes[0]!.handoff_template).not.toContain('reading');
     expect(prepared.nodes[0]!.handoff_template).not.toContain('test_seconds');
   });
 
-  it('code = on: the run doc carries the tier, and the template asks for the kit reading', async () => {
+  it('code = on: the template asks for the kit reading', async () => {
     const { root } = await stageKitScene();
     const prepared = await prepare(root);
     const doc = readFileSync(prepared.nodes[0]!.run_doc, 'utf8');
-    expect(doc).toContain('- code=on');
-    expect(doc).toContain('- test_tier=full');
-    expect(doc).toContain('- node_review_rounds=unlimited');
-    expect(doc).toContain('- on_review_limit=stop');
+    expect(doc).not.toContain('test_tier=');
     expect(prepared.nodes[0]!.handoff_template).toContain('"test_seconds":');
   });
 
-  it('node layer override: run doc reflects node-level code=off and node_review_rounds=0', async () => {
+  it('node layer override: the template follows a node-level kit switch', async () => {
     const { root, superworker, node } = await stageKitScene();
     await superworker.config.set('code', 'off', { node: node.id });
     await superworker.config.set('node_review_rounds', 0, { node: node.id });
     const prepared = await prepare(root);
     const doc = readFileSync(prepared.nodes[0]!.run_doc, 'utf8');
-    expect(doc).toContain('- code=off');
+    expect(doc).not.toContain('code=');
     expect(doc).not.toContain('test_tier');
-    expect(doc).toContain('- node_review_rounds=0');
-    expect(doc).not.toContain('on_review_limit');
+    expect(doc).not.toContain('node_review_rounds=');
     expect(prepared.nodes[0]!.handoff_template).not.toContain('reading');
   });
 });

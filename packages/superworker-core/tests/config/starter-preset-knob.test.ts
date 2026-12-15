@@ -6,14 +6,18 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_STARTER_PRESET, STARTER_PRESET_KNOB } from '../../src/presets';
-import { cleanup, homeConfigText, makeProject, refusalOf } from './helpers';
+import { cleanup, homeConfigText, makeProject, refusalOf, seedCycle } from './helpers';
 
 describe('the starter_preset knob', () => {
   it('it is on the wide vocabulary, off the line\'s, and takes the machine layer alone', async () => {
     const { root, home, config } = await makeProject();
     try {
+      seedCycle(root, 'c1');
       expect((await config.keys())).toContain(STARTER_PRESET_KNOB);
-      expect((await config.keys({ cycle: 'c1' }))).not.toContain(STARTER_PRESET_KNOB);
+      // The names are the chain's, not the layer's: a line's read sits on top of the machine layer, so
+      // the machine layer's own setting is carried — and named — there too, exactly as it is listed.
+      expect(await config.list({ cycle: 'c1' })).toHaveProperty(STARTER_PRESET_KNOB);
+      expect((await config.keys({ cycle: 'c1' }))).toContain(STARTER_PRESET_KNOB);
       // The factory default answers while nobody states it — on the wide door, from the builtin cell.
       expect(await config.get(STARTER_PRESET_KNOB)).toEqual({ value: DEFAULT_STARTER_PRESET, source: 'builtin' });
       const refusal = await refusalOf(() => config.set(STARTER_PRESET_KNOB, 'general', { project: true }));
