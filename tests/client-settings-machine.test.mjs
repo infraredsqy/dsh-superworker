@@ -581,7 +581,7 @@ test('settings renders cross-host interop module (default on, experimental, expa
     await mounted.act(async () => { confirmReset.click() })
     await mounted.settle()
     assert.equal(mounted.source.getSnapshot().prefs.inboundDoor, true, 'reset restores the door default')
-    assert.equal(mounted.source.getSnapshot().prefs.requireExplicitModel, true, 'reset restores the child switch default')
+    assert.equal(mounted.source.getSnapshot().prefs.requireExplicitModel, false, 'reset restores the child switch default, which is off')
   } finally {
     await mounted.unmount()
   }

@@ -250,11 +250,13 @@ export const PANEL_PREF_DEFAULTS = {
    * home that names this process, and gates `/open` on `.superworker/` — and a toggle in settings
    * closes it live when unwanted. */
   inboundDoor: true,
-  /* The inbound door's safety switch: an external host's open that names no model is refused with
-   * `model_required` instead of silently falling back to this host's default model and spending its
-   * quota. On is the factory — a broken or missing value reads as the safe side. The door's own
-   * switch above is independent; this one only decides what an open through it may omit. */
-  requireExplicitModel: true,
+  /* The inbound door's model rule: an external host's open that names no model is refused with
+   * `model_required` rather than answered with this host's own default. Off is the factory, because
+   * refusing it makes the caller responsible for a vocabulary that belongs to this host: the host
+   * that serves the models is the one that should say which one to run, and "use your default" is an
+   * ordinary request. Turning it on is for a deployment that would rather not spend its quota on an
+   * unnamed open; the door's own switch above is independent of it. */
+  requireExplicitModel: false,
   /* The command that may pull the Antigravity app back up when a dispatch or a wake finds no alive
    * hub, spelled whole (path, arguments and quoting included) and launched as one hidden child.
    * Empty is the factory: launching a GUI application on an unattended machine is an explicit act,

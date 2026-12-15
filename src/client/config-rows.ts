@@ -977,6 +977,71 @@ export function routeGroupsOf(routes: readonly ModelRoute[]): readonly RouteGrou
 }
 
 /**
+ * The harness this panel is running inside. A route is a word only the host that serves it can read,
+ * and this panel serves exactly one host's vocabulary: its own. Another harness's routes are typed by
+ * hand rather than offered, because listing them would mean this product guessing at another's catalog.
+ */
+export const LOCAL_HOST = 'dsh'
+
+/**
+ * One layer's `model` cell as a host-keyed map.
+ *
+ * The engine stores a route per host — a route is a word only the host that serves it can read — and
+ * `config list` prints that map as compact JSON. This reads it back into a table, and reads the older
+ * one-word shape as well: before routes were keyed, one word stood for "the model" whole, and the
+ * engine still resolves such a word for the driving host alone. The panel draws that same meaning.
+ */
+export function routeMapOf(entry: ConfigEntry | undefined): Readonly<Record<string, string>> {
+  const held = entry?.value ?? ''
+  if (held.length === 0 || unstated(held)) return {}
+  if (held.startsWith('{')) {
+    try {
+      const parsed: unknown = JSON.parse(held)
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+      const out: Record<string, string> = {}
+      for (const [host, route] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof route === 'string' && route.length > 0) out[host] = route
+      }
+      return out
+    } catch {
+      return {}
+    }
+  }
+  /* The legacy one-word shape: the driving host's route, which is what the engine reads it as too. */
+  return { [LOCAL_HOST]: held }
+}
+
+/** The host whose route a page's `model` row writes: the line's own when a line is named, else this one. */
+export function modelHostOf(entries: Readonly<Record<string, ConfigEntry>>, scope: ConfigScope): string {
+  if (scope !== 'line') return LOCAL_HOST
+  const held = entries['host']?.value ?? ''
+  return held.length === 0 || unstated(held) ? LOCAL_HOST : held
+}
+
+/** The route one host holds in a `model` cell, or the empty word when the cell names it not at all. */
+export function routeOfHost(entry: ConfigEntry | undefined, host: string): string {
+  return routeMapOf(entry)[host] ?? ''
+}
+
+/**
+ * The `model` cell this host's route should be written into, as the engine's JSON spelling: one host's
+ * entry laid on the map the layer already states, every other host's entry kept as it is. A write from
+ * this panel therefore never erases what another host's cell was given.
+ */
+export function withRouteOfHost(entry: ConfigEntry | undefined, host: string, route: string): string {
+  return JSON.stringify({ ...routeMapOf(entry), [host]: route })
+}
+
+/**
+ * Whether this page may offer a route picker at all: only for the host this panel itself runs on.
+ * Another harness's routes are a vocabulary this host does not serve, and a panel that listed them
+ * would be guessing at another product's model catalog — so that host's entry is a typed word instead.
+ */
+export function routesOfferableFor(host: string): boolean {
+  return host === LOCAL_HOST
+}
+
+/**
  * The route a row's reading names, and whether it stands outside the catalogue: the picker needs both
  * — the value to select, and whether it must add that value as an option of its own.
  *
@@ -986,10 +1051,10 @@ export function routeGroupsOf(routes: readonly ModelRoute[]): readonly RouteGrou
 export function routeState(
   entry: ConfigEntry | undefined,
   routes: readonly ModelRoute[],
+  host: string = LOCAL_HOST,
 ): { readonly value: string; readonly unset: boolean; readonly extra: string | null } {
-  const held = entry?.value ?? ''
-  const unset = unstated(held)
-  if (unset) return { value: '', unset: true, extra: null }
+  const held = routeOfHost(entry, host)
+  if (held.length === 0) return { value: '', unset: true, extra: null }
   const offered = routes.some((route) => `${route.provider}/${route.model}` === held)
   return { value: held, unset: false, extra: offered ? null : held }
 }

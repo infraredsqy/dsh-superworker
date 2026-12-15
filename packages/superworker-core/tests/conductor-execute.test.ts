@@ -535,10 +535,12 @@ describe('host inheritance: call > node > cycle > project > unset', () => {
     await superworker.ledger.cycles.hold('c1', nProject);
     expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nProject })).host).toBeUndefined();
 
-    // Project < cycle < node < call.
-    await superworker.config.set('host', 'dsh', { project: true });
-    expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nProject })).host).toBe('dsh');
+    // The project layer states no host: a repository travels to machines that may not run that harness,
+    // so "where this project's work goes" is the machine's own dispatch switch, not a file in the repo.
+    await expect(superworker.config.set('host', 'dsh', { project: true })).rejects.toThrow('does not take the project layer');
+    expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nProject })).host).toBeUndefined();
 
+    // Cycle < node < call.
     await superworker.ledger.cycles.hold('c1', nCycle);
     await superworker.config.set('host', 'antigravity', { cycle: 'c1' });
     expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nCycle })).host).toBe('antigravity');
@@ -548,8 +550,7 @@ describe('host inheritance: call > node > cycle > project > unset', () => {
     expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nNode })).host).toBe('dsh');
     expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nNode, host: 'antigravity' })).host).toBe('antigravity');
 
-    // Clear project/cycle so nProject is unset and nCycle inherits cycle, while nNode keeps node override.
-    await superworker.config.unset('host', { project: true });
+    // Clearing the cycle leaves nProject and nCycle unset, while nNode keeps its own override.
     await superworker.config.unset('host', { cycle: 'c1' });
     expect((await superworker.conductor.dispatchPreview({ cycle: 'c1', node: nProject })).host).toBeUndefined();
 

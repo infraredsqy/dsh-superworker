@@ -320,9 +320,11 @@ async function doorOpen(handle: DoorHandle, body: Record<string, unknown>): Prom
   if (cwd === undefined || prompt === undefined || (model !== undefined && typeof model !== 'string')) {
     return badRequest('invalid_body')
   }
-  /* The shape is valid, the policy comes next and the workspace is checked last: an external open
-   * that names no model is refused by name before any tree is read or any session is minted, so a
-   * foreign host can never quietly fall back to this machine's default model. */
+  /* The shape is valid, the policy comes next and the workspace is checked last: a deployment that
+   * asked for an explicit model refuses an unnamed open by name, before any tree is read or any
+   * session is minted. The factory is off — a host serves its own models, so "use your default" is a
+   * request this host can answer — and a deployment turns it on to keep an unnamed open from spending
+   * its quota. */
   if (requireExplicitModelOf(handle.config) && (typeof model !== 'string' || model.trim().length === 0)) {
     return refusedAnswer(
       'model_required',

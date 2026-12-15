@@ -21,8 +21,9 @@ import {
   migrationRefusalSentence,
 } from './legacy';
 import type { DagNamespace } from './ledger';
-import { RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths';
-import { ownsKey, readGraphSnapshot } from './graph';
+import { readJsonFile } from './jsonio';
+import { globalConfigPath, nodeConfigPath, RECORD_DIR_NAME, recordPaths, type RecordPaths } from './paths';
+import { ownsKey, readGraphSnapshot, readNodeTable } from './graph';
 import { starterPresetStanding } from './presets';
 
 /**
@@ -423,3 +424,147 @@ export async function presetChecks(
   }
   return cells;
 }
+
+/** The hint a settings layer carries while its route is still stored in the one-word shape. */
+export const LEGACY_MODEL_STRING_HINT =
+  'A model route is stored as one bare word, from before routes were keyed by host. It is still read — as ' +
+  'the route of the host reading it, and of no other — so this project keeps working. Rewrite it once with ' +
+  '`config set model <route> --host <host>` (adding --cycle / --node / --global for that layer) to say whose word it is.';
+
+/** The hint a route stored under a host that will never read it earns. */
+export const MODEL_HOST_MISMATCH_HINT =
+  'A model route is stored under a host key this cell does not open on. Nothing fails — the host that really ' +
+  'runs the work finds no route and opens on its own default — but the entry is doing no work. State it under ' +
+  'the host that runs that work.';
+
+/** One `model` cell found on disk, with the layer it sits in. */
+interface ModelCell {
+  /** Where it is, in record terms: the file, or the line's slot in `state.json`. */
+  readonly where: string;
+  /** For a line's slot: which line, so its cells' hosts can be matched against the map's keys. */
+  readonly cycle: string | null;
+  readonly value: unknown;
+}
+
+/** Read one layer file for this check-up: `null` when it is absent or unreadable (another cell owns that). */
+async function modelCellOfFile(path: string): Promise<Record<string, unknown> | null> {
+  try {
+    const read = await readJsonFile(path);
+    if (read.kind !== 'present') return null;
+    const data = read.value;
+    return data !== null && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The host names one `model` map states, in the order the file lists them. */
+function routeHostsOf(value: unknown): string[] {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
+  return Object.entries(value as Record<string, unknown>)
+    .filter(([, route]) => typeof route === 'string')
+    .map(([host]) => host);
+}
+
+/**
+ * The two model-shape cells, each present only when the state it names is here:
+ *
+ * - `model-legacy-string` — a settings layer still stores `model` as one bare word. The value is read
+ *   fine (as the route of the host reading the record, and of no other — `routeForHostOf`), so the cell
+ *   is green and its detail is the fixed hint. That reading *is* the whole compatibility promise: an old
+ *   file never crashes and never hands one harness another's word, and the person is told how to move it on.
+ * - `model-host-mismatch` — a `model` map names hosts, and none of them is a host its cells open on.
+ *   This one is red, not because anything breaks (the real host opens on its own default, which is the
+ *   designed answer) but because a route somebody wrote is silently doing no work — the one mistake the
+ *   per-host shape makes possible, and therefore the one worth a red cell.
+ *
+ * Both criteria are local: a stored key against the host names this project's own records resolve to.
+ * Neither asks any harness what a route means; a route is an opaque word here.
+ */
+export async function modelChecks(root: string, options: PresetChecksOptions = {}): Promise<DoctorCheck[]> {
+  const cells: DoctorCheck[] = [];
+  const paths = recordPaths(root);
+  if (!isDirectoryThere(paths.recordDir)) return cells;
+
+  const found: ModelCell[] = [];
+  const take = async (where: string, cycle: string | null, path: string): Promise<void> => {
+    const data = await modelCellOfFile(path);
+    if (data === null || !Object.hasOwn(data, 'model')) return;
+    found.push({ where, cycle, value: data['model'] });
+  };
+
+  await take(`${RECORD_DIR_NAME}/config.json`, null, paths.configJson);
+  await take('~/.superworker/config.json', null, globalConfigPath(options.homeDir));
+  try {
+    const { nodes } = await readNodeTable(paths);
+    for (const id of Object.keys(nodes)) {
+      await take(`${RECORD_DIR_NAME}/nodes/${id}/config.json`, null, nodeConfigPath(paths, id));
+    }
+  } catch {
+    /* an unreadable graph is the graph's own cell to name */
+  }
+
+  /** The hosts one line's cells resolve to, read off the records: the line's own, and each held node's. */
+  const hostsOfCycle = async (record: { readonly id?: unknown; readonly policies?: unknown; readonly holding?: unknown }): Promise<string[]> => {
+    const hosts = new Set<string>();
+    const policies = record.policies;
+    if (policies !== null && typeof policies === 'object') {
+      const stated = (policies as Record<string, unknown>)['host'];
+      if (typeof stated === 'string' && stated !== '') hosts.add(stated);
+    }
+    try {
+      for (const nodeId of cycleHoldingIds(record as never)) {
+        const nodeData = await modelCellOfFile(nodeConfigPath(paths, nodeId));
+        const nodeHost = nodeData?.['host'];
+        if (typeof nodeHost === 'string' && nodeHost !== '') hosts.add(nodeHost);
+      }
+    } catch {
+      /* one node's unreadable file never hides the others */
+    }
+    return [...hosts];
+  };
+
+  const hostsByCycle = new Map<string, readonly string[]>();
+  try {
+    const ledger = await readStateLedger(paths);
+    for (const record of ledger.cycles) {
+      const id = typeof record.id === 'string' ? record.id : '';
+      const policies = record.policies as Record<string, unknown> | undefined;
+      if (policies !== undefined && policies !== null && Object.hasOwn(policies, 'model')) {
+        found.push({ where: `${RECORD_DIR_NAME}/state.json line ${JSON.stringify(id)}`, cycle: id, value: policies['model'] });
+      }
+      hostsByCycle.set(id, await hostsOfCycle(record));
+    }
+  } catch {
+    /* a state.json this cell cannot read is the graph and cycles cells' business */
+  }
+
+  for (const cell of found) {
+    if (typeof cell.value === 'string') {
+      if (cell.value.trim().length > 0) {
+        cells.push({ name: 'model-legacy-string', ok: true, detail: `${LEGACY_MODEL_STRING_HINT}\n  at ${cell.where}` });
+      }
+      continue;
+    }
+    const hosts = routeHostsOf(cell.value);
+    if (hosts.length === 0) continue;
+    // A layer that is not a line speaks for every line below it, so it is judged against all of them;
+    // a line's own slot is judged against that line's cells alone.
+    const used = cell.cycle === null
+      ? [...new Set([...hostsByCycle.values()].flat())]
+      : (hostsByCycle.get(cell.cycle) ?? []);
+    // No cell under this layer states a host at all: there is nothing to mismatch against, and a red
+    // cell would be a claim the records do not support.
+    if (used.length === 0) continue;
+    if (hosts.some((host) => used.includes(host))) continue;
+    cells.push({
+      name: 'model-host-mismatch',
+      ok: false,
+      detail:
+        `${MODEL_HOST_MISMATCH_HINT}\n  at ${cell.where}: stores ${hosts.join(', ')}; ` +
+        `the cells it governs open on ${used.join(', ')}`,
+    });
+  }
+  return cells;
+}
+

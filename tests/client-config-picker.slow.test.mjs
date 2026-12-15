@@ -907,7 +907,10 @@ test('the project route row offers the host catalogue, grouped by provider, and 
       select.dispatchEvent(new mounted.window.Event('change', { bubbles: true }))
     })
     await mounted.settle()
-    assert.deepEqual(writes, [['set', 'model', 'zai/glm-5.4']], 'the pick writes the route, and nothing else')
+    // The pick states this host's entry of the layer's host-keyed map: the cell is a map now, so what
+    // lands is the map with one key — the paused panel's own harness — rather than a bare route.
+    assert.deepEqual(writes, [['set', 'model', '{"dsh":"zai/glm-5.4"}']],
+      'the pick writes this host\'s route into the host-keyed cell, and nothing else')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()

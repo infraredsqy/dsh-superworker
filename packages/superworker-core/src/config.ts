@@ -90,8 +90,26 @@ import type { CyclePolicies, CycleRecord } from './types.ts';
  * tree's.
  */
 
-/** A setting value: word, number, true/false. */
-export type ConfigValue = string | number | boolean;
+/**
+ * One host's model routes, keyed by the host that owns them: `{ dsh: "zhipu/glm-5.3-flash",
+ * antigravity: "hydrogen" }`.
+ *
+ * A route is a name only the host that serves it can read — DSH spells one `provider/model`, another
+ * harness spells one its own way — so a single route cannot stand for "the model of this project":
+ * inheriting one blanket value across hosts hands a harness a word it cannot resolve. The key is the
+ * host, the value is that host's own opaque route, and a host with no key here reads as "this host's
+ * own default", which is the only answer one host may give about another.
+ */
+export type ConfigRouteMap = Readonly<Record<string, string>>;
+
+/**
+ * A setting value: word, number, true/false, or a host-keyed route map (the one `routes` kind).
+ *
+ * A route map is a value like the rest — one cell of one layer — and it travels the chain as a whole:
+ * a narrower layer's map replaces a wider one's rather than merging into it, so "the route in force"
+ * is always one layer's own statement about the hosts it names, never a blend of two layers' guesses.
+ */
+export type ConfigValue = string | number | boolean | ConfigRouteMap;
 
 /**
  * The layer one verb works on, named explicitly by the caller: one layer at a time, and there is no
@@ -137,8 +155,15 @@ export interface ConfigNamespace {
 
 // ── the knob list: kind, layers, default ─────────────────────────────────────
 
-/** The kind of a value: numeric / integer / count / word / switch, five and no others. */
-export type ConfigKind = 'number' | 'integer' | 'count' | 'word' | 'switch';
+/**
+ * The kind of a value: numeric / integer / count / word / switch / routes, six and no others.
+ *
+ * `routes` is the one kind whose value is a table rather than a scalar: a host-keyed route map, for
+ * the knobs that name a model. It is a kind of its own rather than six `word` knobs or a free-form
+ * object because the *shape* is the rule the engine enforces — a host name keying one opaque route —
+ * while which routes exist is the serving host's business and is never judged here.
+ */
+export type ConfigKind = 'number' | 'integer' | 'count' | 'word' | 'switch' | 'routes';
 
 /** The layer names on the resolution chain, narrowest first. */
 export type ConfigLayerName = 'node' | 'cycle' | 'project' | 'global';
@@ -240,18 +265,24 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
     summary: "how many nodes this line holds and how many sessions it opens at once (a cap: whether they can run side by side is the graph's call); a line that states none inherits the project layer, then the machine layer",
   },
   model: {
-    kind: 'word',
+    kind: 'routes',
     // No factory value: the call that opens the session decides when neither the node, the line,
     // nor the project states a route. A free-word cell has no vocabulary to fall back into (`assertDefault`).
     default: null,
     layers: ['node', 'cycle', 'project'],
-    summary: "which model the sessions this node or line opens use (opaque host-specific string; resolves node > cycle > project, and a call's own --model wins over it; unset everywhere leaves the call and the host's own default in charge)",
+    summary: "which model the sessions this node or line opens use, per host: a map of host name to that host's own route, so a project naming both a local model and a remote one never hands one host the other's word (resolves node > cycle > project, and a call's own --model wins over it); a host the map does not name opens on that host's own default, which is the only thing one host may say about another",
   },
   host: {
     kind: 'word',
     default: null,
-    layers: ['node', 'cycle', 'project'],
-    summary: "which harness opens this cell (e.g. dsh, antigravity); resolves node > cycle > project, and unset everywhere leaves the driving host in charge",
+    // The project layer is not here on purpose: a host choice is this machine's and this person's,
+    // while the project file travels with the repository into other machines that may not run that
+    // harness at all. What a project says about "where its work goes by default" is the panel's own
+    // dispatch switch, which lives on the machine layer; a project file naming a host would be a
+    // second, worse answer to that question. A line and a node are work in hand, and work in hand is
+    // routed on purpose.
+    layers: ['node', 'cycle'],
+    summary: "which harness opens this cell (e.g. dsh, antigravity); resolves node > cycle, and unset everywhere leaves the driving host in charge",
   },
 };
 
@@ -310,9 +341,11 @@ export function assertDefault(
     if (declaredBy === 'plugin') return;
     // Two shapes of absence are a reading rather than a gap (see `KnobSpec.default`): a knob that
     // takes no wide layer has no wide reader to reach, and a free-word knob has no vocabulary to
-    // fall back into — the line's model route is the one such cell.
+    // fall back into — the line's model route is the one such cell, and it says `null` because a
+    // route map has no factory value to state: which hosts exist is the deployment's answer.
     if (!acceptedLayers(spec).some((layer) => layer === 'project' || layer === 'global')) return;
     if (spec.kind === 'word' && spec.values === undefined) return;
+    if (spec.kind === 'routes') return;
     throw new TypeError(
       `the setting ${JSON.stringify(name)} has a default of null: a default is required and may not ` +
         'be null (a literal, or a function of the project root)',
@@ -438,10 +471,81 @@ export function parseConfigValue(
     if (typeof value !== 'string') return null;
     return values === undefined || values.includes(value) ? value : null;
   }
+  if (kind === 'routes') {
+    /* The legacy shape is read, never written: a build before this kind could store one word for "the
+     * model" whole, and a hand-edited file may still carry one. Reading it here keeps such a file
+     * loadable (the value then resolves for the driving host alone — see `routeForHostOf`); every write
+     * goes through the words layer, which spells a bare route into its host's key before it lands. */
+    if (typeof value === 'string') {
+      const word = value.trim();
+      return word.length === 0 ? null : word;
+    }
+    return parseRouteMap(value);
+  }
   if (kind === 'switch') {
     return value === 'on' || value === 'off' ? value : null;
   }
   return null;
+}
+
+/**
+ * One host-keyed route map, moved into the knob's own domain; `null` when it does not move.
+ *
+ * The shape is the whole rule this gate enforces, and it is deliberately the *only* rule: a plain
+ * object whose every key is a non-empty host name and every value a non-empty route. Nothing here
+ * judges what a route looks like — `provider/model` is one harness's spelling and another's is a bare
+ * alias — because a word only its own host can resolve is exactly the fact this kind exists to keep.
+ *
+ * An empty map is refused rather than read as "nothing stated": a layer that wants to say nothing
+ * leaves the key out (`unset`), so `{}` on disk is a hand edit with no meaning to honour. The one
+ * string form taken is the legacy one (`parseRouteMap` never sees it) — see {@link legacyRouteOf}.
+ */
+function parseRouteMap(value: unknown): ConfigRouteMap | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const out: Record<string, string> = {};
+  const keys = Object.keys(value as Record<string, unknown>);
+  if (keys.length === 0) return null;
+  for (const key of keys) {
+    const route = (value as Record<string, unknown>)[key];
+    if (typeof key !== 'string' || key.trim().length === 0) return null;
+    if (typeof route !== 'string' || route.trim().length === 0) return null;
+    out[key] = route;
+  }
+  return out;
+}
+
+/**
+ * The one route a `routes` value states for one host, or `undefined` when it states none for it.
+ *
+ * Two shapes are read, and they are not the same statement:
+ *
+ * - a **map** names its hosts, so the answer is the entry under `host` — a host the map does not
+ *   name gets no route at all, which is the reading this kind exists for: one host never speaks for
+ *   another;
+ * - a **bare string** is the legacy shape a build before this kind could write, where one word stood
+ *   for "the model" whole. It is read as that one route **for the host reading it and no other**
+ *   (`host === drivingHost`) — the same meaning as if the file had said `{ [drivingHost]: word }`.
+ *   A legacy word is one harness's spelling, so handing it to a different harness is exactly the
+ *   leak this kind removes; doctor names the file so the person can rewrite it once.
+ *
+ * Neither shape is judged for what a route looks like: only the serving host knows that.
+ */
+export function routeForHostOf(
+  value: ConfigValue | null | undefined,
+  host: string | undefined,
+  drivingHost: string | undefined,
+): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value === 'string') {
+    const word = value.trim();
+    if (word.length === 0) return undefined;
+    if (host === undefined || drivingHost === undefined) return undefined;
+    return host === drivingHost ? word : undefined;
+  }
+  if (typeof value !== 'object') return undefined;
+  if (host === undefined) return undefined;
+  const held = (value as ConfigRouteMap)[host];
+  return typeof held === 'string' && held.trim().length > 0 ? held : undefined;
 }
 
 /**
@@ -494,6 +598,10 @@ function refuseMessage(key: string, spec: KnobSpec, value: unknown): string {
     return `${key} wants a count (${range}), but read ${read}`;
   }
   if (spec.kind === 'switch') return `${key} wants on or off, but read ${read}`;
+  if (spec.kind === 'routes') {
+    return `${key} wants a map of host name to that host's own model route ` +
+      `(for example {"dsh": "provider/model"}), but read ${read}`;
+  }
   if (spec.values !== undefined) {
     return `${key} wants one of ${JSON.stringify(spec.values)}, but read ${read}`;
   }

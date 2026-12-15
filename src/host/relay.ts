@@ -197,6 +197,9 @@ function dispatchHandleOf(ctx: Context, sessionId: SessionId, workspaceRoot: str
   return open(workspaceRoot, {
     executor: executor ?? trackedExecutorOf(ctx, sessionId, workspaceRoot),
     pluginsDir: shippedPluginsDir(),
+    /* The harness this process is: the engine reads a cell's route for the host that will open it, so
+     * the driving host is what a cell that names none falls through to. */
+    drivingHost: 'dsh',
     ...(disabledPlugins.length > 0 ? { disabledPlugins } : {}),
   })
 }

@@ -15,14 +15,16 @@ describe('the line layer: the policies of a line are knobs', () => {
       seedCycle(root, 'c1');
       await config.set('when_shelved', 'continue', { cycle: 'c1' });
       await config.set('parallel', 2, { cycle: 'c1' });
-      await config.set('model', 'deepseek/deepseek-v4.1', { cycle: 'c1' });
+      await config.set('model', { dsh: 'deepseek/deepseek-v4.1' }, { cycle: 'c1' });
       expect(await config.get('when_shelved', { cycle: 'c1' })).toEqual({ value: 'continue', source: 'cycle' });
       expect(await config.get('parallel', { cycle: 'c1' })).toEqual({ value: 2, source: 'cycle' });
       // The chain lays the line's own slot on top of the folded set: one whole reading, no second table.
       const effective = await open(root).ledger.cycles.policies('c1');
       expect(effective.when_shelved).toBe('continue');
       expect(effective.parallel).toBe(2);
-      expect(effective.model).toBe('deepseek/deepseek-v4.1');
+      // The route in force is the map itself: which host owns which route is the fact being stored, so
+      // a set that named no host would have to pick whose entry to print.
+      expect(effective.model).toEqual({ dsh: 'deepseek/deepseek-v4.1' });
 
       // Unset drops the line's entry and the factory cell shows: the route disappears for the opener.
       await config.unset('model', { cycle: 'c1' });
@@ -47,12 +49,17 @@ describe('the line layer: the policies of a line are knobs', () => {
       expect(await config.get('when_shelved', { cycle: 'c1' })).toEqual({ value: 'stop', source: 'cycle' });
       // `model` takes the project layer too, so the wide reading answers it and a project write lands.
       expect(await config.keys()).toContain('model');
-      await config.set('model', 'zai/glm-5.4', { project: true });
-      expect(await config.get('model')).toEqual({ value: 'zai/glm-5.4', source: 'project' });
-      // The line's own route covers the project's, the way every narrower layer does.
-      await config.set('model', 'deepseek/deepseek-v4.1', { cycle: 'c1' });
-      expect(await config.get('model', { cycle: 'c1' })).toEqual({ value: 'deepseek/deepseek-v4.1', source: 'cycle' });
-      expect(await config.get('model')).toEqual({ value: 'zai/glm-5.4', source: 'project' });
+      await config.set('model', { dsh: 'zai/glm-5.4' }, { project: true });
+      expect(await config.get('model')).toEqual({ value: { dsh: 'zai/glm-5.4' }, source: 'project' });
+      // The line's own route covers the project's, the way every narrower layer does — and a narrower
+      // map replaces the wider one whole rather than merging into it, so one layer's statement about
+      // the hosts it names is never blended with another's guesses.
+      await config.set('model', { dsh: 'deepseek/deepseek-v4.1', antigravity: 'hydrogen' }, { cycle: 'c1' });
+      expect(await config.get('model', { cycle: 'c1' })).toEqual({
+        value: { dsh: 'deepseek/deepseek-v4.1', antigravity: 'hydrogen' },
+        source: 'cycle',
+      });
+      expect(await config.get('model')).toEqual({ value: { dsh: 'zai/glm-5.4' }, source: 'project' });
     } finally {
       cleanup(root);
     }

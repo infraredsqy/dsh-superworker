@@ -470,10 +470,10 @@ export const zh = {
   'config.row.file_split.caption': '节点完成时若其改动过的源码文件超过行数阈值，自动插入拆分节点评估',
   'config.row.split_line_threshold.name': '文件行数阈值',
   'config.row.split_line_threshold.caption': '改动过的源码文件达到该行数才触发拆分评估',
-  'config.row.model.name': '管线默认模型',
-  'config.row.model.caption': '本项目各管线会话使用的模型，留空则沿用 DSH 自己的默认模型',
+  'config.row.model.name': '本机模型',
+  'config.row.model.caption': '本项目各管线在本机 DSH 上使用的模型；留空则沿用 DSH 自己的默认模型。别的宿主用哪个模型由它自己记，本机不替它决定',
   'config.row.host.name': '默认执行宿主',
-  'config.row.host.caption': '本项目各管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则由当前驱动宿主负责',
+  'config.row.host.caption': '本项目各管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则由当前驱动宿主负责；这一项跟机器走，不写进项目文件',
   /* The line category's rows: the engine's own line-layer knobs, then the kit's, the per-node
    * review's and the plugin knobs a line may carry — the knobs keep the names the project rows use,
    * and speak these captions under the picker. */
@@ -481,14 +481,15 @@ export const zh = {
   'config.line.row.when_shelved.caption': '节点未交付时，管线暂停等待（stop）或搁置后继续（continue）',
   'config.line.row.parallel.name': '管线最大并发数',
   'config.line.row.parallel.caption': '该管线同时执行的最大节点与会话数量，留空则继承项目或全局配置',
-  'config.line.row.model.name': '指定模型',
-  'config.line.row.model.caption': '该管线会话使用的模型，留空则继承项目配置',
+  'config.line.row.model.name': '本机模型',
+  'config.line.row.model.caption': '该管线的会话在本机 DSH 上使用的模型，留空则继承项目配置',
   'config.line.row.host.name': '指定宿主',
-  'config.line.row.host.caption': '该管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则继承项目配置',
+  'config.line.row.host.caption': '该管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则沿用当前驱动宿主',
   /* The route control's one non-route choice: a line inherits the project's route, and the project's
    * own layer inherits whatever DSH itself opens a session with. */
   'config.model.inherit': '继承项目配置',
   'config.model.host-default': '跟随 DSH 默认模型',
+  'config.model.host-entry.caption': '本机模型只写本机这一格；别的宿主各写自己那一格',
   'config.line.row.code.caption': '该管线是否携带代码工程套件，设置后覆盖项目配置',
   'config.line.row.test_tier.caption': '该管线的验证档位，留空则继承项目配置',
   'config.line.row.doc_sync.caption': '该管线节点收尾是否同步文档，留空则继承项目配置',

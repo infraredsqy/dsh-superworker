@@ -161,33 +161,42 @@ describe('DSH_CONDUCT_MODEL: the model route the next session opens with', () =>
   it('rides on the dispatch request as one word; the call and the line policy both beat it', async () => {
     process.env.DSH_CONDUCT_MODEL = 'deepseek/deepseek-v4.1-flash';
 
-    // The switch alone: the whole route is carried to the opener as one word.
+    // The switch alone: the whole route is carried to the opener as one word. It fills the *driving*
+    // host's entry and no other — one env value cannot name a route for a harness it was not written for.
     const first = await station();
     const sim = new SimulatedExecutor();
-    await open(first.root, { executor: sim }).conductor.dispatch({ cycle: 'main' });
+    await open(first.root, { executor: sim, drivingHost: 'dsh' }).conductor.dispatch({ cycle: 'main' });
     expect(sim.dispatched[0]).toEqual(expect.objectContaining({ model: 'deepseek/deepseek-v4.1-flash' }));
+
+    // A cell routed to another harness gets no route from this machine's switch: that harness's own
+    // default is in charge, which is the only thing one host may say about another.
+    const elsewhere = await station();
+    const simOther = new SimulatedExecutor();
+    await open(elsewhere.root, { executor: simOther, drivingHost: 'dsh' })
+      .conductor.dispatch({ cycle: 'main', host: 'antigravity' });
+    expect('model' in simOther.dispatched[0]!).toBe(false);
 
     // The call's own route is the most specific answer for this one dispatch.
     const second = await station();
     const simCall = new SimulatedExecutor();
-    await open(second.root, { executor: simCall })
+    await open(second.root, { executor: simCall, drivingHost: 'dsh' })
       .conductor.dispatch({ cycle: 'main', model: 'qianfan/ernie' });
     expect(simCall.dispatched[0]!.model).toBe('qianfan/ernie');
 
     // The line's own policy beats the machine's switch.
     const third = await station();
-    await open(third.root).ledger.cycles.setPolicy('main', 'model', 'deepseek/deepseek-v4.1');
+    await open(third.root).ledger.cycles.setPolicy('main', 'model', { dsh: 'deepseek/deepseek-v4.1' });
     const simLine = new SimulatedExecutor();
-    await open(third.root, { executor: simLine }).conductor.dispatch({ cycle: 'main' });
+    await open(third.root, { executor: simLine, drivingHost: 'dsh' }).conductor.dispatch({ cycle: 'main' });
     expect(simLine.dispatched[0]!.model).toBe('deepseek/deepseek-v4.1');
   });
 
   it('a route is carried as typed, and `off` clears it', async () => {
     const { root: dir } = await station();
-    // The chain's word kind is the one gate now: a route travels to the opener as the line states it,
+    // The chain's kind gate is the one gate: a route travels to the opener as the line states it,
     // blanks included — an opener that cannot read it refuses on its own side.
-    await open(dir).ledger.cycles.setPolicy('main', 'model', 'deepseek flash');
-    expect((await open(dir).ledger.cycles.policies('main')).model).toBe('deepseek flash');
+    await open(dir).ledger.cycles.setPolicy('main', 'model', { dsh: 'deepseek flash' });
+    expect((await open(dir).ledger.cycles.policies('main')).model).toEqual({ dsh: 'deepseek flash' });
     await open(dir).ledger.cycles.setPolicy('main', 'model', 'off');
     expect((await open(dir).ledger.cycles.policies('main')).model).toBeUndefined();
   });

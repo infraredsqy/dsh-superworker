@@ -1,4 +1,5 @@
 import { createCyclesNamespace } from './cycles.ts';
+import type { ConfigRouteMap } from './config.ts';
 import { createDagNamespace } from './dag.ts';
 import { initLedger, registerLedger } from './initledger.ts';
 import type { InitReport, LedgerInitOptions, LedgerRegisterOptions } from './initledger.ts';
@@ -300,11 +301,11 @@ export interface CycleStartInput extends CycleCreateInput {
   parallel?: number;
 }
 
-/** One policy value: word / integer / number / switch; null takes this entry off and drops back to the next layer. */
-export type CyclePolicyValue = string | number | boolean | null;
+/** One policy value: word / integer / number / switch / host-keyed route map; null takes this entry off and drops back to the next layer. */
+export type CyclePolicyValue = string | number | boolean | ConfigRouteMap | null;
 
 /** The effective policy set of one line (the current values, as read). */
-export type CyclePolicySet = Record<string, string | number | boolean>;
+export type CyclePolicySet = Record<string, string | number | boolean | ConfigRouteMap>;
 
 /** Settle one step of a line: hand back the verdict and the line records this step in path. */
 export interface CycleCloseInput {
@@ -451,13 +452,19 @@ export interface LedgerNamespace {
  * shut in by the caller — the lines' chain reads go through it, and `init`'s starter-preset fallback
  * reads the same home (the named `preset` wins over it).
  */
-export function createLedgerNamespace(root: string, options: { homeDir?: string } = {}): LedgerNamespace {
+export function createLedgerNamespace(
+  root: string,
+  options: { homeDir?: string; drivingHost?: string } = {},
+): LedgerNamespace {
   return {
     init: (initOptions) => initLedger(root, { homeDir: options.homeDir, ...initOptions }),
     register: (registerOptions) => registerLedger(root, registerOptions),
     migrate: (generation, migrateOptions) => migrateLedger(root, generation, migrateOptions),
     cleanTemp: (cleanOptions) => cleanTemp(recordPaths(root), cleanOptions),
     dag: createDagNamespace(root),
-    cycles: createCyclesNamespace(root, { homeDir: options.homeDir }),
+    cycles: createCyclesNamespace(root, {
+      ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
+      ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
+    }),
   };
 }

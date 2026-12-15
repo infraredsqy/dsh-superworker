@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobInForce, knobSpecs, mootOf, type ConfigLayer, type ConfigLayerName, type KnobSpec } from '../config';
+import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobInForce, knobSpecs, mootOf, routeForHostOf, type ConfigLayer, type ConfigLayerName, type KnobSpec } from '../config';
 import { MISSING_CODE_HINT } from '../doctor';
 import { readNodeTable } from '../graph';
 import type { DagAddManyRow, LedgerMigrateOptions } from '../ledger';
@@ -966,7 +966,19 @@ function layerLabel(source: unknown, cycle: unknown, node: unknown): string {
   return String(source);
 }
 
-const shownValue = (value: unknown): string => (value === null || value === undefined ? '-' : pyScalar(value));
+/**
+ * One reading as a printable word. A `routes` value is a host-keyed map, printed one host per line so
+ * a reader can see whose word is whose: the map's meaning is exactly that the entries are not
+ * interchangeable, and a one-line collapse would hide it.
+ */
+const shownValue = (value: unknown): string => {
+  if (value === null || value === undefined) return '-';
+  /* A `routes` cell is a host-keyed map, and it prints as compact JSON rather than a flattened
+   * sentence: the map's meaning is that its entries are not interchangeable, and a one-line collapse
+   * would hide exactly that. Every other value keeps the plain scalar spelling. */
+  if (typeof value === 'object' && !Array.isArray(value)) return pyCompact(value);
+  return pyScalar(value);
+};
 
 function targetLayer(values: Record<string, any>): { layer: string; at: ConfigLayer } {
   if (values.global === true) return { layer: 'global', at: { global: true } };
@@ -999,16 +1011,67 @@ export const configListVerb = run("config list", async (call) => {
 });
 
 export const configGetVerb = run("config get", async (call) => {
-  const { values, superworker } = call;
+  const { values, io, superworker } = call;
   const key = call.at(0)!;
   const reading = await superworker.config.get(key, readLayerOf(values));
+  /* A host-keyed knob answers for one host: with `--host` the route that host would open on, which is
+   * the question a caller really has ("what will this cost me over there?"). Without it the map is
+   * printed whole, because a route in the abstract says nothing about whose it is. */
+  if (typeof values.host === 'string' && values.host !== '') {
+    const route = routeForHostOf(reading.value, values.host, io.drivingHost);
+    return { stdout: route === undefined ? '-' : route };
+  }
   return { stdout: shownValue(reading.value) };
 });
 
+/**
+ * One knob's kind, read off the merged table the settings chain itself uses (the built-ins plus the
+ * declarations of the plugins this project really loads — the same two halves `config describe`
+ * folds). A name the table does not own answers `undefined`, and the write goes ahead to meet the
+ * chain's own refusal: this reader tells the two *shapes* of write apart, it does not pre-judge a key.
+ */
+async function knobKindOf(
+  root: string,
+  io: { readonly pluginsDir?: string | undefined; readonly disabledPlugins?: readonly string[] | undefined },
+  key: string,
+): Promise<string | undefined> {
+  const folders = await pluginAssemblyOf(root, io.pluginsDir, undefined, io.disabledPlugins).folders();
+  const specs = knobSpecs(declaredKnobSpecs(folders));
+  return Object.hasOwn(specs, key) ? specs[key]!.kind : undefined;
+}
+
 export const configSetVerb = run("config set", async (call) => {
-  const { values, positionals, superworker } = call;
+  const { values, positionals, io, superworker, root } = call;
   const [key, raw] = positionals.map((words) => words[0]);
   const target = targetLayer(values);
+  /* A `routes` knob is a map of host to route, so one write states one host's entry: the named host,
+   * or the harness running this command. The other hosts' entries are kept — the map is read, one key
+   * laid on, and written back — so two calls (one per host) build the whole map without either
+   * overwriting the other. */
+  const host = typeof values.host === 'string' && values.host !== '' ? values.host : io.drivingHost;
+  const kind = await knobKindOf(root, io, key);
+  if (kind === 'routes') {
+    if (host === undefined || host === '') {
+      throw new Error(
+        `config set ${key} needs the host this route belongs to: pass --host <name> ` +
+          '(a route is a word only the host that serves it can read, so one value cannot stand for every host)',
+      );
+    }
+    const held = (await superworker.config.get(key, target.at)).value;
+    const map: Record<string, string> = {};
+    if (held !== null && typeof held === 'object' && !Array.isArray(held)) {
+      for (const [name, route] of Object.entries(held as Record<string, unknown>)) {
+        if (typeof route === 'string') map[name] = route;
+      }
+    }
+    await superworker.config.set(key, { ...map, [host]: raw }, target.at);
+    const reading = await superworker.config.get(key, target.at);
+    return {
+      stdout:
+        `CONFIG: ${key}[${host}] = ${pyScalar(raw)} (written to ${layerLabel(target.layer, values.cycle, values.node)})\n` +
+        `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${layerLabel(reading.source, values.cycle, values.node)})`,
+    };
+  }
   // The word travels to the gate exactly as typed: the gate parses it by the knob's kind, which is
   // where a switch's two strings `on` / `off` belong. The first line prints that same word, so
   // `max_agents 1_000` reads back as typed while the effective cell shows the parsed 1000.

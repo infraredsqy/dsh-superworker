@@ -42,14 +42,19 @@ import { CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../hos
 import type { CycleState } from '../model/contract.ts'
 import {
   configPageOf,
+  LOCAL_HOST,
   localizedConfigOption,
+  modelHostOf,
   overriddenOn,
   pickState,
   PLAIN_NUM_KEYS,
   routeGroupsOf,
+  routeOfHost,
   routeState,
+  routesOfferableFor,
   rowWords,
   SCOPE_WORDS,
+  withRouteOfHost,
   type ConfigPage,
   type ConfigPluginPair,
   type ConfigRow,
@@ -568,6 +573,7 @@ function Section(props: {
             key={row.key}
             row={row}
             entry={props.entries[row.key]}
+            entries={props.entries}
             globalEntry={props.globalEntries?.[row.key]}
             routes={props.routes}
             revision={props.revision}
@@ -680,6 +686,7 @@ function PluginPairRows(props: {
       <Row
         row={switchRow}
         entry={switchEntry}
+        entries={props.entries}
         globalEntry={props.globalEntries?.[switchRow.key]}
         routes={props.routes}
         revision={props.revision}
@@ -693,6 +700,7 @@ function PluginPairRows(props: {
           <Row
             row={limitRow}
             entry={props.entries[limitRow.key]}
+            entries={props.entries}
             globalEntry={props.globalEntries?.[limitRow.key]}
             routes={props.routes}
             revision={props.revision}
@@ -796,6 +804,7 @@ function ModulesSection(props: {
                     key={row.key}
                     row={row}
                     entry={props.entries[row.key]}
+                    entries={props.entries}
                     globalEntry={props.globalEntries?.[row.key]}
                     routes={props.routes}
                     revision={props.revision}
@@ -838,6 +847,7 @@ function ModulesSection(props: {
                     key={row.key}
                     row={row}
                     entry={props.entries[row.key]}
+                    entries={props.entries}
                     globalEntry={props.globalEntries?.[row.key]}
                     routes={props.routes}
                     revision={props.revision}
@@ -878,6 +888,7 @@ function ModulesSection(props: {
                   key={row.key}
                   row={row}
                   entry={props.entries[row.key]}
+                  entries={props.entries}
                   globalEntry={props.globalEntries?.[row.key]}
                   routes={props.routes}
                   revision={props.revision}
@@ -911,6 +922,8 @@ function ModulesSection(props: {
 function Row(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
+  /** Every entry of this page: a `model` row reads this page's `host` to know whose route it states. */
+  readonly entries: Readonly<Record<string, ConfigEntry>>
   readonly globalEntry?: ConfigEntry | undefined
   /** The host's live route list; empty on a host with no model registry, which types the route instead. */
   readonly routes: readonly ModelRoute[]
@@ -932,6 +945,12 @@ function Row(props: {
   const disabled = gate !== undefined || props.dimmed === true
   const nameClass = overridden ? ' is-override' : ''
   const pending = props.pending
+  /* A `model` row states one host's route, and which host that is comes from the page: a line's own
+   * `host` when the line page names one, this panel's own harness otherwise. Only this harness's
+   * routes are ever offered as choices — another host's are a vocabulary this product does not serve,
+   * so that entry is typed instead of listed. */
+  const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope) : LOCAL_HOST
+  const offerRoutes = row.kind === 'model' && routesOfferableFor(modelHost) && props.routes.length > 0
   const control = (
     <React.Fragment>
       {row.kind === 'pick'
@@ -940,11 +959,16 @@ function Row(props: {
           ? <NumberBox row={row} entry={entry} noteId={noteId} revision={props.revision} scope={scope} overridden={overridden} pending={pending} write={props.write} />
           : row.kind === 'toggle'
             ? <Toggle row={row} entry={entry} noteId={noteId} pending={pending} write={props.write} />
-            : row.kind === 'model' && props.routes.length > 0
-              /* A host that can name routes offers them; one that cannot keeps the text box below, so
-               * the route is never unreachable — a control with nothing in it is not drawn. */
-              ? <ModelPick row={row} entry={entry} routes={props.routes} noteId={noteId} scope={scope} overridden={overridden} pending={pending} write={props.write} />
-              : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} pending={pending} write={props.write} />}
+            : offerRoutes
+              /* This harness's own routes, offered from its own registry; the row's value is the entry
+               * this host holds in the layer's host-keyed map. */
+              ? <ModelPick row={row} entry={entry} host={modelHost} routes={props.routes} noteId={noteId} scope={scope} overridden={overridden} pending={pending} write={props.write} />
+              : row.kind === 'model'
+                /* Either the route belongs to another harness (so this product has no catalog to offer)
+                 * or this one has no registry to read: a typed box in both cases, never a list that
+                 * pretends to know another host's models. */
+                ? <ModelText row={row} entry={entry} host={modelHost} noteId={noteId} overridden={overridden} pending={pending} write={props.write} />
+                : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} pending={pending} write={props.write} />}
     </React.Fragment>
   )
   return (
@@ -1038,6 +1062,8 @@ function Pick(props: {
 function ModelPick(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
+  /** The host whose entry this row states: the page's own line host, or this panel's harness. */
+  readonly host: string
   readonly routes: readonly ModelRoute[]
   readonly noteId: string
   /** Which page this row stands on: the empty choice means the layer below a line, and the host's own default on a project. */
@@ -1048,7 +1074,7 @@ function ModelPick(props: {
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
-  const held = routeState(props.entry, props.routes)
+  const held = routeState(props.entry, props.routes, props.host)
   const groups = routeGroupsOf(props.routes)
   return (
     <span className="superworker-pick">
@@ -1068,7 +1094,9 @@ function ModelPick(props: {
             return
           }
           if (next === held.value) return
-          props.write(props.row.key, next)
+          /* One host's entry is written back onto the whole cell: the map's other hosts keep the words
+           * they were given, so choosing a model here never erases what another harness was assigned. */
+          props.write(props.row.key, withRouteOfHost(props.entry, props.host, next))
         }}
       >
         <option value="">{t(props.scope === 'line' ? 'config.model.inherit' : 'config.model.host-default')}</option>
@@ -1081,6 +1109,59 @@ function ModelPick(props: {
           </optgroup>
         ))}
       </select>
+    </span>
+  )
+}
+
+/**
+ * The route of a host whose vocabulary this panel does not serve: a typed word, written into that
+ * host's entry of the layer's map without touching any other host's entry.
+ *
+ * This is not a fallback for a missing feature — it is the honest control. A route is a word only the
+ * host that serves it can resolve, so this product listing another harness's models would mean keeping
+ * a copy of another product's catalog, and that copy would rot the moment that product changed its
+ * line-up. The reader types the word their other harness understands; this panel stores it faithfully
+ * and never judges it.
+ */
+function ModelText(props: {
+  readonly row: ConfigRow
+  readonly entry: ConfigEntry | undefined
+  readonly host: string
+  readonly noteId: string
+  readonly overridden: boolean
+  readonly pending: boolean
+  readonly write: Write
+}): React.ReactElement {
+  const t = useT()
+  const held = routeOfHost(props.entry, props.host)
+  const [draft, setDraft] = React.useState<string | null>(null)
+  // A re-read after the write replaces the box's copy: a refused word never squats here.
+  React.useEffect(() => setDraft(null), [held])
+  const value = draft ?? held
+  const commit = (): void => {
+    if (props.pending) return
+    if (draft === null) return
+    setDraft(null)
+    if (draft === held) return
+    props.write(props.row.key, draft.length === 0 ? null : withRouteOfHost(props.entry, props.host, draft))
+  }
+  return (
+    <span className="superworker-pick">
+      <input
+        type="text"
+        className="superworker-textbox"
+        aria-label={rowWords(t, props.row).name}
+        aria-describedby={props.noteId}
+        aria-disabled={props.pending ? true : undefined}
+        aria-busy={props.pending ? true : undefined}
+        value={value}
+        placeholder={props.host}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') commit()
+        }}
+      />
     </span>
   )
 }

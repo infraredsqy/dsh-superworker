@@ -140,10 +140,11 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   /* Same shape and default: a document that never named it keeps carrying the instructions, and an unreadable value reads as on. */
   assert.deepEqual(prefsFromSection({ injectInstructions: false }).injectInstructions, false)
   assert.deepEqual(prefsFromSection({ injectInstructions: 'off' }).injectInstructions, true)
-  /* The explicit-model switch is on by default and any unreadable value stays on the safe side. */
-  assert.equal(prefsFromSection({}).requireExplicitModel, true)
-  assert.equal(prefsFromSection({ requireExplicitModel: false }).requireExplicitModel, false)
-  assert.equal(prefsFromSection({ requireExplicitModel: 'off' }).requireExplicitModel, true)
+  /* The explicit-model switch is off by default — a host serves its own models, so "use your default" is
+   * an ordinary request — and any unreadable value falls back to that factory rather than to a stricter rule. */
+  assert.equal(prefsFromSection({}).requireExplicitModel, false)
+  assert.equal(prefsFromSection({ requireExplicitModel: true }).requireExplicitModel, true)
+  assert.equal(prefsFromSection({ requireExplicitModel: 'off' }).requireExplicitModel, false)
   /* Legacy keys (`infoLevel`, `showMilestones`) are dead weight in an old document: they read as nothing rather than as a bad value. */
   assert.deepEqual(prefsFromSection({ infoLevel: 'lean' }), DEFAULT_PREFS)
   assert.deepEqual(prefsFromSection({ showMilestones: true }), DEFAULT_PREFS)
@@ -484,7 +485,7 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     extra: {},
   })
   assert.equal(PANEL_PREF_DEFAULTS.antigravityLaunchCommand, '')
-  assert.equal(PANEL_PREF_DEFAULTS.requireExplicitModel, true)
+  assert.equal(PANEL_PREF_DEFAULTS.requireExplicitModel, false, 'a host serves its own models: the refusal is opt-in')
   assert.deepEqual(read(PANEL_PREF_FIELDS.requireExplicitModel), {
     kind: 'boolean',
     defaults: [PANEL_PREF_DEFAULTS.requireExplicitModel],

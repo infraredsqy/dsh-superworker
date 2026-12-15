@@ -1335,6 +1335,13 @@ const GROUPS = {
           },
           {
             "flags": [
+              "--host"
+            ],
+            "metavar": "HOST",
+            "help": "For a host-keyed knob (`model`), resolve the route this host would open on. Default: the harness running this command",
+          },
+          {
+            "flags": [
               "--global"
             ],
             "help": "Read the machine layer alone (~/.superworker/config.json)",
@@ -1380,6 +1387,13 @@ const GROUPS = {
             ],
             "metavar": "NODE",
             "help": "Write this node's layer instead (a node id): `.superworker/nodes/<id>/config.json`",
+          },
+          {
+            "flags": [
+              "--host"
+            ],
+            "metavar": "HOST",
+            "help": "For a host-keyed knob (`model`), which host's entry this value states: the other hosts' entries are kept. Default: the harness running this command",
           },
           {
             "flags": [
