@@ -797,12 +797,13 @@ test('Per-node and per-cycle host routing: node > cycle > project > driving host
   const installOff = installRelay(host.ctx, { dispatchHost: 'dsh' }, { antigravityDeps: machine.deps })
   try {
     const engine = open(root, { pluginsDir: shippedPluginsDir() })
-    await engine.config.set('host', 'dsh', { project: true })
+    // A host choice is never written into the project file: it follows the machine and the person, while
+    // the project travels into machines that may not run that harness. Line and node are where it lives.
     await engine.config.set('host', 'antigravity', { cycle: 'c-1' })
     await engine.config.set('host', 'dsh', { node: 'n-dsh' })
     await engine.config.set('host', 'codex', { node: 'n-bad' })
 
-    // n-ag inherits cycle host 'antigravity' over project 'dsh' and driving host 'dsh'.
+    // n-ag inherits the cycle host 'antigravity', which is above the driving host 'dsh'.
     const agRes = await dispatchCell(host.ctx, 'caller', root, 'c-1', 'n-ag')
     assert.equal(agRes.ok, true, JSON.stringify(agRes))
     assert.equal(machine.createdCount(), 1, 'n-ag routed to antigravityAdapterOf (fire-and-forget)')

@@ -11,7 +11,7 @@ import { discoverOnlineHosts } from '../src/words/hosts';
 import { makeLab } from './helpers/plugin-lab';
 
 describe('node-level opaque model resolution', () => {
-  it('resolves explicit > node > cycle > project > env without format validation', async () => {
+  it('resolves the route of the host each cell opens on, without judging its format', async () => {
     const lab = makeLab('superworker-node-model-');
     const prevEnvModel = process.env.DSH_CONDUCT_MODEL;
     try {
@@ -22,38 +22,85 @@ describe('node-level opaque model resolution', () => {
       lab.cycle('c1', [n1.id, n2.id, n3.id]);
 
       const sim = new SimulatedExecutor();
-      const sw = open(lab.root, { executor: sim });
+      const sw = open(lab.root, { executor: sim, drivingHost: 'dsh' });
 
-      // env fallback
+      // env fallback — the driving host's entry, and only that one
       process.env.DSH_CONDUCT_MODEL = 'env/model';
       await sw.conductor.dispatch({ cycle: 'c1', node: n1.id });
       expect(sim.dispatched.at(-1)?.model).toBe('env/model');
 
-      // project overrides env
-      await sw.config.set('model', 'project/model', { project: true });
+      // project overrides env, stated under the host that will read it
+      await sw.config.set('model', { dsh: 'project/model' }, { project: true });
       const p1 = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n1.id });
       expect(p1.model).toBe('project/model');
 
-      // cycle overrides project
-      await sw.config.set('model', 'zhipu/glm-5.3-flash', { cycle: 'c1' });
+      // cycle overrides project, and it can name two hosts at once without either reading the other's word
+      await sw.config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen-model-id' }, { cycle: 'c1' });
       const p2 = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n2.id });
       expect(p2.model).toBe('zhipu/glm-5.3-flash');
 
-      // node overrides cycle (opaque AG-style bare id)
-      await sw.config.set('model', 'hydrogen-model-id', { node: n2.id });
-      const p2Node = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n2.id });
-      expect(p2Node.model).toBe('hydrogen-model-id');
+      // the same line, routed to the other harness: the map's other entry, no format judgement anywhere
+      const p2Ag = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n2.id, host: 'antigravity' });
+      expect(p2Ag.model).toBe('hydrogen-model-id');
+      expect(p2Ag.host).toBe('antigravity');
 
-      // n3 still inherits cycle
+      // node overrides cycle (an AG-style bare id, under that host's own key)
+      await sw.config.set('model', { antigravity: 'flash_lite' }, { node: n2.id });
+      const p2Node = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n2.id, host: 'antigravity' });
+      expect(p2Node.model).toBe('flash_lite');
+      // ...and the node's own map replaces the line's whole: it does not name dsh, so that host reads
+      // the machine's own default rather than inheriting a route the node meant for the other harness.
+      const p2NodeDsh = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n2.id, host: 'dsh' });
+      expect(p2NodeDsh.model).toBe('env/model');
+
+      // n3 still inherits the cycle's dsh entry
       const p3 = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n3.id });
       expect(p3.model).toBe('zhipu/glm-5.3-flash');
 
-      // explicit call --model overrides node
-      const p2Explicit = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n2.id, model: 'flash_lite' });
-      expect(p2Explicit.model).toBe('flash_lite');
+      // ...and the same inheritance answers each host with its own entry: one map, two harnesses.
+      const p3Ag = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n3.id, host: 'antigravity' });
+      expect(p3Ag.model).toBe('hydrogen-model-id');
+
+      // A host the map never names opens on that host's own default: no model word at all.
+      const p3Other = await sw.conductor.dispatchPreview({ cycle: 'c1', node: n3.id, host: 'zcode' });
+      expect(p3Other.model).toBeUndefined();
+
+      // explicit call --model overrides every layer
+      const p2Explicit = await sw.conductor.dispatchPreview({
+        cycle: 'c1',
+        node: n2.id,
+        host: 'antigravity',
+        model: 'pro',
+      });
+      expect(p2Explicit.model).toBe('pro');
     } finally {
       if (prevEnvModel === undefined) delete process.env.DSH_CONDUCT_MODEL;
       else process.env.DSH_CONDUCT_MODEL = prevEnvModel;
+      lab.cleanup();
+    }
+  });
+
+  it('reads a legacy bare-string route as the driving host\'s entry and no other', async () => {
+    const lab = makeLab('superworker-legacy-model-');
+    try {
+      await lab.superworker.ledger.init();
+      const n1 = await lab.superworker.ledger.dag.add({ title: 'node 1' });
+      lab.cycle('c1', [n1.id]);
+      const sw = open(lab.root, { drivingHost: 'dsh' });
+
+      // A file written by a build before the map shape: one word stood for "the model" whole.
+      writeFileSync(
+        join(lab.root, '.superworker', 'config.json'),
+        JSON.stringify({ model: 'legacy/one-word' }, null, 2),
+      );
+      expect((await sw.config.get('model')).value).toBe('legacy/one-word');
+      // It resolves for the harness reading it — the same meaning as `{ dsh: 'legacy/one-word' }`.
+      expect((await sw.conductor.dispatchPreview({ cycle: 'c1', node: n1.id })).model).toBe('legacy/one-word');
+      // And for no other: a legacy word is one harness's spelling, which is the leak the map removes.
+      expect(
+        (await sw.conductor.dispatchPreview({ cycle: 'c1', node: n1.id, host: 'antigravity' })).model,
+      ).toBeUndefined();
+    } finally {
       lab.cleanup();
     }
   });

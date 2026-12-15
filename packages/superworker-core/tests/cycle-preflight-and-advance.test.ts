@@ -78,7 +78,7 @@ describe('advance per-cell isolation', () => {
 });
 
 describe('cycle preflight', () => {
-  it('groups unfinished nodes by resolved host, flags antigravity provider/model format, and runs injected preflightHost', async () => {
+  it('groups unfinished nodes by resolved host, reads each group the route its own host serves, and runs the injected probe', async () => {
     const root = tempRoot('sw-preflight-');
     const homeDir = tempRoot('sw-home-preflight-');
     const setup = open(root, { homeDir });
@@ -95,7 +95,9 @@ describe('cycle preflight', () => {
       nodes: [dshNode.id, agNode.id, doneNode.id],
     });
     await setup.ledger.dag.setStatus(doneNode.id, 'completed');
-    await setup.config.set('model', 'deepseek/chat', { cycle: 'mix' });
+    // Two hosts, two routes, one map: each cell is read for the host it will open on, so the group's
+    // `models` says what that harness will actually be asked to run, in that harness's own spelling.
+    await setup.config.set('model', { dsh: 'deepseek/chat', antigravity: 'hydrogen' }, { cycle: 'mix' });
 
     const seenHosts: string[] = [];
     const blockRes = await answer(['cycle', 'preflight', 'mix', '--json'], {
@@ -125,7 +127,12 @@ describe('cycle preflight', () => {
     expect(report.status).toBe('block');
     const agHost = report.hosts.find((h: any) => h.host === 'antigravity');
     expect(agHost.nodes).toEqual([agNode.id]);
-    expect(agHost.checks.some((c: any) => c.check === 'model-format' && c.severity === 'warn')).toBe(true);
+    // Each group carries its own host's route: the words are not interchangeable, which is why the
+    // engine reports them per host instead of judging one against the other's format.
+    expect(agHost.models).toEqual(['hydrogen']);
+    expect(report.hosts.find((h: any) => h.host === 'dsh').models).toEqual(['deepseek/chat']);
+    // The engine no longer judges one harness's model spelling from the other's seat.
+    expect(agHost.checks.some((c: any) => c.check === 'model-format')).toBe(false);
     expect(agHost.checks.some((c: any) => c.check === 'host-workspace-unregistered' && c.severity === 'block')).toBe(true);
 
     const warnRes = await answer(['cycle', 'preflight', 'mix'], {
@@ -135,7 +142,9 @@ describe('cycle preflight', () => {
       preflightHost: async ({ host }) => [{ check: `${host}-ok`, severity: 'ok', summary: `${host} reachable` }],
     });
     expect(warnRes.code).toBe(0);
-    expect(warnRes.stdout).toContain('PREFLIGHT: mix [warn]');
+    // Every check the probe answered is green, and no cell judges one harness's model spelling from
+    // another's seat any more: the report is clean rather than carrying a warning it had no standing to make.
+    expect(warnRes.stdout).toContain('PREFLIGHT: mix [ok]');
     expect(warnRes.stdout).toContain('host dsh (1 unfinished node(s))');
     expect(warnRes.stdout).toContain('host antigravity (1 unfinished node(s))');
   });

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { knobInForce, resolveConfig, withNodeLayer } from './config';
+import { knobInForce, resolveConfig, routeForHostOf, withNodeLayer } from './config';
 import type { ConfigReading } from './config';
 import type { ConductorTarget } from './plan-types';
 import { createCyclesNamespace, cycleHoldingIds, cyclePolicy } from './cycles';
@@ -69,6 +69,12 @@ export interface PrepareOptions {
    * here): handed in, the same copy answers here and the folder is not read a second time in one dispatch.
    */
   readonly assembly?: PluginAssembly;
+  /**
+   * The harness this process is: the run doc's route line is read for the host the cell will open on, and
+   * this is the fall-through when the record names none. Absent means the caller has not said, and the
+   * route line then names no route rather than one belonging to another host.
+   */
+  readonly drivingHost?: string;
 }
 
 /** The material of one node in one dispatch: the prompt, the run doc and the handoff template, handed back together with their locations. */
@@ -286,7 +292,7 @@ function buildRunDoc(input: {
   readonly parallel: number;
   /** What this line does when a node comes back not delivered, read off the chain. */
   readonly whenShelved: 'stop' | 'continue';
-  /** The route the chain answered for this line; the Policy line spells it beside the width, and its absence there means the opener decides. */
+  /** The route the chain answered for this node's own host; the Policy line spells it beside the width, and its absence there means the host's own default decides. */
   readonly model: string | undefined;
 }): string {
   const { cycle, node, nodeId, specPath, method } = input;
@@ -415,9 +421,15 @@ export async function prepareDispatch(
       method,
       whenShelved: nodeChain['when_shelved']?.value === 'continue' ? 'continue' : 'stop',
       parallel: typeof nodeChain['parallel']?.value === 'number' ? nodeChain['parallel']!.value : 1,
-      model: typeof nodeChain['model']?.value === 'string' && nodeChain['model']!.value !== ''
-        ? nodeChain['model']!.value as string
-        : undefined,
+      // The route is the one this node's own host serves: the cell is a host-keyed map, so the line
+      // is read for that host and says nothing when the map names none for it.
+      model: routeForHostOf(
+        nodeChain['model']?.value,
+        typeof nodeChain['host']?.value === 'string' && nodeChain['host']!.value !== ''
+          ? (nodeChain['host']!.value as string)
+          : options.drivingHost,
+        options.drivingHost,
+      ),
     });
     // The run doc: exclusive creation — the first preparation lands it whole; one already on disk
     // (the session is writing into it) is refused with Node's own EEXIST and stays as it is, not

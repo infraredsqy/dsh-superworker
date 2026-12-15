@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { createDagNamespace } from './dag';
 import { nowSeconds } from './clock';
-import { DOCTOR_GIT_TIMEOUT_MS, mergeDriverCheck, migrationChecks, presetChecks, recordChecks } from './doctor';
+import { DOCTOR_GIT_TIMEOUT_MS, mergeDriverCheck, migrationChecks, modelChecks, presetChecks, recordChecks } from './doctor';
 import type { DoctorCheck, DoctorReport } from './doctor';
 import { preflightCycle } from './preflight';
 import type { CyclePreflightReport, HostPreflightProbe } from './preflight';
@@ -740,20 +740,41 @@ export function createConductorNamespace(
   };
 
   /**
-   * Which model route this dispatch opens with: the call's own name > the line's `model` knob, read off
-   * the settings chain (the line layer first, then the project's) > the machine's `DSH_CONDUCT_MODEL`,
-   * and nothing named leaves the executor's own default in force. Carried as one word in the ecosystem's
-   * spelling (`provider/model`); this layer never splits it.
+   * Which model route this dispatch opens with, **for one host**: the call's own name > the chain's
+   * `model` map read for `host`, then nothing — and nothing leaves the target host's own default in
+   * charge.
    *
-   * The chain is read here rather than off the record for the same reason the width is (`cycleParallel`):
-   * `model` takes a wide layer, so no folded policy set carries it, and one reading answers both the
-   * line's own slot and the project's fall-through.
+   * `host` is not a detail of the reading, it is its subject: the `model` cell is a map of host to
+   * route, and a route one harness spells one way is a word another may not resolve. So the host is
+   * resolved **first** (`hostOf`) and handed in here; a reading that named no host would be answering
+   * for no host, which is the leak this shape closes.
+   *
+   * `named` (the call's own `--model`) still wins outright: it is the person saying "this one, now",
+   * and that is an instruction rather than an inheritance.
    */
-  async function modelOf(line: CycleRecord, nodeId: string, named: string | undefined): Promise<string | undefined> {
+  async function modelOf(
+    line: CycleRecord,
+    nodeId: string,
+    named: string | undefined,
+    host: string | undefined,
+  ): Promise<string | undefined> {
     if (named !== undefined && named !== '') return named;
-    const policy = await cycleModel(root, { homeDir: options.homeDir, cycle: String(line.id ?? ''), node: nodeId });
+    const target = host ?? options.drivingHost;
+    const policy = await cycleModel(root, {
+      homeDir: options.homeDir,
+      cycle: String(line.id ?? ''),
+      node: nodeId,
+      ...(target === undefined ? {} : { host: target }),
+      ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
+    });
     if (policy !== undefined) return policy;
-    return envModel();
+    // The machine's own default fills the driving host's key and no other: one env value cannot name a
+    // route for a harness it was never written for.
+    const fromEnv = envModel();
+    if (fromEnv === undefined) return undefined;
+    return target === undefined || options.drivingHost === undefined || target === options.drivingHost
+      ? fromEnv
+      : undefined;
   }
 
   /** Which harness opens this cell: call override > node > cycle > project; absent leaves the driving host in charge. */
@@ -823,7 +844,12 @@ export function createConductorNamespace(
       return prepareDispatch(
         root,
         { cycle: cycleId, ...(input?.node === undefined || input.node === '' ? {} : { node: input.node }) },
-        { homeDir: options.homeDir, pluginsDir: options.pluginsDir, disabledPlugins: options.disabledPlugins },
+        {
+          homeDir: options.homeDir,
+          pluginsDir: options.pluginsDir,
+          disabledPlugins: options.disabledPlugins,
+          ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
+        },
       );
     },
 
@@ -920,7 +946,12 @@ export function createConductorNamespace(
         const prepared = await prepareDispatch(
           root,
           { cycle: cycleId, node: nodeId },
-          { homeDir: options.homeDir, pluginsDir: options.pluginsDir, assembly },
+          {
+            homeDir: options.homeDir,
+            pluginsDir: options.pluginsDir,
+            assembly,
+            ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
+          },
         );
         const slot = prepared.nodes[0];
         if (slot === undefined || slot.node_id !== nodeId) {
@@ -931,8 +962,8 @@ export function createConductorNamespace(
         }
         material = slot;
       }
-      const model = await modelOf(cycle, nodeId, input?.model);
       const host = await hostOf(cycle, nodeId, input?.host);
+      const model = await modelOf(cycle, nodeId, input?.model, host);
       const dryRun = envSpawnDryRun();
       const request: DispatchRequest = {
         cycle: cycleId,
@@ -985,8 +1016,8 @@ export function createConductorNamespace(
       const { assembly, folders, ctx, warnings } = await pluginContext({ cycle, nodeId, preview: true });
       const blocked = await collectGates('dispatch', ctx, folders, warnings, true, assembly);
       const prompt = launchPromptPath(paths, cycleId, nodeId);
-      const model = await modelOf(cycle, nodeId, input?.model);
       const host = await hostOf(cycle, nodeId, input?.host);
+      const model = await modelOf(cycle, nodeId, input?.model, host);
       return {
         action: 'dispatch' as const,
         dry_run: true as const,
@@ -1130,6 +1161,9 @@ export function createConductorNamespace(
         },
         ...(await recordChecks(paths, dag)),
         ...(await presetChecks(root, { homeDir: options.homeDir })),
+        // The two cells about the shape of a stored route: a legacy one-word route (green, with the
+        // hint that moves it on) and a map keyed by hosts this cell does not open on (red).
+        ...(await modelChecks(root, { homeDir: options.homeDir })),
         // The two cells about which directory holds these records: they share `migrate`'s own
         // preconditions, so the check-up and the word that moves the records cannot disagree.
         ...(await migrationChecks(root, input?.git, options.gitTimeoutMs ?? DOCTOR_GIT_TIMEOUT_MS)),

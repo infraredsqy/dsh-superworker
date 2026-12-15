@@ -72,7 +72,12 @@ export async function preflightCycle(
     if (node.status === 'completed' || node.status === 'shelved') continue;
 
     const host = (await cycleHost(root, { ...chainOpts, node: nodeId })) ?? fallbackHost;
-    const model = await cycleModel(root, { ...chainOpts, node: nodeId });
+    const model = await cycleModel(root, {
+      ...chainOpts,
+      node: nodeId,
+      host,
+      ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
+    });
 
     let group = groups.get(host);
     if (group === undefined) {
@@ -89,15 +94,6 @@ export async function preflightCycle(
   for (const [host, group] of groups) {
     const models = [...group.models];
     const checks: HostPreflightCheck[] = [];
-
-    if (host === 'antigravity' && models.some((model) => model.includes('/'))) {
-      checks.push({
-        check: 'model-format',
-        severity: 'warn',
-        summary: `antigravity nodes carry provider/model route(s) (${models.filter((m) => m.includes('/')).join(', ')}) instead of Antigravity's own model alias`,
-        remediation: 'Check node/cycle model configuration or leave unset to use Antigravity default.',
-      });
-    }
 
     if (options.preflightHost !== undefined) {
       try {

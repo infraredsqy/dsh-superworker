@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import { acceptedLayers, BUILTIN_KNOBS, parseConfigValue, resolveConfig } from './config.ts';
+import { acceptedLayers, BUILTIN_KNOBS, parseConfigValue, resolveConfig, routeForHostOf } from './config.ts';
+import type { ConfigRouteMap } from './config.ts';
 import { nowSeconds } from './clock.ts';
 import { RecordError } from './errors.ts';
 import { rmDirWithRetry, unlinkWithRetry } from './fs-helpers.ts';
@@ -85,7 +86,7 @@ const VALID_NODE_RESULTS: readonly NodeResult[] = ['completed', 'failed', 'stopp
  * to the project layer, and it is not folded here — the verbs that print a whole set lay the chain's
  * answer on top (`cycleParallel`, `cycleModel`).
  */
-type PolicyKind = 'integer' | 'word';
+type PolicyKind = 'integer' | 'word' | 'routes';
 type PolicySpec = { kind: PolicyKind; values?: readonly string[]; default: string | number | null };
 type PolicyTable = Record<string, PolicySpec>;
 
@@ -110,7 +111,7 @@ function buildPolicyTable(wide: boolean): PolicyTable {
     // An engine cell's default is a literal or `null` (the worktree mode's per-project function takes
     // wide layers, so it never reaches this fold).
     out[name] = {
-      kind: spec.kind === 'integer' ? 'integer' : 'word',
+      kind: spec.kind === 'integer' ? 'integer' : spec.kind === 'routes' ? 'routes' : 'word',
       ...(spec.values === undefined ? {} : { values: spec.values }),
       default: spec.default as string | number | null,
     };
@@ -414,11 +415,20 @@ export function holdingCycles(ledger: StateLedger, nodeId: string): CycleRecord[
 }
 
 /** Parse one policy value by kind, `undefined` when it does not parse: the one gate both sides of the line layer come through (the read side takes a failure as never written, the write side refuses), and both branches are the settings chain's own gate (`parseConfigValue`), so a write takes exactly the spellings a read takes. */
-function parsePolicyValue(kind: PolicyKind, value: unknown, values?: readonly string[]): string | number | undefined {
+function parsePolicyValue(
+  kind: PolicyKind,
+  value: unknown,
+  values?: readonly string[],
+): string | number | ConfigRouteMap | undefined {
   if (kind === 'integer') {
     // The integer branch of the gate only ever answers a number (a boolean never becomes one); the wide
     // ConfigValue union is the settings chain's, not what this branch hands back.
     return parseConfigValue('integer', value) as number | null ?? undefined;
+  }
+  if (kind === 'routes') {
+    const parsed = parseConfigValue('routes', value);
+    if (parsed === null) return undefined;
+    return typeof parsed === 'string' ? parsed : (parsed as ConfigRouteMap);
   }
   return parseConfigValue('word', value, values) as string | null ?? undefined;
 }
@@ -446,6 +456,12 @@ export function cyclePolicy(record: CycleRecord): CyclePolicySet {
 export interface CycleChainOptions {
   /** The home of the machine layer (`<home>/.superworker/config.json`); absent falls back to `SUPERWORKER_HOME_DIR`, then this user's home. */
   readonly homeDir?: string;
+  /**
+   * The harness this process is: the one a legacy bare-string route resolves for, and the one a line
+   * that states no host opens on. Absent means the caller has not said, and a legacy word then
+   * resolves for nobody (`routeForHostOf`).
+   */
+  readonly drivingHost?: string;
 }
 
 /**
@@ -478,25 +494,30 @@ export async function cycleWhenShelved(
 }
 
 /**
- * The model route one line's sessions open with, read off the same chain: the line's own slot when named,
- * then the project layer; nothing anywhere leaves it `undefined`, and the call that opens a session is
- * then the one that decides (`conductor.modelOf`).
+ * The model route one line's sessions open with, **read for one host**: the chain's `model` cell is a
+ * map of host to route, so the answer is that map's entry for the host this session will really run on
+ * — never a blanket value handed to whichever harness happens to open next.
+ *
+ * `host` is the host that will open this session (the caller resolves it first, `cycleHost`), and
+ * `drivingHost` is the harness reading the records; a legacy bare-string cell (a build before the map
+ * shape) resolves for the driving host alone, see `routeForHostOf`. Nothing anywhere leaves it
+ * `undefined`, and the opener then sends no model at all — the target host's own default is in charge,
+ * which is the only thing one host may say about another.
  *
  * The two readers are one shape because the two knobs are: both take the line layer and a wide one, so
  * neither is in the folded set `cyclePolicy` returns, and the verbs that print a whole set lay these on
- * top of it. The route is carried whole (`provider/model`) — splitting it is the opener's business.
+ * top of it. The route is carried whole — splitting it is the opener's business.
  */
 export async function cycleModel(
   root: string,
-  options: CycleChainOptions & { cycle?: string; node?: string } = {},
+  options: CycleChainOptions & { cycle?: string; node?: string; host?: string; drivingHost?: string } = {},
 ): Promise<string | undefined> {
   const readings = await resolveConfig(root, {
     homeDir: options.homeDir,
     cycle: options.cycle,
     ...(options.node === undefined ? {} : { node: options.node }),
   });
-  const value = readings['model']?.value;
-  return typeof value === 'string' && value !== '' ? value : undefined;
+  return routeForHostOf(readings['model']?.value, options.host, options.drivingHost);
 }
 
 /**
@@ -518,18 +539,26 @@ export async function cycleHost(
 }
 
 /** One policy value on the write side: `off` / null clears the entry; the value is judged by the one gate (`parsePolicyValue`), and a value that fails it is refused. */
-function policyValueForRecord(key: string, value: CyclePolicyValue): string | number | null {
+function policyValueForRecord(key: string, value: CyclePolicyValue): string | number | ConfigRouteMap | null {
   const spec = cycleGateTable()[key];
   if (spec === undefined) {
     throw new Error(`unknown policy ${JSON.stringify(key)}; valid keys: ${Object.keys(cycleGateTable()).join(', ')}`);
   }
   if (value === null) return null;
+  // A route map is a value of its own, not the word `off`: only the scalar spellings are read as the
+  // clearing word, so a host literally named `off` in a map is still a host.
   if (typeof value === 'string' && value.trim().toLowerCase() === 'off') return null;
   const parsed = parsePolicyValue(spec.kind, value, spec.values);
   if (parsed === undefined) {
     if (spec.kind === 'integer') {
       throw new Error(
         `policy ${key} takes a positive integer (at least 1) or \`off\`, got ${JSON.stringify(value)}`,
+      );
+    }
+    if (spec.kind === 'routes') {
+      throw new Error(
+        `policy ${key} takes a map of host name to that host's own model route ` +
+          `(for example {"dsh": "provider/model"}) or \`off\`, got ${JSON.stringify(value)}`,
       );
     }
     throw new Error(
@@ -776,21 +805,25 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
   const paths = recordPaths(root);
 
   /**
-   * The set the verbs print: the folded policies, then the two chain knobs laid on top — the width and
-   * the route take the wide layers too, so neither is folded and both are answered by the chain. The
-   * route is laid on only when somebody states one: `CyclePolicySet` carries values, and "no route
-   * anywhere" is the absence of the key, which is exactly how a caller reads it.
+   * The set the verbs print: the folded policies, then the chain knobs laid on top — the width and the
+   * two routing knobs take the wide layers too, so neither is folded and both are answered by the chain.
+   *
+   * `model` is printed as **the map it is**, not as one host's route: the value in force is a table of
+   * host to route, and a verb that named no host would have to pick whose entry to show. Which route a
+   * given host opens on is a separate question, answered where a host is actually known (`cycleModel`
+   * with `host`, `config get model --host <name>`, and the dispatch path).
    */
   async function policySetOf(record: CycleRecord, id: string): Promise<CyclePolicySet> {
     const whenShelved = await cycleWhenShelved(root, { homeDir: options.homeDir, cycle: id });
     const parallel = await cycleParallel(root, { homeDir: options.homeDir, cycle: id });
-    const model = await cycleModel(root, { homeDir: options.homeDir, cycle: id });
     const host = await cycleHost(root, { homeDir: options.homeDir, cycle: id });
+    const readings = await resolveConfig(root, { homeDir: options.homeDir, cycle: id });
+    const model = readings['model']?.value;
     return {
       ...cyclePolicy(record),
       when_shelved: whenShelved,
       parallel,
-      ...(model === undefined ? {} : { model }),
+      ...(model === null || model === undefined ? {} : { model }),
       ...(host === undefined ? {} : { host }),
     };
   }

@@ -128,15 +128,17 @@ test('The inbound door switch reads loosely: explicit false closes it, missing/u
   assert.equal(inboundDoorEnabledOf({ [PANEL_PREF_FIELDS.inboundDoor]: 1 }), true, 'a non-boolean falls back to factory true')
 })
 
-test('The requireExplicitModel switch reads loosely: any value but false keeps the safe factory true', () => {
-  assert.equal(requireExplicitModelOf(undefined), true)
-  assert.equal(requireExplicitModelOf(null), true)
-  assert.equal(requireExplicitModelOf({}), true)
+test('The requireExplicitModel switch reads loosely: any value but a boolean falls back to the factory, which is off', () => {
+  // The host that serves the models is the one that should say which one to run, so "use your default"
+  // is an ordinary request and the factory lets it through. A deployment tightens this deliberately.
+  assert.equal(requireExplicitModelOf(undefined), false)
+  assert.equal(requireExplicitModelOf(null), false)
+  assert.equal(requireExplicitModelOf({}), false)
   assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: false }), false)
   assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: true }), true)
-  assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: { get: () => false } }), false)
-  assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: 'off' }), true, 'a broken value falls back to the safe factory true')
-  assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: 0 }), true)
+  assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: { get: () => true } }), true)
+  assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: 'off' }), false, 'a broken value falls back to the factory')
+  assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: 0 }), false)
 })
 
 test('Explicit false arms nothing: no listener, no token, no discovery file', async () => {
@@ -379,7 +381,7 @@ test('health answers the door itself: ok, the file\'s pid, the profile, the port
     assert.equal(envelope.port, port)
     assert.ok(envelope.uptimeMs >= 0)
     assert.deepEqual(envelope.capabilities, ['models'], 'health advertises the model listing capability')
-    assert.equal(envelope.requireExplicitModel, true, 'the explicit-model switch defaults on in health')
+    assert.equal(envelope.requireExplicitModel, false, 'the explicit-model switch defaults off: a host serves its own models')
     const wrongMethod = await knock(port, '/health', { token, method: 'POST' })
     assert.equal(wrongMethod.status, 405, 'health is the one GET; POSTing it is a method refusal')
     await disarmDoor(door, file)

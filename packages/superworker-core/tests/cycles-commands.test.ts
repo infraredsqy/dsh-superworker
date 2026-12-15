@@ -421,16 +421,27 @@ describe('policy: the cycle\'s own policies', () => {
     expect(shown.policies).toEqual({ parallel: 3, when_shelved: 'continue' });
   });
 
-  it('model: the route is a free word on the line layer, cleared by off, and its absence is no route at all', async () => {
+  it('model: the route is a host-keyed map on the line layer, cleared by off, and its absence is no route at all', async () => {
     await superworker.ledger.cycles.create({ id: 'main' });
-    // The route is carried whole (`provider/model`); the engine never splits it, so the write takes
-    // whatever word it is handed and the opener is the only reader that makes sense of it.
-    expect(await superworker.ledger.cycles.setPolicy('main', 'model', 'zai/glm-5.4')).toEqual({
+    // The route is carried whole, under the host that serves it; the engine never splits or judges it,
+    // so the write takes whatever route it is handed and the opener is the only reader that parses one.
+    expect(await superworker.ledger.cycles.setPolicy('main', 'model', { dsh: 'zai/glm-5.4' })).toEqual({
       when_shelved: 'stop',
       parallel: 1,
-      model: 'zai/glm-5.4',
+      model: { dsh: 'zai/glm-5.4' },
     });
-    expect((await superworker.ledger.cycles.show('main')).policies).toEqual({ model: 'zai/glm-5.4' });
+    expect((await superworker.ledger.cycles.show('main')).policies).toEqual({ model: { dsh: 'zai/glm-5.4' } });
+    // A line can name two harnesses at once: the entries are per host, and neither is the other's word.
+    expect(
+      await superworker.ledger.cycles.setPolicy('main', 'model', {
+        dsh: 'zai/glm-5.4',
+        antigravity: 'hydrogen',
+      }),
+    ).toEqual({
+      when_shelved: 'stop',
+      parallel: 1,
+      model: { dsh: 'zai/glm-5.4', antigravity: 'hydrogen' },
+    });
     // Unlike the always-present keys this one has no default: clearing it leaves the effective set, and
     // the opener is what decides from there.
     expect(await superworker.ledger.cycles.setPolicy('main', 'model', 'off')).toEqual({
@@ -438,6 +449,8 @@ describe('policy: the cycle\'s own policies', () => {
       parallel: 1,
     });
     expect((await superworker.ledger.cycles.show('main')).policies).toEqual({});
+    // A value that is neither a map nor a route is refused rather than stored mangled.
+    await expect(superworker.ledger.cycles.setPolicy('main', 'model', 7)).rejects.toThrow('map of host name');
   });
 
   it('the number spellings are one gate on both sides: 1_000 written lands as 1000 and reads back the same', async () => {
