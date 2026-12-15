@@ -39,7 +39,7 @@ disable-model-invocation: true
 3. **首次冷启动初始化**：若当前工作区还没有 `.superworker/` 台账，先执行 `init` 初始化（若用户意图落在子目录且工作区位置有歧义，先向用户确认目录），再继续读图或建图。
 4. **建图或改图时**（纯查图跳过）：
    - 运行 `config describe`（需要一并查看未激活旋钮时加 `--all`），一次读齐当前工作区所有生效旋钮的合法取值、当前值、来源层与 `guides:` 绝对路径；需要某项旋钮的详细语义时，按 `guides:` 返回的对应指南路径读取。
-   - **跨宿主 / 多模型路由时**：运行 `superworker hosts`（或 MCP `word: "hosts"`）实时探测本机在线宿主与各自合法的 `modelFormat` / `modelExample`，再通过 `config set host <host> --node <id>` / `config set model <model> --node <id>`（或 `--cycle`）按节点或管线精确落盘。
+   - **跨宿主 / 多模型路由时**：先运行 `superworker hosts`（或 MCP `word: "hosts"`）轻量探测本机在线宿主与各自 `modelFormat` / `modelExample`；落到具体宿主时，按需运行 `superworker hosts --models <host>` 只向目标宿主定向获取实时模型清单与 `requireExplicitModel` 状态（禁止对全部宿主群发拉取，严禁猜测模型 ID），再通过 `config set host <host> --node <id>` / `config set model <model> --node <id>`（或 `--cycle`）按节点或管线精确落盘。收件方 `requireExplicitModel` 开启时，未指定模型的跨宿主请求会被拒收（`model_required`）。
    - **首次进入工作区建图时**，核对目录特征（例如是否包含代码仓库与构建配置，抑或属于文案、科研或通用办公目录）与 `config describe` 返回的当前配置是否明显错配；若明显错配，向用户提议调整，由用户拍板后执行 `config set` 写入。
    - 若项目需要调整某个未在工作区层显式落盘的旋钮（例如在 demo/快速原型场景下需要切换验证档位），先参考 `config describe` 给出的可选取值与指南说明，只问一次并给出建议，由用户拍板后执行 `config set` 写入 `.superworker/config.json`。**禁止把配置写入项目根的 `AGENTS.md` / `CLAUDE.md`**。
 5. 读图与 cycle 状态：先调用 `dag --help` 确认命令集，再用 `dag list` 看图骨架（默认只列未完成节点，`completed` 历史不在其中——确实要看历史时加 `--all` 或 `--status completed`；或针对具体功能用 `dag search` 合并正则如 `a|b|c` 检索），命中节点后用 `dag info` 查看详情与直接依赖，需要时按路径读 `spec.md`。同时执行 `cycle list` 和 `cycle current`，确认在跑的线；还没有任何线认领的工作会在 `dag list` 行里带 `"unassigned": true` 点名。
@@ -62,7 +62,7 @@ disable-model-invocation: true
 
 ### 第三步：拆活、选路与归线
 
-需求对齐后，把工作拆成具体任务，连同「落笔前压缩」的结果整份呈现给用户一次性确认（价值、拆分/合并、依赖、执行路径、归线、`mode` 与 `weight`）。给出明确选项（如方案 A/B），不要表述为既成事实；用户打断说明讨论未结束，重新确认，不视为默许。
+需求对齐后，把工作拆成具体任务，连同「落笔前压缩」的结果整份呈现给用户一次性确认（价值、拆分/合并、依赖、执行路径、归线、`mode` 与 `weight`）。**涉及跨宿主时，确认项里必须附「节点/线 → 目标宿主 → 模型名称与 ID」分配表，并提示各平台配额彼此独立、未显式指定模型的跨宿主请求会被收件方的 `requireExplicitModel` 拒收。** 给出明确选项（如方案 A/B），不要表述为既成事实；用户打断说明讨论未结束，重新确认，不视为默许。
 
 拆活时核对四件事：
 - **价值**：是否必要，能否带来目标体验。

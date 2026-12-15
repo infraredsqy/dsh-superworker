@@ -4,8 +4,9 @@
  *
  * The symmetry is the point: the Antigravity sidecar publishes a per-process discovery file
  * (atomic write, bearer token, exit cleanup) that this host's adapter reads, and this door is the
- * mirror image — this process publishes `<dshHome>/superworker/doors/<pid>.json`, the sidecar
- * reads it. One instance per process, by the file name: the pid is the door's identity, the
+ * mirror image — this process publishes both its legacy `<dshHome>/superworker/doors/<pid>.json`
+ * and its unified `<home>/.superworker/doors/dsh-<pid>.json`, so the sidecar and any later host
+ * read the same door. One instance per process, by the file name: the pid is the door's identity, the
  * token is minted fresh per start (32 random bytes, compared timing-safe, never shared with the
  * stop bridge and never derived from any host credential), and the listener binds `127.0.0.1` on
  * an ephemeral port — loopback only, because a door that mints sessions is not a service the
@@ -39,18 +40,20 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { unlinkSync } from 'node:fs'
+import { readFileSync, unlinkSync } from 'node:fs'
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { RECORD_DIR_NAME } from 'superworker-core'
+import { RECORD_DIR_NAME, globalDoorPath } from 'superworker-core'
 import {
   canonicalRootOf,
   inboundDoorEnabledOf,
   logLineOf,
   messageOf,
+  modelCatalogOf,
   modelSelectionOf,
   profileNameOf,
+  requireExplicitModelOf,
   subscribeVolatile,
 } from './seams.ts'
 import { dshHomeOf } from './skill-paths.ts'
@@ -59,6 +62,12 @@ import { PANEL_PREF_FIELDS } from './settings-fields.ts'
 
 /** The kind word the discovery file carries: the mirror of the sidecar's own `superworker-sidecar`. */
 export const DOOR_KIND = 'superworker-dsh-door'
+
+/** The kind word a unified-door file carries: one generic shape every host's door shares. */
+export const UNIFIED_DOOR_KIND = 'superworker-door'
+
+/** The host name this door answers with in its own records and answers. */
+export const DOOR_HOST_NAME = 'dsh'
 
 /** The door protocol's version, as the discovery file and every answer carry it. */
 export const DOOR_PROTOCOL_VERSION = '1'
@@ -93,6 +102,23 @@ export interface DoorDiscovery {
   readonly startedAt: string
 }
 
+/**
+ * The unified-door file's content: the same facts in the shared shape — `host` names the host
+ * (`dsh`), the loopback address is its own field, and the kind is the generic door word, so a
+ * future host joins the one directory without this engine knowing its name.
+ */
+export interface UnifiedDoorDiscovery {
+  readonly kind: typeof UNIFIED_DOOR_KIND
+  readonly protocolVersion: typeof DOOR_PROTOCOL_VERSION
+  readonly host: typeof DOOR_HOST_NAME
+  readonly pid: number
+  readonly profile: string
+  readonly address: typeof DOOR_HOST
+  readonly port: number
+  readonly token: string
+  readonly startedAt: string
+}
+
 /** What one knock is judged against: the door's own facts. */
 interface DoorHandle {
   readonly ctx: Context
@@ -101,6 +127,8 @@ interface DoorHandle {
   readonly port: number
   readonly startedAt: string
   readonly startedAtMs: number
+  readonly config: unknown
+  readonly modelsTimeoutMs: number | undefined
 }
 
 /** The discovery file's path: the process's own, by name. */
@@ -108,12 +136,17 @@ export function doorFileOf(dshHome: string = dshHomeOf(), pid: number = process.
   return join(dshHome, ...DOORS_SEGMENTS, `${pid}.json`)
 }
 
+/** The unified-door file's path: `<doors>/dsh-<pid>.json`, beside every other host's door. */
+export function unifiedDoorFileOf(homeDir?: string, pid: number = process.pid): string {
+  return globalDoorPath(DOOR_HOST_NAME, pid, homeDir)
+}
+
 /**
  * Publish the discovery file, atomically: the directory is ensured, the content lands in a
  * side-by-side temp file, and one rename puts it under the door's own name — a reader is never
  * handed a half-written file to parse.
  */
-async function writeDoorFile(file: string, door: DoorDiscovery): Promise<void> {
+async function writeDoorFile(file: string, door: DoorDiscovery | UnifiedDoorDiscovery): Promise<void> {
   await mkdir(dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
   await writeFile(tmp, `${JSON.stringify(door, null, 2)}\n`, 'utf8')
@@ -128,11 +161,11 @@ async function writeDoorFile(file: string, door: DoorDiscovery): Promise<void> {
  * would strand its reader. A file that cannot be read at all is ours by process (we wrote it, and
  * a truncated residue still sits on our name), so it goes too.
  */
-async function removeOwnDoorFile(file: string, token: string): Promise<boolean> {
+async function removeOwnDoorFile(file: string, token: string, kind: string = DOOR_KIND): Promise<boolean> {
   let own = true
   try {
     const parsed = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>
-    own = parsed['pid'] === process.pid && parsed['kind'] === DOOR_KIND && parsed['token'] === token
+    own = parsed['pid'] === process.pid && parsed['kind'] === kind && parsed['token'] === token
   } catch {
     own = true
   }
@@ -145,8 +178,25 @@ async function removeOwnDoorFile(file: string, token: string): Promise<boolean> 
   return true
 }
 
-/** The discovery files this process wrote and has not taken back yet: the exit hook's list. */
-const ownFiles = new Set<string>()
+/** The synchronous twin of the ownership check: the exit hook cannot await a read. */
+function removeOwnDoorFileSync(file: string, token: string, kind: string): void {
+  let own = true
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    own = parsed['pid'] === process.pid && parsed['kind'] === kind && parsed['token'] === token
+  } catch {
+    own = true
+  }
+  if (!own) return
+  try {
+    unlinkSync(file)
+  } catch {
+    /* the discovery file is already gone */
+  }
+}
+
+/** The discovery files this process wrote and has not taken back yet, with the credentials that prove ownership. */
+const ownFiles = new Map<string, { readonly token: string; readonly kind: string }>()
 
 let exitArmed = false
 
@@ -159,12 +209,8 @@ function armExitCleanup(): void {
   if (exitArmed) return
   exitArmed = true
   process.on('exit', () => {
-    for (const file of ownFiles) {
-      try {
-        unlinkSync(file)
-      } catch {
-        /* already taken back by the graceful path */
-      }
+    for (const [file, owner] of ownFiles) {
+      removeOwnDoorFileSync(file, owner.token, owner.kind)
     }
   })
 }
@@ -238,7 +284,10 @@ const badRequest = (code: string): Answer => ({
 })
 
 /** The routes the door carries; anything else is a 404, not a looser match. */
-const DOOR_PATHS = ['/health', '/open'] as const
+const DOOR_PATHS = ['/health', '/models', '/open'] as const
+
+/** The capabilities `/health` advertises: the model listing route this door adds. */
+const DOOR_CAPABILITIES = ['models'] as const
 
 /** One non-empty string field off a parsed body, or `undefined` when the body does not carry one. */
 function fieldOf(body: Record<string, unknown>, key: string): string | undefined {
@@ -270,6 +319,15 @@ async function doorOpen(handle: DoorHandle, body: Record<string, unknown>): Prom
   const model = body['model']
   if (cwd === undefined || prompt === undefined || (model !== undefined && typeof model !== 'string')) {
     return badRequest('invalid_body')
+  }
+  /* The shape is valid, the policy comes next and the workspace is checked last: an external open
+   * that names no model is refused by name before any tree is read or any session is minted, so a
+   * foreign host can never quietly fall back to this machine's default model. */
+  if (requireExplicitModelOf(handle.config) && (typeof model !== 'string' || model.trim().length === 0)) {
+    return refusedAnswer(
+      'model_required',
+      'this host requires an explicit model on opens through the inbound door; name the model to run on, or turn requireExplicitModel off on the receiving host',
+    )
   }
   const root = await canonicalRootOf(cwd)
   let recordDir
@@ -318,15 +376,29 @@ async function handleDoorCall(
           : undefined
     return carried({
       kind: DOOR_KIND,
-      host: 'dsh',
+      host: DOOR_HOST_NAME,
       modelFormat: '<provider>/<model>',
       modelExample: 'zhipu/glm-5.3-flash',
       ...(defaultModel === undefined ? {} : { defaultModel }),
+      capabilities: [...DOOR_CAPABILITIES],
+      requireExplicitModel: requireExplicitModelOf(handle.config),
       pid: process.pid,
       profile: handle.profile,
       port: handle.port,
       startedAt: handle.startedAt,
       uptimeMs: Date.now() - handle.startedAtMs,
+    })
+  }
+  if (path === '/models') {
+    if (method !== 'GET') {
+      return { status: 405, body: { ok: false, protocolVersion: DOOR_PROTOCOL_VERSION, code: 'method_not_allowed' } }
+    }
+    const catalog = await modelCatalogOf(handle.ctx, { ...(handle.modelsTimeoutMs === undefined ? {} : { timeoutMs: handle.modelsTimeoutMs }) })
+    return carried({
+      host: DOOR_HOST_NAME,
+      defaultModel: catalog.defaultModel,
+      models: catalog.models,
+      complete: catalog.complete,
     })
   }
   if (method !== 'POST') {
@@ -345,13 +417,14 @@ async function handleDoorCall(
   return { status: 404, body: { ok: false, protocolVersion: DOOR_PROTOCOL_VERSION, code: 'no_such_path' } }
 }
 
-/** The one door this process carries: one pid, one file, one listener. */
+/** The one door this process carries: one pid, two discovery files (the unified one and the legacy one), one listener. */
 interface ActiveDoor {
   readonly server: Server
   readonly token: string
   readonly profile: string
   readonly port: number
   readonly file: string
+  readonly unifiedFile: string
   readonly startedAt: string
   readonly startedAtMs: number
 }
@@ -377,7 +450,13 @@ function enqueue(step: () => Promise<void>): Promise<void> {
  * throws: the switch's caller logs the line and the door stays closed, to be opened by the next
  * toggle rather than by a half-alive listener.
  */
-async function openDoor(ctx: Context): Promise<void> {
+async function openDoor(
+  ctx: Context,
+  config: unknown,
+  deps: InboundDoorDeps,
+  file: string,
+  unifiedFile: string,
+): Promise<void> {
   if (active !== undefined) return
   const token = randomBytes(32).toString('base64url')
   const profile = profileNameOf(ctx)
@@ -406,8 +485,7 @@ async function openDoor(ctx: Context): Promise<void> {
   })
   const address = server.address()
   const port = typeof address === 'object' && address !== null ? address.port : 0
-  const file = doorFileOf()
-  handle = { ctx, token, profile, port, startedAt, startedAtMs }
+  handle = { ctx, token, profile, port, startedAt, startedAtMs, config, modelsTimeoutMs: deps.modelsTimeoutMs }
   const discovery: DoorDiscovery = {
     kind: DOOR_KIND,
     protocolVersion: DOOR_PROTOCOL_VERSION,
@@ -418,35 +496,57 @@ async function openDoor(ctx: Context): Promise<void> {
     token,
     startedAt,
   }
+  const unifiedDiscovery: UnifiedDoorDiscovery = {
+    kind: UNIFIED_DOOR_KIND,
+    protocolVersion: DOOR_PROTOCOL_VERSION,
+    host: DOOR_HOST_NAME,
+    pid: process.pid,
+    profile,
+    address: DOOR_HOST,
+    port,
+    token,
+    startedAt,
+  }
+  const written: Array<{ readonly file: string; readonly kind: string }> = []
   try {
     await writeDoorFile(file, discovery)
+    written.push({ file, kind: DOOR_KIND })
+    await writeDoorFile(unifiedFile, unifiedDiscovery)
+    written.push({ file: unifiedFile, kind: UNIFIED_DOOR_KIND })
   } catch (error) {
     server.close()
-    throw new Error(`the inbound door discovery file at ${file} could not be written: ${messageOf(error)}`)
+    for (const entry of written) await removeOwnDoorFile(entry.file, token, entry.kind)
+    throw new Error(`the inbound door discovery files at ${file} and ${unifiedFile} could not be written: ${messageOf(error)}`)
   }
-  active = { server, token, profile, port, file, startedAt, startedAtMs }
-  ownFiles.add(file)
+  active = { server, token, profile, port, file, unifiedFile, startedAt, startedAtMs }
+  ownFiles.set(file, { token, kind: DOOR_KIND })
+  ownFiles.set(unifiedFile, { token, kind: UNIFIED_DOOR_KIND })
   armExitCleanup()
   server.unref()
-  logLineOf(ctx, 'info', `inbound door listening on ${DOOR_HOST}:${port} (profile ${profile}), discovery at ${file}`)
+  logLineOf(ctx, 'info', `inbound door listening on ${DOOR_HOST}:${port} (profile ${profile}), discovery at ${file} and ${unifiedFile}`)
 }
 
 /**
- * Take the door down: close the listener, take this process's own discovery file back (a foreign
- * file under our name is left and named in one warn line), and retire the sessions table — the
- * next start is a new door life.
+ * Take the door down: close the listener, take this process's own discovery files back from both
+ * locations (a foreign file under our name is left and named in one warn line), and retire the
+ * sessions table — the next start is a new door life.
  */
 async function closeDoor(ctx: Context): Promise<void> {
   const held = active
   active = undefined
   if (held === undefined) return
   held.server.close()
-  ownFiles.delete(held.file)
-  const removed = await removeOwnDoorFile(held.file, held.token)
-  if (!removed) {
-    logLineOf(ctx, 'warn', `the file at ${held.file} no longer names this door's own discovery and was left in place`)
+  for (const entry of [
+    { file: held.file, kind: DOOR_KIND },
+    { file: held.unifiedFile, kind: UNIFIED_DOOR_KIND },
+  ]) {
+    ownFiles.delete(entry.file)
+    const removed = await removeOwnDoorFile(entry.file, held.token, entry.kind)
+    if (!removed) {
+      logLineOf(ctx, 'warn', `the file at ${entry.file} no longer names this door's own discovery and was left in place`)
+    }
   }
-  logLineOf(ctx, 'info', `inbound door closed (port ${held.port}); discovery at ${held.file} taken back`)
+  logLineOf(ctx, 'info', `inbound door closed (port ${held.port}); discovery at ${held.file} and ${held.unifiedFile} taken back`)
 }
 
 /** What installing the door hands back: the readings a caller (and a test) takes, and the undo. */
@@ -457,6 +557,8 @@ export interface InstalledInboundDoor {
   readonly tokenOf: () => string | undefined
   /** The discovery file's path, `undefined` while it is closed. */
   readonly fileOf: () => string | undefined
+  /** The unified-door file's path (`<doors>/dsh-<pid>.json`), `undefined` while it is closed. */
+  readonly unifiedFileOf: () => string | undefined
   /** Give this install's want back; the shared door closes when the last want is gone. */
   readonly dispose: () => void
 }
@@ -468,6 +570,8 @@ export const DEFAULT_DOOR_POLL_MS = 2_000
 export interface InboundDoorDeps {
   /** How often the install re-reads the line's switch. Absent is {@link DEFAULT_DOOR_POLL_MS}. */
   readonly pollIntervalMs?: number
+  /** The total time a `GET /models` query waits before answering `complete: false`. Absent is the host's own 6 s. */
+  readonly modelsTimeoutMs?: number
 }
 
 /**
@@ -484,12 +588,17 @@ export interface InboundDoorDeps {
  * A flip becomes live within one interval; a timer this cheap is not a second door.
  */
 export function installInboundDoor(ctx: Context, config?: unknown, deps: InboundDoorDeps = {}): InstalledInboundDoor {
+  /* Both discovery paths are settled when the switch is armed, not when the asynchronous start
+   * reaches its write: the environment a test pinned for this install stays the one the files land
+   * under even if the test's after-hook has already put the machine's switches back by then. */
+  const legacyFile = doorFileOf()
+  const unifiedFile = unifiedDoorFileOf()
   let counted = false
   const settle = (wanted: boolean): void => {
     if (wanted && !counted) {
       counted = true
       holders += 1
-      void enqueue(() => openDoor(ctx)).catch((error: unknown) => {
+      void enqueue(() => openDoor(ctx, config, deps, legacyFile, unifiedFile)).catch((error: unknown) => {
         logLineOf(ctx, 'warn', `the inbound door did not come up: ${messageOf(error)}`)
       })
       return
@@ -516,6 +625,7 @@ export function installInboundDoor(ctx: Context, config?: unknown, deps: Inbound
     portOf: () => active?.port,
     tokenOf: () => active?.token,
     fileOf: () => active?.file,
+    unifiedFileOf: () => active?.unifiedFile,
     dispose: () => {
       clearInterval(timer)
       if (typeof offVolatile === 'function') offVolatile()

@@ -101,8 +101,10 @@ function New-TestbedProfile {
   param([Parameter(Mandatory=$true)][string]$TestbedHome, [Parameter(Mandatory=$true)][string]$Profile, [string]$DshCmd = 'dsh')
   $profileDir = Join-Path $TestbedHome ('profiles\' + $Profile)
   $previous = $env:DSH_HOME
+  $previousSuperworkerHome = $env:SUPERWORKER_HOME_DIR
   try {
     $env:DSH_HOME = $TestbedHome
+    $env:SUPERWORKER_HOME_DIR = $TestbedHome
     $dump = & $DshCmd $Profile --from-default-profile web --dump-config 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "profile creation failed: $dump" }
     if (-not (Test-Path -LiteralPath $profileDir)) { throw "profile directory was not created: $profileDir" }
@@ -122,7 +124,10 @@ function New-TestbedProfile {
     if ($after -notmatch 'compression: none') { throw 'profile patch did not compose compression: none' }
     if ($after -notmatch "root: !!js dshHomePath\('sessions'\)") { throw 'profile patch dropped the session root' }
     return $profileDir
-  } finally { $env:DSH_HOME = $previous }
+  } finally {
+    $env:DSH_HOME = $previous
+    $env:SUPERWORKER_HOME_DIR = $previousSuperworkerHome
+  }
 }
 
 # Whether the entries a config row points at exist on disk: resolve the package named by the row's
@@ -289,9 +294,11 @@ function Install-TestbedPlugin {
   $PluginId = ''
 
   $previous = $env:DSH_HOME
+  $previousSuperworkerHome = $env:SUPERWORKER_HOME_DIR
   $started = Get-Date
   try {
     $env:DSH_HOME = $TestbedHome
+    $env:SUPERWORKER_HOME_DIR = $TestbedHome
     $install = & $DshCmd plugin --profile $Profile add $PluginPath 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "plugin install failed (exit $LASTEXITCODE): $install" }
 
@@ -340,7 +347,10 @@ function Install-TestbedPlugin {
         throw "the config row names '$PluginName' but its entry '$($entry.spec)' does not resolve to a file on disk (path='$($entry.path)' error='$($entry.error)')"
       }
     }
-  } finally { $env:DSH_HOME = $previous }
+  } finally {
+    $env:DSH_HOME = $previous
+    $env:SUPERWORKER_HOME_DIR = $previousSuperworkerHome
+  }
   $elapsed = [math]::Round(((Get-Date) - $started).TotalSeconds, 2)
 
   $reading = [ordered]@{
@@ -402,10 +412,15 @@ function Start-TestbedInstance {
   $launcherPath = Join-Path $Root ('logs\start-' + $Profile + '.cmd')
   $launcher = @(
     'rem Launcher written by the testbed provisioner.',
-    'rem It pins the isolated home and gives all three streams a file or NUL, so a long-lived',
+    'rem It pins the isolated DSH and superworker homes and gives all three streams a file or NUL, so a long-lived',
     'rem instance never holds a handle that belongs to whoever started it.',
     '@echo off',
     ('set "DSH_HOME=' + $TestbedHome + '"'),
+    ('set "SUPERWORKER_HOME_DIR=' + $TestbedHome + '"'),
+    'set "SW_DOORS_DIR="',
+    'set "SW_DSH_DOORS_DIR="',
+    'set "SW_DSH_DOOR_FILE="',
+    'set "SW_SIDECAR_DISCOVERY_FILE="',
     ($command + ' > "' + $out + '" 2> "' + $err + '" < NUL')
   ) -join "`n"
   Write-TextFile -Path $launcherPath -Text ($launcher + "`n")
@@ -413,7 +428,7 @@ function Start-TestbedInstance {
   $proc = Start-Process -FilePath $launcherPath -WindowStyle Hidden -PassThru
   Write-TextFile -Path (Join-Path $Root 'logs\instance.pid') -Text ($proc.Id.ToString() + "`n")
   Write-TextFile -Path (Join-Path $Root 'logs\instance-launch.txt') -Text (
-    "startedAt=$([DateTime]::UtcNow.ToString('o'))`nlauncherPid=$($proc.Id)`nlauncher=$launcherPath`nDSH_HOME=$TestbedHome`ncommand=$command`n")
+    "startedAt=$([DateTime]::UtcNow.ToString('o'))`nlauncherPid=$($proc.Id)`nlauncher=$launcherPath`nDSH_HOME=$TestbedHome`nSUPERWORKER_HOME_DIR=$TestbedHome`ncommand=$command`n")
   return $proc.Id
 }
 

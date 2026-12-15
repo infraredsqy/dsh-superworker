@@ -168,6 +168,8 @@ export const zh = {
   'settings.advanced.group.interop': '跨宿主协同',
   'settings.interop.inbound.name': '本机跨宿主协同',
   'settings.interop.inbound.desc': '允许本机其他 Superworker 宿主通过回环门协同派发与接力节点',
+  'settings.interop.requireModel.name': '跨宿主请求必须指定模型',
+  'settings.interop.requireModel.desc': '外部宿主未指定模型即拒收（model_required），不悄悄回落到本机默认模型',
   'settings.cap.label': '包含能力',
   'settings.cap.tab': '面板页',
   'settings.cap.skills': '技能',

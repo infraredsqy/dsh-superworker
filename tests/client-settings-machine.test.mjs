@@ -62,6 +62,7 @@ function fakeSource() {
       guideSeen: true,
       guideVersions: { core: 2 },
       inboundDoor: true,
+      requireExplicitModel: true,
     },
     status: 'ready',
     settled: true,
@@ -536,7 +537,7 @@ test('settings renders sticky token bar when connected and shows experimental/up
   }
 })
 
-test('settings renders cross-host interop switch (default on, experimental) and writes inboundDoor on toggle', { skip: bundleSkip }, async () => {
+test('settings renders cross-host interop module (default on, experimental, expandable) and writes its two switches', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
     const groups = [...mounted.holder.querySelectorAll('.superworker-settings-adv-group')].map((el) => el.textContent)
@@ -549,10 +550,38 @@ test('settings renders cross-host interop switch (default on, experimental) and 
     assert.notEqual(sw, null)
     assert.equal(sw.getAttribute('aria-checked'), 'true')
 
+    assert.equal(interop.querySelector('.superworker-settings-mod-chevbtn')?.disabled, false, 'the interop module is expandable')
+    assert.equal(interop.querySelector('.superworker-settings-mod-body'), null, 'collapsed until asked')
+    await mounted.act(async () => { interop.querySelector('.superworker-settings-mod-head').click() })
+    await mounted.settle()
+    const body = interop.querySelector('.superworker-settings-mod-body')
+    assert.notEqual(body, null)
+    const subSwitch = body.querySelector('.superworker-settings-switch')
+    assert.notEqual(subSwitch, null, 'the expanded module carries the requireExplicitModel switch')
+    assert.equal(subSwitch.getAttribute('aria-checked'), 'true')
+    assert.equal(subSwitch.disabled, false)
+    assert.equal(body.textContent.includes(t('settings.interop.requireModel.name')), true)
+
+    await mounted.act(async () => { subSwitch.click() })
+    await mounted.settle()
+    assert.equal(mounted.source.getSnapshot().prefs.requireExplicitModel, false)
+
     await mounted.act(async () => { sw.click() })
     await mounted.settle()
     assert.equal(sw.getAttribute('aria-checked'), 'false')
     assert.equal(mounted.source.getSnapshot().prefs.inboundDoor, false)
+    assert.notEqual(body.querySelector('.superworker-settings-switch'), null, 'the child stays visible when the door is off')
+    assert.equal(body.querySelector('.superworker-settings-switch').disabled, true, 'the child grays out while the door is off')
+
+    const resetBtn = [...mounted.holder.querySelectorAll('.superworker-settings-reset')]
+      .find((btn) => btn.textContent === t('settings.advanced.reset'))
+    await mounted.act(async () => { resetBtn.click() })
+    await mounted.settle()
+    const confirmReset = mounted.holder.querySelector('.superworker-settings-btn-primary')
+    await mounted.act(async () => { confirmReset.click() })
+    await mounted.settle()
+    assert.equal(mounted.source.getSnapshot().prefs.inboundDoor, true, 'reset restores the door default')
+    assert.equal(mounted.source.getSnapshot().prefs.requireExplicitModel, true, 'reset restores the child switch default')
   } finally {
     await mounted.unmount()
   }

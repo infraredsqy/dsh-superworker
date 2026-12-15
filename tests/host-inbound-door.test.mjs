@@ -15,8 +15,22 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loopbackRequest } from '../src/host/antigravity-adapter/machine.ts'
-import { DOOR_HOST, DOOR_KIND, DOOR_PROTOCOL_VERSION, doorFileOf, installInboundDoor } from '../src/host/inbound-door.ts'
-import { DEFAULT_PROFILE_NAME, inboundDoorEnabledOf, profileNameOf } from '../src/host/seams.ts'
+import {
+  DOOR_HOST,
+  DOOR_HOST_NAME,
+  DOOR_KIND,
+  DOOR_PROTOCOL_VERSION,
+  UNIFIED_DOOR_KIND,
+  doorFileOf,
+  installInboundDoor,
+  unifiedDoorFileOf,
+} from '../src/host/inbound-door.ts'
+import {
+  DEFAULT_PROFILE_NAME,
+  inboundDoorEnabledOf,
+  profileNameOf,
+  requireExplicitModelOf,
+} from '../src/host/seams.ts'
 import { PANEL_PREF_FIELDS } from '../src/host/settings-fields.ts'
 import { RECORD_DIR_NAME } from 'superworker-core'
 import { fakeAgents } from './helpers/agents-registry.mjs'
@@ -41,7 +55,7 @@ function rigWorkspace({ record = true } = {}) {
  * every attach, and the profile context a real host provides (off when the case wants a host that
  * carries none).
  */
-function doorContext({ profile, agents = fakeAgents(), workspace = true } = {}) {
+function doorContext({ profile, agents = fakeAgents(), workspace = true, services = {} } = {}) {
   const attached = []
   const { ctx } = fakeContext({
     sessions: false,
@@ -60,24 +74,28 @@ function doorContext({ profile, agents = fakeAgents(), workspace = true } = {}) 
           }
         : {}),
       ...(profile === undefined ? {} : { profileContext: { name: profile } }),
+      ...services,
     },
   })
   return { ctx, agents, attached }
 }
 
 /** Arm the door and wait for the two facts that make it real: the port is bound, the file is published. */
-async function armedDoor(ctx, config) {
-  const door = installInboundDoor(ctx, config)
+async function armedDoor(ctx, config, deps = undefined) {
+  const door = installInboundDoor(ctx, config, deps)
   await until(() => door.portOf() !== undefined, 'the door came up')
   const file = doorFileOf()
+  const unifiedFile = unifiedDoorFileOf()
   await until(() => existsSync(file), 'the discovery file was published')
-  return { door, file, port: door.portOf() }
+  await until(() => existsSync(unifiedFile), 'the unified door file was published')
+  return { door, file, unifiedFile, port: door.portOf() }
 }
 
 /** Take the door down through the graceful path, and wait for the file to be gone. */
 async function disarmDoor(door, file) {
   door.dispose()
   await until(() => !existsSync(file), 'the discovery file was taken back')
+  await until(() => !existsSync(unifiedDoorFileOf()), 'the unified door file was taken back')
 }
 
 /** One knock on the door, with whatever the case names. */
@@ -110,6 +128,17 @@ test('The inbound door switch reads loosely: explicit false closes it, missing/u
   assert.equal(inboundDoorEnabledOf({ [PANEL_PREF_FIELDS.inboundDoor]: 1 }), true, 'a non-boolean falls back to factory true')
 })
 
+test('The requireExplicitModel switch reads loosely: any value but false keeps the safe factory true', () => {
+  assert.equal(requireExplicitModelOf(undefined), true)
+  assert.equal(requireExplicitModelOf(null), true)
+  assert.equal(requireExplicitModelOf({}), true)
+  assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: false }), false)
+  assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: true }), true)
+  assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: { get: () => false } }), false)
+  assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: 'off' }), true, 'a broken value falls back to the safe factory true')
+  assert.equal(requireExplicitModelOf({ [PANEL_PREF_FIELDS.requireExplicitModel]: 0 }), true)
+})
+
 test('Explicit false arms nothing: no listener, no token, no discovery file', async () => {
   for (const config of [{ [PANEL_PREF_FIELDS.inboundDoor]: false }, { [PANEL_PREF_FIELDS.inboundDoor]: { get: () => false } }]) {
     const { ctx } = doorContext()
@@ -119,6 +148,7 @@ test('Explicit false arms nothing: no listener, no token, no discovery file', as
       assert.equal(door.tokenOf(), undefined, 'no credential is minted')
       assert.equal(door.fileOf(), undefined, 'no discovery file is claimed')
       assert.equal(existsSync(doorFileOf()), false, 'nothing was published to the doors directory')
+      assert.equal(existsSync(unifiedDoorFileOf()), false, 'nothing was published to the unified directory')
     } finally {
       door.dispose()
     }
@@ -227,7 +257,7 @@ test('The profile a door-less host answers is the deployment-neutral default', (
 
 test('The discovery file carries exactly the contract: kind, protocolVersion, pid, profile, port, host, token, startedAt', async () => {
   const rig = doorContext({ profile: 'web' })
-  const { door, file } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  const { door, file, unifiedFile } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
   try {
     const discovery = discoveryOf(file)
     assert.deepEqual(
@@ -245,6 +275,23 @@ test('The discovery file carries exactly the contract: kind, protocolVersion, pi
     assert.match(discovery.startedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/, 'the startedAt is the seconds shape the contract pins')
     const dir = join(pinned.home, 'superworker', 'doors')
     assert.deepEqual(readdirSync(dir).sort(), [`${process.pid}.json`], 'the publish leaves no temp residue and no neighbor behind')
+
+    const unified = discoveryOf(unifiedFile)
+    assert.deepEqual(
+      Object.keys(unified).sort(),
+      ['address', 'host', 'kind', 'pid', 'port', 'profile', 'protocolVersion', 'startedAt', 'token'].sort(),
+      'the unified form carries the shared shape and nothing else',
+    )
+    assert.equal(unified.kind, UNIFIED_DOOR_KIND)
+    assert.equal(unified.protocolVersion, DOOR_PROTOCOL_VERSION)
+    assert.equal(unified.host, DOOR_HOST_NAME, 'the unified form names the host, not its loopback address')
+    assert.equal(unified.address, DOOR_HOST, 'the listen address has its own field')
+    assert.equal(unified.pid, process.pid)
+    assert.equal(unified.profile, 'web')
+    assert.equal(unified.port, door.portOf())
+    assert.equal(unified.token, discovery.token, 'both writes carry the same credential')
+    const unifiedDir = join(pinned.home, '.superworker', 'doors')
+    assert.deepEqual(readdirSync(unifiedDir).sort(), [`${DOOR_HOST_NAME}-${process.pid}.json`], 'the unified publish leaves no temp residue')
     await disarmDoor(door, file)
   } finally {
     door.dispose()
@@ -253,14 +300,20 @@ test('The discovery file carries exactly the contract: kind, protocolVersion, pi
 
 test('The door tolerates neighbors and zombies in the doors directory, and takes only its own file back', async () => {
   const doorsDir = join(pinned.home, 'superworker', 'doors')
+  const unifiedDir = join(pinned.home, '.superworker', 'doors')
   mkdirSync(doorsDir, { recursive: true })
+  mkdirSync(unifiedDir, { recursive: true })
   const neighbor = join(doorsDir, '99999.json')
   const zombie = join(doorsDir, '12345.json')
+  const unifiedNeighbor = join(unifiedDir, 'zcode-99999.json')
   writeFileSync(neighbor, JSON.stringify({ kind: DOOR_KIND, pid: 99999, port: 1, token: 'x'.repeat(32) }))
   writeFileSync(zombie, '{ not json at all')
+  writeFileSync(unifiedNeighbor, JSON.stringify({ kind: UNIFIED_DOOR_KIND, host: 'zcode', pid: 99999, port: 1, token: 'z'.repeat(32) }))
   /* A foreign claim on this process's own file name: the close must not take it back by name alone. */
   const foreignAtOwnName = doorFileOf()
   writeFileSync(foreignAtOwnName, JSON.stringify({ kind: DOOR_KIND, pid: 424242, port: 2, token: 'y'.repeat(32) }))
+  const foreignAtUnifiedName = unifiedDoorFileOf()
+  writeFileSync(foreignAtUnifiedName, JSON.stringify({ kind: UNIFIED_DOOR_KIND, host: DOOR_HOST_NAME, pid: 424242, port: 2, token: 'q'.repeat(32) }))
 
   const rig = doorContext()
   const { door } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
@@ -268,28 +321,38 @@ test('The door tolerates neighbors and zombies in the doors directory, and takes
     const ours = discoveryOf(foreignAtOwnName)
     assert.equal(ours.pid, process.pid, 'starting the door published over the foreign claim with its own file')
     assert.deepEqual(readdirSync(doorsDir).sort(), [`${process.pid}.json`, '12345.json', '99999.json'].sort(), 'the neighbors survive the publish')
+    const unifiedOurs = discoveryOf(foreignAtUnifiedName)
+    assert.equal(unifiedOurs.pid, process.pid, 'the unified file also overwrote the foreign claim')
+    assert.deepEqual(
+      readdirSync(unifiedDir).sort(),
+      [`${DOOR_HOST_NAME}-${process.pid}.json`, 'zcode-99999.json'].sort(),
+      'a unified neighbor survives the publish',
+    )
   } finally {
     door.dispose()
   }
   await until(() => !existsSync(foreignAtOwnName), 'the door took its own file back on close')
+  await until(() => !existsSync(foreignAtUnifiedName), 'the door took its own unified file back on close')
   assert.equal(existsSync(neighbor), true, 'a live neighbor is not this door\'s to take back')
   assert.equal(existsSync(zombie), true, 'a zombie residue is the reader\'s own pid check to skip, not this door\'s to sweep')
+  assert.equal(existsSync(unifiedNeighbor), true, 'a unified neighbor is not this door\'s to take back either')
   rmSync(neighbor, { force: true })
   rmSync(zombie, { force: true })
+  rmSync(unifiedNeighbor, { force: true })
 })
 
 /* ── auth: the first gate on every route ── */
 
 test('Every route demands the bearer token, health included, and a wrong one learns nothing', async () => {
   const rig = doorContext()
-  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true }, { modelsTimeoutMs: 500 })
   try {
     const token = discoveryOf(file).token
-    for (const path of ['/health', '/open', '/wake', '/status', '/stop', '/usage']) {
-      const missing = await knock(port, path, { method: path === '/health' ? 'GET' : 'POST', body: {} })
+    for (const path of ['/health', '/models', '/open', '/wake', '/status', '/stop', '/usage']) {
+      const missing = await knock(port, path, { method: path === '/health' || path === '/models' ? 'GET' : 'POST', body: {} })
       assert.equal(missing.status, 401, `${path} refuses a knock with no credential`)
       assert.equal(envelopeOf(missing).ok, false)
-      const wrong = await knock(port, path, { token: 'not-the-minted-token', method: path === '/health' ? 'GET' : 'POST', body: {} })
+      const wrong = await knock(port, path, { token: 'not-the-minted-token', method: path === '/health' || path === '/models' ? 'GET' : 'POST', body: {} })
       assert.equal(wrong.status, 401, `${path} refuses a knock with the wrong credential`)
     }
     const notBearer = await loopbackRequest(`http://127.0.0.1:${port}/health`, { headers: { authorization: `Basic ${token}` } })
@@ -315,6 +378,8 @@ test('health answers the door itself: ok, the file\'s pid, the profile, the port
     assert.equal(envelope.profile, 'web')
     assert.equal(envelope.port, port)
     assert.ok(envelope.uptimeMs >= 0)
+    assert.deepEqual(envelope.capabilities, ['models'], 'health advertises the model listing capability')
+    assert.equal(envelope.requireExplicitModel, true, 'the explicit-model switch defaults on in health')
     const wrongMethod = await knock(port, '/health', { token, method: 'POST' })
     assert.equal(wrongMethod.status, 405, 'health is the one GET; POSTing it is a method refusal')
     await disarmDoor(door, file)
@@ -333,6 +398,8 @@ test('A knock that is not one is answered for what it is, and none of them mint 
     assert.equal(noSuchPath.status, 404, 'the door answers its own routes, not a stranger\'s spelling')
     const wrongVerbMethod = await knock(port, '/open', { token, method: 'GET' })
     assert.equal(wrongVerbMethod.status, 405, 'the verbs are POST-only')
+    const wrongModelsMethod = await knock(port, '/models', { token, method: 'POST', body: {} })
+    assert.equal(wrongModelsMethod.status, 405, 'models is the second GET; POSTing it is a method refusal')
     const badJson = await knock(port, '/open', { token, method: 'POST', body: '{not json' })
     assert.equal(badJson.status, 400)
     assert.equal(envelopeOf(badJson).code, 'invalid_json')
@@ -389,7 +456,7 @@ test('open refuses a workspace that holds no record directory, and opens nothing
   const workspace = rigWorkspace({ record: false })
   try {
     const token = discoveryOf(file).token
-    const answer = await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction' } })
+    const answer = await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction', model: 'prov/model-x' } })
     assert.equal(answer.status, 200, 'the refusal is an answer, not a transport fault')
     const envelope = envelopeOf(answer)
     assert.equal(envelope.ok, false)
@@ -411,7 +478,7 @@ test('open refuses when the host exposes no session side, naming the reason', as
   const workspace = rigWorkspace()
   try {
     const token = discoveryOf(file).token
-    const answer = await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction' } })
+    const answer = await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction', model: 'prov/model-x' } })
     const envelope = envelopeOf(answer)
     assert.equal(envelope.ok, false)
     assert.equal(envelope.code, 'open_failed')
@@ -449,7 +516,7 @@ test('GET /health reports DSH host capability metadata and removed verbs return 
 
 test('close leaves the discovery file in place when its token no longer matches this door', async () => {
   const rig = doorContext()
-  const { door, file } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  const { door, file, unifiedFile } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
   try {
     const original = discoveryOf(file)
     const rotated = { ...original, token: `${original.token}-rotated` }
@@ -461,8 +528,204 @@ test('close leaves the discovery file in place when its token no longer matches 
     await new Promise((resolve) => setTimeout(resolve, 40))
     assert.equal(existsSync(file), true, 'a door file rewritten with another token is not deleted')
     assert.equal(discoveryOf(file).token, rotated.token)
+    assert.equal(existsSync(unifiedFile), false, 'the untouched unified file is still this door\'s to take back')
   } finally {
     door.dispose()
     rmSync(file, { force: true })
+    rmSync(unifiedFile, { force: true })
+  }
+})
+
+test('close leaves a unified file rewritten with another token in place', async () => {
+  const rig = doorContext()
+  const { door, file, unifiedFile } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  try {
+    const original = discoveryOf(unifiedFile)
+    const rotated = { ...original, token: `${original.token}-rotated` }
+    writeFileSync(unifiedFile, `${JSON.stringify(rotated, null, 2)}\n`, 'utf8')
+
+    door.dispose()
+    await until(() => door.portOf() === undefined, 'the door closed its listener')
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.equal(existsSync(unifiedFile), true, 'a unified file rewritten with another token is not deleted')
+    assert.equal(discoveryOf(unifiedFile).token, rotated.token)
+    assert.equal(existsSync(file), false, 'the legacy file was still this door\'s and was taken back')
+  } finally {
+    door.dispose()
+    rmSync(file, { force: true })
+    rmSync(unifiedFile, { force: true })
+  }
+})
+
+/* ── GET /models: the live model catalog, bounded and independent of /health ── */
+
+test('GET /models reads every provider concurrently and answers defaultModel, models and complete', async () => {
+  let started = 0
+  let release
+  const bothStarted = new Promise((resolve) => { release = resolve })
+  const llm = {
+    listProviders: () => [{ id: 'zai', name: 'Z.ai' }, { id: 'google', name: 'Google' }],
+    listModels: async (provider) => {
+      started += 1
+      if (started === 2) release()
+      await bothStarted
+      return provider === 'zai'
+        ? [{ id: 'glm-5.4', name: 'GLM-5.4' }]
+        : [{ id: 'flash', name: 'Flash-Lite' }]
+    },
+  }
+  const agentDefaultModel = { currentSelection: () => ({ provider: 'zai', model: 'glm-5.4' }) }
+  const rig = doorContext({ services: { llm, agentDefaultModel } })
+  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true }, { modelsTimeoutMs: 500 })
+  try {
+    const token = discoveryOf(file).token
+    const answer = await knock(port, '/models', { token, method: 'GET' })
+    assert.equal(answer.status, 200)
+    const envelope = envelopeOf(answer)
+    assert.equal(envelope.ok, true)
+    assert.equal(envelope.host, 'dsh')
+    assert.deepEqual(envelope.defaultModel, { id: 'zai/glm-5.4', label: 'GLM-5.4' })
+    assert.deepEqual(envelope.models, [
+      { id: 'zai/glm-5.4', label: 'GLM-5.4', group: 'Z.ai' },
+      { id: 'google/flash', label: 'Flash-Lite', group: 'Google' },
+    ])
+    assert.equal(envelope.complete, true, 'both providers started before either finished')
+    assert.equal(started, 2)
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+  }
+})
+
+test('GET /models marks complete false when a provider throws, while keeping the answering providers', async () => {
+  const llm = {
+    listProviders: () => [{ id: 'zai', name: 'Z.ai' }, { id: 'dead', name: 'Down' }],
+    listModels: async (provider) => {
+      if (provider === 'dead') throw new Error('no credential')
+      return [{ id: 'glm-5.4', name: 'GLM-5.4' }]
+    },
+  }
+  const rig = doorContext({ services: { llm } })
+  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
+  try {
+    const token = discoveryOf(file).token
+    const envelope = envelopeOf(await knock(port, '/models', { token, method: 'GET' }))
+    assert.equal(envelope.ok, true)
+    assert.equal(envelope.complete, false, 'a provider that threw makes the listing incomplete')
+    assert.deepEqual(envelope.models, [{ id: 'zai/glm-5.4', label: 'GLM-5.4', group: 'Z.ai' }])
+    assert.equal(envelope.defaultModel, null, 'no default selection is stated as null')
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+  }
+})
+
+test('GET /models treats an empty provider list as success and cuts a hung provider at the configured timeout', async () => {
+  let hang = true
+  const llm = {
+    listProviders: () => [{ id: 'empty', name: 'Empty' }, { id: 'slow', name: 'Slow' }],
+    listModels: (provider) => {
+      if (provider === 'empty') return Promise.resolve([])
+      return hang ? new Promise(() => undefined) : Promise.resolve([{ id: 'late', name: 'Late' }])
+    },
+  }
+  const rig = doorContext({ services: { llm } })
+  const door = installInboundDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true }, { modelsTimeoutMs: 30 })
+  try {
+    await until(() => door.portOf() !== undefined, 'the door came up')
+    const file = doorFileOf()
+    await until(() => existsSync(file), 'the discovery file was published')
+    const token = discoveryOf(file).token
+    const start = Date.now()
+    const envelope = envelopeOf(await knock(door.portOf(), '/models', { token, method: 'GET' }))
+    const elapsed = Date.now() - start
+    assert.equal(envelope.ok, true)
+    assert.equal(envelope.complete, false, 'the hung provider makes the listing incomplete')
+    assert.deepEqual(envelope.models, [], 'the empty list contributed nothing and the hung provider was cut')
+    assert.ok(elapsed < 1000, `the answer came at the configured timeout, not a stray wait (${elapsed}ms)`)
+
+    hang = false
+    const healthy = envelopeOf(await knock(door.portOf(), '/models', { token, method: 'GET' }))
+    assert.equal(healthy.complete, true)
+    assert.deepEqual(healthy.models, [{ id: 'slow/late', label: 'Late', group: 'Slow' }])
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+  }
+})
+
+/* ── requireExplicitModel: policy gate on external POST /open only ── */
+
+test('POST /open refuses a missing or blank model with model_required before the workspace gate, and hot-closes to pass', async () => {
+  let requireOn = true
+  const config = {
+    [PANEL_PREF_FIELDS.inboundDoor]: true,
+    [PANEL_PREF_FIELDS.requireExplicitModel]: { get: () => requireOn },
+  }
+  const rig = doorContext()
+  const { door, file, port } = await armedDoor(rig.ctx, config)
+  const noRecord = rigWorkspace({ record: false })
+  const workspace = rigWorkspace()
+  try {
+    const token = discoveryOf(file).token
+    for (const body of [
+      { cwd: noRecord.real, prompt: 'first instruction' },
+      { cwd: noRecord.real, prompt: 'first instruction', model: '' },
+      { cwd: noRecord.real, prompt: 'first instruction', model: '   ' },
+    ]) {
+      const res = await knock(port, '/open', { token, method: 'POST', body })
+      assert.equal(res.status, 200, 'the policy refusal is an answer, not a transport fault')
+      const envelope = envelopeOf(res)
+      assert.equal(envelope.ok, false)
+      assert.equal(envelope.code, 'model_required', 'the policy word wins over no_record_directory')
+      assert.ok(envelope.detail.includes('requireExplicitModel'))
+    }
+    assert.equal(rig.agents.created.length, 0, 'a policy refusal mints nothing')
+
+    const wrongShape = await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'x', model: 42 } })
+    assert.equal(wrongShape.status, 400, 'the body shape is judged before the policy')
+    assert.equal(envelopeOf(wrongShape).code, 'invalid_body')
+    const missingPrompt = await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real } })
+    assert.equal(missingPrompt.status, 400)
+    assert.equal(envelopeOf(missingPrompt).code, 'invalid_body')
+
+    /* The switch is hot: turning it off (no restart) lets a model-less open through. */
+    requireOn = false
+    const passed = await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction' } })
+    assert.equal(passed.status, 200)
+    const envelope = envelopeOf(passed)
+    assert.equal(envelope.ok, true, 'with the switch off the open falls back to the host default')
+    assert.equal(rig.agents.created.length, 1)
+
+    requireOn = true
+    const refusedAgain = envelopeOf(
+      await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'second instruction' } }),
+    )
+    assert.equal(refusedAgain.ok, false)
+    assert.equal(refusedAgain.code, 'model_required')
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
+    noRecord.cleanup()
+    workspace.cleanup()
+  }
+})
+
+test('GET /health reads requireExplicitModel live off the line settings', async () => {
+  let requireOn = true
+  const config = {
+    [PANEL_PREF_FIELDS.inboundDoor]: true,
+    [PANEL_PREF_FIELDS.requireExplicitModel]: { get: () => requireOn },
+  }
+  const rig = doorContext()
+  const { door, file, port } = await armedDoor(rig.ctx, config)
+  try {
+    const token = discoveryOf(file).token
+    assert.equal(envelopeOf(await knock(port, '/health', { token, method: 'GET' })).requireExplicitModel, true)
+    requireOn = false
+    assert.equal(envelopeOf(await knock(port, '/health', { token, method: 'GET' })).requireExplicitModel, false)
+    await disarmDoor(door, file)
+  } finally {
+    door.dispose()
   }
 })

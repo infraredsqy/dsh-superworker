@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { envHomeDir } from './env.ts';
+import { envDoorsDir, envHomeDir } from './env.ts';
 import { RecordError } from './errors.ts';
 import { isDirectoryThere, isFileThere, toPosixSlashes } from './fs-helpers.ts';
 
@@ -215,6 +215,21 @@ export function globalHomeDir(homeDir?: string): string {
 /** The location of the machine-layer settings file: `<home>/.superworker/config.json` — the same spelling as the project layer. */
 export function globalConfigPath(homeDir?: string): string {
   return configIn(globalHomeDir(homeDir), RECORD_DIR_NAME);
+}
+
+/**
+ * The unified local host-door directory: `<home>/.superworker/doors/`. Every host writes its own
+ * door file here (`<host>-<pid>.json`), so discovery scans one directory instead of knowing each
+ * host's private location. The dedicated `SW_DOORS_DIR` switch wins over everything; otherwise the
+ * explicit home option wins over `SUPERWORKER_HOME_DIR`, and this machine's user home is the default.
+ */
+export function globalDoorsDir(homeDir?: string): string {
+  return envDoorsDir() ?? join(globalHomeDir(homeDir), RECORD_DIR_NAME, 'doors');
+}
+
+/** One host's own unified door file: `<doors>/<host>-<pid>.json`. */
+export function globalDoorPath(host: string, pid: number, homeDir?: string): string {
+  return join(globalDoorsDir(homeDir), `${host}-${pid}.json`);
 }
 
 /** The process-artifact directory of one node: `<record>/nodes/<node>/temp/` (temporary, not in the repository). */

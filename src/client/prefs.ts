@@ -42,6 +42,7 @@ export type PrefField =
   | typeof PANEL_PREF_FIELDS.disabledPlugins
   | typeof PANEL_PREF_FIELDS.guideVersions
   | typeof PANEL_PREF_FIELDS.inboundDoor
+  | typeof PANEL_PREF_FIELDS.requireExplicitModel
 
 /**
  * The settings column's width, read into its bounds: the one clamp both the browser-tab memory and
@@ -76,6 +77,8 @@ export interface PanelPrefs {
   readonly guideVersions: Readonly<Record<string, number>>
   /** Whether the inbound local door is enabled for cross-host interop. */
   readonly inboundDoor: boolean
+  /** Whether an external open through the inbound door must name a model of its own. */
+  readonly requireExplicitModel: boolean
 }
 
 export const DEFAULT_PREFS: PanelPrefs = {
@@ -85,6 +88,7 @@ export const DEFAULT_PREFS: PanelPrefs = {
   guideSeen: PANEL_PREF_DEFAULTS.guideSeen,
   guideVersions: PANEL_PREF_DEFAULTS.guideVersions,
   inboundDoor: PANEL_PREF_DEFAULTS.inboundDoor,
+  requireExplicitModel: PANEL_PREF_DEFAULTS.requireExplicitModel,
 }
 
 function parseGuideVersions(raw: unknown): Readonly<Record<string, number>> {
@@ -141,6 +145,9 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     inboundDoor: typeof held[PANEL_PREF_FIELDS.inboundDoor] === 'boolean'
       ? (held[PANEL_PREF_FIELDS.inboundDoor] as boolean)
       : DEFAULT_PREFS.inboundDoor,
+    requireExplicitModel: typeof held[PANEL_PREF_FIELDS.requireExplicitModel] === 'boolean'
+      ? (held[PANEL_PREF_FIELDS.requireExplicitModel] as boolean)
+      : DEFAULT_PREFS.requireExplicitModel,
   }
 }
 

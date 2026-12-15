@@ -68,6 +68,8 @@ function prefMatches(prefs: PanelPrefs, field: PrefField, value: unknown): boole
       return Array.isArray(value) && sameList(prefs.disabledPlugins, value as readonly PluggablePluginId[])
     case PANEL_PREF_FIELDS.inboundDoor:
       return prefs.inboundDoor === value
+    case PANEL_PREF_FIELDS.requireExplicitModel:
+      return prefs.requireExplicitModel === value
     default:
       return false
   }
@@ -125,7 +127,9 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
     : {}
   const disabledPluginsPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.disabledPlugins}`)
   const inboundDoorPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.inboundDoor}`)
-  const resetPending = machine.pending.size > 0 || disabledPluginsPending || inboundDoorPending
+  const requireExplicitModelPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.requireExplicitModel}`)
+  const resetPending =
+    machine.pending.size > 0 || disabledPluginsPending || inboundDoorPending || requireExplicitModelPending
 
   return (
     <div className="superworker-settings-page">
@@ -136,10 +140,12 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
       <ModulesTree
         disabledPlugins={prefs.disabledPlugins}
         inboundDoor={prefs.inboundDoor}
+        requireExplicitModel={prefs.requireExplicitModel}
         machine={machine}
         machineEntries={machineEntries}
         disabledPluginsPending={disabledPluginsPending}
         inboundDoorPending={inboundDoorPending}
+        requireExplicitModelPending={requireExplicitModelPending}
         resetPending={resetPending}
         write={write}
       />
@@ -627,10 +633,12 @@ function CollapsibleModule(props: {
 function ModulesTree(props: {
   readonly disabledPlugins: readonly PluggablePluginId[]
   readonly inboundDoor: boolean
+  readonly requireExplicitModel: boolean
   readonly machine: MachineLayer
   readonly machineEntries: Readonly<Record<string, ConfigEntry>>
   readonly disabledPluginsPending: boolean
   readonly inboundDoorPending: boolean
+  readonly requireExplicitModelPending: boolean
   readonly resetPending: boolean
   readonly write: (field: PrefField, value: unknown) => boolean
 }): React.ReactElement {
@@ -659,7 +667,10 @@ function ModulesTree(props: {
   const factory = PANEL_PREF_DEFAULTS.disabledPlugins
   const pluginsAtFactory = factory.length === disabledSet.size && factory.every((id) => disabledSet.has(id))
   const anyGlobalEntry = Object.values(entries).some((entry) => entry.layer === 'global')
-  const atFactory = pluginsAtFactory && props.inboundDoor === PANEL_PREF_DEFAULTS.inboundDoor && !anyGlobalEntry
+  const atFactory = pluginsAtFactory
+    && props.inboundDoor === PANEL_PREF_DEFAULTS.inboundDoor
+    && props.requireExplicitModel === PANEL_PREF_DEFAULTS.requireExplicitModel
+    && !anyGlobalEntry
 
   const issueInstalled = !disabledSet.has('issue')
   const issueGated = gateOf('issue')
@@ -690,7 +701,7 @@ function ModulesTree(props: {
         title={t('settings.interop.inbound.name')}
         desc={t('settings.interop.inbound.desc')}
         tag="experimental"
-        canExpand={false}
+        canExpand
         rightControl={(
           <SwitchButton
             checked={props.inboundDoor}
@@ -699,7 +710,21 @@ function ModulesTree(props: {
             onClick={() => props.write(PANEL_PREF_FIELDS.inboundDoor, !props.inboundDoor)}
           />
         )}
-      />
+      >
+        <div className={`superworker-settings-sub-row${props.inboundDoor ? '' : ' is-disabled'}${props.requireExplicitModelPending ? ' is-pending' : ''}`}>
+          <div className="superworker-settings-text">
+            <span className="superworker-settings-sub-label">{t('settings.interop.requireModel.name')}</span>
+            <span className="superworker-settings-desc">{t('settings.interop.requireModel.desc')}</span>
+          </div>
+          <SwitchButton
+            checked={props.requireExplicitModel}
+            label={t('settings.interop.requireModel.name')}
+            disabled={!props.inboundDoor}
+            pending={props.requireExplicitModelPending}
+            onClick={() => props.write(PANEL_PREF_FIELDS.requireExplicitModel, !props.requireExplicitModel)}
+          />
+        </div>
+      </CollapsibleModule>
 
       <div className="superworker-settings-adv-group">{t('settings.advanced.group.general')}</div>
       <CollapsibleModule
@@ -1049,6 +1074,7 @@ function ModulesTree(props: {
                 setResetStarted(true)
                 props.write(PANEL_PREF_FIELDS.disabledPlugins, [...factory])
                 props.write(PANEL_PREF_FIELDS.inboundDoor, PANEL_PREF_DEFAULTS.inboundDoor)
+                props.write(PANEL_PREF_FIELDS.requireExplicitModel, PANEL_PREF_DEFAULTS.requireExplicitModel)
                 props.machine.resetAll()
               }}
             >

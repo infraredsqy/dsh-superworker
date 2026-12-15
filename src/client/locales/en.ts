@@ -135,6 +135,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.advanced.group.interop': 'Cross-host interop',
   'settings.interop.inbound.name': 'Local cross-host interop',
   'settings.interop.inbound.desc': 'Allow other local Superworker hosts to dispatch and hand off nodes over the loopback door',
+  'settings.interop.requireModel.name': 'Require an explicit model from other hosts',
+  'settings.interop.requireModel.desc': 'Refuse an open that names no model (model_required) instead of falling back to this host’s default model',
   'settings.cap.label': 'Provides',
   'settings.cap.tab': 'Panel tab',
   'settings.cap.skills': 'Skills',

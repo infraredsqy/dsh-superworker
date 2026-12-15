@@ -831,36 +831,133 @@ interface LlmRegistryPort {
  * takes a typed one, so nothing becomes unreachable.
  */
 export async function modelRoutesOf(ctx: unknown): Promise<readonly ModelRoute[]> {
+  const scan = startRouteScan(ctx)
+  await scan.done
+  return scan.routes()
+}
+
+/** One scan of DSH's LLM registry: the routes collected so far, whether every provider answered, and the settled promise. */
+interface RouteScan {
+  /** The routes collected so far, in provider order (a provider's shot is filled when it resolves). */
+  routes(): readonly ModelRoute[]
+  /** Whether every provider list answered; a provider that threw or answered a non-list makes it false. */
+  complete(): boolean
+  /** Resolves when every provider has answered or failed; never rejects. */
+  readonly done: Promise<void>
+}
+
+/**
+ * Start one concurrent read of the LLM registry. Both verbs are optional and each provider is read
+ * on its own: a provider that refuses contributes no routes, sets the scan incomplete, and does not
+ * hold the others back. The routes keep provider order (results land in the provider's own slot) so
+ * a later read of the same registry still lists the same way.
+ */
+function startRouteScan(ctx: unknown): RouteScan {
   const held = serviceOf(ctx, 'llm') as LlmRegistryPort | undefined
   const listProviders = held?.listProviders
   const listModels = held?.listModels
-  if (held === undefined || typeof listProviders !== 'function' || typeof listModels !== 'function') return []
+  const empty = (): RouteScan => ({ routes: () => [], complete: () => false, done: Promise.resolve() })
+  if (held === undefined || typeof listProviders !== 'function' || typeof listModels !== 'function') return empty()
   let providers: unknown
   try {
     providers = listProviders.call(held)
   } catch {
-    return []
+    return empty()
   }
-  if (!Array.isArray(providers)) return []
-  const out: ModelRoute[] = []
-  for (const entry of providers as readonly { id?: unknown; name?: unknown }[]) {
+  if (!Array.isArray(providers)) return empty()
+  const slots: ModelRoute[][] = (providers as unknown[]).map(() => [])
+  let incomplete = false
+  const tasks = (providers as readonly { id?: unknown; name?: unknown }[]).map(async (entry, index) => {
     const provider = nonEmpty(entry?.id)
-    if (provider === undefined) continue
+    if (provider === undefined) return
     const providerName = nonEmpty(entry?.name) ?? provider
     let models: unknown
     try {
       models = await listModels.call(held, provider)
     } catch {
-      continue
+      incomplete = true
+      return
     }
-    if (!Array.isArray(models)) continue
+    if (!Array.isArray(models)) {
+      incomplete = true
+      return
+    }
+    const out: ModelRoute[] = []
     for (const model of models as readonly { id?: unknown; name?: unknown }[]) {
       const id = nonEmpty(model?.id)
       if (id === undefined) continue
       out.push({ provider, model: id, name: nonEmpty(model?.name) ?? id, providerName })
     }
+    slots[index] = out
+  })
+  return {
+    routes: () => slots.flat(),
+    complete: () => !incomplete,
+    done: Promise.all(tasks).then(() => undefined),
   }
-  return out
+}
+
+/** The total time a `/models` query waits for every provider list before it answers incomplete. */
+export const MODELS_TOTAL_TIMEOUT_MS = 6_000
+
+/** One model route as a `/models` answer carries it: the opaque id, its readable label, and the provider group. */
+export interface ModelCatalogEntry {
+  readonly id: string
+  readonly label: string
+  readonly group?: string
+}
+
+/** The `/models` reading: the routes this host lists, the default route, and whether every provider answered. */
+export interface ModelCatalog {
+  readonly defaultModel: { readonly id: string; readonly label: string } | null
+  readonly models: readonly ModelCatalogEntry[]
+  readonly complete: boolean
+}
+
+/**
+ * The live model catalog for one `/models` query: every provider's list read concurrently under
+ * one total timeout (6 s by default). A provider that throws or answers a non-list, or a query
+ * that overruns the timeout, marks the answer `complete: false` while keeping what the other
+ * providers already reported — a provider with no models (an empty list) is a complete answer and
+ * not a failure. The default route comes from the host's current selection; its label is matched
+ * from the listed routes when possible and falls back to the id itself.
+ */
+export async function modelCatalogOf(
+  ctx: Context,
+  options: { readonly timeoutMs?: number } = {},
+): Promise<ModelCatalog> {
+  const scan = startRouteScan(ctx)
+  let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeoutMs = options.timeoutMs ?? MODELS_TOTAL_TIMEOUT_MS
+  await Promise.race([
+    scan.done,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true
+        resolve()
+      }, Math.max(0, timeoutMs))
+      const handle = timer as unknown as { unref?: () => void }
+      if (typeof handle.unref === 'function') handle.unref()
+    }),
+  ])
+  if (timer !== undefined) clearTimeout(timer)
+  const models: ModelCatalogEntry[] = scan.routes().map((route) => ({
+    id: `${route.provider}/${route.model}`,
+    label: route.name,
+    group: route.providerName,
+  }))
+  const selected = modelSelectionOf(ctx)
+  let defaultModel: { readonly id: string; readonly label: string } | null = null
+  if (selected?.model !== undefined && selected.model.length > 0) {
+    const id =
+      selected.provider !== undefined && selected.provider.length > 0
+        ? `${selected.provider}/${selected.model}`
+        : selected.model
+    const found = models.find((model) => model.id === id)
+    defaultModel = { id, label: found?.label ?? id }
+  }
+  return { defaultModel, models, complete: scan.complete() && !timedOut }
 }
 
 /**
@@ -991,6 +1088,17 @@ export function dispatchHostOf(config: unknown): DispatchHost {
 export function inboundDoorEnabledOf(config: unknown): boolean {
   const value = volatileFieldOf(config, PANEL_PREF_FIELDS.inboundDoor)
   return typeof value === 'boolean' ? value : PANEL_PREF_DEFAULTS.inboundDoor
+}
+
+/**
+ * Whether an external open through the inbound door must name a model of its own, read loosely off
+ * the line's resolved settings the way {@link inboundDoorEnabledOf} reads its knob. Any value but
+ * an explicit `false` keeps the safe factory `true`: a document this build cannot read must never
+ * let a foreign host fall back to this machine's default model and spend its quota.
+ */
+export function requireExplicitModelOf(config: unknown): boolean {
+  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.requireExplicitModel)
+  return typeof value === 'boolean' ? value : PANEL_PREF_DEFAULTS.requireExplicitModel
 }
 
 /**

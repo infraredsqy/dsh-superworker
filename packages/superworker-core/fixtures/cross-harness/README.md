@@ -23,9 +23,12 @@ nothing outside itself — so an external repository can vendor it as it is.
 | `schemas/sidecar-session.schema.json` | One sidecar-tracked session: the shape the session endpoints hand back and the registry persists |
 | `schemas/control-plane-request.schema.json` | The closed request-body key set of the control plane's POST endpoints |
 | `schemas/control-plane-response.schema.json` | The response envelope every control-plane endpoint shares |
-| `records/*.json` | One synthetic sample per record, valid against its schema |
+| `schemas/door.schema.json` | One unified host-door file under `<home>/.superworker/doors/<host>-<pid>.json`: host name, loopback address, pid, port, bearer token, protocol version |
+| `schemas/models-response.schema.json` | The answer of a host door's `GET /models`: `defaultModel { id, label }`, `models [{ id, label, group? }]`, `complete` |
+| `schemas/door-refusal.schema.json` | One refusal answer of a host door, including the `model_required` policy refusal of `POST /open` |
+| `records/*.json` | One synthetic sample per schema, valid against it |
 | `words.json` | The public word list: the program name, the verbs, the groups' verbs, the words about the process itself, and the help words |
-| `check.mjs` | A zero-dependency validator for these schemas (`node check.mjs <schema> <value>`; `validate(schema, value)` returns `[]` when valid) |
+| `check.mjs` | A zero-dependency validator for these schemas (`node check.mjs` validates every schema/sample pair; `node check.mjs <schema> <value>` one pair; `validate(schema, value)` returns `[]` when valid) |
 
 ## The record tree these schemas describe
 
@@ -118,6 +121,31 @@ what another harness (or any local tool) programs against; the shapes above pin 
   `beforeSeq` is the exclusive upper offset of an older page, summing each
   `assistant/message`'s token counts.
 
+## Host doors and model discovery
+
+The unified local host-door directory is `<home>/.superworker/doors/` (the engine's `globalDoorsDir`;
+`SW_DOORS_DIR` overrides it, then the home the engine was handed, then `SUPERWORKER_HOME_DIR`, then
+the user's home). Every host writes one file named `<host>-<pid>.json` when its loopback door is
+listening and removes it when it closes.
+`host` names the harness (`dsh` today, or any later host), `address` pins the loopback listener, and
+`pid / port / token` are what a reader knocks with. During the transition readers still scan the
+older DSH door directory and Antigravity sidecar files; the DSH host writes its old door file beside
+the unified one.
+
+Every door answers `GET /health` with a self-description (`ok`, `host`, `pid`, `port`, `modelFormat`,
+`modelExample`, `defaultModel`, `capabilities`, `requireExplicitModel`); the reader tolerates a
+field a host does not state. A host that offers live model discovery advertises
+`capabilities: ["models"]` and answers `GET /models` with
+`defaultModel { id, label }`, `models [{ id, label, group? }]` and `complete` (false when any
+provider failed or the listing timed out; a provider that answers an empty list is not a failure).
+The `hosts --models <host>` query targets one host only; when that host does not implement `/models`
+the reader degrades to the `/health` default model and format hint.
+
+`requireExplicitModel` is the receiving host's own switch, on by default. When it is on, an external
+`POST /open` whose body carries no non-empty `model` is refused with the `model_required` code from
+`schemas/door-refusal.schema.json` (HTTP 200, `ok: false`); nothing is minted and no fallback to the
+host's default model happens. The host's local dispatch path is not affected.
+
 ## Byte rules of a record
 
 Two-space indent, UTF-8, LF line endings on every platform, no trailing newline. The `ideas.json`
@@ -128,6 +156,7 @@ bytes its own writer produces.
 ## Validating
 
 ```sh
+node check.mjs                                     # every schema/sample pair under schemas/ and records/
 node check.mjs schemas/node-record.schema.json records/node-record.json
 ```
 

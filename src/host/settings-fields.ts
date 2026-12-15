@@ -120,6 +120,7 @@ export const PANEL_PREF_FIELDS = {
   configWidth: 'configWidth',
   dispatchHost: 'dispatchHost',
   inboundDoor: 'inboundDoor',
+  requireExplicitModel: 'requireExplicitModel',
   antigravityLaunchCommand: 'antigravityLaunchCommand',
   antigravityApprovalHandling: 'antigravityApprovalHandling',
 } as const
@@ -249,6 +250,11 @@ export const PANEL_PREF_DEFAULTS = {
    * home that names this process, and gates `/open` on `.superworker/` — and a toggle in settings
    * closes it live when unwanted. */
   inboundDoor: true,
+  /* The inbound door's safety switch: an external host's open that names no model is refused with
+   * `model_required` instead of silently falling back to this host's default model and spending its
+   * quota. On is the factory — a broken or missing value reads as the safe side. The door's own
+   * switch above is independent; this one only decides what an open through it may omit. */
+  requireExplicitModel: true,
   /* The command that may pull the Antigravity app back up when a dispatch or a wake finds no alive
    * hub, spelled whole (path, arguments and quoting included) and launched as one hidden child.
    * Empty is the factory: launching a GUI application on an unattended machine is an explicit act,

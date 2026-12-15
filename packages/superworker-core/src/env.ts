@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 /**
- * The five runtime environment switches, in the one place that reads them.
+ * The six runtime environment switches, in the one place that reads them.
  *
  * A switch is read **on every call**, never cached at import time: a sandbox that moves the
  * machine layer or the plugin folder between two calls is answered on the second call. The
@@ -14,6 +14,7 @@ import { join } from 'node:path';
  * The names and what each one moves:
  *
  * - `SUPERWORKER_HOME_DIR` — the machine layer's home: `<home>/.superworker/config.json`, and nothing else.
+ * - `SW_DOORS_DIR` — the unified local host-door directory, overriding every home-derived location.
  * - `SUPERWORKER_PLUGINS_DIR` — the folder one plugin per sub-folder is read from; whitespace is cut off,
  *   a value opening with `~` is expanded to this machine's home (`~` alone is the home itself),
  *   and an empty value means the default `<root>/plugins`.
@@ -25,6 +26,7 @@ import { join } from 'node:path';
  */
 
 const SUPERWORKER_HOME_DIR = 'SUPERWORKER_HOME_DIR';
+const SW_DOORS_DIR = 'SW_DOORS_DIR';
 const SUPERWORKER_PLUGINS_DIR = 'SUPERWORKER_PLUGINS_DIR';
 const DSH_CONDUCT_SPAWN_DRY_RUN = 'DSH_CONDUCT_SPAWN_DRY_RUN';
 const DSH_CONDUCT_MODEL = 'DSH_CONDUCT_MODEL';
@@ -37,6 +39,7 @@ const DSH_SESSION_ID = 'DSH_SESSION_ID';
  */
 export const RUNTIME_SWITCHES: readonly string[] = [
   SUPERWORKER_HOME_DIR,
+  SW_DOORS_DIR,
   SUPERWORKER_PLUGINS_DIR,
   DSH_CONDUCT_SPAWN_DRY_RUN,
   DSH_CONDUCT_MODEL,
@@ -68,6 +71,12 @@ function expandHome(value: string): string {
 /** `SUPERWORKER_HOME_DIR`: the machine layer's home, or `undefined` when the switch names none. */
 export function envHomeDir(): string | undefined {
   return switched(SUPERWORKER_HOME_DIR);
+}
+
+/** `SW_DOORS_DIR`: the unified host-door directory, or `undefined` when the switch names none; a `~` at its head is expanded. */
+export function envDoorsDir(): string | undefined {
+  const stated = switched(SW_DOORS_DIR);
+  return stated === undefined ? undefined : expandHome(stated);
 }
 
 /** `SUPERWORKER_PLUGINS_DIR`: the plugin folder, or `undefined` when the switch names none; a `~` at its head is expanded. */

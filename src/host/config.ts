@@ -115,6 +115,12 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.inboundDoor]: live(
       z.boolean().default(PANEL_PREF_DEFAULTS.inboundDoor),
     ),
+    /* The inbound door's explicit-model requirement, re-read on every open: the loose reader
+     * (`requireExplicitModelOf` in `src/host/seams.ts`) answers the factory `true` for anything but
+     * a boolean, so a hand-edited document can never turn the safe refusal off by accident. */
+    [PANEL_PREF_FIELDS.requireExplicitModel]: live(
+      z.boolean().default(PANEL_PREF_DEFAULTS.requireExplicitModel),
+    ),
     /* The command that may pull the Antigravity app back up when no alive hub is found. A
      * hand-edited document naming anything but a string still loads: the reading side
      * (`antigravityLaunchCommandOf` in `src/host/seams.ts`) answers "not configured" for it, and

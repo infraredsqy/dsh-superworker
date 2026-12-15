@@ -453,7 +453,7 @@ const COMMANDS = {
     "word": "hosts",
     "prog": "hosts",
     "summary": "list online local hosts and their model format",
-    "description": "Probe live local superworker host doors (such as antigravity and dsh) and report each host's name, model format, example, and current default model. Use this before configuring per-node or per-cycle host and model settings.",
+    "description": "Probe live local superworker host doors through /health and report each host's name, model format, example, current default model, capabilities and explicit-model requirement. --models <host> sends GET /models to that one host only and lists its live model routes (degrading to the /health default and format hint when the host lacks /models). Use this before configuring per-node or per-cycle host and model settings.",
     "positionals": [],
     "options": [
       {
@@ -461,6 +461,13 @@ const COMMANDS = {
           "--json"
         ],
         "help": "Print raw JSON"
+      },
+      {
+        "flags": [
+          "--models"
+        ],
+        "metavar": "HOST",
+        "help": "Fetch the live model list of one named host (targeted GET /models)"
       }
     ]
   },

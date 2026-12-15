@@ -96,6 +96,7 @@ test('a fully written settings document reads as those panel values', () => {
     injectInstructions: false,
     configWidth: 1024,
     inboundDoor: false,
+    requireExplicitModel: false,
   })
   assert.deepEqual(prefs, {
     pinned: ['nodes', 'overview', 'issue', 'spark'],
@@ -104,6 +105,7 @@ test('a fully written settings document reads as those panel values', () => {
     guideSeen: true,
     guideVersions: { core: 2, issue: 1 },
     inboundDoor: false,
+    requireExplicitModel: false,
   })
 })
 
@@ -138,6 +140,10 @@ test('sections that cannot be read fall back to the factory ones, the rest read 
   /* Same shape and default: a document that never named it keeps carrying the instructions, and an unreadable value reads as on. */
   assert.deepEqual(prefsFromSection({ injectInstructions: false }).injectInstructions, false)
   assert.deepEqual(prefsFromSection({ injectInstructions: 'off' }).injectInstructions, true)
+  /* The explicit-model switch is on by default and any unreadable value stays on the safe side. */
+  assert.equal(prefsFromSection({}).requireExplicitModel, true)
+  assert.equal(prefsFromSection({ requireExplicitModel: false }).requireExplicitModel, false)
+  assert.equal(prefsFromSection({ requireExplicitModel: 'off' }).requireExplicitModel, true)
   /* Legacy keys (`infoLevel`, `showMilestones`) are dead weight in an old document: they read as nothing rather than as a bad value. */
   assert.deepEqual(prefsFromSection({ infoLevel: 'lean' }), DEFAULT_PREFS)
   assert.deepEqual(prefsFromSection({ showMilestones: true }), DEFAULT_PREFS)
@@ -478,6 +484,12 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     extra: {},
   })
   assert.equal(PANEL_PREF_DEFAULTS.antigravityLaunchCommand, '')
+  assert.equal(PANEL_PREF_DEFAULTS.requireExplicitModel, true)
+  assert.deepEqual(read(PANEL_PREF_FIELDS.requireExplicitModel), {
+    kind: 'boolean',
+    defaults: [PANEL_PREF_DEFAULTS.requireExplicitModel],
+    extra: {},
+  })
   assert.equal(dict[PANEL_PREF_FIELDS.guideVersions].kind, 'dict', 'guideVersions is a dictionary keyed by guide id')
 })
 

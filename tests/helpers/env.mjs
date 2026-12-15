@@ -1,6 +1,6 @@
 /* The one way the host-side tests pin the machine's two home switches, their values put back when
  * the case (or the file) is done. A test may not read the developer's own home: the engine's global
- * settings layer and the DSH skill root both live under it.
+ * settings layer, the DSH skill root and the unified host-door directory all live under it.
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,15 +10,23 @@ import { join } from 'node:path'
 export const HOME_SWITCHES = ['SUPERWORKER_HOME_DIR', 'DSH_HOME']
 
 /**
+ * The dedicated overrides that move a door or a discovery file somewhere else. They are cleared for
+ * the pinned stretch so a value exported in the developer's shell can never point a test at real
+ * door files — the pinned homes are the only places a case reads or writes.
+ */
+const DOOR_OVERRIDES = ['SW_DOORS_DIR', 'SW_DSH_DOORS_DIR', 'SW_DSH_DOOR_FILE', 'SW_SIDECAR_DISCOVERY_FILE']
+
+/**
  * Point the home switches at `home` for the caller's stretch; `restore` puts every value the
  * machine had back. This is the half a case uses when it already made the directory itself (a case
  * that reads the same path from its own reading), `pinHome` is the half that makes one.
  */
 export function pinTo(home, names = HOME_SWITCHES) {
-  const previous = new Map(names.map((name) => [name, process.env[name]]))
+  const previous = new Map([...names, ...DOOR_OVERRIDES].map((name) => [name, process.env[name]]))
   for (const name of names) process.env[name] = home
+  for (const name of DOOR_OVERRIDES) delete process.env[name]
   return () => {
-    for (const name of names) {
+    for (const name of [...names, ...DOOR_OVERRIDES]) {
       const held = previous.get(name)
       if (held === undefined) delete process.env[name]
       else process.env[name] = held
@@ -35,7 +43,9 @@ export function pinTo(home, names = HOME_SWITCHES) {
  */
 export function pinHome(names = HOME_SWITCHES, prefix = 'superworker-home-') {
   const home = mkdtempSync(join(tmpdir(), prefix))
-  const unpin = pinTo(home, names)
+  /* `SUPERWORKER_HOME_DIR` is always pinned: the unified door directory hangs under it, so a case
+   * that names only `DSH_HOME` would otherwise write its door file into the developer's own home. */
+  const unpin = pinTo(home, [...new Set([...names, 'SUPERWORKER_HOME_DIR'])])
   const restore = () => {
     unpin()
     rmSync(home, { recursive: true, force: true })

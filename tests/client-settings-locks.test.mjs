@@ -18,6 +18,7 @@ const READY_PREFS = {
   guideSeen: true,
   guideVersions: { core: 2 },
   inboundDoor: true,
+  requireExplicitModel: true,
 }
 
 function deferredSource() {
@@ -146,6 +147,46 @@ test('a list-valued field locks its whole tree, another field stays independent,
     }
     assert.deepEqual(switchOf(holder, 'instruction').getAttribute('aria-checked'), 'false',
       'the switch shows the confirmed list, not a provisional value')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
+test('requireExplicitModel carries its own pending lock and stays visible but disabled while the door is off', { skip: bundleSkip }, async () => {
+  const deferred = deferredSource()
+  const mounted = await mountSettings({ source: deferred.source })
+  try {
+    const { holder, act } = mounted
+    const head = () => moduleOf(holder, 'interop').querySelector('.superworker-settings-mod-head')
+    await act(async () => { head().click() })
+    await mounted.settle()
+    const child = () => [...moduleOf(holder, 'interop').querySelectorAll('.superworker-settings-switch')][1]
+    assert.notEqual(child(), undefined, 'the expanded interop module carries the sub switch')
+    assert.equal(child().getAttribute('aria-checked'), 'true')
+    assert.equal(child().disabled, false)
+
+    await act(async () => { child().click() })
+    await mounted.settle()
+    assert.equal(deferred.writes.length, 1)
+    assert.equal(deferred.writes[0].field, 'requireExplicitModel')
+    assert.equal(child().getAttribute('aria-disabled'), 'true')
+    assert.equal(switchOf(holder, 'interop').getAttribute('aria-disabled'), null,
+      'the door switch is not locked by the child field\'s write')
+
+    await act(async () => {
+      deferred.writes[0].resolve(true)
+      await Promise.resolve()
+    })
+    await act(async () => { deferred.setPrefs({ requireExplicitModel: false }) })
+    await mounted.settle()
+    assert.equal(child().getAttribute('aria-checked'), 'false', 'the confirmed value paints')
+    assert.equal(child().getAttribute('aria-disabled'), null, 'the lock releases on its reading')
+
+    await act(async () => { deferred.setPrefs({ inboundDoor: false }) })
+    await mounted.settle()
+    assert.notEqual(child(), undefined, 'the child stays visible when the door is off')
+    assert.equal(child().disabled, true, 'the child is disabled while the door is off')
+    assert.equal(child().getAttribute('aria-checked'), 'false', 'the child keeps its own value')
   } finally {
     await mounted.unmount()
   }

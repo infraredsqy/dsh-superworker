@@ -51,6 +51,8 @@ SimulatedExecutor
 answer
 declaredKnobSpecs
 describe
+globalDoorPath
+globalDoorsDir
 globalStarterPreset
 hasLegacyRecord
 helpText
@@ -80,6 +82,11 @@ usageError
 `skillFolders` 交出一个插件带的技能目录，`skillProblems` 说出它与声明对不上的两种情形（度量点名的
 方法没有技能、一个技能名被两个插件交出）。读的是同一个插件目录，判什么由调用方定：引擎只交结论，
 装与卸归装它的那一侧。
+
+`globalDoorsDir(homeDir?)` / `globalDoorPath(host, pid, homeDir?)` 是统一的本机宿主门牌落点：
+`<home>/.superworker/doors/<host>-<pid>.json`。解析顺序是专用开关 `SW_DOORS_DIR` 最优先，其次
+调用给的 home，再次 `SUPERWORKER_HOME_DIR`，最后用户家目录；`hosts` 的通用扫描与宿主写统一门牌都问
+这一处，不再各自拼目录。旧宿主门牌路径的兼容读写不经过它。
 
 `answer(argv, io)` 是词面（words layer）的唯一应答口：一行命令进来，交回
 `{ code, stdout, stderr }`——两个流已是命令面会写出的字节（非空、以换行收尾）。`code` 是这条命令的
@@ -774,13 +781,14 @@ stdout / stderr 是它在本进程里直接写的，调用方不必、也不能�
 | 开关 | 读在哪 | 语义 |
 | --- | --- | --- |
 | `SUPERWORKER_HOME_DIR` | 机器层设置的 home | `<home>/.superworker/config.json` 的 home；沙盒靠它把机器层关进临时目录，不碰真的 `~/.superworker` |
+| `SW_DOORS_DIR` | 统一宿主门牌目录 | `<doors>` 的直接覆盖，压过 `homeDir`、`SUPERWORKER_HOME_DIR` 与用户家目录推出的位置；`~` 开头按本机 home 展开 |
 | `SUPERWORKER_PLUGINS_DIR` | 插件目录 | 一个插件一个子目录的那个目录；去掉首尾空白，空值读出厂缺省 `<root>/plugins`；以 `~` 开头的路径按本机 home 展开（光杆 `~` 就是 home 本身） |
 | `DSH_CONDUCT_SPAWN_DRY_RUN` | `conductor.dispatch` | 演练档：值不是 `''` / `0` / `false` / `False` 就是开，请求多带 `dryRun: true` |
 | `DSH_CONDUCT_MODEL` | `conductor.dispatch` | 下一场会话用哪条模型路由（`provider/model`，整格交给执行者）。本次调用点名与线的 `model` 策略都压过它；都没说时这一格缺席，执行者的缺省说了算 |
 | `DSH_SESSION_ID` | 登记节点的三个动作（`ledger.dag.add` / `addMany` / `split`） | 本进程自己的会话 id：登记节点时作为这个节点的 discussion 会话记进它的会话档。尽力而为，写不进去也不回滚已登记的节点。本引擎只在登记节点时读它 |
 
-除演练档外，其余开关都把值去掉首尾空白之后再用，空值当没说；路径形的值里只有 `SUPERWORKER_PLUGINS_DIR` 认
-`~`（展开到本机 home），其余开关按写下的字面读。演练档是例外：它原样读、不去空白，值只在 `''` / `0` /
+除演练档外，其余开关都把值去掉首尾空白之后再用，空值当没说；路径形的值里 `SUPERWORKER_PLUGINS_DIR` 与
+`SW_DOORS_DIR` 认 `~`（展开到本机 home），其余开关按写下的字面读。演练档是例外：它原样读、不去空白，值只在 `''` / `0` /
 `false` / `False` 四个词上是关——`' 0 '`、`'   '` 都算开。
 
 ## 可判定错误码

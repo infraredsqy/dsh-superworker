@@ -54,6 +54,9 @@ const SAMPLE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['sidecar-session', 'sidecar-session'],
   ['control-plane-request', 'control-plane-request'],
   ['control-plane-response', 'control-plane-response'],
+  ['door', 'door'],
+  ['models-response', 'models-response'],
+  ['door-refusal', 'door-refusal'],
 ];
 
 // ── arm 1: hygiene ───────────────────────────────────────────────────────────
@@ -93,6 +96,8 @@ describe('cross-harness fixture samples', () => {
     const cycle = readJson(SCHEMA('cycle-record'));
     const handoff = readJson(SCHEMA('handoff-record'));
     const discovery = readJson(SCHEMA('sidecar-discovery'));
+    const door = readJson(SCHEMA('door'));
+    const refusal = readJson(SCHEMA('door-refusal'));
 
     // an unexpected key: the record shapes are closed
     const extraKey = { ...readJson(SAMPLE('handoff-record')), extra: 1 };
@@ -113,6 +118,14 @@ describe('cross-harness fixture samples', () => {
     // the control plane only ever binds the loopback
     const remoteHost = { ...readJson(SAMPLE('sidecar-discovery')), host: '0.0.0.0' };
     expect(validate(discovery, remoteHost).some((line: string) => line.includes('0.0.0.0'))).toBe(true);
+
+    // a unified door names its host and pins the loopback address in its own field
+    const remoteDoor = { ...readJson(SAMPLE('door')), address: '0.0.0.0' };
+    expect(validate(door, remoteDoor).some((line: string) => line.includes('0.0.0.0'))).toBe(true);
+
+    // the explicit-model policy refusal carries its own word, and an unknown code is refused
+    const foreignRefusal = { ...readJson(SAMPLE('door-refusal')), code: 'model_optional' };
+    expect(validate(refusal, foreignRefusal).some((line: string) => line.includes('model_optional'))).toBe(true);
   });
 
   it('the fixture lists every word the public table answers, and only those', () => {
