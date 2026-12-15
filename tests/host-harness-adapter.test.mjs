@@ -73,16 +73,14 @@ test('The contract imports nothing of any harness: its only import names the eng
   assert.equal(contractSource.includes('SessionId'), false, 'the contract does not name a harness session type')
 })
 
-test('The contract names exactly the five verbs', () => {
-  for (const verb of ['open', 'wake', 'status', 'stop', 'usage']) {
-    assert.ok(contractSource.includes(` ${verb}(`), `the contract names the ${verb} verb`)
-  }
+test('The contract names the open verb', () => {
+  assert.ok(contractSource.includes(' open('), 'the contract names the open verb')
 })
 
-test('The DSH adapter carries exactly the contract\'s five verbs', () => {
+test('The DSH adapter carries the contract\'s open verb', () => {
   const { ctx } = fakeContext({})
   const adapter = dshAdapterOf(ctx, 's1', 'C:\\ws')
-  assert.deepEqual(Object.keys(adapter).sort(), ['open', 'status', 'stop', 'usage', 'wake'])
+  assert.deepEqual(Object.keys(adapter).sort(), ['open'])
 })
 
 test('open is the DSH open: the plan prompt goes in verbatim, the note lands, the receipt names the session', async () => {
@@ -131,39 +129,6 @@ test('An open refusal travels thrown, in the engine seam\'s own code-first shape
       },
     )
     assert.equal(rigging.agents.created.length, 0, 'a refused open builds nothing')
-  } finally {
-    rmSync(rigging.root, { recursive: true, force: true })
-  }
-})
-
-test('The four session verbs ride the host\'s own seams, and a session the host does not hold is never fabricated', async () => {
-  const rigging = rig()
-  try {
-    const adapter = dshAdapterOf(rigging.ctx, 's1', rigging.root)
-    /* No agents registry on this host: wake and stop refuse naming the piece, status cannot say
-     * (unknown is never read as gone), and the unnamed usage is not carried at all. */
-    const bare = dshAdapterOf(fakeContext({}).ctx, 's1', rigging.root)
-    assert.deepEqual(await bare.wake({ sessionId: 'session-x' }, 'carry on'), {
-      ok: false,
-      code: 'verb-refused',
-      detail: 'this host exposes no agent registry',
-    })
-    assert.deepEqual(await bare.status({ sessionId: 'session-x' }), {
-      ok: true,
-      reading: { session: 'session-x', state: 'unknown' },
-    })
-    assert.equal((await bare.stop({ sessionId: 'session-x' })).ok, false)
-    assert.equal((await bare.usage()).ok, false, 'the unnamed usage is not carried — the journal is one session\'s')
-
-    /* With a registry: a session it does not hold is refused by wake and stop, read gone by
-     * status — the registry, not a guess, is the authority on what is live here. */
-    assert.equal((await adapter.wake({ sessionId: 'session-x' }, 'carry on')).ok, false)
-    assert.deepEqual(await adapter.status({ sessionId: 'session-x' }), {
-      ok: true,
-      reading: { session: 'session-x', state: 'gone' },
-    })
-    assert.equal((await adapter.stop({ sessionId: 'session-x' })).ok, false)
-    assert.equal(rigging.agents.created.length, 0, 'none of these verbs opened anything either')
   } finally {
     rmSync(rigging.root, { recursive: true, force: true })
   }

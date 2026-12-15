@@ -488,9 +488,13 @@ export async function cycleWhenShelved(
  */
 export async function cycleModel(
   root: string,
-  options: CycleChainOptions & { cycle?: string } = {},
+  options: CycleChainOptions & { cycle?: string; node?: string } = {},
 ): Promise<string | undefined> {
-  const readings = await resolveConfig(root, { homeDir: options.homeDir, cycle: options.cycle });
+  const readings = await resolveConfig(root, {
+    homeDir: options.homeDir,
+    cycle: options.cycle,
+    ...(options.node === undefined ? {} : { node: options.node }),
+  });
   const value = readings['model']?.value;
   return typeof value === 'string' && value !== '' ? value : undefined;
 }

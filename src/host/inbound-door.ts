@@ -49,18 +49,12 @@ import {
   inboundDoorEnabledOf,
   logLineOf,
   messageOf,
+  modelSelectionOf,
   profileNameOf,
   subscribeVolatile,
 } from './seams.ts'
 import { dshHomeOf } from './skill-paths.ts'
-import {
-  dshSessionStatus,
-  dshSessionStop,
-  dshSessionUsage,
-  dshSessionWake,
-  openDispatchSession,
-} from './dsh-adapter.ts'
-import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
+import { openDispatchSession } from './dsh-adapter.ts'
 import { PANEL_PREF_FIELDS } from './settings-fields.ts'
 
 /** The kind word the discovery file carries: the mirror of the sidecar's own `superworker-sidecar`. */
@@ -99,10 +93,7 @@ export interface DoorDiscovery {
   readonly startedAt: string
 }
 
-/** The sessions this door minted, by id, with the root each was opened under: the whole reach the other verbs have. */
-type DoorSessions = BoundedMap<string, string>
-
-/** What one knock is judged against: the door's own facts, and the table it opened its sessions into. */
+/** What one knock is judged against: the door's own facts. */
 interface DoorHandle {
   readonly ctx: Context
   readonly token: string
@@ -110,7 +101,6 @@ interface DoorHandle {
   readonly port: number
   readonly startedAt: string
   readonly startedAtMs: number
-  readonly sessions: DoorSessions
 }
 
 /** The discovery file's path: the process's own, by name. */
@@ -248,7 +238,7 @@ const badRequest = (code: string): Answer => ({
 })
 
 /** The routes the door carries; anything else is a 404, not a looser match. */
-const DOOR_PATHS = ['/health', '/open', '/wake', '/status', '/stop', '/usage'] as const
+const DOOR_PATHS = ['/health', '/open'] as const
 
 /** One non-empty string field off a parsed body, or `undefined` when the body does not carry one. */
 function fieldOf(body: Record<string, unknown>, key: string): string | undefined {
@@ -295,31 +285,7 @@ async function doorOpen(handle: DoorHandle, body: Record<string, unknown>): Prom
   if (!opened.ok) {
     return refusedAnswer('open_failed', `${opened.code}${opened.detail === undefined ? '' : `: ${opened.detail}`}`)
   }
-  handle.sessions.set(opened.session, root)
   return carried({ sessionId: opened.session, state: 'created', cwd: root })
-}
-
-/**
- * The session one verb call names: it must be a well-formed id, and it must be one this door
- * minted. A stranger is refused as an answer — the door's reach ends at its own sessions, and a
- * refusal says so rather than probing the host's other conversations.
- */
-function doorSessionOf(handle: DoorHandle, body: Record<string, unknown>): { readonly sessionId: string } | Answer {
-  const sessionId = fieldOf(body, 'sessionId')
-  if (sessionId === undefined) return badRequest('invalid_body')
-  if (handle.sessions.get(sessionId) === undefined) {
-    return refusedAnswer('session_unknown', `the session ${sessionId} is not one this door opened`)
-  }
-  return { sessionId }
-}
-
-/** One verb outcome, as the door's envelope: the reading carried, or the refusal named. */
-function verbAnswer<T>(
-  outcome: { readonly ok: true; readonly reading: T } | { readonly ok: false; readonly code: string; readonly detail?: string },
-  withReading: (reading: T) => Record<string, unknown>,
-): Answer {
-  if (outcome.ok) return carried(withReading(outcome.reading))
-  return refusedAnswer('verb_refused', `${outcome.code}${outcome.detail === undefined ? '' : `: ${outcome.detail}`}`)
 }
 
 /** One knock, judged: auth, route, method, body, verb — each refusal specific, none of them guessed. */
@@ -343,8 +309,19 @@ async function handleDoorCall(
     if (method !== 'GET') {
       return { status: 405, body: { ok: false, protocolVersion: DOOR_PROTOCOL_VERSION, code: 'method_not_allowed' } }
     }
+    const sel = modelSelectionOf(handle.ctx)
+    const defaultModel =
+      typeof sel?.provider === 'string' && sel.provider.length > 0 && typeof sel?.model === 'string' && sel.model.length > 0
+        ? `${sel.provider}/${sel.model}`
+        : typeof sel?.model === 'string' && sel.model.length > 0
+          ? sel.model
+          : undefined
     return carried({
       kind: DOOR_KIND,
+      host: 'dsh',
+      modelFormat: '<provider>/<model>',
+      modelExample: 'zhipu/glm-5.3-flash',
+      ...(defaultModel === undefined ? {} : { defaultModel }),
       pid: process.pid,
       profile: handle.profile,
       port: handle.port,
@@ -362,49 +339,10 @@ async function handleDoorCall(
   const parsed = bodyParsed(bodyText)
   if (!parsed.ok) return parsed.answer
   const body = parsed.body
-  switch (path) {
-    case '/open':
-      return doorOpen(handle, body)
-    case '/wake': {
-      const named = doorSessionOf(handle, body)
-      if (!('sessionId' in named)) return named
-      const message = fieldOf(body, 'message')
-      if (message === undefined) return badRequest('invalid_body')
-      return verbAnswer(await dshSessionWake(handle.ctx, named.sessionId, message), () => ({}))
-    }
-    case '/status': {
-      const named = doorSessionOf(handle, body)
-      if (!('sessionId' in named)) return named
-      return verbAnswer(await dshSessionStatus(handle.ctx, named.sessionId), (reading) => ({
-        reading: {
-          session: reading.session,
-          state: reading.state,
-          ...(typeof reading.running === 'boolean' ? { running: reading.running } : {}),
-        },
-      }))
-    }
-    case '/stop': {
-      const named = doorSessionOf(handle, body)
-      if (!('sessionId' in named)) return named
-      return verbAnswer(await dshSessionStop(handle.ctx, named.sessionId), () => ({}))
-    }
-    case '/usage': {
-      const named = doorSessionOf(handle, body)
-      if (!('sessionId' in named)) return named
-      return verbAnswer(await dshSessionUsage(handle.ctx, named.sessionId), (reading) => ({
-        /* The four counts are the envelope's own contract, fixed and finite: a journal whose
-         * adapters reported nothing reads as a zero reading here — reported, not estimated. */
-        reading: {
-          session: reading.session ?? named.sessionId,
-          input: reading.input ?? 0,
-          cacheRead: reading.cacheRead ?? 0,
-          output: reading.output ?? 0,
-        },
-      }))
-    }
-    default:
-      return { status: 404, body: { ok: false, protocolVersion: DOOR_PROTOCOL_VERSION, code: 'no_such_path' } }
+  if (path === '/open') {
+    return doorOpen(handle, body)
   }
+  return { status: 404, body: { ok: false, protocolVersion: DOOR_PROTOCOL_VERSION, code: 'no_such_path' } }
 }
 
 /** The one door this process carries: one pid, one file, one listener. */
@@ -416,7 +354,6 @@ interface ActiveDoor {
   readonly file: string
   readonly startedAt: string
   readonly startedAtMs: number
-  readonly sessions: DoorSessions
 }
 
 let active: ActiveDoor | undefined
@@ -446,7 +383,6 @@ async function openDoor(ctx: Context): Promise<void> {
   const profile = profileNameOf(ctx)
   const startedAtMs = Date.now()
   const startedAt = startedAtNow()
-  const sessions: DoorSessions = new BoundedMap(PER_ROOT_STATE_CAP)
   let handle: DoorHandle | undefined
   const server: Server = createServer((request, response) => {
     const held = handle
@@ -471,7 +407,7 @@ async function openDoor(ctx: Context): Promise<void> {
   const address = server.address()
   const port = typeof address === 'object' && address !== null ? address.port : 0
   const file = doorFileOf()
-  handle = { ctx, token, profile, port, startedAt, startedAtMs, sessions }
+  handle = { ctx, token, profile, port, startedAt, startedAtMs }
   const discovery: DoorDiscovery = {
     kind: DOOR_KIND,
     protocolVersion: DOOR_PROTOCOL_VERSION,
@@ -488,7 +424,7 @@ async function openDoor(ctx: Context): Promise<void> {
     server.close()
     throw new Error(`the inbound door discovery file at ${file} could not be written: ${messageOf(error)}`)
   }
-  active = { server, token, profile, port, file, startedAt, startedAtMs, sessions }
+  active = { server, token, profile, port, file, startedAt, startedAtMs }
   ownFiles.add(file)
   armExitCleanup()
   server.unref()

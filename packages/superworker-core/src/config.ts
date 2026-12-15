@@ -241,11 +241,11 @@ export const BUILTIN_KNOBS: Readonly<Record<string, KnobSpec>> = {
   },
   model: {
     kind: 'word',
-    // No factory value: the call that opens the session decides when neither the line nor the project
-    // states a route. A free-word cell has no vocabulary to fall back into (`assertDefault`).
+    // No factory value: the call that opens the session decides when neither the node, the line,
+    // nor the project states a route. A free-word cell has no vocabulary to fall back into (`assertDefault`).
     default: null,
-    layers: ['cycle', 'project'],
-    summary: "which model the sessions this line opens use (`provider/model`, carried whole to the opener; a call's own --model wins over it); a line that states none inherits the project layer, and unset everywhere leaves the call and the host's own default in charge",
+    layers: ['node', 'cycle', 'project'],
+    summary: "which model the sessions this node or line opens use (opaque host-specific string; resolves node > cycle > project, and a call's own --model wins over it; unset everywhere leaves the call and the host's own default in charge)",
   },
   host: {
     kind: 'word',

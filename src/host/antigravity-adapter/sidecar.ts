@@ -4,12 +4,10 @@
  * phase mapping, and the open/wake/stop verbs ridden through the control plane.
  */
 import type { DispatchRequest, OpenedSession } from 'superworker-core'
-import type { HarnessVerbOutcome } from '../harness-adapter.ts'
 import { DEFAULT_REQUEST_TIMEOUT_MS, type AntigravityDeps, type LoopbackResponse } from './machine.ts'
-import { brainTranscriptPath, joinUnder } from './paths.ts'
+import { joinUnder } from './paths.ts'
 import { POLICY_KEY } from './preflight.ts'
 import { asNumber, asText, bound, messageOf } from './reading.ts'
-import { REWORK_MARKER, verbRefused } from './verbs.ts'
 /* ── The sidecar control plane: the stable discovery file and the roads it opens. ── */
 
 /** Where Antigravity's hosted plugin writes `PLUGIN_DATA`, under the machine's home. */
@@ -420,63 +418,4 @@ export async function openThroughSidecar(
     throw new Error(`open-failed: the sidecar session create named no session: ${bound(JSON.stringify(answer.envelope))}`)
   }
   return { sessionId: session.id, host: 'antigravity' }
-}
-
-/**
- * Wake through the sidecar: the same guards as the hub road, each asked of the road actually
- * taken — the session must still be held (a 404 from the status call is the one gone), it must be
- * idle (the registry's state word), and it must have run its first round (the brain transcript is
- * the receipt, and the sidecar's executor drives the same app on this machine). The delivered text
- * carries the rework marker ahead of the instruction, exactly as the hub road's message does.
- */
-export async function wakeThroughSidecar(
-  deps: AntigravityDeps,
-  sidecar: AntigravitySidecar,
-  sessionId: string,
-  message: string,
-): Promise<HarnessVerbOutcome<undefined>> {
-  const state = await sidecarSessionState(deps, sidecar, sessionId)
-  if (!state.ok && state.state === 'gone') {
-    return verbRefused<undefined>(`the session is gone from the sidecar (${bound(state.detail)}) — nothing to wake`)
-  }
-  if (!state.ok) return { ok: false, code: 'verb-refused', detail: state.detail }
-  if (state.session.state !== 'idle') {
-    return verbRefused<undefined>(
-      `the session is ${state.session.state}, not idle — waking it now would only queue the message behind the running round`,
-    )
-  }
-  const transcriptPath = brainTranscriptPath(deps.homedir(), sessionId)
-  try {
-    await deps.mtimeMs(transcriptPath)
-  } catch {
-    return verbRefused<undefined>(
-      `the session has never run its first round (no transcript at ${transcriptPath}) — a plain message would only queue there forever`,
-    )
-  }
-  const answer = await sidecarPostVerdict(deps, sidecar, 'the sidecar wake', '/sessions/wake', {
-    sessionId,
-    prompt: `${REWORK_MARKER}\n\n${message}`,
-  })
-  if (!answer.ok) return verbRefused<undefined>(answer.detail)
-  return { ok: true, reading: undefined }
-}
-
-/**
- * Stop through the sidecar: the controlled cancel (`POST /sessions/stop`), the one stop road this
- * adapter carries. The sidecar's own answer is the truth — its refusal word rides verbatim (the
- * default executor's `stop_unsupported` is the roadmap's known B3 limit, not a success), and a
- * session it does not hold is refused, never read as stopped.
- */
-export async function stopThroughSidecar(
-  deps: AntigravityDeps,
-  sidecar: AntigravitySidecar,
-  sessionId: string,
-): Promise<HarnessVerbOutcome<undefined>> {
-  const answer = await sidecarPostVerdict(deps, sidecar, 'the sidecar stop', '/sessions/stop', { sessionId })
-  if (!answer.ok) return verbRefused<undefined>(answer.detail)
-  const session = sessionRecordOf(answer.envelope['session'])
-  if (session === undefined) {
-    return verbRefused<undefined>(`the sidecar stop answered no session: ${bound(JSON.stringify(answer.envelope))}`)
-  }
-  return { ok: true, reading: undefined }
 }

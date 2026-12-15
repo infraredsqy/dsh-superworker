@@ -26,6 +26,7 @@ import type { PluginCommandAnswer } from '../conductor';
 import type { PluginCommandEntry } from '../plugins/types';
 import { TABLE_TOP } from './table';
 import * as verbs from './verbs';
+import { hostsVerb } from './hosts';
 import { planVerb } from './plan';
 import { settleVerb } from './settle';
 import { advanceVerb, dispatchVerb } from './advance';
@@ -63,6 +64,7 @@ const HANDLERS: Record<string, VerbHandler> = {
   dispatch: dispatchVerb,
   'clean-temp': verbs.cleanTempVerb,
   handoff: verbs.handoffVerb,
+  hosts: hostsVerb,
   doctor: verbs.doctorVerb,
   version: verbs.versionVerb,
   'merge-ledger': verbs.mergeLedgerVerb,

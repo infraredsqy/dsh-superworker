@@ -72,7 +72,7 @@ export async function preflightCycle(
     if (node.status === 'completed' || node.status === 'shelved') continue;
 
     const host = (await cycleHost(root, { ...chainOpts, node: nodeId })) ?? fallbackHost;
-    const model = await cycleModel(root, chainOpts);
+    const model = await cycleModel(root, { ...chainOpts, node: nodeId });
 
     let group = groups.get(host);
     if (group === undefined) {

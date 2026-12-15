@@ -423,129 +423,27 @@ test('open refuses when the host exposes no session side, naming the reason', as
   }
 })
 
-/* ── the four session verbs: reachable only for sessions this door opened ── */
+/* ── 2-verb baton-pass contract: /health self-describes, removed verbs return 404 ── */
 
-test('The verbs speak only for sessions this door opened: a stranger is refused, the host\'s own sessions are not probed', async () => {
+test('GET /health reports DSH host capability metadata and removed verbs return 404', async () => {
   const rig = doorContext()
   const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
-  const workspace = rigWorkspace()
   try {
     const token = discoveryOf(file).token
-    for (const [path, body] of [
-      ['/wake', { sessionId: 'session-stranger', message: 'carry on' }],
-      ['/status', { sessionId: 'session-stranger' }],
-      ['/stop', { sessionId: 'session-stranger' }],
-      ['/usage', { sessionId: 'session-stranger' }],
-    ]) {
-      const answer = await knock(port, path, { token, method: 'POST', body })
-      assert.equal(answer.status, 200)
-      const envelope = envelopeOf(answer)
-      assert.equal(envelope.ok, false, `${path} refuses a session this door did not open`)
-      assert.equal(envelope.code, 'session_unknown')
+    const health = envelopeOf(await knock(port, '/health', { token, method: 'GET' }))
+    assert.equal(health.ok, true)
+    assert.equal(health.host, 'dsh')
+    assert.equal(health.modelFormat, '<provider>/<model>')
+    assert.equal(typeof health.modelExample, 'string')
+    assert.ok(health.modelExample.length > 0)
+
+    for (const removed of ['/wake', '/status', '/stop', '/usage']) {
+      const res = await knock(port, removed, { token, method: 'POST', body: { sessionId: 's1' } })
+      assert.equal(res.status, 404, `${removed} is no longer carried on the cross-host door`)
     }
-    assert.equal(rig.agents.created.length, 0, 'no verb minted anything')
-    const noSession = await knock(port, '/wake', { token, method: 'POST', body: { message: 'carry on' } })
-    assert.equal(noSession.status, 400, 'a verb call that names no session is refused as a bad body')
     await disarmDoor(door, file)
   } finally {
     door.dispose()
-    workspace.cleanup()
-  }
-})
-
-test('wake hands a door session its next instruction; status reads alive and, past a dispose, gone', async () => {
-  const rig = doorContext()
-  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
-  const workspace = rigWorkspace()
-  try {
-    const token = discoveryOf(file).token
-    const open = envelopeOf(await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction' } }))
-    const sessionId = open.sessionId
-
-    const wake = await knock(port, '/wake', { token, method: 'POST', body: { sessionId, message: 'carry on' } })
-    assert.equal(wake.status, 200)
-    assert.equal(envelopeOf(wake).ok, true)
-    assert.equal(rig.agents.created[0].followups.length, 2, 'the wake is the session\'s second instruction')
-
-    const status = envelopeOf(await knock(port, '/status', { token, method: 'POST', body: { sessionId } }))
-    assert.equal(status.ok, true)
-    assert.deepEqual(status.reading, { session: sessionId, state: 'alive', running: false }, 'the reading rides in its own envelope seat')
-
-    rig.agents.drop(sessionId)
-    const gone = envelopeOf(await knock(port, '/status', { token, method: 'POST', body: { sessionId } }))
-    assert.equal(gone.ok, true)
-    assert.deepEqual(gone.reading, { session: sessionId, state: 'gone' }, 'a session the host no longer holds is gone')
-
-    const wakeGone = envelopeOf(await knock(port, '/wake', { token, method: 'POST', body: { sessionId, message: 'carry on' } }))
-    assert.equal(wakeGone.ok, false, 'waking a session the host does not hold is refused, not queued into nothing')
-    assert.equal(wakeGone.code, 'verb_refused')
-    await disarmDoor(door, file)
-  } finally {
-    door.dispose()
-    workspace.cleanup()
-  }
-})
-
-test('stop cancels a door session\'s active turn and keeps its pending inbox', async () => {
-  const rig = doorContext()
-  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
-  const workspace = rigWorkspace()
-  try {
-    const token = discoveryOf(file).token
-    const open = envelopeOf(await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction' } }))
-    const stop = envelopeOf(await knock(port, '/stop', { token, method: 'POST', body: { sessionId: open.sessionId } }))
-    assert.equal(stop.ok, true)
-    const cancels = rig.agents.created[0].cancels
-    assert.equal(cancels.length, 1, 'the stop reached the session\'s own cancel')
-    assert.deepEqual(cancels[0].cause, { kind: 'user' })
-    assert.deepEqual(cancels[0].options, { keepInbox: true }, 'the stop is the active turn\'s; the queued instructions survive')
-    await disarmDoor(door, file)
-  } finally {
-    door.dispose()
-    workspace.cleanup()
-  }
-})
-
-test('usage sums one door session\'s journal counts into the fixed four-count reading', async () => {
-  const events = [
-    { type: 'assistant/message', data: { usage: { inputTokens: 100, outputTokens: 30, cacheReadTokens: 7 } } },
-    { type: 'turn/start', data: { turn: 2 } },
-    { type: 'assistant/message', data: { usage: { inputTokens: 11, outputTokens: 4 } } },
-  ]
-  const rig = doorContext({ agents: fakeAgents({ events }) })
-  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
-  const workspace = rigWorkspace()
-  try {
-    const token = discoveryOf(file).token
-    const open = envelopeOf(await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction' } }))
-    const answer = envelopeOf(await knock(port, '/usage', { token, method: 'POST', body: { sessionId: open.sessionId } }))
-    assert.equal(answer.ok, true)
-    assert.deepEqual(answer.reading, { session: open.sessionId, input: 111, cacheRead: 7, output: 34 }, 'the counts are the journal\'s sums, not a meter')
-
-    rig.agents.drop(open.sessionId)
-    const gone = envelopeOf(await knock(port, '/usage', { token, method: 'POST', body: { sessionId: open.sessionId } }))
-    assert.equal(gone.ok, false, 'a session the host does not hold is refused, not summed to zero')
-    await disarmDoor(door, file)
-  } finally {
-    door.dispose()
-    workspace.cleanup()
-  }
-})
-
-test('A journal whose adapters reported no counts reads as the fixed reading at zero', async () => {
-  const rig = doorContext({ agents: fakeAgents({ events: [] }) })
-  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
-  const workspace = rigWorkspace()
-  try {
-    const token = discoveryOf(file).token
-    const open = envelopeOf(await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction' } }))
-    const answer = envelopeOf(await knock(port, '/usage', { token, method: 'POST', body: { sessionId: open.sessionId } }))
-    assert.equal(answer.ok, true)
-    assert.deepEqual(answer.reading, { session: open.sessionId, input: 0, cacheRead: 0, output: 0 }, 'a zero reading is the reading, not an estimate')
-    await disarmDoor(door, file)
-  } finally {
-    door.dispose()
-    workspace.cleanup()
   }
 })
 
@@ -566,32 +464,5 @@ test('close leaves the discovery file in place when its token no longer matches 
   } finally {
     door.dispose()
     rmSync(file, { force: true })
-  }
-})
-
-test('status reports running true or false when the live agent exposes its status', async () => {
-  const rig = doorContext()
-  const { door, file, port } = await armedDoor(rig.ctx, { [PANEL_PREF_FIELDS.inboundDoor]: true })
-  const workspace = rigWorkspace()
-  try {
-    const token = discoveryOf(file).token
-    const open = envelopeOf(await knock(port, '/open', { token, method: 'POST', body: { cwd: workspace.real, prompt: 'first instruction' } }))
-    const sessionId = open.sessionId
-    const agent = rig.agents.registry.get(sessionId)
-
-    agent.status = 'running'
-    const runningAnswer = envelopeOf(await knock(port, '/status', { token, method: 'POST', body: { sessionId } }))
-    assert.equal(runningAnswer.ok, true)
-    assert.deepEqual(runningAnswer.reading, { session: sessionId, state: 'alive', running: true })
-
-    agent.status = 'idle'
-    const idleAnswer = envelopeOf(await knock(port, '/status', { token, method: 'POST', body: { sessionId } }))
-    assert.equal(idleAnswer.ok, true)
-    assert.deepEqual(idleAnswer.reading, { session: sessionId, state: 'alive', running: false })
-
-    await disarmDoor(door, file)
-  } finally {
-    door.dispose()
-    workspace.cleanup()
   }
 })

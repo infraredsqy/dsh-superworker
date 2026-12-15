@@ -11,6 +11,7 @@
     "dispatch",
     "clean-temp",
     "handoff",
+    "hosts",
     "merge-ledger"
   ],
   "self_verbs": ["doctor", "version"],

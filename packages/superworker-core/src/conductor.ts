@@ -749,9 +749,9 @@ export function createConductorNamespace(
    * `model` takes a wide layer, so no folded policy set carries it, and one reading answers both the
    * line's own slot and the project's fall-through.
    */
-  async function modelOf(line: CycleRecord, named: string | undefined): Promise<string | undefined> {
+  async function modelOf(line: CycleRecord, nodeId: string, named: string | undefined): Promise<string | undefined> {
     if (named !== undefined && named !== '') return named;
-    const policy = await cycleModel(root, { homeDir: options.homeDir, cycle: String(line.id ?? '') });
+    const policy = await cycleModel(root, { homeDir: options.homeDir, cycle: String(line.id ?? ''), node: nodeId });
     if (policy !== undefined) return policy;
     return envModel();
   }
@@ -931,7 +931,7 @@ export function createConductorNamespace(
         }
         material = slot;
       }
-      const model = await modelOf(cycle, input?.model);
+      const model = await modelOf(cycle, nodeId, input?.model);
       const host = await hostOf(cycle, nodeId, input?.host);
       const dryRun = envSpawnDryRun();
       const request: DispatchRequest = {
@@ -985,7 +985,7 @@ export function createConductorNamespace(
       const { assembly, folders, ctx, warnings } = await pluginContext({ cycle, nodeId, preview: true });
       const blocked = await collectGates('dispatch', ctx, folders, warnings, true, assembly);
       const prompt = launchPromptPath(paths, cycleId, nodeId);
-      const model = await modelOf(cycle, input?.model);
+      const model = await modelOf(cycle, nodeId, input?.model);
       const host = await hostOf(cycle, nodeId, input?.host);
       return {
         action: 'dispatch' as const,

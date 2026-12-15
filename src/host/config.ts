@@ -130,17 +130,6 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.antigravityApprovalHandling]: live(
       z.union([...ANTIGRAVITY_APPROVAL_HANDLINGS]).default(PANEL_PREF_DEFAULTS.antigravityApprovalHandling),
     ),
-    /* The model list is loose for the same reason: the reading side keeps only the non-empty
-     * Antigravity model IDs it can spell. */
-    [PANEL_PREF_FIELDS.antigravityErrorRetryLimit]: live(
-      z.number().default(PANEL_PREF_DEFAULTS.antigravityErrorRetryLimit),
-    ),
-    [PANEL_PREF_FIELDS.antigravityErrorBackoffMs]: live(
-      z.number().default(PANEL_PREF_DEFAULTS.antigravityErrorBackoffMs),
-    ),
-    [PANEL_PREF_FIELDS.antigravityFallbackModels]: live(
-      z.array(z.any()).loose().default([...PANEL_PREF_DEFAULTS.antigravityFallbackModels]),
-    ),
   })
 }
 

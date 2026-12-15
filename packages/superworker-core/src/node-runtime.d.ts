@@ -38,6 +38,7 @@ declare var process: {
   };
   /** The current working directory (the record tree of the merge driver lands in the driver process's cwd by default). */
   cwd(): string;
+  kill(pid: number, signal?: number | string): boolean;
   /** Leave with this exit code (git reads it as the merge verdict); the call does not return. */
   exit(code: number): never;
 };
@@ -88,6 +89,7 @@ declare module 'node:fs/promises' {
   export function readFile(path: string): Promise<Uint8Array>;
   /** The same read as text: an exclude file, a plugin's own text (the code page never enters here, it is UTF-8). */
   export function readFile(path: string, encoding: 'utf8'): Promise<string>;
+  export function readdir(path: string): Promise<string[]>;
   export function rename(from: string, to: string): Promise<void>;
   export function unlink(path: string): Promise<void>;
   export function mkdir(path: string, options: { recursive: true }): Promise<string | undefined>;
@@ -134,6 +136,33 @@ declare module 'node:fs' {
 declare module 'node:crypto' {
   /** A version 4 node id in the RFC 4122 shape; same shape as uuid4. */
   export function randomUUID(): string;
+}
+
+declare module 'node:http' {
+  export interface IncomingMessage {
+    readonly statusCode?: number;
+    setEncoding(encoding: 'utf8'): void;
+    on(event: 'data', listener: (chunk: string) => void): void;
+    on(event: 'end', listener: () => void): void;
+  }
+  export interface ClientRequest {
+    on(event: 'timeout', listener: () => void): void;
+    on(event: 'error', listener: (error: Error) => void): void;
+    destroy(error?: Error): void;
+    end(): void;
+  }
+  export function request(
+    options: {
+      host: string;
+      port: number;
+      path: string;
+      method: string;
+      agent: false;
+      headers?: Record<string, string>;
+      timeout?: number;
+    },
+    callback: (res: IncomingMessage) => void,
+  ): ClientRequest;
 }
 
 declare module 'node:os' {

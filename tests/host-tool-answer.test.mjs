@@ -78,12 +78,12 @@ test('Byte lock one: the tool description is ≤400 bytes', () => {
 
 /* A byte budget nobody ever raises is one that ends up forcing prose out of the page: raise it
  * only when the word set grows, in the same change that spends it. */
-test('Byte lock two: the whole index is ≤2700 bytes, and it is the top-level listing text', async () => {
+test('Byte lock two: the whole index is ≤2800 bytes, and it is the top-level listing text', async () => {
   const tool = toolOver('C:\\no-such-workspace')
   const said = await tool.execute({ help: true }, { agent: { id: 'agent-tool' } })
   assert.equal(said.code, 0, said.stderr)
   const bytes = Buffer.byteLength(said.stdout, 'utf8')
-  assert.ok(bytes <= 2700, `${bytes} bytes for the index`)
+  assert.ok(bytes <= 2800, `${bytes} bytes for the index`)
   assert.match(said.stdout, /superworker -- the agent pipeline/u)
 })
 

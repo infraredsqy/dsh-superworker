@@ -23,6 +23,7 @@ export const TOP = {
     "dispatch",
     "clean-temp",
     "handoff",
+    "hosts",
     "merge-ledger"
   ],
   "groups": [
@@ -445,6 +446,22 @@ const COMMANDS = {
     "prog": "version",
     "description": "Print which package this is, its version, and the directory it was read from.",
     "options": [
+    ]
+  },
+
+  "hosts": {
+    "word": "hosts",
+    "prog": "hosts",
+    "summary": "list online local hosts and their model format",
+    "description": "Probe live local superworker host doors (such as antigravity and dsh) and report each host's name, model format, example, and current default model. Use this before configuring per-node or per-cycle host and model settings.",
+    "positionals": [],
+    "options": [
+      {
+        "flags": [
+          "--json"
+        ],
+        "help": "Print raw JSON"
+      }
     ]
   },
 

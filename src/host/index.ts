@@ -32,7 +32,6 @@ import { installInboundDoor } from './inbound-door.ts'
 import { hostPreflightProbeOf } from './preflight.ts'
 import { installSkillsProvider } from './skills/provider.ts'
 import { installRelay, trackedExecutorOf } from './relay.ts'
-import { installStopBridge } from './stop-bridge.ts'
 import { disabledPluginsOf, effectOf } from './seams.ts'
 import { installToolWake } from './wake.ts'
 import type { SuperworkerRecords } from './contract.ts'
@@ -87,17 +86,11 @@ export function apply(ctx: Context, config?: unknown): unknown {
   /* The dispatch relay's listeners live as long as this line does: the
    * disposer goes into a fiber effect, so an unload (or a reload) takes them
    * back instead of leaving a second trigger behind. A stand-in context
-   * without `effect` keeps the listeners unowned — they die with it. The
-   * stop bridge is armed first and handed to the relay, so the routed seam
-   * registers the sessions it opens on the external host with it; when the
-   * routing knob says nothing (the factory `dsh`), the bridge installs
-   * nothing — no listener, no timer. */
-  const stopBridge = installStopBridge(ctx, config)
-  const relayOff = installRelay(ctx, config, stopBridge)
+   * without `effect` keeps the listeners unowned — they die with it. */
+  const relayOff = installRelay(ctx, config)
   /* The inbound door arms itself behind its own switch (closed by factory) and follows the same
-   * lifecycle rule the relay and the bridge do: the disposer rides a fiber effect, so an unload —
-   * or a live switch flip — takes the listener and its discovery file back. It shares nothing with
-   * the stop bridge: its own token, its own discovery directory, its own verbs. */
+   * lifecycle rule the relay does: the disposer rides a fiber effect, so an unload —
+   * or a live switch flip — takes the listener and its discovery file back. */
   const inboundDoor = installInboundDoor(ctx, config)
   /* The tool's wake is armed with the opener seam this line tracks its own
    * sessions with, so a session opened from a tool call is as real to the
@@ -111,7 +104,6 @@ export function apply(ctx: Context, config?: unknown): unknown {
   })
   const own = effectOf(ctx)
   own?.(() => relayOff, 'dsh-superworker: dispatch relay')
-  own?.(() => stopBridge.dispose, 'dsh-superworker: external stop bridge')
   own?.(() => inboundDoor.dispose, 'dsh-superworker: inbound door')
   own?.(() => wakeOff, 'dsh-superworker: tool wake')
   /* The injection: the standing constraints in force in a session's workspace, carried into every

@@ -1045,46 +1045,6 @@ export function antigravityApprovalHandlingOf(config: unknown): AntigravityAppro
 }
 
 /**
- * How many times one cell's `ERROR`-terminated round may be re-dispatched to the Antigravity host
- * on the model it already had before the fallback model list is consulted, read loosely off the
- * line's resolved settings the way {@link dispatchHostOf} reads its knob. A number this build can
- * read is floored at zero (the bound is the point); anything else answers the factory — a document
- * this build cannot read must never choose the looser chain on its own.
- */
-export function antigravityErrorRetryLimitOf(config: unknown): number {
-  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.antigravityErrorRetryLimit)
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.max(0, Math.floor(value))
-    : PANEL_PREF_DEFAULTS.antigravityErrorRetryLimit
-}
-
-/**
- * The wait ahead of each Antigravity re-dispatch, read loosely the same way. A number this build
- * can read is floored at zero (a negative wait is no wait); anything else answers the factory.
- */
-export function antigravityErrorBackoffMsOf(config: unknown): number {
-  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.antigravityErrorBackoffMs)
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.max(0, Math.floor(value))
-    : PANEL_PREF_DEFAULTS.antigravityErrorBackoffMs
-}
-
-/**
- * The model routes tried in order once the same-model retries are spent, read loosely the same
- * way: only non-empty strings survive, trimmed, repeats dropped, in the order the list stands.
- * Anything that is not a list answers the factory (an empty list — a chain of one).
- */
-export function antigravityFallbackModelsOf(config: unknown): readonly string[] {
-  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.antigravityFallbackModels)
-  if (!Array.isArray(value)) return [...PANEL_PREF_DEFAULTS.antigravityFallbackModels]
-  const routes = value
-    .filter((entry): entry is string => typeof entry === 'string')
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0)
-  return [...new Set(routes)]
-}
-
-/**
  * Subscribe to changes on a volatile settings field when the host wraps it with `.subscribe(...)`.
  * Returns `undefined` when the field is not subscribable.
  */
