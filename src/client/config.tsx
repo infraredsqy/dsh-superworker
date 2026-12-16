@@ -55,7 +55,6 @@ import {
   routeState,
   routesOfferableFor,
   rowWords,
-  SCOPE_WORDS,
   withRouteOfHost,
   type ConfigPage,
   type ConfigPluginPair,
@@ -66,7 +65,6 @@ import type { PanelPort } from './data.ts'
 import { failureOf } from './failure.ts'
 import type { Outcome } from './failure.ts'
 import { useT } from './locale.ts'
-import type { WordKey } from './locales/index.ts'
 import { lineHover, lineName } from './nodes.ts'
 import type { PanelHost } from './notice.tsx'
 import type { Load as LoadOf, Note } from './outcome.ts'
@@ -74,7 +72,7 @@ import { writeToNote } from './outcome.ts'
 import { SettingsSection } from './settings.tsx'
 import type { PrefsSource } from './prefs.ts'
 import { clampConfigWidth, type PluggablePluginId } from './prefs.ts'
-import { presetStandingWords } from './words.ts'
+import { ALL_SCOPE_WORDS, LINE_STATE_WORDS, presetStandingWords } from './words.ts'
 import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, Grip, LensControl, PaneFrame, TokenFootprintBar, wholeCountCommit } from './widgets.tsx'
 import { useWriteLocks, useWriteReadback } from './write-locks.ts'
 
@@ -82,11 +80,6 @@ import { useWriteLocks, useWriteReadback } from './write-locks.ts'
 const PROJECT_SCOPES: readonly ConfigScope[] = ['project', 'line']
 
 type ConfigPaneScope = 'global' | ConfigScope
-
-const ALL_SCOPE_WORDS: Readonly<Record<ConfigPaneScope, WordKey>> = {
-  global: 'config.scope.global',
-  ...SCOPE_WORDS,
-}
 
 /** How far one keyboard step of the column's edge travels, and the big one under Shift. */
 const CFG_WIDTH_STEP = 24
@@ -107,19 +100,6 @@ function configLockKey(scope: ConfigScope, line: string | null, key: string): st
 interface WriteTarget {
   readonly scope: ConfigScope
   readonly line: string | null
-}
-
-/**
- * What the line picker's head says about the picked line: the record's own five state words, one key
- * per word. Which word a line wears is the model's one derivation (`CycleReading.state`); this table
- * only says it in the reader's language.
- */
-const LINE_STATE_WORDS: Readonly<Record<CycleState, WordKey>> = {
-  running: 'config.line.state.running',
-  waiting: 'config.line.state.waiting',
-  paused: 'config.line.state.paused',
-  archived: 'config.line.state.archived',
-  idle: 'config.line.state.idle',
 }
 
 type Load = LoadOf<SuperworkerConfigReading>

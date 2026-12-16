@@ -151,11 +151,12 @@
   stroke-width: 1;
 }
 .superworker-page .superworker-olink.is-live {
-  stroke-dasharray: 3 5;
+  stroke-dasharray: var(--superworker-dash-flow);
   animation: superworker-flow 1.2s linear infinite;
 }
-/* The flow: the dashes walk toward the child the line reached. The dash stays 3 5, so the line reads
- * as moving without changing its density. */
+/* The flow: the dashes walk toward the child the line reached. The dash stays the shared tooth and
+ * gap (`--superworker-dash-flow`, `tokens.css`), so the line reads as moving without changing its
+ * density. */
 /* Reduced motion keeps the dash and drops only the walking: the line still says "alive", it just
  * holds still. */
 @media (prefers-reduced-motion: reduce) {

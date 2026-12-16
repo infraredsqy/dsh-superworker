@@ -89,7 +89,6 @@
 import * as React from 'react'
 import type {
   BriefRow,
-  OverviewEnding,
   OverviewReading,
   OverviewRow,
   OverviewRowKind,
@@ -130,10 +129,10 @@ import {
 } from './overview-geom.ts'
 import { useTimedMarks } from './timed-marks.ts'
 import { sameList, withoutKey } from './store.ts'
-import { useT, type Translate } from './locale.ts'
+import { useT } from './locale.ts'
 import { CheckGlyph, FaultGlyph, PauseGlyph } from './marks.tsx'
 import { useRowPress } from './widgets.tsx'
-import { elapsedOf, sourceWord } from './words.ts'
+import { elapsedOf, faultWordOf, readingsOf } from './words.ts'
 import type { WordKey } from './locales/index.ts'
 import { briefLineOf } from './brief.ts'
 import { OverviewModeControl } from './overview-mode.tsx'
@@ -217,58 +216,6 @@ const ROW_WORDS: Readonly<Record<OverviewRowKind, WordKey>> = {
   dispatch: 'overview.row.dispatch',
   fail: 'overview.row.fail',
   tool: 'overview.row.tool',
-}
-
-const WEIGHT_WORDS: Readonly<Record<'light' | 'standard', WordKey>> = {
-  light: 'overview.weight.light',
-  standard: 'overview.weight.standard',
-}
-
-/** The two person-waiting modes' gate words, said the same way on every view. */
-function modeWordOf(mode: string): WordKey {
-  if (mode === 'checkpoint') return 'gate.checkpoint'
-  if (mode === 'manual') return 'gate.manual'
-  return 'overview.mode.auto'
-}
-
-function readingsOf(t: Translate, window: OverviewWindow): string | null {
-  if (window.weight === null || window.mode === null) return null
-  /* The slot's one suffix says where the cell came from when the record says so: a plugin-laid cell
-   * wears its source word in the mode word's place — the same slot, no second line, no badge. A cell
-   * the plan itself named keeps the mode word, and a cell with neither is not drawn at all. */
-  const said = window.insertedBy !== undefined ? sourceWord(t, window.insertedBy) : t(modeWordOf(window.mode))
-  const line = `${t(WEIGHT_WORDS[window.weight])} · ${said}`
-  /* A cell put out to wait is a person being owed, and its mode does not say so — a shelved `auto` cell
-     still reads `auto`. The gate's word rides this caption line, which is where the other two gates
-     already say themselves through their mode; there is one word for it, and it is the state's own. */
-  const gated = window.waiting === true && window.mode !== 'manual' && window.mode !== 'checkpoint'
-  return gated ? `${line} · ${t('state.shelved')}` : line
-}
-
-/**
- * The one short word a broken window's fault line says: why this step stands as a break, in the
- * fewest syllables the reader can still tell apart.
- *
- * Two different questions arrive here and they are answered differently. When the conversation's own
- * turn carries a reason, that reason is the word — DSH states it verbatim (`OverviewEnding`), so this
- * is a reading of exact words and never a guess. When the turn closed **by itself** and the cell still
- * handed nothing in, the log has no word to offer: `completed` there means the model stopped talking,
- * not that the work was delivered, and this is precisely the break the log cannot name. So it says
- * what the reader needs — the step stopped before it was done — rather than repeating a word that
- * would read as success. A turn the conversation closed itself never reaches this table as a break
- * unless that is the fact, and a log carrying no ending at all reads as the one word for an end
- * without account.
- */
-function faultWordOf(ending: OverviewEnding | undefined): WordKey {
-  if (ending === undefined || ending.kind === 'completed') return 'overview.fault.before'
-  if (ending.kind === 'aborted') {
-    if (ending.cause === 'user') return 'overview.fault.user'
-    if (ending.cause === 'disposed') return 'overview.fault.disposed'
-    return 'overview.fault.other'
-  }
-  if (ending.kind === 'interrupted') return 'overview.fault.interrupted'
-  if (ending.kind === 'error') return 'overview.fault.error'
-  return 'overview.fault.other'
 }
 
 /** The row's own mark, one small drawing per kind, the way the state marks are drawn. */

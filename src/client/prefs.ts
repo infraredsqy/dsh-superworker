@@ -26,10 +26,14 @@ import {
   VIEW_IDS,
   disabledViewsOf,
 } from '../host/settings-fields.ts'
-import type { MapLens, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId } from '../host/settings-fields.ts'
+import type { NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId } from '../host/settings-fields.ts'
 
-/** The map's base lens, under the name the drawing half reads it by. */
-export type LensBase = MapLens
+/**
+ * The map's base lens, under the name the drawing half reads it by: the model layer's own
+ * `LensBase` (`model/lens.ts`), re-exported rather than restated — one definition, so the two can
+ * never drift apart without the compiler noticing.
+ */
+export type { LensBase } from '../model/index.ts'
 export type { NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId }
 export { CORE_GUIDE_ID, CORE_GUIDE_VERSION, NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS, VIEW_IDS, disabledViewsOf }
 export { AUX_VIEW_IDS, TAB_VIEW_IDS, CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../host/settings-fields.ts'

@@ -1,4 +1,7 @@
-/* dsh-superworker · settings —— this workspace's own project settings, read here and edited here.
+/* dsh-superworker · config —— the panel's project settings pane (`config.tsx`): this workspace's
+ * own settings, read here and edited here. The pane's rules are the `superworker-cfg` family; the
+ * panel's section inside DSH's own settings page is another sheet's (`settings-section.css`, which
+ * serves `settings.tsx`).
  *
  * The pane is one page under a scope band: the band says which layer is being edited (the project's
  * own defaults, or the chain one line sees), the page stands the frequent rows first, the inspection

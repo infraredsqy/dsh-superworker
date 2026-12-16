@@ -24,6 +24,30 @@ export interface EffectOwner {
   effect?: (run: () => () => void, name?: string) => unknown
 }
 
+/**
+ * What one seat's registration states, as the slots service reads it: the slot's own name, and —
+ * per seat — the row's sort order and label (with the dictionary the label speaks), the stable key
+ * or id the seat is known by, and the hand that produces the props the component mounts with. The
+ * service reads these by name; the type is the compile-time fence that keeps a registration from
+ * misspelling one of them and shipping a seat the service silently reads past.
+ */
+export interface SlotSpec {
+  /** The slot's own name, as the service declares it. */
+  readonly name: string
+  /** The seat's id where the service keys registrations by one (the sidebar seat). */
+  readonly id?: string
+  /** The seat's stable key where the service keys them by a key instead (the main-column seat). */
+  readonly key?: string
+  /** The row's sort order among the seats of one slot. */
+  readonly order?: number
+  /** The dictionary namespace the row's label speaks, so the host redraws it on a language switch. */
+  readonly locale?: string
+  /** The row's label, drawn by the host in the active language. */
+  readonly label?: () => string
+  /** The props the component mounts with, produced at mount time. */
+  readonly inject?: () => unknown
+}
+
 /** One warning; an assembly failure must not stay silent. */
 export function report(what: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)
@@ -73,7 +97,7 @@ export function serveOn(owner: unknown, serve: () => () => void, name: string): 
  * caller describes the slot and hands the component, and the withdrawer goes to its own effect's
  * cleanup.
  */
-export function registerSlot(slots: SlotsService, what: string, slot: string, spec: Record<string, unknown>, component: unknown): () => void {
+export function registerSlot(slots: SlotsService, what: string, slot: string, spec: SlotSpec, component: unknown): () => void {
   let dispose: unknown = null
   const withdraw = (): void => {
     if (dispose === null) return

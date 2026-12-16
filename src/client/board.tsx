@@ -23,11 +23,11 @@
  * drawing is a look at the same cells from another side, not a fresh arrival.
  */
 import * as React from 'react'
-import type { ProjectReading, RelayFaultReading } from '../model/index.ts'
+import type { LensBase, ProjectReading, RelayFaultReading } from '../model/index.ts'
 import { nodesOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
-import { NODE_MODES, type LensBase, type NodeMode } from './prefs.ts'
+import { NODE_MODES, type NodeMode } from './prefs.ts'
 import type { JumpTarget } from './spark-jump.ts'
 import { PaneFrame } from './widgets.tsx'
 import { MapBody, type NodeGo } from './map.tsx'

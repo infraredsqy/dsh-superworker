@@ -37,6 +37,10 @@
    * height it reserves and the lane its opener claims on the left (a 12px seat offset, a 28px
    * opener, an 8px gap). The header reads it as the band it may ride in. */
   --superworker-drawer-band: 48px;
+  /* The walking dash's tooth and gap, on every line that animates the shared flow
+   * (`superworker-flow`): the overview's child links and the tour's live link both state the same
+   * value, so the one number lives here and the two cannot grow apart. */
+  --superworker-dash-flow: 3 5;
 }
 
 /* Reduced motion: the timing is spent here once for the whole panel, and only a motion's *form* is a

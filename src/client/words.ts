@@ -15,15 +15,18 @@
 import type { Translate } from './locale.ts'
 import type { Failure, FailureCode } from './failure.ts'
 import type { WordKey } from './locales/index.ts'
-import type { StarterPresetName } from './config-rows.ts'
+import { SCOPE_WORDS, type ConfigScope, type StarterPresetName } from './config-rows.ts'
 import { ageParts, clock, dayParts, elapsedParts, everySourceIs } from '../model/index.ts'
 import type {
   AgeParts,
+  CycleState,
   DayParts,
   DepsReading,
   ElapsedParts,
   GateReading,
   IssueState,
+  OverviewEnding,
+  OverviewWindow,
   NodeReading,
   NodeState,
   PoolReading,
@@ -464,4 +467,91 @@ export function relayFaultTitle(t: Translate, fault: RelayFaultReading, at: Date
   return detail.length > 0
     ? t('relay.fault.title', { label, count: fault.count, detail })
     : t('relay.fault.title.bare', { label, count: fault.count })
+}
+
+/* ---- The config page's own vocabulary ------------------------------------- */
+
+/**
+ * The three scopes the settings page can be read in — the machine-wide page joined onto the two
+ * project/line scopes — one word each. The two project/line words are the row table's own
+ * (`SCOPE_WORDS` in `config-rows.ts`); this side adds the machine-wide page's word, so a scope
+ * band draws its buttons from one table wherever the page stands.
+ */
+export const ALL_SCOPE_WORDS: Readonly<Record<'global' | ConfigScope, WordKey>> = {
+  global: 'config.scope.global',
+  ...SCOPE_WORDS,
+}
+
+/**
+ * What the line picker's head says about the picked line: the record's own five line states, one
+ * key per word. Which word a line wears is the model's one derivation (`CycleReading.state`); this
+ * table only says it in the reader's language.
+ */
+export const LINE_STATE_WORDS: Readonly<Record<CycleState, WordKey>> = {
+  running: 'config.line.state.running',
+  waiting: 'config.line.state.waiting',
+  paused: 'config.line.state.paused',
+  archived: 'config.line.state.archived',
+  idle: 'config.line.state.idle',
+}
+
+/* ---- The overview's window words ------------------------------------------ */
+
+/** The two person-waiting modes' gate words, said the same way on every view. */
+export function modeWordOf(mode: string): WordKey {
+  if (mode === 'checkpoint') return 'gate.checkpoint'
+  if (mode === 'manual') return 'gate.manual'
+  return 'overview.mode.auto'
+}
+
+/** What a window's caption names its weight by: the two loads a line can carry. */
+const WEIGHT_WORDS: Readonly<Record<'light' | 'standard', WordKey>> = {
+  light: 'overview.weight.light',
+  standard: 'overview.weight.standard',
+}
+
+/**
+ * One window's caption line, when the window has one: the weight it carries, then where the cell
+ * came from — a plugin's source word, or the mode's word for a cell the plan itself named — and,
+ * on a cell put out to wait, the state's own word, because a shelved `auto` cell's mode does not
+ * say so. A window with neither a weight nor a mode says nothing.
+ */
+export function readingsOf(t: Translate, window: OverviewWindow): string | null {
+  if (window.weight === null || window.mode === null) return null
+  /* The slot's one suffix says where the cell came from when the record says so: a plugin-laid cell
+   * wears its source word in the mode word's place — the same slot, no second line, no badge. A cell
+   * the plan itself named keeps the mode word, and a cell with neither is not drawn at all. */
+  const said = window.insertedBy !== undefined ? sourceWord(t, window.insertedBy) : t(modeWordOf(window.mode))
+  const line = `${t(WEIGHT_WORDS[window.weight])} · ${said}`
+  /* A cell put out to wait is a person being owed, and its mode does not say so — a shelved `auto` cell
+      still reads `auto`. The gate's word rides this caption line, which is where the other two gates
+      already say themselves through their mode; there is one word for it, and it is the state's own. */
+  const gated = window.waiting === true && window.mode !== 'manual' && window.mode !== 'checkpoint'
+  return gated ? `${line} · ${t('state.shelved')}` : line
+}
+
+/**
+ * The one short word a broken window's fault line says: why this step stands as a break, in the
+ * fewest syllables the reader can still tell apart.
+ *
+ * Two different questions arrive here and they are answered differently. When the conversation's own
+ * turn carries a reason, that reason is the word — DSH states it verbatim (`OverviewEnding`), so this
+ * is a reading of exact words and never a guess. When the turn closed **by itself** and the cell still
+ * handed nothing in, the log has no word to offer: `completed` there means the model stopped talking,
+ * not that the work was delivered, and this is precisely the break the log cannot name. So it says
+ * what the reader needs — the step stopped before it was done — rather than repeating a word that
+ * would read as success. A turn the conversation closed itself never reaches this table as a break
+ * unless that is the fact, and a log carrying no ending at all reads as the one word for an end
+ * without account.
+ */
+export function faultWordOf(ending: OverviewEnding | undefined): WordKey {
+  if (ending === undefined || ending.kind === 'completed') return 'overview.fault.before'
+  if (ending.kind === 'aborted') {
+    if (ending.cause === 'user') return 'overview.fault.user'
+    if (ending.cause === 'disposed') return 'overview.fault.disposed'
+    return 'overview.fault.other'
+  }
+  if (ending.kind === 'interrupted') return 'overview.fault.interrupted'
+  if (ending.kind === 'error') return 'overview.fault.error'
+  return 'overview.fault.other'
 }

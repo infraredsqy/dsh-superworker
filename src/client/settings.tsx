@@ -15,8 +15,8 @@ import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
 import { bridgedSessions } from './session-bridge.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
-import { CONFIG_PLUGINS, configText, KNOWN_CONFIG_ROWS, KIT_DEPENDENT_IDS, localizedConfigOption, PLAIN_NUM_KEYS } from './config-rows.ts'
-import type { ConfigPlugin } from './config-rows.ts'
+import { CONFIG_PLUGINS, CORE_KNOB_ROWS, configText, KNOWN_CONFIG_ROWS, KIT_DEPENDENT_IDS, KIT_KNOB_ROWS, localizedConfigOption, PLAIN_NUM_KEYS } from './config-rows.ts'
+import type { ConfigPlugin, SettingsKnobRow } from './config-rows.ts'
 import { failureOf } from './failure.ts'
 import type { Failure } from './failure.ts'
 import type { Load as LoadOf } from './outcome.ts'
@@ -641,24 +641,28 @@ function ModulesTree(props: {
     && props.requireExplicitModel === PANEL_PREF_DEFAULTS.requireExplicitModel
     && !anyGlobalEntry
 
-  const roundsZero = configText(entries['node_review_rounds']) === '0'
-
   /* One plugin's limit or extra row: the row table names and kinds it, the plugin's own state
    * decides whether the row asks anything. A key this table does not know draws nothing — nothing
    * is asked of what does not exist. */
-  const limitRowOf = (key: string, disabled: boolean): React.ReactElement | null => {
-    const known = KNOWN_CONFIG_ROWS[key]
+  const limitRowOf = (key: string, disabled: boolean): React.ReactElement | null => knobRowOf({ key }, disabled)
+
+  /* One knob row of a declaration-driven card (`CORE_KNOB_ROWS` / `KIT_KNOB_ROWS`): the row table
+   * names and kinds the knob, the declaration's words stand in where the drawer says it
+   * differently, and `disabled` is the dependency the card states — the row asks nothing while it
+   * holds. */
+  const knobRowOf = (spec: SettingsKnobRow, disabled: boolean): React.ReactElement | null => {
+    const known = KNOWN_CONFIG_ROWS[spec.key]
     if (known === undefined) return null
     const shared = {
-      knob: key,
-      label: known.name ?? known.caption,
-      desc: known.caption,
-      entry: entries[key],
+      knob: spec.key,
+      label: spec.label ?? known.name ?? known.caption,
+      desc: spec.desc ?? known.caption,
+      entry: entries[spec.key],
       machine: props.machine,
       disabled,
     }
     if (known.kind === 'toggle') return <SubSwitchRow {...shared} />
-    if (known.kind === 'pick') return <SubPickRow {...shared} />
+    if (known.kind === 'pick') return <SubPickRow {...shared} allowAutoUnset={spec.allowAutoUnset === true} />
     if (known.kind !== 'num') return null
     return (
       <SubNumberRow
@@ -807,62 +811,11 @@ function ModulesTree(props: {
         canExpand
         rightControl={<span className="superworker-settings-tag">{t('settings.core.badge')}</span>}
       >
-        <SubPickRow
-          knob="answer"
-          label="settings.answer.label"
-          desc="settings.answer.desc"
-          entry={entries['answer']}
-          machine={props.machine}
-        />
-        <SubNumberRow
-          knob="node_review_rounds"
-          label="config.row.node_review_rounds.name"
-          desc="settings.defaults.review-rounds.desc"
-          entry={entries['node_review_rounds']}
-          machine={props.machine}
-          min={0}
-          allowUnlimited
-          fixedWord="config.count.fixed"
-        />
-        <SubPickRow
-          knob="on_review_limit"
-          label="config.row.on_review_limit.name"
-          desc="settings.defaults.review-limit.desc"
-          entry={entries['on_review_limit']}
-          machine={props.machine}
-          disabled={roundsZero}
-        />
-        <SubNumberRow
-          knob="max_agents"
-          label="config.row.max_agents.name"
-          desc="config.row.max_agents.caption"
-          entry={entries['max_agents']}
-          machine={props.machine}
-          min={1}
-        />
-        <SubNumberRow
-          knob="parallel"
-          label="config.row.parallel.name"
-          desc="config.row.parallel.caption"
-          entry={entries['parallel']}
-          machine={props.machine}
-          min={1}
-        />
-        <SubPickRow
-          knob="when_shelved"
-          label="config.row.when_shelved.name"
-          desc="config.row.when_shelved.caption"
-          entry={entries['when_shelved']}
-          machine={props.machine}
-        />
-        <SubPickRow
-          knob="worktree_mode"
-          label="config.row.worktree_mode.name"
-          desc="config.row.worktree_mode.caption"
-          entry={entries['worktree_mode']}
-          machine={props.machine}
-          allowAutoUnset
-        />
+        {CORE_KNOB_ROWS.map((spec) => (
+          <React.Fragment key={spec.key}>
+            {knobRowOf(spec, spec.waitsForNonZero !== undefined && configText(entries[spec.waitsForNonZero]) === '0')}
+          </React.Fragment>
+        ))}
       </CollapsibleModule>
 
       <CollapsibleModule
@@ -920,22 +873,9 @@ function ModulesTree(props: {
             />
           )}
         >
-          <SubPickRow
-            knob="test_tier"
-            label="config.row.test_tier.name"
-            desc="config.row.test_tier.caption"
-            entry={entries['test_tier']}
-            machine={props.machine}
-            disabled={!kitOn}
-          />
-          <SubSwitchRow
-            knob="doc_sync"
-            label="config.row.doc_sync.name"
-            desc="config.row.doc_sync.caption"
-            entry={entries['doc_sync']}
-            machine={props.machine}
-            disabled={!kitOn}
-          />
+          {KIT_KNOB_ROWS.map((spec) => (
+            <React.Fragment key={spec.key}>{knobRowOf(spec, !kitOn)}</React.Fragment>
+          ))}
         </CollapsibleModule>
       ) : null}
 

@@ -251,7 +251,9 @@
 }
 .superworker-page .superworker-tour-win.is-gate { border: 1px solid var(--superworker-state-gate); animation: superworker-breathe 2.2s ease-in-out infinite; }
 .superworker-page .superworker-tour-link { fill: none; stroke: color-mix(in srgb, var(--dsw-alias-link) 62%, transparent); stroke-width: 1; }
-.superworker-page .superworker-tour-link.is-live { stroke-dasharray: 3 5; animation: superworker-flow 1.2s linear infinite; }
+/* The walking dash rides the shared value (`--superworker-dash-flow`, `tokens.css`) and the shared
+ * keyframes, the same line the overview draws. */
+.superworker-page .superworker-tour-link.is-live { stroke-dasharray: var(--superworker-dash-flow); animation: superworker-flow 1.2s linear infinite; }
 .superworker-page .superworker-tour-link.is-done { stroke: var(--superworker-ink-4); }
 .superworker-page .superworker-tour-link.is-idle { stroke: var(--superworker-ink-4); stroke-dasharray: 2 4; }
 
@@ -412,14 +414,15 @@
   color: var(--sp-c);
   opacity: .45;
   transition: opacity .2s ease;
-  animation: sp-orbit-spin 4.4s linear infinite;
+  /* The same full turn every spinner on the panel rides (`superworker-spin`, `tokens.css`): the
+   * rotation is stated once and only this sheet's clock is its own. */
+  animation: superworker-spin 4.4s linear infinite;
   animation-play-state: paused;
 }
 .superworker-page .superworker-tour-sp-track.is-picked .superworker-tour-sp-orbit {
   animation-play-state: running;
   opacity: 1;
 }
-@keyframes sp-orbit-spin { to { transform: rotate(360deg); } }
 .superworker-page .superworker-tour-sp-bullets {
   margin: 0; padding: 0; list-style: none;
   display: flex; flex-direction: column; gap: 5px;

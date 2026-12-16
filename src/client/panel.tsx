@@ -22,9 +22,9 @@ import type { SuperworkerConfigReading } from '../host/project-config.ts'
 import type { SuperworkerReading } from '../host/contract.ts'
 import type { InstructionReading, OverviewReading, OverviewSnapshot } from '../model/index.ts'
 import { everySourceIs, owedSessions, readBirthplaces, readJudgement, readOverview, readProject, readRelayFaultsMap, readSessions, strandedCycleOf } from '../model/index.ts'
-import type { LensBase, NodeMode, OverviewMode, PrefField, PrefsSource, ViewId } from './prefs.ts'
+import type { PrefField, PrefsSource, ViewId } from './prefs.ts'
 import { CORE_GUIDE_ID, CORE_GUIDE_VERSION, DEFAULT_SOURCE, PANEL_PREF_FIELDS, disabledViewsOf, guideVersionOf } from './prefs.ts'
-import { VIEW_MEMORY_DEFAULTS, readViewMemory, rememberView } from './view-memory.ts'
+import { VIEW_MEMORY_DEFAULTS, readViewMemory, rememberView, type ViewMemory } from './view-memory.ts'
 import { moveView, pinView, pinnedOrder, unpinView } from './tabs.ts'
 import { SettingsDoor, TabRow, type DropSide } from './tab-row.tsx'
 import { useT } from './locale.ts'
@@ -182,6 +182,24 @@ function useRowOrder(seeded: readonly ViewId[]): [readonly ViewId[], (next: read
   return [held, put]
 }
 
+/**
+ * One "where the reader was" fact the browser tab remembers, with its pick hand: the screen's own
+ * state leads, and the same stroke writes the tab, so no settings round trip can move the value
+ * back under the reader's hand. The pane picks this shell hands out were the same two lines six
+ * times over; the hook says them once, so the next remembered field cannot spell them differently.
+ */
+function useRememberedView<K extends keyof ViewMemory>(
+  field: K,
+  seeded: ViewMemory[K],
+): [ViewMemory[K], (next: ViewMemory[K]) => void] {
+  const [held, setHeld] = React.useState<ViewMemory[K]>(seeded)
+  const pick = React.useCallback((next: ViewMemory[K]) => {
+    setHeld(next)
+    rememberView(field, next)
+  }, [field])
+  return [held, pick]
+}
+
 export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const { port, sessionId, openSession, knownSessions } = props
   /* Every word this pane prints comes from here. The translator reads the active language at call
@@ -240,12 +258,15 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * lands after a pin or a drag has to be silence, not an arrangement the reader just replaced. */
   const [pinned, setRow] = useRowOrder(stored.pinned)
   const visiblePinned = React.useMemo(() => pinnedOrder(pinned, disabledViews), [pinned, disabledViews])
-  const [nodeMode, setNodeMode] = React.useState<NodeMode>(viewMemory.nodeMode)
-  const [overviewMode, setOverviewMode] = React.useState<OverviewMode>(viewMemory.overviewMode)
-  const [mapLens, setMapLens] = React.useState<LensBase>(viewMemory.mapLens)
-  const [otherStates, setOtherStates] = React.useState(viewMemory.otherStates)
-  const [closedSparks, setClosedSparks] = React.useState(viewMemory.closedSparks)
-  const [archived, setArchived] = React.useState(viewMemory.archived)
+  /* The six remembered view facts, each with its one pick hand (`useRememberedView`): which drawing
+   * the node page fronts, which drawing the overview's stage fronts, the map's base lens, and the
+   * three filters — the screen leads every one, the browser tab remembers it. */
+  const [nodeMode, pickNodeMode] = useRememberedView('nodeMode', viewMemory.nodeMode)
+  const [overviewMode, pickOverviewMode] = useRememberedView('overviewMode', viewMemory.overviewMode)
+  const [mapLens, pickMapLens] = useRememberedView('mapLens', viewMemory.mapLens)
+  const [otherStates, pickOtherStates] = useRememberedView('otherStates', viewMemory.otherStates)
+  const [closedSparks, pickClosedSparks] = useRememberedView('closedSparks', viewMemory.closedSparks)
+  const [archived, pickArchived] = useRememberedView('archived', viewMemory.archived)
   const [cfgWidth, setCfgWidth] = React.useState(viewMemory.configWidth)
   const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
   const [notes, setNotes] = React.useState<Readonly<Record<string, string>>>(NO_NOTES)
@@ -850,43 +871,6 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     pickView('config')
   }, [pickView, pinned, tab])
 
-  const pickOtherStates = React.useCallback((on: boolean) => {
-    setOtherStates(on)
-    rememberView('otherStates', on)
-  }, [])
-
-  /* The spark pool's filter, on the same browser-tab road as the issues one above. */
-  const pickClosedSparks = React.useCallback((on: boolean) => {
-    setClosedSparks(on)
-    rememberView('closedSparks', on)
-  }, [])
-
-  const pickArchived = React.useCallback((on: boolean) => {
-    setArchived(on)
-    rememberView('archived', on)
-  }, [])
-
-  /* The node page's drawing: the same browser-tab road as the tab's pick — the screen leads and the
-   * tab remembers — because it is the same kind of fact (where the reader was). */
-  const pickNodeMode = React.useCallback((mode: NodeMode) => {
-    setNodeMode(mode)
-    rememberView('nodeMode', mode)
-  }, [])
-
-  /* The map's base lens: the same browser-tab road again — the lens control at the field's corner
-   * leads it and the tab remembers it. */
-  const pickMapLens = React.useCallback((lens: LensBase) => {
-    setMapLens(lens)
-    rememberView('mapLens', lens)
-  }, [])
-
-  /* The overview's stage drawing: the same browser-tab road as the node page's pick, for the same
-   * reason — the screen leads and the tab remembers, because it is where the reader was. */
-  const pickOverviewMode = React.useCallback((mode: OverviewMode) => {
-    setOverviewMode(mode)
-    rememberView('overviewMode', mode)
-  }, [])
-
   /* The one focus request the overview's own panes raise, and the two doors that raise it.
    *
    * A promoted spark's association asks for what the promotion became, and the map can seat whichever
@@ -899,17 +883,18 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * straight to the map with that line's id. Neither door writes this page's scope itself: the
    * drawing in front reads the request. */
   const [jump, setJump] = React.useState<JumpTarget | null>(null)
-  const openSparkTarget = React.useCallback((target: JumpTarget): void => {
+  /* The one move both asks share: the ask lands as the map's focus, the node page fronts the map,
+   * and the reader is carried to the node page to see it. */
+  const openOnMap = React.useCallback((target: JumpTarget): void => {
     setJump(target)
     pickNodeMode('map')
     pickView('nodes')
   }, [pickNodeMode, pickView])
+  const openSparkTarget = openOnMap
 
   const openTopology = React.useCallback((cycleId: string): void => {
-    pickNodeMode('map')
-    setJump({ kind: 'cycle', id: cycleId })
-    pickView('nodes')
-  }, [pickNodeMode, pickView])
+    openOnMap({ kind: 'cycle', id: cycleId })
+  }, [openOnMap])
 
   /* Whether this screen has anything to say. Picking "ungrouped" while this session has a home
    * means that pane has no record under it; none of the five sources listed means this workspace
@@ -937,6 +922,32 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * gives way to the notice — tabs and body go together here exactly as they do above. The words
    * come from `words.ts`, judged from the reading; `null` means this reading is not one of those. */
   const legacy = reading !== null ? legacyNoticeWords(t, reading) : null
+
+  /* The settings page's one mount point. The shell's stage and the settings-only fallback (a
+   * standalone seat whose `includeGlobalSettings` is on and whose record has nothing else to draw)
+   * differ only in what surrounds the pane, so the pane itself is assembled once here and both
+   * stages stand the same element up — one place for the next prop to land, never two copies to
+   * drift. The fallback's own words: the pane stands alone (no record body beside it), always
+   * active, with no line candidates, and the global scope on. */
+  const configAlone = props.includeGlobalSettings === true && effectiveTab === 'config' && nothing !== null
+  const configPane = (
+    <ConfigPane
+      port={port}
+      sessionId={sessionId ?? ''}
+      workspaceRoot={workspaceRoot}
+      noNodes={configAlone || noNodes}
+      active={configAlone || effectiveTab === 'config'}
+      cycles={configAlone ? [] : project?.cycles ?? []}
+      disabledPlugins={stored.disabledPlugins}
+      onNote={setNote}
+      width={cfgWidth}
+      onWidth={setCfgWidth}
+      onWidthCommit={(px) => rememberView('configWidth', px)}
+      includeGlobal={props.includeGlobalSettings === true}
+      prefs={props.prefs}
+      host={host}
+    />
+  )
 
   /* The band the shell keeps above a global panel while the sidebar is a drawer is the frame's own
    * state, so the page asks the frame instead of guessing a width: both attributes stand on
@@ -1109,43 +1120,13 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             )}
           </PaneFrame>
 
-          <ConfigPane
-            port={port}
-            sessionId={sessionId ?? ''}
-            workspaceRoot={workspaceRoot}
-            noNodes={noNodes}
-            active={effectiveTab === 'config'}
-            cycles={project?.cycles ?? []}
-            disabledPlugins={stored.disabledPlugins}
-            onNote={setNote}
-            width={cfgWidth}
-            onWidth={setCfgWidth}
-            onWidthCommit={(px) => rememberView('configWidth', px)}
-            includeGlobal={props.includeGlobalSettings}
-            prefs={props.prefs}
-            host={host}
-          />
+          {configPane}
         </div>
       </div>
       ) : props.includeGlobalSettings === true && effectiveTab === 'config' ? (
         <div className="superworker-stage">
           <div className="superworker-frame is-fill" id="frame">
-            <ConfigPane
-              port={port}
-              sessionId={sessionId ?? ''}
-              workspaceRoot={workspaceRoot}
-              noNodes
-              active
-              cycles={[]}
-              disabledPlugins={stored.disabledPlugins}
-              onNote={setNote}
-              width={cfgWidth}
-              onWidth={setCfgWidth}
-              onWidthCommit={(px) => rememberView('configWidth', px)}
-              includeGlobal
-              prefs={props.prefs}
-              host={host}
-            />
+            {configPane}
           </div>
         </div>
       ) : (

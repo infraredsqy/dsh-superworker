@@ -1,4 +1,5 @@
-/* dsh-superworker · the panel's section inside DSH's own settings — one row per switch, and the
+/* dsh-superworker · the panel's section inside DSH's own settings — the sheet that serves
+ * `settings.tsx` (`SettingsSection`): one row per switch, and the
  * machine-layer row that borrows the current session's workspace. The section is drawn in DSH's
  * settings panel, a tree of its own, so its rules lead with the section's own root
  * (`.superworker-settings-page`) rather than the main page's class; the build hands this sheet out

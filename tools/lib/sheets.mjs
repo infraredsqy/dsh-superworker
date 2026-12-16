@@ -23,7 +23,7 @@ export const SHEETS = [
   { sheet: 'spark.css', root: '.superworker-page' },
   { sheet: 'milestones.css', root: '.superworker-page' },
   { sheet: 'register.css', root: '.superworker-issue' },
-  { sheet: 'settings.css', root: '.superworker-page' },
+  { sheet: 'config.css', root: '.superworker-page' },
   /* The first-run tour is drawn last of the panel's own sheets: it is a card standing over the
    * page, not a part of it, and its classes are its own, so nothing below it competes. */
   { sheet: 'tour.css', root: '.superworker-page' },

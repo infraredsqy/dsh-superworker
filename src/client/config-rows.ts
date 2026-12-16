@@ -544,6 +544,47 @@ export const PROJECT_COMMON_KEYS: readonly string[] = ['model', 'host', 'paralle
 /** The code kit's own knobs, in the order readers meet them; the kit switch leads. */
 export const KIT_KNOB_KEYS: readonly string[] = ['code', 'test_tier', 'doc_sync']
 
+/**
+ * The settings drawer's knob rows, declared rather than hand-drawn: one entry per knob a card asks
+ * about, in the order the card asks. The row table (`KNOWN_CONFIG_ROWS`) still names each knob's
+ * kind, bounds and count words; a declaration here adds only what the drawer says differently —
+ * the words a drawer row carries instead of the config page's — and the one dependency inside the
+ * core card: the on-limit pick waits for a round cap that is not zero.
+ */
+export interface SettingsKnobRow {
+  /** The knob's key: the row table names its shape, and the reading hands its value. */
+  readonly key: string
+  /** The label word, when the drawer says it differently from the config page's row. */
+  readonly label?: WordKey
+  /** The sentence under the label, when the drawer says it differently. */
+  readonly desc?: WordKey
+  /** The pick may take the knob off its layer entirely: the unset choice joins the candidates. */
+  readonly allowAutoUnset?: true
+  /** Grayed while this knob's stated count reads zero: a row waiting on another row of its card. */
+  readonly waitsForNonZero?: string
+}
+
+/** The core card's knobs, in the order the card asks. */
+export const CORE_KNOB_ROWS: readonly SettingsKnobRow[] = [
+  { key: 'answer', label: 'settings.answer.label', desc: 'settings.answer.desc' },
+  { key: 'node_review_rounds', desc: 'settings.defaults.review-rounds.desc' },
+  { key: 'on_review_limit', desc: 'settings.defaults.review-limit.desc', waitsForNonZero: 'node_review_rounds' },
+  { key: 'max_agents' },
+  { key: 'parallel' },
+  { key: 'when_shelved' },
+  { key: 'worktree_mode', allowAutoUnset: true },
+]
+
+/**
+ * The kit card's own knobs — the kit's keys without the switch that leads them, derived off the
+ * one table — in the order the card asks. Every one of them is inert while the kit switch reads
+ * off, so the card draws the whole set grayed for exactly that reason; no row carries a gate of
+ * its own.
+ */
+export const KIT_KNOB_ROWS: readonly SettingsKnobRow[] = KIT_KNOB_KEYS
+  .filter((key) => key !== 'code')
+  .map((key) => ({ key }))
+
 /** The per-node review rows, in the order readers meet them: the node's own convergence, distinct from the drained-line acceptance. */
 export const PROJECT_REVIEW_KEYS: readonly string[] = ['node_review_rounds', 'on_review_limit']
 
