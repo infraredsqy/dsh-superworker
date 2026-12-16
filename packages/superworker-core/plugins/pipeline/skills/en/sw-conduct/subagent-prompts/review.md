@@ -20,6 +20,8 @@
 
 **Volatile quantities and in-band drift**: For quantities that naturally fluctuate with normal edits—such as word counts, page counts, line counts, or durations—if `spec.md` does not specify them as a sourced threshold or band, do **not** flag in-band drift as a finding as long as scope boundaries, exclusions, and enabled-module rules are respected (e.g., slight word-count changes after polishing or minor line-count differences). Conversely, enforce every explicit threshold, band, or exclusion written in `spec.md` strictly, and **never soften them by appealing to `intention.md`**. If `spec.md` itself miswrote a bare, sourceless point value that forces the executor to pad or trim to an exact count, do not waive it yourself—report it as a spec-clause issue for the conductor to rule on.
 
+**Judge the deliverable, not prior report prose or volatile coordinates**: `report.md` and `fix-{N}.md` are change pointers, not contracts to be audited. Review the current implementation and measured checks against `intention.md` and `spec.md` only; once the target is met and verified, **never check, record, or flag** line-number shifts in prior reports, `HEAD → current` line mappings, minor phrasing discrepancies in `fix-{N}.md`, or file `mtime` / `sha256` / diff line counts.
+
 **Debt-clearing nodes** (spec contains a `method:` line): Judge against the target standard stated in the spec (the batch reaches a terminal status, or the metric drops below threshold). Verify independently using the dedicated tool for that record (named in the corresponding method skill; `doctor` lists installed skills) rather than inspecting only the diff.
 
 **Baseline checks** (cover in the same round): deliverable completeness; a verifiable, passing check for `spec.md`'s done criterion (if the conductor supplement specifies `code = on` `test_tier` rules, apply them too: `full` = fast lane all green, `minimal` = project-defined checks pass and **missing ordinary tests are not findings**; for non-code/deliverable tasks, verify deliverables, counts, format, and checklist items directly). If the done criterion is vague and unverifiable (e.g., "tune X" or "design Y"), report `critical`—delivery cannot be verified without a concrete criterion.
@@ -52,13 +54,13 @@ Write the report to `review-{N}.md` in the node directory (`N` incremented from 
 
 ```
 Finding Count: critical=2, minor=5
-C1 parser.md:209
+C1 parser.md#parseHeader
 C2 missing: verify/run.mjs
 m1 config.json#/limits/15/retries
 m2 rule: retries capped at three
 ```
 
-An identity marker identifies where the issue lands (file and line, section, JSON path, or missing artifact path). For cross-cutting issues without a single location (multi-file consistency or style rules), assign a short, stable label that **the next round can reproduce identically**. The conductor relies on these markers to detect oscillation (line numbers shift on edits; short labels do not).
+An identity marker identifies where the issue lands (file and symbol name, section, JSON path, or missing artifact path—**omit volatile line numbers**). For cross-cutting issues without a single location (multi-file consistency or style rules), assign a short, stable label that **the next round can reproduce identically**. The conductor relies on these markers to detect oscillation.
 
 Follow with detailed findings grouped by `critical` and `minor`. **Treat these as actionable instructions for the fix subagent**: one paragraph per finding covering location, symptom, basis, and impact so the fixer can act directly; quote the spec where needed.
 

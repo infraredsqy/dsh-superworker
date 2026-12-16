@@ -37,7 +37,7 @@ Wait until the full batch finishes before merging.
 ## Merge into the pool
 
 1. Read all `.superworker/meta/scan/*.json` files.
-2. **Deduplicate and merge**: if two findings share overlapping `files` **and** (overlapping `functions` or semantically equivalent `description`), merge them into one—keep the more detailed description and union their `files` and `functions`.
+2. **Deduplicate and merge**: if two findings share overlapping `files` **and** (overlapping `functions` or semantically equivalent `description`), merge them into one—keep the more detailed description and union their `files` and `functions`. Strip any volatile line numbers from `description` and `suggestion` (locate by file, symbol/function name, and semantics only).
 3. **Batch insert**: run `add --from-file <merged>.json --auto-id` (row format in [`../sw-issue-repair/pool.md`](../sw-issue-repair/pool.md) under "Batching"; do not call `add` one by one). For multi-file issues requiring new component design, write a `plan_path` field on the corresponding rows of the row file.
 4. **Liveness check**: aggregate `alive_ids` from all scan summaries → run `mark <ids>` (increments `check_count` and reports `candidates`; **never changes status**). Only resolve an entry individually via `resolve <id> --reason` when a scan explicitly reports it could not be located across all three location layers; newly added entries missing from `alive_ids` is expected.
 5. Delete temporary files under `.superworker/meta/scan/`.

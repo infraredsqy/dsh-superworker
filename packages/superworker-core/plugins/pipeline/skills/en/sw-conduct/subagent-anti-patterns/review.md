@@ -61,3 +61,9 @@ Review this checklist before starting a review task. The authoritative rules liv
 **Symptom**: Probe assertions are all green and screenshots or samples were captured, yet the review only checks mechanical metrics ("no overflow, font size met, zero console errors, fields present") while ignoring visible palette clashes, leftover legacy shells, or glaring divergence from `intention.md` or a reference—even accepting the executor's "structural trade-off" rationalization.
 
 **Correction signal**: The review reports "visually verified" with `critical=0`, yet placing the deliverable next to `intention.md` or the read-only reference shows they are obviously not the same artifact.
+
+## `conduct-review-audits-ephemeral-drift` — Auditing volatile coordinates and prior report prose
+
+**Symptom**: Even though the code and checks already pass, the review report audits whether line numbers in `fix-{N}.md` shifted from the current file, builds `HEAD → current` line-mapping tables, checks file `mtime` or diff line counts, or nitpicks phrasing in the prior Fix receipt.
+
+**Correction signal**: The review report contains "line-number shift notes", `HEAD` line mappings, or findings targeting `fix-{N}.md` wording rather than actual code behavior.

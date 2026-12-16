@@ -4,7 +4,7 @@
 
 ## Inputs
 
-- Findings list: **file path** to the review report provided by the conductor—read the exact wording, line numbers, and evidence yourself.
+- Findings list: **file path** to the review report provided by the conductor—read the exact wording and evidence yourself.
 - Settled rulings from above: one-sentence rulings and target sections given in the conductor's prompt—follow them directly without re-deriving them.
 - Node `spec.md` path: use as a boundary check so fixes do not overshoot scope.
 
@@ -30,8 +30,8 @@ Write a concise receipt, one line per item: which file changed, what was done, a
 - **Inspect the node directory first**: A node directory may hold the initial `report.md` plus multiple `review-{N}.md` and `fix-{N}.md` files. Run `Get-ChildItem` before starting instead of assuming `report.md` is the whole history.
 
 ```
-C1 fixed: <file> <what was done>
-m1 fixed: <file> <what was done>
+C1 fixed: <file> <symbol/function> <what was done (omit line numbers)>
+m1 fixed: <file> <symbol/function> <what was done (omit line numbers)>
 ```
 
 - **Execute settled rulings without re-litigating them**: The conductor cites the ruling and target section in your prompt—reference its source in one line. Do not re-read source code to re-prove why the ruling is right. If you discover a ruling is actually wrong, stop and return `FAIL` (see "Stop-and-Report" in [`execute.md`](./execute.md)) rather than overriding it yourself. If actual landing deviates from a ruling, note the spot and actual change in one line.
