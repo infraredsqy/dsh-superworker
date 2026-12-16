@@ -85,12 +85,13 @@ export const zh = {
   'issue.rejected': '已驳回',
   'issue.resolved': '已解决',
 
-  /* ── The three states a spark can sit in ──────────────────────────────────────────────────── */
+  /* ── The four states a spark can sit in ───────────────────────────────────────────────────── */
   /* Promotion (the verb shared by the `spark.state.*` strings below) is what happens to a parked
-   * idea when it becomes graph work: the two closed words are the pair the platform switch names,
+   * idea when it becomes graph work: the closed words are the family the platform switch names,
    * and the open one is the negated form of the same verb. */
   'spark.state.open': '未转化',
   'spark.state.promoted': '已转化',
+  'spark.state.done': '已完成',
   'spark.state.dropped': '已放弃',
   'spark.empty': '这份记录里还没有灵感。',
   'spark.list.aria': '灵感池',
@@ -105,6 +106,8 @@ export const zh = {
   'spark.add': '添加',
   'spark.detail-level.aria': '灵感池的详略',
   'spark.lean.tip': '{state} {count} 条',
+  'spark.done': '完成',
+  'spark.done.tip': '完成：这条灵感已在管线之外处理，标记为已完成',
   'spark.drop': '放弃',
   'spark.drop.tip': '放弃：这条灵感不再等着转化，标记为已放弃',
   'spark.to.tip': '转到概览，聚焦{target}',

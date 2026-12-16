@@ -11,7 +11,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { absentError, fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
-import { readClaims, readSessionNotes, readTickets } from '../src/host/sessions.ts'
+import { readClaims, readRelayFaultsRaw, readSessionNotes, readTickets } from '../src/host/sessions.ts'
 
 /** This file's own cases on top of the shared stand-in: the whole layer absent from the workspace,
  * and files listed but unreadable (plus a directory entry nothing should try to carry over). */
@@ -142,4 +142,17 @@ test('The tickets layer refuses as a whole (not absent): the failure rides up, n
    * handed nothing in, and quietly answering "no tickets" would paint every delivered step as a break. */
   const port = fakePort({}, { refuse: true })
   await assert.rejects(() => readTickets(port, scope, signal), { message: /refused/u })
+})
+
+/* ---- the background relay faults: per node, the latest snapshot ----------- */
+
+test('The relay-faults layer: per-node JSON comes back verbatim; absent yields empty; a refusal rides up', async () => {
+  const fault = JSON.stringify({ v: 1, node: 'n-1', cycle: 'c-1', code: 'host-offline', source: 'relay', count: 1, at: '2026-12-16T06:22:06Z' })
+  const port = fakePort({
+    '.superworker/meta/relay-faults/n-1.json': fault,
+    '.superworker/meta/relay-faults/readme.txt': 'not a fault file',
+  })
+  assert.deepEqual(await readRelayFaultsRaw(port, scope, signal), { 'n-1.json': fault })
+  assert.deepEqual(await readRelayFaultsRaw(fakePort({}, { absent: true }), scope, signal), {})
+  await assert.rejects(() => readRelayFaultsRaw(fakePort({}, { refuse: true }), scope, signal), { message: /refused/u })
 })

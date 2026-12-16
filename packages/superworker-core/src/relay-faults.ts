@@ -1,6 +1,6 @@
 import { readdir, rm } from 'node:fs/promises';
 import { nowSeconds } from './clock';
-import { isMissingPath } from './fs-helpers';
+import { isFileThere } from './fs-helpers';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
 import { withLedgerLock } from './ledgerlock';
 import { recordPaths, relayFaultPath } from './paths';
@@ -102,7 +102,7 @@ export async function recordRelayFault(projectRoot: string, input: RelayFaultInp
 export async function clearRelayFault(projectRoot: string, nodeId: string): Promise<void> {
   const paths = recordPaths(projectRoot);
   const file = relayFaultPath(paths, nodeId);
-  if (isMissingPath(file)) return;
+  if (!isFileThere(file)) return;
   await withLedgerLock(paths, async () => {
     await rm(file, { force: true });
   });

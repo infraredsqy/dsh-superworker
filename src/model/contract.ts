@@ -24,7 +24,7 @@ export interface RecordsAtMoment {
   readonly instructions: readonly SuperworkerInstruction[]
   /** The issue pool reading's own input: which entries are on the books is decided by each one's discovered moment. */
   readonly issues: Readonly<Record<string, SuperworkerIssue>>
-  /** The spark pool's own input: ideas parked outside the graph, each read in its own three words. */
+  /** The spark pool's own input: ideas parked outside the graph, each read in its own words. */
   readonly sparks: Readonly<Record<string, SuperworkerSpark>>
   /**
    * The issue pool's weight table, when this host could read it: not one of the five records, but
@@ -476,15 +476,15 @@ export interface PoolCensus {
   readonly resolved: number
 }
 
-/** The three states a spark sits in, the record's own words: parked, turned into work, or set aside. */
-export type SparkState = 'open' | 'promoted' | 'dropped'
+/** The four states a spark sits in, the record's own words: parked, turned into work, finished outside the pipeline, or set aside. */
+export type SparkState = 'open' | 'promoted' | 'done' | 'dropped'
 
 /**
  * One spark at that moment: an idea parked outside the graph, and — once promoted — what it became.
  *
  * The association is the record's own value, carried verbatim: which node or cycle a spark's words
  * were turned into is a fact the promoting caller wrote down, and this layer neither invents nor
- * resolves it. A spark that was set aside carries no association at all.
+ * resolves it. A spark that was set aside or finished outside the pipeline carries no association at all.
  */
 export interface SparkReading {
   readonly id: string
@@ -503,12 +503,13 @@ export interface SparkCensus {
   readonly total: number
   readonly open: number
   readonly promoted: number
+  readonly done: number
   readonly dropped: number
 }
 
 /** The spark pool at that moment. */
 export interface SparkPoolReading {
-  /** The sparks in reading order: open first (newest first), then promoted, then dropped. */
+  /** The sparks in reading order: open first (newest first), then promoted, then done, then dropped. */
   readonly rows: readonly SparkReading[]
   readonly census: SparkCensus
 }

@@ -35,7 +35,7 @@ import { NEVER_ABORT, readReading } from './records.ts'
 import { configWriteTouchesCode } from './skills/provider.ts'
 import { aliveAgentIds, disabledPluginsOf, modelRoutesOf, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
-import { sparkAddLine, sparkDropLine } from './spark-lines.ts'
+import { sparkAddLine, sparkDoneLine, sparkDropLine } from './spark-lines.ts'
 import { backfillProjectFieldsLines, backfillProjectPresetLines, runWords, starterPresetNamed } from './write.ts'
 
 /**
@@ -61,6 +61,7 @@ const REMOTE_METHODS: readonly string[] = [
   'removeInstruction',
   'addSpark',
   'dropSpark',
+  'doneSpark',
   'readConfig',
   'setConfig',
   'unsetConfig',
@@ -453,6 +454,17 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   async dropSpark(sessionId: SessionId, workspaceRoot: string, id: string): Promise<RecordOutcome> {
     if (typeof id !== 'string' || id.length === 0) return { ok: false, code: 'arg-not-allowed', detail: 'id' }
     return this.#superworker(sessionId, workspaceRoot, sparkDropLine(id), recordRootOf)
+  }
+
+  /**
+   * Mark one parked idea finished outside the pipeline: it stops waiting to become graph work,
+   * recorded as `done` with no association. Refusals are the pool's own, the same road as
+   * {@link dropSpark}.
+   * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
+   */
+  async doneSpark(sessionId: SessionId, workspaceRoot: string, id: string): Promise<RecordOutcome> {
+    if (typeof id !== 'string' || id.length === 0) return { ok: false, code: 'arg-not-allowed', detail: 'id' }
+    return this.#superworker(sessionId, workspaceRoot, sparkDoneLine(id), recordRootOf)
   }
 
   /**

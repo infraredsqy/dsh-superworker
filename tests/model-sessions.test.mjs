@@ -11,7 +11,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bornInSessionOf, readSessions, runSessionOf, strandedCycleOf } from '../src/model/index.ts'
+import { bornInSessionOf, readRelayFaultsMap, readSessions, runSessionOf, strandedCycleOf } from '../src/model/index.ts'
 
 test('the working session is the run entry, whatever the discussion says and whenever it happened', () => {
   assert.equal(runSessionOf({
@@ -143,4 +143,44 @@ test('the cell is in no cycle\'s hands: even with claim and note present it is n
   const alive = new Set([])
 
   assert.equal(strandedCycleOf(done, { 'n-1': 'c-1' }, { 'n-1': 'session-7' }, alive, ours), null)
+})
+
+/* ---- the background relay faults: per node, latest only, stale readings held back ----------- */
+
+test('relay faults: parsed per node verbatim, malformed skipped, and stale states held back', () => {
+  const alive = JSON.stringify({
+    v: 1,
+    node: 'n-1',
+    cycle: 'c-1',
+    code: 'host-offline',
+    detail: 'dsh-offline: no live door',
+    source: 'relay',
+    host: 'dsh',
+    count: 2,
+    at: '2026-12-16T06:22:06Z',
+  })
+  const raw = {
+    'n-1.json': alive,
+    'n-2.json': JSON.stringify({ v: 1, node: 'n-2', cycle: 'c-1', code: 'dispatch-refused', source: 'relay', count: 1, at: '2026-12-16T06:22:06Z' }),
+    'n-3.json': JSON.stringify({ v: 1, node: 'n-3', cycle: 'c-1', code: 'host-auth-failed', source: 'relay', count: 1, at: '2026-12-16T06:22:06Z' }),
+    'broken.json': 'not json',
+    'readme.txt': alive,
+  }
+  const nodes = [
+    { id: 'n-1', state: 'todo', running: false },
+    { id: 'n-2', state: 'completed', running: false },
+    { id: 'n-3', state: 'todo', running: true },
+  ]
+
+  const out = readRelayFaultsMap(raw, nodes)
+  assert.deepEqual(Object.keys(out), ['n-1'])
+  assert.equal(out['n-1'].code, 'host-offline')
+  assert.equal(out['n-1'].detail, 'dsh-offline: no live door')
+  assert.equal(out['n-1'].count, 2)
+  assert.equal(out['n-1'].host, 'dsh')
+  assert.equal(out['n-1'].at.toISOString(), '2026-12-16T06:22:06.000Z')
+
+  /* A running node keeps its fault only when its dispatch is stranded; a completed node's fault is history. */
+  const stranded = readRelayFaultsMap(raw, nodes, { 'n-3': 'c-1' })
+  assert.deepEqual(Object.keys(stranded).sort(), ['n-1', 'n-3'])
 })

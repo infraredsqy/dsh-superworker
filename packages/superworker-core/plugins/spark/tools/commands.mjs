@@ -21,8 +21,8 @@
  * A spark is **not graph work**: it carries no dependencies, buys no scheduling and never enters
  * `ideas.json`. `add` parks one; `promote` records what it turned into (a node id or a cycle name —
  * the target is the caller's word, stored verbatim; creating that node or cycle is the caller's
- * separate move); `drop` sets it aside; `list` reads the pool, the open sparks by default. Nothing
- * here writes the graph.
+ * separate move); `done` records that the idea was finished outside the pipeline; `drop` sets it
+ * aside; `list` reads the pool, the open sparks by default. Nothing here writes the graph.
  *
  * A command answers text (what a person reads) or a number (the exit code it asks its caller to
  * leave with), and its two ways of ending are not the same ending: a **usage error** — an unknown
@@ -80,8 +80,8 @@ function surfaceOf(ctx) {
       blurb: [
         `the spark pool: ideas parked outside the graph, at \`<root>/${recordName}/sparks.json\`.`,
         'A spark carries no dependencies and never schedules. `promote` records what it turned into (a node id or a',
-        'cycle name) without touching the graph; `drop` sets it aside; `list` reads the open sparks (`--all` puts the',
-        'closed ones back).',
+        'cycle name) without touching the graph; `done` marks one finished outside the pipeline; `drop` sets it aside;',
+        '`list` reads the open sparks (`--all` puts the closed ones back).',
       ],
       flags: FLAGS,
       specs: SPECS,
@@ -143,6 +143,7 @@ const SPECS = {
   add: { options: ['note', 'json'], positional: { min: 1, max: 1, label: '<title>' } },
   list: { options: ['status', 'all', 'json'], positional: { min: 0, max: 0 } },
   promote: { options: ['node', 'cycle', 'json'], positional: { min: 1, max: 1, label: '<id>' } },
+  done: { options: ['json'], positional: { min: 1, max: 1, label: '<id>' } },
   drop: { options: ['json'], positional: { min: 1, max: 1, label: '<id>' } },
 };
 
@@ -150,7 +151,8 @@ const SPECS = {
 
 /**
  * The order a reader meets the pool in: what still needs a decision first, then what was turned
- * into work, then what was set aside; newest first inside each.
+ * into work, then what was finished outside the pipeline, then what was set aside; newest first
+ * inside each.
  *
  * **This rule is one copy, and it is written down as one.** The browser half reads the same pool
  * through `src/model/spark.ts` — its `RANK` and `stateOf` and the identical stable sort — and the
@@ -159,10 +161,10 @@ const SPECS = {
  * seam (the host handing the pool's reading order in, the way `ctx.base` hands in the rest), never
  * this plugin importing the model layer; until then, changing one of the two changes both.
  *
- * The three ranks are the pool's own vocabulary, not a priority: a dropped spark is not unimportant,
+ * The ranks are the pool's own vocabulary, not a priority: a dropped spark is not unimportant,
  * it is closed. A record whose word is outside the vocabulary reads as `open` — nobody has closed it.
  */
-const STATUS_RANK = Object.freeze({ open: 0, promoted: 1, dropped: 2 });
+const STATUS_RANK = Object.freeze({ open: 0, promoted: 1, done: 2, dropped: 3 });
 
 function stateOf(spark) {
   const word = typeof spark.status === 'string' ? spark.status : undefined;
@@ -224,7 +226,7 @@ async function cmdAdd(args, ctx) {
 
 /**
  * The pool's rows as `list` answers them: the default view is the open sparks, because a closed one
- * (`promoted` / `dropped`) is a decision already made rather than a decision waiting, and a pool
+ * (`promoted` / `done` / `dropped`) is a decision already made rather than a decision waiting, and a pool
  * holding hundreds of closed ones would pour all of it into a caller that only asked what is live.
  * `--all` puts the whole pool back, and `--status` names its own answer — a caller who spells a
  * state has said which view they want. The default says what it kept back in one parenthesized line
@@ -248,16 +250,19 @@ async function cmdList(args, ctx) {
 /** The one line a default listing leaves when it kept the closed sparks back: the counts, and the doors back to them. */
 function hiddenNote(sparks) {
   let promoted = 0;
+  let done = 0;
   let dropped = 0;
   for (const spark of sparks) {
     if (stateOf(spark) === 'promoted') promoted += 1;
+    else if (stateOf(spark) === 'done') done += 1;
     else if (stateOf(spark) === 'dropped') dropped += 1;
   }
   const parts = [
     ...(promoted > 0 ? [`${promoted} promoted`] : []),
+    ...(done > 0 ? [`${done} done`] : []),
     ...(dropped > 0 ? [`${dropped} dropped`] : []),
   ].join(', ');
-  return `(hidden ${promoted + dropped} closed spark(s): ${parts}; pass --all or --status promoted / dropped to see them)`;
+  return `(hidden ${promoted + done + dropped} closed spark(s): ${parts}; pass --all or --status promoted / done / dropped to see them)`;
 }
 
 /** The one state both closed verbs refuse: the pool is not reopened by a second `promote` / `drop`. */
@@ -281,12 +286,34 @@ async function cmdPromote(args, ctx) {
   if (stateOf(spark) === 'dropped') {
     throw new Error(`spark "${id}" is dropped: a dropped spark is not promoted`);
   }
+  if (stateOf(spark) === 'done') {
+    throw new Error(`spark "${id}" is done: a done spark is not promoted`);
+  }
   const target = args.options.node ?? args.options.cycle;
   spark.status = 'promoted';
   spark.promoted_to = target;
   await writeSparks(ctx.root, data, ctx.base);
   if (args.options.json) return ctx.base.jsonText(spark);
   return `Spark promoted: ${id} -> ${target}${ctx.base.EOL}`;
+}
+
+async function cmdDone(args, ctx) {
+  const id = args.positional[0];
+  const data = await readSparks(ctx.root, ctx.base);
+  const spark = data.sparks[id];
+  if (spark === undefined || spark === null) throw missingSpark(id);
+  const already = refusalOf(spark);
+  if (already !== null) throw new Error(already);
+  if (stateOf(spark) === 'dropped') {
+    throw new Error(`spark "${id}" is dropped: a dropped spark is not done`);
+  }
+  if (stateOf(spark) === 'done') throw new Error(`spark "${id}" is already done`);
+  spark.status = 'done';
+  // Finished outside the pipeline: the idea claims no node or cycle association.
+  spark.promoted_to = null;
+  await writeSparks(ctx.root, data, ctx.base);
+  if (args.options.json) return ctx.base.jsonText(spark);
+  return `Spark done: ${id}${ctx.base.EOL}`;
 }
 
 async function cmdDrop(args, ctx) {
@@ -297,6 +324,7 @@ async function cmdDrop(args, ctx) {
   const already = refusalOf(spark);
   if (already !== null) throw new Error(already);
   if (stateOf(spark) === 'dropped') throw new Error(`spark "${id}" is already dropped`);
+  if (stateOf(spark) === 'done') throw new Error(`spark "${id}" is done: a done spark is not dropped`);
   spark.status = 'dropped';
   // Set aside means no association is claimed any more: the field the promoted rows carry is cleared.
   spark.promoted_to = null;
@@ -311,16 +339,17 @@ const RUNNERS = {
   add: cmdAdd,
   list: cmdList,
   promote: cmdPromote,
+  done: cmdDone,
   drop: cmdDrop,
 };
 
 /**
  * The verbs whose "read → change → write" runs exclusively: parking a spark, recording what one
- * became, and setting one aside all change the same file, so each goes through the pool's own record
- * lock (`withWrite`, which is `withSparksLock`). The reading verb stays out: a write lands atomically,
- * so a read never needs the lock and must not wait behind one.
+ * became, marking one done, and setting one aside all change the same file, so each goes through
+ * the pool's own record lock (`withWrite`, which is `withSparksLock`). The reading verb stays out:
+ * a write lands atomically, so a read never needs the lock and must not wait behind one.
  */
-const WRITING_VERBS = new Set(['add', 'promote', 'drop']);
+const WRITING_VERBS = new Set(['add', 'promote', 'done', 'drop']);
 
 /**
  * The command's entry point: the first entry of argv is the verb (the declaration says

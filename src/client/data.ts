@@ -68,6 +68,8 @@ export interface PanelPort {
   addSpark(sessionId: string, workspaceRoot: string, title: string, note: string): Promise<Outcome>
   /** Set one parked spark aside, by the id the pool gave it. */
   dropSpark(sessionId: string, workspaceRoot: string, id: string): Promise<Outcome>
+  /** Mark one parked spark finished outside the pipeline, by the id the pool gave it. */
+  doneSpark(sessionId: string, workspaceRoot: string, id: string): Promise<Outcome>
   /** The named workspace's project settings: effective values and which layer each lives on, from the tool's command. */
   readConfig(sessionId: string, workspaceRoot: string): Promise<SuperworkerConfigReading>
   /** Write one project setting; it always lands on this project's layer. */
@@ -273,6 +275,7 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   removeInstruction: ['sessionId', 'workspaceRoot', 'id'],
   addSpark: ['sessionId', 'workspaceRoot', 'title', 'note'],
   dropSpark: ['sessionId', 'workspaceRoot', 'id'],
+  doneSpark: ['sessionId', 'workspaceRoot', 'id'],
   readConfig: ['sessionId', 'workspaceRoot'],
   setConfig: ['sessionId', 'workspaceRoot', 'key', 'value'],
   unsetConfig: ['sessionId', 'workspaceRoot', 'key', 'host'],
@@ -416,6 +419,11 @@ const PANEL_FACE = {
   },
   dropSpark: {
     endpoint: 'dropSpark',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, id: string) => ({ sessionId, workspaceRoot, id }),
+  },
+  doneSpark: {
+    endpoint: 'doneSpark',
     unfold: 'refuse',
     args: (sessionId: string, workspaceRoot: string, id: string) => ({ sessionId, workspaceRoot, id }),
   },

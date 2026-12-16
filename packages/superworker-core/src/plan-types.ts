@@ -1,4 +1,5 @@
 import type { NodeMode } from './types';
+import type { RelayFaultRecord } from './relay-faults';
 
 /**
  * The plan's vocabulary: the questions planning is asked and the action bags it answers with.
@@ -56,6 +57,11 @@ export type NextPlan =
   | AskPlan
   | NoCyclePlan;
 
+/** The latest background relay fault carried on any plan that names a node, when one is recorded. */
+export interface RelayFaultCarrier {
+  last_relay_fault?: RelayFaultRecord;
+}
+
 /** One node's cell in one dispatch. */
 export interface PlanNodeEntry {
   node_id: string;
@@ -68,7 +74,7 @@ export interface PlanNodeEntry {
 }
 
 /** Dispatch: the node and the prompt are both ready, hand it to the executor. */
-export interface DispatchPlan {
+export interface DispatchPlan extends RelayFaultCarrier {
   action: 'dispatch';
   cycle: string;
   node_id: string;
@@ -81,7 +87,7 @@ export interface DispatchPlan {
 }
 
 /** Pinning: claim the nodes the ranking picked (this step still carries mechanical steps, which is what `settling` speaks of). */
-export interface OpenNodePlan {
+export interface OpenNodePlan extends RelayFaultCarrier {
   action: 'open_node';
   cycle: string;
   node_id: string;
@@ -102,7 +108,7 @@ export interface PlanAttention {
 }
 
 /** Stop: nothing left to do, or someone called a stop. The reason is in `reason`. */
-export interface StopPlan {
+export interface StopPlan extends RelayFaultCarrier {
   action: 'stop_pipeline';
   cycle: string;
   node_id: string | null;
@@ -113,7 +119,7 @@ export interface StopPlan {
 }
 
 /** Wait: the ticket has no verdict yet, the session is still running, the ticket is still pending — read `note`, do not poll. */
-export interface WaitPlan {
+export interface WaitPlan extends RelayFaultCarrier {
   action: 'wait';
   cycle: string;
   node_id?: string;
@@ -123,7 +129,7 @@ export interface WaitPlan {
 }
 
 /** Ask a person: the state cannot explain itself. */
-export interface AskPlan {
+export interface AskPlan extends RelayFaultCarrier {
   action: 'ask_user';
   cycle: null;
   question: string;
@@ -134,7 +140,7 @@ export interface AskPlan {
 }
 
 /** No line yet: opening one comes from a person's intent, and the plan does not invent one for them. */
-export interface NoCyclePlan {
+export interface NoCyclePlan extends RelayFaultCarrier {
   action: 'no_cycle';
   cycle: null;
   note: string;

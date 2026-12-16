@@ -52,12 +52,13 @@ export function sparksLockPath(root, base) {
 }
 
 /**
- * What a spark stands at: not turned into graph work yet, turned into a node or a cycle, or set aside.
+ * What a spark stands at: not turned into graph work yet, turned into a node or a cycle, finished
+ * outside the pipeline, or set aside.
  *
- * The three words are the record's own; a hand-edited word outside them is read by the projection
- * that draws it (`src/model/spark.ts`), not repaired here.
+ * The words are the record's own; a hand-edited word outside them is read by the projection that
+ * draws it (`src/model/spark.ts`), not repaired here.
  */
-export const VALID_STATUSES = Object.freeze(['open', 'promoted', 'dropped']);
+export const VALID_STATUSES = Object.freeze(['open', 'promoted', 'done', 'dropped']);
 
 // ═══ Reading and writing ═════════════════════════════════════════════════════
 

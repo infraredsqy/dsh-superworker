@@ -36,10 +36,10 @@ const viewSeed = (values) => ({ [VIEW_MEMORY_KEY]: JSON.stringify(values) })
 
 /**
  * One line (`c1`) coloring two cells in and holding the second, one delivered line (`c-past`) whose
- * cell is fully handed in, and six sparks — one parked, one promoted to the held cell, one promoted
- * to a word the record cannot seat, one set aside, one promoted to the delivered line, one promoted
- * to the delivered line's cell. Every source carries something, so the pane draws its pool rather
- * than a "nothing here".
+ * cell is fully handed in, and seven sparks — one parked, one promoted to the held cell, one promoted
+ * to a word the record cannot seat, one finished outside the pipeline, one set aside, one promoted to
+ * the delivered line, one promoted to the delivered line's cell. Every source carries something, so
+ * the pane draws its pool rather than a "nothing here".
  */
 const paneRecord = () => ({
   '.superworker/ideas.json': json({
@@ -65,6 +65,7 @@ const paneRecord = () => ({
       's-open': spark({ id: 's-open', created_at: '2026-01-10T00:00:00.000Z' }),
       's-node': spark({ id: 's-node', title: 'an idea turned into a cell', status: 'promoted', promoted_to: 'n2', created_at: '2026-01-11T00:00:00.000Z' }),
       's-ghost': spark({ id: 's-ghost', title: 'an idea whose target is gone', status: 'promoted', promoted_to: 'ghost-target', created_at: '2026-01-12T00:00:00.000Z' }),
+      's-done': spark({ id: 's-done', title: 'an idea finished outside', status: 'done', created_at: '2026-01-16T00:00:00.000Z' }),
       's-dropped': spark({ id: 's-dropped', title: 'an idea set aside', status: 'dropped', created_at: '2026-01-13T00:00:00.000Z' }),
       's-past': spark({ id: 's-past', title: 'an idea turned into a delivered line', status: 'promoted', promoted_to: 'c-past', created_at: '2026-01-14T00:00:00.000Z' }),
       's-fold': spark({ id: 's-fold', title: 'an idea turned into a delivered cell', status: 'promoted', promoted_to: 'n3', created_at: '2026-01-15T00:00:00.000Z' }),
@@ -140,25 +141,34 @@ test('the park-one form holds still while its write is in flight, clears and clo
   }
 })
 
-test('a parked card wears the set-aside hand; a promoted or dropped card wears none', { skip: bundleSkip }, async () => {
+test('a parked card wears the done and set-aside hands; a promoted, done or dropped card wears none', { skip: bundleSkip }, async () => {
   const mounted = await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) })
   try {
     const cards = [...pane(mounted).querySelectorAll('.superworker-spark-card')]
     const openCard = cards.find((card) => card.classList.contains('is-open'))
     assert.notEqual(openCard, null, 'the parked idea is on the page')
-    assert.notEqual(openCard.querySelector('.superworker-spark-acts .superworker-mini'), null, 'a parked card carries the set-aside hand')
+    const hands = [...openCard.querySelectorAll('.superworker-spark-acts .superworker-mini')]
+    assert.equal(hands.length, 2, 'a parked card carries the done and set-aside hands')
 
     const promotedCard = cards.find((card) => card.classList.contains('is-promoted') && card.textContent.includes('an idea turned into a cell'))
     assert.notEqual(promotedCard.querySelector('.superworker-spark-to'), null, 'a promoted card names what it became')
     assert.equal(promotedCard.querySelector('.superworker-spark-acts'), null, 'and carries no set-aside hand')
+    const doneCard = cards.find((card) => card.classList.contains('is-done'))
+    assert.notEqual(doneCard, undefined, 'a card finished outside the pipeline is on the page')
+    assert.equal(doneCard.querySelector('.superworker-spark-to'), null, 'a done card claims no association')
+    assert.equal(doneCard.querySelector('.superworker-spark-acts'), null, 'and carries no hand either: it is already closed')
     const droppedCard = cards.find((card) => card.classList.contains('is-dropped'))
     assert.equal(droppedCard.querySelector('.superworker-spark-to'), null, 'a set-aside card claims no association')
     assert.equal(droppedCard.querySelector('.superworker-spark-acts'), null, 'and carries no hand either: it is already aside')
 
-    const calls = []
-    mounted.port.dropSpark = (...values) => { calls.push(values); return Promise.resolve({ ok: true, text: '' }) }
-    await press(mounted, openCard.querySelector('.superworker-spark-acts .superworker-mini'))
-    assert.deepEqual(calls, [['render-check-session', '', 's-open']], 'the press hands the parked idea\'s id to the host')
+    const doneCalls = []
+    const dropCalls = []
+    mounted.port.doneSpark = (...values) => { doneCalls.push(values); return Promise.resolve({ ok: true, text: '' }) }
+    mounted.port.dropSpark = (...values) => { dropCalls.push(values); return Promise.resolve({ ok: true, text: '' }) }
+    await press(mounted, hands[0])
+    await press(mounted, hands[1])
+    assert.deepEqual(doneCalls, [['render-check-session', '', 's-open']], 'the done press hands the parked idea\'s id to the host')
+    assert.deepEqual(dropCalls, [['render-check-session', '', 's-open']], 'the set-aside press hands the parked idea\'s id to the host')
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
   } finally {
     await mounted.unmount()

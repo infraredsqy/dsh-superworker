@@ -1,5 +1,5 @@
-/* The spark pool's two panel doors: what `addSpark` and `dropSpark` land in the record, and what
- * refuses before the pool is reached.
+/* The spark pool's panel doors: what `addSpark`, `doneSpark` and `dropSpark` land in the record,
+ * and what refuses before the pool is reached.
  *
  * This half assembles no JSON of its own: both doors compose a word line and the engine's words
  * layer answers it in this process — the spark plugin's own surface, whose read → change → write
@@ -199,4 +199,27 @@ test('An unknown id is the pool\'s own refusal, and the pool is untouched', asyn
   assert.equal(outcome.code, 'tool-refused')
   assert.match(outcome.detail, /not found/u)
   assert.equal(poolOnDisk(stage.root), null)
+})
+
+test('Marking one done: open becomes done, with the pool\'s own line back and no association', async () => {
+  const stage = await project()
+  try {
+    const gateway = new SuperworkerRecordsGateway(context(stage.root))
+    await gateway.addSpark('s1', '', 'finished outside the pipeline', '')
+    const id = sparkTitled(stage.root, 'finished outside the pipeline').id
+
+    const outcome = await gateway.doneSpark('s1', '', id)
+
+    assert.equal(outcome.ok, true, outcome.detail)
+    assert.equal(outcome.text, `Spark done: ${id}`)
+    const landed = sparkTitled(stage.root, 'finished outside the pipeline')
+    assert.equal(landed.status, 'done')
+    assert.equal(landed.promoted_to, null, 'a spark finished outside the pipeline claims no association')
+    const again = await gateway.doneSpark('s1', '', id)
+    assert.equal(again.ok, false)
+    assert.equal(again.code, 'tool-refused')
+    assert.match(again.detail, /already done/u, 'the pool keeps its own refusal sentence')
+  } finally {
+    stage.done()
+  }
 })

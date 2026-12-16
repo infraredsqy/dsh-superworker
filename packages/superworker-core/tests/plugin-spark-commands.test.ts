@@ -9,7 +9,7 @@ import { entryTableKey } from '../src/ledgermerge/generic';
 import { pluginBase, type PluginBase } from '../src/plugins/base';
 
 /**
- * Pins the spark command surface's invariants — the two closed states, the association a promotion
+ * Pins the spark command surface's invariants — the closed states, the association a promotion
  * records, the reading order, the decidable refusals, the merge record shape — not formatting
  * details. Engine operations always land in a temp dir, and the context carries the record base the
  * way the host hands it in, so the plugin's layer runs exactly as the runtime runs it.
@@ -104,30 +104,32 @@ describe('add: one parked idea, no graph work', () => {
 });
 
 describe('list: the pool in reading order', () => {
-  it('open first (newest first), then promoted, then dropped; --all puts the whole pool back; --status narrows to one state', async () => {
+  it('open first (newest first), then promoted, then done, then dropped; --all puts the whole pool back; --status narrows to one state', async () => {
     seed({
       old: row({ id: 'old', title: 'older', created_at: '2026-01-01T00:00:00Z' }),
       newer: row({ id: 'newer', title: 'newer', created_at: '2026-02-01T00:00:00Z' }),
       became: row({ id: 'became', title: 'became a node', status: 'promoted', promoted_to: 'node-7', created_at: '2026-03-01T00:00:00Z' }),
+      finished: row({ id: 'finished', title: 'finished outside', status: 'done', created_at: '2026-03-15T00:00:00Z' }),
       setaside: row({ id: 'setaside', title: 'set aside', status: 'dropped', created_at: '2026-04-01T00:00:00Z' }),
     });
     const rows = JSON.parse(await out(['list', '--all', '--json'])) as { id: string }[];
-    expect(rows.map((one) => one.id)).toEqual(['newer', 'old', 'became', 'setaside']);
+    expect(rows.map((one) => one.id)).toEqual(['newer', 'old', 'became', 'finished', 'setaside']);
     const promotedOnly = JSON.parse(await out(['list', '--status', 'promoted', '--json'])) as { id: string }[];
     expect(promotedOnly.map((one) => one.id)).toEqual(['became']);
     // The default view is the open sparks: the closed ones are one parenthesized line, not rows.
     const text = await out(['list']);
     expect(text).toContain('newer  open  newer');
     expect(text).not.toContain('became a node');
-    expect(text).toContain('(hidden 2 closed spark(s): 1 promoted, 1 dropped; pass --all or --status promoted / dropped to see them)');
+    expect(text).toContain('(hidden 3 closed spark(s): 1 promoted, 1 done, 1 dropped; pass --all or --status promoted / done / dropped to see them)');
     const whole = await out(['list', '--all']);
     expect(whole).toContain('became  promoted  became a node  -> node-7');
+    expect(whole).toContain('finished  done  finished outside');
     expect(whole).toContain('setaside  dropped  set aside');
     expect(whole).not.toContain('hidden');
-    // A value outside the three words is a refused line, not a filtered pool.
+    // A value outside the words is a refused line, not a filtered pool.
     const refused = await err(['list', '--status', 'maybe']);
     expect(refused.code).toBe(2);
-    expect(refused.message).toContain('valid: dropped, open, promoted');
+    expect(refused.message).toContain('valid: done, dropped, open, promoted');
   });
 
   it('an absent pool is an empty pool, in both spellings', async () => {
@@ -179,6 +181,7 @@ describe('promote: what it became is the caller\'s word, stored verbatim', () =>
       live: row({ id: 'live' }),
       done: row({ id: 'done', status: 'promoted', promoted_to: 'node-1' }),
       gone: row({ id: 'gone', status: 'dropped' }),
+      finished: row({ id: 'finished', status: 'done' }),
     });
     const unknown = await err(['promote', 'nope', '--node', 'n1']);
     expect(unknown.message).toBe('spark "nope" not found');
@@ -187,7 +190,28 @@ describe('promote: what it became is the caller\'s word, stored verbatim', () =>
     expect(again.message).toContain('is already promoted (to "node-1")');
     const dropped = await err(['promote', 'gone', '--node', 'n2']);
     expect(dropped.message).toContain('is dropped: a dropped spark is not promoted');
+    const finished = await err(['promote', 'finished', '--node', 'n2']);
+    expect(finished.message).toContain('is done: a done spark is not promoted');
     expect(poolData().sparks.live!.status).toBe('open');
+  });
+});
+
+describe('done: finished outside the pipeline, association cleared', () => {
+  it('marks it done, clears its association, and refuses a second done or a closed pool', async () => {
+    seed({
+      live: row({ id: 'live', promoted_to: 'stale-node' }),
+      done: row({ id: 'done', status: 'done' }),
+      promoted: row({ id: 'promoted', status: 'promoted', promoted_to: 'node-1' }),
+      dropped: row({ id: 'dropped', status: 'dropped' }),
+    });
+    expect((await out(['done', 'live'])).trim()).toBe('Spark done: live');
+    expect(poolData().sparks.live!.status).toBe('done');
+    expect(poolData().sparks.live!.promoted_to).toBeNull();
+    expect((await err(['done', 'live'])).message).toContain('is already done');
+    expect((await err(['done', 'promoted'])).message).toContain('is already promoted (to "node-1")');
+    expect((await err(['done', 'dropped'])).message).toContain('is dropped: a dropped spark is not done');
+    expect((await err(['done', 'nope'])).message).toBe('spark "nope" not found');
+    expect((await err(['drop', 'done'])).message).toContain('is done: a done spark is not dropped');
   });
 });
 
@@ -227,9 +251,9 @@ describe('the record the merge driver reads', () => {
 });
 
 describe('the usage page', () => {
-  it('names the four verbs and the two target flags', async () => {
+  it('names the five verbs and the two target flags', async () => {
     const page = await out(['help']);
-    for (const verb of ['add', 'list', 'promote', 'drop']) expect(page).toContain(verb);
+    for (const verb of ['add', 'list', 'promote', 'done', 'drop']) expect(page).toContain(verb);
     expect(page).toContain('--node');
     expect(page).toContain('--cycle');
     expect(page).toContain('--all');

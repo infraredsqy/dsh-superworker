@@ -4,7 +4,7 @@
  *
  * The `spark` verb surface belongs to the plugin folder this package ships
  * (`packages/superworker-core/plugins/spark/`), and a plugin folder imports
- * nothing from the engine. So the two translations from a panel action to a
+ * nothing from the engine. So the three translations from a panel action to a
  * word line live here, next to the panel's write path, instead of in the
  * engine:
  *
@@ -13,7 +13,9 @@
  *   plugin's own (`lineChecks`, `withSparksLock`), and this side only composes
  *   the line;
  * - `drop` is `spark drop -- <id>` — the same surface's set-aside verb, which
- *   refuses an unknown id and a second drop by itself.
+ *   refuses an unknown id and a second drop by itself;
+ * - `done` is `spark done -- <id>` — the surface's verb for an idea finished
+ *   outside the pipeline.
  *
  * The title and the id land after `--` on purpose: a value that opens with a
  * dash would otherwise be parsed as a flag, and the reader's words travel
@@ -43,4 +45,9 @@ export function sparkAddLine(input: SparkAddLineInput): readonly string[] {
 /** The `spark drop` line for one parked idea, by the id the record gave it. */
 export function sparkDropLine(id: string): readonly string[] {
   return ['spark', 'drop', '--', id]
+}
+
+/** The `spark done` line for one parked idea finished outside the pipeline, by its id. */
+export function sparkDoneLine(id: string): readonly string[] {
+  return ['spark', 'done', '--', id]
 }

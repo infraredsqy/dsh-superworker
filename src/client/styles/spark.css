@@ -1,7 +1,7 @@
 /* dsh-superworker · the spark pane (f-spark) —— ideas parked outside the graph, read the way an
  * idea register is read: one card per idea, the idea's sentence and note opening the card, and the
- * pool's own three-word state folded into the foot beside the day — with what it became, or the
- * one action an open idea takes, at the foot's right end. The cards flow as a two-column grid and
+ * pool's own state word folded into the foot beside the day — with what it became, or the actions
+ * an open idea takes, at the foot's right end. The cards flow as a two-column grid and
  * fall back to one column on a narrow pane; a lone idea stands centred, one card at the reading
  * width, because a sparse pool reads as a pool waiting to fill.
  *
@@ -125,16 +125,18 @@
   text-decoration: underline;
 }
 
-/* The parked card's one action, at the foot's right end: the shared card's courtesy (out of the ink
+/* The parked card's actions, at the foot's right end: the shared card's courtesy (out of the ink
  * until the pointer or the keyboard reaches the card, and always standing where the reader cannot
- * hover) is `tokens.css`'s; this is only the row it stands in. */
+ * hover) is `tokens.css`'s; this is only the row they stand in. */
 .superworker-page .superworker-spark-acts {
   display: inline-flex;
   align-items: baseline;
+  gap: 6px;
 }
 
 /* One that became graph work: known history, so it reads one step quieter than a parked idea. */
-.superworker-page .superworker-spark-card.is-promoted .superworker-spark-title {
+.superworker-page .superworker-spark-card.is-promoted .superworker-spark-title,
+.superworker-page .superworker-spark-card.is-done .superworker-spark-title {
   color: var(--dsw-alias-label-secondary);
 }
 

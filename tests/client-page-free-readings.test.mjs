@@ -29,7 +29,7 @@ const sheetText = (name) => readFileSync(join(repoRoot, 'src', 'client', 'styles
 function fakeNamespace(answer = { ok: true, value: { ok: true, text: '' } }) {
   const calls = []
   const namespace = {}
-  for (const method of ['watch', 'read', 'readSessions', 'addSpark', 'dropSpark']) {
+  for (const method of ['watch', 'read', 'readSessions', 'addSpark', 'doneSpark', 'dropSpark']) {
     namespace[method] = async (...values) => {
       calls.push({ method, values })
       return answer
@@ -38,15 +38,17 @@ function fakeNamespace(answer = { ok: true, value: { ok: true, text: '' } }) {
   return { calls, namespace }
 }
 
-test('the spark seams: park lands on addSpark, set-aside on dropSpark, arguments passed positionally', async () => {
+test('the spark seams: park lands on addSpark, done on doneSpark, set-aside on dropSpark, arguments passed positionally', async () => {
   const { calls, namespace } = fakeNamespace()
   const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
 
   await port.addSpark('s1', 'C:\\picked', 'an idea worth parking', 'why it was parked')
+  await port.doneSpark('s1', 'C:\\picked', 'sp-2')
   await port.dropSpark('s1', 'C:\\picked', 'sp-1')
 
   assert.deepEqual(calls, [
     { method: 'addSpark', values: ['s1', 'C:\\picked', 'an idea worth parking', 'why it was parked'] },
+    { method: 'doneSpark', values: ['s1', 'C:\\picked', 'sp-2'] },
     { method: 'dropSpark', values: ['s1', 'C:\\picked', 'sp-1'] },
   ])
 })
@@ -60,16 +62,19 @@ test('the carrier road names the same endpoints outright, with the named argumen
   })
 
   await port.addSpark('s1', 'C:\\picked', 'an idea', '')
+  await port.doneSpark('s1', 'C:\\picked', 'sp-2')
   await port.dropSpark('s1', 'C:\\picked', 'sp-1')
 
-  assert.deepEqual(calls.map((one) => one.endpoint), ['superworker/addSpark', 'superworker/dropSpark'])
+  assert.deepEqual(calls.map((one) => one.endpoint), ['superworker/addSpark', 'superworker/doneSpark', 'superworker/dropSpark'])
   assert.deepEqual(calls[0].payload, { args: { sessionId: 's1', workspaceRoot: 'C:\\picked', title: 'an idea', note: '' } })
-  assert.deepEqual(calls[1].payload, { args: { sessionId: 's1', workspaceRoot: 'C:\\picked', id: 'sp-1' } })
+  assert.deepEqual(calls[1].payload, { args: { sessionId: 's1', workspaceRoot: 'C:\\picked', id: 'sp-2' } })
+  assert.deepEqual(calls[2].payload, { args: { sessionId: 's1', workspaceRoot: 'C:\\picked', id: 'sp-1' } })
 })
 
 test('neither road connected: both spark writes refuse with the write face\'s own code', async () => {
   const port = createPanelPort({ get: () => undefined })
   assert.deepEqual(await port.addSpark('s1', '', 'an idea', ''), { ok: false, code: 'no-write-channel' })
+  assert.deepEqual(await port.doneSpark('s1', '', 'sp-2'), { ok: false, code: 'no-write-channel' })
   assert.deepEqual(await port.dropSpark('s1', '', 'sp-1'), { ok: false, code: 'no-write-channel' })
 })
 

@@ -16,10 +16,10 @@ export function hiddenSparkCount(pool: SparkPoolReading, showClosed: boolean): n
 }
 
 /**
- * Whether the pool holds any closed spark at all — promoted or set aside, whatever the filter says.
- * The lean/full switch and its census are a choice about history, and a pool with no history offers
- * no choice to draw.
+ * Whether the pool holds any closed spark at all — promoted, finished outside the pipeline or set
+ * aside, whatever the filter says. The lean/full switch and its census are a choice about history,
+ * and a pool with no history offers no choice to draw.
  */
 export function hasClosedSparks(pool: SparkPoolReading): boolean {
-  return pool.census.promoted > 0 || pool.census.dropped > 0
+  return pool.census.promoted > 0 || pool.census.done > 0 || pool.census.dropped > 0
 }

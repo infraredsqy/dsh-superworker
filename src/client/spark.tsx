@@ -13,18 +13,19 @@
  * as one centred card: a sparse pool reads as a pool waiting to fill, not as a stretched row.
  *
  * The write side lives in the shell: parking one (from the pane's own corner — the round `+` on the
- * bottom-right edge, where the "Now" page hangs its standing doors) and setting one aside go up
- * through the callbacks here, and whether the write landed is said by the callback's return value.
- * This pane never touches the gateway itself.
+ * bottom-right edge, where the "Now" page hangs its standing doors), marking one done, and setting
+ * one aside go up through the callbacks here, and whether the write landed is said by the
+ * callback's return value. This pane never touches the gateway itself.
  *
- * A card opens with the idea's own words, its note underneath; the pool's three-word state and the
- * day fold into the foot. A parked card carries the one action an open idea has — set it aside —
- * and a promoted card carries the record's statement of what it became (a node id or a cycle name,
+ * A card opens with the idea's own words, its note underneath; the pool's state word and the day
+ * fold into the foot. A parked card carries the actions an open idea has — mark it done or set it
+ * aside — and a promoted card carries the record's statement of what it became (a node id or a cycle name,
  * verbatim, in the code face). While the record still holds what it became, that statement is the
  * way over to it: pressing it opens the board scoped to that line, or focused on that cell; a word
  * the record no longer knows stays the static text it is. A dropped card carries no association:
- * the association belongs to a promotion and to nothing else. A pool with nothing in it says so in
- * one sentence — no heading, no empty table.
+ * the association belongs to a promotion and to nothing else. A pooled idea finished outside the
+ * pipeline is marked done without an association. A pool with nothing in it says so in one
+ * sentence — no heading, no empty table.
  */
 import * as React from 'react'
 import type { ProjectReading, SparkReading } from '../model/index.ts'
@@ -109,6 +110,7 @@ function SparkCard(props: {
   readonly project: ProjectReading
   readonly at: Date
   readonly onDrop: (id: string) => void
+  readonly onDone: (id: string) => void
   readonly onOpen: (target: JumpTarget) => void
 }): React.ReactElement {
   const t = useT()
@@ -138,6 +140,9 @@ function SparkCard(props: {
     : row.state === 'open'
       ? (
         <span className="superworker-spark-acts">
+          <button type="button" className="superworker-mini" title={t('spark.done.tip')} onClick={() => props.onDone(row.id)}>
+            {t('spark.done')}
+          </button>
           <button type="button" className="superworker-mini" title={t('spark.drop.tip')} onClick={() => props.onDrop(row.id)}>
             {t('spark.drop')}
           </button>
@@ -170,6 +175,8 @@ export function SparkPool(props: {
   readonly onAdd: (title: string, note: string) => Promise<boolean>
   /** Set one parked idea aside. */
   readonly onDrop: (id: string) => void
+  /** Mark one parked idea finished outside the pipeline. */
+  readonly onDone: (id: string) => void
   /** Open what a promotion turned an idea into: the board, scoped or focused. */
   readonly onOpen: (target: JumpTarget) => void
 }): React.ReactElement {
@@ -230,6 +237,9 @@ export function SparkPool(props: {
                   {pool.census.promoted > 0
                     ? <Pill cls="is-promoted" n={pool.census.promoted} label={sparkWord(t, 'promoted')} />
                     : null}
+                  {pool.census.done > 0
+                    ? <Pill cls="is-done" n={pool.census.done} label={sparkWord(t, 'done')} />
+                    : null}
                   {pool.census.dropped > 0
                     ? <Pill cls="is-dropped" n={pool.census.dropped} label={sparkWord(t, 'dropped')} />
                     : null}
@@ -245,7 +255,7 @@ export function SparkPool(props: {
           aria-label={t('spark.list.aria')}
         >
           {rows.map((row) => (
-            <SparkCard key={row.id} row={row} project={props.project} at={props.project.at} onDrop={props.onDrop} onOpen={props.onOpen} />
+            <SparkCard key={row.id} row={row} project={props.project} at={props.project.at} onDrop={props.onDrop} onDone={props.onDone} onOpen={props.onOpen} />
           ))}
         </div>
       </div>

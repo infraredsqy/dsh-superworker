@@ -71,9 +71,10 @@ export const en: Readonly<Record<WordKey, string>> = {
   'issue.rejected': 'Rejected',
   'issue.resolved': 'Resolved',
 
-  /* ── The three states a spark can sit in ──────────────────────────────────────────────────── */
+  /* ── The four states a spark can sit in ───────────────────────────────────────────────────── */
   'spark.state.open': 'Unpromoted',
   'spark.state.promoted': 'Promoted',
+  'spark.state.done': 'Done',
   'spark.state.dropped': 'Dropped',
   'spark.empty': 'This record holds no sparks yet.',
   'spark.list.aria': 'Spark pool',
@@ -87,6 +88,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'spark.add': 'Add',
   'spark.detail-level.aria': 'Spark pool detail',
   'spark.lean.tip': '{state} × {count}',
+  'spark.done': 'Done',
+  'spark.done.tip': 'Done: this idea was handled outside the pipeline; it is marked done',
   'spark.drop': 'Drop',
   'spark.drop.tip': 'Drop: this spark stops waiting to become work; it is marked dropped',
   'spark.to.tip': 'Open the board focused on {target}',

@@ -90,7 +90,7 @@ describe('how one spark line ends: the line was wrong, or the pool said no', () 
 });
 
 /**
- * The default listing opens on the open sparks: a closed one (`promoted` / `dropped`) is history,
+ * The default listing opens on the open sparks: a closed one (`promoted` / `done` / `dropped`) is history,
  * and a pool holding hundreds of closed ones would pour all of it into a caller that only asked
  * what is live. Invariants: the bare listing carries the open rows plus one line naming what it
  * kept back; an explicit `--status` or `--all` has named its view and answers it whole, with no
@@ -119,7 +119,7 @@ describe('the default listing: open sparks only, the closed ones one line away',
     expect(listed.stdout).not.toContain('a taken idea');
     expect(listed.stdout).not.toContain('a set-aside idea');
     expect(listed.stdout).toContain(
-      '(hidden 2 closed spark(s): 1 promoted, 1 dropped; pass --all or --status promoted / dropped to see them)',
+      '(hidden 2 closed spark(s): 1 promoted, 1 dropped; pass --all or --status promoted / done / dropped to see them)',
     );
   });
 
@@ -163,7 +163,7 @@ describe('the default listing: open sparks only, the closed ones one line away',
     expect(closed.code).toBe(0);
     expect(closed.stdout).toBe(
       `No open sparks.${EOL}`
-        + '(hidden 1 closed spark(s): 1 dropped; pass --all or --status promoted / dropped to see them)'
+        + '(hidden 1 closed spark(s): 1 dropped; pass --all or --status promoted / done / dropped to see them)'
         + `${EOL}`,
     );
     // The same line through `--status` answers the row itself: the caller has said which view it wants.

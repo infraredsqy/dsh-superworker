@@ -58,7 +58,7 @@ export function BoardPane(props: {
   readonly go: NodeGo | null
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
-  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>>
+  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
   readonly onRefresh: () => void
   /** The cell whose open-session write is in flight; its own action stands disabled meanwhile. */
   readonly openingNode: string | null

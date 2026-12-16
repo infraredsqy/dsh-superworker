@@ -93,7 +93,7 @@ export function MapBody(props: {
   readonly go: NodeGo | null
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
-  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>>
+  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
   /** Read the record again: the page's own reading is fixed until this lands. */
   readonly onRefresh: () => void
   /** The base lens: how much of the record the page stands on with no line picked. */

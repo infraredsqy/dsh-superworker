@@ -168,7 +168,7 @@ export interface SuperworkerSpark {
   readonly title?: string
   /** The reader's own words about the idea; an empty string when the record carries none. */
   readonly note?: string | null
-  /** `open` / `promoted` / `dropped` as the record wrote it; read by the projection, never repaired here. */
+  /** `open` / `promoted` / `done` / `dropped` as the record wrote it; read by the projection, never repaired here. */
   readonly status?: string
   /** What a promotion turned it into: a node id or a cycle name, verbatim; `null` while it is not promoted. */
   readonly promoted_to?: string | null

@@ -149,10 +149,11 @@ export function otherStatesWord(t: Translate, pool: PoolReading): string {
     .join(' · ')
 }
 
-/** The spark pool's three words: the one a row wears, and the combined phrase the hidden closed pairs are counted by. */
+/** The spark pool's words: the one a row wears, and the combined phrase the hidden closed pairs are counted by. */
 const SPARK_WORDS: Readonly<Record<SparkState, WordKey>> = {
   open: 'spark.state.open',
   promoted: 'spark.state.promoted',
+  done: 'spark.state.done',
   dropped: 'spark.state.dropped',
 }
 
@@ -160,9 +161,9 @@ export function sparkWord(t: Translate, state: SparkState): string {
   return t(SPARK_WORDS[state])
 }
 
-/** The two closed spark states, counted in one phrase: what the pool holds back while the filter is off. */
+/** The closed spark states, counted in one phrase: what the pool holds back while the filter is off. */
 export function closedSparksWord(t: Translate, census: SparkCensus): string {
-  return (['promoted', 'dropped'] as const)
+  return (['promoted', 'done', 'dropped'] as const)
     .map((key) => `${sparkWord(t, key)} ${String(census[key])}`)
     .join(' · ')
 }

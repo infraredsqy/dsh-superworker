@@ -255,6 +255,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
      delivering — the conversation's log cannot make that distinction (its last turn reads `completed`
      either way), which is exactly the case this reading exists for. */
   const [tickets, setTickets] = React.useState<Readonly<Record<string, string>>>(NO_TICKETS)
+  /* The per-node background relay faults read off the session side, verbatim keyed by file name. */
+  const [relayFaultsRaw, setRelayFaultsRaw] = React.useState<Readonly<Record<string, string>> | undefined>(undefined)
   const [alive, setAlive] = React.useState<ReadonlySet<string> | null>(null)
   /* Whether the record's session side has answered on this pass. An empty set of notes is only "the
    * record names no session" once it has: before that it means "not read yet", and the overview's
@@ -370,6 +372,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
         setBirthplaces(NO_NOTES)
         setClaims(NO_CLAIMS)
         setTickets(NO_TICKETS)
+        setRelayFaultsRaw(undefined)
         setAlive(null)
         setSessionsRead(false)
         return
@@ -378,6 +381,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       setBirthplaces(readBirthplaces(frame.sessions.notes))
       setClaims(frame.sessions.claims)
       setTickets(frame.sessions.tickets ?? NO_TICKETS)
+      setRelayFaultsRaw(frame.sessions.relayFaults ?? {})
       setAlive(frame.sessions.alive === null ? null : new Set(frame.sessions.alive))
       setSessionsRead(true)
     })
@@ -468,8 +472,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   }, [project, claims, notes, alive, knownHere])
 
   const relayFaults = React.useMemo(
-    () => readRelayFaultsMap(sessions?.relayFaults, project?.nodes ?? [], stranded),
-    [sessions?.relayFaults, project?.nodes, stranded],
+    () => readRelayFaultsMap(relayFaultsRaw, project?.nodes ?? [], stranded),
+    [relayFaultsRaw, project?.nodes, stranded],
   )
 
   /* Whether this workspace has any nodes: not a single cell in the reading means none. When there
@@ -1120,6 +1124,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
                   onWrite(() => port.addSpark(sessionId ?? '', workspaceRoot, title, note))
                 )}
                 onDrop={(id) => { void onWrite(() => port.dropSpark(sessionId ?? '', workspaceRoot, id)) }}
+                onDone={(id) => { void onWrite(() => port.doneSpark(sessionId ?? '', workspaceRoot, id)) }}
                 onOpen={openSparkTarget}
               />
             )}

@@ -61,7 +61,7 @@ export function DetailBody(props: {
   readonly go: NodeGo | null
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
-  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>>
+  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
   /** The cell whose open-session write is in flight; its own action stands disabled meanwhile. */
   readonly openingNode: string | null
   readonly onOpenNode: (nodeId: string, cycle: string) => void
@@ -108,7 +108,7 @@ function DetailSection(props: {
   readonly at: Date
   readonly go: NodeGo | null
   readonly stranded: Readonly<Record<string, string>>
-  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>>
+  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
   readonly openingNode: string | null
   readonly onOpenNode: (nodeId: string, cycle: string) => void
   readonly onTopology: (cycleId: string) => void
@@ -186,7 +186,7 @@ function Row(props: {
   readonly at: Date
   readonly go: NodeGo | null
   readonly stranded: Readonly<Record<string, string>>
-  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>>
+  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
   readonly openingNode: string | null
   readonly onOpenNode: (nodeId: string, cycle: string) => void
 }): React.ReactElement {
