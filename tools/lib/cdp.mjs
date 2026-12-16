@@ -19,6 +19,7 @@
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, watch } from 'node:fs'
 import { join } from 'node:path'
+import { authenticate, setCookieOnPage } from './cdp-auth.mjs'
 
 export const DEFAULT_CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 
@@ -149,6 +150,65 @@ export async function dismissBootOverlay(evalJS) {
     }
   }
   return await count() === 0
+}
+
+/**
+ * Navigate to `page` and wait until it is really ready — the whole wiring both capture CLIs share
+ * before their routes fork: enable the domains, pin the viewport (and keep the renderer
+ * foregrounded), do the local-GUI auth when asked, then the readiness chain (body has text →
+ * boot overlay → `--wait-selector` / `--wait` → `--click` → `--eval`). Everything the page owes the
+ * capture lives here; the routes themselves (one screenshot vs a screencast stream) stay in the
+ * CLIs. A readiness deadline throws, so the caller's own catch turns it into its exit path.
+ */
+export async function openReadyPage(send, evalJS, {
+  page, width, height, dsf = 1, auth = false, timeoutMs = 15000,
+  dismissBoot = false, waitSelector = '', wait = '', click = '', script = '',
+}) {
+  await send('Page.enable'); await send('Runtime.enable')
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dsf, mobile: false })
+  // Keep the renderer foregrounded so rAF-driven animation settles into its real state.
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
+  await send('Page.setWebLifecycleState', { state: 'active' }).catch(() => {})
+  if (auth) {
+    const { jar, minted } = await authenticate()
+    console.log(`auth: ${minted ? 'minted new cookie' : 'reused stored cookie'}`)
+    await setCookieOnPage(send, jar)
+  }
+
+  await send('Page.navigate', { url: page })
+  // Wait for a DOM fact (body with text), not a fixed sleep; the deadline is the give-up guard.
+  const ready = await pollUntil(() => evalJS(`!!document.body && document.body.innerText.length > 0`), { timeoutMs })
+  if (!ready) throw new Error(`page never rendered anything within ${timeoutMs}ms: ${page}`)
+
+  if (dismissBoot) console.log(`boot overlay dismissed: ${await dismissBootOverlay(evalJS)}`)
+
+  if (waitSelector !== '') {
+    const sel = JSON.stringify(waitSelector)
+    const ok = await pollUntil(() => evalJS(`!!document.querySelector(${sel})`), { timeoutMs })
+    if (!ok) throw new Error(`--wait-selector never matched within ${timeoutMs}ms: ${sel}`)
+  } else if (wait !== '') {
+    const ok = await pollUntil(() => evalJS(`!!(${wait})`), { timeoutMs })
+    if (!ok) throw new Error(`--wait never became truthy within ${timeoutMs}ms: ${wait}`)
+  }
+
+  if (click !== '') {
+    const want = JSON.stringify(click)
+    const clicked = await evalJS(`(() => {
+      const txt = (e) => (e.textContent || '').replace(/\\s+/g, ' ').trim()
+      for (const e of document.querySelectorAll('*')) {
+        if (txt(e) !== ${want} || e.children.length !== 0) continue
+        ;(e.closest('button,a,[role=button],[role=menuitem]') || e).click()
+        return true
+      }
+      return false
+    })()`)
+    if (!clicked) throw new Error(`--click found no leaf element with exactly that text: ${click}`)
+  }
+
+  if (script !== '') {
+    const v = await evalJS(script)
+    if (v !== undefined) console.log('eval:', JSON.stringify(v))
+  }
 }
 
 /** Parse `x,y,w,h` into a CDP screenshot clip object; throw on anything else. */

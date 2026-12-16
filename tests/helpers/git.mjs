@@ -3,6 +3,9 @@
  * for it. One copy; a case needing a narrower git face layers its own lines on top of this runner.
  */
 import { execFile } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 /**
  * One git line in a directory, the conventions of the engine's own fixture runner: `cwd` always
@@ -33,4 +36,26 @@ export function gitIn(cwd, ...args) {
       },
     )
   })
+}
+
+/**
+ * A linked worktree rig, laid down the way the doors meet it in production: a temporary main repo
+ * (`init -b main`, one seed commit, `core.autocrlf=false` pinned so the seed bytes do not drift by
+ * machine) plus a linked checkout git itself wrote the `.git` pointer of (`worktree add … -b side`).
+ * The checkout carries no record of its own — that is the fact the callers pin.
+ *
+ * `prefix` names both temp dirs (`<prefix>main-`, `<prefix><holderLabel>-`, the label defaults to
+ * `holder`); `main` / `holder` / `worktree` come back — the caller owns removing the two trees.
+ */
+export async function makeWorktreeRig(prefix, holderLabel = 'holder') {
+  const main = mkdtempSync(join(tmpdir(), `${prefix}main-`))
+  const holder = mkdtempSync(join(tmpdir(), `${prefix}${holderLabel}-`))
+  const worktree = join(holder, 'tree')
+  await gitIn(main, 'init', '-b', 'main')
+  await gitIn(main, 'config', 'core.autocrlf', 'false')
+  writeFileSync(join(main, 'seed.md'), '# seed\n', 'utf8')
+  await gitIn(main, 'add', '-A')
+  await gitIn(main, 'commit', '-m', 'seed', '--no-gpg-sign')
+  await gitIn(main, 'worktree', 'add', worktree, '-b', 'side')
+  return { main, holder, worktree }
 }

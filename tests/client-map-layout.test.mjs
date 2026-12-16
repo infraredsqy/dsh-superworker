@@ -7,7 +7,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readProject } from '../src/model/index.ts'
+import { RECENT_BUDGET, behindOf, lensNodesOf, lensRowsOf, readProject } from '../src/model/index.ts'
 import { node, record } from './helpers/record-fixtures.mjs'
 import {
   CARD_H,
@@ -16,16 +16,12 @@ import {
   FOCUS_SCALE,
   ISLAND_GAP,
   PAD,
-  RECENT_BUDGET,
   ROW_GAP,
   TITLE_AT,
-  behindOf,
   clampView,
   emphasisOf,
   fitView,
   focusView,
-  lensNodesOf,
-  lensRowsOf,
   lodOf,
   panBounds,
   panView,

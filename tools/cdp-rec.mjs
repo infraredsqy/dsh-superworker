@@ -36,8 +36,8 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync, statSync, rmSync, existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { parseArgs, launchChrome, connectPage, pollUntil, dismissBootOverlay, parseClip } from './lib/cdp.mjs'
-import { authenticate, setCookieOnPage, isLocalApp, PROFILE_DIR } from './lib/cdp-auth.mjs'
+import { parseArgs, launchChrome, connectPage, openReadyPage } from './lib/cdp.mjs'
+import { isLocalApp, PROFILE_DIR } from './lib/cdp-auth.mjs'
 
 const { arg, flag } = parseArgs(process.argv.slice(2))
 
@@ -72,46 +72,12 @@ const fail = async (msg, code = 3) => { console.error(msg); await cleanup(); pro
 try {
   const { ws, send, on, evalJS } = await connectPage(cdpPort)
 
-  await send('Page.enable'); await send('Runtime.enable')
-  await send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false })
-  await send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
-  await send('Page.setWebLifecycleState', { state: 'active' }).catch(() => {})
-  if (auth) {
-    const { jar, minted } = await authenticate()
-    console.log(`auth: ${minted ? 'minted new cookie' : 'reused stored cookie'}`)
-    await setCookieOnPage(send, jar)
-  }
-
-  await send('Page.navigate', { url: PAGE })
-  const ready = await pollUntil(() => evalJS(`!!document.body && document.body.innerText.length > 0`), { timeoutMs: TIMEOUT })
-  if (!ready) await fail(`page never rendered anything within ${TIMEOUT}ms: ${PAGE}`)
-  if (flag('dismiss-boot')) console.log(`boot overlay dismissed: ${await dismissBootOverlay(evalJS)}`)
-  if (arg('wait-selector', '')) {
-    const sel = JSON.stringify(arg('wait-selector', ''))
-    if (!await pollUntil(() => evalJS(`!!document.querySelector(${sel})`), { timeoutMs: TIMEOUT })) {
-      await fail(`--wait-selector never matched within ${TIMEOUT}ms: ${sel}`)
-    }
-  } else if (arg('wait', '')) {
-    if (!await pollUntil(() => evalJS(`!!(${arg('wait', '')})`), { timeoutMs: TIMEOUT })) {
-      await fail(`--wait never became truthy within ${TIMEOUT}ms`)
-    }
-  }
-  if (arg('click', '')) {
-    const want = JSON.stringify(arg('click', ''))
-    if (!await evalJS(`(() => {
-      const txt = (e) => (e.textContent || '').replace(/\\s+/g, ' ').trim()
-      for (const e of document.querySelectorAll('*')) {
-        if (txt(e) !== ${want} || e.children.length !== 0) continue
-        ;(e.closest('button,a,[role=button],[role=menuitem]') || e).click()
-        return true
-      }
-      return false
-    })()`)) await fail(`--click found no matching leaf element: ${arg('click', '')}`)
-  }
-  if (arg('eval', '')) {
-    const v = await evalJS(arg('eval', ''))
-    if (v !== undefined) console.log('eval:', JSON.stringify(v))
-  }
+  await openReadyPage(send, evalJS, {
+    page: PAGE, width: WIDTH, height: HEIGHT, auth, timeoutMs: TIMEOUT,
+    dismissBoot: flag('dismiss-boot'),
+    waitSelector: arg('wait-selector', ''), wait: arg('wait', ''),
+    click: arg('click', ''), script: arg('eval', ''),
+  })
 
   /* ── the heartbeat: "quiet page" vs "dead renderer" ─────────────────────────────────────── */
   const heartbeat = []

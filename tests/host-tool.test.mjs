@@ -35,7 +35,7 @@ import { instructionContextTextOf } from '../src/host/instruction-context.ts'
 import { hasPipelineRecord, installToolWake, offersTool } from '../src/host/wake.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { pinHome } from './helpers/env.mjs'
-import { gitIn } from './helpers/git.mjs'
+import { makeWorktreeRig } from './helpers/git.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { layRecordTree } from './helpers/record-layout.mjs'
 import { configOnDisk, project as throwaway } from './helpers/superworker-project.mjs'
@@ -236,17 +236,8 @@ test('A session working in a linked worktree reads the record where it is: the m
    * itself, so the `.git` pointer the resolution reads is the one git really writes. The gate has to
    * resolve that pointer before looking, exactly as the assembly layer's record gate does; asked of
    * the raw session root it answered "no" for every worktree session, and the tool never woke. */
-  const main = mkdtempSync(join(tmpdir(), 'superworker-tool-main-'))
-  const holder = mkdtempSync(join(tmpdir(), 'superworker-tool-wt-'))
-  const worktree = join(holder, 'tree')
+  const { main, holder, worktree } = await makeWorktreeRig('superworker-tool-', 'wt')
   try {
-    await gitIn(main, 'init', '-b', 'main')
-    await gitIn(main, 'config', 'core.autocrlf', 'false')
-    writeFileSync(join(main, 'seed.md'), '# seed\n', 'utf8')
-    await gitIn(main, 'add', '-A')
-    await gitIn(main, 'commit', '-m', 'seed', '--no-gpg-sign')
-    await gitIn(main, 'worktree', 'add', worktree, '-b', 'side')
-
     assert.equal(existsSync(join(worktree, '.superworker')), false, 'the checkout carries no record of its own')
     assert.equal(statSync(join(worktree, '.git')).isFile(), true, 'git made this a linked worktree')
 

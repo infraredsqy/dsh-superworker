@@ -13,7 +13,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readProject } from '../src/model/index.ts'
-import { detailGroupsOf } from '../src/client/detail-groups.ts'
+import { detailGroupsOf } from '../src/model/detail-groups.ts'
 import { cycle, node, record } from './helpers/record-fixtures.mjs'
 
 /** A delivered line's own steps, so the line is over: its cells walked and delivered. */

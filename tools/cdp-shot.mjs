@@ -33,8 +33,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { parseArgs, launchChrome, connectPage, pollUntil, dismissBootOverlay, parseClip } from './lib/cdp.mjs'
-import { authenticate, setCookieOnPage, isLocalApp, PROFILE_DIR } from './lib/cdp-auth.mjs'
+import { parseArgs, launchChrome, connectPage, openReadyPage, parseClip } from './lib/cdp.mjs'
+import { isLocalApp, PROFILE_DIR } from './lib/cdp-auth.mjs'
 
 const { arg, flag } = parseArgs(process.argv.slice(2))
 
@@ -63,55 +63,12 @@ const fail = async (msg, code = 3) => { console.error(msg); await cleanup(); pro
 try {
   const { ws, send, evalJS } = await connectPage(cdpPort)
 
-  await send('Page.enable'); await send('Runtime.enable')
-  await send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: DSF, mobile: false })
-  // Keep the renderer foregrounded so rAF-driven animation settles into its real state.
-  await send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
-  await send('Page.setWebLifecycleState', { state: 'active' }).catch(() => {})
-  if (auth) {
-    const { jar, minted } = await authenticate()
-    console.log(`auth: ${minted ? 'minted new cookie' : 'reused stored cookie'}`)
-    await setCookieOnPage(send, jar)
-  }
-
-  await send('Page.navigate', { url: PAGE })
-  // Wait for a DOM fact (body with text), not a fixed sleep; the deadline is the give-up guard.
-  const ready = await pollUntil(
-    () => evalJS(`!!document.body && document.body.innerText.length > 0`),
-    { timeoutMs: TIMEOUT },
-  )
-  if (!ready) await fail(`page never rendered anything within ${TIMEOUT}ms: ${PAGE}`)
-
-  if (flag('dismiss-boot')) console.log(`boot overlay dismissed: ${await dismissBootOverlay(evalJS)}`)
-
-  if (arg('wait-selector', '')) {
-    const sel = JSON.stringify(arg('wait-selector', ''))
-    const ok = await pollUntil(() => evalJS(`!!document.querySelector(${sel})`), { timeoutMs: TIMEOUT })
-    if (!ok) await fail(`--wait-selector never matched within ${TIMEOUT}ms: ${sel}`)
-  } else if (arg('wait', '')) {
-    const expr = arg('wait', '')
-    const ok = await pollUntil(() => evalJS(`!!(${expr})`), { timeoutMs: TIMEOUT })
-    if (!ok) await fail(`--wait never became truthy within ${TIMEOUT}ms: ${expr}`)
-  }
-
-  if (arg('click', '')) {
-    const want = JSON.stringify(arg('click', ''))
-    const clicked = await evalJS(`(() => {
-      const txt = (e) => (e.textContent || '').replace(/\\s+/g, ' ').trim()
-      for (const e of document.querySelectorAll('*')) {
-        if (txt(e) !== ${want} || e.children.length !== 0) continue
-        ;(e.closest('button,a,[role=button],[role=menuitem]') || e).click()
-        return true
-      }
-      return false
-    })()`)
-    if (!clicked) await fail(`--click found no leaf element with exactly that text: ${arg('click', '')}`)
-  }
-
-  if (arg('eval', '')) {
-    const v = await evalJS(arg('eval', ''))
-    if (v !== undefined) console.log('eval:', JSON.stringify(v))
-  }
+  await openReadyPage(send, evalJS, {
+    page: PAGE, width: WIDTH, height: HEIGHT, dsf: DSF, auth, timeoutMs: TIMEOUT,
+    dismissBoot: flag('dismiss-boot'),
+    waitSelector: arg('wait-selector', ''), wait: arg('wait', ''),
+    click: arg('click', ''), script: arg('eval', ''),
+  })
 
   const params = { format: FORMAT }
   if (FORMAT === 'jpeg') params.quality = QUALITY

@@ -34,7 +34,7 @@ import { defineSuperworkerTool } from '../src/host/tool.ts'
 import { offersTool } from '../src/host/wake.ts'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { pinHome } from './helpers/env.mjs'
-import { gitIn } from './helpers/git.mjs'
+import { makeWorktreeRig } from './helpers/git.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { layRecordTree } from './helpers/record-layout.mjs'
 import { absentError, readPage } from './helpers/workspace-files-port.mjs'
@@ -308,21 +308,12 @@ test('The tool\'s cwd is canonical: a junction alias of the session tree is the 
  * handed in, which is a reading `.canonicalRoot()` swapped for `.root` cannot produce.
  */
 test('A linked worktree checkout: the record-reading doors land on the main tree, the handing doors hand out one spelling', async () => {
-  const main = mkdtempSync(join(tmpdir(), 'superworker-parity-main-'))
-  const holder = mkdtempSync(join(tmpdir(), 'superworker-parity-holder-'))
-  const worktree = join(holder, 'tree')
   /* A second spelling of the checkout, made before the case starts: a junction is the shape a symlinked
    * home or a short (8.3) name puts in front of this half, and it is the only way on this machine to
    * tell "the opener canonicalises" from "the opener took the letters it was handed". */
   const checkoutAlias = join(tmpdir(), `superworker-parity-checkout-alias-${process.pid}-${Math.random().toString(16).slice(2)}`)
+  const { main, holder, worktree } = await makeWorktreeRig('superworker-parity-')
   try {
-    await gitIn(main, 'init', '-b', 'main')
-    await gitIn(main, 'config', 'core.autocrlf', 'false')
-    writeFileSync(join(main, 'seed.md'), '# seed\n', 'utf8')
-    await gitIn(main, 'add', '-A')
-    await gitIn(main, 'commit', '-m', 'seed', '--no-gpg-sign')
-    await gitIn(main, 'worktree', 'add', worktree, '-b', 'side')
-
     await open(main).ledger.init()
     const said = await answer(['instruction', 'add', '--scope', 'global', '--text', 'a constraint a worktree session must carry'], {
       root: main,
@@ -422,16 +413,8 @@ test('A linked worktree checkout: the record-reading doors land on the main tree
  * alone.
  */
 test('The panel reads the record the injection reads: one linked worktree session, two doors, one root', async () => {
-  const main = mkdtempSync(join(tmpdir(), 'superworker-parity-panel-main-'))
-  const holder = mkdtempSync(join(tmpdir(), 'superworker-parity-panel-holder-'))
-  const worktree = join(holder, 'tree')
+  const { main, holder, worktree } = await makeWorktreeRig('superworker-parity-panel-')
   try {
-    await gitIn(main, 'init', '-b', 'main')
-    await gitIn(main, 'config', 'core.autocrlf', 'false')
-    writeFileSync(join(main, 'seed.md'), '# seed\n', 'utf8')
-    await gitIn(main, 'add', '-A')
-    await gitIn(main, 'commit', '-m', 'seed', '--no-gpg-sign')
-    await gitIn(main, 'worktree', 'add', worktree, '-b', 'side')
     await open(main).ledger.init()
     const said = await answer(['instruction', 'add', '--scope', 'global', '--text', 'a constraint only the main tree holds'], {
       root: main,
@@ -472,16 +455,8 @@ test('The panel reads the record the injection reads: one linked worktree sessio
  * else would show a dispatched cell as re-dispatchable and a working session as gone.
  */
 test('The frame\'s session side reads the checkout, its records the main tree: one linked worktree, two trees', async () => {
-  const main = mkdtempSync(join(tmpdir(), 'superworker-parity-sess-main-'))
-  const holder = mkdtempSync(join(tmpdir(), 'superworker-parity-sess-holder-'))
-  const worktree = join(holder, 'tree')
+  const { main, holder, worktree } = await makeWorktreeRig('superworker-parity-sess-')
   try {
-    await gitIn(main, 'init', '-b', 'main')
-    await gitIn(main, 'config', 'core.autocrlf', 'false')
-    writeFileSync(join(main, 'seed.md'), '# seed\n', 'utf8')
-    await gitIn(main, 'add', '-A')
-    await gitIn(main, 'commit', '-m', 'seed', '--no-gpg-sign')
-    await gitIn(main, 'worktree', 'add', worktree, '-b', 'side')
     await open(main).ledger.init()
     /* An instruction account on the main tree: the records half's cell needs a source that is
        really there (ledger.init alone does not lay one down), and its one entry is what the frame

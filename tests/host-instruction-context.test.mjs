@@ -48,7 +48,7 @@ import {
 import { PANEL_PREF_FIELDS } from '../src/host/settings-fields.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { fakeContext } from './helpers/host-context.mjs'
-import { gitIn } from './helpers/git.mjs'
+import { makeWorktreeRig } from './helpers/git.mjs'
 import { pinHome } from './helpers/env.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
 import { SLOW } from './helpers/slow.mjs'
@@ -329,17 +329,8 @@ test('a session working in a linked worktree carries its main tree\'s listing, n
   /* `fork` mode runs a node's work sessions in their own worktrees, and such a checkout carries the
    * record only as of the fork — the account stays in the main tree. The worktree here is made by git
    * itself, so the `.git` pointer the resolution reads is the one git really writes. */
-  const main = mkdtempSync(join(tmpdir(), 'superworker-instruction-main-'))
-  const holder = mkdtempSync(join(tmpdir(), 'superworker-instruction-wt-'))
-  const worktree = join(holder, 'tree')
+  const { main, holder, worktree } = await makeWorktreeRig('superworker-instruction-', 'wt')
   try {
-    await gitIn(main, 'init', '-b', 'main')
-    await gitIn(main, 'config', 'core.autocrlf', 'false')
-    writeFileSync(join(main, 'seed.md'), '# seed\n', 'utf8')
-    await gitIn(main, 'add', '-A')
-    await gitIn(main, 'commit', '-m', 'seed', '--no-gpg-sign')
-    await gitIn(main, 'worktree', 'add', worktree, '-b', 'side')
-
     await open(main).ledger.init()
     await say({ root: main }, 'a constraint that has to reach the worktree session')
     markSuperworkerVerbRun('s1')
