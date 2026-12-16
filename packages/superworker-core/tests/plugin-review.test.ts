@@ -97,7 +97,6 @@ async function seeded(
   options: {
     readonly fork?: boolean;
     readonly anchor?: boolean;
-    readonly reviewPolicy?: boolean;
     readonly projectKnobs?: Record<string, unknown>;
     readonly rounds?: number;
   } = {},
@@ -122,7 +121,6 @@ async function seeded(
     since: SINCE,
     nodes: [...walked, work],
     path: walkedPath(walked),
-    policies: options.reviewPolicy === true ? { review_auto: 'on' } : undefined,
   });
   writeFileSync(
     join(lab.root, '.superworker', 'config.json'),
