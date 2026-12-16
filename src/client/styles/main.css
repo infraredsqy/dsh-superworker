@@ -184,6 +184,133 @@
   border-color: var(--dsw-alias-border-l2);
 }
 
+/* ---- Plugin update pill & popover (DSH host only) ------------------------ */
+.superworker-page .superworker-update-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.superworker-page .superworker-update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  corner-shape: round;
+  border: 0.5px solid color-mix(in srgb, var(--superworker-state-business) 55%, transparent);
+  background: color-mix(in srgb, var(--superworker-state-business) 10%, var(--dsw-alias-bg-layer-1));
+  color: var(--superworker-state-business);
+  font: var(--dsw-font-xxs-12);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-update-pill:hover {
+  background: color-mix(in srgb, var(--superworker-state-business) 16%, var(--dsw-alias-bg-layer-1));
+}
+
+.superworker-page .superworker-update-pill.is-warn {
+  border-color: color-mix(in srgb, var(--superworker-state-gate) 60%, transparent);
+  background: var(--superworker-gate-ground);
+  color: var(--superworker-state-gate);
+}
+
+.superworker-page .superworker-update-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: currentColor;
+  flex: none;
+}
+
+.superworker-page .superworker-update-popover {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  z-index: 30;
+  width: 332px;
+  padding: 14px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-prominent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.superworker-page .superworker-update-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.superworker-page .superworker-update-pop-title {
+  font: var(--dsw-font-xs-strong-13);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-update-pop-ver {
+  padding: 2px 6px;
+  border-radius: var(--dsw-radius-xs);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxxs-11);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.superworker-page .superworker-update-pop-desc {
+  margin: 0;
+  font: var(--dsw-font-xxs-12);
+  color: var(--dsw-alias-label-secondary);
+  line-height: 1.5;
+}
+
+.superworker-page .superworker-update-pop-hint {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  line-height: 1.45;
+}
+
+.superworker-page .superworker-update-pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.superworker-page .superworker-update-btn {
+  padding: 5px 10px;
+  border-radius: var(--dsw-radius-xs);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-update-btn:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-update-btn.is-primary {
+  border-color: transparent;
+  background: var(--superworker-state-business);
+  color: var(--superworker-state-business-ink);
+  font-weight: 500;
+}
+
 /* Top right: three numbers, each with a framed mark. The frame is the state's language
  * (ink / blue / hollow), one frame per state, and the number follows it. Three numbers side by
  * side, the proportions read themselves. Arithmetic nobody reads ("178 edges") does not enter here.

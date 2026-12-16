@@ -15,6 +15,7 @@ import { createSessionWindows, type SessionWindows } from './session-events.ts'
 import { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from './sessions-view.ts'
 import { registerSeats, SEAT_WORD } from './mount.ts'
 import { SuperworkerPanel } from './panel.tsx'
+import { createDshPluginUpdate, type PluginUpdateSource } from './plugin-update.ts'
 import { createPrefsSource, type PrefsStore } from './prefs.ts'
 import { bridgeSessions } from './session-bridge.ts'
 import { dropSettingsStyle, registerSettingsSection } from './settings.tsx'
@@ -83,6 +84,8 @@ export interface SuperworkerPanelApi {
   readonly locale: LocaleSource
   /** The session-event windows the overview's rows fold from. */
   readonly windows: SessionWindows
+  /** DSH-only update check and navigation seam. */
+  readonly pluginUpdate: PluginUpdateSource
   /** The panel itself, passed directly as the second argument of `slots.register`. */
   readonly Panel: (props: PanelArgs) => React.ReactElement
 }
@@ -101,6 +104,8 @@ export interface PanelArgs {
   readonly workspaces?: WorkspaceSource | undefined
   /** The session-event windows behind the overview; absent, every window draws no rows. */
   readonly windows?: SessionWindows | undefined
+  /** DSH-only update check and navigation seam; omitted on standalone hosts. */
+  readonly pluginUpdate?: PluginUpdateSource | undefined
 }
 
 export function apply(ctx: unknown): void {
@@ -128,6 +133,7 @@ export function apply(ctx: unknown): void {
   /* The overview's session-event windows: DSH's own session windows behind a narrow face, adopted
    * whenever the service arrives. */
   const windows = createSessionWindows(ctx)
+  const pluginUpdate = createDshPluginUpdate(ctx)
   const api: SuperworkerPanelApi = {
     id: PANEL_ID,
     /* A getter rather than a captured string: the panel's name is read by whoever asks, which may be
@@ -140,6 +146,7 @@ export function apply(ctx: unknown): void {
     prefs,
     locale,
     windows,
+    pluginUpdate,
     Panel: Entry,
   }
   try {
@@ -195,6 +202,7 @@ function Entry(props: PanelArgs & { readonly useSessions?: unknown }): React.Rea
       workspaces: props.workspaces,
       sessions: snapshot,
       windows: props.windows,
+      pluginUpdate: props.pluginUpdate,
     }),
   )
 }

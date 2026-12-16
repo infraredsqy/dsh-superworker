@@ -45,6 +45,15 @@ import { ConfigPane } from './config.tsx'
 import { DeleteConfirm } from './delete-confirm.tsx'
 import { GuideDoor, clearLegacyGuideSeen, readLegacyGuideSeen } from './guide.tsx'
 import { NoticeDoor, UsageNoticeDialog, type PanelHost } from './notice.tsx'
+import {
+  readDismissedUpdateVersion,
+  selectUpdateCandidate,
+  writeDismissedUpdateVersion,
+  type PluginUpdateNotice,
+  type PluginUpdateSnapshot,
+  type PluginUpdateSource,
+} from './plugin-update.ts'
+import { UpdateDoor } from './update-door.tsx'
 import { TourDialog } from './tour.tsx'
 import { LegacyNotice } from './legacy.tsx'
 import { NotesPane } from './notes.tsx'
@@ -83,6 +92,16 @@ export interface PanelProps {
   readonly includeGlobalSettings?: boolean | undefined
   /** Which host desktop app runs this panel (`'dsh'` by default); drives the host-specific usage notice. */
   readonly host?: PanelHost | undefined
+  /** DSH-only plugin update checker and Plugins-page opener; omitted on standalone hosts. */
+  readonly pluginUpdate?: PluginUpdateSource | undefined
+}
+
+const NO_UPDATE_SNAPSHOT: PluginUpdateSnapshot = Object.freeze({ installed: null, versions: [] })
+const NO_PLUGIN_UPDATE: PluginUpdateSource = {
+  getSnapshot: () => NO_UPDATE_SNAPSHOT,
+  subscribe: () => () => undefined,
+  ensureChecked: () => undefined,
+  openPlugins: () => undefined,
 }
 
 /** The notes when there is no session yet: no pane has anywhere to go. */
@@ -265,6 +284,14 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const [coreGuideVersion, setCoreGuideVersion] = usePreference<number>(guideVersionOf(stored, CORE_GUIDE_ID))
   const [guideDoor, setGuideDoor] = React.useState(false)
   const [noticeOpen, setNoticeOpen] = React.useState(false)
+  const [updateOpen, setUpdateOpen] = React.useState(false)
+  const [dismissedVersion, setDismissedVersion] = React.useState<string | null>(() => readDismissedUpdateVersion())
+  const updateSource = props.pluginUpdate ?? NO_PLUGIN_UPDATE
+  const updateSnapshot = React.useSyncExternalStore(
+    updateSource.subscribe,
+    updateSource.getSnapshot,
+    updateSource.getSnapshot,
+  )
   const host: PanelHost = props.host ?? 'dsh'
   const [guideGlobalReading, setGuideGlobalReading] = React.useState<SuperworkerConfigReading | null>(null)
   const [guideGlobalTick, setGuideGlobalTick] = React.useState(0)
@@ -731,6 +758,21 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     return () => { live = false }
   }, [guideOpen, port, sessionId, workspaceRoot, guideGlobalTick])
 
+  React.useEffect(() => {
+    if (props.pluginUpdate === undefined || !stored.checkUpdates) return
+    props.pluginUpdate.ensureChecked()
+  }, [props.pluginUpdate, stored.checkUpdates])
+
+  const rawUpdateNotice = React.useMemo(
+    () => selectUpdateCandidate(updateSnapshot.installed, updateSnapshot.versions, stored.updateChannel),
+    [updateSnapshot.installed, updateSnapshot.versions, stored.updateChannel],
+  )
+  const updateNotice: PluginUpdateNotice = !stored.checkUpdates
+    || rawUpdateNotice.kind === 'none'
+    || rawUpdateNotice.target === dismissedVersion
+    ? { kind: 'none' }
+    : rawUpdateNotice
+
   const closeGuide = React.useCallback(() => {
     setGuideDoor(false)
     setCoreGuideVersion(CORE_GUIDE_VERSION)
@@ -928,12 +970,35 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           </div>
         </div>
         <div className="superworker-head-right">
+          <UpdateDoor
+            notice={updateNotice}
+            open={updateOpen}
+            onToggle={() => {
+              setUpdateOpen((open) => {
+                const next = !open
+                if (next) {
+                  setGuideDoor(false)
+                  setNoticeOpen(false)
+                }
+                return next
+              })
+            }}
+            onClose={() => setUpdateOpen(false)}
+            onDismiss={(version) => {
+              writeDismissedUpdateVersion(version)
+              setDismissedVersion(version)
+            }}
+            onOpenPlugins={() => updateSource.openPlugins()}
+          />
           <NoticeDoor
             active={noticeOpen}
             onPress={() => {
               setNoticeOpen((open) => {
                 const next = !open
-                if (next) setGuideDoor(false)
+                if (next) {
+                  setGuideDoor(false)
+                  setUpdateOpen(false)
+                }
                 return next
               })
             }}
@@ -943,7 +1008,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             onPress={() => {
               setGuideDoor((open) => {
                 const next = !open
-                if (next) setNoticeOpen(false)
+                if (next) {
+                  setNoticeOpen(false)
+                  setUpdateOpen(false)
+                }
                 return next
               })
             }}

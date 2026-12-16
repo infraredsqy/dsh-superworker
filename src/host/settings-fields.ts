@@ -123,7 +123,19 @@ export const PANEL_PREF_FIELDS = {
   requireExplicitModel: 'requireExplicitModel',
   antigravityLaunchCommand: 'antigravityLaunchCommand',
   antigravityApprovalHandling: 'antigravityApprovalHandling',
+  checkUpdates: 'checkUpdates',
+  updateChannel: 'updateChannel',
 } as const
+
+/**
+ * The release channels the panel's update indicator tracks when checking DSH's plugin registry.
+ * `follow` tracks the installed version's own stability tier (so an RC install tracks RC and
+ * stable, while an alpha install also tracks alpha).
+ */
+export const UPDATE_CHANNELS = ['follow', 'stable', 'rc', 'alpha'] as const
+
+/** One update-channel word, as the schema and the settings reader both spell it. */
+export type UpdateChannel = (typeof UPDATE_CHANNELS)[number]
 
 /**
  * The harnesses the dispatch relay can open a cell on: this host's own sessions, or the
@@ -270,4 +282,10 @@ export const PANEL_PREF_DEFAULTS = {
    * nodes. `refuse` is the strict word for a deployment that would rather not open the cell at
    * all. Both spellings act only on the Antigravity route; the factory DSH path never asks. */
   antigravityApprovalHandling: 'warn',
+  /* Check DSH's plugin manager for newer compatible versions when installed from a registry; local
+   * file/link installs are ignored by the host check itself. */
+  checkUpdates: true,
+  /* Follow the installed version's stability tier by default so RC installs track RC and stable
+   * without surfacing alpha builds unless opted in. */
+  updateChannel: 'follow' as UpdateChannel,
 } as const

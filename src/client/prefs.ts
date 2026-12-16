@@ -22,15 +22,16 @@ import {
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
   PLUGGABLE_PLUGIN_IDS,
+  UPDATE_CHANNELS,
   VIEW_IDS,
   disabledViewsOf,
 } from '../host/settings-fields.ts'
-import type { MapLens, NodeMode, OverviewMode, PluggablePluginId, ViewId } from '../host/settings-fields.ts'
+import type { MapLens, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId } from '../host/settings-fields.ts'
 
 /** The map's base lens, under the name the drawing half reads it by. */
 export type LensBase = MapLens
-export type { NodeMode, OverviewMode, PluggablePluginId, ViewId }
-export { CORE_GUIDE_ID, CORE_GUIDE_VERSION, NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, VIEW_IDS, disabledViewsOf }
+export type { NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId }
+export { CORE_GUIDE_ID, CORE_GUIDE_VERSION, NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS, VIEW_IDS, disabledViewsOf }
 export { AUX_VIEW_IDS, TAB_VIEW_IDS, CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../host/settings-fields.ts'
 /**
  * Which settings-document field the panel writes back to; the names are the document's keys.
@@ -43,6 +44,8 @@ export type PrefField =
   | typeof PANEL_PREF_FIELDS.guideVersions
   | typeof PANEL_PREF_FIELDS.inboundDoor
   | typeof PANEL_PREF_FIELDS.requireExplicitModel
+  | typeof PANEL_PREF_FIELDS.checkUpdates
+  | typeof PANEL_PREF_FIELDS.updateChannel
 
 /**
  * The settings column's width, read into its bounds: the one clamp both the browser-tab memory and
@@ -79,6 +82,10 @@ export interface PanelPrefs {
   readonly inboundDoor: boolean
   /** Whether an external open through the inbound door must name a model of its own. */
   readonly requireExplicitModel: boolean
+  /** Whether the panel checks DSH's plugin manager for newer versions of this bundle. */
+  readonly checkUpdates: boolean
+  /** Which stability tier the update indicator tracks. */
+  readonly updateChannel: UpdateChannel
 }
 
 export const DEFAULT_PREFS: PanelPrefs = {
@@ -89,6 +96,8 @@ export const DEFAULT_PREFS: PanelPrefs = {
   guideVersions: PANEL_PREF_DEFAULTS.guideVersions,
   inboundDoor: PANEL_PREF_DEFAULTS.inboundDoor,
   requireExplicitModel: PANEL_PREF_DEFAULTS.requireExplicitModel,
+  checkUpdates: PANEL_PREF_DEFAULTS.checkUpdates,
+  updateChannel: PANEL_PREF_DEFAULTS.updateChannel,
 }
 
 function parseGuideVersions(raw: unknown): Readonly<Record<string, number>> {
@@ -148,6 +157,12 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     requireExplicitModel: typeof held[PANEL_PREF_FIELDS.requireExplicitModel] === 'boolean'
       ? (held[PANEL_PREF_FIELDS.requireExplicitModel] as boolean)
       : DEFAULT_PREFS.requireExplicitModel,
+    checkUpdates: typeof held[PANEL_PREF_FIELDS.checkUpdates] === 'boolean'
+      ? (held[PANEL_PREF_FIELDS.checkUpdates] as boolean)
+      : DEFAULT_PREFS.checkUpdates,
+    updateChannel: UPDATE_CHANNELS.includes(held[PANEL_PREF_FIELDS.updateChannel] as UpdateChannel)
+      ? (held[PANEL_PREF_FIELDS.updateChannel] as UpdateChannel)
+      : DEFAULT_PREFS.updateChannel,
   }
 }
 

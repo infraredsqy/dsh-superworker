@@ -97,6 +97,8 @@ test('a fully written settings document reads as those panel values', () => {
     configWidth: 1024,
     inboundDoor: false,
     requireExplicitModel: false,
+    checkUpdates: false,
+    updateChannel: 'alpha',
   })
   assert.deepEqual(prefs, {
     pinned: ['nodes', 'overview', 'issue', 'spark'],
@@ -106,6 +108,8 @@ test('a fully written settings document reads as those panel values', () => {
     guideVersions: { core: 2, issue: 1 },
     inboundDoor: false,
     requireExplicitModel: false,
+    checkUpdates: false,
+    updateChannel: 'alpha',
   })
 })
 

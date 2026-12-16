@@ -7,8 +7,8 @@
  */
 import * as React from 'react'
 import settingsSheet from 'virtual:superworker-settings-section'
-import { DEFAULT_SOURCE, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS } from './prefs.ts'
-import type { PanelPrefs, PluggablePluginId, PrefField, PrefsForm, PrefsSource, PrefsStore } from './prefs.ts'
+import { DEFAULT_SOURCE, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS } from './prefs.ts'
+import type { PanelPrefs, PluggablePluginId, PrefField, PrefsForm, PrefsSource, PrefsStore, UpdateChannel } from './prefs.ts'
 import { sameList } from './store.ts'
 import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
@@ -50,6 +50,8 @@ export interface SettingsSectionProps {
   readonly source?: PrefsSource | undefined
   readonly locale?: LocaleSource | undefined
   readonly port?: PanelPort | undefined
+  /** DSH host only: render the plugin update notice settings. */
+  readonly includeUpdateSettings?: boolean | undefined
 }
 
 export function SettingsSection(props: SettingsSectionProps): React.ReactElement {
@@ -57,7 +59,11 @@ export function SettingsSection(props: SettingsSectionProps): React.ReactElement
   return React.createElement(
     LocaleProvider,
     { source: props.locale },
-    React.createElement(SettingsPage, { source: props.source, port: props.port }),
+    React.createElement(SettingsPage, {
+      source: props.source,
+      port: props.port,
+      includeUpdateSettings: props.includeUpdateSettings,
+    }),
   )
 }
 
@@ -70,6 +76,10 @@ function prefMatches(prefs: PanelPrefs, field: PrefField, value: unknown): boole
       return prefs.inboundDoor === value
     case PANEL_PREF_FIELDS.requireExplicitModel:
       return prefs.requireExplicitModel === value
+    case PANEL_PREF_FIELDS.checkUpdates:
+      return prefs.checkUpdates === value
+    case PANEL_PREF_FIELDS.updateChannel:
+      return prefs.updateChannel === value
     default:
       return false
   }
@@ -128,8 +138,15 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   const disabledPluginsPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.disabledPlugins}`)
   const inboundDoorPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.inboundDoor}`)
   const requireExplicitModelPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.requireExplicitModel}`)
+  const checkUpdatesPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.checkUpdates}`)
+  const updateChannelPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.updateChannel}`)
   const resetPending =
-    machine.pending.size > 0 || disabledPluginsPending || inboundDoorPending || requireExplicitModelPending
+    machine.pending.size > 0
+    || disabledPluginsPending
+    || inboundDoorPending
+    || requireExplicitModelPending
+    || checkUpdatesPending
+    || updateChannelPending
 
   return (
     <div className="superworker-settings-page">
@@ -141,11 +158,16 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         disabledPlugins={prefs.disabledPlugins}
         inboundDoor={prefs.inboundDoor}
         requireExplicitModel={prefs.requireExplicitModel}
+        checkUpdates={prefs.checkUpdates}
+        updateChannel={prefs.updateChannel}
+        includeUpdateSettings={props.includeUpdateSettings === true}
         machine={machine}
         machineEntries={machineEntries}
         disabledPluginsPending={disabledPluginsPending}
         inboundDoorPending={inboundDoorPending}
         requireExplicitModelPending={requireExplicitModelPending}
+        checkUpdatesPending={checkUpdatesPending}
+        updateChannelPending={updateChannelPending}
         resetPending={resetPending}
         write={write}
       />
@@ -634,11 +656,16 @@ function ModulesTree(props: {
   readonly disabledPlugins: readonly PluggablePluginId[]
   readonly inboundDoor: boolean
   readonly requireExplicitModel: boolean
+  readonly checkUpdates: boolean
+  readonly updateChannel: UpdateChannel
+  readonly includeUpdateSettings: boolean
   readonly machine: MachineLayer
   readonly machineEntries: Readonly<Record<string, ConfigEntry>>
   readonly disabledPluginsPending: boolean
   readonly inboundDoorPending: boolean
   readonly requireExplicitModelPending: boolean
+  readonly checkUpdatesPending: boolean
+  readonly updateChannelPending: boolean
   readonly resetPending: boolean
   readonly write: (field: PrefField, value: unknown) => boolean
 }): React.ReactElement {
@@ -725,6 +752,44 @@ function ModulesTree(props: {
           />
         </div>
       </CollapsibleModule>
+
+      {props.includeUpdateSettings ? (
+        <CollapsibleModule
+          id="updates"
+          title={t('settings.updates.title')}
+          desc={t('settings.updates.enabledDesc')}
+          canExpand
+          rightControl={(
+            <SwitchButton
+              checked={props.checkUpdates}
+              label={t('settings.updates.enabled')}
+              pending={props.checkUpdatesPending}
+              onClick={() => props.write(PANEL_PREF_FIELDS.checkUpdates, !props.checkUpdates)}
+            />
+          )}
+        >
+          <div className={`superworker-settings-sub-row${props.checkUpdates ? '' : ' is-disabled'}${props.updateChannelPending ? ' is-pending' : ''}`}>
+            <div className="superworker-settings-text">
+              <span className="superworker-settings-sub-label">{t('settings.updates.channel')}</span>
+              <span className="superworker-settings-desc">{t('settings.updates.channelDesc')}</span>
+            </div>
+            <span className="superworker-settings-pick">
+              <select
+                aria-label={t('settings.updates.channel')}
+                disabled={!props.checkUpdates || props.updateChannelPending}
+                value={props.updateChannel}
+                onChange={(event) => props.write(PANEL_PREF_FIELDS.updateChannel, event.target.value)}
+              >
+                {UPDATE_CHANNELS.map((channel) => (
+                  <option key={channel} value={channel}>
+                    {t(`settings.updates.channel.${channel}` as const)}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </div>
+        </CollapsibleModule>
+      ) : null}
 
       <div className="superworker-settings-adv-group">{t('settings.advanced.group.general')}</div>
       <CollapsibleModule
@@ -1124,7 +1189,7 @@ export function registerSettingsSection(ctx: unknown, store: PrefsStore, locale:
             order: SECTION_ORDER,
             locale: LOCALE_NS,
             label: () => localeOf(locale).t(SECTION_WORD),
-            inject: () => ({ source: store, locale, port }),
+            inject: () => ({ source: store, locale, port, includeUpdateSettings: true }),
           }, SettingsSection))
         } catch (error) {
           registration = null

@@ -15,6 +15,7 @@ import {
   OVERVIEW_MODES,
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
+  UPDATE_CHANNELS,
   VIEW_IDS,
 } from './settings-fields.ts'
 
@@ -135,6 +136,14 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
      * the reader's behalf. */
     [PANEL_PREF_FIELDS.antigravityApprovalHandling]: live(
       z.union([...ANTIGRAVITY_APPROVAL_HANDLINGS]).default(PANEL_PREF_DEFAULTS.antigravityApprovalHandling),
+    ),
+    /* Whether the panel asks DSH's plugin manager for newer registry versions of this bundle. */
+    [PANEL_PREF_FIELDS.checkUpdates]: live(
+      z.boolean().default(PANEL_PREF_DEFAULTS.checkUpdates),
+    ),
+    /* Which prerelease tier the update indicator surfaces; an unknown word falls back to `follow`. */
+    [PANEL_PREF_FIELDS.updateChannel]: live(
+      z.union([...UPDATE_CHANNELS]).default(PANEL_PREF_DEFAULTS.updateChannel),
     ),
   })
 }

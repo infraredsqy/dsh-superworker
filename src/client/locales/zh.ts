@@ -800,6 +800,27 @@ export const zh = {
   'tour.notice.title': '运行前的小须知',
   'tour.notice.hint.lead': '* 随时点右上角',
   'tour.notice.hint.tail': '再次查看本须知',
+
+  /* ── Plugin update indicator (DSH host only) ──────────────────────────────────────────────── */
+  'update.pill.aria': '发现插件更新 {version}',
+  'update.available.title': '发现可用更新',
+  'update.available.desc': '已通过基座兼容性校验。可前往 DSH 插件详情页执行更新与热重载。',
+  'update.available.prerelease': '当前新版本为预览版：跳转后请在版本列表右下角勾选「显示预览版」再点击 Update。',
+  'update.incompatible.title': '发现新版本（暂不兼容当前环境）',
+  'update.incompatible.desc': '该版本要求 {req}（当前为 {runtime}），暂无法在当前版本直接安装。',
+  'update.incompatible.descSimple': '该版本与当前运行的 DSH 版本不兼容，暂无法直接安装。',
+  'update.dismiss': '忽略此版本',
+  'update.openPlugins': '前往插件页更新',
+  'update.openDetails': '查看插件详情',
+  'settings.updates.title': '插件更新提醒',
+  'settings.updates.enabled': '检查可用更新',
+  'settings.updates.enabledDesc': '仅在通过 npm registry 安装时查询；本地 .tgz 或 link: 开发包自动静默。',
+  'settings.updates.channel': '接收更新通道',
+  'settings.updates.channelDesc': '默认跟随当前安装版本的稳定级别（装 RC 时提示 RC 与正式版）。',
+  'settings.updates.channel.follow': '跟随当前版本（推荐）',
+  'settings.updates.channel.stable': '仅正式版',
+  'settings.updates.channel.rc': 'RC 及以上',
+  'settings.updates.channel.alpha': '包含 Alpha',
 } as const
 
 /**
