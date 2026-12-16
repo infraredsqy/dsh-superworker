@@ -14,6 +14,7 @@ import {
 import { projectIdForRoot, type ProjectMapping } from './antigravity-adapter/project.ts'
 import { discoverSidecar, type SidecarDiscovery } from './antigravity-adapter/sidecar.ts'
 import { sessionSideOf } from './dsh-adapter.ts'
+import { HOST_APPROVAL_REQUIRED, HOST_AUTH_FAILED, HOST_OFFLINE, HOST_WORKSPACE_UNREGISTERED } from './failure.ts'
 import { messageOf } from './seams.ts'
 
 export interface HostPreflightDeps {
@@ -77,7 +78,7 @@ export function hostPreflightProbeOf(
       if (!sidecar.ok && sidecar.code === 'sidecar-unauthorized') {
         return [
           {
-            check: 'host-auth-failed',
+            check: HOST_AUTH_FAILED,
             severity: 'block',
             summary: `Antigravity sidecar rejected authentication: ${sidecar.detail}`,
             remediation: 'Restart Antigravity or refresh the antigravity-superworker sidecar discovery token.',
@@ -95,7 +96,7 @@ export function hostPreflightProbeOf(
       if (!sidecar.ok && !hub.ok) {
         return [
           {
-            check: 'host-offline',
+            check: HOST_OFFLINE,
             severity: 'block',
             summary: `Antigravity is not reachable (${hub.detail})`,
             remediation: 'Launch Antigravity desktop app and open this workspace before starting the cycle.',
@@ -107,7 +108,7 @@ export function hostPreflightProbeOf(
         const mapping = await lookupProject(agDeps, workspaceRoot)
         if (!mapping.ok) {
           checks.push({
-            check: 'host-workspace-unregistered',
+            check: HOST_WORKSPACE_UNREGISTERED,
             severity: 'block',
             summary: `Antigravity has no registered project for ${workspaceRoot}: ${mapping.detail}`,
             remediation: 'Open this workspace folder once in Antigravity so its project mapping is created.',
@@ -120,7 +121,7 @@ export function hostPreflightProbeOf(
           const policy = await readPolicy(agDeps, hub.hub, hub.conversationIds[0]!)
           if (policy.ok && policy.policy.trim().length > 0 && !policy.unattended) {
             checks.push({
-              check: 'host-approval-required',
+              check: HOST_APPROVAL_REQUIRED,
               severity: 'warn',
               summary: `Antigravity commandExecutionPolicy is ${JSON.stringify(policy.policy)}, which may pause for manual command approval`,
               remediation: `Set Antigravity command execution policy to an unattended mode (${UNATTENDED_COMMAND_POLICIES.join(', ')}) for hands-free runs.`,

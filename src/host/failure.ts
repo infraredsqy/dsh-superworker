@@ -35,14 +35,36 @@ export type RecordRefusalCode =
   | 'open-failed'
   /** The dispatch path refused — the engine's gates, preparation or the opener inside it said no; `detail` carries its reason, verbatim. */
   | 'dispatch-refused'
-  /** Target host has not opened/registered this workspace yet (e.g. Antigravity project-not-mapped). */
-  | 'host-workspace-unregistered'
-  /** Target host is offline or unreachable. */
-  | 'host-offline'
-  /** Target host rejected authentication (e.g. sidecar token mismatch). */
-  | 'host-auth-failed'
-  /** Target host requires manual command approval, which is blocked in unattended mode. */
-  | 'host-approval-required'
+  /** The four host-refusal words, spelled once in the table below. */
+  | HostRefusalCode
+
+/** Target host has not opened/registered this workspace yet (e.g. Antigravity project-not-mapped). */
+export const HOST_WORKSPACE_UNREGISTERED = 'host-workspace-unregistered'
+/** Target host is offline or unreachable. */
+export const HOST_OFFLINE = 'host-offline'
+/** Target host rejected authentication (e.g. sidecar token mismatch). */
+export const HOST_AUTH_FAILED = 'host-auth-failed'
+/** Target host requires manual command approval, which is blocked in unattended mode. */
+export const HOST_APPROVAL_REQUIRED = 'host-approval-required'
+
+/**
+ * The host-refusal words, one home: the four codes a *target host*'s state can
+ * refuse a dispatch with, and — keyed by the word itself — the error prefix each
+ * classifies from. The preflight names its checks with the same words
+ * (`preflight.ts`) and the relay's classifier reads the same table (`relay.ts`),
+ * so the "a preflight check corresponds to a refusal code" link holds by
+ * construction: a new word is added here once, the type alias above is the
+ * compile guard, and every reader follows.
+ */
+export const HOST_REFUSAL_PREFIXES = {
+  [HOST_WORKSPACE_UNREGISTERED]: /^project-not-mapped\b/i,
+  [HOST_OFFLINE]: /^(?:no-hub|sidecar-unreachable|host-offline)\b/i,
+  [HOST_AUTH_FAILED]: /^(?:sidecar-auth|sidecar-unauthorized)\b/i,
+  [HOST_APPROVAL_REQUIRED]: /^approval-required\b/i,
+} as const
+
+/** The four host-refusal codes, as the table above spells them. */
+export type HostRefusalCode = keyof typeof HOST_REFUSAL_PREFIXES
 
 /** A refusal: which one, plus the untranslatable detail that goes with it. */
 export interface RecordRefusal {

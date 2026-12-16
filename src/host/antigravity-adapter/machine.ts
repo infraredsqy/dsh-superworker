@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { readdir as nodeReaddir, readFile as nodeReadFile, stat as nodeStat } from 'node:fs/promises'
 import http from 'node:http'
 import { homedir as nodeHomedir } from 'node:os'
+import { collectChildRun } from '../child-run.ts'
 /** One answer of the loopback HTTP seam: the status line's code, and the whole body as text. */
 export interface LoopbackResponse {
   readonly status: number
@@ -117,34 +118,11 @@ export function loopbackRequest(url: string, init: LoopbackRequestInit = {}): Pr
   })
 }
 
-/** One child answer of the listening-port readers: stdout as text, or nothing when the reader failed. */
+/** One child answer of the listening-port readers: stdout as text, or nothing when the reader failed. The collection is the shared hidden-child base's; this seam's own verdict is "the text, or nothing" — the loopback timeout is the cap, and a failed read answers no ports at all. */
 function childStdout(command: string, args: readonly string[]): Promise<string> {
-  return new Promise((resolve) => {
-    const child = spawn(command, [...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    let stdout = ''
-    let settled = false
-    const finish = (text: string) => {
-      if (settled) return
-      settled = true
-      resolve(text)
-    }
-    const timer = setTimeout(() => {
-      child.kill()
-      finish(stdout)
-    }, DEFAULT_REQUEST_TIMEOUT_MS)
-    child.stdout?.setEncoding('utf8')
-    child.stdout?.on('data', (text: string) => {
-      stdout += text
-    })
-    child.on('error', () => {
-      clearTimeout(timer)
-      finish('')
-    })
-    child.on('close', () => {
-      clearTimeout(timer)
-      finish(stdout)
-    })
-  })
+  return collectChildRun({ file: command, argv: [...args], timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }).then((answer) =>
+    answer.startError === undefined ? answer.stdout : '',
+  )
 }
 
 /** One port with every pid the snapshot saw holding it in LISTENING state. */
@@ -212,9 +190,10 @@ export function defaultAntigravityDeps(options: AntigravityDepsOptions = {}): An
 }
 
 /**
- * The default hidden-child seam: `windowsHide: true` on every platform, the caller's environment
- * layered over the process's own, both channels collected, and one timeout that kills the child
- * and answers what it had said — a hung send is a refusal, not a wedged dispatch.
+ * The default hidden-child seam, over the shared collector (`../child-run.ts`, which owns the
+ * `windowsHide`, the two channels and the one timeout that kills the child): this side's own
+ * verdicts are the send-shaped ones — a child that cannot start at all throws, and a hung send
+ * is a refusal, not a wedged dispatch (the timeout answer names the cap).
  *
  * On Windows the app's CLI is a `.bat` wrapper, and Node refuses to spawn a batch file directly
  * (EINVAL), while `shell: true` would push the arguments through `cmd.exe`'s expansion — a rework
@@ -225,41 +204,24 @@ export function defaultAntigravityDeps(options: AntigravityDepsOptions = {}): An
  * `cmd.exe /d /s /c` road, quoted — slow and expansion-prone, but a road.
  */
 function runHiddenChild(command: string, args: readonly string[], options?: ChildRunOptions): Promise<ChildRunAnswer> {
-  return new Promise<ChildRunAnswer>((resolve, reject) => {
-    const { file, argv } = childRoadOf(command, args)
-    const child = spawn(file, argv, {
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, ...options?.env },
-    })
-    let stdout = ''
-    let stderr = ''
-    let settled = false
-    const finish = (answer: ChildRunAnswer) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve(answer)
+  const { file, argv } = childRoadOf(command, args)
+  return collectChildRun({
+    file,
+    argv,
+    timeoutMs: SEND_TIMEOUT_MS,
+    ...(options?.env === undefined ? {} : { env: options.env }),
+  }).then((answer) => {
+    /* A child that cannot start at all throws — the interface's own contract, which the verb turns into a refusal. */
+    if (answer.startError !== undefined) throw answer.startError
+    /* A hung send is a refusal, not a wedged dispatch: killed at the cap, and what it had said rides with the cap named. */
+    if (answer.timedOut === true) {
+      return {
+        code: null,
+        stdout: answer.stdout,
+        stderr: `${answer.stderr}${args[0] ?? command} timed out after ${SEND_TIMEOUT_MS}ms`.trim(),
+      }
     }
-    const timer = setTimeout(() => {
-      child.kill()
-      finish({ code: null, stdout, stderr: `${stderr}${args[0] ?? command} timed out after ${SEND_TIMEOUT_MS}ms`.trim() })
-    }, SEND_TIMEOUT_MS)
-    child.stdout?.setEncoding('utf8')
-    child.stdout?.on('data', (text: string) => {
-      stdout += text
-    })
-    child.stderr?.setEncoding('utf8')
-    child.stderr?.on('data', (text: string) => {
-      stderr += text
-    })
-    child.on('error', (error: Error) => {
-      clearTimeout(timer)
-      reject(error)
-    })
-    child.on('close', (code) => {
-      finish({ code, stdout, stderr })
-    })
+    return { code: answer.code, stdout: answer.stdout, stderr: answer.stderr }
   })
 }
 

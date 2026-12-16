@@ -65,10 +65,10 @@ import type { Agent, AgentOptions, AgentRegistry, AgentSetup } from '@deepseek-a
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm/message'
 import type { DispatchRequest, OpenedSession } from 'superworker-core'
+import { chainOf } from './chain.ts'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
-import { LAUNCH_PROMPT_FILE, RECORD_LAUNCH } from './contract.ts'
 import type { RecordFailure, RecordRefusalCode } from './failure.ts'
-import { NEVER_ABORT, isAbsent, readWholeFile, type SuperworkerScope } from './records.ts'
+import { launchPromptOf, type SuperworkerScope } from './records.ts'
 import { REVIEW_INSERTED_BY, ensureHostCapability, openReviewSession } from './review.ts'
 import {
   agentsOf,
@@ -84,7 +84,7 @@ import {
 } from './seams.ts'
 import { noteOpenedSession } from './session-note.ts'
 import { confirmSkillsForWorkspace, reportSkillView } from './skills/view.ts'
-import type { HarnessAdapter } from './harness-adapter.ts'
+import { DRILL_OPEN, dispatchFrontMatterOf, type HarnessAdapter } from './harness-adapter.ts'
 
 /** What one open brought back: the session now working this node. The id is an address for the panel's navigation, not a word a reader is shown. */
 export type SessionOpenOutcome =
@@ -160,16 +160,22 @@ function attachMissReason(registry: WorkspaceRegistryPort | undefined): string {
  * running, and it is what keeps the serialization below real under the
  * bound): a line being worked is never the one that gives way, whatever the
  * other roots open meanwhile. Once a line lands, its hold is released and the
- * seat is evictable again — what it then holds is only the settled promise
- * the next open chains behind, so losing it costs nothing: the next open
- * starts from a resolved promise either way.
+ * seat is evictable again — what it then holds is only the line itself, whose
+ * tail has settled, so losing it costs nothing: the next open starts from a
+ * resolved promise either way.
  */
-const queues = new BoundedMap<string, Promise<unknown>>(PER_ROOT_STATE_CAP)
+const queues = new BoundedMap<string, <T>(step: () => Promise<T>) => Promise<T>>(PER_ROOT_STATE_CAP)
 
+/**
+ * One open of this workspace, appended to the root's line: whatever the open in front answered,
+ * this one runs after it. The line itself is the shared chain factory's ({@link chainOf}); what
+ * this table adds is the per-root keying and the hold: a seat whose line is still in flight is
+ * pinned, and eviction skips pinned seats.
+ */
 export function inLine<T>(root: string, step: () => Promise<T>): Promise<T> {
-  const ahead = queues.get(root) ?? Promise.resolve()
-  const mine = ahead.then(step, step)
-  queues.set(root, mine.then(() => undefined, () => undefined))
+  const line = queues.get(root) ?? chainOf()
+  queues.set(root, line)
+  const mine = line(step)
   queues.pin(root)
   mine.then(() => queues.unpin(root), () => queues.unpin(root))
   return mine
@@ -270,6 +276,25 @@ export async function openSessionSides(
   return handle.agent
 }
 
+/** The session identity is this host's own mint, spelled the way the host spells its own: `session-` + a fresh uuid. The brand is a compile-time fact; the string is what crosses. */
+function mintSessionId(): SessionId {
+  return `session-${randomUUID()}` as SessionId
+}
+
+/**
+ * The provider's session-side diagnostic, taken once per open: one catalog read
+ * naming a served skill that lost its catalog spot in this workspace (an old
+ * hand-copied copy, a project root's same-name override — both outside this
+ * open's judgement) with both places in one log line rather than passing
+ * silently. The check hands back a code and the report writes a line, so this
+ * can never fail the open, and it is not an acceptance reading anyone can point
+ * at — the session's own catalog is.
+ */
+async function reportSkillDiagnosticOf(ctx: Context, root: string, agent: Agent): Promise<void> {
+  const skills = skillHostOf(ctx)
+  reportSkillView(skills, await confirmSkillsForWorkspace(ctx, root, agent))
+}
+
 /**
  * Open the session that works one node: the session exists, its first
  * instruction is in, and its note names it — nothing after that.
@@ -302,24 +327,16 @@ export async function openNodeSession(
    * below this line spells the root again. */
   const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
 
-  /* The prompt read takes a signal, and nothing here is cancellable: an open is a handful of local
-   * steps, and the answer is the session, so this is the half's one never-cancelled signal
-   * (`NEVER_ABORT` in `records.ts`). */
+  /* The plan's launch prompt is the first instruction: the shared read (`records.ts`) answers the
+   * prompt or the refusal — one spelling of the prompt-missing answer for both opens. */
   const scope: SuperworkerScope = { sessionId, workspaceRoot: root }
-  let prompt: string
-  try {
-    prompt = await readWholeFile(ctx.workspaceFiles, scope, `${RECORD_LAUNCH}/${cycle}/${node}/${LAUNCH_PROMPT_FILE}`, NEVER_ABORT)
-  } catch (error) {
-    if (isAbsent(error)) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node}` }
-    return openFailure(messageOf(error))
-  }
-  if (prompt.trim().length === 0) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node}` }
+  const prompt = await launchPromptOf(ctx.workspaceFiles, scope, cycle, node)
+  if (typeof prompt !== 'string') return prompt
 
   const preset = await presetSideOf(ctx)
   if ('code' in preset) return preset
 
-  /* The session identity is this host's own mint, spelled the way the host spells its own: `session-` + a fresh uuid. The brand is a compile-time fact; the string is what crosses. */
-  const opened = `session-${randomUUID()}` as SessionId
+  const opened = mintSessionId()
   const selection = modelSelectionOf(ctx, options?.model)
 
   /* The workspace-touching stretch, queued: create the session under the root, join it to that one
@@ -335,16 +352,10 @@ export async function openNodeSession(
     return openFailure(messageOf(error))
   }
 
-  /* The provider's session-side diagnostic, taken once outside the queue. This is the one stretch
-   * that knows both the workspace and the live session's own scope, so a name the provider serves
-   * losing its catalog spot (an old hand-copied copy, a project root's same-name override — both
-   * outside this node's judgement) gets a name and both places in one log line rather than passing
-   * silently. One catalog read is real IO: held inside the queue it would block the next open of
-   * this workspace for as long as the catalog takes, and it cannot fail the open (the check hands
-   * back a code, the report writes a line). This diagnostic is not an acceptance reading anyone can
-   * point at — the session's own catalog is. */
-  const skills = skillHostOf(ctx)
-  reportSkillView(skills, await confirmSkillsForWorkspace(ctx, root, agent))
+  /* The provider's session-side diagnostic, taken once outside the queue: one catalog read is real
+   * IO, and held inside the queue it would block the next open of this workspace for as long as the
+   * catalog takes. */
+  await reportSkillDiagnosticOf(ctx, root, agent)
 
   return { ok: true, session: opened }
 }
@@ -376,14 +387,13 @@ export async function openDispatchSession(
   const root = await canonicalRootOf(cwd)
   const preset = await presetSideOf(ctx)
   if ('code' in preset) return preset
-  const opened = `session-${randomUUID()}` as SessionId
+  const opened = mintSessionId()
   const selection = modelSelectionOf(ctx, model)
   try {
     const agent = await inLine(root, () =>
       openSessionSides(ctx, side, root, 'the session a foreign harness opened through the inbound door', opened, prompt, preset, selection),
     )
-    const skills = skillHostOf(ctx)
-    reportSkillView(skills, await confirmSkillsForWorkspace(ctx, root, agent))
+    await reportSkillDiagnosticOf(ctx, root, agent)
   } catch (error) {
     return openFailure(messageOf(error))
   }
@@ -412,12 +422,11 @@ export function dshAdapterOf(
 ): HarnessAdapter {
   return {
     async open(request: DispatchRequest): Promise<OpenedSession> {
-      const cycle = request.cycle ?? ''
-      const node = request.node ?? ''
-      if (cycle.length === 0 || node.length === 0) {
-        throw new Error('the dispatch request named no cell (cycle and node are both required here)')
-      }
-      if (request.dryRun === true) return { host: 'drill' }
+      /* The shared front matter (`harness-adapter.ts`): the cell guard and the drill receipt, one
+       * spelling for every host, so two adapters answer one request with one verdict. */
+      const front = dispatchFrontMatterOf(request)
+      if (front.drill) return DRILL_OPEN
+      const { cycle, node } = front
       /* Keep the capability file true wherever this host drives the pipeline: the review plugin
        * reads it at the drain, before any round it would insert exists. One read-and-compare per
        * dispatch, a write only when the answer changed. */

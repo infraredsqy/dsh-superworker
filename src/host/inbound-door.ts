@@ -45,6 +45,7 @@ import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promis
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { RECORD_DIR_NAME, globalDoorPath } from 'superworker-core'
+import { chainOf } from './chain.ts'
 import {
   canonicalRootOf,
   inboundDoorEnabledOf,
@@ -436,14 +437,12 @@ let active: ActiveDoor | undefined
 /** How many installed lines currently want the door: the shared door closes when the last one stops wanting it. */
 let holders = 0
 
-/** The door's own start/stop chain: two switches never interleave a start with a stop. */
-let ops: Promise<unknown> = Promise.resolve()
-
-function enqueue(step: () => Promise<void>): Promise<void> {
-  const mine = ops.then(step, step)
-  ops = mine.then(() => undefined, () => undefined)
-  return mine
-}
+/**
+ * The door's own start/stop chain: two switches never interleave a start with a stop, and a start
+ * that failed does not poison the line for the next toggle. The chain idiom is the shared factory's
+ * ({@link chainOf}); what this file owns is the one door's scope of it.
+ */
+const enqueue = chainOf()
 
 /**
  * Bring the door up: mint the token, bind the loopback port, then — listening, so the port is

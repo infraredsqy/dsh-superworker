@@ -46,8 +46,8 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { RECORD_LAUNCH, RECORD_ROUTES, RECORD_SESSIONS, RECORD_SOURCES, HOST_CAPABILITY_FILE, LAUNCH_PROMPT_FILE } from './contract.ts'
-import { NEVER_ABORT, isAbsent, readCollection, readWholeFile, type SuperworkerScope } from './records.ts'
+import { RECORD_ROUTES, RECORD_SESSIONS, RECORD_SOURCES, HOST_CAPABILITY_FILE } from './contract.ts'
+import { NEVER_ABORT, isAbsent, launchPromptOf, readCollection, readWholeFile, type SuperworkerScope } from './records.ts'
 import { agentsOf, canonicalRootOf, compactionSeamOf, fullRouteOf, logLineOf, messageOf, sessionControllerOf } from './seams.ts'
 import { noteOpenedSession } from './session-note.ts'
 import type { SuperworkerCycle, SuperworkerNode } from '../model/records.ts'
@@ -242,14 +242,8 @@ export async function openReviewSession(
   // The round's task, confirmed before anything is minted: the plan's launch prompt, the same one
   // line an ordinary open hands over. A cell with no prompt refuses here and forks nothing — the
   // fork is the one step this open cannot take back, and a child nobody instructs is an orphan room.
-  let prompt: string
-  try {
-    prompt = await readWholeFile(port, scope, `${RECORD_LAUNCH}/${cycle}/${node}/${LAUNCH_PROMPT_FILE}`, signal)
-  } catch (error) {
-    if (isAbsent(error)) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node}` }
-    return { ok: false, code: 'open-failed', detail: messageOf(error) }
-  }
-  if (prompt.trim().length === 0) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node}` }
+  const prompt = await launchPromptOf(port, scope, cycle, node, signal)
+  if (typeof prompt !== 'string') return prompt
 
   // The anchor: round 1 forks from the routing conversation; a later round from the previous
   // round's session (the one the note on that node names).

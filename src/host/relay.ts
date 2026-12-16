@@ -55,9 +55,10 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { open, recordRelayFault, type Executor } from 'superworker-core'
 import type { AntigravityDeps } from './antigravity-adapter/machine.ts'
 import { antigravityAdapterOf } from './antigravity-adapter/adapter.ts'
+import { chainOf } from './chain.ts'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { dshAdapterOf, type SessionOpenOutcome } from './dsh-adapter.ts'
-import type { RecordRefusalCode } from './failure.ts'
+import { HOST_REFUSAL_PREFIXES, type HostRefusalCode, type RecordRefusalCode } from './failure.ts'
 import {
   antigravityApprovalHandlingOf,
   antigravityLaunchCommandOf,
@@ -76,24 +77,20 @@ type EngineHandle = ReturnType<typeof open>
 /** The one refusal this layer adds: the engine (or the opener inside it) said no. */
 export type DispatchRefusalCode = RecordRefusalCode | 'dispatch-refused'
 
-/** Map adapter/engine error prefixes to structured refusal codes while keeping detail verbatim. */
+/**
+ * Map adapter/engine error prefixes to structured refusal codes while keeping detail verbatim.
+ * The prefixes are the shared table's (`failure.ts`), so the words and the prefixes that classify
+ * to them have one home; the table's order is the judgement order.
+ */
 export function classifyDispatchFailure(detail: string): {
   readonly ok: false
   readonly code: DispatchRefusalCode
   readonly detail: string
 } {
-  if (/^project-not-mapped\b/i.test(detail)) {
-    return { ok: false, code: 'host-workspace-unregistered', detail }
-  }
-  if (/^(?:no-hub|sidecar-unreachable|host-offline)\b/i.test(detail)) {
-    return { ok: false, code: 'host-offline', detail }
-  }
-  if (/^(?:sidecar-auth|sidecar-unauthorized)\b/i.test(detail)) {
-    return { ok: false, code: 'host-auth-failed', detail }
-  }
-  if (/^approval-required\b/i.test(detail)) {
-    return { ok: false, code: 'host-approval-required', detail }
-  }
+  const named = (Object.keys(HOST_REFUSAL_PREFIXES) as HostRefusalCode[]).find((word) =>
+    HOST_REFUSAL_PREFIXES[word].test(detail),
+  )
+  if (named !== undefined) return { ok: false, code: named, detail }
   return { ok: false, code: 'dispatch-refused', detail }
 }
 
@@ -128,13 +125,6 @@ function remember(session: string | undefined, workspaceRoot: string, cycle: str
   if (session === undefined || session.length === 0 || cycle.length === 0) return
   tracked.set(session, { root: workspaceRoot, cycle })
 }
-
-/**
- * The in-flight dispatch, process-wide: each call is appended to the tail of
- * the previous one, so two triggers never interleave their engine calls. A
- * refusal in front does not poison the line — the next call runs anyway.
- */
-let inFlight: Promise<unknown> = Promise.resolve()
 
 /**
  * The executor seam one dispatch runs through: the adapter the routing knob names — the DSH
@@ -296,13 +286,10 @@ export function advanceLine(
 
 /**
  * One engine-touching step, appended to the process-wide chain: a refusal in front does not poison
- * the line, and two entries never interleave their engine calls.
+ * the line, and two entries never interleave their engine calls. The chain idiom is the shared
+ * factory's ({@link chainOf}); what this file owns is the process-wide scope of it.
  */
-function chained<T>(step: () => Promise<T>): Promise<T> {
-  const mine = inFlight.then(step, step)
-  inFlight = mine.then(() => undefined, () => undefined)
-  return mine
-}
+const chained = chainOf()
 
 /**
  * One advance at an already-canonical root: no spelling is taken here, and none is taken below —

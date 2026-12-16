@@ -11,8 +11,9 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRecognizableLegacyRecord } from 'superworker-core'
-import { RECORD_DIR, RECORD_SOURCES } from './contract.ts'
+import { LAUNCH_PROMPT_FILE, RECORD_DIR, RECORD_LAUNCH, RECORD_SOURCES } from './contract.ts'
 import { isRetiredScope, type InstructionScopes } from './instruction-scopes.ts'
+import { messageOf } from './seams.ts'
 import type { PoolWeights } from '../model/records.ts'
 import type {
   SuperworkerCycle,
@@ -256,6 +257,38 @@ export async function readWholeFile(
       if (shrunk < 1) throw error
       limit = shrunk
     }
+  }
+}
+
+/** The one prompt-missing answer both opens give for a cell with no launch prompt: the code, and the cell as the detail. */
+function promptMissingOf(cycle: string, node: string): { ok: false; code: 'prompt-missing'; detail: string } {
+  return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node}` }
+}
+
+/**
+ * The plan's launch prompt for one cell, read once for both opens that hand it
+ * over (the ordinary node open in `dsh-adapter.ts` and the review fork in
+ * `review.ts`): the answer is the prompt verbatim, or the refusal — a prompt
+ * absent from the record store and a blank one are the same `prompt-missing`
+ * answer naming the cell, and any other read trouble is the open's own
+ * `open-failed` carrying what went wrong. The read takes a signal, and nothing
+ * in an open is cancellable: the callers pass this half's one never-cancelled
+ * signal (`NEVER_ABORT`), which is the default here.
+ */
+export async function launchPromptOf(
+  port: WorkspaceFilesPort,
+  scope: SuperworkerScope,
+  cycle: string,
+  node: string,
+  signal: AbortSignal = NEVER_ABORT,
+): Promise<string | { readonly ok: false; readonly code: 'prompt-missing' | 'open-failed'; readonly detail: string }> {
+  try {
+    const prompt = await readWholeFile(port, scope, `${RECORD_LAUNCH}/${cycle}/${node}/${LAUNCH_PROMPT_FILE}`, signal)
+    if (prompt.trim().length === 0) return promptMissingOf(cycle, node)
+    return prompt
+  } catch (error) {
+    if (isAbsent(error)) return promptMissingOf(cycle, node)
+    return { ok: false, code: 'open-failed', detail: messageOf(error) }
   }
 }
 

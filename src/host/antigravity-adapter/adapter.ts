@@ -3,7 +3,7 @@
  * Antigravity desktop app on this machine opens the sessions the pipeline drives — fire-and-forget.
  */
 import type { DispatchRequest, OpenedSession } from 'superworker-core'
-import type { HarnessAdapter } from '../harness-adapter.ts'
+import { DRILL_OPEN, dispatchFrontMatterOf, type HarnessAdapter } from '../harness-adapter.ts'
 import type { AntigravityApprovalHandling } from '../settings-fields.ts'
 import { conversationCall, conversationIdOf, ensureHub } from './hub.ts'
 import { defaultAntigravityDeps, type AntigravityDeps, type LoopbackResponse } from './machine.ts'
@@ -49,13 +49,12 @@ export function antigravityAdapterOf(options: AntigravityAdapterOptions): Harnes
   const logWarn = options.logWarn
   return {
     async open(request: DispatchRequest): Promise<OpenedSession> {
-      /* A drill is answered before anything is probed: no hub walk, no create, no note. */
-      if (request.dryRun === true) return { host: 'drill' }
-      const cycle = request.cycle ?? ''
-      const node = request.node ?? ''
-      if (cycle.length === 0 || node.length === 0) {
-        throw new Error('the dispatch request named no cell (cycle and node are both required here)')
-      }
+      /* The shared front matter (`../harness-adapter.ts`): the cell guard and the drill receipt, one
+       * spelling for every host. A drill is answered before anything is probed: no hub walk, no
+       * create, no note. */
+      const front = dispatchFrontMatterOf(request)
+      if (front.drill) return DRILL_OPEN
+      const { cycle, node } = front
       if (request.prompt.trim().length === 0) throw new Error(`prompt-missing: ${cycle}/${node}`)
       /* The sidecar road first: a control plane that survives the discovery chain takes the open.
        * An auth refusal is the dispatch's answer; every other skip falls through to the hub road. */
