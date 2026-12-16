@@ -14,17 +14,17 @@
 
 **纠正信号**：本轮检查清单仅包含上一轮提到的几条条目。
 
-## `conduct-review-adds-features-to-spec` · 在复审报告中增补 spec 未要求的功能
+## `conduct-review-adds-features-to-spec` · 在复审报告中增补意图与 spec 均未要求的功能
 
-**症状**：认为「A 是 B 的前置，spec 没写 A」，于是在复审报告中要求「补充实现 A」。
+**症状**：认为「A 是 B 的前置，但 `intention.md` 与 `spec.md` 都没写 A」，于是在复审报告中要求「补充实现 A」（注意区分：`intention.md` 已明确要求但 `spec.md` 漏写的真缺口属于本节点职责，应报 `critical`）。
 
-**纠正信号**：问题清单中出现要求实现 spec 从未提及功能的条目。
+**纠正信号**：问题清单中出现 `intention.md` 与 `spec.md` 均未提及的新增功能要求。
 
 ## `conduct-review-judges-other-nodes` · 越界评判前置或其他节点
 
 **症状**：将前置节点的功能缺失或其他节点的职责，标记为本节点的 critical / minor。
 
-**纠正信号**：某条问题指向的位置落在本节点 spec 范围之外。
+**纠正信号**：某条问题指向的位置落在本节点 `intention` / `spec` 范围之外，属于前置或其他节点的职责。
 
 ## `conduct-review-accepts-preexisting-failure-claim` · 未经核实直接采信「既有失败」归因
 

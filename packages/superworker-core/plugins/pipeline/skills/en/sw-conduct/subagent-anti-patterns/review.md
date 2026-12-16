@@ -14,17 +14,17 @@ Review this checklist before starting a review task. The authoritative rules liv
 
 **Correction signal**: The review checklist covers only the items raised in the previous round.
 
-## `conduct-review-adds-features-to-spec` — Demanding features not in the spec
+## `conduct-review-adds-features-to-spec` — Demanding features absent from both intent and spec
 
-**Symptom**: Concluding "A is a prerequisite for B, and the spec omitted A," then flagging "must implement A" in the review report.
+**Symptom**: Concluding "A is a prerequisite for B, even though neither `intention.md` nor `spec.md` asks for A," then flagging "must implement A" in the review report (distinguish true gaps explicitly required by `intention.md` that `spec.md` omitted—those are in-scope and should be flagged `critical`).
 
-**Correction signal**: A finding requires functionality the spec never asked for.
+**Correction signal**: A finding requires functionality neither `intention.md` nor `spec.md` asked for.
 
 ## `conduct-review-judges-other-nodes` — Flagging issues belonging to other nodes
 
 **Symptom**: Marking missing work from a prerequisite node or another node's scope as a critical/minor finding on this node.
 
-**Correction signal**: A finding's target location falls outside this node's spec scope.
+**Correction signal**: A finding's target location falls outside this node's `intention` / `spec` scope and belongs to a prerequisite or another node.
 
 ## `conduct-review-accepts-preexisting-failure-claim` — Accepting a "pre-existing failure" claim without verification
 
