@@ -188,7 +188,7 @@ export const zh = {
   /* The kit's own switch: not an installation toggle (the kit always ships), but the machine-layer
    * word the dependent plugins' grayed state reads. */
   'settings.plugin.code.name': '代码工程套件',
-  'settings.plugin.code.desc': '未单独设置时按代码工程运行；关闭后，依赖它的巡检插件不再触发。',
+  'settings.plugin.code.desc': '启用代码测试验证与收尾文档同步，并作为下方工程插件的前置开关。',
   /* The word a dependent plugin wears while the kit is off: the parent it waits for, said once. */
   'settings.plugin.needs-kit': '依赖代码工程套件',
   'settings.plugin.issue.name': '问题池',

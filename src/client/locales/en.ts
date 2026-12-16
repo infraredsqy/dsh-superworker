@@ -153,7 +153,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.plugin.test-audit.act.name': 'Audit test duration by default',
   'settings.plugin.test-audit.act.desc': 'Insert an optimization node when full tests exceed the limit (overridable per project or line).',
   'settings.plugin.code.name': 'Code engineering kit',
-  'settings.plugin.code.desc': 'Run workspaces as code projects by default; when off, inspections that require it stay inactive.',
+  'settings.plugin.code.desc': 'Enable code test verification and wrap-up doc sync; gates the code-engineering plugins below.',
   'settings.plugin.needs-kit': 'requires code kit',
   'settings.plugin.issue.name': 'Issue pool',
   'settings.plugin.issue.desc': 'Collect open issues and keep their weights and states on the issues tab.',
