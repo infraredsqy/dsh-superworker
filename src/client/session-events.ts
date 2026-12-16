@@ -8,9 +8,11 @@
  * `getSnapshot` hands the durable events back keyed by session, and `getLive` hands the window's
  * transient live chunks back the same way — DSH's own `assistant/live-chunk` presentation, kept
  * apart from the durable log because they are never history. The live chunks are the high-rate
- * half: one redraw follows the animation frame, not the chunk — the same cadence DSH's
- * conversation half publishes them at — while a durable event publishes on the spot, taking any
- * pending frame with it (a settlement retires the chunks it settles). The service arrives late on
+ * half: one redraw follows this layer's own local merge window, not the chunk — chunks arriving
+ * while a frame is pending fold into it, and a durable event publishes on the spot, taking any
+ * pending frame with it (a settlement retires the chunks it settles). That window is this
+ * forwarding's own drawing beat, never a mirror of how the host schedules its publishing; the
+ * host may change its cadence or its scheduler without this layer caring. The service arrives late on
  * some deployments, so the forwarding is written the way the workspace list's is: adopt once, tell
  * the listeners, and until then serve one stable empty snapshot.
  *
@@ -134,9 +136,11 @@ export function sessionWindowsAt(owner: unknown): SessionWindows | undefined {
   }
 
   /**
-   * The live chunks' beat: one redraw follows the animation frame, not the chunk — the cadence
-   * DSH's conversation half publishes live chunks at. While a frame is pending, further chunks
-   * ask for nothing; the pending frame already carries them.
+   * The live chunks' local drawing beat: one redraw per pending frame — chunks arriving while a
+   * frame stands fold into it — and a durable event flushes it on the spot (`publishNow`). This
+   * is the forwarding's own merge window for what it draws, not a contract with the host: it
+   * states nothing about how the host schedules its live chunks, and the host may change that
+   * cadence or its scheduler without this beat losing a chunk.
    */
   const scheduleLive = (): void => {
     if (frame !== undefined) return
@@ -144,14 +148,9 @@ export function sessionWindowsAt(owner: unknown): SessionWindows | undefined {
       publish()
       return
     }
-    /* Cross three paint opportunities before the redraw, exactly DSH's own cadence. */
     frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => {
-          frame = undefined
-          publish()
-        })
-      })
+      frame = undefined
+      publish()
     })
   }
 

@@ -8,8 +8,9 @@
  * word is the bare skill invocation — the graph's (`/sw-route`) or the line's (`/sw-conduct`) — and
  * every question a setup or a start could ask is that skill's own opening conversation, never a
  * reading made here. A superworker may run a second line while one runs, so no state of the record
- * decides whether opening is allowed; the one fact read here is whether the record still holds a
- * node that could ever be worked, and that only greys the line's door.
+ * decides whether opening is allowed; the one judgment attached to the corner — whether the record
+ * still holds a node that could ever be worked — is judged in the model's stage reading
+ * (`readStage`) and arrives here as the `runnable` prop, where it only greys the line's door.
  *
  * Collapsed it is one quiet disc, so an empty stage keeps its emptiness; a press stands the two
  * doors up over it, and a press anywhere else folds them back. Each door wears the invocation it
@@ -23,7 +24,7 @@ import { LaunchCorner } from './launch-corner.tsx'
 import { useT } from './locale.ts'
 
 export function OverviewLaunch(props: {
-  /** Whether the record still holds a node that could be worked: the line door's own light. */
+  /** Whether the record still holds a node that could be worked — judged by the model's stage reading; this corner only wears it as the line door's light. */
   readonly runnable: boolean
   /** Whether a door's call is in flight: both doors and the fold stand down while it is. */
   readonly busy: boolean

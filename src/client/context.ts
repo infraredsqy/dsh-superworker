@@ -63,3 +63,37 @@ export function serveOn(owner: unknown, serve: () => () => void, name: string): 
   if (typeof effect === 'function') effect.call(owner, serve, name)
   else serve()
 }
+
+/**
+ * Register one seat through the slots service's two-step gateway, with the boilerplate every
+ * registration shares: `slots.inject` waits for the slot's declaration, the handed callback then
+ * registers, a throw inside the move is reported under `what` and stops at this layer, and the
+ * returned withdrawer disposes the registration exactly once — a second call, or a throw on the
+ * way out, leaves nothing behind and takes nothing down twice. One call registers one seat; the
+ * caller describes the slot and hands the component, and the withdrawer goes to its own effect's
+ * cleanup.
+ */
+export function registerSlot(slots: SlotsService, what: string, slot: string, spec: Record<string, unknown>, component: unknown): () => void {
+  let dispose: unknown = null
+  const withdraw = (): void => {
+    if (dispose === null) return
+    const held = dispose
+    dispose = null
+    try {
+      if (typeof held === 'function') held()
+    } catch (error) {
+      report(`${what} did not withdraw`, error)
+    }
+  }
+  if (typeof slots.inject !== 'function' || typeof slots.register !== 'function') return withdraw
+  try {
+    dispose = slots.inject(slot, () => slots.register?.(spec, component))
+  } catch (error) {
+    /* One failing seat must not take its neighbours down: a duplicate registration throws inside
+     * the slot registry's notification, where React's own subscription also sits — the throw
+     * stops here and only a traceable record remains. */
+    dispose = null
+    report(`${what} did not register`, error)
+  }
+  return withdraw
+}

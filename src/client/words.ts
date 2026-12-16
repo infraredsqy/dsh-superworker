@@ -30,6 +30,7 @@ import type {
   RelayFaultReading,
   SparkCensus,
   SparkState,
+  StageEmpty,
   StampKind,
   SuperworkerReading,
 } from '../model/index.ts'
@@ -369,18 +370,16 @@ export function presetStandingWords(
 }
 
 /**
- * Which of the overview's empty stages this is: the fact, not the sentence.
- *
- * The three are told apart because they are three different things to know about a workspace, and
- * one sentence standing for all of them would hide which one the reader is in: the record holds no
- * node at all, it holds nodes but names no session that ever ran here, or it names sessions and
- * none of them can be drawn right now. The move that changes any of them is not on the stage — it
- * is the corner's standing doors, which are there in every state — so a stage says only what it is.
+ * Which of the overview's empty stages this is: the fact is the model's (`readStage` in
+ * `src/model/stage.ts` judges which of the three a workspace is in); what stands here is only the
+ * vocabulary. The three are told apart because they are three different things to know about a
+ * workspace, and one sentence standing for all of them would hide which one the reader is in. The
+ * move that changes any of them is not on the stage — it is the corner's standing doors, which
+ * are there in every state — so a stage says only what it is.
  */
-export type OverviewEmpty = 'no-nodes' | 'no-session' | 'no-window'
 
 /* One word per stage, so a fourth stage fails to compile until it speaks. */
-const EMPTY_WORDS: Readonly<Record<OverviewEmpty, WordKey>> = {
+const EMPTY_WORDS: Readonly<Record<StageEmpty, WordKey>> = {
   'no-nodes': 'overview.empty.no-nodes',
   'no-session': 'overview.empty.no-session',
   'no-window': 'overview.empty.no-window',
@@ -396,7 +395,7 @@ const EMPTY_WORDS: Readonly<Record<OverviewEmpty, WordKey>> = {
  *   about the work: with the record holding steps the line is alive, and the one sentence has to
  *   say so rather than leave the reader reading "nothing is running".
  */
-export function overviewEmptySaid(t: Translate, kind: OverviewEmpty, running = 0): string {
+export function overviewEmptySaid(t: Translate, kind: StageEmpty, running = 0): string {
   if (kind === 'no-window' && running > 0) return t('overview.empty.no-window-running', { count: running })
   return t(EMPTY_WORDS[kind])
 }

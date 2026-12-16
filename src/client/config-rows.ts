@@ -126,7 +126,11 @@ function kitSwitchOf(entries: Readonly<Record<string, ConfigEntry>>): ConfigEntr
   return entries['code']
 }
 
-/** The install switch keys the settings drawer's plugin rows read on the machine layer, first present wins (the issue plugin's older spelling last). */
+/**
+ * The install switch keys each plugin id reads on the machine layer, first present wins (the issue
+ * plugin's older spelling last) — the same spellings {@link CONFIG_PLUGINS} declares per plugin,
+ * keyed by id for the reader that starts from the plugin id rather than the plugin's own entry.
+ */
 export const PLUGIN_SWITCH_KEYS: Readonly<Record<string, readonly string[]>> = {
   issue: ['issue_pool', 'issue_repair'],
   'file-split': ['file_split'],
@@ -182,7 +186,29 @@ export function dependencyGateOf(
  * switch stands in the kit's block and grayed while that parent is off, instead of in the
  * inspection block.
  */
+/**
+ * The settings drawer's words for one plugin's card, as dictionary keys: the head's name and
+ * sentence, the plugin switch row's own act words (a plugin's switch is labelled by what turning
+ * it on does, not by the config row's name), and the capabilities and tag the card names beside
+ * them. Declared here beside the knob pairing, so a new plugin states its whole card in one place
+ * and the settings drawer grows out of this table instead of restating it.
+ */
+export interface ConfigPluginFace {
+  /** The card head's name, as a dictionary key. */
+  readonly title: WordKey
+  /** The one sentence under the name, as a dictionary key. */
+  readonly desc: WordKey
+  /** The plugin switch row's words: what enabling the plugin does. */
+  readonly act: { readonly name: WordKey; readonly desc: WordKey }
+  /** The view tab and the skills the card's body names, when the plugin owns any. */
+  readonly capability?: { readonly tab?: WordKey; readonly skills?: readonly string[] }
+  /** The small tag beside the name, when the card carries one. */
+  readonly tag?: 'experimental' | 'updated'
+}
+
 export interface ConfigPlugin {
+  /** The settings drawer's id for this plugin's card (`data-module`), and the id the install toggles read. */
+  readonly id: string
   /** The switch keys this plugin has been declared under, oldest last; the first one present in a reading wins. */
   readonly switches: readonly string[]
   /** The numeric limit the plugin fires on. */
@@ -191,31 +217,79 @@ export interface ConfigPlugin {
   readonly extras?: readonly string[]
   /** The parent kit the plugin's declaration hangs it under; absent on a standalone inspection. */
   readonly parent?: string
+  /**
+   * Whether the limit (and extras) wait for the plugin's own switch: grayed while the switch reads
+   * off, because nothing is asked of a plugin that will not fire. Absent is yes — the review cap
+   * is the node's own convergence and reads whether or not the auto-insertion is on.
+   */
+  readonly limitWhenOn?: boolean
+  /** The card's words, as keys — see {@link ConfigPluginFace}. */
+  readonly face: ConfigPluginFace
 }
 
 export const CONFIG_PLUGINS: readonly ConfigPlugin[] = [
-  { switches: ['issue_pool', 'issue_repair'], limit: 'issue_pool_weight_limit', parent: 'code' },
   {
+    id: 'issue',
+    switches: ['issue_pool', 'issue_repair'],
+    limit: 'issue_pool_weight_limit',
+    parent: 'code',
+    face: {
+      title: 'settings.plugin.issue.name',
+      desc: 'settings.plugin.issue.desc',
+      act: { name: 'settings.plugin.issue.act.name', desc: 'settings.plugin.issue.act.desc' },
+      capability: { tab: 'view.issue', skills: ['/sw-issue-scan', '/sw-issue-discuss', '/sw-issue-repair'] },
+    },
+  },
+  {
+    id: 'test-audit',
     switches: ['test_audit'],
     limit: 'test_seconds_limit',
     extras: ['test_audit_delete', 'test_audit_split'],
     parent: 'code',
+    face: {
+      title: 'settings.plugin.test-audit.name',
+      desc: 'settings.plugin.test-audit.desc',
+      act: { name: 'settings.plugin.test-audit.act.name', desc: 'settings.plugin.test-audit.act.desc' },
+      capability: { skills: ['/sw-test-audit'] },
+      tag: 'updated',
+    },
   },
-  { switches: ['review_auto'], limit: 'max_review_rounds' },
-  { switches: ['file_split'], limit: 'split_line_threshold', parent: 'code' },
+  {
+    id: 'review',
+    switches: ['review_auto'],
+    limit: 'max_review_rounds',
+    limitWhenOn: false,
+    face: {
+      title: 'settings.plugin.review.name',
+      desc: 'settings.plugin.review.desc',
+      act: { name: 'settings.plugin.review.act.name', desc: 'settings.plugin.review.act.desc' },
+      capability: { skills: ['/sw-review'] },
+    },
+  },
+  {
+    id: 'file-split',
+    switches: ['file_split'],
+    limit: 'split_line_threshold',
+    parent: 'code',
+    face: {
+      title: 'settings.plugin.file-split.name',
+      desc: 'settings.plugin.file-split.desc',
+      act: { name: 'settings.plugin.file-split.act.name', desc: 'settings.plugin.file-split.act.desc' },
+      capability: { skills: ['/sw-split'] },
+    },
+  },
 ]
 
 /**
- * The pluggable plugin ids that hang under the kit: the ids whose switch spellings a `parent: 'code'`
- * plugin declares, derived from the two tables above rather than stated a second time. The settings
- * drawer grays them while the kit switch reads off, installed or not — a plugin that is not loaded
- * prints no knob of its own, so its declaration's `requires` cell cannot speak for it and the kit
- * switch is the only witness left.
+ * The pluggable plugin ids that hang under the kit: the ids of the plugins whose `parent` is the
+ * kit, off the one table rather than stated a second time. The settings drawer grays them while
+ * the kit switch reads off, installed or not — a plugin that is not loaded prints no knob of its
+ * own, so its declaration's `requires` cell cannot speak for it and the kit switch is the only
+ * witness left.
  */
-export const KIT_DEPENDENT_IDS: readonly string[] = Object.entries(PLUGIN_SWITCH_KEYS)
-  .filter(([, switches]) =>
-    CONFIG_PLUGINS.some((plugin) => plugin.parent === 'code' && plugin.switches.some((key) => switches.includes(key))))
-  .map(([id]) => id)
+export const KIT_DEPENDENT_IDS: readonly string[] = CONFIG_PLUGINS
+  .filter((plugin) => plugin.parent === 'code')
+  .map((plugin) => plugin.id)
 
 /**
  * What a switch or a limit row knows about the plugin it belongs to: both rows of one plugin carry

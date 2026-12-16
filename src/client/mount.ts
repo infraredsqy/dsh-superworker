@@ -18,7 +18,7 @@
  */
 import * as React from 'react'
 import type { SuperworkerPanelApi } from './index.ts'
-import { injectAt, report, serveOn, type SlotsService } from './context.ts'
+import { injectAt, registerSlot, report, serveOn, type SlotsService } from './context.ts'
 import { serviceAt } from './data.ts'
 import { localeOf, LOCALE_NS } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
@@ -189,12 +189,11 @@ export function registerSeats(
 }
 
 /**
- * The two registrations, each contained in its own `try`.
- *
- * One failing to mount (say, the same id already registered) must not take the other down with it:
- * those spots are meant to show up all the same, and a duplicate registration throws inside the slot
- * registry's notification, where React's own subscription also sits — that throw must stop in this
- * layer.
+ * The two registrations, described and handed to the shared registrar (`registerSlot` in
+ * `context.ts`): the inject + register move, the per-seat try, and the withdraw-once dispose are
+ * its — one seat failing to mount (say, the same id already registered) must not take the other
+ * down with it, and the throw stops at that layer. What stands here is the two slots' own
+ * description only.
  */
 function contribute(
   slots: SlotsService,
@@ -202,37 +201,29 @@ function contribute(
   nav: SessionNav,
   workspaces: WorkspaceSource,
 ): (() => void)[] {
-  const disposers: (() => void)[] = []
-  const put = (what: string, run: () => unknown): void => {
-    try {
-      const dispose = run()
-      if (typeof dispose === 'function') disposers.push(dispose as () => void)
-    } catch (error) {
-      report(`${what} did not register`, error)
-    }
-  }
-  put('the sidebar seat', () => slots.inject?.('sidebar.panellist', () => slots.register?.({
-    name: 'sidebar.panellist',
-    id: api.id,
-    order: PANEL_ORDER,
-    /* Marked with the dictionary this outlet speaks: DSH redraws the row on a language switch, the
-     * same way it does for its own rows. */
-    locale: LOCALE_NS,
-    label: () => localeOf(api.locale).t(SEAT_WORD),
-  }, PanelIcon)))
-  put('the main-column seat', () => slots.inject?.('main', () => slots.register?.({
-    name: 'main',
-    key: api.id,
-    locale: LOCALE_NS,
-    inject: () => ({
-      port: api.port,
-      prefs: api.prefs,
-      locale: api.locale,
-      openSession: nav.open,
-      workspaces,
-      windows: api.windows,
-      pluginUpdate: api.pluginUpdate,
-    }),
-  }, api.Panel)))
-  return disposers
+  return [
+    registerSlot(slots, 'the sidebar seat', 'sidebar.panellist', {
+      name: 'sidebar.panellist',
+      id: api.id,
+      order: PANEL_ORDER,
+      /* Marked with the dictionary this outlet speaks: DSH redraws the row on a language switch, the
+       * same way it does for its own rows. */
+      locale: LOCALE_NS,
+      label: () => localeOf(api.locale).t(SEAT_WORD),
+    }, PanelIcon),
+    registerSlot(slots, 'the main-column seat', 'main', {
+      name: 'main',
+      key: api.id,
+      locale: LOCALE_NS,
+      inject: () => ({
+        port: api.port,
+        prefs: api.prefs,
+        locale: api.locale,
+        openSession: nav.open,
+        workspaces,
+        windows: api.windows,
+        pluginUpdate: api.pluginUpdate,
+      }),
+    }, api.Panel),
+  ]
 }

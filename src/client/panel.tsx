@@ -28,7 +28,8 @@ import { VIEW_MEMORY_DEFAULTS, readViewMemory, rememberView } from './view-memor
 import { moveView, pinView, pinnedOrder, unpinView } from './tabs.ts'
 import { SettingsDoor, TabRow, type DropSide } from './tab-row.tsx'
 import { useT } from './locale.ts'
-import { failureWord, legacyNoticeWords, overviewEmptySaid, type OverviewEmpty } from './words.ts'
+import { failureWord, legacyNoticeWords, overviewEmptySaid } from './words.ts'
+import { readStage } from '../model/index.ts'
 import type { Outcome } from './failure.ts'
 import type { Load as LoadOf, Note } from './outcome.ts'
 import { writeToNote } from './outcome.ts'
@@ -560,28 +561,24 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     setPickedLeg(null)
   }, [pickedLeg, overview])
 
-  /* The overview's empty stage: the record is in hand and yet no window stands. Which of the three
-   * it is is what the stage says — a workspace with no node at all, one whose record names no
-   * session that ever ran here, or one whose named sessions this machine cannot draw now — and they
-   * are kept apart because they are different things to know. The distinction is judged from the
-   * record side (the reading names the nodes, the notes name the sessions); whether any window
-   * stands at all is the overview's own `main`. The stage says and does nothing more: the move that
-   * changes any of the three is the corner's standing doors, on the pane in every state. */
-  const emptyKind: OverviewEmpty | null = overview === null || overview.main !== null || !sessionsRead
-    ? null
-    : noNodes
-      ? 'no-nodes'
-      : Object.keys(notes).length === 0
-        ? 'no-session'
-        : 'no-window'
-  /* How many cells the record itself calls in hand while the stage has no window to draw: the one
-   * fact the empty sentence may add. The stage is empty because the conversations are not here, which
-   * says nothing about the work — a shared workspace is worked from another machine, and the record
-   * still holds the steps. Nothing is estimated: `running` is the record's own bit. */
-  const idleInHand = emptyKind !== 'no-window' || project === null
-    ? 0
-    : project.nodes.filter((one) => one.running).length
-  const emptySaid = emptyKind === null ? null : overviewEmptySaid(t, emptyKind, idleInHand)
+  /* The overview's stage, judged once from the record by the model (`readStage`): which of the
+   * three empty states the stage stands in — a workspace with no node at all, one whose record
+   * names no session that ever ran here, or one whose named sessions this machine cannot draw
+   * now — how many cells the record itself calls in hand while no window stands to draw them, and
+   * whether the record still holds work that could start. The judgment rides the same inputs the
+   * overview reading already built from; this screen only takes the answers out and draws them:
+   * the empty sentence's word lookup is in `words.ts`, and the move that changes any of the three
+   * states is the corner's standing doors, on the pane in every state. */
+  const stage = React.useMemo(
+    () => readStage({
+      mainWindow: overview === null ? null : overview.main !== null,
+      sessionsRead,
+      nodes: project?.nodes ?? null,
+      namedSessions: Object.keys(notes).length,
+    }),
+    [overview, sessionsRead, project, notes],
+  )
+  const emptySaid = stage.empty === null ? null : overviewEmptySaid(t, stage.empty, stage.idleInHand)
 
   /* The event windows the overview holds open: every window the reading names, every leg its rail
    * offers — a bar is measured by the rows the leg's window would hold, so that log has to be open
@@ -697,9 +694,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const consultUnassigned = consulters.consultUnassigned
 
   /* Whether the record still holds a node that could ever be worked: any cell not yet delivered and
-   * not shelved out of the game. It is the line door's light, and nothing more — which line to
-   * drive, or whether a second may run while one runs, is the session's own question to ask. */
-  const runnable = project !== null && project.nodes.some((node) => node.state === 'todo')
+   * not shelved out of the game — the stage reading's answer, the line door's light, and nothing
+   * more. Which line to drive, or whether a second may run while one runs, is the session's own
+   * question to ask. */
+  const runnable = stage.runnable
 
   /* The change made to a settings-backed preference: the changed value leads, then it is written
    * back to the settings document — every reading the panel shows reads that same form, so the

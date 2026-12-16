@@ -15,21 +15,21 @@ import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
 import { bridgedSessions } from './session-bridge.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
-import { configText, KIT_DEPENDENT_IDS, localizedConfigOption, PLAIN_NUM_KEYS } from './config-rows.ts'
+import { CONFIG_PLUGINS, configText, KNOWN_CONFIG_ROWS, KIT_DEPENDENT_IDS, localizedConfigOption, PLAIN_NUM_KEYS } from './config-rows.ts'
+import type { ConfigPlugin } from './config-rows.ts'
 import { failureOf } from './failure.ts'
 import type { Failure } from './failure.ts'
 import type { Load as LoadOf } from './outcome.ts'
 import { serviceAt } from './data.ts'
-import { injectAt, report, serveOn, type SlotsService } from './context.ts'
+import { injectAt, registerSlot, report, serveOn, type SlotsService } from './context.ts'
 import { localeOf, LOCALE_NS, LocaleProvider, useT, type LocaleSource } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 import { failureWord } from './words.ts'
 import { SETTINGS_STYLE_ID, dropStyleTag, ensureStyleTag } from './style-tags.ts'
 import { GLOBAL_PRESET_KEYS, PresetPicker, presetSwitchHasCost } from './preset-picker.tsx'
-import { TOKEN_LEVEL_KEYS, estimateTokenFootprint } from './token-footprint.ts'
-export { estimateTokenFootprint, type TokenFootprint, type TokenLevel } from './token-footprint.ts'
-import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, wholeCountCommit } from './widgets.tsx'
+import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, TokenFootprintBar, wholeCountCommit } from './widgets.tsx'
 import { useWriteLocks, useWriteReadback } from './write-locks.ts'
+export { estimateTokenFootprint, type TokenFootprint, type TokenLevel } from './token-footprint.ts'
 
 export const SECTION_SLOT = 'settings.section'
 export const SETTINGS_NAMESPACE = 'superworker'
@@ -92,14 +92,23 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   const snapshot = React.useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot)
   const prefs = snapshot.prefs
   const prefLocks = useWriteLocks()
-  const prefAwaiting = React.useRef(new Map<number, { readonly field: PrefField; readonly value: unknown }>())
-  const [prefAwaitVersion, setPrefAwaitVersion] = React.useState(0)
+  /* The preference write's confirming read has no read generation to compare — the document's next
+   * value is the whole answer — so its wait is the shared readback's predicate form (`armMatch`);
+   * the timeout skeleton is the same lock's, and the surface only reports the timeout word. */
+  const prefReadback = useWriteReadback(prefLocks)
   const [prefTimeout, setPrefTimeout] = React.useState(false)
+  /* Re-run the match pass once a write arms its wait, so a document value that landed between the
+   * arm and this render still confirms the write on the spot. */
+  const [prefArmed, setPrefArmed] = React.useState(0)
+  /* The reading the armed predicates ask: this render's snapshot, kept fresh for the closures the
+   * readback holds. */
+  const snapshotRef = React.useRef(snapshot)
+  snapshotRef.current = snapshot
 
   const write = (field: PrefField, value: unknown): boolean => {
     let token: number | null = null
     token = prefLocks.start([`pref:${field}`], () => {
-      if (token !== null) prefAwaiting.current.delete(token)
+      if (token !== null) prefReadback.forget(token)
       setPrefTimeout(true)
     })
     if (token === null) return false
@@ -111,8 +120,8 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
           return
         }
         if (!prefLocks.active(token)) return
-        prefAwaiting.current.set(token, { field, value })
-        setPrefAwaitVersion((round) => round + 1)
+        prefReadback.armMatch(token, () => prefMatches(snapshotRef.current.prefs, field, value))
+        setPrefArmed((round) => round + 1)
       },
       () => { prefLocks.release(token) },
     )
@@ -120,16 +129,8 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   }
 
   React.useEffect(() => {
-    for (const [token, target] of [...prefAwaiting.current]) {
-      if (!prefLocks.active(token)) {
-        prefAwaiting.current.delete(token)
-        continue
-      }
-      if (!prefMatches(prefs, target.field, target.value)) continue
-      prefAwaiting.current.delete(token)
-      prefLocks.release(token)
-    }
-  }, [prefs, prefAwaitVersion, prefLocks.active, prefLocks.release])
+    prefReadback.settleMatches()
+  }, [prefs, prefArmed, prefReadback])
 
   const machine = useMachineLayer(props.port)
   const machineReady = machine.connected && machine.load?.phase === 'ok' && machine.load.reading.ok
@@ -153,7 +154,16 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
     <div className="superworker-settings-page">
       <PresetModeBar machine={machine} />
       {machineReady
-        ? <TokenFootprintBar disabledPlugins={prefs.disabledPlugins} entries={machineEntries} />
+        ? (
+          <div className="superworker-settings-token-sticky">
+            <TokenFootprintBar
+              face="superworker-settings-token"
+              bar="superworker-settings-token-bar"
+              disabledPlugins={prefs.disabledPlugins}
+              entries={machineEntries}
+            />
+          </div>
+        )
         : null}
       <ModulesTree
         disabledPlugins={prefs.disabledPlugins}
@@ -283,38 +293,6 @@ function useMachineLayer(port: PanelPort | undefined): MachineLayer {
   }
 }
 
-function TokenFootprintBar(props: {
-  readonly disabledPlugins: readonly PluggablePluginId[]
-  readonly entries: Readonly<Record<string, ConfigEntry>>
-}): React.ReactElement {
-  const t = useT()
-  const footprint = estimateTokenFootprint(props.disabledPlugins, props.entries)
-  const fillStyle = { '--superworker-token-pct': `${footprint.pct}%` } as React.CSSProperties
-
-  return (
-    <div className="superworker-settings-token-sticky">
-      <div
-        className="superworker-settings-token-bar"
-        data-level={String(footprint.level)}
-        role="status"
-        aria-label={t('settings.token.label')}
-      >
-        <span className="superworker-settings-token-label">{t('settings.token.label')}</span>
-        <div className="superworker-settings-token-track" aria-hidden="true">
-          <div className="superworker-settings-token-fill" style={fillStyle} />
-          <div className="superworker-settings-token-ticks">
-            <span className="superworker-settings-token-tick is-t1" />
-            <span className="superworker-settings-token-tick is-t2" />
-            <span className="superworker-settings-token-tick is-t3" />
-            <span className="superworker-settings-token-tick is-t4" />
-          </div>
-        </div>
-        <span className="superworker-settings-token-level">{t(TOKEN_LEVEL_KEYS[footprint.level])}</span>
-      </div>
-    </div>
-  )
-}
-
 function PresetModeBar(props: {
   readonly machine: MachineLayer
 }): React.ReactElement {
@@ -442,7 +420,7 @@ function SubNumberRow(props: {
   readonly min: number
   readonly allowUnlimited?: boolean | undefined
   /** The state pick's word for a stated count, on a row whose states are choices. */
-  readonly fixedWord?: WordKey
+  readonly fixedWord?: WordKey | undefined
   readonly disabled?: boolean | undefined
 }): React.ReactElement | null {
   const t = useT()
@@ -641,7 +619,7 @@ function ModulesTree(props: {
 
   const kitEntry = entries['code']
   const kitOn = kitEntry === undefined || configText(kitEntry) === 'on'
-  const gateOf = (id: PluggablePluginId): boolean => kitEntry !== undefined && !kitOn && KIT_DEPENDENT_IDS.includes(id)
+  const gateOf = (id: string): boolean => kitEntry !== undefined && !kitOn && KIT_DEPENDENT_IDS.includes(id)
 
   const togglePlugin = (id: PluggablePluginId): void => {
     if (props.disabledPluginsPending) return
@@ -663,20 +641,85 @@ function ModulesTree(props: {
     && props.requireExplicitModel === PANEL_PREF_DEFAULTS.requireExplicitModel
     && !anyGlobalEntry
 
-  const issueInstalled = !disabledSet.has('issue')
-  const issueGated = gateOf('issue')
-  const issuePoolOn = configText(entries['issue_pool']) === 'on'
-
-  const reviewInstalled = !disabledSet.has('review')
-  const fileSplitInstalled = !disabledSet.has('file-split')
-  const fileSplitGated = gateOf('file-split')
-  const fileSplitOn = configText(entries['file_split']) === 'on'
-
-  const testAuditInstalled = !disabledSet.has('test-audit')
-  const testAuditGated = gateOf('test-audit')
-  const testAuditOn = configText(entries['test_audit']) === 'on'
-
   const roundsZero = configText(entries['node_review_rounds']) === '0'
+
+  /* One plugin's limit or extra row: the row table names and kinds it, the plugin's own state
+   * decides whether the row asks anything. A key this table does not know draws nothing — nothing
+   * is asked of what does not exist. */
+  const limitRowOf = (key: string, disabled: boolean): React.ReactElement | null => {
+    const known = KNOWN_CONFIG_ROWS[key]
+    if (known === undefined) return null
+    const shared = {
+      knob: key,
+      label: known.name ?? known.caption,
+      desc: known.caption,
+      entry: entries[key],
+      machine: props.machine,
+      disabled,
+    }
+    if (known.kind === 'toggle') return <SubSwitchRow {...shared} />
+    if (known.kind === 'pick') return <SubPickRow {...shared} />
+    if (known.kind !== 'num') return null
+    return (
+      <SubNumberRow
+        {...shared}
+        min={known.min ?? 1}
+        allowUnlimited={known.modeCount === true}
+        fixedWord={known.fixedWord}
+      />
+    )
+  }
+
+  /* One plugin's card, grown from its declaration in `CONFIG_PLUGINS`: the head's words, the
+   * install switch, the act row on the plugin's first present switch spelling, and the limit and
+   * extras the row table describes — grayed while the kit the plugin hangs under is off, while
+   * the plugin is not installed, or (short of the cap that reads on its own) while the plugin's
+   * switch is off. */
+  const pluginCardOf = (plugin: ConfigPlugin): React.ReactElement => {
+    const installed = !disabledSet.has(plugin.id as PluggablePluginId)
+    const gated = gateOf(plugin.id)
+    const switchKey = plugin.switches.find((key) => entries[key] !== undefined)
+    const on = switchKey !== undefined && configText(entries[switchKey]) === 'on'
+    const rowDisabled = gated || !installed
+    const limitDisabled = rowDisabled || (plugin.limitWhenOn !== false && !on)
+    return (
+      <CollapsibleModule
+        id={plugin.id}
+        title={t(plugin.face.title)}
+        desc={t(plugin.face.desc)}
+        capability={plugin.face.capability}
+        notice={gated ? 'settings.cap.gated' : !installed ? 'settings.cap.disabled' : undefined}
+        tag={plugin.face.tag}
+        gated={gated}
+        canExpand
+        rightControl={(
+          <SwitchButton
+            checked={installed}
+            label={t(plugin.face.title)}
+            disabled={gated}
+            pending={props.disabledPluginsPending}
+            onClick={() => togglePlugin(plugin.id as PluggablePluginId)}
+          />
+        )}
+      >
+        <SubSwitchRow
+          knob={switchKey ?? ''}
+          label={plugin.face.act.name}
+          desc={plugin.face.act.desc}
+          entry={switchKey === undefined ? undefined : entries[switchKey]}
+          machine={props.machine}
+          disabled={rowDisabled}
+        />
+        {limitRowOf(plugin.limit, limitDisabled)}
+        {(plugin.extras ?? []).map((key) => (
+          <React.Fragment key={key}>{limitRowOf(key, limitDisabled)}</React.Fragment>
+        ))}
+      </CollapsibleModule>
+    )
+  }
+
+  const kitPlugins = CONFIG_PLUGINS.filter((plugin) => plugin.parent !== undefined)
+  const standalonePlugins = CONFIG_PLUGINS.filter((plugin) => plugin.parent === undefined)
 
   React.useEffect(() => {
     if (!resetStarted || props.resetPending) return
@@ -856,42 +899,9 @@ function ModulesTree(props: {
         )}
       />
 
-      <CollapsibleModule
-        id="review"
-        title={t('settings.plugin.review.name')}
-        desc={t('settings.plugin.review.desc')}
-        capability={{ skills: ['/sw-review'] }}
-        notice={!reviewInstalled ? 'settings.cap.disabled' : undefined}
-        canExpand
-        rightControl={(
-          <SwitchButton
-            checked={reviewInstalled}
-            label={t('settings.plugin.review.name')}
-            pending={props.disabledPluginsPending}
-            onClick={() => togglePlugin('review')}
-          />
-        )}
-      >
-        <SubSwitchRow
-          knob="review_auto"
-          label="settings.plugin.review.act.name"
-          desc="settings.plugin.review.act.desc"
-          entry={entries['review_auto']}
-          machine={props.machine}
-          disabled={!reviewInstalled}
-        />
-        <SubNumberRow
-          knob="max_review_rounds"
-          label="config.row.max_review_rounds.name"
-          desc="config.row.max_review_rounds.caption"
-          entry={entries['max_review_rounds']}
-          machine={props.machine}
-          min={1}
-          allowUnlimited
-          fixedWord="config.count.custom"
-          disabled={!reviewInstalled}
-        />
-      </CollapsibleModule>
+      {standalonePlugins.map((plugin) => (
+        <React.Fragment key={plugin.id}>{pluginCardOf(plugin)}</React.Fragment>
+      ))}
 
       <div className="superworker-settings-adv-group">{t('settings.advanced.group.code')}</div>
       {kitEntry !== undefined ? (
@@ -929,133 +939,9 @@ function ModulesTree(props: {
         </CollapsibleModule>
       ) : null}
 
-      <CollapsibleModule
-        id="issue"
-        title={t('settings.plugin.issue.name')}
-        desc={t('settings.plugin.issue.desc')}
-        capability={{ tab: 'view.issue', skills: ['/sw-issue-scan', '/sw-issue-discuss', '/sw-issue-repair'] }}
-        notice={issueGated ? 'settings.cap.gated' : !issueInstalled ? 'settings.cap.disabled' : undefined}
-        gated={issueGated}
-        canExpand
-        rightControl={(
-          <SwitchButton
-            checked={issueInstalled}
-            label={t('settings.plugin.issue.name')}
-            disabled={issueGated}
-            pending={props.disabledPluginsPending}
-            onClick={() => togglePlugin('issue')}
-          />
-        )}
-      >
-        <SubSwitchRow
-          knob="issue_pool"
-          label="settings.plugin.issue.act.name"
-          desc="settings.plugin.issue.act.desc"
-          entry={entries['issue_pool']}
-          machine={props.machine}
-          disabled={issueGated || !issueInstalled}
-        />
-        <SubNumberRow
-          knob="issue_pool_weight_limit"
-          label="config.row.issue_pool_weight_limit.name"
-          desc="config.row.issue_pool_weight_limit.caption"
-          entry={entries['issue_pool_weight_limit']}
-          machine={props.machine}
-          min={1}
-          disabled={issueGated || !issueInstalled || !issuePoolOn}
-        />
-      </CollapsibleModule>
-
-      <CollapsibleModule
-        id="test-audit"
-        title={t('settings.plugin.test-audit.name')}
-        desc={t('settings.plugin.test-audit.desc')}
-        capability={{ skills: ['/sw-test-audit'] }}
-        notice={testAuditGated ? 'settings.cap.gated' : !testAuditInstalled ? 'settings.cap.disabled' : undefined}
-        tag="updated"
-        gated={testAuditGated}
-        canExpand
-        rightControl={(
-          <SwitchButton
-            checked={testAuditInstalled}
-            label={t('settings.plugin.test-audit.name')}
-            disabled={testAuditGated}
-            pending={props.disabledPluginsPending}
-            onClick={() => togglePlugin('test-audit')}
-          />
-        )}
-      >
-        <SubSwitchRow
-          knob="test_audit"
-          label="settings.plugin.test-audit.act.name"
-          desc="settings.plugin.test-audit.act.desc"
-          entry={entries['test_audit']}
-          machine={props.machine}
-          disabled={testAuditGated || !testAuditInstalled}
-        />
-        <SubNumberRow
-          knob="test_seconds_limit"
-          label="config.row.test_seconds_limit.name"
-          desc="config.row.test_seconds_limit.caption"
-          entry={entries['test_seconds_limit']}
-          machine={props.machine}
-          min={1}
-          disabled={testAuditGated || !testAuditInstalled || !testAuditOn}
-        />
-        <SubPickRow
-          knob="test_audit_delete"
-          label="config.row.test_audit_delete.name"
-          desc="config.row.test_audit_delete.caption"
-          entry={entries['test_audit_delete']}
-          machine={props.machine}
-          disabled={testAuditGated || !testAuditInstalled || !testAuditOn}
-        />
-        <SubSwitchRow
-          knob="test_audit_split"
-          label="config.row.test_audit_split.name"
-          desc="config.row.test_audit_split.caption"
-          entry={entries['test_audit_split']}
-          machine={props.machine}
-          disabled={testAuditGated || !testAuditInstalled || !testAuditOn}
-        />
-      </CollapsibleModule>
-
-      <CollapsibleModule
-        id="file-split"
-        title={t('settings.plugin.file-split.name')}
-        desc={t('settings.plugin.file-split.desc')}
-        capability={{ skills: ['/sw-split'] }}
-        notice={fileSplitGated ? 'settings.cap.gated' : !fileSplitInstalled ? 'settings.cap.disabled' : undefined}
-        gated={fileSplitGated}
-        canExpand
-        rightControl={(
-          <SwitchButton
-            checked={fileSplitInstalled}
-            label={t('settings.plugin.file-split.name')}
-            disabled={fileSplitGated}
-            pending={props.disabledPluginsPending}
-            onClick={() => togglePlugin('file-split')}
-          />
-        )}
-      >
-        <SubSwitchRow
-          knob="file_split"
-          label="settings.plugin.file-split.act.name"
-          desc="settings.plugin.file-split.act.desc"
-          entry={entries['file_split']}
-          machine={props.machine}
-          disabled={fileSplitGated || !fileSplitInstalled}
-        />
-        <SubNumberRow
-          knob="split_line_threshold"
-          label="config.row.split_line_threshold.name"
-          desc="config.row.split_line_threshold.caption"
-          entry={entries['split_line_threshold']}
-          machine={props.machine}
-          min={1}
-          disabled={fileSplitGated || !fileSplitInstalled || !fileSplitOn}
-        />
-      </CollapsibleModule>
+      {kitPlugins.map((plugin) => (
+        <React.Fragment key={plugin.id}>{pluginCardOf(plugin)}</React.Fragment>
+      ))}
 
       {props.machine.failure === null ? null : (
         <p className="superworker-settings-msg" role="status">
@@ -1143,37 +1029,16 @@ export function registerSettingsSection(ctx: unknown, store: PrefsStore, locale:
 
     const slots = serviceAt(owner, 'slots') as SlotsService | undefined
     if (slots !== undefined && typeof slots.inject === 'function' && typeof slots.register === 'function') {
-      let registration: unknown = null
-      const contribute = (): void => {
-        if (registration !== null) return
-        try {
-          registration = slots.inject?.(SECTION_SLOT, () => slots.register?.({
-            name: SECTION_SLOT,
-            id: SETTINGS_NAMESPACE,
-            order: SECTION_ORDER,
-            locale: LOCALE_NS,
-            label: () => localeOf(locale).t(SECTION_WORD),
-            inject: () => ({ source: store, locale, port, includeUpdateSettings: true }),
-          }, SettingsSection))
-        } catch (error) {
-          registration = null
-          report('the settings page did not register', error)
-        }
-      }
-      const withdraw = (): void => {
-        if (registration === null) return
-        const dispose = registration
-        registration = null
-        try {
-          if (typeof dispose === 'function') dispose()
-        } catch (error) {
-          report('the settings page did not withdraw', error)
-        }
-      }
-      serveOn(owner, () => {
-        contribute()
-        return withdraw
-      }, 'dsh-superworker: settings page')
+      /* The inject + register move, the per-seat try and the withdraw-once dispose are the shared
+       * registrar's (`context.ts`); this side declares only the seat itself. */
+      serveOn(owner, () => registerSlot(slots, 'the settings page', SECTION_SLOT, {
+        name: SECTION_SLOT,
+        id: SETTINGS_NAMESPACE,
+        order: SECTION_ORDER,
+        locale: LOCALE_NS,
+        label: () => localeOf(locale).t(SECTION_WORD),
+        inject: () => ({ source: store, locale, port, includeUpdateSettings: true }),
+      }, SettingsSection), 'dsh-superworker: settings page')
     }
     store.settle()
     if (!servesForm) {

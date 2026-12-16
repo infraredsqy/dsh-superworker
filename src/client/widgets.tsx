@@ -17,7 +17,9 @@ import { useT } from './locale.ts'
 import type { Translate } from './locale.ts'
 import { BucketMark } from './marks.tsx'
 import { PaneBoundary } from './pane-boundary.tsx'
-import { VIEW_WORDS } from './prefs.ts'
+import { VIEW_WORDS, type PluggablePluginId } from './prefs.ts'
+import { TOKEN_LEVEL_KEYS, estimateTokenFootprint } from './token-footprint.ts'
+import type { ConfigEntry } from '../host/project-config.ts'
 
 /** The word the row prints for one view — the pane's label, whether or not the row is showing it. */
 function paneWord(t: Translate, id: string): string {
@@ -1068,6 +1070,49 @@ export function LensControl(props: {
           )}
         </div>
       ) : null}
+    </div>
+  )
+}
+
+/**
+ * The token-footprint bar both settings surfaces draw — the same estimate, the same gradient fill,
+ * the same four ticks, the same level word, stated once so the two cannot drift. The face's class
+ * family comes in from the surface (`face`), because the two pages stand under different roots
+ * dressed by different sheets (the settings section ships one of its own, outside the panel's
+ * tree); the bar's own class may differ from its face (`bar`) where a sheet names the root apart.
+ * Where the bar stands — sticky over a page, or inside a scope band — is the caller's wrapper.
+ */
+export function TokenFootprintBar(props: {
+  /** The class family the drawing sheet dresses the bar's face with: `-label`, `-track`, `-fill`, `-ticks`, `-tick`, `-level` hang off it. */
+  readonly face: string
+  /** The bar's own class, when the sheet dresses the root apart from the face. */
+  readonly bar?: string | undefined
+  readonly disabledPlugins: readonly PluggablePluginId[]
+  readonly entries: Readonly<Record<string, ConfigEntry>>
+}): React.ReactElement {
+  const t = useT()
+  const footprint = estimateTokenFootprint(props.disabledPlugins, props.entries)
+  const fillStyle = { '--superworker-token-pct': `${footprint.pct}%` } as React.CSSProperties
+  const face = props.face
+
+  return (
+    <div
+      className={props.bar ?? face}
+      data-level={String(footprint.level)}
+      role="status"
+      aria-label={t('settings.token.label')}
+    >
+      <span className={`${face}-label`}>{t('settings.token.label')}</span>
+      <div className={`${face}-track`} aria-hidden="true">
+        <div className={`${face}-fill`} style={fillStyle} />
+        <div className={`${face}-ticks`}>
+          <span className={`${face}-tick is-t1`} />
+          <span className={`${face}-tick is-t2`} />
+          <span className={`${face}-tick is-t3`} />
+          <span className={`${face}-tick is-t4`} />
+        </div>
+      </div>
+      <span className={`${face}-level`}>{t(TOKEN_LEVEL_KEYS[footprint.level])}</span>
     </div>
   )
 }

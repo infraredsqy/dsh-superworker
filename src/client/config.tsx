@@ -74,9 +74,8 @@ import { writeToNote } from './outcome.ts'
 import { SettingsSection } from './settings.tsx'
 import type { PrefsSource } from './prefs.ts'
 import { clampConfigWidth, type PluggablePluginId } from './prefs.ts'
-import { estimateTokenFootprint, TOKEN_LEVEL_KEYS } from './token-footprint.ts'
 import { presetStandingWords } from './words.ts'
-import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, Grip, LensControl, PaneFrame, wholeCountCommit } from './widgets.tsx'
+import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, Grip, LensControl, PaneFrame, TokenFootprintBar, wholeCountCommit } from './widgets.tsx'
 import { useWriteLocks, useWriteReadback } from './write-locks.ts'
 
 /** The two project/line scopes, in the order the band offers them. */
@@ -529,33 +528,17 @@ export function useConfigLoadsWithWrite(options: {
   return { load, lineLoad, revision, pendingKeys, send, writeProject, writeLine }
 }
 
+/** The scope band's token-footprint row: the shared bar (`widgets.tsx`), wearing this sheet's own face inside the band. */
 function ConfigTokenRow(props: {
   readonly disabledPlugins: readonly PluggablePluginId[]
   readonly entries: Readonly<Record<string, ConfigEntry>>
 }): React.ReactElement {
-  const t = useT()
-  const footprint = estimateTokenFootprint(props.disabledPlugins, props.entries)
-  const fillStyle = { '--superworker-token-pct': `${footprint.pct}%` } as React.CSSProperties
-
   return (
-    <div
-      className="superworker-cfgband-token"
-      data-level={String(footprint.level)}
-      role="status"
-      aria-label={t('settings.token.label')}
-    >
-      <span className="superworker-cfgband-token-label">{t('settings.token.label')}</span>
-      <div className="superworker-cfgband-token-track" aria-hidden="true">
-        <div className="superworker-cfgband-token-fill" style={fillStyle} />
-        <div className="superworker-cfgband-token-ticks">
-          <span className="superworker-cfgband-token-tick is-t1" />
-          <span className="superworker-cfgband-token-tick is-t2" />
-          <span className="superworker-cfgband-token-tick is-t3" />
-          <span className="superworker-cfgband-token-tick is-t4" />
-        </div>
-      </div>
-      <span className="superworker-cfgband-token-level">{t(TOKEN_LEVEL_KEYS[footprint.level])}</span>
-    </div>
+    <TokenFootprintBar
+      face="superworker-cfgband-token"
+      disabledPlugins={props.disabledPlugins}
+      entries={props.entries}
+    />
   )
 }
 

@@ -240,9 +240,8 @@
   flex: none; width: 10px; height: 10px; border-radius: 50%; corner-shape: round;
   border: 1.5px solid color-mix(in srgb, var(--superworker-state-run) 25%, transparent);
   border-top-color: var(--superworker-state-run);
-  animation: spin 1.3s linear infinite;
+  animation: superworker-spin 1.3s linear infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
 .superworker-page .superworker-tour-tick { flex: none; color: var(--superworker-state-done); }
 .superworker-page .superworker-tour-win {
   position: absolute;
@@ -250,16 +249,11 @@
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
 }
-.superworker-page .superworker-tour-win.is-gate { border: 1px solid var(--superworker-state-gate); animation: breathe 2.2s ease-in-out infinite; }
-@keyframes breathe {
-  0%, 100% { border-color: color-mix(in srgb, var(--superworker-state-gate) 85%, transparent); }
-  50% { border-color: color-mix(in srgb, var(--superworker-state-gate) 30%, transparent); }
-}
+.superworker-page .superworker-tour-win.is-gate { border: 1px solid var(--superworker-state-gate); animation: superworker-breathe 2.2s ease-in-out infinite; }
 .superworker-page .superworker-tour-link { fill: none; stroke: color-mix(in srgb, var(--dsw-alias-link) 62%, transparent); stroke-width: 1; }
-.superworker-page .superworker-tour-link.is-live { stroke-dasharray: 3 5; animation: flow 1.2s linear infinite; }
+.superworker-page .superworker-tour-link.is-live { stroke-dasharray: 3 5; animation: superworker-flow 1.2s linear infinite; }
 .superworker-page .superworker-tour-link.is-done { stroke: var(--superworker-ink-4); }
 .superworker-page .superworker-tour-link.is-idle { stroke: var(--superworker-ink-4); stroke-dasharray: 2 4; }
-@keyframes flow { to { stroke-dashoffset: -16; } }
 
 /* ============================================================================
  * Screen 2 — welcome: idea → plan → push, lit one after another
@@ -629,7 +623,7 @@
   border-radius: var(--dsw-radius-sm);
 }
 .superworker-page .superworker-tour-node.is-run { border: 1px solid color-mix(in srgb, var(--superworker-state-run) 55%, transparent); }
-.superworker-page .superworker-tour-node.is-gate { border: 1px solid var(--superworker-state-gate); animation: breathe 2.2s ease-in-out infinite; }
+.superworker-page .superworker-tour-node.is-gate { border: 1px solid var(--superworker-state-gate); animation: superworker-breathe 2.2s ease-in-out infinite; }
 .superworker-page .superworker-tour-node.is-idle { color: var(--superworker-ink-3); background: transparent; border: 0.5px dashed var(--dsw-alias-border-l4); }
 .superworker-page .superworker-tour-hollow { flex: none; width: 8px; height: 8px; border-radius: 50%; corner-shape: round; border: 1px solid var(--superworker-ink-3); }
 .superworker-page .superworker-tour-s4-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

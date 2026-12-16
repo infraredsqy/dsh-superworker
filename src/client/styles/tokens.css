@@ -273,6 +273,28 @@
   }
 }
 
+/* The panel's self-looping motions, stated once and named here so every sheet that draws one
+ * references the same keyframes: a full turn (`superworker-spin`), a line's dashes walking toward
+ * where it points (`superworker-flow`, one 16px step per pass), and a person gate's border breathing
+ * (`superworker-breathe`). A motion's clock and duration stay with the rule that draws it; only the
+ * keyframes are shared. A fourth self-looping motion is a change to the design, and the overview
+ * sheet's own guard says so. */
+@keyframes superworker-flow {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+@keyframes superworker-breathe {
+  0%,
+  100% {
+    border-color: color-mix(in srgb, var(--superworker-state-gate) 55%, transparent);
+  }
+  50% {
+    border-color: var(--superworker-state-gate);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .superworker-page .superworker-state.is-run {
     animation: none;
