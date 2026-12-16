@@ -8,6 +8,7 @@ import { DEFAULT_REQUEST_TIMEOUT_MS, type AntigravityDeps, type LoopbackResponse
 import { joinUnder } from './paths.ts'
 import { POLICY_KEY } from './preflight.ts'
 import { asNumber, asText, bound, messageOf } from './reading.ts'
+import { STARTED_AT_PATTERN } from '../started-at.ts'
 /* ── The sidecar control plane: the stable discovery file and the roads it opens. ── */
 
 /** Where Antigravity's hosted plugin writes `PLUGIN_DATA`, under the machine's home. */
@@ -18,9 +19,6 @@ const LEGACY_SIDECAR_DATA_SEGMENTS = ['.gemini', 'config', 'plugins', 'antigravi
 
 /** The discovery file's name, as the sidecar writes it atomically at startup and removes at exit. */
 const SIDECAR_DISCOVERY_FILE = 'sidecar-discovery.json'
-
-/** The seconds-shape moment the contract pins `startedAt` to. */
-const SIDECAR_STARTED_AT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
 
 /** The bearer token's floor, as the contract pins it (a fresh sidecar writes far more). */
 const SIDECAR_TOKEN_MIN_LENGTH = 16
@@ -112,7 +110,7 @@ async function probeSidecarAt(deps: AntigravityDeps, path: string): Promise<Side
     port <= 65_535 &&
     parsed['host'] === '127.0.0.1' &&
     startedAt !== undefined &&
-    SIDECAR_STARTED_AT_PATTERN.test(startedAt)
+    STARTED_AT_PATTERN.test(startedAt)
   if (!sound) {
     return {
       ok: false,

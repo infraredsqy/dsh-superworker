@@ -20,11 +20,10 @@
  * corner's ({@link UNASSIGNED_PROMPT}); the standing corner's two
  * doors open on bare skill invocations, spelled beside their openers.
  */
-import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { CONSULT_PROMPT, UNASSIGNED_PROMPT, type Executor } from 'superworker-core'
-import { dshAdapterOf, inLine, openFailure, openSessionSides, presetSideOf, sessionSideOf } from './dsh-adapter.ts'
+import { dshAdapterOf, inLine, mintSessionId, openFailure, openSessionSides, presetSideOf, sessionSideOf } from './dsh-adapter.ts'
 import type { SessionOpenOutcome } from './dsh-adapter.ts'
 import { messageOf, modelSelectionOf, rootArgumentOf, workspaceRootOf } from './seams.ts'
 
@@ -116,8 +115,8 @@ async function openConsult(
   const preset = await presetSideOf(ctx)
   if ('code' in preset) return preset
 
-  /* The session identity is this host's own mint, spelled the way the host spells its own: `session-` + a fresh uuid. The brand is a compile-time fact; the string is what crosses. */
-  const opened = `session-${randomUUID()}` as SessionId
+  /* The session identity is the adapter module's one mint ({@link mintSessionId}), shared with the two opens there. */
+  const opened = mintSessionId()
   const selection = modelSelectionOf(ctx)
 
   /* The workspace-touching stretch, queued — the same sides the node open runs, with neither hook:

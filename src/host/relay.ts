@@ -59,6 +59,7 @@ import { chainOf } from './chain.ts'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { dshAdapterOf, type SessionOpenOutcome } from './dsh-adapter.ts'
 import { HOST_REFUSAL_PREFIXES, type HostRefusalCode, type RecordRefusalCode } from './failure.ts'
+import { listenerBook } from './listener.ts'
 import {
   antigravityApprovalHandlingOf,
   antigravityLaunchCommandOf,
@@ -67,6 +68,7 @@ import {
   disabledPluginsOf,
   logLineOf,
   messageOf,
+  nonEmpty,
   workspaceRootOf,
 } from './seams.ts'
 import { shippedPluginsDir } from './skill-paths.ts'
@@ -370,7 +372,7 @@ async function judgePlanOf(
 ): Promise<{ readonly root: string; readonly dispatchable: boolean; readonly nodeId?: string }> {
   const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
   const plan = await dispatchHandleOf(ctx, sessionId, root).conductor.next({ cycle })
-  const nodeId = 'node_id' in plan && typeof plan.node_id === 'string' && plan.node_id.length > 0 ? plan.node_id : undefined
+  const nodeId = 'node_id' in plan ? nonEmpty(plan.node_id) : undefined
   return { root, dispatchable: plan.action === 'dispatch' || plan.action === 'open_node', ...(nodeId === undefined ? {} : { nodeId }) }
 }
 
@@ -425,10 +427,7 @@ export function installRelay(
   if (deps?.antigravityDeps !== undefined) relayAgDeps.set(ctx, deps.antigravityDeps)
   const bus = busOf(ctx)
   if (bus === undefined) return () => undefined
-  const offs: (() => void)[] = []
-  const keep = (off: unknown): void => {
-    if (typeof off === 'function') offs.push(off as () => void)
-  }
+  const book = listenerBook()
   const judgeSoon = (id: string, entry: TrackedSession): void => {
     void judge(ctx, id as SessionId, entry.root, entry.cycle).catch((error: unknown) => {
       /* A refused trigger is a log line, never a throw into the event bus:
@@ -436,7 +435,7 @@ export function installRelay(
       logLineOf(ctx, 'warn', `dispatch relay judged and refused: ${messageOf(error)}`)
     })
   }
-  keep(bus.on('session/event', (...args: never[]) => {
+  book.keep(bus.on('session/event', (...args: never[]) => {
     const session = args[0] as { id?: unknown } | undefined
     const event = args[1] as { type?: unknown } | undefined
     if (event?.type !== 'turn/end') return
@@ -445,7 +444,7 @@ export function installRelay(
     if (entry === undefined) return
     judgeSoon(id, entry)
   }))
-  keep(bus.on('session/disposed', (...args: never[]) => {
+  book.keep(bus.on('session/disposed', (...args: never[]) => {
     const session = args[0] as { id?: unknown } | undefined
     const id = typeof session?.id === 'string' ? session.id : ''
     const entry = tracked.get(id)
@@ -454,6 +453,6 @@ export function installRelay(
     judgeSoon(id, entry)
   }))
   return () => {
-    for (const off of offs) off()
+    book.disposeAll()
   }
 }

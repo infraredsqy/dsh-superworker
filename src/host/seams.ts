@@ -252,8 +252,8 @@ export function modelSelectionOf(ctx: Context, named?: string): AgentOptions | u
   if (asked !== undefined) return asked
   if (picked === null || typeof picked !== 'object') return undefined
   const held = picked as { provider?: unknown; model?: unknown }
-  const provider = typeof held.provider === 'string' && held.provider.length > 0 ? held.provider : undefined
-  const model = typeof held.model === 'string' && held.model.length > 0 ? held.model : undefined
+  const provider = nonEmpty(held.provider)
+  const model = nonEmpty(held.model)
   if (provider === undefined && model === undefined) return undefined
   return {
     ...(provider === undefined ? {} : { provider }),

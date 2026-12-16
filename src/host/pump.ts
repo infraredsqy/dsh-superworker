@@ -34,6 +34,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { watch as watchDirectory, type FSWatcher } from 'node:fs'
 import { join } from 'node:path'
 import { RECORD_DIR, type SuperworkerFrame } from './contract.ts'
+import { listenerBook } from './listener.ts'
 import { busOf, logLineOf, messageOf } from './seams.ts'
 
 /**
@@ -183,7 +184,7 @@ class Root {
  */
 export class RecordsPump {
   readonly #roots = new Map<string, Root>()
-  readonly #offs: (() => void)[] = []
+  readonly #book = listenerBook()
 
   /**
    * @param ctx - The host context: the event bus is taken from it, and a refused
@@ -192,15 +193,12 @@ export class RecordsPump {
   constructor(ctx: Context) {
     const bus = busOf(ctx)
     if (bus === undefined) return
-    const keep = (off: unknown): void => {
-      if (typeof off === 'function') this.#offs.push(off as () => void)
-    }
     /* Two notices, both plain emits: a session moving is when the records it writes can change.
        (The words' file writes are watched directly, so no tool-call hook is needed — and a
        waterfall event is a worse place to stand: a listener that forgets `next()` stops it.) */
     for (const event of ['session/event', 'session/disposed']) {
       try {
-        keep(bus.on(event, () => this.stirAll()))
+        this.#book.keep(bus.on(event, () => this.stirAll()))
       } catch (error) {
         logLineOf(ctx, 'warn', `the records pump could not listen to ${event}: ${messageOf(error)}`)
       }
@@ -270,13 +268,7 @@ export class RecordsPump {
 
   /** Take every listener and watcher back: the host line unloading leaves nothing armed. */
   dispose(): void {
-    for (const off of this.#offs.splice(0)) {
-      try {
-        off()
-      } catch {
-        /* A listener that cannot be taken back is not this layer's to fix. */
-      }
-    }
+    this.#book.disposeAll()
     for (const root of this.#roots.values()) root.releaseAll()
     this.#roots.clear()
   }

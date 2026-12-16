@@ -46,6 +46,7 @@ import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { RECORD_DIR_NAME, globalDoorPath } from 'superworker-core'
 import { chainOf } from './chain.ts'
+import { startedAtNow } from './started-at.ts'
 import {
   canonicalRootOf,
   inboundDoorEnabledOf,
@@ -83,9 +84,6 @@ export const DOORS_SEGMENTS = ['superworker', 'doors'] as const
 
 /** One request body's cap: an open carries a prompt, not an essay (the sidecar's own bound). */
 const BODY_CAP = 1_000_000
-
-/** The seconds shape the discovery contract pins `startedAt` to (the sidecar's own spelling). */
-const startedAtNow = (): string => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
 
 /** One answer, as every route spells it: the HTTP status and the envelope body. */
 interface Answer {

@@ -111,6 +111,28 @@ function rootArgumentRefusedError(detail: string): Error & { readonly code: Reco
 }
 
 /**
+ * The channel a door declares for a refused root argument: the reads answer by throwing (the
+ * channel a real read failure rides), the writes and opens by returning the refusal.
+ */
+type RootArgumentChannel = 'throw' | 'code'
+
+/**
+ * The boundary narrowing with its channel, spelled once for every door: the argument is narrowed by
+ * the seam's one verdict ({@link rootArgumentOf}), and a refused one is answered in the channel the
+ * door declared — the reads' thrown error, or the writes' and opens' refusal. What passes rides on
+ * unchanged: a string verbatim (empty included), a value that is not there at all as it arrived, so
+ * each door keeps its own reading of `''` and of absence.
+ */
+function rootArgumentGate(workspaceRoot: unknown, channel: 'throw'): RootArgument
+function rootArgumentGate(workspaceRoot: unknown, channel: 'code'): RootArgument | RecordFailure
+function rootArgumentGate(workspaceRoot: unknown, channel: RootArgumentChannel): RootArgument | RecordFailure {
+  const argument = rootArgumentOf(workspaceRoot)
+  if (argument.verdict !== 'refused') return argument
+  if (channel === 'throw') throw rootArgumentRefusedError(argument.detail)
+  return rootArgumentRefusal(argument.detail)
+}
+
+/**
  * Attach an endpoint marker to a method on an instance.
  *
  * A standard decorator hands the marker to a construction-phase initializer
@@ -215,10 +237,8 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param workspaceRoot - The workspace root to read; an empty string means this session's own root.
    */
   async read(sessionId: SessionId, workspaceRoot: string, options?: SuperworkerReadOptions): Promise<SuperworkerReading> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
     const signal = options?.signal ?? NEVER_ABORT
-    const root = recordRootOf(await this.#rootOf(sessionId, argument))
+    const root = recordRootOf(await this.#rootOf(sessionId, workspaceRoot, 'throw'))
     /* The two plugin declarations the reading leans on — the pool's weight table and the instruction
      * account's scope vocabulary — are read off the same shipped plugins folder before the records:
      * neither is one of the five records, and both cost a cached lookup after the first frame. */
@@ -258,9 +278,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param signal - The stream's cancellation; ending the iteration releases the workspace.
    */
   async *watch(sessionId: SessionId, workspaceRoot: string, signal: AbortSignal): AsyncIterable<SuperworkerFrame> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    const root = await this.#rootOf(sessionId, argument)
+    const root = await this.#rootOf(sessionId, workspaceRoot, 'throw')
     const records = recordRootOf(root)
     /* One tree, one key — the shape every plain session takes. The split below is only for the
        worktree case, where the two halves really live apart. */
@@ -494,9 +512,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param workspaceRoot - The workspace root to read; an empty string means this session's own root.
    */
   async readConfig(sessionId: SessionId, workspaceRoot: string): Promise<SuperworkerConfigReading> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    const root = await this.#rootOf(sessionId, argument)
+    const root = await this.#rootOf(sessionId, workspaceRoot, 'throw')
     /* The two reads are independent: the rows come off the words layer, the facts off the engine's
      * own preset judgment — both at the tree this door answers from. */
     const [reading, globalReading, preset] = await Promise.all([
@@ -567,9 +583,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param cycle - Which line to read, by line id.
    */
   async readLineConfig(sessionId: SessionId, workspaceRoot: string, cycle: string): Promise<SuperworkerConfigReading> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    return this.#configReadingOf(await this.#rootOf(sessionId, argument), ['config', 'list', '--cycle', cycle])
+    return this.#configReadingOf(await this.#rootOf(sessionId, workspaceRoot, 'throw'), ['config', 'list', '--cycle', cycle])
   }
 
   /**
@@ -615,9 +629,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param workspaceRoot - The workspace root to read; an empty string means this session's own root.
    */
   async readGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<SuperworkerConfigReading> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    const root = await this.#globalRoot(sessionId, argument)
+    const root = await this.#globalRoot(sessionId, workspaceRoot, 'throw')
     /* The two reads are independent: the rows come off the words layer, the machine's own preset
      * answer off the engine's judgment — one cell laid onto the reading, not a second door. */
     const [reading, standing] = await Promise.all([
@@ -635,15 +647,10 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param workspaceRoot - The workspace root to resolve against; an empty string falls back to the session's root or home directory.
    */
   async setGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string, value: string): Promise<RecordOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    const root = await this.#globalRoot(sessionId, argument)
-    const outcome = await runWords(root, ['config', 'set', key, value, '--global'], disabledPluginsOf(this.#config))
-    if (outcome.ok && configWriteTouchesCode(['config', 'set', key, value, '--global'])) {
-      this.#afterConfigWrite?.(['config', 'set', key, value, '--global'])
-    }
-    this.#pump.stir(root)
-    return outcome
+    const root = await this.#globalRoot(sessionId, workspaceRoot, 'code')
+    if (typeof root !== 'string') return root
+    const argv = ['config', 'set', key, value, '--global']
+    return this.#landOne(root, argv)
   }
 
   /**
@@ -651,13 +658,27 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param workspaceRoot - The workspace root to resolve against; an empty string falls back to the session's root or home directory.
    */
   async unsetGlobalConfig(sessionId: SessionId, workspaceRoot: string, key: string): Promise<RecordOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    const root = await this.#globalRoot(sessionId, argument)
-    const outcome = await runWords(root, ['config', 'unset', key, '--global'], disabledPluginsOf(this.#config))
-    if (outcome.ok && configWriteTouchesCode(['config', 'unset', key, '--global'])) {
-      this.#afterConfigWrite?.(['config', 'unset', key, '--global'])
-    }
+    const root = await this.#globalRoot(sessionId, workspaceRoot, 'code')
+    if (typeof root !== 'string') return root
+    const argv = ['config', 'unset', key, '--global']
+    return this.#landOne(root, argv)
+  }
+
+  /**
+   * One landed write — the landing pipeline spelled once for the doors that write one line and wake
+   * the panel (the record words' `#superworker`, and the two machine-layer settings doors): the
+   * words layer is asked with this line's disabled plugins, a landed write that touches `code`
+   * reaches the skills provider's entry, and the pump is stirred so the panel watching this root
+   * sees the write now. The words layer's own outcome is the answer.
+   *
+   * A true private, like the write path's `#superworker`.
+   */
+  async #landOne(root: string, argv: readonly string[]): Promise<RecordOutcome> {
+    const outcome = await runWords(root, argv, disabledPluginsOf(this.#config))
+    /* The write landed on disk a moment ago: the panel's channel is told now rather than waiting for
+       its own file change to come back around through the directory watch. A landed settings write
+       that named `code` also reaches the skills provider, so the catalog follows without a restart. */
+    if (outcome.ok && configWriteTouchesCode(argv)) this.#afterConfigWrite?.(argv)
     this.#pump.stir(root)
     return outcome
   }
@@ -727,10 +748,9 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * never silent.
    */
   async applyGlobalPreset(sessionId: SessionId, workspaceRoot: string, preset: string): Promise<RecordOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    const root = await this.#globalRoot(sessionId, workspaceRoot, 'code')
+    if (typeof root !== 'string') return root
     if (!starterPresetNamed(preset)) return { ok: false, code: 'arg-not-allowed', detail: 'preset' }
-    const root = await this.#globalRoot(sessionId, argument)
     const fields = Object.entries(STARTER_PRESETS[preset]).map(([key, value]) => ['config', 'set', key, String(value), '--global'] as const)
     const fieldsLanding = await this.#landAll(root, fields)
     if (fieldsLanding.refused.length > 0) return this.#landingRefused(root, fieldsLanding.landed, fieldsLanding.refused)
@@ -754,9 +774,8 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * ones the words layer refused — a half reset is never silent.
    */
   async resetGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<RecordOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    const root = await this.#globalRoot(sessionId, argument)
+    const root = await this.#globalRoot(sessionId, workspaceRoot, 'code')
+    if (typeof root !== 'string') return root
     const listed = await runWords(root, ['config', 'list', '--global'])
     const keys = new Set<string>(['starter_preset'])
     if (listed.ok) {
@@ -788,10 +807,12 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param preset - The starter preset whose fields to land (`code`, `general`, or `custom`).
    */
   async backfillProjectPreset(sessionId: SessionId, workspaceRoot: string, preset: string): Promise<RecordOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    /* The preset's own judgment keeps its place between the narrowing and the resolve, so an invalid
+       preset still answers before anything is read of the session's side. */
+    const gated = rootArgumentGate(workspaceRoot, 'code')
+    if ('ok' in gated) return gated
     if (preset !== 'custom' && !starterPresetNamed(preset)) return { ok: false, code: 'arg-not-allowed', detail: 'preset' }
-    const root = recordRootOf(await this.#rootOf(sessionId, argument))
+    const root = recordRootOf(await this.#resolvedRootOf(sessionId, gated))
     const lines = preset === 'custom'
       ? backfillProjectFieldsLines(await effectiveGlobalStarterFields())
       : backfillProjectPresetLines(preset)
@@ -821,9 +842,7 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param workspaceRoot - The workspace root to read; an empty string means this session's own root.
    */
   async readSessions(sessionId: SessionId, workspaceRoot: string, options?: SuperworkerReadOptions): Promise<SuperworkerSessionsReading> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') throw rootArgumentRefusedError(argument.detail)
-    const root = await this.#rootOf(sessionId, argument)
+    const root = await this.#rootOf(sessionId, workspaceRoot, 'throw')
     const scope = { sessionId, workspaceRoot: root }
     const signal = options?.signal ?? NEVER_ABORT
     return readSessionSide(this.ctx.workspaceFiles, scope, signal, () => aliveAgentIds(this.ctx))
@@ -856,9 +875,8 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param node - Which node to open the session for, by node id.
    */
   async openNodeSession(sessionId: SessionId, workspaceRoot: string, cycle: string, node: string): Promise<SessionOpenOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    const root = await this.#rootOf(sessionId, argument)
+    const root = await this.#rootOf(sessionId, workspaceRoot, 'code')
+    if (typeof root !== 'string') return root
     const outcome = await dispatchCell(this.ctx, sessionId, root, cycle, node)
     /* A dispatch lands the claim and the session note: the panel that pressed the button sees its own
        dispatch on the next frame instead of on the next page flip. */
@@ -885,8 +903,10 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param workspaceRoot - The workspace to open the session in, absolute; an empty string means this session's own root.
    */
   async consultMigration(sessionId: SessionId, workspaceRoot: string): Promise<SessionOpenOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    /* These doors narrow only: the open resolves the root itself (`executor.ts`), and a value that
+       is not there at all passes on as it arrived to answer there. */
+    const argument = rootArgumentGate(workspaceRoot, 'code')
+    if ('ok' in argument) return argument
     return openConsultSession(this.ctx, sessionId, workspaceRoot)
   }
 
@@ -902,20 +922,20 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * @param workspaceRoot - The workspace to open the session in, absolute; an empty string means this session's own root.
    */
   async consultRoute(sessionId: SessionId, workspaceRoot: string): Promise<SessionOpenOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    const argument = rootArgumentGate(workspaceRoot, 'code')
+    if ('ok' in argument) return argument
     return openRouteSession(this.ctx, sessionId, workspaceRoot)
   }
 
   async consultConduct(sessionId: SessionId, workspaceRoot: string): Promise<SessionOpenOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    const argument = rootArgumentGate(workspaceRoot, 'code')
+    if ('ok' in argument) return argument
     return openConductSession(this.ctx, sessionId, workspaceRoot)
   }
 
   async consultUnassigned(sessionId: SessionId, workspaceRoot: string): Promise<SessionOpenOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
+    const argument = rootArgumentGate(workspaceRoot, 'code')
+    if ('ok' in argument) return argument
     return openUnassignedSession(this.ctx, sessionId, workspaceRoot)
   }
 
@@ -924,11 +944,22 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * the panel's doors read `''` as "not named" (the selector's own word for "this session's own
    * workspace"), which is the seam's default reading of the field.
    *
-   * This is the one place the panel's doors spell "resolve my root": a change to the narrowing or to
-   * the fallback is a change here, not in every endpoint. A refused argument never reaches it — each
-   * door answers that itself, in its own channel (a thrown error on the reads, a code on the writes).
+   * The argument arrives raw — `unknown` is what the wire handed over — and is narrowed here, in the
+   * channel the door declared ({@link rootArgumentGate}): the reads' channel throws the boundary's
+   * error, so what this answers is always the root; the writes' and opens' channel returns the
+   * refusal, for the door to hand back. One call per door is the whole boundary guard, and this is
+   * the one place the panel's doors spell "resolve my root": a change to the narrowing or to the
+   * fallback is a change here, not in every endpoint.
    */
-  async #rootOf(sessionId: SessionId, argument: RootArgument): Promise<string> {
+  async #rootOf(sessionId: SessionId, workspaceRoot: unknown, channel: 'throw'): Promise<string>
+  async #rootOf(sessionId: SessionId, workspaceRoot: unknown, channel: 'code'): Promise<string | RecordFailure>
+  async #rootOf(sessionId: SessionId, workspaceRoot: unknown, channel: RootArgumentChannel): Promise<string | RecordFailure> {
+    const gated = channel === 'throw' ? rootArgumentGate(workspaceRoot, 'throw') : rootArgumentGate(workspaceRoot, 'code')
+    return 'ok' in gated ? gated : this.#resolvedRootOf(sessionId, gated)
+  }
+
+  /** The resolve half, kept apart for the one door that must keep its own judgment between the narrowing and the resolve (`backfillProjectPreset`). */
+  async #resolvedRootOf(sessionId: SessionId, argument: RootArgument): Promise<string> {
     const named = argument.verdict === 'string' ? argument.root : ''
     return (await workspaceRootOf(this.ctx, { sessionId, named })).root
   }
@@ -942,7 +973,14 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * a host that cannot resolve a root answers "none" there and the fallback below is stated here, as
    * this door's own choice, rather than a swallowed refusal nobody can point at.
    */
-  async #globalRoot(sessionId: SessionId, argument: RootArgument): Promise<string> {
+  async #globalRoot(sessionId: SessionId, workspaceRoot: unknown, channel: 'throw'): Promise<string>
+  async #globalRoot(sessionId: SessionId, workspaceRoot: unknown, channel: 'code'): Promise<string | RecordFailure>
+  async #globalRoot(sessionId: SessionId, workspaceRoot: unknown, channel: RootArgumentChannel): Promise<string | RecordFailure> {
+    const gated = channel === 'throw' ? rootArgumentGate(workspaceRoot, 'throw') : rootArgumentGate(workspaceRoot, 'code')
+    return 'ok' in gated ? gated : this.#resolvedGlobalRootOf(sessionId, gated)
+  }
+
+  async #resolvedGlobalRootOf(sessionId: SessionId, argument: RootArgument): Promise<string> {
     const named = argument.verdict === 'string' ? argument.root : ''
     return (await workspaceRootOrNoneOf(this.ctx, { sessionId, named })) ?? homedir()
   }
@@ -982,23 +1020,17 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   /**
    * The single write path shared by the panel's record-word write endpoints; the true private `#superworker` is not on the prototype, so the endpoint table's missing-registration scan cannot see it.
    *
-   * The root argument is narrowed once here for all five ({@link rootArgumentOf}): a non-string,
+   * The root argument is narrowed and resolved by `#rootOf` in the writes' channel: a non-string,
    * non-absent argument is refused before any word is run, with the boundary's one code. What the
-   * resolved root is then worth is the caller's stated difference, hung on `atRecords`: the four
+   * resolved root is worth is the caller's stated difference, hung on `atRecords`: the four
    * instruction verbs hand it {@link recordRootOf}, so their write — and the pump stir that wakes
    * the panel — land on the record-bearing tree, the same record the context injection reads;
-   * `setConfig` hands the root through as it resolved, per its own node's terms.
+   * `setConfig` hands the root through as it resolved, per its own node's terms. The landing itself
+   * is `#landOne`, the pipeline it shares with the two machine-layer settings doors.
    */
   async #superworker(sessionId: SessionId, workspaceRoot: string, args: readonly string[], atRecords: (root: string) => string): Promise<RecordOutcome> {
-    const argument = rootArgumentOf(workspaceRoot)
-    if (argument.verdict === 'refused') return rootArgumentRefusal(argument.detail)
-    const root = atRecords(await this.#rootOf(sessionId, argument))
-    const outcome = await runWords(root, args, disabledPluginsOf(this.#config))
-    /* The write landed on disk a moment ago: the panel's channel is told now rather than waiting for
-       its own file change to come back around through the directory watch. A landed settings write
-       that named `code` also reaches the skills provider, so the catalog follows without a restart. */
-    if (outcome.ok && configWriteTouchesCode(args)) this.#afterConfigWrite?.(args)
-    this.#pump.stir(root)
-    return outcome
+    const resolved = await this.#rootOf(sessionId, workspaceRoot, 'code')
+    if (typeof resolved !== 'string') return resolved
+    return this.#landOne(atRecords(resolved), args)
   }
 }

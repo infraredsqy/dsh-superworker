@@ -30,6 +30,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { createAgentToolSet } from './agent-tools.ts'
+import { listenerBook } from './listener.ts'
 import { recordPresentAt } from './records.ts'
 import { agentIdOf, agentsOf, busOf, logLineOf, messageOf, recordRootOf, toolInclusionOf, workspaceRootOf } from './seams.ts'
 import {
@@ -196,14 +197,11 @@ export function installToolWake(host: SuperworkerToolHost): () => void {
     }
   }
   const bus = busOf(host.ctx)
-  const offs: (() => void)[] = []
-  const keep = (off: unknown): void => {
-    if (typeof off === 'function') offs.push(off as () => void)
-  }
+  const book = listenerBook()
   if (bus !== undefined) {
     /* A new agent is judged before its first step resolves — without this, a session that starts
      * in a record-bearing workspace would wait for its first claimed message to see the tool. */
-    keep(bus.on('agent/created', (payload: unknown) => {
+    book.keep(bus.on('agent/created', (payload: unknown) => {
       try {
         offer((payload as { agent?: unknown } | undefined)?.agent)
       } catch {
@@ -218,7 +216,7 @@ export function installToolWake(host: SuperworkerToolHost): () => void {
      *
      * It is also the one standing re-read of the fact: a record can appear or go away between two
      * turns, and this point of a turn is still before that turn's tools are resolved. */
-    keep(bus.on('agent/inbox/claimed', (payload: unknown) => {
+    book.keep(bus.on('agent/inbox/claimed', (payload: unknown) => {
       try {
         const held = payload as { agent?: unknown; message?: unknown } | undefined
         const agent = held?.agent
@@ -231,7 +229,7 @@ export function installToolWake(host: SuperworkerToolHost): () => void {
       }
     }))
     /* A settled skill load speaks for the next request: this one has already gone out. */
-    keep(bus.on('tools/post-execute', (exec: unknown, result: unknown, next: () => Promise<unknown>) => {
+    book.keep(bus.on('tools/post-execute', (exec: unknown, result: unknown, next: () => Promise<unknown>) => {
       const pending = next()
       try {
         if (isSkillLoad(exec as { name?: unknown; agent?: unknown }, (result ?? {}) as { isError?: unknown })) {
@@ -247,13 +245,7 @@ export function installToolWake(host: SuperworkerToolHost): () => void {
   }
   offerEvery()
   return () => {
-    for (const off of offs.splice(0)) {
-      try {
-        off()
-      } catch {
-        /* One listener refusing its own removal must not keep the others. */
-      }
-    }
+    book.disposeAll()
     if (disposeInclusion !== undefined) disposeInclusion()
   }
 }

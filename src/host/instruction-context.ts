@@ -76,6 +76,7 @@ import { answer, open, starterPresetStanding } from 'superworker-core'
 import type { StarterPresetStanding } from 'superworker-core'
 import type { Context } from '@deepseek-ai/cordis'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
+import { listenerBook } from './listener.ts'
 import { answerHandleOf } from './write.ts'
 import { recordPresentAt } from './records.ts'
 import { agentIdOf, busOf, disabledPluginsOf, promptContextPortOf, recordRootOf, workspaceRootOf } from './seams.ts'
@@ -383,15 +384,15 @@ export function installInstructionContext(ctx: Context, config?: unknown): () =>
     return holder === undefined ? '' : (table.get(carriedKeyOf(holder.root, holder.id)) ?? '')
   }
 
-  const disposers: (() => void)[] = []
+  const book = listenerBook()
   try {
-    disposers.push(prompt.context({
+    book.keep(prompt.context({
       name: INSTRUCTION_CONTEXT_NAME,
       order: INSTRUCTION_CONTEXT_ORDER,
       text: (context: unknown) => (switchedOn(config) ? carriedTextOf(context, carried) : ''),
     }))
     /* The preset notice is always active for workspaces whose config differs from the global starter. */
-    disposers.push(prompt.context({
+    book.keep(prompt.context({
       name: PRESET_CONTEXT_NAME,
       order: PRESET_CONTEXT_ORDER,
       text: (context: unknown) => carriedTextOf(context, presetCarried),
@@ -400,13 +401,7 @@ export function installInstructionContext(ctx: Context, config?: unknown): () =>
     /* A host that refuses a registration (a duplicate name, an assembly already in flight) has no
      * room for the pair; the panel and the tool are unaffected. Whatever landed is taken back: a
      * half-installed pair would carry one fact under a host that said no to both. */
-    for (const off of disposers.splice(0)) {
-      try {
-        off()
-      } catch {
-        // A take-back that refuses leaves the host's registry to its own rules.
-      }
-    }
+    book.disposeAll()
   }
 
   const bus = busOf(ctx)
@@ -464,13 +459,7 @@ export function installInstructionContext(ctx: Context, config?: unknown): () =>
     try {
       if (typeof offAssembly === 'function') offAssembly()
     } finally {
-      for (const off of disposers) {
-        try {
-          off()
-        } catch {
-          // A take-back that refuses leaves the host's registry to its own rules.
-        }
-      }
+      book.disposeAll()
     }
   }
 }

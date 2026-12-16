@@ -276,8 +276,13 @@ export async function openSessionSides(
   return handle.agent
 }
 
-/** The session identity is this host's own mint, spelled the way the host spells its own: `session-` + a fresh uuid. The brand is a compile-time fact; the string is what crosses. */
-function mintSessionId(): SessionId {
+/**
+ * The session identity is this host's own mint, spelled the way the host spells its own: `session-` +
+ * a fresh uuid. The brand is a compile-time fact; the string is what crosses. One mint for every
+ * open this half makes — the two opens below and the consult doors in `executor.ts` — so one place
+ * answers how a session of this host is named.
+ */
+export function mintSessionId(): SessionId {
   return `session-${randomUUID()}` as SessionId
 }
 
@@ -383,6 +388,11 @@ export async function openDispatchSession(
 ): Promise<SessionOpenOutcome> {
   const side = sessionSideOf(ctx)
   if ('code' in side) return side
+  /* The prompt-missing refusal is this door's own spelling, not `launchPromptOf`'s: the dispatch
+   * open reads no launch cell — the first instruction is the caller's own, and what is missing here
+   * is the instruction itself, so the refusal names the workspace the call was aimed at
+   * (`detail: cwd`) where the record-facing opens name the cell (`cycle/node`). The code is the
+   * family's; the detail's frame is the one difference, and it stays at the door that owns it. */
   if (prompt.trim().length === 0) return { ok: false, code: 'prompt-missing', detail: cwd }
   const root = await canonicalRootOf(cwd)
   const preset = await presetSideOf(ctx)
