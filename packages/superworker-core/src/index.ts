@@ -25,6 +25,10 @@ export { LONG_RESULT_LIMIT, longResultPointerOf } from './words/out';
 export { projectRootOf } from './words/out';
 export type { WordsIndex } from './words/router';
 export type { WordsIO } from './words/types';
+/* Host discovery (door records, `/health` and `/models`) lives in the host half, apart from the
+   engine package, and reaches the words layer only through `WordsIO.hostsProbe`; the engine keeps
+   only the seam's contract types, never an implementation. */
+export type { DiscoveredHost, HostModel, HostModelsReading, HostsProbe, ProbedHost } from './hosts/types';
 /* A plugin's skills are read out of its folder by anyone who installs them: the scan of the plugin
    directory, the folders one plugin ships, and the two ways those folders disagree with the
    declaration. The engine keeps the verdict; the caller owns what happens next. */

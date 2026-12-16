@@ -12,8 +12,7 @@ import { launchPromptPath, nodeRunDocPath, nodeSpecPath, recordPaths } from './p
 import type { RecordPaths } from './paths';
 import { planNext, promptTextOf, pyList, short } from './planner';
 import { pluginAssemblyOf, type PluginAssembly } from './plugins/assembly';
-import { enableKnobOf } from './plugins/cells';
-import { pluginGateOn, requiresOf, usable } from './plugins/declare';
+import { requiresBreakOf } from './plugins/declare';
 import { declaredKnobSpecs, readingsOf } from './plugins/tables';
 import type { PluginFolder } from './plugins/types';
 import type { CycleRecord, NodeRecord } from './types';
@@ -210,40 +209,23 @@ export async function ticketReadings(
   // this walk asks every visited folder's own switch and gates on `usable` (which asks the disk);
   // the teaching page asks a folder's own switch only when another present plugin requires it, and
   // never asks the disk. Two rules on purpose — they keep their separate walks.
-  const mayAsk = (name: string): boolean => {
+  const mayAsk = async (name: string): Promise<boolean> => {
     const known = holds.get(name);
     if (known !== undefined) return known;
-    // Walked, not recursed, and marked as visited on the way in: a `requires` cycle hand-written into
-    // two declarations (declare.ts refuses self-references, not mutual ones) ends the walk after one
-    // pass instead of hanging the preparation.
-    const visited = new Set<string>();
-    const pending = [name];
-    let answer = true;
-    while (pending.length > 0 && answer) {
-      const current = pending.pop()!;
-      if (visited.has(current)) continue;
-      visited.add(current);
-      const folder = byName.get(current);
-      // Not installed (a disabled parent is not loaded either), or a declaration that cannot be
-      // honoured: neither is a parent this chain can stand on.
-      if (folder === undefined || !usable(folder)) {
-        answer = false;
-        break;
-      }
-      const decl = folder.decl;
-      const key = decl === null ? '' : (enableKnobOf(decl) ?? '');
-      if (key !== '' && !pluginGateOn(effective[key]?.value)) {
-        answer = false;
-        break;
-      }
-      pending.push(...requiresOf(folder));
-    }
+    // The shared transitive walk (`requiresBreakOf`): a `requires` cycle hand-written into two
+    // declarations ends after one pass, and the plugin itself is judged with its ancestors.
+    const folder = byName.get(name);
+    const answer = folder !== undefined && (await requiresBreakOf(folder, {
+      folders: byName,
+      knobOf: (key) => effective[key]?.value,
+      includeSelf: true,
+    })) === undefined;
     holds.set(name, answer);
     return answer;
   };
   const out: Array<{ key: string; ask: string }> = [];
   for (const entry of entries) {
-    if (!mayAsk(entry.plugin)) continue;
+    if (!(await mayAsk(entry.plugin))) continue;
     if (entry.whenKnob !== '') {
       // The one in-force rule the settings chain carries: `off` and `0` sleep a gate the same way
       // an unstated value does (`config.ts` `knobInForce`).

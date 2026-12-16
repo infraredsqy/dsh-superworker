@@ -25,7 +25,7 @@ import { cycleWhenShelved, holdingIdsOfAll } from '../cycles';
 import { pluginAssemblyOf } from '../plugins/assembly';
 import { enableKnobOf, group } from '../plugins/cells';
 import { createContext } from '../plugins/context';
-import { requiresOf, usable } from '../plugins/declare';
+import { pluginGateOn, requiresBreakOf, usable, type RequiresBreak } from '../plugins/declare';
 import { PLAN_PATHS_MOVED_DOOR } from '../plugins/doors';
 import { resolveGuidePath } from '../plugins/guides';
 import { implOf } from '../plugins/scan';
@@ -1434,32 +1434,25 @@ export const configDescribeVerb = run("config describe", async (call) => {
   // One chain reading for the whole word: the knobs' values in force and the guides' gates answer
   // from the same reading `config list` hands back for this scope.
   const effective = await superworker.config.list(at);
-  // Why a plugin's chain does not hold, one walk per plugin with a visited set so a hand-written
-  // `requires` cycle costs one pass — the same walk the runtime gate and the ticket template take.
-  const chainReasons = new Map<string, string | undefined>();
-  const chainReasonOf = (folder: PluginFolder): string | undefined => {
-    if (chainReasons.has(folder.name)) return chainReasons.get(folder.name);
-    const visited = new Set<string>([folder.name]);
-    const pending = [...requiresOf(folder)];
-    let reason: string | undefined;
-    while (pending.length > 0 && reason === undefined) {
-      const parentName = pending.pop()!;
-      if (visited.has(parentName)) continue;
-      visited.add(parentName);
-      const parent = byName.get(parentName);
-      if (parent === undefined) {
-        reason = `requires ${parentName} (not installed)`;
-      } else if (!usable(parent)) {
-        reason = `requires ${parentName} (broken declaration)`;
-      } else {
-        pending.push(...requiresOf(parent));
-        const key = enableKnobOf(parent.decl!);
-        if (key !== undefined && effective[key]?.value === 'off') reason = `requires ${parentName} = off`;
-      }
-    }
-    chainReasons.set(folder.name, reason);
-    return reason;
+  // Why a plugin's chain does not hold, one walk per declared plugin through the shared transitive
+  // walk (`requiresBreakOf`) — the same walk the runtime gate and the ticket template take, with the
+  // same `pluginGateOn` switch reading.
+  const requiresBreakReason = (broken: RequiresBreak): string => {
+    if (broken.kind === 'missing') return `requires ${broken.name} (not installed)`;
+    if (broken.kind === 'broken') return `requires ${broken.name} (broken declaration)`;
+    if (broken.kind === 'off') return `requires ${broken.name} = off`;
+    return `requires ${broken.name} is unreadable`;
   };
+  const chainReasons = new Map<string, string | undefined>();
+  for (const folder of folders) {
+    if (folder.decl === null) continue;
+    const broken = await requiresBreakOf(folder, {
+      folders: byName,
+      knobOf: (key) => effective[key]?.value,
+    });
+    chainReasons.set(folder.name, broken === undefined ? undefined : requiresBreakReason(broken));
+  }
+  const chainReasonOf = (folder: PluginFolder): string | undefined => chainReasons.get(folder.name);
   // Why one knob stays out of the default listing: the engine's own dormancy for the built-ins, the
   // declaring plugin's standing for the declared ones. A knob with no reason is active here.
   const dormantOf = (key: string): string | undefined => {
@@ -1477,7 +1470,7 @@ export const configDescribeVerb = run("config describe", async (call) => {
     const broken = chainReasonOf(folder);
     if (broken !== undefined) return broken;
     const own = enableKnobOf(folder.decl);
-    if (own !== undefined && own !== key && effective[own]?.value === 'off') return `${own} = off`;
+    if (own !== undefined && own !== key && !pluginGateOn(effective[own]?.value)) return `${own} = off`;
     return undefined;
   };
   // The disabled knobs this scope's vocabulary carries: named or asked for with `--all`, they join

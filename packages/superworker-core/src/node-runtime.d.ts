@@ -138,33 +138,6 @@ declare module 'node:crypto' {
   export function randomUUID(): string;
 }
 
-declare module 'node:http' {
-  export interface IncomingMessage {
-    readonly statusCode?: number;
-    setEncoding(encoding: 'utf8'): void;
-    on(event: 'data', listener: (chunk: string) => void): void;
-    on(event: 'end', listener: () => void): void;
-  }
-  export interface ClientRequest {
-    on(event: 'timeout', listener: () => void): void;
-    on(event: 'error', listener: (error: Error) => void): void;
-    destroy(error?: Error): void;
-    end(): void;
-  }
-  export function request(
-    options: {
-      host: string;
-      port: number;
-      path: string;
-      method: string;
-      agent: false;
-      headers?: Record<string, string>;
-      timeout?: number;
-    },
-    callback: (res: IncomingMessage) => void,
-  ): ClientRequest;
-}
-
 declare module 'node:os' {
   /** The user home directory of this machine (the default home of the machine-layer setting `<home>/.superworker/config.json`). */
   export function homedir(): string;

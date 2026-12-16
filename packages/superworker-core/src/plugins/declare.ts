@@ -4,6 +4,7 @@ import {
   cellOf,
   declOf,
   defaultFits,
+  enableKnobOf,
   group,
   isKnownAction,
   isKnownKind,
@@ -486,6 +487,68 @@ export function requiresOf(folder: PluginFolder): readonly string[] {
  */
 export function pluginGateOn(value: unknown): boolean {
   return value !== 'off';
+}
+
+/** One break in a plugin's transitive `requires` chain. */
+export interface RequiresBreak {
+  readonly kind: 'missing' | 'broken' | 'off' | 'unreadable';
+  /** The plugin that broke the chain: a parent, or the plugin itself when the walk includes it. */
+  readonly name: string;
+  /** The switch key that was read, for `off` and `unreadable`. */
+  readonly key?: string;
+  /** What reading the switch threw, for `unreadable`. */
+  readonly error?: unknown;
+}
+
+/** The inputs of the shared transitive `requires` walk. */
+export interface RequiresWalkOptions {
+  readonly folders: ReadonlyMap<string, PluginFolder>;
+  /** Reads one plugin's own switch by its key; may throw for an unreadable switch. */
+  readonly knobOf: (key: string) => unknown | Promise<unknown>;
+  /** Whether the plugin the walk starts from is judged too (its declaration and its own switch). */
+  readonly includeSelf?: boolean;
+}
+
+/**
+ * The one transitive `requires` walk: the visited set ends a hand-written cycle after one pass, and
+ * every visited folder must be installed, usable, and on through its own `enable_knob` read by the
+ * caller's `knobOf` and judged by `pluginGateOn`. An absent or broken parent is a break, not a
+ * warning; the caller decides what a break means for its question.
+ */
+export async function requiresBreakOf(
+  folder: PluginFolder,
+  options: RequiresWalkOptions,
+): Promise<RequiresBreak | undefined> {
+  const judge = async (name: string, candidate: PluginFolder): Promise<RequiresBreak | undefined> => {
+    if (!usable(candidate)) return { kind: 'broken', name };
+    const key = enableKnobOf(candidate.decl!);
+    if (key === undefined) return undefined;
+    let value: unknown;
+    try {
+      value = await options.knobOf(key);
+    } catch (error) {
+      return { kind: 'unreadable', name, key, error };
+    }
+    if (!pluginGateOn(value)) return { kind: 'off', name, key };
+    return undefined;
+  };
+  const visited = new Set<string>([folder.name]);
+  if (options.includeSelf === true) {
+    const own = await judge(folder.name, folder);
+    if (own !== undefined) return own;
+  }
+  const pending = [...requiresOf(folder)];
+  while (pending.length > 0) {
+    const name = pending.pop()!;
+    if (visited.has(name)) continue;
+    visited.add(name);
+    const parent = options.folders.get(name);
+    if (parent === undefined) return { kind: 'missing', name };
+    const broken = await judge(name, parent);
+    if (broken !== undefined) return broken;
+    pending.push(...requiresOf(parent));
+  }
+  return undefined;
 }
 
 function claimedNames(

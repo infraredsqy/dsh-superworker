@@ -2,7 +2,7 @@ import type { NormalizedOffer, PluginContext, PluginFolder, PluginTiming } from 
 import type { PluginAssembly } from './assembly';
 import { isJsonObject } from '../fs-helpers';
 import { warnLine } from './context';
-import { pluginGateOn, requiresOf, usable } from './declare';
+import { pluginGateOn, requiresBreakOf, usable } from './declare';
 import { doorOf, doorWarningLine, noDoor, noneThisRound } from './doors';
 import { implOf } from './scan';
 
@@ -58,28 +58,15 @@ async function dependenciesHold(
   ctx: PluginContext,
   warnings: string[],
 ): Promise<boolean> {
-  const visited = new Set<string>([folder.name]);
-  const pending = [...requiresOf(folder)];
-  while (pending.length > 0) {
-    const name = pending.pop()!;
-    if (visited.has(name)) continue;
-    visited.add(name);
-    const parent = byName.get(name);
-    if (parent === undefined) return false;
-    if (!usable(parent)) return false;
-    pending.push(...requiresOf(parent));
-    const parentKey = (parent.decl as Record<string, unknown> | null)?.enable_knob;
-    if (typeof parentKey !== 'string' || parentKey === '') continue;
-    let value: unknown;
-    try {
-      value = await ctx.knob(parentKey);
-    } catch (error) {
-      warnings.push(warnLine(folder.name, `could not read its parent's switch ${JSON.stringify(parentKey)}`, error));
-      return false;
-    }
-    if (!pluginGateOn(value)) return false;
+  const broken = await requiresBreakOf(folder, {
+    folders: byName,
+    knobOf: (key) => ctx.knob(key),
+  });
+  if (broken === undefined) return true;
+  if (broken.kind === 'unreadable') {
+    warnings.push(warnLine(folder.name, `could not read its parent's switch ${JSON.stringify(broken.key)}`, broken.error));
   }
-  return true;
+  return false;
 }
 
 /** Turn a shape-valid offer into the host's internal shape; one wrong cell spends this plugin's round (one warning). */

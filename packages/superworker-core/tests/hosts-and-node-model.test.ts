@@ -1,13 +1,12 @@
-import { createServer, type Server } from 'node:http';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { globalDoorPath, globalDoorsDir } from '../src/index';
+import type { HostsProbe, ProbedHost } from '../src/hosts/types';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
-import { discoverOnlineHosts } from '../src/words/hosts';
 import { makeLab } from './helpers/plugin-lab';
 
 describe('node-level opaque model resolution', () => {
@@ -107,320 +106,102 @@ describe('node-level opaque model resolution', () => {
   });
 });
 
-/** Pin the discovery switches for one case and put every value back afterwards. */
-function pinDiscoveryEnv(fakeHome: string): () => void {
-  const pinned = [
-    'HOME',
-    'USERPROFILE',
-    'DSH_HOME',
-    'SW_DOORS_DIR',
-    'SW_DSH_DOORS_DIR',
-    'SW_DSH_DOOR_FILE',
-    'SW_SIDECAR_DISCOVERY_FILE',
-  ] as const;
-  const saved = new Map(pinned.map((name) => [name, process.env[name]]));
-  for (const name of pinned) delete process.env[name];
-  process.env.DSH_HOME = join(fakeHome, '.dsh');
-  return () => {
-    for (const [name, held] of saved) {
-      if (held === undefined) delete process.env[name];
-      else process.env[name] = held;
-    }
-  };
-}
-
-/** One fake door's listener: `/health` self-description, plus `/models` when the case wants it. */
-async function startHost(
-  host: string,
-  options: {
-    readonly defaultModel: string | null;
-    readonly modelFormat?: string;
-    readonly capabilities?: readonly string[];
-    readonly requireExplicitModel?: boolean;
-    readonly models?: { readonly body: Record<string, unknown> } | { readonly status: number };
-    readonly token: string;
+/** One synthetic online host that exists in no door directory on disk. */
+const SYNTHETIC_HOST: ProbedHost = {
+  capability: {
+    host: 'seam-host',
+    pid: 4242,
+    port: 45999,
+    modelFormat: '<vendor>/<model>',
+    defaultModel: 'seam/default',
+    capabilities: ['models'],
+    requireExplicitModel: false,
   },
-): Promise<{ server: Server; port: number; hits: { health: number; models: number } }> {
-  const hits = { health: 0, models: 0 };
-  const server = createServer((req, res) => {
-    if (req.headers.authorization !== `Bearer ${options.token}`) {
-      res.writeHead(401).end();
-      return;
-    }
-    if (req.url === '/health') {
-      hits.health += 1;
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          ok: true,
-          pid: process.pid,
-          host,
-          modelFormat: options.modelFormat,
-          defaultModel: options.defaultModel,
-          ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }),
-          ...(options.requireExplicitModel === undefined ? {} : { requireExplicitModel: options.requireExplicitModel }),
-        }),
-      );
-      return;
-    }
-    if (req.url === '/models' && options.models !== undefined) {
-      hits.models += 1;
-      const models = options.models;
-      if ('status' in models) {
-        res.writeHead(models.status).end();
-        return;
-      }
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(models.body));
-      return;
-    }
-    res.writeHead(404).end();
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  return { server, port: (server.address() as { port: number }).port, hits };
-}
+  token: 'seam-token',
+  address: '127.0.0.1',
+  startedAt: '2026-01-01T00:00:00Z',
+};
 
-function writeDoor(file: string, record: Record<string, unknown>): void {
-  writeFileSync(file, JSON.stringify(record));
-}
-
-describe('unified host-door discovery', () => {
-  it('scans the unified directory for any host, folds legacy double-writes, and reads /health only', async () => {
-    const fakeHome = join(tmpdir(), `sw-hosts-test-${Date.now()}-${Math.random().toString(16).slice(2)}`);
-    const restoreEnv = pinDiscoveryEnv(fakeHome);
-    const doorsDir = globalDoorsDir(fakeHome);
-    const dshLegacyDir = join(fakeHome, '.dsh', 'superworker', 'doors');
-    const agDir = join(fakeHome, '.gemini', 'antigravity', 'plugin_data', 'antigravity-superworker');
-    mkdirSync(doorsDir, { recursive: true });
-    mkdirSync(dshLegacyDir, { recursive: true });
-    mkdirSync(agDir, { recursive: true });
-
-    const zcodeToken = 'zcode-token-1234567890abcdef';
-    const dshToken = 'dsh-token-1234567890abcdef';
-    const agToken = 'ag-token-1234567890abcdef';
-    const zcode = await startHost('zcode', {
-      token: zcodeToken,
-      defaultModel: 'zed',
-      modelFormat: '<model id>',
-      requireExplicitModel: false,
-      models: { status: 404 },
-    });
-    const dsh = await startHost('dsh', {
-      token: dshToken,
-      defaultModel: 'zhipu/glm-5.3-flash',
-      modelFormat: '<provider>/<model>',
-      capabilities: ['models'],
-      requireExplicitModel: true,
-      models: {
-        body: {
-          ok: true,
-          protocolVersion: '1',
-          host: 'dsh',
-          defaultModel: { id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash' },
-          models: [{ id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash', group: 'Zhipu' }],
-          complete: true,
-        },
+describe('hosts word answers through the injected WordsIO.hostsProbe seam', () => {
+  it('lists what the injected probe discovers, not what is on disk', async () => {
+    const fakeHome = join(tmpdir(), `sw-hosts-seam-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    let discoverCalls = 0;
+    const probe: HostsProbe = {
+      discover: async () => {
+        discoverCalls += 1;
+        return [SYNTHETIC_HOST];
       },
-    });
-    const ag = await startHost('antigravity', {
-      token: agToken,
-      defaultModel: null,
-      modelFormat: '<model_id | flash_lite | flash | pro>',
-    });
-
+      fetchModels: async () => {
+        throw new Error('fetchModels must not be called for a plain hosts listing');
+      },
+    };
     try {
-      writeDoor(join(doorsDir, `zcode-${process.pid}.json`), {
-        kind: 'superworker-door',
-        protocolVersion: '1',
-        host: 'zcode',
-        pid: process.pid,
-        address: '127.0.0.1',
-        port: zcode.port,
-        token: zcodeToken,
-        startedAt: '2026-12-15T00:00:00Z',
-      });
-      writeDoor(join(doorsDir, `dsh-${process.pid}.json`), {
-        kind: 'superworker-door',
-        protocolVersion: '1',
-        host: 'dsh',
-        pid: process.pid,
-        address: '127.0.0.1',
-        port: dsh.port,
-        token: dshToken,
-        startedAt: '2026-12-15T00:00:01Z',
-      });
-      /* The same DSH door written to the legacy location: one pid, one port, one token — folded once. */
-      writeDoor(join(dshLegacyDir, `${process.pid}.json`), {
-        kind: 'superworker-dsh-door',
-        protocolVersion: '1',
-        pid: process.pid,
-        host: '127.0.0.1',
-        port: dsh.port,
-        token: dshToken,
-        startedAt: '2026-12-15T00:00:01Z',
-      });
-      writeDoor(join(agDir, 'sidecar-discovery.json'), {
-        kind: 'superworker-sidecar',
-        protocolVersion: '1',
-        pid: process.pid,
-        port: ag.port,
-        host: '127.0.0.1',
-        token: agToken,
-        startedAt: '2026-12-15T00:00:02Z',
-      });
-      /* A stranger's residue in the unified directory is skipped, never guessed at. */
-      writeDoor(join(doorsDir, 'broken.json'), { kind: 'superworker-door', pid: process.pid });
+      const result = await answer(['hosts', '--json'], { root: fakeHome, homeDir: fakeHome, hostsProbe: probe });
+      expect(result.code).toBe(0);
+      expect(discoverCalls).toBe(1);
+      expect(JSON.parse(result.stdout)).toEqual({ hosts: [SYNTHETIC_HOST.capability] });
 
-      const jsonRes = await answer(['hosts', '--json'], { root: fakeHome, homeDir: fakeHome });
-      expect(jsonRes.code).toBe(0);
-      const parsed = JSON.parse(jsonRes.stdout) as { hosts: Array<Record<string, unknown>> };
-      expect(parsed.hosts).toHaveLength(3);
-      expect(parsed.hosts.filter((h) => h['host'] === 'dsh')).toHaveLength(1);
-      expect(parsed.hosts.find((h) => h['host'] === 'zcode')).toMatchObject({
-        host: 'zcode',
-        port: zcode.port,
-        modelFormat: '<model id>',
-        defaultModel: 'zed',
-        requireExplicitModel: false,
-      });
-      expect(parsed.hosts.find((h) => h['host'] === 'dsh')).toMatchObject({
-        host: 'dsh',
-        port: dsh.port,
-        modelFormat: '<provider>/<model>',
-        defaultModel: 'zhipu/glm-5.3-flash',
-        capabilities: ['models'],
-        requireExplicitModel: true,
-      });
-      expect(parsed.hosts.find((h) => h['host'] === 'antigravity')).toMatchObject({
-        host: 'antigravity',
-        port: ag.port,
-        defaultModel: null,
-      });
-      expect(zcode.hits.models + dsh.hits.models + ag.hits.models).toBe(0);
-
-      const textRes = await answer(['hosts'], { root: fakeHome, homeDir: fakeHome });
-      expect(textRes.code).toBe(0);
-      expect(textRes.stdout).toContain('Online hosts:');
-      expect(textRes.stdout).toContain('requireExplicitModel: true');
-      expect(zcode.hits.models + dsh.hits.models + ag.hits.models).toBe(0);
+      const text = await answer(['hosts'], { root: fakeHome, homeDir: fakeHome, hostsProbe: probe });
+      expect(text.code).toBe(0);
+      expect(text.stdout).toContain('Online hosts:');
+      expect(text.stdout).toContain('  seam-host  (pid 4242, port 45999)');
+      expect(discoverCalls).toBe(2);
     } finally {
-      zcode.server.close();
-      dsh.server.close();
-      ag.server.close();
-      restoreEnv();
       rmSync(fakeHome, { recursive: true, force: true });
     }
   });
-});
 
-describe('targeted host model discovery', () => {
-  it('queries only the named host and degrades when that host lacks /models', async () => {
-    const fakeHome = join(tmpdir(), `sw-hosts-models-test-${Date.now()}-${Math.random().toString(16).slice(2)}`);
-    const restoreEnv = pinDiscoveryEnv(fakeHome);
-    const doorsDir = globalDoorsDir(fakeHome);
-    mkdirSync(doorsDir, { recursive: true });
-
-    const zcodeToken = 'zcode-token-1234567890abcdef';
-    const dshToken = 'dsh-token-1234567890abcdef';
-    const zcode = await startHost('zcode', {
-      token: zcodeToken,
-      defaultModel: 'zed',
-      modelFormat: '<model id>',
-      models: { status: 404 },
-    });
-    let dshComplete = true;
-    const dsh = await startHost('dsh', {
-      token: dshToken,
-      defaultModel: 'zhipu/glm-5.3-flash',
-      modelFormat: '<provider>/<model>',
-      capabilities: ['models'],
-      requireExplicitModel: true,
-      models: {
-        get body() {
-          return {
-            ok: true,
-            protocolVersion: '1',
-            host: 'dsh',
-            defaultModel: { id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash' },
-            models: [{ id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash', group: 'Zhipu' }],
-            complete: dshComplete,
-          };
-        },
+  it('reads the synthetic model list from the injected probe for --models', async () => {
+    const fakeHome = join(tmpdir(), `sw-hosts-seam-models-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    const calls: string[] = [];
+    const reading = {
+      host: 'seam-host',
+      supported: true,
+      defaultModel: { id: 'seam/default', label: 'Seam Default' },
+      models: [{ id: 'seam-model', label: 'Seam Model', group: 'Seam' }],
+      complete: true,
+      modelFormat: '<vendor>/<model>',
+      requireExplicitModel: false,
+    };
+    const probe: HostsProbe = {
+      discover: async (homeDir?: string) => {
+        calls.push(`discover:${homeDir ?? ''}`);
+        return [SYNTHETIC_HOST];
       },
-    });
-
+      fetchModels: async (host: ProbedHost) => {
+        calls.push(`fetchModels:${host.capability.host}`);
+        return reading;
+      },
+    };
     try {
-      writeDoor(join(doorsDir, `zcode-${process.pid}.json`), {
-        kind: 'superworker-door',
-        protocolVersion: '1',
-        host: 'zcode',
-        pid: process.pid,
-        address: '127.0.0.1',
-        port: zcode.port,
-        token: zcodeToken,
-        startedAt: '2026-12-15T00:00:00Z',
+      const result = await answer(['hosts', '--models', 'seam-host', '--json'], {
+        root: fakeHome,
+        homeDir: fakeHome,
+        hostsProbe: probe,
       });
-      writeDoor(join(doorsDir, `dsh-${process.pid}.json`), {
-        kind: 'superworker-door',
-        protocolVersion: '1',
-        host: 'dsh',
-        pid: process.pid,
-        address: '127.0.0.1',
-        port: dsh.port,
-        token: dshToken,
-        startedAt: '2026-12-15T00:00:01Z',
-      });
-
-      const targeted = await answer(['hosts', '--models', 'dsh', '--json'], { root: fakeHome, homeDir: fakeHome });
-      expect(targeted.code).toBe(0);
-      const parsed = JSON.parse(targeted.stdout) as {
-        hosts: Array<Record<string, unknown>>;
-        models: Record<string, unknown>;
-      };
-      expect(parsed.hosts).toHaveLength(1);
-      expect(parsed.hosts[0]).toMatchObject({ host: 'dsh', requireExplicitModel: true });
-      expect(parsed.models).toMatchObject({
-        host: 'dsh',
-        supported: true,
-        defaultModel: { id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash' },
-        models: [{ id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash', group: 'Zhipu' }],
-        complete: true,
-      });
-      expect(dsh.hits.models).toBe(1);
-      expect(zcode.hits.models).toBe(0);
-
-      dshComplete = false;
-      const incomplete = await answer(['hosts', '--models', 'dsh', '--json'], { root: fakeHome, homeDir: fakeHome });
-      expect((JSON.parse(incomplete.stdout) as { models: Record<string, unknown> }).models).toMatchObject({
-        supported: true,
-        complete: false,
-      });
-
-      const degraded = await answer(['hosts', '--models', 'zcode', '--json'], { root: fakeHome, homeDir: fakeHome });
-      expect(degraded.code).toBe(0);
-      expect((JSON.parse(degraded.stdout) as { models: Record<string, unknown> }).models).toMatchObject({
-        host: 'zcode',
-        supported: false,
-        complete: false,
-        defaultModel: { id: 'zed', label: 'zed' },
-        modelFormat: '<model id>',
-        models: [],
-      });
-      expect(zcode.hits.models).toBe(1);
-
-      const degradedText = await answer(['hosts', '--models', 'zcode'], { root: fakeHome, homeDir: fakeHome });
-      expect(degradedText.code).toBe(0);
-      expect(degradedText.stdout).toContain('unavailable');
-      expect(degradedText.stdout).toContain('modelFormat: <model id>');
-      expect(degradedText.stdout).toContain('zed');
-
-      const missing = await answer(['hosts', '--models', 'nope', '--json'], { root: fakeHome, homeDir: fakeHome });
-      expect(missing.code).toBe(0);
-      expect(JSON.parse(missing.stdout)).toEqual({ hosts: [], models: null });
+      expect(result.code).toBe(0);
+      expect(calls).toEqual([`discover:${fakeHome}`, 'fetchModels:seam-host']);
+      expect(JSON.parse(result.stdout)).toEqual({ hosts: [SYNTHETIC_HOST.capability], models: reading });
     } finally {
-      zcode.server.close();
-      dsh.server.close();
-      restoreEnv();
+      rmSync(fakeHome, { recursive: true, force: true });
+    }
+  });
+
+  it('discovers no host when no probe is injected', async () => {
+    const fakeHome = join(tmpdir(), `sw-hosts-no-probe-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    try {
+      const json = await answer(['hosts', '--json'], { root: fakeHome, homeDir: fakeHome });
+      expect(json.code).toBe(0);
+      expect(JSON.parse(json.stdout)).toEqual({ hosts: [] });
+
+      const text = await answer(['hosts'], { root: fakeHome, homeDir: fakeHome });
+      expect(text.code).toBe(0);
+      expect(text.stdout).toContain('no online superworker hosts discovered on this machine.');
+
+      const models = await answer(['hosts', '--models', 'seam-host', '--json'], { root: fakeHome, homeDir: fakeHome });
+      expect(models.code).toBe(0);
+      expect(JSON.parse(models.stdout)).toEqual({ hosts: [], models: null });
+    } finally {
       rmSync(fakeHome, { recursive: true, force: true });
     }
   });
@@ -452,54 +233,6 @@ describe('unified door directory resolution', () => {
         else process.env[name] = value;
       }
       rmSync(fakeHome, { recursive: true, force: true });
-    }
-  });
-
-  it('discoverOnlineHosts honors custom env SW_DOORS_DIR and SUPERWORKER_HOME_DIR', async () => {
-    const fakeRoot = join(tmpdir(), `sw-custom-env-doors-${Date.now()}-${Math.random().toString(16).slice(2)}`);
-    const customDoorsDir = join(fakeRoot, 'custom-doors');
-    const customHome = join(fakeRoot, 'custom-home');
-    const homeDoorsDir = join(customHome, '.superworker', 'doors');
-    mkdirSync(customDoorsDir, { recursive: true });
-    mkdirSync(homeDoorsDir, { recursive: true });
-    const token = 'custom-env-token-1234567890';
-    const hostA = await startHost('host-a', { token });
-    const hostB = await startHost('host-b', { token });
-    try {
-      writeDoor(join(customDoorsDir, 'host-a.json'), {
-        kind: 'superworker-door',
-        protocolVersion: '1',
-        host: 'host-a',
-        pid: process.pid,
-        address: '127.0.0.1',
-        port: hostA.port,
-        token,
-        startedAt: '2026-12-15T00:00:01Z',
-      });
-      writeDoor(join(homeDoorsDir, 'host-b.json'), {
-        kind: 'superworker-door',
-        protocolVersion: '1',
-        host: 'host-b',
-        pid: process.pid,
-        address: '127.0.0.1',
-        port: hostB.port,
-        token,
-        startedAt: '2026-12-15T00:00:02Z',
-      });
-
-      const fromDedicated = await discoverOnlineHosts(fakeRoot, { SW_DOORS_DIR: customDoorsDir });
-      expect(fromDedicated.map((h) => h.host)).toEqual(['host-a']);
-
-      const fromHome = await discoverOnlineHosts(undefined, {
-        HOME: fakeRoot,
-        USERPROFILE: fakeRoot,
-        SUPERWORKER_HOME_DIR: customHome,
-      });
-      expect(fromHome.map((h) => h.host)).toEqual(['host-b']);
-    } finally {
-      hostA.server.close();
-      hostB.server.close();
-      rmSync(fakeRoot, { recursive: true, force: true });
     }
   });
 

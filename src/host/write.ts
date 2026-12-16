@@ -16,6 +16,7 @@
 import { answer, STARTER_PRESETS, STARTER_PRESET_NAMES, type Executor, type HostPreflightProbe, type StarterPresetName, type WordsIO } from 'superworker-core'
 import type { RecordOutcome } from './failure.ts'
 import { hostGitRunner } from './git.ts'
+import { hostsProbe } from './hosts-probe.ts'
 import { DEFAULT_LANGUAGE, shippedPackageRoot, shippedPluginsDir } from './skill-paths.ts'
 
 /**
@@ -45,6 +46,7 @@ export function answerHandleOf(
     language: DEFAULT_LANGUAGE,
     drivingHost: 'dsh',
     git: hostGitRunner(),
+    hostsProbe,
     ...(opener === undefined ? {} : { executor: opener.executor, openerAvailable: true }),
     ...(disabledPlugins !== undefined && disabledPlugins.length > 0 ? { disabledPlugins } : {}),
     ...(preflightHost === undefined ? {} : { preflightHost }),

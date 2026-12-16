@@ -44,6 +44,13 @@ const FORBIDDEN_CALLS = [/\bspawn\s*\(/, /\bchild_process\b/];
  * invisible; that is why this is checked against the raw text together with `FORBIDDEN_CALLS`.
  */
 const FORBIDDEN_KEYED_CALLS = [/\[\s*['"]spawn['"]\s*\]/i];
+/**
+ * The engine source tree opens no socket: host discovery and every loopback probe live in the host
+ * half and reach the words layer only through the injected `WordsIO.hostsProbe` seam. Neither a
+ * network built-in import nor a direct request call may appear in `src/`.
+ */
+const NETWORK_MODULES = new Set(['node:http', 'node:https', 'node:http2', 'node:net', 'node:tls', 'node:dgram', 'node:dns']);
+const FORBIDDEN_NETWORK_CALLS = [/\bfetch\s*\(/, /\bhttps?\.(?:request|get)\s*\(/, /\bnew\s+WebSocket\s*\(/];
 
 /** What the text looks like with string literals stripped: single quotes, double quotes and template strings (with `${}`) all fold into empty strings. */
 function withoutStringLiterals(text: string): string {
@@ -87,6 +94,26 @@ describe('src content guard', () => {
       for (const m of text.matchAll(/import\s+['"]([^'"]+)['"]/g)) {
         const spec = m[1]!;
         if (!spec.startsWith('.') && !spec.startsWith('node:')) offenders.push(`${file}: import '${spec}'`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('src imports no network module and makes no network request', () => {
+    const offenders: string[] = [];
+    for (const file of srcFiles) {
+      const text = readFileSync(file, 'utf8');
+      for (const m of text.matchAll(/(?:from|import)\s+['"]([^'"]+)['"]/g)) {
+        const spec = m[1]!;
+        if (NETWORK_MODULES.has(spec)) offenders.push(`${file}: imports network module ${spec}`);
+      }
+      for (const m of text.matchAll(/import\s*\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+        const spec = m[1]!;
+        if (NETWORK_MODULES.has(spec)) offenders.push(`${file}: dynamically imports network module ${spec}`);
+      }
+      const code = withoutStringLiterals(text);
+      for (const pattern of FORBIDDEN_NETWORK_CALLS) {
+        if (pattern.test(code)) offenders.push(`${file}: contains network call shape ${pattern}`);
       }
     }
     expect(offenders).toEqual([]);
