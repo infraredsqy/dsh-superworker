@@ -28,7 +28,7 @@ import { canonicalRootOf, workspaceRootOf } from '../src/host/seams.ts'
 import { executorOf, openConsultSession, openNodeSession } from '../src/host/executor.ts'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { ASSEMBLE_EVENT, INSTRUCTION_CONTEXT_NAME, installInstructionContext, markSuperworkerVerbRun } from '../src/host/instruction-context.ts'
-import { advanceLine, dispatchCell } from '../src/host/relay.ts'
+import { dispatchCell, installRelay } from '../src/host/relay.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { defineSuperworkerTool } from '../src/host/tool.ts'
 import { offersTool } from '../src/host/wake.ts'
@@ -37,6 +37,7 @@ import { pinHome } from './helpers/env.mjs'
 import { makeWorktreeRig } from './helpers/git.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { layRecordTree } from './helpers/record-layout.mjs'
+import { until } from './helpers/wait.mjs'
 import { absentError, readPage } from './helpers/workspace-files-port.mjs'
 
 /* The engine reads this machine's layer during dispatch preparation, and the opener reads the
@@ -60,10 +61,23 @@ async function rigRecord() {
   await open(root).ledger.init()
   layRecordTree(root, {
     layout: false,
-    nodes: { 'n-1': { status: 'todo', title: 'first', mode: 'auto', dependencies: [] } },
+    nodes: {
+      'n-1': { status: 'todo', title: 'first', mode: 'auto', dependencies: [] },
+      'n-2': { status: 'todo', title: 'next', mode: 'auto', dependencies: [] },
+    },
     cycles: [{ id: 'c-1', holding: [{ id: 'n-1', since: '2026-10-18T00:00:00Z' }], path: [] }],
   })
   return root
+}
+
+/** Settle the close the way the record carries it: the closed cell delivered and the next one pinned in hand. */
+function settleClose(root, closed, next) {
+  const ideas = JSON.parse(readFileSync(join(root, '.superworker', 'ideas.json'), 'utf8'))
+  ideas.nodes[closed].status = 'completed'
+  writeFileSync(join(root, '.superworker', 'ideas.json'), JSON.stringify(ideas))
+  const state = JSON.parse(readFileSync(join(root, '.superworker', 'state.json'), 'utf8'))
+  state.cycles[0].holding = [{ id: next, since: '2026-10-18T00:01:00Z' }]
+  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify(state))
 }
 
 /** One root, one second spelling of it: a directory junction, the shape a symlinked home or a short (8.3) name puts in front of this half. */
@@ -708,11 +722,6 @@ test('An unnamed call at the handing doors: the empty root, refused, and nothing
     assert.equal(dispatched.code, 'dispatch-refused', dispatched.detail)
     assert.equal(agents.created.length, 0, 'an unnamed dispatch opened a session in a workspace nobody named')
 
-    const advanced = await advanceLine(fake.ctx, SESSION, '', 'c-1')
-    assert.equal(advanced.ok, false, 'an advance with no named root must be refused')
-    assert.equal(advanced.code, 'dispatch-refused', advanced.detail)
-    assert.equal(agents.created.length, 0, 'an unnamed advance opened a session')
-
     const opened = await openNodeSession(fake.ctx, SESSION, '', 'c-1', 'n-1')
     assert.equal(opened.ok, false, 'an open with no named root must be refused')
     assert.equal(opened.code, 'prompt-missing', JSON.stringify(opened))
@@ -761,12 +770,12 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
 })
 
 /**
- * Every root a door can be handed, answered by that door itself — one table, four doors, eleven
- * shapes. The criterion is one sentence for the whole half: **a name is a non-empty string**, and
- * every door reads it at the one seam. A value of any other type is not a name, so the order moves on
- * to `cwd` and the session side exactly as it does for `''`. A door that was handed its root
- * unconditionally (`dispatchCell`, `advanceLine`, `openNodeSession`) states that by taking the value
- * as it came; the panel's own boundary refuses the wire's non-strings before any of them sees one
+ * Every root a handing door can be given, answered by that door itself — one table, four doors,
+ * eleven shapes. The criterion is one sentence for the whole half: **a name is a non-empty string**,
+ * and every door reads it at the one seam. A value of any other type is not a name, so the order
+ * moves on to `cwd` and the session side exactly as it does for `''`. A door that was handed its
+ * root unconditionally (`dispatchCell`, `openNodeSession`) states that by taking the value as it
+ * came; the panel's own boundary refuses the wire's non-strings before any of them sees one
  * (`root-not-string`, pinned by the panel-endpoint case below).
  *
  * The table is exhaustive over **shapes**, not over the values a reviewer happened to try:
@@ -785,10 +794,13 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
  * - `named-missing` — a real path that does not exist: there and not a directory, which is the last
  *   shape a resolver, not a name test, has to refuse.
  *
- * Each cell is answered by the door it names — `dispatchCell`, `advanceLine`, `openNodeSession`,
+ * Each cell is answered by the door it names — `dispatchCell`, `judge`, `openNodeSession`,
  * `openConsultSession` — and judged on three readings that are the door's own answers: the code it
  * refused with, the cwd of every session it minted, and whether a claim landed. A literal written
  * here instead of a door's answer would be a value no door ever answered, and would pin nothing.
+ * The `judge` column is the normal continuation path: the dispatch opens the first leg and remembers
+ * its root, the line is settled to the next cell, and a `turn/end` lets the relay's judge carry the
+ * second leg at that same root.
  *
  * The session's own workspace is a **second record tree** — one that really can be opened in and really
  * can have a claim landed on it — while the root handed to the door is the first. That is what makes
@@ -804,9 +816,10 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
  *
  * Two things a reader should not misread:
  *
- * - `dispatchCell`/`advanceLine`/`openNodeSession` refuse every shape but a real root — they were
- *   handed the value unconditionally and the engine or the prompt read refused it, so it is the same
- *   answer for a value of any type;
+ * - `dispatchCell`/`openNodeSession` refuse every shape but a real root — they were handed the value
+ *   unconditionally and the engine or the prompt read refused it, so it is the same answer for a
+ *   value of any type; the `judge` column follows the dispatch's answer, and a shape it refused
+ *   never reaches the judge;
  * - `openConsultSession` is the one door with a fallback of its own, and its column therefore has
  *   two kinds of answer: a **string** is a name (a real one opens at it, and `''` is that door's own
  *   "this session's own workspace"), while **every non-string** — `['x']` and `[]` alike, anything
@@ -815,7 +828,7 @@ test('The wake door reads the step\'s own cwd before any service: two agents, on
  *   door refuses a root that is not there at all rather than opening a session on a tree nobody
  *   named.
  */
-test('The root shapes, at every handing door: one table, and each cell is the door\'s own answer', async () => {
+test('The root shapes, at every handing door and the judge path: one table, and each cell is the door\'s own answer', async () => {
   /** The eleven shapes, as what the caller hands over: two spellings of a real root, three tail spellings of one, the two arrays, and the ways of not naming a directory. */
   const SHAPES = {
     'named-real': (rigged) => rigged.named,
@@ -831,34 +844,62 @@ test('The root shapes, at every handing door: one table, and each cell is the do
     'named-missing': (rigged) => join(dirname(rigged.named), 'superworker-parity-does-not-exist'),
   }
   const DOORS = {
-    dispatchCell: (handed) => (ctx) => dispatchCell(ctx, SESSION, handed, 'c-1', 'n-1'),
-    advanceLine: (handed) => (ctx) => advanceLine(ctx, SESSION, handed, 'c-1'),
-    openNodeSession: (handed) => (ctx) => openNodeSession(ctx, SESSION, handed, 'c-1', 'n-1'),
-    openConsultSession: (handed) => (ctx) => openConsultSession(ctx, SESSION, handed),
+    dispatchCell: {
+      claimNode: 'n-1',
+      call: (handed) => (ctx) => dispatchCell(ctx, SESSION, handed, 'c-1', 'n-1'),
+    },
+    judge: {
+      claimNode: 'n-2',
+      call: (handed) => async (ctx, { named, agents, events, warnings }) => {
+        const installOff = installRelay(ctx)
+        try {
+          const first = await dispatchCell(ctx, SESSION, handed, 'c-1', 'n-1')
+          if (!first.ok) return first
+          settleClose(named, 'n-1', 'n-2')
+          events.emit('session/event', { id: first.session }, { type: 'turn/end' })
+          await until(
+            () => agents.created.length >= 2 && existsSync(claimPath(named, 'c-1', 'n-2')),
+            'the judge carries the next leg and its claim at the root the dispatch remembered',
+            warnings,
+          )
+          return { ok: true, session: agents.created[1].options.sessionId }
+        } finally {
+          installOff()
+        }
+      },
+    },
+    openNodeSession: {
+      claimNode: 'n-1',
+      call: (handed) => (ctx) => openNodeSession(ctx, SESSION, handed, 'c-1', 'n-1'),
+    },
+    openConsultSession: {
+      claimNode: 'n-1',
+      call: (handed) => (ctx) => openConsultSession(ctx, SESSION, handed),
+    },
   }
   /** What each shape answers at each door: the table this case pins. */
   const EXPECTED = {
     'named-real': {
       dispatchCell: { answer: 'ok', minted: ['named'], claim: 'named' },
-      advanceLine: { answer: 'ok', minted: ['named'], claim: 'named' },
+      judge: { answer: 'ok', minted: ['named', 'named'], claim: 'named' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'ok', minted: ['named'], claim: 'none' },
     },
     'named-alias': {
       dispatchCell: { answer: 'ok', minted: ['named'], claim: 'named' },
-      advanceLine: { answer: 'ok', minted: ['named'], claim: 'named' },
+      judge: { answer: 'ok', minted: ['named', 'named'], claim: 'named' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'ok', minted: ['named'], claim: 'none' },
     },
     empty: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
+      judge: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'ok', minted: ['session'], claim: 'none' },
     },
     null: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
+      judge: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
@@ -866,20 +907,20 @@ test('The root shapes, at every handing door: one table, and each cell is the do
      * answers it as it answers a value that names nothing. */
     'array-1': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
+      judge: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     /* The control: a length of zero is no name either, and it answers exactly as `array-1` does. */
     'array-0': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
+      judge: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'refused:open-failed', minted: [], claim: 'none' },
     },
     whitespace: {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
+      judge: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'ok', minted: ['<string:   >'], claim: 'none' },
     },
@@ -887,19 +928,19 @@ test('The root shapes, at every handing door: one table, and each cell is the do
      * answers exactly what it answers for `named-real`. */
     'named-trailing-slash': {
       dispatchCell: { answer: 'ok', minted: ['named'], claim: 'named' },
-      advanceLine: { answer: 'ok', minted: ['named'], claim: 'named' },
+      judge: { answer: 'ok', minted: ['named', 'named'], claim: 'named' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'ok', minted: ['named'], claim: 'none' },
     },
     'named-dot': {
       dispatchCell: { answer: 'ok', minted: ['named'], claim: 'named' },
-      advanceLine: { answer: 'ok', minted: ['named'], claim: 'named' },
+      judge: { answer: 'ok', minted: ['named', 'named'], claim: 'named' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'ok', minted: ['named'], claim: 'none' },
     },
     'named-parent': {
       dispatchCell: { answer: 'ok', minted: ['named'], claim: 'named' },
-      advanceLine: { answer: 'ok', minted: ['named'], claim: 'named' },
+      judge: { answer: 'ok', minted: ['named', 'named'], claim: 'named' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'ok', minted: ['named'], claim: 'none' },
     },
@@ -907,14 +948,14 @@ test('The root shapes, at every handing door: one table, and each cell is the do
      * at whatever it was handed. */
     'named-missing': {
       dispatchCell: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
-      advanceLine: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
+      judge: { answer: 'refused:dispatch-refused', minted: [], claim: 'none' },
       openNodeSession: { answer: 'refused:prompt-missing', minted: [], claim: 'none' },
       openConsultSession: { answer: 'ok', minted: ['<string:<other>>'], claim: 'none' },
     },
   }
 
   for (const [shape, handedOf] of Object.entries(SHAPES)) {
-    for (const [door, callOf] of Object.entries(DOORS)) {
+    for (const [door, { claimNode, call: callOf }] of Object.entries(DOORS)) {
       /* One rig per cell: two record trees — the one the caller names and the one the session sits in
        * — plus a junction spelling of the first. A shared rig would let one cell's claim or session be
        * read as the next one's. */
@@ -942,11 +983,11 @@ test('The root shapes, at every handing door: one table, and each cell is the do
       const where = (value) => (value === named ? 'named' : value === alias ? 'alias' : value === own ? 'session'
         : `<string:${value === '   ' ? value : '<other>'}>`)
       try {
-        const outcome = await callOf(handedOf({ named, alias }))(fake.ctx)
+        const outcome = await callOf(handedOf({ named, alias }))(fake.ctx, { named, own, agents, events: fake.events, warnings: fake.warnings })
         const answered = {
           answer: outcome.ok ? 'ok' : `refused:${outcome.code}`,
           minted: agents.created.map((record) => where(record.options.meta.cwd)),
-          claim: existsSync(claimPath(named, 'c-1', 'n-1')) ? 'named' : existsSync(claimPath(own, 'c-1', 'n-1')) ? 'session' : 'none',
+          claim: existsSync(claimPath(named, 'c-1', claimNode)) ? 'named' : existsSync(claimPath(own, 'c-1', claimNode)) ? 'session' : 'none',
         }
         assert.deepEqual(answered, EXPECTED[shape][door], `${shape} at ${door}: the door answered something else than it did before the seam`)
       } finally {

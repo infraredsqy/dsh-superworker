@@ -130,9 +130,9 @@ export type CommandPolicyReading =
 /**
  * Read one conversation's effective `commandExecutionPolicy` off the hub, through the app's own
  * `agentapi` CLI — the road a plain outside process is measured to use, addressed with the hub's
- * port and token exactly as the wake's send is. Every way the reading can fail (CLI absent, child
- * unrunnable, non-zero exit, body without the key) is a refusal that names what happened; the
- * caller warns and degrades on it, and nothing here throws.
+ * port and token. Every way the reading can fail (CLI absent, child unrunnable, non-zero exit, body
+ * without the key) is a refusal that names what happened; the caller warns and degrades on it, and
+ * nothing here throws.
  */
 export async function conversationCommandPolicy(
   deps: AntigravityDeps,
@@ -182,8 +182,8 @@ interface ApprovalPreflightOptions {
 /**
  * The dispatch preflight: read the policy in force, and let the dispatch through or refuse it by
  * the configured handling. `asked` is the conversation whose metadata stands in for the fact —
- * the target itself for a wake, a conversation the hub's list names for an open (a new session
- * inherits the person's preset, and no conversation of its own exists yet). An unattended policy
+ * a conversation the hub's list names for an open (a new session inherits the person's preset,
+ * and no conversation of its own exists yet). An unattended policy
  * passes in silence; a policy word that is clearly an approval-requiring value warns through the
  * host log and then follows the handling — the factory `warn` dispatches anyway, `refuse` refuses
  * with the fix in the sentence. Every reading without an effective value to judge — the query

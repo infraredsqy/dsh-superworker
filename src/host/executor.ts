@@ -2,8 +2,8 @@
  * The host half's session-opening doors: the engine's executor seam ({@link executorOf}) and the
  * consult doors the panel opens. The DSH open they drive — the session that works a node,
  * minted, holding its first instruction, noted — is owned by the harness adapter's DSH
- * implementation (`dsh-adapter.ts`), one implementation of the platform-agnostic five-verb
- * contract (`harness-adapter.ts`); this seam and the relay's tracked seam both hang on it, so
+ * implementation (`dsh-adapter.ts`), the platform-agnostic open contract's implementation
+ * (`harness-adapter.ts`); this seam and the relay's tracked seam both hang on it, so
  * every entry this half has opens through the one road. This file spells the seams and the
  * consult doors; the node open's own order — the session-side probe, the launch prompt read, the
  * queued mint+attach+instruction stretch and the note — lives beside the adapter's open.

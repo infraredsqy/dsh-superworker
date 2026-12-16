@@ -5,7 +5,8 @@
  * loosely and closed is the factory, a hot flip starts and stops the door without a restart, the
  * discovery file carries exactly the contract's fields and only this process's file is ever taken
  * back, every route demands the bearer token, `open` demands the record tree and mints a session
- * into the named workspace, and the four session verbs speak only for sessions this door opened.
+ * into the named workspace, and the door carries only the open/health/models interfaces (the old
+ * session routes answer 404).
  *
  *   node --test tests/host-inbound-door.test.mjs
  */

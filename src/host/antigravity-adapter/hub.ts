@@ -1,11 +1,11 @@
 /**
  * The hub road: discovery's newest-first validation chain over the app's `hub_*.json` files, the
- * optional configured launch with its discovery polls, and the ConversationService calls with the
- * runState reading a dispatched cell polls through.
+ * optional configured launch with its discovery polls, and the ConversationService calls the open
+ * road rides.
  */
 import { DEFAULT_REQUEST_TIMEOUT_MS, type AntigravityDeps, type LoopbackResponse } from './machine.ts'
 import { HUB_DIR_SEGMENTS, joinUnder } from './paths.ts'
-import { asNumber, asText, bound, messageOf } from './reading.ts'
+import { asNumber, asText, messageOf } from './reading.ts'
 /** One hub candidate's refusal: the file and its own reason, in the order the walk met them. */
 interface HubCandidateRefusal {
   readonly file: string
@@ -199,58 +199,11 @@ const LAUNCH_POLL_INTERVAL_MS = 2_000
  * test answers the same attempt count a real two-second cadence would spend. */
 const LAUNCH_POLL_ATTEMPTS = Math.ceil(LAUNCH_READY_TIMEOUT_MS / LAUNCH_POLL_INTERVAL_MS)
 
-/** The raw runState answer of one conversation, with the phase the vocabulary maps to. */
-export type ConversationRunState =
-  | { readonly ok: true; readonly runState: string; readonly phase: 'idle' | 'running' | 'cancelling' | 'other' }
-  | { readonly ok: false; readonly state: 'gone' | 'unreachable'; readonly detail: string }
-
-/**
- * Read one conversation's runState off the live hub: the raw string as the LS spells it
- * (`RUN_STATE_IDLE` / `RUN_STATE_RUNNING` / `RUN_STATE_CANCELLING` on today's builds) plus the
- * phase that spelling maps to. A 404 is the one answer that may read as gone — the LS said the
- * conversation is not there; every other failure is unreachable, never gone.
- */
-export async function conversationRunState(
-  deps: AntigravityDeps,
-  hub: Pick<AntigravityHub, 'httpPort' | 'csrfToken'>,
-  conversationId: string,
-): Promise<ConversationRunState> {
-  let answer: LoopbackResponse
-  try {
-    answer = await conversationCall(deps, hub, 'GetConversation', { conversationId })
-  } catch (error) {
-    return { ok: false, state: 'unreachable', detail: messageOf(error) }
-  }
-  if (answer.status === 404) return { ok: false, state: 'gone', detail: bound(answer.text) }
-  if (answer.status !== 200) return { ok: false, state: 'unreachable', detail: `GetConversation answered ${answer.status}: ${bound(answer.text)}` }
-  let parsed: Record<string, unknown>
-  try {
-    parsed = JSON.parse(answer.text) as Record<string, unknown>
-  } catch {
-    return { ok: false, state: 'unreachable', detail: `GetConversation answered unparseable body: ${bound(answer.text)}` }
-  }
-  const state = parsed['state'] as { runState?: unknown } | undefined
-  const runState = asText(state?.runState) ?? asText(parsed['runState'])
-  if (runState === undefined) return { ok: false, state: 'unreachable', detail: `GetConversation named no runState: ${bound(answer.text)}` }
-  return { ok: true, runState, phase: phaseOfRunState(runState) }
-}
-
-/** Map the LS's raw runState spelling to the phase it names; an unknown spelling stays honest as `other`. */
-export function phaseOfRunState(runState: string): 'idle' | 'running' | 'cancelling' | 'other' {
-  /* The LS spells the vocabulary `RUN_STATE_<PHASE>` — the prefix itself contains `RUN`, so the
-   * phase is matched after it is stripped (a bare `<PHASE>` spelling matches the same way). */
-  const phase = runState.toUpperCase().replace(/^RUN_STATE_/, '')
-  if (phase.startsWith('CANCELL')) return 'cancelling'
-  if (phase.startsWith('RUN')) return 'running'
-  if (phase.startsWith('IDLE')) return 'idle'
-  return 'other'
-}
-
 /** One ConversationService call through the hub's httpPort, with the CSRF header the LS demands. */
 export async function conversationCall(
   deps: AntigravityDeps,
   hub: Pick<AntigravityHub, 'httpPort' | 'csrfToken'>,
-  method: 'CreateConversation' | 'GetConversation' | 'ListConversations',
+  method: 'CreateConversation' | 'ListConversations',
   body: unknown,
 ): Promise<LoopbackResponse> {
   return deps.request(`http://127.0.0.1:${hub.httpPort}/product.v1.ConversationService/${method}`, {

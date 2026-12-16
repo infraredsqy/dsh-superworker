@@ -4,8 +4,8 @@
 
 ## 1. Ownership and Routing
 
-- **Host-owned triggering**: Panel clicks, automatic relay (on turn end or session disposal), and external completion notices all feed the same host-side judge, which calls engine `advance` and opens sessions only when the plan says `dispatch` (never overriding `wait`).
-- **Native vs. external routes**: On the default route, the host creates and tracks sessions in-process, attaches each session to its target workspace root (so it groups properly in the panel), and listens to its lifecycle events. When routing targets an external harness, the session opens out-of-process and reports completion back through a credentialed stop bridge (loopback callback plus low-frequency poll fallback) to the same judge.
+- **Host-owned triggering**: Panel clicks and the automatic relay (on turn end or session disposal) feed the same host-side judge, which calls engine `advance` and opens sessions only when the plan says `dispatch` (never overriding `wait`).
+- **Native vs. external routes**: On the default route, the host creates and tracks sessions in-process, attaches each session to its target workspace root (so it groups properly in the panel), and listens to its lifecycle events. When routing targets an external harness, the session opens out-of-process; this host does not track it and receives no completion notice back.
 - **Minimal static prompt**: Dispatch materializes a single invocation line (`/sw-conduct <node-id> [pipeline]`). Dynamic context and user instructions are injected per turn by the host—never baked into static prompts.
 
 ## 2. Engine and Disk Ordering

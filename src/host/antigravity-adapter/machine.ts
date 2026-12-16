@@ -52,9 +52,10 @@ export interface AntigravityDeps {
   readonly listeningPorts: () => Promise<Map<number, readonly number[]>>
   readonly request: (url: string, init?: LoopbackRequestInit) => Promise<LoopbackResponse>
   /**
-   * Run one command as a hidden child and wait for it to finish — the road the wake's `agentapi`
-   * send rides. A child that cannot start at all throws; one that runs and exits non-zero answers
-   * its code, and the verb turns that into a refusal with the channels as evidence.
+   * Run one command as a hidden child and wait for it to finish — the road the preflight's
+   * `agentapi` metadata read rides. A child that cannot start at all throws; one that runs and
+   * exits non-zero answers its code, and the verb turns that into a refusal with the channels as
+   * evidence.
    */
   readonly runHidden: (command: string, args: readonly string[], options?: ChildRunOptions) => Promise<ChildRunAnswer>
   /**
@@ -74,9 +75,9 @@ export interface AntigravityDepsOptions {
 /** The loopback calls are local answers, not downloads: two seconds is already generous. */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 2000
 
-/** One send-message's cap on the CLI child: the call is a loopback answer, but the CLI is a real
+/** One metadata read's cap on the CLI child: the call is a loopback answer, but the CLI is a real
  * process startup (a `.bat` launcher into Node) — an order above the loopback seam's two seconds. */
-const SEND_TIMEOUT_MS = 10_000
+const CLI_CHILD_TIMEOUT_MS = 10_000
 
 /**
  * The default loopback HTTP seam: plain `node:http`, `agent: false`, one request one socket. This
@@ -192,7 +193,7 @@ export function defaultAntigravityDeps(options: AntigravityDepsOptions = {}): An
 /**
  * The default hidden-child seam, over the shared collector (`../child-run.ts`, which owns the
  * `windowsHide`, the two channels and the one timeout that kills the child): this side's own
- * verdicts are the send-shaped ones — a child that cannot start at all throws, and a hung send
+ * verdicts are the child-shaped ones — a child that cannot start at all throws, and a hung child
  * is a refusal, not a wedged dispatch (the timeout answer names the cap).
  *
  * On Windows the app's CLI is a `.bat` wrapper, and Node refuses to spawn a batch file directly
@@ -208,17 +209,17 @@ function runHiddenChild(command: string, args: readonly string[], options?: Chil
   return collectChildRun({
     file,
     argv,
-    timeoutMs: SEND_TIMEOUT_MS,
+    timeoutMs: CLI_CHILD_TIMEOUT_MS,
     ...(options?.env === undefined ? {} : { env: options.env }),
   }).then((answer) => {
     /* A child that cannot start at all throws — the interface's own contract, which the verb turns into a refusal. */
     if (answer.startError !== undefined) throw answer.startError
-    /* A hung send is a refusal, not a wedged dispatch: killed at the cap, and what it had said rides with the cap named. */
+    /* A hung child is a refusal, not a wedged dispatch: killed at the cap, and what it had said rides with the cap named. */
     if (answer.timedOut === true) {
       return {
         code: null,
         stdout: answer.stdout,
-        stderr: `${answer.stderr}${args[0] ?? command} timed out after ${SEND_TIMEOUT_MS}ms`.trim(),
+        stderr: `${answer.stderr}${args[0] ?? command} timed out after ${CLI_CHILD_TIMEOUT_MS}ms`.trim(),
       }
     }
     return { code: answer.code, stdout: answer.stdout, stderr: answer.stderr }

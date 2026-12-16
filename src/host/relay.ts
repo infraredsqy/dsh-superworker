@@ -30,22 +30,9 @@
  *   left. The judgement is the same one for both, so a plan that says `wait`
  *   is never overridden and a second notice for a session already judged
  *   cannot open a second time: the claim the first pass wrote is what the
- *   re-read sees.
- *   A third trigger arrives from outside this host: when the routing knob
- *   names the external harness, the dispatches this seam opens there are
- *   registered with the stop bridge (`stop-bridge.ts`), whose callback door and
- *   low poll knock with the same judge — the bus never hears of those sessions
- *   at all, so the bridge is the only road their completion can arrive on.
- *   That road is error-aware: the notice a knock carries may name why the
- *   upstream round ended (`terminationReason`), and an `ERROR` — the one word
- *   the cross-harness probes read as transient (roadmap B5) — walks a bounded
- *   same-host recovery chain before the cell gives up on that host: re-dispatch
- *   the same cell after a backoff wait, a bounded number of times; then switch
- *   through the configured fallback models on that same host, one each; then
- *   stop cleanly in place with no cross-host fallback. Every other word — the
- *   budget gate `TERMINAL_CUSTOM_HOOK`, `MAX_INVOCATIONS`, an unknown word — is
- *   observed in the log and judged plainly, never retried: a cell whose round
- *   was cut by a gate must not be driven into that gate again and again.
+ *   re-read sees. A session an external host minted is not tracked here: no
+ *   bus event ever carries its id, and the external route carries no completion
+ *   feedback into this relay.
  *
  * The relay never throws into the event bus: a refused trigger logs one line
  * and the panel's button reports its own refusal to the reader.
@@ -136,8 +123,8 @@ function remember(session: string | undefined, workspaceRoot: string, cycle: str
  * at the mint, not at the dispatch's return: the first instruction goes in
  * after the mint, so a turn that ends early can reach this host's event bus
  * before any caller has read the dispatch's answer, and a registration made
- * on the answer would lose it. An external host's session is registered at its
- * answer instead, with the stop bridge: no bus event will ever carry its id.
+ * on the answer would lose it. An external host's session is not remembered
+ * here: no bus event will ever carry its id.
  *
  * The words layer's tool opens sessions through this same seam, which is why it
  * is exported: a cell opened from a tool call is as real to the plan — and to
@@ -206,8 +193,8 @@ interface OpenedReceipt {
 /** Remember whatever a receipt says was opened, the same way the opener's own callback does. */
 function rememberReceipt(receipt: OpenedReceipt, workspaceRoot: string, cycle: string): void {
   if (receipt.action !== 'opened') return
-  /* A session an external host minted is the stop bridge's table, not this bus's: no event this
-   * bus carries will ever name its id, and a seat here would only spend the cap. */
+  /* A session an external host minted is not this bus's: no event this bus carries will ever name
+   * its id, and a seat here would only spend the cap. */
   const host = receipt.session?.host
   if (host !== undefined && host !== 'dsh') return
   remember(receipt.session?.sessionId, workspaceRoot, cycle)
@@ -263,31 +250,6 @@ export function dispatchCell(
 }
 
 /**
- * Carry one line a step, on the host's own executor: the applier's work (`plan` → claim the free
- * slots → land the material → open a session per cell → park a stopped line) is the engine's
- * `advance`, and this is the host's one caller of it. Calls join the process-wide chain for the same
- * reason `dispatchCell` does: two triggers never interleave their engine calls.
- *
- * The root handed in is the spelling the engine handle, the opener and the relay's memory all carry;
- * the seam's canonical spelling is taken once on the way in, and `judge` — which already holds a
- * canonical root off the dispatch that tracked it — enters below that step instead of re-spelling it.
- *
- * Like `dispatchCell`, this door uses the root it was handed, empty included (`emptyNamed: 'root'`):
- * an empty root is refused by the engine, not widened into the calling session's own workspace here.
- */
-export function advanceLine(
-  ctx: Context,
-  sessionId: SessionId,
-  workspaceRoot: string,
-  cycle: string,
-): Promise<DispatchOutcome> {
-  return chained(async () => {
-    const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
-    return carryLine(ctx, sessionId, root, cycle)
-  })
-}
-
-/**
  * One engine-touching step, appended to the process-wide chain: a refusal in front does not poison
  * the line, and two entries never interleave their engine calls. The chain idiom is the shared
  * factory's ({@link chainOf}); what this file owns is the process-wide scope of it.
@@ -295,8 +257,9 @@ export function advanceLine(
 const chained = chainOf()
 
 /**
- * One advance at an already-canonical root: no spelling is taken here, and none is taken below —
- * this is the shape both the entered advance and the trigger's own judgement call.
+ * Persist one relay fault on the record: the detail classified through the shared failure table,
+ * with the routed host when the config names one. A record that cannot be written is a warn line,
+ * never a throw into the trigger.
  */
 async function persistRelayFault(
   ctx: Context,

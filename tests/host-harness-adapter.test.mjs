@@ -1,15 +1,13 @@
-/* The harness adapter contract and its DSH implementation: the five verbs and the one that
- * carries a real road today.
+/* The harness adapter contract and its DSH implementation: the open verb and the road that
+ * carries it.
  *
  * The contract module is judged at its own source: it imports nothing of any harness — the only
  * import line it holds names the engine package — so a second harness can implement the same
  * interface without the contract learning its types. The DSH adapter is judged at its behavior:
- * its verb set is exactly the contract's five, `open` is the DSH session-open path (the plan
- * prompt verbatim as the first instruction, the note on disk, the drill receipt, the refusal
- * thrown in the engine seam's own `code: detail` shape), the four session verbs ride the host's
- * own in-process seams — a session the registry does not hold is refused or read as gone, never
- * fabricated — and the engine seams hand the adapter out — the opener's `executorOf` dispatches
- * through the same DSH road.
+ * its verb set is exactly the contract's, `open` is the DSH session-open path (the plan prompt
+ * verbatim as the first instruction, the note on disk, the drill receipt, the refusal thrown in
+ * the engine seam's own `code: detail` shape), and the engine seams hand the adapter out — the
+ * opener's `executorOf` dispatches through the same DSH road.
  *
  *   node --test tests/
  */

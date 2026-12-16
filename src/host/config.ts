@@ -104,8 +104,8 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.configWidth]: live(
       z.number().default(PANEL_PREF_DEFAULTS.configWidth),
     ),
-    /* Where the dispatch relay opens a cell: this host, or the external harness the stop bridge
-     * listens for. A hand-edited document naming a word this build does not spell still loads —
+    /* Where the dispatch relay opens a cell: this host, or the external Antigravity harness the
+     * adapter opens on. A hand-edited document naming a word this build does not spell still loads —
      * the reading side (`dispatchHostOf` in `src/host/seams.ts`) answers the factory for it. */
     [PANEL_PREF_FIELDS.dispatchHost]: live(
       z.union([...DISPATCH_HOSTS]).default(PANEL_PREF_DEFAULTS.dispatchHost),

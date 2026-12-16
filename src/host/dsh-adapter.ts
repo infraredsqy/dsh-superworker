@@ -1,6 +1,6 @@
 /**
  * The DSH implementation of the harness adapter contract (`harness-adapter.ts`): how this host
- * opens the sessions the pipeline drives, and the verbs it carries today.
+ * opens the sessions the pipeline drives.
  *
  * The open verb is the whole DSH session-open path, collapsed here out of the opener and the
  * relay — the engine seams in `executor.ts` and `relay.ts` hang on this adapter, so the panel's
@@ -45,17 +45,8 @@
  * one catalog read, which can never fail the open — runs outside that queue: a
  * slow catalog read must not hold the next open of the same workspace hostage.
  *
- * The contract's other four verbs name what a harness may carry for sessions it has already
- * opened: handing one its next instruction, reading its state, stopping it, summing what it
- * spent. This harness carries all four on the host's own in-process seams, spelled once each in
- * this module: a wake is the live agent's own follow-up turn (the same inbox road the open's
- * first instruction rides), a status reads the live registry (a session the registry does not
- * hold is gone; a host that cannot say answers unknown, never a fabricated gone), a stop is the
- * agent's own cancel with the pending inbox kept, and a usage sums the session journal's
- * `assistant/message` token counts — the durable record, read back, not a meter of its own. The
- * pipeline still drives its sessions by the notices they leave; these roads exist for a caller
- * that pushes at a session from outside (the inbound door), and an agent-less host answers each
- * with the contract's own refusal, naming the reason.
+ * The open verb is the whole contract this module implements: the external route keeps only the
+ * open/health/models interfaces and has no completion callback.
  */
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'

@@ -1,7 +1,6 @@
 /**
  * The sidecar control plane: the stable discovery contract the plugin's sidecar writes, discovery's
- * pid-and-health validation chain over it, and the session roads it opens — the registry reads, the
- * phase mapping, and the open/wake/stop verbs ridden through the control plane.
+ * pid-and-health validation chain over it, and the open road ridden through the control plane.
  */
 import type { DispatchRequest, OpenedSession } from 'superworker-core'
 import { sidecarDiscoveryPaths } from 'superworker-core'
@@ -221,7 +220,7 @@ function envelopeOf(text: string): Record<string, unknown> | undefined {
 }
 
 /** The sidecar's session states, as the frozen contract spells them. */
-export type SidecarSessionState = 'created' | 'running' | 'idle' | 'stopping' | 'stopped' | 'failed' | 'unknown'
+type SidecarSessionState = 'created' | 'running' | 'idle' | 'stopping' | 'stopped' | 'failed' | 'unknown'
 
 const SIDECAR_SESSION_STATES: readonly SidecarSessionState[] = [
   'created',
@@ -234,7 +233,7 @@ const SIDECAR_SESSION_STATES: readonly SidecarSessionState[] = [
 ]
 
 /** One sidecar-tracked session, as the frozen contract spells it. */
-export interface SidecarSessionRecord {
+interface SidecarSessionRecord {
   readonly id: string
   readonly project: string
   readonly state: SidecarSessionState
@@ -271,70 +270,6 @@ function registeredProjectPathOf(envelope: Record<string, unknown>): string | un
   const project = envelope['project']
   if (project === null || typeof project !== 'object') return undefined
   return asText((project as Record<string, unknown>)['path'])
-}
-
-/** One session's reading off the sidecar road, in the hub road's own gone/unreachable vocabulary. */
-export type SidecarSessionReading =
-  | { readonly ok: true; readonly session: SidecarSessionRecord }
-  | { readonly ok: false; readonly state: 'gone' | 'unreachable'; readonly detail: string }
-
-/**
- * Read one session's state off the sidecar road (`GET /sessions/status`). A 404 is the one answer
- * that may read as gone — the registry said the session is not there; a 401 is an auth refusal
- * carried in the detail, never a reading about the session; every other failure is unreachable.
- */
-export async function sidecarSessionState(
-  deps: AntigravityDeps,
-  sidecar: Pick<AntigravitySidecar, 'path' | 'port' | 'token'>,
-  sessionId: string,
-): Promise<SidecarSessionReading> {
-  let answer: LoopbackResponse
-  try {
-    answer = await sidecarCall(deps, sidecar, 'GET', `/sessions/status?sessionId=${encodeURIComponent(sessionId)}`)
-  } catch (error) {
-    return {
-      ok: false,
-      state: 'unreachable',
-      detail: `the sidecar status call at 127.0.0.1:${sidecar.port} could not be reached — ${messageOf(error)}`,
-    }
-  }
-  if (answer.status === 401) return { ok: false, state: 'unreachable', detail: sidecarAuthRefusal('the status call', sidecar, answer) }
-  if (answer.status === 404) return { ok: false, state: 'gone', detail: bound(answer.text) }
-  if (answer.status !== 200) {
-    return { ok: false, state: 'unreachable', detail: `the sidecar status call answered ${answer.status}: ${bound(answer.text)}` }
-  }
-  const envelope = envelopeOf(answer.text)
-  const session = envelope === undefined ? undefined : sessionRecordOf(envelope['session'])
-  if (envelope === undefined || envelope['ok'] !== true || session === undefined) {
-    return {
-      ok: false,
-      state: 'unreachable',
-      detail: `the sidecar status call answered a body that is not the session envelope: ${bound(answer.text)}`,
-    }
-  }
-  return { ok: true, session }
-}
-
-/**
- * Map a sidecar session state onto the poll probe's phase vocabulary. `stopped` is the one state
- * that reads as gone — the sidecar says the session ended. `failed` never reads as a finished
- * round (the error-aware door is the road that carries failures with their reason; a poll that
- * cannot report the reason must not fabricate a completion), and `created` is a round still in its
- * first motion — both stay `other` with the word the sidecar itself cannot judge.
- */
-export function sidecarSessionPhase(state: SidecarSessionState): 'idle' | 'running' | 'cancelling' | 'gone' | 'other' {
-  switch (state) {
-    case 'running':
-      return 'running'
-    case 'idle':
-      return 'idle'
-    case 'stopping':
-      return 'cancelling'
-    case 'stopped':
-      return 'gone'
-    default:
-      return 'other'
-  }
 }
 
 /** What one envelope's answer came to after the auth and shape checks: the record, or the refusal sentence. */

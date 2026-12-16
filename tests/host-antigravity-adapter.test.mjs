@@ -7,13 +7,11 @@
  * is pinned is behaviour and identity: the newest-first validation chain over stale and mislisted
  * hub files, the explicit refusal when no hub survives, the no-proxy property of the loopback
  * seam, the project mapping's containment and its explicit miss, the create-and-read flow's
- * headers and body, the contract's verb set — `open`, the guarded rework wake, the zero-token
- * transcript usage, the not-carried stop on the hub road and the controlled cancel on the sidecar
- * road — the optional offline pull-up's launch-then-poll, the dispatch preflight's policy readings
- * — never an LS envelope snapshot — and the sidecar road: a discovery file that survives the
- * pid-and-health chain takes open, wake, status and stop through the control plane, a dead pid, a
- * failed probe or a malformed file skips to the hub road, and a tokenless file or a 401 answers
- * as an auth error, never a silent fall-back.
+ * headers and body, the contract's only verb `open`, the optional offline pull-up's
+ * launch-then-poll, the dispatch preflight's policy readings — never an LS envelope snapshot —
+ * and the sidecar road: a discovery file that survives the pid-and-health chain creates its
+ * session through the control plane, a dead pid, a failed probe or a malformed file skips to the
+ * hub road, and a tokenless file or a 401 answers as an auth error, never a silent fall-back.
  *
  *   node --test tests/
  */
@@ -24,7 +22,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { antigravityAdapterOf } from '../src/host/antigravity-adapter/adapter.ts'
-import { conversationRunState, conversationIdsOfList } from '../src/host/antigravity-adapter/hub.ts'
+import { conversationIdsOfList } from '../src/host/antigravity-adapter/hub.ts'
 import { batchTargetOfText, defaultAntigravityDeps, loopbackRequest } from '../src/host/antigravity-adapter/machine.ts'
 import {
   commandPolicyOf,
@@ -122,21 +120,12 @@ function rig({ home, pidAlive, ports, map = {}, run, launch, delay } = {}) {
   return { deps, calls }
 }
 
-/** The `agentapi` CLI as the app installs it, under the temp home — the wake's send road. */
+/** The `agentapi` CLI as the app installs it, under the temp home — the preflight metadata road. */
 function writeCli(home) {
   const bin = join(home, '.gemini', 'antigravity', 'bin')
   mkdirSync(bin, { recursive: true })
   writeFileSync(join(bin, process.platform === 'win32' ? 'agentapi.bat' : 'agentapi'), 'cli\r\n')
   return join(bin, process.platform === 'win32' ? 'agentapi.bat' : 'agentapi')
-}
-
-/** One conversation's brain transcript: JSON lines, or raw text when a case needs a broken file. */
-function writeTranscript(home, conversationId, lines) {
-  const dir = join(home, '.gemini', 'antigravity', 'brain', conversationId, '.system_generated', 'logs')
-  mkdirSync(dir, { recursive: true })
-  const body = typeof lines === 'string' ? lines : lines.map((line) => (typeof line === 'string' ? line : JSON.stringify(line))).join('\n') + '\n'
-  writeFileSync(join(dir, 'transcript_full.jsonl'), body, 'utf8')
-  return join(dir, 'transcript_full.jsonl')
 }
 
 /* ── the sidecar control plane, as stand-ins: a discovery file laid into the plugin data dir, and
@@ -173,18 +162,14 @@ function writeHostedSidecar(home, port, overrides) {
   return path
 }
 
-/** The sidecar control plane's answers, keyed by route: health names the file's pid, the session routes answer `state`.
- * The status route is keyed whole — its `sessionId` query rides in the URL the stub matches on. */
-function sidecarMap(port, { state = 'idle', sessionId = 'sc-9' } = {}) {
-  const session = { id: sessionId, project: '/ws', state, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }
+/** The sidecar control plane's answers, keyed only by the routes the current open road rides. */
+function sidecarMap(port) {
+  const session = { id: 'sc-1', project: '/ws', state: 'idle', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }
   const envelope = (body) => ({ status: 200, text: JSON.stringify({ ok: true, protocolVersion: '1', ...body }) })
   return {
     '/health': { status: 200, text: JSON.stringify({ ok: true, pid: port, uptimeMs: 3, sessions: 1 }) },
     '/projects/register': (init) => envelope({ project: { path: JSON.parse(init.body).path, registeredAt: '2026-01-01T00:00:00Z' } }),
-    '/sessions/create': envelope({ session: { ...session, id: 'sc-1' } }),
-    [`/sessions/status?sessionId=${sessionId}`]: envelope({ session }),
-    '/sessions/wake': envelope({ session: { ...session, state: 'running' } }),
-    '/sessions/stop': envelope({ session: { ...session, state: 'stopped' } }),
+    '/sessions/create': envelope({ session }),
   }
 }
 
@@ -468,37 +453,6 @@ test('A dispatch without a cell or without a prompt refuses before any request',
     assert.equal(calls.length, 0, 'neither refusal reached the hub')
     assert.deepEqual(await adapter.open({ cycle: 'c1', node: 'n1', prompt: 'go', dryRun: true }), { host: 'drill' })
     assert.equal(calls.length, 0, 'a drill opens nothing here either')
-  } finally {
-    place.restore()
-  }
-})
-
-test('conversationRunState maps the LS vocabulary, CANCELLING before RUNNING', async () => {
-  const place = hubHome({})
-  try {
-    const spoken = { runState: 'RUN_STATE_IDLE' }
-    const { deps } = rig({
-      home: place.home,
-      map: { GetConversation: () => ({ status: 200, text: JSON.stringify({ state: { runState: spoken.runState } }) }) },
-    })
-    const phaseOf = async (runState) => {
-      spoken.runState = runState
-      const answer = await conversationRunState(deps, { httpPort: 4, csrfToken: 'tok-4' }, 'conv-1')
-      assert.ok(answer.ok, `the reading came back: ${JSON.stringify(answer)}`)
-      assert.equal(answer.runState, runState, 'the raw spelling rides beside the phase')
-      return answer.phase
-    }
-    assert.equal(await phaseOf('RUN_STATE_IDLE'), 'idle')
-    assert.equal(await phaseOf('RUN_STATE_RUNNING'), 'running')
-    /* `RUN_STATE_CANCELLING` contains `RUN` too — the later state wins the mapping order. */
-    assert.equal(await phaseOf('RUN_STATE_CANCELLING'), 'cancelling')
-    assert.equal(await phaseOf('RUN_STATE_SOMETHING_NEW'), 'other')
-    const notFound = rig({ home: place.home, map: { GetConversation: { status: 404, text: 'not_found' } } })
-    const gone = await conversationRunState(notFound.deps, { httpPort: 4, csrfToken: 'tok-4' }, 'conv-1')
-    assert.deepEqual(gone, { ok: false, state: 'gone', detail: gone.ok ? '' : gone.detail })
-    const failing = rig({ home: place.home, map: { GetConversation: { status: 503, text: 'down' } } })
-    const unreachable = await conversationRunState(failing.deps, { httpPort: 4, csrfToken: 'tok-4' }, 'conv-1')
-    assert.ok(!unreachable.ok && unreachable.state === 'unreachable', 'an LS error is never a gone')
   } finally {
     place.restore()
   }

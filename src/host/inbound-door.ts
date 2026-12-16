@@ -7,8 +7,8 @@
  * mirror image — this process publishes both its legacy `<dshHome>/superworker/doors/<pid>.json`
  * and its unified `<home>/.superworker/doors/dsh-<pid>.json`, so the sidecar and any later host
  * read the same door. One instance per process, by the file name: the pid is the door's identity, the
- * token is minted fresh per start (32 random bytes, compared timing-safe, never shared with the
- * stop bridge and never derived from any host credential), and the listener binds `127.0.0.1` on
+ * token is minted fresh per start (32 random bytes, compared timing-safe, never shared with another
+ * door and never derived from any host credential), and the listener binds `127.0.0.1` on
  * an ephemeral port — loopback only, because a door that mints sessions is not a service the
  * local network may reach.
  *
@@ -19,24 +19,20 @@
  * residue, left for the reader's own pid liveness check). A hard exit that outruns the graceful
  * path is caught by the process exit hook, which takes the same one file back.
  *
- * The five verbs ride this host's in-process seams (`dsh-adapter.ts`), and the door speaks only
- * for sessions it minted itself: its open records the sessions it created in a bounded table, and
- * `wake` / `status` / `stop` / `usage` refuse any session id that table does not hold — a foreign
- * harness's reach ends at the sessions it opened, never the user's own conversations. `open`
+ * The door carries three interfaces only — `GET /health`, `GET /models` and `POST /open` — the
+ * same open/health/models set the external route keeps, with no completion callback. `/open`
  * carries `{ cwd, prompt, model? }` and requires the record tree: a workspace without
  * `.superworker/` is refused by name, the same gate the sidecar's own executor applies before it
  * opens anything. Answers share one envelope: `200 { ok: true, protocolVersion, … }` for what a
- * verb carried — `status` and `usage` nest their readings under `reading` (status's
- * `{ session, state }`, usage's `{ session, input, cacheRead, output }` with all four counts
- * finite numbers, zeros when the journal's adapters reported none — a zero reading, not an
- * estimate) — and `200 { ok: false, code, detail? }` for what it refused, `code` the one word
- * source (`no_record_directory` / `session_unknown` / `open_failed` / `verb_refused`, and the
- * transport words on the status-coded refusals). A refusal is an answer, not a transport fault.
+ * call carried — the open answer names the session it created — and
+ * `200 { ok: false, code, detail? }` for what it refused, `code` the one word source
+ * (`no_record_directory` / `open_failed` / `model_required` / `invalid_body`, and the transport
+ * words on the status-coded refusals). A refusal is an answer, not a transport fault.
  * The transport's own failures keep HTTP's words: `401` before anything else runs (every route
  * demands the bearer token, `/health` included), `404` for no such path, `405` for a method a
  * route does not carry, `400` for a body that is not the route's shape, `413` past the body cap.
- * A hot restart (off then on) is a new door life: the sessions table starts empty, and the
- * discovery file's fresh token and port are what the next reader follows.
+ * A hot restart (off then on) is a new door life: the discovery file's fresh token and port are
+ * what the next reader follows.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -312,9 +308,9 @@ function bodyParsed(text: string | undefined): { readonly ok: true; readonly bod
 }
 
 /**
- * The open verb: validate the call, gate on the record tree, and open through the host's own
- * dispatch road. A session that comes out is remembered in the door's table — that entry is the
- * whole of what the other four verbs may reach.
+ * The open interface: validate the call, gate on the record tree, and open through the host's own
+ * dispatch road. The open answer names the session it created; the door keeps no further
+ * per-session interface.
  */
 async function doorOpen(handle: DoorHandle, body: Record<string, unknown>): Promise<Answer> {
   const cwd = fieldOf(body, 'cwd')
@@ -525,8 +521,8 @@ async function openDoor(
 
 /**
  * Take the door down: close the listener, take this process's own discovery files back from both
- * locations (a foreign file under our name is left and named in one warn line), and retire the
- * sessions table — the next start is a new door life.
+ * locations (a foreign file under our name is left and named in one warn line); the next start is
+ * a new door life.
  */
 async function closeDoor(ctx: Context): Promise<void> {
   const held = active

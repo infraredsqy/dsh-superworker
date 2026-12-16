@@ -626,6 +626,14 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * The read still lands in a workspace: the words layer answers settings
    * verbs only where a record directory holds the plugins and the lock, so the
    * caller's session resolves the root, exactly as {@link readConfig} does.
+   *
+   * The machine-layer listing is filtered by the panel's `disabledPlugins`
+   * switch, the same way a project listing is: a key declared by a plugin
+   * switched off for this panel stays out of the rows here. The reset
+   * ({@link resetGlobalConfig}) does not filter that way — it clears the whole
+   * machine layer from an unfiltered `config list --global`, so a disabled
+   * plugin's historical global keys are not shown here but are still cleared
+   * by the reset.
    * @param workspaceRoot - The workspace root to read; an empty string means this session's own root.
    */
   async readGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<SuperworkerConfigReading> {
@@ -772,6 +780,10 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
    * against the full declaration). The three preset gates share one policy: every key is attempted
    * and the per-key results collected, so a refusal names the keys whose unset landed beside the
    * ones the words layer refused — a half reset is never silent.
+   *
+   * The reset clears the whole machine layer by design: its key set is the unfiltered
+   * `config list --global` plus `starter_preset`, and the panel's `disabledPlugins` switch does
+   * not filter it — a disabled plugin's historical global configuration is cleared with the rest.
    */
   async resetGlobalConfig(sessionId: SessionId, workspaceRoot: string): Promise<RecordOutcome> {
     const root = await this.#globalRoot(sessionId, workspaceRoot, 'code')
