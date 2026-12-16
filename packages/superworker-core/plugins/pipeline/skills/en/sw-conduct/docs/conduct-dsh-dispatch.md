@@ -1,56 +1,24 @@
 # DSH Dispatch Chain (Conduct Pipeline)
 
-> For session-facing procedures, see [`close-and-handoff.md`](close-and-handoff.md) (close-out and `advance`) and [`startup.md`](startup.md) (manual start-up).
-> This reference documents **why the chain is structured this way** and **how to troubleshoot failures**. On the default route only three components participate: the panel relay (`src/host/relay.ts`), the native session opener (`src/host/executor.ts`), and the engine dispatcher (`packages/superworker-core/src/conductor.ts`); when the `dispatchHost` routing knob names the external harness, the relay opens through the external harness adapter (`src/host/antigravity-adapter/`) instead, and completions come back to the same judge through the external stop bridge (`src/host/stop-bridge.ts`). There is no external spawner script and no step builds a CLI `argv`.
+> For session-facing procedures, see [`close-and-handoff.md`](close-and-handoff.md) (`advance` and close-out) and [`startup.md`](startup.md) (manual start-up). For failure recovery, see [`conduct-dispatch-troubleshooting.md`](conduct-dispatch-troubleshooting.md).
 
-## 1. Who Opens the Session
+## 1. Ownership and Routing
 
-**Every trigger runs inside the host process:**
-
-- **Panel dispatch**: `dispatchCell` (`relay.ts`) completes three steps in one call—`conductor.dispatch` writes dispatch material if the prompt is not yet on disk, invokes the executor seam to open a session, and writes the `started` claim only after the session is actually created.
-- **Automatic relay**: Triggered by `turn/end` (a round finished) and `session/disposed` (the session left the host's store—crashed, stopped, or out of context, so no `turn/end` is ever coming), carried by the host in-process through the same judge, which runs the engine's `advance`: if the plan says `dispatch`, it opens the next sessions; if the plan says `wait`, it stops and never overrides the gate. The relay tracks only **sessions opened by this host** (recorded in `tracked` when `dispatch` returns).
-- **External sessions' completion notices**: When the route names the external harness, the session opens in another app and never emits events on this host's bus. The relay leaves those sessions untracked and receives completion through the external stop bridge (`src/host/stop-bridge.ts`)—a credentialed loopback callback door backed by low-frequency state polling—feeding the same `advance` judge.
-
-**`Executor` is the sole seam**: the engine calls `dispatch(request)` and never opens sessions directly. The host binds `openNodeSession` (`executor.ts`), which performs five steps:
-1. Verify the host exposes an `agents` service (fail with a specific error if missing).
-2. Read the cell's prompt from the record store (`<record>/meta/launch/<cycle>/<node>/prompt.txt`).
-3. Create the agent and session under the target workspace root and attach it to that workspace (a session created with `cwd` alone is unattached and appears under "ungrouped" in the panel).
-4. Register turn-end listeners before submitting the prompt as the first instruction.
-5. Write the node's `run` note. The host mints the session ID (`session-<uuid>`) purely for panel navigation; users never need to inspect it.
-
-**The prompt contains a single invocation line** (`promptTextOf` in `prepare.ts`: `/sw-conduct <node-id> [pipeline]`) and nothing else. The session reads the node title, spec path, and close commands itself; user instructions are injected dynamically by the host with each turn's context (omitted when none are visible or `injectInstructions` is off). Embedding dynamic details in a static prompt only creates stale duplicates.
+- **Host-owned triggering**: Panel clicks, automatic relay (on turn end or session disposal), and external completion notices all feed the same host-side judge, which calls engine `advance` and opens sessions only when the plan says `dispatch` (never overriding `wait`).
+- **Native vs. external routes**: On the default route, the host creates and tracks sessions in-process, attaches each session to its target workspace root (so it groups properly in the panel), and listens to its lifecycle events. When routing targets an external harness, the session opens out-of-process and reports completion back through a credentialed stop bridge (loopback callback plus low-frequency poll fallback) to the same judge.
+- **Minimal static prompt**: Dispatch materializes a single invocation line (`/sw-conduct <node-id> [pipeline]`). Dynamic context and user instructions are injected per turn by the host—never baked into static prompts.
 
 ## 2. Engine and Disk Ordering
 
 ```
-read started claim -> plugin dispatch gate -> write material (if prompt missing) -> executor.dispatch -> write started
+read started claim -> plugin dispatch gate -> write material (if prompt missing) -> open session -> write started
 ```
 
-- **Read claim first**: `conductor.dispatch` checks for `started` on disk before doing anything else. If present, it returns `already_open` without writing a byte or calling the executor.
-- **Write material second**: If the prompt already exists on disk, preparation is skipped; otherwise `prepareDispatch` writes the prompt and `run.md` (`run.md` is created exclusively and never overwritten). In the standard flow, `hold` writes the claim only; `dispatch` owns materializing the prompt.
-- **Write claim last**: `started` is written only after a session is confirmed open. Failure to write `started` is treated as an incident: the session is running with no disk record, so the call throws with the session ID and warns that re-dispatching will launch a duplicate session.
-- **Dispatch gate precedes material and launch**: A plugin may block dispatch, recording its reasons in `dispatch_blocked`. No prompt is written and no session opens; the node pinned by the prior `hold` remains pinned on the cycle.
-- **Why this order matters**: Once `started` is on disk, `plan` treats the cell as in flight and never dispatches it again. The opening side must therefore guarantee that a session can actually open before writing `started`. Processes without an opener follow the rule below.
+- **Read claim first**: If `started` already exists on disk, dispatch returns `already_open` without writing or launching.
+- **Gate before material**: Plugin dispatch gates can block before any prompt is materialized or any session opens, leaving the `hold` claim intact.
+- **Write claim last**: `started` is the sole record that a cell is in flight, so it is written **only after** session creation succeeds. If writing `started` fails after launch, the call errors with the session ID so operators do not double-dispatch.
 
-## 3. Processes Without an Opener: Zero Writes
+## 3. Processes Without an Opener and Dry-Run
 
-Engine commands in `answer()` that can launch sessions check **whether the caller has a session-opening seam** (`io.openerAvailable`, populated via `sessionOpenerAvailable()`, always true in dry-run mode). `settle` never opens sessions and skips this check.
-
-- **`dispatch <cycle>`**: Reads `started` claims per node, marking existing ones as already open and proceeding only for unstarted nodes. If the process has no opener, **it refuses before calling the engine**: exit code `2`, zero bytes written, naming the panel (超级工坊), the expected prompt path, and the fact that panel dispatch materializes the prompt—plus two manual options (dispatch via the panel, or open a new session and paste the invocation line). If no unstarted nodes remain, it reports that already-open nodes will not be dispatched again.
-- **`advance`**: Prints the plan and pins nodes as usual, writes no dispatch material (that belongs to `dispatch`), and records `spawn_error` without claiming any node or invoking the engine. This prevents a stub opener from failing after a claim is written and leaving a phantom "running" cell.
-- **`settle <node>`**: Records the step, updates the node status, and runs close-time plugins—writing no prompt and opening no session. Splitting close-out into `settle` and `advance` isolates ledger settlement from pinning, materializing prompts, and launching sessions.
-
-**Dry-run mode**: When `DSH_CONDUCT_SPAWN_DRY_RUN` is set to anything other than `''`, `0`, `false`, or `False`, `engine.mjs` supplies `SimulatedExecutor`. The full dispatch chain executes and returns a synthetic session ID (`sess-N`), while opening no real session and writing no `started` claim. Because nothing is left on disk to clean up, a rehearsed cell can be dispatched for real immediately afterward.
-
-**Host-side dry-run**: The native opener honors the same flag—creating no agent, returning `host: "drill"` with no session ID (so the relay does not track it), and writing no claim.
-
-## 4. Failure Modes and Troubleshooting
-
-- **Launch refused**: Every `openNodeSession` rejection returns an error code and reason (`no-session-service`, `prompt-missing`, `open-failed`, etc.). When the executor throws, the engine writes no `started` claim (material may already be on disk) and leaves records untouched, propagating the reason verbatim: the panel button displays it to the user, while the automatic relay logs one warning line without throwing onto the event bus.
-- **Session opened, claim write failed**: The engine throws with the session ID and instructs you to record the claim first. A prompt exists on disk without `started`, so another dispatch would open a duplicate session—either record the claim or reset and retry cleanly.
-- **Session died, claim remains**: `started` is the sole evidence that a cell is already open, so `plan` will not re-dispatch it. The manual recovery path is `cycle retry <cycle> <node> --drop` (clears both the claim and stale ticket), followed by `hold <node> --cycle <cycle>`, then `dispatch <cycle>`. On an external route, an app-reported `ERROR` termination instead enters the relay's bounded recovery chain below.
-- **External route stalls**: External sessions never touch the host event bus, so completion arrives only via the stop bridge (callback door + low-frequency poll fallback). Check `external stop` entries in host logs to see whether callbacks were ignored (unregistered session or non-idle stop) or whether polling is degraded/unreachable before intervening manually.
-- **External `ERROR` recovery**: Only an external `ERROR` termination triggers bounded automatic recovery (retry on the same model → configured fallback models → local DSH fallback) while the plan still says `wait`; all other termination reasons stop and wait without retrying. Trace each step in host logs under `external stop` and `dispatch relay recovery`.
-- **External transport and approval preflight**: Dispatch prefers the Sidecar control plane and degrades to the hub when unavailable—except on authentication failures, which refuse explicitly without degrading. When the target session requires manual command approval (`approval-required`), preflight warns or refuses according to host policy; switch to an unattended policy or warn-only mode to proceed.
-- **Parallel cycles hitting `index.lock`**: Another running cycle may be running git in the same working tree. An `index.lock` error is a transient contention: wait a few seconds and retry; if it persists after two or three attempts, stop and hand off to the user—never delete a lock file owned by a live process.
-- **Troubleshooting order**: Session missing from the panel → verify which workspace it was attached to. Button rejected → read the returned `detail` message. Rejected for no opener → the current process cannot launch sessions by design; this is not a configuration error.
+- **Zero-write refusal**: Processes without a session opener refuse `dispatch <cycle>` before touching disk (exit code `2`, zero bytes written) and point to panel dispatch or manual session start. `advance` pins nodes and records `spawn_error` without writing dispatch material or claims; `settle` only updates the ledger and never launches.
+- **Dry-run (`DSH_CONDUCT_SPAWN_DRY_RUN`)**: Setting any truthy value (not `''`, `0`, `false`, or `False`) runs the full dispatch path with synthetic sessions and zero disk claims, leaving no cleanup before a real `dispatch`.
