@@ -9,6 +9,7 @@ import {
   atomicWriteJson,
   jsonOptionsForRecord,
   recordTransaction,
+  utf8Text,
 } from './jsonio.ts';
 import { assertLedgerInitialized } from './initledger.ts';
 import {
@@ -236,14 +237,30 @@ function specPathOf(paths: RecordPaths, uid: string): string {
 /**
  * The spec.md body of one node, or `null` when the file cannot be read — the file's absence is how
  * "the requirements are not written yet" is expressed, and a deep search skips such a candidate
- * instead of failing. The location always comes from paths; nothing here spells a second one.
+ * instead of failing. The decoding is the record-IO foundation's one (`jsonio.utf8Text`), so bytes
+ * that are not UTF-8 are unreadable the same way. The location always comes from paths; nothing
+ * here spells a second one.
  */
 async function readSpecText(specPath: string): Promise<string | null> {
   try {
-    return new TextDecoder('utf-8').decode(await readFile(specPath));
+    return utf8Text(await readFile(specPath));
   } catch {
     return null;
   }
+}
+
+/**
+ * The one `node_started` refusal of `split`: the code and the sentence frame are one, and each gate
+ * hands in only its own fact (`why` — delivered, held, or walked), so a started node reads the same
+ * way whichever gate met it first.
+ */
+function nodeStartedError(path: string, uid: string, title: string, why: string): RecordError {
+  return new RecordError(
+    'node_started',
+    path,
+    `node ${uid}${title ? ` (${title})` : ''} ${why}` +
+      'dag split replaces a node that has not started yet. Nothing was changed.',
+  );
 }
 
 /**
@@ -447,29 +464,27 @@ export function createDagNamespace(root: string): DagNamespace {
         const state = await readStateLedger(paths);
         const coloring = splitColoringOf(state, uid);
         if ((old.status ?? 'todo') === 'completed') {
-          throw new RecordError(
-            'node_started',
+          throw nodeStartedError(
             paths.ideasJson,
-            `node ${uid}${title ? ` (${title})` : ''} is already delivered (status=completed); ` +
-              'dag split replaces a node that has not started yet. Nothing was changed.',
+            uid,
+            title,
+            'is already delivered (status=completed); ',
           );
         }
         if (coloring.holding.length > 0) {
-          throw new RecordError(
-            'node_started',
+          throw nodeStartedError(
             paths.stateJson,
-            `node ${uid}${title ? ` (${title})` : ''} is held by cycle ${JSON.stringify(coloring.holding)} ` +
-              'right now: it is work in hand, and dag split replaces a node that has not started yet. ' +
-              'Nothing was changed.',
+            uid,
+            title,
+            `is held by cycle ${JSON.stringify(coloring.holding)} right now: it is work in hand, and `,
           );
         }
         if (coloring.walked.length > 0) {
-          throw new RecordError(
-            'node_started',
+          throw nodeStartedError(
             paths.stateJson,
-            `node ${uid}${title ? ` (${title})` : ''} has already been walked in cycle ` +
-              `${JSON.stringify(coloring.walked)}'s path; dag split replaces a node that has not started ` +
-              'yet. Nothing was changed.',
+            uid,
+            title,
+            `has already been walked in cycle ${JSON.stringify(coloring.walked)}'s path; `,
           );
         }
 

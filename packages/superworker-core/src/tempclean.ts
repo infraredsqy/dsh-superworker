@@ -40,8 +40,6 @@ export interface CleanTempEntry {
   /** The name in the listing: the node id. */
   readonly name: string;
   readonly node: string;
-  /** Which worktree this cell belongs to; every cell swept is the main tree's, so this is always `null`. */
-  readonly worktree: string | null;
   /** The absolute location of `temp/`. */
   readonly dir: string;
   /** The number of files in the directory (recursive). */
@@ -87,7 +85,6 @@ export async function cleanTemp(
     const entry: CleanTempEntry = {
       name,
       node: name,
-      worktree: null,
       dir,
       ...measure(dir),
     };

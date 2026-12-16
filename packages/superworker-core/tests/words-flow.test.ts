@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
 import { readRouteSession } from '../src/sessions';
+import { pyList as plannerPyList } from '../src/planner';
+import { pyList as wordPyList } from '../src/words/out';
 import { CORE_SELF_VERBS } from '../src/words/core-words';
 import { answer } from '../src/words/router';
 import { COMMAND_ROWS, GROUP_ROWS, TABLE_TOP } from '../src/words/table';
@@ -311,6 +313,16 @@ describe('the engine and the words agree', () => {
     const line = await open(root).ledger.cycles.show('c1');
     expect(line.holding.map((item) => item.id)).toEqual([plan.node_id]);
     expect((await open(root).conductor.next({ cycle: 'c1' })).action).not.toBe('open_node');
+  });
+});
+
+describe('the list spelling: one escaping rule for the plan body and the word layer', () => {
+  it('a quote-bearing id prints the same bytes at both faces, escaped by the one rule', () => {
+    const quoted = "it's a 'tricky' id";
+    expect(wordPyList([quoted])).toBe(plannerPyList([quoted]));
+    expect(wordPyList([quoted])).toBe(`["${quoted}"]`);
+    expect(wordPyList(['plain'])).toBe("['plain']");
+    expect(wordPyList([])).toBe('[]');
   });
 });
 

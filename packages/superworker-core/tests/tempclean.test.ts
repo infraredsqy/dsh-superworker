@@ -111,7 +111,7 @@ describe('listing', () => {
     expect(report.targets.map((entry) => entry.name)).toEqual([NODE_A]);
     expect(report.running.map((entry) => entry.name)).toEqual([NODE_B]);
     expect(report.removed).toEqual([]);
-    expect(report.targets[0]).toMatchObject({ node: NODE_A, worktree: null, files: 1, bytes: 10 });
+    expect(report.targets[0]).toMatchObject({ node: NODE_A, files: 1, bytes: 10 });
     expect(report.running[0]).toMatchObject({ node: NODE_B, files: 2, bytes: 5 });
     expect(snapshot(root)).toEqual(before);
   });
@@ -122,7 +122,7 @@ describe('listing', () => {
     const report = await cleanTemp(paths, { remove: true });
 
     // Only the main tree's cells are ever listed; no worktree row is produced at all.
-    expect(report.targets.map((entry) => entry.worktree)).toEqual([null]);
+    expect(report.targets.map((entry) => entry.name)).toEqual([NODE_A]);
     expect(report.removed.map((entry) => entry.name)).toEqual([NODE_A]);
     // `deadbeef` carries the exact short-id name shape, and its cell is the one that could be
     // deleted: it survives byte for byte.

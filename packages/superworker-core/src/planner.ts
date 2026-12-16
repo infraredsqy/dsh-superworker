@@ -21,6 +21,7 @@ import {
   cycleScheduleBlock,
   cycleUnfinished,
   resolveDefaultCycle,
+  severalRunningCyclesSentence,
   deliveryApproved,
   readStateLedger,
   type CycleChainOptions,
@@ -231,7 +232,7 @@ function pyQuote(text: string): string {
   return `${quote}${escaped}${quote}`;
 }
 
-/** The spelling of a list of words (or an empty table): `['a', 'b']` / `[]`. The run doc quotes a holding list the same way. */
+/** The spelling of a list of words (or an empty table): `['a', 'b']` / `[]`. The one escaping rule for every list a sentence carries — the plan body, the run doc's holding list, and the word layer's lines (`words/out` cites this) print the same bytes. */
 export function pyList(items: readonly string[]): string {
   return `[${items.map(pyQuote).join(', ')}]`;
 }
@@ -562,7 +563,7 @@ function askAction(question: string, extra: Partial<AskPlan> = {}): AskPlan {
 function noLineAction(cycles: readonly CycleRecord[]): NextPlan {
   const running = cycles.filter((cycle) => cycleHoldingIds(cycle).length > 0).map((cycle) => String(cycle.id));
   if (running.length > 1) {
-    return askAction('several running cycles: continue which one?', { candidates: running });
+    return askAction(severalRunningCyclesSentence(running), { candidates: running });
   }
   if (cycles.length === 0) {
     return {

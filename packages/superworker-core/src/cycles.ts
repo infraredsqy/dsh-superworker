@@ -219,6 +219,16 @@ export function defaultRunningCycle(cycles: readonly CycleRecord[]): DefaultRunn
   return { kind: 'several', ids: running.map((record) => String(record.id)) };
 }
 
+/**
+ * The sentence naming the lines that hold work right now when the caller named none: the one
+ * spelling every unnamed-line reader asks with (the line account's `current`, the conductor's line
+ * reader, the planner's ask). `ids` rides in its JSON shape — part of the product, so an answer
+ * cannot be spelled two ways.
+ */
+export function severalRunningCyclesSentence(ids: readonly string[]): string {
+  return `several running cycles: continue which one? ${JSON.stringify(ids)}`;
+}
+
 /** Whether a line id is a single safe path segment for cleaning per-cycle directories and route files. */
 function isSafeCycleSegment(id: string): boolean {
   return id !== '' && id !== '.' && id !== '..' && !id.includes('/') && !id.includes('\\');
@@ -744,6 +754,19 @@ export function notHoldingError(paths: RecordPaths, cycle: CycleRecord, nodeId: 
   );
 }
 
+/**
+ * The refusal of a delivered node in the verbs that put work on a line (`start`'s opening pin,
+ * `attach`'s coloring, `hold`'s claim): one sentence for the three, so the same impossible request
+ * presents the same face whichever verb met it. `cycleId` is the line the work was headed for; the
+ * wording is the fullest of the three this one sentence replaces.
+ */
+function deliveredNodeRefusal(cycleId: string, key: string): Error {
+  return new Error(
+    `node "${short(key)}" is already delivered; coloring is for work, and a delivered node ` +
+      `cannot enter cycle "${cycleId}"'s subgraph.`,
+  );
+}
+
 /** Write the canonical shape back onto this line: `holding` has exactly one shape. */
 function setHolding(record: CycleRecord, items: CycleHolding[]): void {
   record.holding = items.map((item) => ({ id: item.id, since: item.since ?? null }));
@@ -939,8 +962,12 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
         // Coloring happens before the account is written (under the same lock): the nodes the starting
         // line colors and pins are resolved against the graph's one reading of ideas.json, so an unknown
         // id is refused the same way here as on every other verb.
-        const wanted = (typeof input.nodes === 'string' ? [input.nodes] : [...(input.nodes ?? [])])
-          .filter((node) => node !== '');
+        // The one normalization of an id list (`normalizeWordList`): a padded spelling reads as the
+        // graph's id, empties drop, duplicates land once — the same reading the subgraph's write and
+        // read share.
+        const wanted = normalizeWordList(
+          typeof input.nodes === 'string' ? [input.nodes] : (input.nodes ?? []),
+        );
         if (wanted.length === 0) {
           throw new Error(
             'ledger.cycles.start colors and pins the opening nodes: pass `nodes` (the ids to color ' +
@@ -965,10 +992,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
         for (const key of keys) {
           const row = nodes[key]!;
           if ((row.status ?? 'todo') === 'completed') {
-            throw new Error(
-              `node "${short(key)}" is already delivered; starting colors work, and a delivered node ` +
-                `cannot enter cycle "${String(input.id)}"'s subgraph.`,
-            );
+            throw deliveredNodeRefusal(String(input.id), key);
           }
           refuseColorConflict(ledger, null, key);
         }
@@ -1008,7 +1032,8 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
      * one write: every id is resolved and judged first, and a refusal colors nothing.
      */
     async attach(id: string, nodes: string | readonly string[]): Promise<CycleRecord> {
-      const wanted = (typeof nodes === 'string' ? [nodes] : [...nodes]).filter((node) => node !== '');
+      // The one normalization of an id list (`normalizeWordList`), as `start` and the read side use it.
+      const wanted = normalizeWordList(typeof nodes === 'string' ? [nodes] : nodes);
       if (wanted.length === 0) {
         throw new Error('attach needs at least one node id; nothing was changed.');
       }
@@ -1019,10 +1044,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
         for (const key of keys) {
           const row = graph[key]!;
           if ((row.status ?? 'todo') === 'completed') {
-            throw new Error(
-              `node "${short(key)}" is already delivered; coloring is for work, and a delivered node ` +
-                `cannot enter cycle "${String(record.id)}"'s subgraph.`,
-            );
+            throw deliveredNodeRefusal(String(record.id), key);
           }
           refuseColorConflict(ledger, id, key);
         }
@@ -1060,14 +1082,9 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
     },
 
     async remove(ids: string | readonly string[]): Promise<CycleRecord[]> {
-      const raw = typeof ids === 'string' ? [ids] : [...ids];
-      const wanted: string[] = [];
-      const seen = new Set<string>();
-      for (const id of raw) {
-        if (id === '' || seen.has(id)) continue;
-        seen.add(id);
-        wanted.push(id);
-      }
+      // The one normalization of an id list (`normalizeWordList`), dedupe included: the same list
+      // `start`, `attach` and `hold` read.
+      const wanted = normalizeWordList(typeof ids === 'string' ? [ids] : ids);
       if (wanted.length === 0) {
         throw new Error('remove needs at least one cycle id; nothing was changed.');
       }
@@ -1151,7 +1168,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
       const ledger = await readState();
       const pick = resolveDefaultCycle(ledger);
       if (pick.kind === 'several') {
-        throw new Error(`several running cycles: continue which one? ${JSON.stringify(pick.ids)}`);
+        throw new Error(severalRunningCyclesSentence(pick.ids));
       }
       if (pick.kind === 'none') return null;
       return viewOf(pick.cycle);
@@ -1233,7 +1250,8 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
     async hold(id: string, nodes: string | readonly string[]): Promise<CycleRecord> {
       // One claim or a batch: the whole batch lands or none of it does — a node another line holds,
       // or one colored into another line's subgraph, stops the call before anything is written.
-      const wanted = (typeof nodes === 'string' ? [nodes] : [...nodes]).filter((node) => node !== '');
+      // The one normalization of an id list (`normalizeWordList`), as `start` and `attach` use it.
+      const wanted = normalizeWordList(typeof nodes === 'string' ? [nodes] : nodes);
       if (wanted.length === 0) {
         throw new Error('hold needs at least one node id; nothing was changed.');
       }
@@ -1249,9 +1267,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
         for (const key of keys) {
           const row = graph[key]!;
           if ((row.status ?? 'todo') === 'completed') {
-            throw new Error(
-              `node "${short(key)}" is already delivered; there is nothing here to hold.`,
-            );
+            throw deliveredNodeRefusal(String(record.id), key);
           }
           refuseColorConflict(ledger, id, key);
           if (!holding.some((item) => item.id === key)) {

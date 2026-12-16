@@ -6,7 +6,7 @@ import { createCyclesNamespace, cycleHoldingIds, cyclePolicy } from './cycles';
 import { createDagNamespace } from './dag';
 import { isExistingPath } from './fs-helpers';
 import { assertLedgerInitialized } from './initledger';
-import { atomicWriteBytes, exclusiveCreateBytes, textBytes } from './jsonio';
+import { atomicWriteBytes, exclusiveCreateBytes, textBytes, utf8Text } from './jsonio';
 import { launchPromptPath, nodeRunDocPath, nodeSpecPath, recordPaths } from './paths';
 import type { RecordPaths } from './paths';
 import { planNext, promptTextOf, pyList, short } from './planner';
@@ -259,13 +259,12 @@ function switchKeyOf(folder: PluginFolder): string {
 
 /** The `method: <skill name>` line in the spec text; a missing or unreadable file has no such line to cite. */
 async function readSpecMethod(specPath: string): Promise<string | null> {
-  let bytes: Uint8Array;
+  let text: string;
   try {
-    bytes = await readFile(specPath);
+    text = utf8Text(await readFile(specPath));
   } catch {
     return null;
   }
-  const text = new TextDecoder('utf-8').decode(bytes);
   const match = /^[ \t]*method:[ \t]*(\S[^\r\n]*)$/m.exec(text);
   return match === null ? null : match[1]!.trim();
 }

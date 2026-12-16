@@ -49,6 +49,7 @@ import {
   notHoldingError,
   readStateLedger,
   resolveDefaultCycle,
+  severalRunningCyclesSentence,
 } from './cycles';
 
 /** The verdict words a handoff ticket takes: these three only (`pending` is the marker a re-run leaves, coming from the re-run verb, not from a session). */
@@ -452,7 +453,7 @@ export function createConductorNamespace(
       throw new RecordError(
         'cycle_not_found',
         paths.stateJson,
-        `several running cycles: continue which one? ${JSON.stringify(pick.ids)} (name one with { cycle }); nothing was changed`,
+        `${severalRunningCyclesSentence(pick.ids)} (name one with { cycle }); nothing was changed`,
       );
     }
     return pick.cycle;

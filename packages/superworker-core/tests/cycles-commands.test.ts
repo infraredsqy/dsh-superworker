@@ -276,7 +276,7 @@ describe('hold: claiming', () => {
       .rejects.toThrow('already colored into cycle "a"');
   });
 
-  it('a delivered node refuses the claim: there is nothing here to hold', async () => {
+  it('a delivered node refuses the claim: the one delivered refusal every work-taking verb gives', async () => {
     const node = await addNode('already done');
     await superworker.ledger.dag.setStatus(node.id, 'completed');
     await superworker.ledger.cycles.create({ id: 'a' });
@@ -554,6 +554,31 @@ describe('list / show / current: the read side', () => {
   });
 });
 
+describe('cycle list / cycle current: the machine layer answers at the words IO home', () => {
+  it('the derived state reads the chain at the handed-in home: a global when_shelved=continue clears the waiting gate', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'superworker-cycle-home-'));
+    try {
+      await open(root, { homeDir: home }).config.set('when_shelved', 'continue', { global: true });
+
+      // A line that walked a miss and holds nothing: with stop it derives `waiting`, with
+      // continue (this home's machine layer) it derives `idle` — so the words can only answer
+      // this way if they read the chain at this home, not at some other one.
+      const node = await superworker.ledger.dag.add({ title: 'shelved mid-line' });
+      await superworker.ledger.cycles.start({ id: 'main', nodes: [node.id] });
+      await superworker.ledger.dag.setStatus(node.id, 'shelved');
+      await superworker.ledger.cycles.close('main', { node: node.id, result: 'failed' });
+
+      const listed = await answer(['cycle', 'list'], { root, homeDir: home });
+      expect(listed.stdout).toContain('idle');
+      expect(listed.stdout).not.toContain('waiting');
+      const current = await answer(['cycle', 'current'], { root, homeDir: home });
+      expect(current.stdout).toContain('No running cycles.');
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('one id spelling: blanks around an id read the same everywhere', () => {
   it('a subgraph and a dependency edge name the graph id alike, blanks and all', async () => {
     const base = await superworker.ledger.dag.add({ title: 'named by both sides' });
@@ -584,6 +609,20 @@ describe('one id spelling: blanks around an id read the same everywhere', () => 
     expect(shown.nodes).toEqual([base.id]);
     const info = await superworker.ledger.dag.info(dependent.id);
     expect(info.depends_on).toEqual([{ id: base.id, title: 'named by both sides' }]);
+  });
+
+  it('the verbs that take ids on the line normalize them: a padded or repeated spelling lands once', async () => {
+    const base = await superworker.ledger.dag.add({ title: 'taken in twice' });
+    await superworker.ledger.cycles.create({ id: 'padded-writes' });
+    const attached = await superworker.ledger.cycles.attach('padded-writes', [`  ${base.id}  `, base.id, '']);
+    expect(attached.nodes).toEqual([base.id]);
+    const claimed = await superworker.ledger.cycles.hold('padded-writes', [` ${base.id} `, base.id]);
+    expect(claimed.holding).toEqual([{ id: base.id, since: claimed.holding[0]!.since }]);
+    // Removal listing the same line padded and plain takes it away once, one removed view
+    // (an empty line: a holding one refuses the removal, as everywhere).
+    await superworker.ledger.cycles.create({ id: 'draft-line' });
+    const removed = await superworker.ledger.cycles.remove([` draft-line `, 'draft-line']);
+    expect(removed.map((cycle) => cycle.id)).toEqual(['draft-line']);
   });
 });
 

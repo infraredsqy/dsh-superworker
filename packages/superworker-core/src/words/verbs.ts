@@ -468,7 +468,7 @@ export const cycleRmVerb = run("cycle rm", async (call) => {
 });
 
 export const cycleListVerb = run("cycle list", async (call) => {
-  const { superworker, root } = call;
+  const { superworker, root, io } = call;
   const cycles = await superworker.ledger.cycles.list();
   if (cycles.length === 0) return { stdout: 'No cycles found.' };
   const { nodes } = await readNodeTable(recordPaths(root));
@@ -481,7 +481,10 @@ export const cycleListVerb = run("cycle list", async (call) => {
     let node = holding.length === 0 ? '-' : short(holding[0]!.id);
     if (holding.length > 1) node += `+${holding.length - 1}`;
     const steps = String((cycle.path ?? []).length);
-    const whenShelved = await cycleWhenShelved(root, { cycle: String(cycle.id) });
+    // The machine layer answers at the home this words IO carries: the same seam every other
+    // chain read of this file goes through, so a listed line's derived state cannot read a
+    // stranger's home.
+    const whenShelved = await cycleWhenShelved(root, { homeDir: io.homeDir, cycle: String(cycle.id) });
     const state = cycleDerivedState(cycle, nodes, whenShelved);
     lines.push(
       `${String(cycle.id).padEnd(22)} ${String(cycle.title ?? '?').padEnd(34)} ` +
@@ -492,12 +495,12 @@ export const cycleListVerb = run("cycle list", async (call) => {
 });
 
 export const cycleCurrentVerb = run("cycle current", async (call) => {
-  const { superworker, root } = call;
+  const { superworker, root, io } = call;
   const cycles = await superworker.ledger.cycles.list();
   const { nodes } = await readNodeTable(recordPaths(root));
   const entries: Array<{ cycle: (typeof cycles)[number]; state: ReturnType<typeof cycleDerivedState> }> = [];
   for (const cycle of cycles) {
-    const whenShelved = await cycleWhenShelved(root, { cycle: String(cycle.id) });
+    const whenShelved = await cycleWhenShelved(root, { homeDir: io.homeDir, cycle: String(cycle.id) });
     const state = cycleDerivedState(cycle, nodes, whenShelved);
     if (state !== 'idle' && state !== 'archived') entries.push({ cycle, state });
   }

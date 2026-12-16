@@ -37,10 +37,12 @@ export const short = (id: unknown): string => shortOf(String(id));
  */
 export const posix = (path: unknown): string => toPosixSlashes(String(path));
 
-/** The list spelling: `['coding', 'writing']`. */
-export function pyList(words: readonly string[]): string {
-  return `[${words.map((word) => `'${word}'`).join(', ')}]`;
-}
+/**
+ * The list spelling: `['coding', 'writing']` — the planner's one list spelling (its `pyList`, the
+ * escaping rule included), cited here rather than written a second time, so a list the plan body
+ * prints and one the word layer prints are the same bytes, quote-bearing ids included.
+ */
+export { pyList } from '../planner';
 
 /** The scalar spelling: booleans spell `True` / `False`. */
 export function pyScalar(value: unknown): string {
