@@ -311,7 +311,7 @@ describe('the table owns its keys: an inherited name is no node', () => {
     const report = await open(root).ledger.dag.validate();
     expect(report.ok).toBe(false);
     expect(report.total).toBe(2);
-    expect(report.problems.some((line) => line.includes('no_cycles'))).toBe(true);
+    expect(report.problems.some((problem) => problem.kind === 'no_cycles')).toBe(true);
 
     // The control is the same graph under an ordinary spelling: the verdict has to agree.
     plantDocument('{"nodes": {' +

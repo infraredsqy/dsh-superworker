@@ -2,8 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { knobInForce, resolveConfig, routeForHostOf, withNodeLayer } from './config';
 import type { ConfigReading } from './config';
 import type { ConductorTarget } from './plan-types';
-import { createCyclesNamespace, cycleHoldingIds, cyclePolicy } from './cycles';
-import { createDagNamespace } from './dag';
+import { cycleHoldingIds, cyclePolicy, cycleViewFromLedger, readStateLedger } from './cycles';
+import { nodeFromTable } from './dag';
+import { readNodeTable } from './graph';
 import { isExistingPath } from './fs-helpers';
 import { assertLedgerInitialized } from './initledger';
 import { atomicWriteBytes, exclusiveCreateBytes, textBytes, utf8Text } from './jsonio';
@@ -11,6 +12,7 @@ import { launchPromptPath, nodeRunDocPath, nodeSpecPath, recordPaths } from './p
 import type { RecordPaths } from './paths';
 import { planNext, promptTextOf, pyList, short } from './planner';
 import { pluginAssemblyOf, type PluginAssembly } from './plugins/assembly';
+import { enableKnobOf } from './plugins/cells';
 import { pluginGateOn, requiresOf, usable } from './plugins/declare';
 import { declaredKnobSpecs, readingsOf } from './plugins/tables';
 import type { PluginFolder } from './plugins/types';
@@ -228,7 +230,8 @@ export async function ticketReadings(
         answer = false;
         break;
       }
-      const key = switchKeyOf(folder);
+      const decl = folder.decl;
+      const key = decl === null ? '' : (enableKnobOf(decl) ?? '');
       if (key !== '' && !pluginGateOn(effective[key]?.value)) {
         answer = false;
         break;
@@ -249,12 +252,6 @@ export async function ticketReadings(
     out.push({ key: entry.key, ask: entry.ask });
   }
   return out;
-}
-
-/** The switch a declaration enables (`enable_knob`); the empty word when it states none and is always on. */
-function switchKeyOf(folder: PluginFolder): string {
-  const key = (folder.decl as Record<string, unknown> | null)?.enable_knob;
-  return typeof key === 'string' ? key : '';
 }
 
 /** The `method: <skill name>` line in the spec text; a missing or unreadable file has no such line to cite. */
@@ -395,8 +392,11 @@ export async function prepareDispatch(
     );
   }
   assertLedgerInitialized(paths);
-  const dag = createDagNamespace(root);
-  const cycle = await createCyclesNamespace(root).show(plan.cycle);
+  // The records are read once for the whole preparation: the line comes off the account read here
+  // (`cycleViewFromLedger`), and every slot's node record comes off one table (`nodeFromTable`) —
+  // no re-reading of state.json per line or of ideas.json per slot on top of what the plan read.
+  const { nodes } = await readNodeTable(paths);
+  const cycle = cycleViewFromLedger(paths, await readStateLedger(paths), plan.cycle);
   const chain = earlyChain ?? await resolveConfig(root, {
     homeDir: options.homeDir,
     declaredKnobs,
@@ -404,7 +404,7 @@ export async function prepareDispatch(
   });
   const prepared: PreparedNode[] = [];
   for (const entry of slots) {
-    const record = await dag.get(entry.node_id);
+    const record = nodeFromTable(nodes, entry.node_id);
     const specPath = nodeSpecPath(paths, entry.node_id);
     const method = await readSpecMethod(specPath);
     const nodeChain = await withNodeLayer(root, chain, {

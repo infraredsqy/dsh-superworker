@@ -165,12 +165,21 @@ export interface DagSearchHit {
   snippet?: string;
 }
 
+/** The check one validation problem fails, carried as its own field: a reader groups by it instead of parsing the sentence, so rewording a problem cannot move it into another check's group. */
+export type DagValidationCheck = 'no_cycles' | 'no_dangling' | 'no_duplicate_edges';
+
+/** One problem of a validation: the check it fails (`kind` — the field a reader groups by), and the sentence that says it (`text` — display only, the wording may move). */
+export interface DagValidationProblem {
+  kind: DagValidationCheck;
+  text: string;
+}
+
 export interface DagValidationReport {
   ok: boolean;
   total: number;
   status_counts: Record<string, number>;
-  /** One line per problem (cycle paths, dangling references, duplicate edges). */
-  problems: string[];
+  /** One entry per problem (cycle paths, dangling references, duplicate edges): grouped by `kind`, printed from `text`. */
+  problems: DagValidationProblem[];
   /** The isolated nodes found (ids of nodes with no `dependencies` and no dependents, in on-disk order).
    *  Isolated nodes are only named, not marked red: the verdict of `ok` still covers only cycles / dangling / duplicate edges. */
   isolated?: string[];

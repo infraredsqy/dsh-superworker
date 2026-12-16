@@ -1,4 +1,5 @@
 import { RecordError } from './errors.ts';
+import { isJsonObject } from './fs-helpers.ts';
 import { readJsonFile } from './jsonio.ts';
 import type { RecordPaths } from './paths.ts';
 import type { NodeRecord } from './types.ts';
@@ -49,13 +50,13 @@ export interface NodeTable {
 
 /** Whether one cell of the `nodes` table is a node record: a JSON object (an array or a bare word is not). */
 function isNodeRecord(value: unknown): value is NodeRecord {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+  return isJsonObject(value);
 }
 
 export async function readNodeTable(paths: RecordPaths): Promise<NodeTable> {
   const read = await readJsonFile(paths.ideasJson, 'ideas.json');
   const document = read.kind === 'present' ? read.value : {};
-  if (document === null || typeof document !== 'object' || Array.isArray(document)) {
+  if (!isJsonObject(document)) {
     throw new RecordError(
       'parse_failure',
       paths.ideasJson,
@@ -65,7 +66,7 @@ export async function readNodeTable(paths: RecordPaths): Promise<NodeTable> {
   const data = document as Record<string, unknown>;
   const raw: unknown = data.nodes;
   const nodes = Object.create(null) as NodeMap;
-  if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
+  if (isJsonObject(raw)) {
     for (const [uid, record] of Object.entries(raw as Record<string, unknown>)) {
       if (isNodeRecord(record)) nodes[uid] = record;
     }
@@ -124,20 +125,32 @@ export function ownsKey(table: Readonly<Record<string, unknown>>, key: string): 
 }
 
 /**
+ * The one unique-prefix reading of a list of names: the name itself first, then a prefix long enough
+ * to name exactly one; several matches refuse (no guessing), none answers `null`. The node table's
+ * ids read through it (`resolveNodeKey` over the table's keys), and so do one record's dependency
+ * edges (`dag.unlink` over the deps list) — the same judgement two faces of the graph used to spell
+ * twice, so a prefix cannot get two verdicts. `noun` is what the refusal calls the things matched.
+ */
+export function uniqueKeyOf(uid: string, keys: readonly string[], noun: string): string | null {
+  if (keys.includes(uid)) return uid;
+  const matches = keys.filter((key) => key.startsWith(uid));
+  if (matches.length === 1) return matches[0]!;
+  if (matches.length > 1) {
+    throw new Error(`"${uid}" matches multiple ${noun} (${matches.join(', ')})`);
+  }
+  return null;
+}
+
+/**
  * The key one id spelling names on the node table: a full id is taken as it is, and a prefix long
  * enough to be unique is taken too. A prefix matching several keys is refused (no guessing), and
  * one matching none comes back as `null` — `resolveNodeId` throws that absence, `dag.get` folds it
  * into `null`. The one matching of an id spelling: every verb on the graph that speaks in ids
- * shares it, so one prefix gets the same verdict on every verb.
+ * shares it, so one prefix gets the same verdict on every verb. The matching itself is the graph
+ * layer's one unique-prefix reading (`uniqueKeyOf`), over the table's own keys.
  */
 export function resolveNodeKey(uid: string, nodes: Readonly<Record<string, unknown>>): string | null {
-  if (ownsKey(nodes, uid)) return uid;
-  const matches = Object.keys(nodes).filter((key) => key.startsWith(uid));
-  if (matches.length === 1) return matches[0]!;
-  if (matches.length > 1) {
-    throw new Error(`"${uid}" matches multiple nodes (${matches.join(', ')})`);
-  }
-  return null;
+  return uniqueKeyOf(uid, Object.keys(nodes), 'nodes');
 }
 
 /** The id spelling resolved all the way: the key `resolveNodeKey` names, refused when it names nothing. */

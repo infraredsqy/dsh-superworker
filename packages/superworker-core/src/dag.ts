@@ -34,6 +34,7 @@ import type {
   DagListFilter,
   DagNamespace,
   DagRemoveOptions,
+  DagValidationProblem,
   DagSearchHit,
   DagSearchOptions,
   DagSplitReading,
@@ -60,7 +61,7 @@ import {
   readNodeTable,
   resolveNodeId,
   resolveNodeKey,
-  reverseAdjacency,
+  uniqueKeyOf,
   type NodeMap,
   type NodeTable,
   type RankScores,
@@ -121,6 +122,32 @@ function stringArrayCell(value: unknown, field: string, row: number): string[] {
 /** The weight reading of a node: only light ever landed on disk; everything else is standard. */
 function weightOf(node: NodeRecord): NodeWeight {
   return node.weight === 'light' ? 'light' : DEFAULT_WEIGHT;
+}
+
+/**
+ * The initial shape of a node record, one construction for the two write points that mint nodes —
+ * `add` one at a time, `shapeBatchRows` one row at a time — so the on-disk bytes cannot drift
+ * between the single and the batch: six keys in the record writer's order, both timestamps the one
+ * `now` the write carries, and the weight rule in its one place (only light lands as a key; a
+ * missing key is the one reading of standard, `weightOf`).
+ */
+function newNodeRecord(
+  title: string,
+  status: NodeStatus,
+  mode: NodeMode,
+  weight: NodeWeight | undefined,
+  now: MicroTimestamp,
+): NodeRecord {
+  const node: NodeRecord = {
+    title,
+    status,
+    mode,
+    dependencies: [],
+    created_at: now,
+    updated_at: now,
+  };
+  if (weight === 'light') node.weight = 'light';
+  return node;
 }
 
 /** Add dep to uid's dependencies and look for a cycle; a self-edge is refused, a duplicate edge comes back as false as it was (no-op), and a cycle is rolled back and refused. */
@@ -213,16 +240,14 @@ function shapeBatchRows(
     }
 
     const uid = randomUUID();
-    const node: NodeRecord = {
-      title: cells.title,
+    // The same shape a single add writes (`newNodeRecord` — the weight rule lives there).
+    const node = newNodeRecord(
+      cells.title,
       status,
-      mode: (cells.mode as NodeMode | undefined) ?? DEFAULT_MODE,
-      dependencies: [],
-      created_at: now,
-      updated_at: now,
-    };
-    // The same shape a single add writes: weight lands as a key only for light.
-    if (cells.weight === 'light') node.weight = 'light';
+      (cells.mode as NodeMode | undefined) ?? DEFAULT_MODE,
+      cells.weight as NodeWeight | undefined,
+      now,
+    );
     if (ref !== undefined) byRef.set(ref, uid);
     prepared.push({ at, uid, ...(ref === undefined ? {} : { ref }), node, dependsOn });
   }
@@ -261,6 +286,48 @@ function nodeStartedError(path: string, uid: string, title: string, why: string)
     `node ${uid}${title ? ` (${title})` : ''} ${why}` +
       'dag split replaces a node that has not started yet. Nothing was changed.',
   );
+}
+
+/**
+ * The discard one transaction hands back: the node directory and the session note file of one node
+ * id, both best effort (`force` reads an already-gone target as gone, not a failure). The one
+ * construction is shared by every write point that can leave an orphan behind — `add`'s rollback,
+ * the `recordTransaction` discard of `addMany` and `split`, and the settle's — so an artifact a node
+ * carries is taken away in one place instead of one per caller.
+ */
+export function discardNodeArtifacts(paths: RecordPaths, id: string): void {
+  rmSync(nodeDir(paths, id), { recursive: true, force: true });
+  rmSync(sessionNotePath(paths, id), { force: true });
+}
+
+/**
+ * The session these nodes were born in, noted per node, best effort: the id is read at this call,
+ * never cached, and failing to write a note must not undo nodes that already landed — the error is
+ * swallowed, the note being local corroboration that can be rebuilt from the session at hand. The
+ * one construction behind `add`, `addMany` and `split`, so a note's spelling cannot drift apart
+ * between the three write points.
+ */
+export async function noteSessionBestEffort(root: string, ids: readonly string[]): Promise<void> {
+  const session = envSessionId();
+  if (session === undefined) return;
+  for (const uid of ids) {
+    try {
+      await appendSessionNote(root, uid, 'discussion', session);
+    } catch {
+      // The note is local corroboration that can be rebuilt from the session at hand.
+    }
+  }
+}
+
+/**
+ * One node's record read off an already-read table: the same reading `get` answers (an absence
+ * folds to `null`, a spelling naming several refuses), without re-reading ideas.json — a caller
+ * holding the table (`prepareDispatch`'s one read for all its slots) asks here per id instead of
+ * reopening the file once per slot.
+ */
+export function nodeFromTable(nodes: NodeMap, id: string): NodeRecord | null {
+  const key = resolveNodeKey(id, nodes);
+  return key === null ? null : nodes[key]!;
 }
 
 /**
@@ -306,16 +373,10 @@ export function createDagNamespace(root: string): DagNamespace {
         if (!input.title) throw new Error('title cannot be empty');
         const uid = randomUUID();
         const now = nowMicro();
-        const node: NodeRecord = {
-          title: input.title,
-          status: 'todo',
-          mode: input.mode ?? DEFAULT_MODE,
-          dependencies: [],
-          created_at: now,
-          updated_at: now,
-        };
-        // Weight lands as a key only when there is really something: a standard-weight node keeps the lean shape, and so does a person-added node (no `inserted_by` — that cell is a plugin's signature alone).
-        if (input.weight === 'light') node.weight = 'light';
+        // The one initial shape (`newNodeRecord`, the weight rule with it); the one cell this write
+        // adds on its own is `inserted_by` — that is a plugin's signature alone, and a person-added
+        // node carries none.
+        const node = newNodeRecord(input.title, 'todo', input.mode ?? DEFAULT_MODE, input.weight, now);
         if (input.inserted_by !== undefined && input.inserted_by !== '') {
           node.inserted_by = input.inserted_by;
         }
@@ -328,10 +389,11 @@ export function createDagNamespace(root: string): DagNamespace {
         for (const dep of normalizeWordList(input.depends_on ?? [])) {
           if (!ownsKey(nodes, dep)) {
             // The dependency does not exist: the node just set up is withdrawn as a whole — wiped from the record
-            // (write back atomically) and its directory taken away.
+            // (write back atomically) and its artifacts taken away (the one discard every write
+            // point shares, `discardNodeArtifacts`; the note file cannot exist yet on a fresh id).
             delete nodes[uid];
             await writeIdeas(ledger);
-            rmSync(nodeDir(paths, uid), { recursive: true, force: true });
+            discardNodeArtifacts(paths, uid);
             throw new Error(`dependency ${dep} not found`);
           }
           // A cycle is impossible here (the new node has no dependents yet), and the check is kept as it is all the same.
@@ -339,18 +401,10 @@ export function createDagNamespace(root: string): DagNamespace {
         }
 
         await writeIdeas(ledger);
-        // The session this node was born in is noted here, after the graph write: a dependency check that
-        // rolled the node back leaves no note behind. It is plumbing and best effort — failing to write it
-        // must not undo a node that already landed, so the error is swallowed and the switch's job is done
-        // as soon as the note is on disk. The id is read at this call, never cached.
-        const session = envSessionId();
-        if (session !== undefined) {
-          try {
-            await appendSessionNote(root, uid, 'discussion', session);
-          } catch {
-            // The note is local corroboration that can be rebuilt from the session at hand.
-          }
-        }
+        // The session this node was born in is noted here, after the graph write: a dependency check
+        // that rolled the node back leaves no note behind. Best effort, as every note write is
+        // (`noteSessionBestEffort`).
+        await noteSessionBestEffort(root, [uid]);
         // The on-disk record does not carry an id (it is the key of the node table); the one handed back does, so the caller can go on with it.
         return { ...node, id: uid };
       });
@@ -402,10 +456,7 @@ export function createDagNamespace(root: string): DagNamespace {
           {
             files: [paths.ideasJson, paths.stateJson],
             dirs: [paths.nodesDir],
-            discard: (id) => {
-              rmSync(nodeDir(paths, id), { recursive: true, force: true });
-              rmSync(sessionNotePath(paths, id), { force: true });
-            },
+            discard: (id) => discardNodeArtifacts(paths, id),
           },
           async () => {
             for (const row of prepared) mkdirSync(nodeDir(paths, row.uid), { recursive: true });
@@ -418,18 +469,8 @@ export function createDagNamespace(root: string): DagNamespace {
             }
           },
         );
-        // The session these nodes were born in is noted per node, best effort: failing to write a note
-        // must not undo nodes that already landed.
-        const session = envSessionId();
-        if (session !== undefined) {
-          for (const row of prepared) {
-            try {
-              await appendSessionNote(root, row.uid, 'discussion', session);
-            } catch {
-              // The note is local corroboration that can be rebuilt from the session at hand.
-            }
-          }
-        }
+        // The session these nodes were born in is noted per node, best effort (`noteSessionBestEffort`).
+        await noteSessionBestEffort(root, prepared.map((row) => row.uid));
 
         return prepared.map((row) => ({
           ...row.node,
@@ -510,7 +551,7 @@ export function createDagNamespace(root: string): DagNamespace {
         // waits on it (the graph layer's one reverse adjacency). A dangling upstream is not inherited
         // (an edge to nothing was no edge).
         const upstream = [...(old.dependencies ?? [])].filter((dep) => ownsKey(nodes, dep));
-        const downstream = [...(reverseAdjacency(adjacency(nodes))[uid] ?? [])];
+        const downstream = [...(graphTables(nodes).rev[uid] ?? [])];
 
         // The batch's two ends: a row no other row names is an exit (a row without a `ref` can be named
         // by nobody, so it is an exit too), and a row waiting on no other row is an entry.
@@ -563,10 +604,7 @@ export function createDagNamespace(root: string): DagNamespace {
           {
             files: [paths.ideasJson, paths.stateJson],
             dirs: [paths.nodesDir],
-            discard: (id) => {
-              rmSync(nodeDir(paths, id), { recursive: true, force: true });
-              rmSync(sessionNotePath(paths, id), { force: true });
-            },
+            discard: (id) => discardNodeArtifacts(paths, id),
           },
           async () => {
             for (const row of prepared) mkdirSync(nodeDir(paths, row.uid), { recursive: true });
@@ -577,17 +615,8 @@ export function createDagNamespace(root: string): DagNamespace {
         );
         await rmDirWithRetry(nodeDir(paths, uid));
         await unlinkWithRetry(sessionNotePath(paths, uid));
-        // The session this batch was born in is noted per node, best effort (as `addMany` does).
-        const session = envSessionId();
-        if (session !== undefined) {
-          for (const row of prepared) {
-            try {
-              await appendSessionNote(root, row.uid, 'discussion', session);
-            } catch {
-              // The note is local corroboration that can be rebuilt from the session at hand.
-            }
-          }
-        }
+        // The session this batch was born in is noted per node, best effort (`noteSessionBestEffort`).
+        await noteSessionBestEffort(root, prepared.map((row) => row.uid));
 
         return {
           replaced: uid,
@@ -610,7 +639,7 @@ export function createDagNamespace(root: string): DagNamespace {
       return mutate(async (ledger) => {
         const { nodes } = ledger;
         const uid = resolveNodeId(id, nodes);
-        const dependents = (reverseAdjacency(adjacency(nodes))[uid] ?? []).map(
+        const dependents = (graphTables(nodes).rev[uid] ?? []).map(
           (nid) => [nid, nodes[nid]?.title ?? ''] as const,
         );
         if (dependents.length > 0 && options.force !== true) {
@@ -703,24 +732,15 @@ export function createDagNamespace(root: string): DagNamespace {
         const uid = resolveNodeId(id, nodes);
         const node = nodes[uid]!;
         const deps = node.dependencies ?? [];
-        // Take the edge off when it is in the table; when it is not, a unique prefix hit counts too; when
-        // neither holds, the id is first confirmed as a node on the graph (otherwise it is a typo and stops the
-        // call), and with that confirmed there is nothing to do, so nothing is written.
-        let target: string | null = null;
-        if (deps.includes(dependency)) {
-          target = dependency;
+        // The one prefix reading of the edge list (`uniqueKeyOf` — the graph layer's one reading, the
+        // same verdict `resolveNodeKey` gives an id spelling): the full id first, then a prefix that
+        // names exactly one edge; several refuse. When neither names an edge, the id is confirmed as
+        // a node on the graph (otherwise it is a typo and stops the call), and with that confirmed
+        // there is nothing to do, so nothing is written.
+        const target = uniqueKeyOf(dependency, deps, 'dependencies');
+        if (target === null) {
+          resolveNodeId(dependency, nodes);
         } else {
-          const named = deps.filter((dep) => String(dep).startsWith(dependency));
-          if (named.length > 1) {
-            throw new Error(`"${dependency}" matches multiple dependencies (${named.join(', ')})`);
-          }
-          if (named.length === 1) {
-            target = named[0]!;
-          } else {
-            resolveNodeId(dependency, nodes);
-          }
-        }
-        if (target !== null) {
           deps.splice(deps.indexOf(target), 1);
           node.updated_at = nowMicro();
           await writeIdeas(ledger);
@@ -791,11 +811,10 @@ export function createDagNamespace(root: string): DagNamespace {
 
     async get(id: string): Promise<NodeRecord | null> {
       const { nodes } = await readNodeTable(paths);
-      // The one resolution of an id spelling (`resolveNodeKey` — the matching `resolveNodeId` itself
-      // is built on), with the one difference `get` owes its callers: an absence answers `null`
-      // instead of refusing; a spelling naming several nodes still refuses.
-      const key = resolveNodeKey(id, nodes);
-      return key === null ? null : nodes[key]!;
+      // The one id reading of the table (`nodeFromTable` — `resolveNodeKey` underneath, an absence
+      // folded to `null`, a spelling naming several still refusing), shared with the callers that
+      // bring their own already-read table.
+      return nodeFromTable(nodes, id);
     },
 
     /**
@@ -882,7 +901,8 @@ export function createDagNamespace(root: string): DagNamespace {
       const { nodes } = await readNodeTable(paths);
       const uid = resolveNodeId(id, nodes);
       const node = nodes[uid]!;
-      const rev = reverseAdjacency(adjacency(nodes));
+      // The one pair of tables (the graph layer's `graphTables`), not a reverse table rebuilt inline.
+      const { rev } = graphTables(nodes);
 
       // Upstream follows dependency edges, downstream follows reverse edges, one breadth-first pass each; a missing node enters the list as (unknown).
       const upstream: NodeContextEntry[] = [];
@@ -1042,6 +1062,9 @@ export function createDagNamespace(root: string): DagNamespace {
     async validate(): Promise<DagValidationReport> {
       const { nodes } = await readNodeTable(paths);
       const total = Object.keys(nodes).length;
+      // The pair of tables the whole check reads off, built once — the same construction `info`
+      // asks — instead of a reverse table rebuilt inline per question.
+      const tables = graphTables(nodes);
 
       const statusCounts: Record<string, number> = Object.create(null) as Record<string, number>;
       for (const node of Object.values(nodes)) {
@@ -1049,22 +1072,26 @@ export function createDagNamespace(root: string): DagNamespace {
         statusCounts[status] = (statusCounts[status] ?? 0) + 1;
       }
 
-      const problems: string[] = [];
-      const [hasCycle, cyclePath] = detectCycle(adjacency(nodes));
+      const problems: DagValidationProblem[] = [];
+      const [hasCycle, cyclePath] = detectCycle(tables.adj);
       if (hasCycle) {
-        problems.push(
-          `FAIL  check=no_cycles  reason="cycle detected: ${cyclePath.join(' → ')}"  nodes=${total}`,
-        );
+        problems.push({
+          kind: 'no_cycles',
+          text: `FAIL  check=no_cycles  reason="cycle detected: ${cyclePath.join(' → ')}"  nodes=${total}`,
+        });
       }
       const seenEdges = new Set<string>();
       for (const [uid, node] of Object.entries(nodes)) {
         for (const dep of node.dependencies ?? []) {
           if (!ownsKey(nodes, dep)) {
-            problems.push(`FAIL  check=no_dangling  node=${uid}  references=${dep}`);
+            problems.push({ kind: 'no_dangling', text: `FAIL  check=no_dangling  node=${uid}  references=${dep}` });
           }
           const edge = `${uid}->${dep}`;
           if (seenEdges.has(edge)) {
-            problems.push(`FAIL  check=no_duplicate_edges  node=${uid}  references=${dep}`);
+            problems.push({
+              kind: 'no_duplicate_edges',
+              text: `FAIL  check=no_duplicate_edges  node=${uid}  references=${dep}`,
+            });
           }
           seenEdges.add(edge);
         }
@@ -1075,7 +1102,7 @@ export function createDagNamespace(root: string): DagNamespace {
       // verdict of ok does not change (the completion criteria report FAIL only for cycles / dangling /
       // duplicate edges).
       const isolated: string[] = [];
-      const dependentsOf = reverseAdjacency(adjacency(nodes));
+      const dependentsOf = tables.rev;
       for (const [uid, node] of Object.entries(nodes)) {
         if ((node.dependencies ?? []).length > 0) continue;
         if ((dependentsOf[uid] ?? []).length === 0) isolated.push(uid);

@@ -50,6 +50,7 @@ describe('starterPresetStanding: the facts, read only', () => {
       differsFromGlobal: false,
       missingCode: false,
       configUnreadable: false,
+      hintApplies: false,
     });
   });
 

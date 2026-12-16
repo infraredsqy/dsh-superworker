@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import http from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isJsonObject } from '../fs-helpers';
 import { globalDoorsDir } from '../paths';
 import { pyIndented, run } from './out';
 
@@ -101,9 +102,7 @@ function loopbackAddressOf(value: unknown): string | null {
 async function readJsonSafe(filePath: string): Promise<Record<string, unknown> | null> {
   try {
     const parsed = JSON.parse(await readFile(filePath, 'utf8')) as unknown;
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
+    return isJsonObject(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -173,6 +172,25 @@ interface ProbedHost {
   readonly startedAt: string;
 }
 
+/**
+ * The one reader of a default-model field: a bare word is the id itself (the label falls back to
+ * it), and an object is read for its `id` and `label` (a missing label reads as the id). Anything
+ * else — an array, a number, an object without an id — states no default. The `/health` probe and
+ * the `/models` reading both ask it, so the field cannot read two ways.
+ */
+function defaultModelOf(value: unknown): { readonly id: string; readonly label: string } | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') {
+    const id = nonEmptyString(value);
+    return id === null ? null : { id, label: id };
+  }
+  if (typeof value !== 'object' || Array.isArray(value)) return null;
+  const held = value as Record<string, unknown>;
+  const id = nonEmptyString(held['id']);
+  if (id === null) return null;
+  return { id, label: nonEmptyString(held['label']) ?? id };
+}
+
 async function probeCandidate(candidate: DoorCandidate): Promise<ProbedHost | null> {
   if (!pidIsAlive(candidate.pid)) return null;
   let health: { status: number; text: string };
@@ -185,20 +203,16 @@ async function probeCandidate(candidate: DoorCandidate): Promise<ProbedHost | nu
   let body: Record<string, unknown>;
   try {
     const parsed = JSON.parse(health.text) as unknown;
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    body = parsed as Record<string, unknown>;
+    if (!isJsonObject(parsed)) return null;
+    body = parsed;
   } catch {
     return null;
   }
   if (body['ok'] !== true || body['pid'] !== candidate.pid) return null;
   const host = nonEmptyString(body['host']) ?? candidate.namedHost;
   if (host === null) return null;
-  const rawDefault = body['defaultModel'];
-  const defaultModel =
-    nonEmptyString(rawDefault) ??
-    (rawDefault !== null && typeof rawDefault === 'object' && !Array.isArray(rawDefault)
-      ? nonEmptyString((rawDefault as Record<string, unknown>)['id'])
-      : null);
+  // The one default-model reader (`defaultModelOf`); this probe needs the id alone.
+  const defaultModel = defaultModelOf(body['defaultModel'])?.id ?? null;
   const capabilities = Array.isArray(body['capabilities'])
     ? (body['capabilities'] as unknown[]).map(nonEmptyString).filter((word): word is string => word !== null)
     : [];
@@ -308,19 +322,6 @@ export async function discoverOnlineHosts(
   env: ProcessEnvLike = process.env,
 ): Promise<HostCapability[]> {
   return (await discoverProbedHosts(homeDir, env)).map((host) => host.capability);
-}
-
-function defaultModelOf(value: unknown): { readonly id: string; readonly label: string } | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'string') {
-    const id = nonEmptyString(value);
-    return id === null ? null : { id, label: id };
-  }
-  if (typeof value !== 'object' || Array.isArray(value)) return null;
-  const held = value as Record<string, unknown>;
-  const id = nonEmptyString(held['id']);
-  if (id === null) return null;
-  return { id, label: nonEmptyString(held['label']) ?? id };
 }
 
 function modelsOf(value: unknown): HostModel[] {

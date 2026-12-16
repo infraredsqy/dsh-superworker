@@ -19,7 +19,7 @@
  * side touched is asked about by nobody.
  */
 
-import { splitPosixSlashes, toPosixSlashes } from '../fs-helpers';
+import { isJsonObject, splitPosixSlashes, toPosixSlashes } from '../fs-helpers';
 import { IDEAS_FILE_NAME, SIGNALS_DIR_NAME, STATE_FILE_NAME } from '../paths';
 
 /**
@@ -370,7 +370,7 @@ export function entryLabel(kind: MergeKind, key: string): string {
 
 /** A JSON object: records and entries both look like this (arrays and null are counted separately). */
 export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+  return isJsonObject(value);
 }
 
 /** Use a record as a dictionary: hand back an empty record when there is no object in hand. */

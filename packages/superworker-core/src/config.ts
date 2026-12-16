@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { nowSeconds } from './clock.ts';
 import { cycleRecordOrRefuse, holdingCycles, readStateLedger, type StateLedger } from './cycles.ts';
 import { RecordError } from './errors.ts';
-import { isDirectoryThere, isOccupied } from './fs-helpers.ts';
+import { isDirectoryThere, isJsonObject, isOccupied } from './fs-helpers.ts';
 import { readNodeTable } from './graph.ts';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio.ts';
 import { assertLedgerInitialized } from './initledger.ts';
@@ -427,13 +427,32 @@ function knobOf(
 // ── the shape of a value: one gate per kind ──────────────────────────────────
 
 /**
+ * The one reading of an integral value — the twin core the two integral kinds (`integer`, `count`)
+ * share: a boolean never becomes a number, an integer string takes `1_000` = 1000 (underscores
+ * between digits are typography) and nothing else (`4.0`, `0x10` are not taken), and a number is
+ * judged against the on-disk `literal` (a JS number has no integer/float distinction, so only the
+ * text tells `4` from `4.0`, and the latter is not taken). The whole number comes back, or `null`;
+ * each kind applies its own floor after it (`parseConfigValue`).
+ */
+function parseIntegralText(value: unknown, literal?: string): number | null {
+  if (typeof value === 'boolean') return null;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (!/^[+-]?\d+(?:_\d+)*$/.test(text)) return null;
+    value = Number(text.replace(/_/g, ''));
+  }
+  if (typeof value === 'number') {
+    if (literal !== undefined && !/^-?\d+$/.test(literal)) return null;
+    return Number.isInteger(value) ? value : null;
+  }
+  return null;
+}
+
+/**
  * One value of one kind, moved into the knob's own domain; `null` when it does not move.
  * A boolean never becomes a number: it is a decision JSON spells out, and reading it as 1 would go wrong.
  * Number spellings: an integer string takes `1_000` = 1000 (underscores between digits are typography), and
- * `4.0` or `0x10` are not taken at all; a numeric string only takes a decimal spelling. `literal` is the raw
- * on-disk literal of this number (present only on the file-layer read side): a JS number has no
- * integer/float distinction, `4.0` lands as 4, and only the on-disk text tells an "integer literal" and
- * "a decimal written into an integer cell" apart — the latter is not taken.
+ * `4.0` or `0x10` are not taken at all; a numeric string only takes a decimal spelling.
  *
  * A numeric kind takes positive values only — `integer` at least 1, `number` above 0 — and that boundary
  * is written here, once: the write gate and the layer-file reading both come through this function, so a
@@ -441,7 +460,8 @@ function knobOf(
  * force. `count` is the one exception, and a spelled-out one: it takes a whole number 0 and up — the
  * stated 0 means "this many, and that is none" — plus the exact word `unlimited` for a bound that is
  * not there at all; `unset` stays outside this gate as the way a layer says nothing at all, so a count
- * knob's 0, `unlimited` and unset are three different answers.
+ * knob's 0, `unlimited` and unset are three different answers. The two integral kinds share the one
+ * reading of an integral value (`parseIntegralText`) and each states only its own floor and word here.
  */
 export function parseConfigValue(
   kind: ConfigKind,
@@ -450,34 +470,17 @@ export function parseConfigValue(
   literal?: string,
 ): ConfigValue | null {
   if (kind === 'integer') {
-    if (typeof value === 'boolean') return null;
-    if (typeof value === 'string') {
-      const text = value.trim();
-      if (!/^[+-]?\d+(?:_\d+)*$/.test(text)) return null;
-      value = Number(text.replace(/_/g, ''));
-    }
-    if (typeof value === 'number') {
-      if (literal !== undefined && !/^-?\d+$/.test(literal)) return null;
-      return Number.isInteger(value) && value >= 1 ? value : null;
-    }
-    return null;
+    const parsed = parseIntegralText(value, literal);
+    return parsed !== null && parsed >= 1 ? parsed : null;
   }
   if (kind === 'count') {
     // The word is exact: `unlimited` is the one spelling of "no bound at all", and every other
-    // word is refused just as it is for the word kinds. A numeric string parses like an integer's,
-    // down to the on-disk literal rule — `2.5` or `4.0` written into a count cell is not taken.
-    if (typeof value === 'boolean') return null;
-    if (typeof value === 'string') {
-      const text = value.trim();
-      if (text === 'unlimited') return 'unlimited';
-      if (!/^[+-]?\d+(?:_\d+)*$/.test(text)) return null;
-      value = Number(text.replace(/_/g, ''));
-    }
-    if (typeof value === 'number') {
-      if (literal !== undefined && !/^-?\d+$/.test(literal)) return null;
-      return Number.isInteger(value) && value >= 0 ? value : null;
-    }
-    return null;
+    // word is refused just as it is for the word kinds. The numeric spellings are the integer's
+    // (the shared integral reading), down to the on-disk literal rule — `2.5` or `4.0` written
+    // into a count cell is not taken — and the floor is the count's own: a whole number 0 and up.
+    if (typeof value === 'string' && value.trim() === 'unlimited') return 'unlimited';
+    const parsed = parseIntegralText(value, literal);
+    return parsed !== null && parsed >= 0 ? parsed : null;
   }
   if (kind === 'number') {
     if (typeof value === 'boolean') return null;
@@ -1074,8 +1077,8 @@ export async function layerValuesOf(
 async function writeLayerFile(path: string, key: string, stored: ConfigValue | null): Promise<void> {
   const read = await readJsonFile(path);
   let data: Record<string, unknown> = {};
-  if (read.kind === 'present' && read.value !== null && typeof read.value === 'object' && !Array.isArray(read.value)) {
-    data = read.value as Record<string, unknown>;
+  if (read.kind === 'present' && isJsonObject(read.value)) {
+    data = read.value;
   }
   if (stored === null) delete data[key];
   else data[key] = stored;
@@ -1098,9 +1101,7 @@ async function writeCyclePolicy(
     const ledger = await readStateLedger(paths);
     const record = cycleRecordOrRefuse(paths, ledger, cycleId);
     const raw: unknown = record.policies;
-    const stated: CyclePolicies = raw !== null && typeof raw === 'object' && !Array.isArray(raw)
-      ? (raw as CyclePolicies)
-      : {};
+    const stated: CyclePolicies = isJsonObject(raw) ? (raw as CyclePolicies) : {};
     if (stored === null) delete stated[key];
     else stated[key] = stored;
     record.policies = stated;

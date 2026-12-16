@@ -1,5 +1,4 @@
-import { rmSync } from 'node:fs';
-import { createDagNamespace } from './dag';
+import { createDagNamespace, discardNodeArtifacts } from './dag';
 import { nowSeconds } from './clock';
 import { DOCTOR_GIT_TIMEOUT_MS, mergeDriverCheck, migrationChecks, modelChecks, presetChecks, recordChecks } from './doctor';
 import type { DoctorCheck, DoctorReport } from './doctor';
@@ -25,13 +24,13 @@ import { envModel, envSpawnDryRun } from './env';
 import { RecordError } from './errors';
 import type { GitRunner } from './git';
 import { isFileThere, messageOf } from './fs-helpers';
-import { atomicWriteBytes, atomicWriteJson, jsonOptionsForRecord, readJsonFile, recordTransaction, textBytes } from './jsonio';
+import { atomicWriteBytes, readJsonFile, recordTransaction, textBytes } from './jsonio';
 import { assertLedgerInitialized } from './initledger';
 import { materialOf, pinSlots, planNext, promptTextOf, settleClose, settleGate, short } from './planner';
 import type { CellMaterial } from './planner';
 import { prepareDispatch, ticketReadings } from './prepare';
 import type { PreparedDispatch } from './prepare';
-import { launchPromptPath, nodeDir, recordPaths, sessionNotePath, signalPath, startedMarkerPath } from './paths';
+import { launchPromptPath, recordPaths, signalPath, startedMarkerPath } from './paths';
 import { clearRelayFault, readRelayFaults } from './relay-faults';
 import type { ConductorTarget, NextPlan, NextQuery } from './plan-types';
 import type { CycleRecord, HandoffRecord, NodeRecord, NodeResult } from './types';
@@ -50,6 +49,7 @@ import {
   readStateLedger,
   resolveDefaultCycle,
   severalRunningCyclesSentence,
+  writeHandoffTicket,
 } from './cycles';
 
 /** The verdict words a handoff ticket takes: these three only (`pending` is the marker a re-run leaves, coming from the re-run verb, not from a session). */
@@ -691,10 +691,7 @@ export function createConductorNamespace(
         {
           files: [paths.stateJson, paths.ideasJson],
           dirs: [paths.nodesDir],
-          discard: (id) => {
-            rmSync(nodeDir(paths, id), { recursive: true, force: true });
-            rmSync(sessionNotePath(paths, id), { force: true });
-          },
+          discard: (id) => discardNodeArtifacts(paths, id),
         },
         async () => {
           // ── step 1: the settle, and only the settle ──
@@ -903,18 +900,15 @@ export function createConductorNamespace(
             'put it back in play and pin the line on it again.',
         );
       }
-      // The ticket's six keys land in the fixed shape and key order; the write is atomic, and a second ticket
-      // for the same node is legitimate (a session changing its own answer overwrites it just the same).
-      const record: HandoffRecord = {
-        cycle: cycleId,
-        node: nodeId,
+      // The ticket's six keys land in the fixed shape and key order (`writeHandoffTicket` — the one
+      // construction and landing a ticket has, shared with the re-run's pending mark); the write is
+      // atomic, and a second ticket for the same node is legitimate (a session changing its own
+      // answer overwrites it just the same).
+      return writeHandoffTicket(paths, cycleId, nodeId, {
         status,
         summary,
         outputs: outputs as Record<string, unknown>,
-        timestamp: nowSeconds(),
-      };
-      await atomicWriteJson(signalPath(paths, cycleId, nodeId), record, jsonOptionsForRecord('signal'));
-      return record;
+      });
     },
 
     dispatch: async (input) => {

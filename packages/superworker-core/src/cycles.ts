@@ -1,9 +1,10 @@
 import { join } from 'node:path';
 import { acceptedLayers, BUILTIN_KNOBS, parseConfigValue, resolveConfig, routeForHostOf } from './config.ts';
+import type { ConfigReading, ConfigValue } from './config.ts';
 import type { ConfigRouteMap } from './config.ts';
 import { nowSeconds } from './clock.ts';
 import { RecordError } from './errors.ts';
-import { rmDirWithRetry, unlinkWithRetry } from './fs-helpers.ts';
+import { isJsonObject, rmDirWithRetry, unlinkWithRetry } from './fs-helpers.ts';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio.ts';
 import { assertLedgerInitialized } from './initledger.ts';
 import type {
@@ -22,6 +23,7 @@ import type {
   CycleHolding,
   CyclePolicies,
   CycleRecord,
+  HandoffRecord,
   NodeRecord,
   NodeResult,
   SecondsTimestamp,
@@ -147,7 +149,7 @@ export interface StateLedger {
 }
 
 function isCycleRecord(value: unknown): value is CycleRecord {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+  return isJsonObject(value);
 }
 
 /**
@@ -167,7 +169,7 @@ function isCycleRecord(value: unknown): value is CycleRecord {
 export async function readStateLedger(paths: RecordPaths): Promise<StateLedger> {
   const read = await readJsonFile(paths.stateJson, 'state.json');
   const document = read.kind === 'present' ? read.value : {};
-  if (document === null || typeof document !== 'object' || Array.isArray(document)) {
+  if (!isJsonObject(document)) {
     throw new RecordError(
       'parse_failure',
       paths.stateJson,
@@ -474,6 +476,23 @@ export interface CycleChainOptions {
   readonly drivingHost?: string;
 }
 
+/** The chain readings one policy set lays on top — the width, the not-delivered verdict, the host, and the route — taken from one resolved chain. The knobs' own gates live here once (`parallel`'s floor of one, `when_shelved`'s two words, `host`'s non-empty word), so no knob is read two ways: `policySetOf` reads them all off one `resolveConfig` instead of one per knob, and the single-knob readers answer from the same table. */
+function chainKnobsOf(readings: Record<string, ConfigReading>): {
+  parallel: number;
+  whenShelved: 'stop' | 'continue';
+  host: string | undefined;
+  model: ConfigValue | null | undefined;
+} {
+  const width = readings['parallel']?.value;
+  const host = readings['host']?.value;
+  return {
+    parallel: typeof width === 'number' && width >= 1 ? width : 1,
+    whenShelved: readings['when_shelved']?.value === 'continue' ? 'continue' : 'stop',
+    host: typeof host === 'string' && host !== '' ? host : undefined,
+    model: readings['model']?.value,
+  };
+}
+
 /**
  * The width one line claims at, read off the chain's one reading (`resolveConfig`): the line's own slot
  * when named, then the project layer, the machine layer, and the factory default underneath. The knob's own
@@ -485,9 +504,7 @@ export async function cycleParallel(
   root: string,
   options: CycleChainOptions & { cycle?: string } = {},
 ): Promise<number> {
-  const readings = await resolveConfig(root, { homeDir: options.homeDir, cycle: options.cycle });
-  const value = readings['parallel']?.value;
-  return typeof value === 'number' && value >= 1 ? value : 1;
+  return chainKnobsOf(await resolveConfig(root, { homeDir: options.homeDir, cycle: options.cycle })).parallel;
 }
 
 /**
@@ -498,9 +515,7 @@ export async function cycleWhenShelved(
   root: string,
   options: CycleChainOptions & { cycle?: string } = {},
 ): Promise<'stop' | 'continue'> {
-  const readings = await resolveConfig(root, { homeDir: options.homeDir, cycle: options.cycle });
-  const value = readings['when_shelved']?.value;
-  return value === 'continue' ? 'continue' : 'stop';
+  return chainKnobsOf(await resolveConfig(root, { homeDir: options.homeDir, cycle: options.cycle })).whenShelved;
 }
 
 /**
@@ -544,8 +559,7 @@ export async function cycleHost(
     cycle: options.cycle,
     ...(options.node === undefined ? {} : { node: options.node }),
   });
-  const value = readings['host']?.value;
-  return typeof value === 'string' && value !== '' ? value : undefined;
+  return chainKnobsOf(readings).host;
 }
 
 /** One policy value on the write side: `off` / null clears the entry; the value is judged by the one gate (`parsePolicyValue`), and a value that fails it is refused. */
@@ -590,7 +604,7 @@ export function cycleHoldingOf(record: CycleRecord): CycleHolding[] {
   if (!Array.isArray(holding)) return [];
   const out: CycleHolding[] = [];
   for (const item of holding) {
-    if (item !== null && typeof item === 'object' && typeof (item as CycleHolding).id === 'string' && (item as CycleHolding).id !== '') {
+    if (isJsonObject(item) && typeof (item as CycleHolding).id === 'string' && (item as CycleHolding).id !== '') {
       out.push({ id: (item as CycleHolding).id, since: (item as CycleHolding).since ?? null });
     } else if (typeof item === 'string' && item !== '') {
       out.push({ id: item, since: null });
@@ -739,6 +753,40 @@ export async function writeStateLedger(paths: RecordPaths, ledger: StateLedger):
 
 
 /**
+ * The one construction and landing of a handoff ticket's six-key shape (`HandoffRecord`: cycle /
+ * node / status / summary / outputs / timestamp, in that key order, a byte contract the record
+ * format fixes): the ticket a session files (`conductor.handoff`) and the `pending` marker a re-run
+ * leaves (`cycles.retry`) both come through here, so the shape cannot be spelled twice. The write
+ * is atomic, and a second ticket for the same (line, node) is legitimate and overwrites the whole
+ * file. `outputs` left out lands the empty object — a ticket always states the key.
+ */
+export async function writeHandoffTicket(
+  paths: RecordPaths,
+  cycleId: string,
+  nodeId: string,
+  cells: {
+    /** The verdict word: one of a session's three results, or the `pending` mark a re-run leaves. */
+    readonly status: NodeResult | 'pending';
+    readonly summary: string;
+    readonly outputs?: Record<string, unknown>;
+  },
+): Promise<HandoffRecord> {
+  // The typed record names a session's verdicts; the re-run's `pending` rides the same six keys as
+  // the word it is.
+  const record: HandoffRecord = {
+    cycle: cycleId,
+    node: nodeId,
+    status: cells.status as NodeResult,
+    summary: cells.summary,
+    outputs: cells.outputs ?? {},
+    timestamp: nowSeconds(),
+  };
+  await atomicWriteJson(signalPath(paths, cycleId, nodeId), record, jsonOptionsForRecord('signal'));
+  return record;
+}
+
+
+/**
  * The refusal of "this node is not on this line's claim list": the criterion and the sentence in one
  * place. The code is the error table's `not_holding`; the settle's gate, the ticket's gate and the
  * closing verb all throw this one error, so the same absence presents the same (coded) face on every
@@ -795,6 +843,11 @@ function viewOf(record: CycleRecord): CycleRecord {
   return view;
 }
 
+/** One line's canonical view (`viewOf`) read off an account the caller has already read — `show`'s reading without the re-read of state.json, refused the same way when the line is not on the account (`cycleRecordOrRefuse`). The dispatch preparation asks it once for its slots instead of re-opening the record per slot. */
+export function cycleViewFromLedger(paths: RecordPaths, ledger: StateLedger, cycleId: string): CycleRecord {
+  return viewOf(cycleRecordOrRefuse(paths, ledger, cycleId));
+}
+
 /** Both timestamp spellings parse into epoch microseconds, null when unrecognisable (comparisons are only made on these two shapes). */
 function momentToUs(value: string): number | null {
   const seconds = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(value);
@@ -837,17 +890,15 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
    * with `host`, `config get model --host <name>`, and the dispatch path).
    */
   async function policySetOf(record: CycleRecord, id: string): Promise<CyclePolicySet> {
-    const whenShelved = await cycleWhenShelved(root, { homeDir: options.homeDir, cycle: id });
-    const parallel = await cycleParallel(root, { homeDir: options.homeDir, cycle: id });
-    const host = await cycleHost(root, { homeDir: options.homeDir, cycle: id });
-    const readings = await resolveConfig(root, { homeDir: options.homeDir, cycle: id });
-    const model = readings['model']?.value;
+    // One reading of the chain for the whole set: the four knobs used to be four `resolveConfig`
+    // calls (one per helper), but they are readings of the same chain, so they come off one here.
+    const knobs = chainKnobsOf(await resolveConfig(root, { homeDir: options.homeDir, cycle: id }));
     return {
       ...cyclePolicy(record),
-      when_shelved: whenShelved,
-      parallel,
-      ...(model === null || model === undefined ? {} : { model }),
-      ...(host === undefined ? {} : { host }),
+      when_shelved: knobs.whenShelved,
+      parallel: knobs.parallel,
+      ...(knobs.model === null || knobs.model === undefined ? {} : { model: knobs.model }),
+      ...(knobs.host === undefined ? {} : { host: knobs.host }),
     };
   }
 
@@ -1175,9 +1226,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
     },
 
     async show(id: string): Promise<CycleRecord> {
-      const ledger = await readState();
-      const record = cycleRecordOrRefuse(paths, ledger, id);
-      return viewOf(record);
+      return cycleViewFromLedger(paths, await readState(), id);
     },
 
     /**
@@ -1233,15 +1282,13 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
         }
       }
       const read = await readJsonFile(signalPath(paths, id, node), 'signal');
-      if (read.kind === 'present' && read.value !== null && typeof read.value === 'object') {
-        const ticket = read.value as Record<string, unknown>;
+      if (read.kind === 'present' && isJsonObject(read.value)) {
+        const ticket = read.value;
         const outputs = ticket.outputs;
         standing.signal = {
           status: String(ticket.status ?? ''),
           summary: String(ticket.summary ?? ''),
-          outputs: outputs !== null && typeof outputs === 'object' && !Array.isArray(outputs)
-            ? (outputs as Record<string, unknown>)
-            : null,
+          outputs: isJsonObject(outputs) ? outputs : null,
         };
       }
       return standing;
@@ -1343,20 +1390,16 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
           await unlinkWithRetry(startedMarkerPath(paths, id, target));
           return viewOf(record);
         }
-        const ticket = {
-          cycle: id,
-          node: target,
+        // The ticket is rewritten through the one construction and landing (`writeHandoffTicket`):
+        // the caller's sentence when one was given, the plain note otherwise — a retry's ticket is
+        // what the next reader of this line reads as the step's own words.
+        await writeHandoffTicket(paths, id, target, {
           status: 'pending',
-          // The caller's sentence when one was given, the plain note otherwise: a retry's ticket is
-          // what the next reader of this line reads as the step's own words.
           summary:
             options?.summary !== undefined && options.summary !== ''
               ? options.summary
               : 'Node restarted (previous signal cleared)',
-          outputs: {},
-          timestamp: nowSeconds(),
-        };
-        await atomicWriteJson(signalPath(paths, id, target), ticket, jsonOptionsForRecord('signal'));
+        });
         return viewOf(record);
       });
     },

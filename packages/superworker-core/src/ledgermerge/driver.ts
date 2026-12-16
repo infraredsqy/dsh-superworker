@@ -72,6 +72,14 @@ import { mergeInstructions } from './instructions';
 import { mergeSignal } from './signal';
 import { mergeState } from './state';
 
+/**
+ * The one sentence naming the four arguments git hands a merge driver (`%O %A %B %P`): the usage
+ * refusal of the process entry (`merge-ledger-bin.ts`) and the one of the word face (`merge-ledger`
+ * in `words/verbs.ts`) both say it, so the two entrances cannot disagree about what the driver takes.
+ */
+export const USAGE_SENTENCE =
+  '(%O %A %B %P: the common side, this side, the other side, and the path in the repository)';
+
 /** One merge the driver received: the three sides, plus git's `%P` and the location of the record tree. */
 export interface MergeDriverRequest {
   /** git's `%O`: the common ancestor side. */

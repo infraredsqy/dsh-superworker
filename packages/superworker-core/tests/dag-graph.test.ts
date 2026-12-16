@@ -58,9 +58,10 @@ describe('validate: the whole-graph check', () => {
     const report = await superworker.ledger.dag.validate();
     expect(report.ok).toBe(false);
     expect(report.problems).toHaveLength(1);
-    expect(report.problems[0]).toContain('check=no_cycles');
-    expect(report.problems[0]).toContain('cycle detected');
-    expect(report.problems[0]).toMatch(/cycle detected: .+ → .+ → .+/);
+    // The check rides in its own field (`kind`); the sentence is display only (`text`).
+    expect(report.problems[0]!.kind).toBe('no_cycles');
+    expect(report.problems[0]!.text).toContain('cycle detected');
+    expect(report.problems[0]!.text).toMatch(/cycle detected: .+ → .+ → .+/);
   });
 
   it('each dangling reference reports FAIL, naming both sides', async () => {
@@ -70,7 +71,7 @@ describe('validate: the whole-graph check', () => {
     const report = await superworker.ledger.dag.validate();
     expect(report.ok).toBe(false);
     expect(report.problems).toEqual([
-      `FAIL  check=no_dangling  node=${a}  references=${ghost}`,
+      { kind: 'no_dangling', text: `FAIL  check=no_dangling  node=${a}  references=${ghost}` },
     ]);
   });
 
@@ -84,7 +85,7 @@ describe('validate: the whole-graph check', () => {
     const report = await superworker.ledger.dag.validate();
     expect(report.ok).toBe(false);
     expect(report.problems).toEqual([
-      `FAIL  check=no_duplicate_edges  node=${b}  references=${a}`,
+      { kind: 'no_duplicate_edges', text: `FAIL  check=no_duplicate_edges  node=${b}  references=${a}` },
     ]);
   });
 
@@ -114,8 +115,8 @@ describe('validate: the whole-graph check', () => {
     });
     const report = await superworker.ledger.dag.validate();
     expect(report.problems).toHaveLength(2);
-    expect(report.problems.some((line) => line.includes('no_cycles'))).toBe(true);
-    expect(report.problems.some((line) => line.includes('no_dangling'))).toBe(true);
+    expect(report.problems.some((problem) => problem.kind === 'no_cycles')).toBe(true);
+    expect(report.problems.some((problem) => problem.kind === 'no_dangling')).toBe(true);
   });
 
   it('an edge to an inherited key (toString) is a phantom edge: validate names it, and the node reads ready', async () => {
@@ -125,7 +126,9 @@ describe('validate: the whole-graph check', () => {
     await plantNodes({ [a]: nodeOf('A', ['toString']) });
     const report = await superworker.ledger.dag.validate();
     expect(report.ok).toBe(false);
-    expect(report.problems).toEqual([`FAIL  check=no_dangling  node=${a}  references=toString`]);
+    expect(report.problems).toEqual([
+      { kind: 'no_dangling', text: `FAIL  check=no_dangling  node=${a}  references=toString` },
+    ]);
     // A dangling dependency counts as delivered: the phantom edge does not stall the line.
     expect((await superworker.ledger.dag.info(a)).ready).toBe(true);
   });

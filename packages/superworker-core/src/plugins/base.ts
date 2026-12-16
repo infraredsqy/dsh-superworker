@@ -2,6 +2,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nowMicro, nowSeconds } from '../clock.ts';
 import { canonicalCycleRecord, readStateLedger } from '../cycles.ts';
+import { isJsonObject } from '../fs-helpers.ts';
 import { readGraphSnapshot, short } from '../graph.ts';
 import {
   EOL,
@@ -187,7 +188,7 @@ function declarationAt(path: string): Promise<PluginDeclaration | null> {
     try {
       const read = await readJsonFile(path, `${basename(dirname(path))}/${PLUGIN_DECLARATION_NAME}`);
       const value = read.kind === 'present' ? read.value : null;
-      return value !== null && typeof value === 'object' && !Array.isArray(value)
+      return isJsonObject(value)
         ? (value as PluginDeclaration)
         : null;
     } catch {
@@ -220,9 +221,7 @@ export function pluginBase(): PluginBase {
       }
       if (read.kind !== 'present') return null;
       const value = read.value;
-      return value !== null && typeof value === 'object' && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : null;
+      return isJsonObject(value) ? value : null;
     },
     nowMicro: () => nowMicro(),
     nowSeconds: () => nowSeconds(),
@@ -245,9 +244,7 @@ export function pluginBase(): PluginBase {
       } catch {
         value = null; // an unreadable statement is "nothing stated here", never a stopped close.
       }
-      const stated = value !== null && typeof value === 'object' && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
-        : {};
+      const stated = isJsonObject(value) ? value : {};
       return { path, fork: stated.fork === true };
     },
     readRouteSession: async (root, cycleId) => {

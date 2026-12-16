@@ -15,6 +15,7 @@
  *   does not refuse over it, so the raw read answers the factory default instead of throwing.
  */
 import { readJsonFile, jsonBytes, utf8Text } from './jsonio.ts';
+import { isJsonObject } from './fs-helpers.ts';
 import { globalConfigPath, recordPaths } from './paths.ts';
 
 /**
@@ -50,6 +51,25 @@ export function starterPresetNameOf(raw: unknown): StarterPresetName {
 }
 
 /**
+ * The machine layer's config document as the raw object it states, or `null` when the file is
+ * absent, cannot be read, or states no object — the one tolerant read the two machine-layer entries
+ * share (`globalStarterPreset`, `effectiveGlobalStarterFields`): their callers (`init` above all)
+ * must not refuse over the machine layer's own state, so a file that is there but says nothing
+ * readable answers as "nothing stated" and the factory defaults stand.
+ */
+async function readMachineConfigDocument(homeDir?: string): Promise<Record<string, unknown> | null> {
+  try {
+    const read = await readJsonFile(globalConfigPath(homeDir), 'the machine layer config');
+    if (read.kind === 'present' && isJsonObject(read.value)) {
+      return read.value;
+    }
+  } catch {
+    // The machine layer is not readable (or not parsable): nothing is stated here.
+  }
+  return null;
+}
+
+/**
  * The machine's starter preset for new workspaces: the `starter_preset` word of the machine layer's
  * config (`<home>/.superworker/config.json`), factory default: see `DEFAULT_STARTER_PRESET`. A
  * machine layer that is absent, cannot
@@ -57,15 +77,8 @@ export function starterPresetNameOf(raw: unknown): StarterPresetName {
  * of this read (`init` above all) must not refuse over the machine layer's own state.
  */
 export async function globalStarterPreset(homeDir?: string): Promise<StarterPresetName> {
-  try {
-    const read = await readJsonFile(globalConfigPath(homeDir), 'the machine layer config');
-    if (read.kind === 'present' && read.value !== null && typeof read.value === 'object' && !Array.isArray(read.value)) {
-      return starterPresetNameOf((read.value as Record<string, unknown>)[STARTER_PRESET_KNOB]);
-    }
-  } catch {
-    // The machine layer is not readable (or not parsable): the factory default answers.
-  }
-  return DEFAULT_STARTER_PRESET;
+  const raw = await readMachineConfigDocument(homeDir);
+  return starterPresetNameOf(raw?.[STARTER_PRESET_KNOB]);
 }
 
 /** The document a fresh (or force-reset) `.superworker/config.json` lands with: the preset's fields, in the record writers' byte rule (two-space JSON, LF, no trailing newline). */
@@ -97,15 +110,7 @@ function isValidWorktreeMode(value: unknown): value is 'off' | 'fork' | 'reuse' 
  * and omits `worktree_mode` when `code === 'on'` and `worktree_mode` is not explicitly pinned.
  */
 export async function effectiveGlobalStarterFields(homeDir?: string): Promise<Record<string, PresetValue>> {
-  let raw: Record<string, unknown> | null = null;
-  try {
-    const read = await readJsonFile(globalConfigPath(homeDir), 'the machine layer config');
-    if (read.kind === 'present' && read.value !== null && typeof read.value === 'object' && !Array.isArray(read.value)) {
-      raw = read.value as Record<string, unknown>;
-    }
-  } catch {
-    // Unreadable global config falls back to factory defaults.
-  }
+  const raw = await readMachineConfigDocument(homeDir);
   const baseName = raw !== null && raw[STARTER_PRESET_KNOB] !== undefined
     ? starterPresetNameOf(raw[STARTER_PRESET_KNOB])
     : DEFAULT_STARTER_PRESET;
@@ -155,6 +160,14 @@ export interface StarterPresetStanding {
    * write) asks this fact first and stays out of a file it cannot read.
    */
   readonly configUnreadable: boolean;
+  /**
+   * Whether the no-explicit-`code` hint applies to this standing: `missingCode` judged against
+   * `configUnreadable`, in its one place. "No explicit code" is a guess over a file nobody could
+   * take a document from, so a hint over it would name writes that cannot land — both hint writers
+   * read this one field (`doctor.presetChecks`, `config describe`), and the state cannot present
+   * two faces.
+   */
+  readonly hintApplies: boolean;
 }
 
 /** The options of `starterPresetStanding`: where the machine layer's home is (tests shut it into a temporary directory). */
@@ -188,7 +201,8 @@ export async function starterPresetStanding(
     // sides of the standing give the same fields the same answer.
     projectPreset = matchStarterPreset(document);
   }
-  return { globalPreset, globalFields, projectPreset, differsFromGlobal, missingCode, configUnreadable: unreadable };
+  const hintApplies = missingCode && !unreadable;
+  return { globalPreset, globalFields, projectPreset, differsFromGlobal, missingCode, configUnreadable: unreadable, hintApplies };
 }
 
 /**
@@ -205,8 +219,8 @@ async function projectConfigDocument(
   try {
     const read = await readJsonFile(recordPaths(root).configJson, 'config.json');
     if (read.kind === 'present') {
-      if (read.value !== null && typeof read.value === 'object' && !Array.isArray(read.value)) {
-        return { document: read.value as Record<string, unknown>, unreadable: false };
+      if (isJsonObject(read.value)) {
+        return { document: read.value, unreadable: false };
       }
       // There, but not an object: the file answers, and it names no fields.
       return { document: null, unreadable: true };

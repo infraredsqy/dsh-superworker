@@ -15,7 +15,7 @@ import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobInForce, knob
 import { MISSING_CODE_HINT } from '../doctor';
 import { readNodeTable } from '../graph';
 import type { DagAddManyRow, LedgerMigrateOptions, NodeSummary } from '../ledger';
-import { runMergeDriver } from '../ledgermerge/driver';
+import { runMergeDriver, USAGE_SENTENCE } from '../ledgermerge/driver';
 import { starterPresetStanding, type StarterPresetName } from '../presets';
 import { recordPaths } from '../paths';
 import { handoffFieldSheet } from '../prepare';
@@ -1011,16 +1011,18 @@ export const dagValidateVerb = run("dag validate", async (call) => {
   const { superworker } = call;
   const report = await superworker.ledger.dag.validate();
   const lines: string[] = [];
-  const cycleLines = report.problems.filter((problem) => problem.includes('check=no_cycles'));
-  const danglingLines = report.problems.filter((problem) => problem.includes('check=no_dangling'));
+  // The grouping reads the report's own `kind` field, never the sentence: the wording is display
+  // only (`text`), so a reworded problem still lands in the check it failed.
+  const cycleLines = report.problems.filter((problem) => problem.kind === 'no_cycles');
+  const danglingLines = report.problems.filter((problem) => problem.kind === 'no_dangling');
   const otherLines = report.problems.filter(
-    (problem) => !problem.includes('check=no_cycles') && !problem.includes('check=no_dangling'),
+    (problem) => problem.kind !== 'no_cycles' && problem.kind !== 'no_dangling',
   );
   if (cycleLines.length === 0) lines.push(`PASS  check=no_cycles  nodes=${report.total}`);
-  else lines.push(...cycleLines);
+  else lines.push(...cycleLines.map((problem) => problem.text));
   if (danglingLines.length === 0) lines.push('PASS  check=no_dangling');
-  else lines.push(...danglingLines);
-  lines.push(...otherLines);
+  else lines.push(...danglingLines.map((problem) => problem.text));
+  lines.push(...otherLines.map((problem) => problem.text));
   lines.push(`Total nodes: ${report.total}`);
   for (const [status, count] of Object.entries(report.status_counts).sort(([a], [b]) => (a < b ? -1 : 1))) {
     lines.push(`  ${status}: ${count}`);
@@ -1540,7 +1542,9 @@ export const configDescribeVerb = run("config describe", async (call) => {
   if (guideLines.length > 0) lines.push(...(lines.length > 0 ? [''] : []), 'guides:', ...guideLines);
   if (at === undefined || 'project' in at) {
     const standing = await starterPresetStanding(root, { homeDir: io.homeDir });
-    if (standing.missingCode && !standing.configUnreadable) {
+    // The hint's applicability is the standing's own reading (`hintApplies`), the same field the
+    // doctor's preset cells ask.
+    if (standing.hintApplies) {
       lines.push(
         ...(lines.length > 0 ? [''] : []),
         // The fixed sentence the state has is `doctor`'s hint, byte for byte (`MISSING_CODE_HINT`);
@@ -1677,7 +1681,7 @@ export const mergeLedgerVerb = run("merge-ledger", async (call) => {
   const [base, ours, theirs, path] = (call.positionals ?? []).flatMap((words) => [...words]);
   if (base === undefined || ours === undefined || theirs === undefined) {
     return refuse(
-      'the merge driver takes four paths (%O %A %B %P: the common side, this side, the other side, and the path in the repository)',
+      `the merge driver takes four paths${USAGE_SENTENCE}`,
       EXIT.refused,
     );
   }

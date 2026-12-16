@@ -41,6 +41,17 @@ export function messageOf(error: unknown): string {
 }
 
 /**
+ * Whether a value is a JSON object: not null, an object, and not an array. The one shape reading of
+ * "this cell is a table" — records, declarations, tickets, layer files and plugin answers all ask it
+ * — so the tree cannot drift into two spellings of the same judgement (an array or a bare word is
+ * not an object anywhere). Only the shape question is shared here: each caller keeps its own
+ * tolerance for what a shape that is not an object means (some swallow it, some throw).
+ */
+export function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
  * Whether two byte strings are the same: length first, then byte by byte. The one reading behind
  * both "is the file already the bytes we would write" (the layout repair) and "would the merged
  * result rewrite the file" (the merge driver) — one comparison, so the two judgements cannot change

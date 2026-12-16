@@ -35,7 +35,7 @@ import {
   short,
   type NodeMap,
 } from './graph';
-import { isFileThere } from './fs-helpers';
+import { isFileThere, isJsonObject } from './fs-helpers';
 import { readJsonFile } from './jsonio';
 import {
   launchDir,
@@ -78,8 +78,7 @@ import type { CycleRecord, CycleStateWord, NodeMode, NodeRecord } from './types'
 
 /** A record read as a table at the top level: empty, an array or absent all read as an empty table — the read side tolerates. */
 function asObject(value: unknown): Record<string, unknown> | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
-  return value as Record<string, unknown>;
+  return isJsonObject(value) ? value : null;
 }
 
 async function readRecord(path: string, label: string): Promise<Record<string, unknown> | null> {

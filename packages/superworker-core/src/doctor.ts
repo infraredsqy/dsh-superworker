@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { cycleHoldingIds, cycleNodesOf, readStateLedger } from './cycles';
-import { isDirectoryThere, isFileThere, isOccupied } from './fs-helpers';
+import { isDirectoryThere, isFileThere, isJsonObject, isOccupied } from './fs-helpers';
 import type { GitResult, GitRunner } from './git';
 import {
   CHECKOUT_PROBE_ARGS,
@@ -104,7 +104,7 @@ export async function recordChecks(
       ok: graph.ok,
       detail: graph.ok
         ? `${graph.total} node(s), no cycles and no dangling references`
-        : graph.problems.join('\n'),
+        : graph.problems.map((problem) => problem.text).join('\n'),
     },
     {
       name: 'cycles',
@@ -419,7 +419,9 @@ export async function presetChecks(
     // A state.json this cell cannot read is the graph and cycles cells' business; a hint never adds a throw.
   }
   const standing = await starterPresetStanding(root, { homeDir: options.homeDir });
-  if (standing.missingCode && !standing.configUnreadable) {
+  // The hint's applicability is the standing's own reading (`hintApplies`): the same judgement the
+  // word face makes, asked in one place so the state cannot present two faces.
+  if (standing.hintApplies) {
     cells.push({ name: 'config-code', ok: true, detail: MISSING_CODE_HINT });
   }
   return cells;
@@ -452,7 +454,7 @@ async function modelCellOfFile(path: string): Promise<Record<string, unknown> | 
     const read = await readJsonFile(path);
     if (read.kind !== 'present') return null;
     const data = read.value;
-    return data !== null && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+    return isJsonObject(data) ? data : null;
   } catch {
     return null;
   }
@@ -567,4 +569,3 @@ export async function modelChecks(root: string, options: PresetChecksOptions = {
   }
   return cells;
 }
-
