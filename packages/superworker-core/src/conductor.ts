@@ -24,12 +24,13 @@ import { envModel, envSpawnDryRun } from './env';
 import { RecordError } from './errors';
 import type { GitRunner } from './git';
 import { isFileThere, isJsonObject, messageOf } from './fs-helpers';
-import { atomicWriteBytes, readJsonFile, recordTransaction, textBytes } from './jsonio';
+import { atomicWriteBytes, recordTransaction, textBytes } from './jsonio';
 import { assertLedgerInitialized } from './initledger';
 import { materialOf, pinSlots, planNext, promptTextOf, settleClose, settleGate, short } from './planner';
 import type { CellMaterial } from './planner';
 import { prepareDispatch, ticketReadings } from './prepare';
 import type { PrepareOptions, PreparedDispatch } from './prepare';
+import { readHandoffTicket, writeHandoffTicket } from './signals';
 import { launchPromptPath, recordPaths, signalPath, startedMarkerPath } from './paths';
 import { clearRelayFault, readRelayFaults } from './relay-faults';
 import type { ConductorTarget, NextPlan, NextQuery } from './plan-types';
@@ -50,7 +51,6 @@ import {
   resolveDefaultCycle,
   severalRunningCyclesSentence,
   VALID_NODE_RESULTS,
-  writeHandoffTicket,
 } from './cycles';
 
 /** The bound on one git question the check-up asks (milliseconds): it lives with the record/git face and is re-exported here, so the surface does not move. */
@@ -466,12 +466,6 @@ export function createConductorNamespace(
     );
   }
 
-  /** The ticket of one cell as it is on disk, or `null` when absent or not an object — the read side presumes no shape (`pending` is not a verdict). */
-  async function ticketOf(cycleId: string, nodeId: string): Promise<Record<string, unknown> | null> {
-    const read = await readJsonFile(signalPath(paths, cycleId, nodeId), `signals/${cycleId}/${nodeId}.json`);
-    return read.kind === 'present' && isJsonObject(read.value) ? read.value : null;
-  }
-
   /** The refusal of a close with nothing to settle: no verdict on disk (absent ticket, or the `pending` mark a re-run leaves) — the criterion and sentence come from `settleGate`. */
   function nothingToSettle(cycleId: string, nodeId: string, reason: string): RecordError {
     return new RecordError(
@@ -558,7 +552,7 @@ export function createConductorNamespace(
     // Gate two of the closing: the ticket has to be on disk and it has to state a result. A missing ticket, or one
     // still pending, is a blocker (nothing was handed in, or it is a re-run marker) — there is no verdict to
     // settle, and not one byte moves. The criterion is the planner's one gate (`settleGate`).
-    const sig = await ticketOf(cycleId, nodeId);
+    const sig = await readHandoffTicket(paths, cycleId, nodeId);
     const gate = settleGate(cycleId, nodeId, sig);
     if (!gate.ok) throw nothingToSettle(cycleId, nodeId, gate.reason);
     return { cycle, cycleId, nodeId, sig: gate.ticket };
@@ -691,7 +685,7 @@ export function createConductorNamespace(
       // The first thing under the lock: the line and the ticket are read again, and the settle answers to these
       // bytes — the gates are the same ones the rehearsal ran, judged on the records as they stand now.
       const line = await resolveCycle(cycleId);
-      const ticket = await ticketOf(cycleId, nodeId);
+      const ticket = await readHandoffTicket(paths, cycleId, nodeId);
       const gate = settleGate(cycleId, nodeId, ticket);
       if (!gate.ok) throw nothingToSettle(cycleId, nodeId, gate.reason);
       const settle = await settleClose(root, line, nodeId, gate.ticket, { homeDir: options.homeDir });

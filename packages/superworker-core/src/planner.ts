@@ -35,13 +35,12 @@ import {
   short,
   type NodeMap,
 } from './graph';
-import { isFileThere, isJsonObject } from './fs-helpers';
-import { readJsonFile } from './jsonio';
+import { isFileThere } from './fs-helpers';
+import { readHandoffTicket, type HandoffTicketReading } from './signals';
 import {
   launchDir,
   launchPromptPath,
   recordPaths,
-  signalPath,
   startedMarkerPath,
   type RecordPaths,
 } from './paths';
@@ -76,30 +75,11 @@ import type { CycleRecord, CycleStateWord, NodeMode, NodeRecord } from './types'
 
 // ── reading the records ──────────────────────────────────────────────────────
 
-/** A record read as a table at the top level: empty, an array or absent all read as an empty table — the read side tolerates. */
-function asObject(value: unknown): Record<string, unknown> | null {
-  return isJsonObject(value) ? value : null;
-}
-
-async function readRecord(path: string, label: string): Promise<Record<string, unknown> | null> {
-  const read = await readJsonFile(path, label);
-  return read.kind === 'present' ? asObject(read.value) : null;
-}
-
 /** The node table the planner works on: the graph's one reading of ideas.json (`readNodeTable`), with the mode cell normalized — a missing `mode` reads `auto`, the same default the graph side gives it. */
 async function loadNodes(paths: RecordPaths): Promise<NodeMap> {
   const { nodes } = await readNodeTable(paths);
   for (const node of Object.values(nodes)) node.mode = normalizeMode(node.mode);
   return nodes;
-}
-
-/** One handoff ticket; absent or still `pending` both read as "no answer". */
-async function loadSignal(
-  paths: RecordPaths,
-  cycleId: string,
-  nodeId: string,
-): Promise<Record<string, unknown> | null> {
-  return readRecord(signalPath(paths, cycleId, nodeId), `signals/${cycleId}/${nodeId}.json`);
 }
 
 /**
@@ -117,13 +97,13 @@ export interface CellMaterial {
 }
 
 /**
- * One cell's state: the material and the claim above, plus the ticket as it is (`null` when absent).
- * The ticket is the plan's business — the dispatch and its rehearsal take `CellMaterial` and spend no
- * read on it.
+ * One cell's state: the material and the claim above, plus the ticket's three-state reading
+ * (`readHandoffTicket`). The ticket is the plan's business — the dispatch and its rehearsal take
+ * `CellMaterial` and spend no read on it.
  */
 export interface CellState extends CellMaterial {
-  /** The ticket on disk, as it is; `null` when it is absent (or holds something that is not a table). */
-  readonly ticket: Record<string, unknown> | null;
+  /** The ticket's one reading (`readHandoffTicket`): absent, pending (the re-run marker), or present (a verdict). */
+  readonly ticket: HandoffTicketReading;
 }
 
 /** Read one cell's material and claim (`CellMaterial`): two presence questions (`fs-helpers.isFileThere`), no record read. */
@@ -147,7 +127,7 @@ export async function cellState(
 ): Promise<CellState> {
   return {
     ...(await materialOf(root, cycleId, nodeId)),
-    ticket: await loadSignal(recordPaths(root), cycleId, nodeId),
+    ticket: await readHandoffTicket(recordPaths(root), cycleId, nodeId),
   };
 }
 
@@ -169,9 +149,9 @@ export type SettleGate =
 export function settleGate(
   cycleId: string,
   nodeId: string,
-  ticket: Record<string, unknown> | null,
+  ticket: HandoffTicketReading,
 ): SettleGate {
-  if (ticket !== null && ticket.status !== 'pending') return { ok: true, ticket };
+  if (ticket.kind === 'present') return { ok: true, ticket: ticket.ticket };
   return {
     ok: false,
     reason:
@@ -1133,11 +1113,13 @@ export async function planNext(
   const cells = new Map<string, CellState>();
   for (const nodeId of holding) cells.set(nodeId, await cellState(root, String(cycle.id), nodeId));
   const terminal = holding.filter((nodeId) => {
-    const status = cells.get(nodeId)!.ticket?.status;
+    const ticket = cells.get(nodeId)!.ticket;
+    if (ticket.kind !== 'present') return false;
+    const status = ticket.ticket.status;
     return status !== undefined && status !== null && status !== 'pending';
   });
   if (terminal.length > 0) return ticketWait(cycle, terminal[0]!, holding);
-  const fresh = holding.filter((nodeId) => cells.get(nodeId)!.ticket === null);
+  const fresh = holding.filter((nodeId) => cells.get(nodeId)!.ticket.kind === 'absent');
   const waiting = fresh.filter((nodeId) => !cells.get(nodeId)!.started);
   if (waiting.length > 0) {
     return dispatchAction(paths, cycle, waiting, view.nodes);

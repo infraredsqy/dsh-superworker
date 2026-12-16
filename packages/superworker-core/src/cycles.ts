@@ -5,7 +5,16 @@ import type { ConfigRouteMap } from './config.ts';
 import { nowSeconds } from './clock.ts';
 import { RecordError } from './errors.ts';
 import { isJsonObject, rmDirWithRetry, unlinkWithRetry } from './fs-helpers.ts';
-import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio.ts';
+import {
+  cycleHoldingIds,
+  cycleHoldingOf,
+  cycleRecordOrRefuse,
+  holdingIds,
+  readStateLedger,
+  writeStateLedger,
+  type StateLedger,
+} from './state.ts';
+import { readHandoffTicket, writeHandoffTicket } from './signals.ts';
 import { assertLedgerInitialized } from './initledger.ts';
 import type {
   CycleCloseInput,
@@ -23,7 +32,6 @@ import type {
   CycleHolding,
   CyclePolicies,
   CycleRecord,
-  HandoffRecord,
   NodeRecord,
   NodeResult,
   SecondsTimestamp,
@@ -38,6 +46,23 @@ import {
   short,
   type NodeMap,
 } from './graph.ts';
+
+/* The record-layer primitives this module's callers ask through: defined in `state.ts` and
+   `signals.ts`, which depend on neither the settings chain nor the cycles verbs. The settings chain
+   no longer imports this module, and this module depends one way on `config.ts`, so the two no
+   longer form a module cycle. Re-exported here so the public surface of this module does not move. */
+export {
+  cycleHoldingIds,
+  cycleHoldingOf,
+  cycleRecordOrRefuse,
+  findCycleRecord,
+  holdingCycles,
+  holdingIdsOfAll,
+  readStateLedger,
+  writeStateLedger,
+} from './state.ts';
+export type { StateLedger } from './state.ts';
+export { writeHandoffTicket } from './signals.ts';
 
 /**
  * The real implementation of the cycles namespace: set up a line, start it, rename it, color nodes
@@ -106,8 +131,9 @@ let cycleGateCell: PolicyTable | undefined;
  * the knob cell. `wide` decides whether the knobs that also take a wide layer are in: the write gate
  * opens them (the chain answers them, so a write to this line may set them), while the fold that reads
  * the record's own effective set leaves them to the chain. The table is derived on first use rather than
- * at import time: this module and `config.ts` import each other, so a module-scope read of the knob list
- * would run before that cell exists.
+ * at import time: it is a reading of the knob list, and the module graph is now one-way (this module
+ * imports `config.ts`; `config.ts` reads the line-table primitives from `state.ts`), so no module cycle
+ * requires the laziness — it is kept as the table's own derivation.
  */
 function buildPolicyTable(wide: boolean): PolicyTable {
   const out: PolicyTable = {};
@@ -145,68 +171,6 @@ function policyDefaults(): Record<string, string | number> {
     if (spec.default !== null) out[key] = spec.default;
   }
   return out;
-}
-
-/** The reading of state.json the whole engine shares: the whole document, and its `cycles` table normalized into line records. */
-export interface StateLedger {
-  data: Record<string, unknown>;
-  cycles: CycleRecord[];
-}
-
-function isCycleRecord(value: unknown): value is CycleRecord {
-  return isJsonObject(value);
-}
-
-/**
- * The one reading of state.json — the record tree's lines table — for the whole engine: the cycles
- * verbs and the settings chain both ask it, so "where the table is, how an entry is recognized, what
- * a bad shape reads as" is written here once.
- *
- * The whole document is handed back (the lines own only the `cycles` table, every other top-level key
- * is carried back as it was), and the table is normalized in place: a missing or non-list `cycles` is
- * an empty table, and entries that are not line records are dropped — which keeps a hand-edited table
- * from crashing one reader while the other looks past it.
- *
- * One shape is refused rather than normalized: a document whose top level is not a JSON object is not
- * a record at all. Reading it as an empty table would hand every reader "nothing is held", and a reader
- * that acts on that (the temp sweep) would delete what a line holds — so the gate is here, once.
- */
-export async function readStateLedger(paths: RecordPaths): Promise<StateLedger> {
-  const read = await readJsonFile(paths.stateJson, 'state.json');
-  const document = read.kind === 'present' ? read.value : {};
-  if (!isJsonObject(document)) {
-    throw new RecordError(
-      'parse_failure',
-      paths.stateJson,
-      'state.json is not an object with a cycles list; refusing to read it as a record',
-    );
-  }
-  const data = document as Record<string, unknown>;
-  if (!Array.isArray(data.cycles)) data.cycles = [];
-  const table = data.cycles as unknown[];
-  for (let index = table.length - 1; index >= 0; index -= 1) {
-    if (!isCycleRecord(table[index])) table.splice(index, 1);
-  }
-  return { data, cycles: table as CycleRecord[] };
-}
-
-/** One line by exact id — never a prefix guess for the caller; not on the table answers `undefined`. */
-export function findCycleRecord(ledger: StateLedger, cycleId: string): CycleRecord | undefined {
-  return ledger.cycles.find((record) => record.id === cycleId);
-}
-
-/**
- * Find one line by the exact id the caller named, and refuse `cycle_not_found` when the account does
- * not hold it — the one finding-and-refusing for every caller that names a line: the cycles verbs, the
- * settings chain's cycle layer and the conductor's line reader. The code is the error table's; the
- * sentence is written here, once, so one absence has one answer wherever a caller meets it.
- */
-export function cycleRecordOrRefuse(paths: RecordPaths, ledger: StateLedger, cycleId: string): CycleRecord {
-  const record = findCycleRecord(ledger, cycleId);
-  if (record === undefined) {
-    throw new RecordError('cycle_not_found', paths.stateJson, `cycle "${cycleId}" not found in state.json`);
-  }
-  return record;
 }
 
 /**
@@ -426,11 +390,6 @@ export function unassignedNode(
   return (node.status ?? 'todo') !== 'completed' && !assigned.has(id);
 }
 
-/** The lines holding one node right now, read through the same claim reader: both on-disk shapes count. */
-export function holdingCycles(ledger: StateLedger, nodeId: string): CycleRecord[] {
-  return ledger.cycles.filter((record) => holdingIds(record).includes(nodeId));
-}
-
 /** Parse one policy value by kind, `undefined` when it does not parse: the one gate both sides of the line layer come through (the read side takes a failure as never written, the write side refuses), and both branches are the settings chain's own gate (`parseConfigValue`), so a write takes exactly the spellings a read takes. */
 function parsePolicyValue(
   kind: PolicyKind,
@@ -598,41 +557,13 @@ function policyValueForRecord(key: string, value: CyclePolicyValue): string | nu
 }
 
 /**
- * The roster a line holds, canonical shape: `[{id, since}]`; the old on-disk shape (a bare id string)
- * reads as since null. **The one reading of "what a claim looks like on disk"** — the line verbs read it
- * through `holdingIds`, and the plugin seam's `readCycles` cell hands a plugin's storage the table with
- * every roster already turned through this, so a plugin never judges the two shapes a second time.
- */
-export function cycleHoldingOf(record: CycleRecord): CycleHolding[] {
-  const holding = record.holding;
-  if (!Array.isArray(holding)) return [];
-  const out: CycleHolding[] = [];
-  for (const item of holding) {
-    if (isJsonObject(item) && typeof (item as CycleHolding).id === 'string' && (item as CycleHolding).id !== '') {
-      out.push({ id: (item as CycleHolding).id, since: (item as CycleHolding).since ?? null });
-    } else if (typeof item === 'string' && item !== '') {
-      out.push({ id: item, since: null });
-    }
-  }
-  return out;
-}
-
-function holdingIds(record: CycleRecord): string[] {
-  return cycleHoldingOf(record).map((item) => item.id);
-}
-
-/**
  * One line record with its roster turned into the canonical shape (`cycleHoldingOf`): what the plugin
- * seam's `readCycles` cell hands a plugin's storage. The roster rules stay in this file — a plugin reads
- * `holding` as `[{id, since}]` and never judges the two on-disk shapes itself.
+ * seam's `readCycles` cell hands a plugin's storage. The roster rules stay in the record layer
+ * (`state.ts`) — a plugin reads `holding` as `[{id, since}]` and never judges the two on-disk shapes
+ * itself.
  */
 export function canonicalCycleRecord(record: CycleRecord): CycleRecord {
   return { ...record, holding: cycleHoldingOf(record) };
-}
-
-/** The ids of the nodes one line holds right now, accepting both on-disk shapes — the canonical one and a bare id string (the single exit of the read side). */
-export function cycleHoldingIds(record: CycleRecord): string[] {
-  return holdingIds(record);
 }
 
 /**
@@ -644,19 +575,6 @@ export function cycleWalkedIn(cycles: readonly CycleRecord[], nodeId: string): C
   return cycles.filter((record) =>
     ((record.path ?? []) as readonly { node?: unknown }[]).some((step) => step.node === nodeId),
   );
-}
-
-/**
- * The node ids every line holds right now, as one set: the `holding` ids of all lines through the one
- * claim reader (`cycleHoldingIds`). The temp sweep and the `dag list` marks read the same answer from
- * here, so the aggregation is not spelled a second time.
- */
-export function holdingIdsOfAll(cycles: readonly CycleRecord[]): ReadonlySet<string> {
-  const held = new Set<string>();
-  for (const record of cycles) {
-    for (const id of cycleHoldingIds(record)) held.add(id);
-  }
-  return held;
 }
 
 /**
@@ -765,50 +683,6 @@ export function dropNodeFromCycles(ledger: StateLedger, nodeId: string): string[
   }
   return changed;
 }
-
-/**
- * Write state.json back: the whole document as it was, only the lines table changed, in construction
- * order (state is not sorted). The one spelling of that write — every line verb and the graph layer's
- * split (which changes the account under its own lock) come through here.
- */
-export async function writeStateLedger(paths: RecordPaths, ledger: StateLedger): Promise<void> {
-  await atomicWriteJson(paths.stateJson, ledger.data, jsonOptionsForRecord('state'));
-}
-
-
-/**
- * The one construction and landing of a handoff ticket's six-key shape (`HandoffRecord`: cycle /
- * node / status / summary / outputs / timestamp, in that key order, a byte contract the record
- * format fixes): the ticket a session files (`conductor.handoff`) and the `pending` marker a re-run
- * leaves (`cycles.retry`) both come through here, so the shape cannot be spelled twice. The write
- * is atomic, and a second ticket for the same (line, node) is legitimate and overwrites the whole
- * file. `outputs` left out lands the empty object — a ticket always states the key.
- */
-export async function writeHandoffTicket(
-  paths: RecordPaths,
-  cycleId: string,
-  nodeId: string,
-  cells: {
-    /** The verdict word: one of a session's three results, or the `pending` mark a re-run leaves. */
-    readonly status: NodeResult | 'pending';
-    readonly summary: string;
-    readonly outputs?: Record<string, unknown>;
-  },
-): Promise<HandoffRecord> {
-  // The typed record names a session's verdicts; the re-run's `pending` rides the same six keys as
-  // the word it is.
-  const record: HandoffRecord = {
-    cycle: cycleId,
-    node: nodeId,
-    status: cells.status as NodeResult,
-    summary: cells.summary,
-    outputs: cells.outputs ?? {},
-    timestamp: nowSeconds(),
-  };
-  await atomicWriteJson(signalPath(paths, cycleId, nodeId), record, jsonOptionsForRecord('signal'));
-  return record;
-}
-
 
 /**
  * The refusal of "this node is not on this line's claim list": the criterion and the sentence in one
@@ -1303,9 +1177,9 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
           };
         }
       }
-      const read = await readJsonFile(signalPath(paths, id, node), 'signal');
-      if (read.kind === 'present' && isJsonObject(read.value)) {
-        const ticket = read.value;
+      const reading = await readHandoffTicket(paths, id, node);
+      if (reading.kind !== 'absent') {
+        const ticket = reading.ticket;
         const outputs = ticket.outputs;
         standing.signal = {
           status: String(ticket.status ?? ''),
