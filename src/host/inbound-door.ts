@@ -44,7 +44,7 @@ import { readFileSync, unlinkSync } from 'node:fs'
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { RECORD_DIR_NAME, globalDoorPath } from 'superworker-core'
+import { RECORD_DIR_NAME, globalDoorPath, legacyDshDoorsDir } from 'superworker-core'
 import { chainOf } from './chain.ts'
 import { startedAtNow } from './started-at.ts'
 import {
@@ -78,9 +78,6 @@ export const DOOR_PROTOCOL_VERSION = '1'
 
 /** The only address the door binds: a door that mints sessions never leaves the loopback. */
 export const DOOR_HOST = '127.0.0.1'
-
-/** Where the per-process discovery files sit under the DSH home. */
-export const DOORS_SEGMENTS = ['superworker', 'doors'] as const
 
 /** One request body's cap: an open carries a prompt, not an essay (the sidecar's own bound). */
 const BODY_CAP = 1_000_000
@@ -132,9 +129,10 @@ interface DoorHandle {
   readonly modelsTimeoutMs: number | undefined
 }
 
-/** The discovery file's path: the process's own, by name. */
+/** The discovery file's path: the process's own, by name, inside the legacy DSH door directory — the
+ * one spelling the engine's `hosts` scan reads (`legacyDshDoorsDir`), shared rather than mirrored. */
 export function doorFileOf(dshHome: string = dshHomeOf(), pid: number = process.pid): string {
-  return join(dshHome, ...DOORS_SEGMENTS, `${pid}.json`)
+  return join(legacyDshDoorsDir(dshHome), `${pid}.json`)
 }
 
 /** The unified-door file's path: `<doors>/dsh-<pid>.json`, beside every other host's door. */

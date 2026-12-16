@@ -237,6 +237,35 @@ export function globalDoorPath(host: string, pid: number, homeDir?: string): str
   return join(globalDoorsDir(homeDir), `${host}-${pid}.json`);
 }
 
+/**
+ * The legacy DSH door directory under one DSH home: `<dshHome>/superworker/doors/` — the one spelling
+ * both directions of the mirror read. The `hosts` word scans it for the per-process door records a
+ * DSH host's older half publishes there, and that half's inbound door writes its own `<pid>.json`
+ * into the same directory; a drift on either side would strand the other's doors. Only the DSH home
+ * itself is resolved per side — the reader takes the DSH_HOME a caller's env names, else the
+ * `<home>/.dsh` default, while the writer pins this process's own home — the directory shape under
+ * it is the shared part.
+ */
+export function legacyDshDoorsDir(dshHome: string): string {
+  return join(dshHome, 'superworker', 'doors');
+}
+
+/**
+ * The Antigravity sidecar's discovery files under a home, in probe order: the hosted `plugin_data`
+ * location first, then the legacy/standalone plugin `data/` one. The one spelling both readers of
+ * the contract share — the `hosts` word scans them for a live sidecar's discovery record, and this
+ * repo's own Antigravity dispatcher probes the same two before it falls to the hub road. Only the
+ * home is resolved per side (the scan takes the env a caller injected, the dispatcher takes its
+ * deps' homedir), and each reader keeps its own explicit-file override: the two files themselves
+ * are the shared part.
+ */
+export function sidecarDiscoveryPaths(home: string): string[] {
+  return [
+    join(home, '.gemini', 'antigravity', 'plugin_data', 'antigravity-superworker', 'sidecar-discovery.json'),
+    join(home, '.gemini', 'config', 'plugins', 'antigravity-superworker', 'data', 'sidecar-discovery.json'),
+  ];
+}
+
 /** The process-artifact directory of one node: `<record>/nodes/<node>/temp/` (temporary, not in the repository). */
 export function nodeTempDir(paths: RecordPaths, nodeId: string): string {
   return join(nodeDir(paths, nodeId), 'temp');

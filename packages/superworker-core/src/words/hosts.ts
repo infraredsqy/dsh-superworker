@@ -3,7 +3,7 @@ import http from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isJsonObject } from '../fs-helpers';
-import { globalDoorsDir } from '../paths';
+import { globalDoorsDir, legacyDshDoorsDir, sidecarDiscoveryPaths } from '../paths';
 import { pyIndented, run } from './out';
 
 /**
@@ -276,8 +276,11 @@ async function collectCandidates(home: string, homeDir: string | undefined, env:
   } else {
     const explicitDshDir = nonEmptyString(env.SW_DSH_DOORS_DIR);
     const dshHome = nonEmptyString(env.DSH_HOME);
+    // The legacy DSH door directory is the one spelling the host half's own door writer shares
+    // (`legacyDshDoorsDir`); only the home under it differs by side — this reader takes the injected
+    // env's DSH_HOME, else `<home>/.dsh`, while the writer pins this process's own home.
     const dshDoorsDir =
-      explicitDshDir ?? (dshHome !== null ? join(dshHome, 'superworker', 'doors') : join(home, '.dsh', 'superworker', 'doors'));
+      explicitDshDir ?? legacyDshDoorsDir(dshHome !== null ? dshHome : join(home, '.dsh'));
     for (const file of await jsonFilesIn(dshDoorsDir)) {
       add(candidateOf(await readJsonSafe(file), 'superworker-dsh-door', 'dsh'));
     }
@@ -285,12 +288,7 @@ async function collectCandidates(home: string, homeDir: string | undefined, env:
 
   const explicitSidecar = nonEmptyString(env.SW_SIDECAR_DISCOVERY_FILE);
   const sidecarFiles =
-    explicitSidecar !== null
-      ? [explicitSidecar]
-      : [
-          join(home, '.gemini', 'antigravity', 'plugin_data', 'antigravity-superworker', 'sidecar-discovery.json'),
-          join(home, '.gemini', 'config', 'plugins', 'antigravity-superworker', 'data', 'sidecar-discovery.json'),
-        ];
+    explicitSidecar !== null ? [explicitSidecar] : sidecarDiscoveryPaths(home);
   for (const file of sidecarFiles) {
     add(candidateOf(await readJsonSafe(file), 'superworker-sidecar', 'antigravity'));
   }
