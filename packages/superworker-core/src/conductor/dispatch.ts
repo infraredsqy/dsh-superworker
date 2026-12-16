@@ -1,0 +1,188 @@
+import { envSpawnDryRun } from '../env.ts';
+import { RecordError } from '../errors.ts';
+import type { DispatchRequest } from '../executor.ts';
+import { isFileThere } from '../fs-helpers.ts';
+import { assertLedgerInitialized } from '../initledger.ts';
+import { launchPromptPath, startedMarkerPath } from '../paths.ts';
+import type { NextPlan } from '../plan-types.ts';
+import { planNext, promptTextOf } from '../planner.ts';
+import { prepareDispatch } from '../prepare.ts';
+import { collectGates } from '../plugins/host.ts';
+import { clearRelayFault, readRelayFaults } from '../relay-faults.ts';
+import type { ConductorNamespace, DispatchReceipt } from '../conductor.ts';
+import { cycleHoldingIds } from '../cycles.ts';
+import type { ConductorContext } from './context.ts';
+import { setWarnings } from './warnings.ts';
+
+type DispatchVerbs = Pick<
+  ConductorNamespace,
+  'next' | 'prepare' | 'dispatch' | 'dispatchPreview' | 'startedHolding'
+>;
+
+/** The planning and dispatch-side verbs: the next plan, material preparation, dispatch and its rehearsal, and started-claim reads. */
+export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
+  const { root, paths, options, executor } = ctx;
+
+  return {
+    next: async (input) => {
+      const query = input ?? {};
+      const plan = await planNext(root, query, { homeDir: options.homeDir });
+      const faults = await readRelayFaults(root);
+      const directId = 'node_id' in plan && typeof plan.node_id === 'string' ? plan.node_id : undefined;
+      const listIds = 'nodes' in plan && Array.isArray(plan.nodes)
+        ? plan.nodes
+            .map((item) => (typeof item === 'object' && item !== null && 'node_id' in item && typeof item.node_id === 'string' ? item.node_id : undefined))
+            .filter((id): id is string => id !== undefined)
+        : [];
+      const faultNodeId = [directId, ...listIds].find((id) => id !== undefined && faults[id] !== undefined);
+      if (faultNodeId !== undefined) {
+        return { ...plan, last_relay_fault: faults[faultNodeId] } as NextPlan;
+      }
+      return plan;
+    },
+
+    prepare: async (input) => {
+      const cycle = await ctx.resolveCycle(input?.cycle);
+      const cycleId = String(cycle.id ?? '');
+      return prepareDispatch(
+        root,
+        { cycle: cycleId, ...(input?.node === undefined || input.node === '' ? {} : { node: input.node }) },
+        ctx.prepareOptions(),
+      );
+    },
+
+    dispatch: async (input) => {
+      // The cell's disk facts come off the one scene reading; the prompt material this call hands over stays `material`.
+      const { cycle, cycleId, nodeId, known, material: cell } = await ctx.dispatchScene(input);
+      const nodeTitle = String(known.title ?? '');
+      // The claim of an earlier dispatch, read first: this cell's session is out already, so there is
+      // nothing to open and nothing to write — one executor call here would be a second session.
+      if (cell.started) {
+        return {
+          action: 'already_open',
+          cycle: cycleId,
+          node_id: nodeId,
+          node_title: nodeTitle,
+          prompt: launchPromptPath(paths, cycleId, nodeId),
+          prompt_text: promptTextOf(nodeId),
+        };
+      }
+      await ctx.refuseBlockedSchedule(cycle);
+      const {
+        assembly,
+        folders,
+        ctx: pluginContextValue,
+        warnings,
+      } = await ctx.pluginContext({ cycle, nodeId });
+      const reasons = await collectGates('dispatch', pluginContextValue, folders, warnings, false, assembly);
+      if (reasons.length > 0) {
+        throw new RecordError(
+          'dispatch_blocked',
+          paths.stateJson,
+          `dispatch of node "${nodeId}" is blocked by plugin gate(s):\n` +
+            reasons.map((reason) => `  - ${reason}`).join('\n'),
+        );
+      }
+      if (executor === undefined) {
+        throw new Error('conductor.dispatch needs an injected executor (RecordOpenOptions.executor)');
+      }
+      const promptPath = launchPromptPath(paths, cycleId, nodeId);
+      let material: { readonly prompt: string; readonly prompt_text: string };
+      if (cell.prompt_on_disk) {
+        material = { prompt: promptPath, prompt_text: promptTextOf(nodeId) };
+      } else {
+        const prepared = await prepareDispatch(
+          root,
+          { cycle: cycleId, node: nodeId },
+          ctx.prepareOptions(assembly),
+        );
+        const slot = prepared.nodes[0];
+        if (slot === undefined || slot.node_id !== nodeId) {
+          throw new Error(
+            `node ${nodeId} is not on this dispatch's list (not in hand, its session is ` +
+              'already out, or it already filed a ticket); nothing was prepared',
+          );
+        }
+        material = slot;
+      }
+      const host = await ctx.hostOf(cycle, nodeId, input?.host);
+      const model = await ctx.modelOf(cycle, nodeId, input?.model, host);
+      const dryRun = envSpawnDryRun();
+      const request: DispatchRequest = {
+        cycle: cycleId,
+        node: nodeId,
+        role: 'execute',
+        // The node's own plugin identity, as the record states it: an executor side that needs to
+        // tell a plugin-inserted step from a person's reads it here, not off the records again.
+        ...(known.inserted_by === undefined ? {} : { inserted_by: known.inserted_by }),
+        prompt: material.prompt_text,
+        ...(model === undefined ? {} : { model }),
+        ...(host === undefined ? {} : { host }),
+        ...(dryRun ? { dryRun: true } : {}),
+      };
+      const session = await executor.dispatch(request);
+      // The claim lands only after the session is out: success is never handed back without it — a missing
+      // claim would let the next dispatch open a second session (a claim that cannot be written throws with
+      // the session id, instead of folding into a warning). A drill opens no session, so it claims nothing:
+      // the cell stays dispatchable and a rehearsal never has to be unwound.
+      if (!dryRun) {
+        try {
+          await ctx.writeStartedMarker(cycleId, nodeId);
+        } catch (error) {
+          throw ctx.claimMissingError(nodeId, session, error);
+        }
+        await clearRelayFault(root, nodeId);
+      }
+      const receipt: DispatchReceipt = {
+        action: 'opened',
+        cycle: cycleId,
+        node_id: nodeId,
+        node_title: nodeTitle,
+        prompt: material.prompt,
+        prompt_text: material.prompt_text,
+        session,
+      };
+      setWarnings(receipt, warnings);
+      return receipt;
+    },
+
+    /**
+     * The rehearsal of one dispatch: the same gates (a dispatch-time block is reported, not thrown) and the same
+     * resolution chains, with the material only *named*. Nothing is claimed, nothing is landed, and the executor is
+     * not asked for a session — a rehearsal is a reading of what the real call would hand over.
+     */
+    dispatchPreview: async (input) => {
+      const { cycle, cycleId, nodeId, known, material: cell } = await ctx.dispatchScene(input);
+      // The schedule gate is part of what the rehearsal rehearses: it refuses the same way the real call
+      // would — the exception itself, not a row in `blocked` (the block is the line's own gate, not a
+      // plugin's reason).
+      await ctx.refuseBlockedSchedule(cycle);
+      const { assembly, folders, ctx: pluginContextValue, warnings } = await ctx.pluginContext({ cycle, nodeId, preview: true });
+      const blocked = await collectGates('dispatch', pluginContextValue, folders, warnings, true, assembly);
+      const prompt = launchPromptPath(paths, cycleId, nodeId);
+      const host = await ctx.hostOf(cycle, nodeId, input?.host);
+      const model = await ctx.modelOf(cycle, nodeId, input?.model, host);
+      return {
+        action: 'dispatch' as const,
+        dry_run: true as const,
+        cycle: cycleId,
+        node_id: nodeId,
+        node_title: String(known.title ?? ''),
+        prompt,
+        prompt_text: promptTextOf(nodeId),
+        material: (cell.prompt_on_disk ? 'on_disk' : 'to_land') as 'on_disk' | 'to_land',
+        ...(model === undefined ? {} : { model }),
+        ...(host === undefined ? {} : { host }),
+        blocked,
+        warnings,
+      };
+    },
+
+    startedHolding: async (input) => {
+      assertLedgerInitialized(paths);
+      const cycle = await ctx.resolveCycle(input?.cycle);
+      const cycleId = String(cycle.id ?? '');
+      return cycleHoldingIds(cycle).filter((nodeId) => isFileThere(startedMarkerPath(paths, cycleId, nodeId)));
+    },
+  };
+}
