@@ -143,8 +143,10 @@ function unwrapRemote<T>(raw: unknown): T | null {
 }
 
 function pluginManagerOf(ctx: unknown): RemotePluginManager | undefined {
-  const remote = serviceAt(ctx, 'remote') as { readonly pluginManager?: RemotePluginManager } | undefined
-  const pm = remote?.pluginManager
+  /* Read the namespace as its own service: property access on `ctx.remote` is guarded by
+   * Cordis and throws unless `remote.pluginManager` is injected, while `get` reads it
+   * without requiring the declaration. */
+  const pm = serviceAt(ctx, 'remote.pluginManager') as RemotePluginManager | undefined
   if (pm === undefined || typeof pm.listBundles !== 'function' || typeof pm.listVersions !== 'function') {
     return undefined
   }
@@ -221,7 +223,7 @@ export function createDshPluginUpdate(ctx: unknown): PluginUpdateSource {
   }
 
   if (pm === undefined) {
-    injectAt(ctx, ['remote'], 'plugin update check did not attach to remote', (owner) => {
+    injectAt(ctx, ['remote.pluginManager'], 'plugin update check did not attach to remote.pluginManager', (owner) => {
       const found = pluginManagerOf(owner)
       if (found === undefined) return
       pm = found

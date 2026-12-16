@@ -91,8 +91,9 @@ test('selectUpdateCandidate: prefers compatible version, falls back to incompati
 test('createDshPluginUpdate: local tgz/link install never calls listVersions', async () => {
   let listVersionsCalls = 0
   const source = createDshPluginUpdate({
-    remote: {
-      pluginManager: {
+    get(name) {
+      if (name !== 'remote.pluginManager') return undefined
+      return {
         listBundles: async () => ({
           ok: true,
           value: [{ name: 'dsh-superworker', version: '0.1.4-rc.1' }],
@@ -101,7 +102,7 @@ test('createDshPluginUpdate: local tgz/link install never calls listVersions', a
           listVersionsCalls += 1
           return { ok: true, value: { status: 'listed', versions: [] } }
         },
-      },
+      }
     },
   })
   source.ensureChecked()
@@ -113,8 +114,8 @@ test('createDshPluginUpdate: local tgz/link install never calls listVersions', a
 test('createDshPluginUpdate: registry install fetches versions and opens plugin page', async () => {
   const opened = []
   const source = createDshPluginUpdate({
-    remote: {
-      pluginManager: {
+    get(name) {
+      if (name === 'remote.pluginManager') return {
         listBundles: async () => ({
           ok: true,
           value: [{ name: 'dsh-superworker', version: '0.1.4-rc.1', update: 'registry' }],
@@ -127,12 +128,13 @@ test('createDshPluginUpdate: registry install fetches versions and opens plugin 
             versions: [{ version: '0.1.5-rc.1', prerelease: true, bundle: true }],
           },
         }),
-      },
-    },
-    pluginNavigation: {
-      openBundle(name) {
-        opened.push(name)
-      },
+      }
+      if (name === 'pluginNavigation') return {
+        openBundle(name) {
+          opened.push(name)
+        },
+      }
+      return undefined
     },
   })
 
@@ -149,4 +151,84 @@ test('createDshPluginUpdate: registry install fetches versions and opens plugin 
   })
   source.openPlugins()
   assert.deepEqual(opened, ['dsh-superworker'])
+})
+
+test('createDshPluginUpdate: reads the namespace through get without touching guarded ctx.remote', async () => {
+  const forbidden = new Error('cannot get property "remote.pluginManager" without inject')
+  const source = createDshPluginUpdate({
+    get(name) {
+      if (name === 'remote') {
+        return {
+          get pluginManager() {
+            throw forbidden
+          },
+        }
+      }
+      if (name === 'remote.pluginManager') {
+        return {
+          listBundles: async () => ({
+            ok: true,
+            value: [{ name: 'dsh-superworker', version: '0.1.4-rc.1', update: 'registry' }],
+          }),
+          listVersions: async () => ({
+            ok: true,
+            value: {
+              status: 'listed',
+              installed: '0.1.4-rc.1',
+              versions: [{ version: '0.1.5-rc.1', prerelease: true, bundle: true }],
+            },
+          }),
+        }
+      }
+      return undefined
+    },
+  })
+  source.ensureChecked()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(source.getSnapshot(), {
+    installed: '0.1.4-rc.1',
+    versions: [{ version: '0.1.5-rc.1', prerelease: true, bundle: true }],
+  })
+})
+
+test('createDshPluginUpdate: waits for a late remote.pluginManager injection', async () => {
+  const services = new Map()
+  const injected = []
+  let activate
+  const ctx = {
+    get(name) {
+      return services.get(name)
+    },
+    inject(names, callback) {
+      injected.push(names)
+      if (names.includes('remote.pluginManager')) {
+        activate = () => {
+          services.set('remote.pluginManager', {
+            listBundles: async () => ({
+              ok: true,
+              value: [{ name: 'dsh-superworker', version: '0.1.4-rc.1', update: 'registry' }],
+            }),
+            listVersions: async () => ({
+              ok: true,
+              value: {
+                status: 'listed',
+                installed: '0.1.4-rc.1',
+                versions: [{ version: '0.1.5-rc.1', prerelease: true, bundle: true }],
+              },
+            }),
+          })
+          callback(ctx)
+        }
+      }
+    },
+  }
+  const source = createDshPluginUpdate(ctx)
+  assert.deepEqual(injected, [['remote.pluginManager'], ['pluginNavigation']])
+  source.subscribe(() => {})
+  activate()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(source.getSnapshot(), {
+    installed: '0.1.4-rc.1',
+    versions: [{ version: '0.1.5-rc.1', prerelease: true, bundle: true }],
+  })
 })
