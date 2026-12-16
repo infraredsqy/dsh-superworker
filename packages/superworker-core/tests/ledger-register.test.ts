@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mergeDriverCommand } from '../src/initledger';
 import { open } from '../src/open';
-import { git, gitRunner as realGit, makeRepo } from './helpers/git-runner';
+import { git, gitRunner as realGit, makeWorktreeRig } from './helpers/git-runner';
 import { SLOW } from './helpers/slow';
 
 /**
@@ -61,10 +61,11 @@ describe('ledger.register', () => {
   });
 
   it.skipIf(!SLOW)('in a linked worktree the keys land in the common git config (git decides where, not the engine)', async () => {
-    await makeRepo(root);
-    const worktree = join(mkdtempSync(join(tmpdir(), 'superworker-register-wt-')), 'tree');
+    // The case's own root is the main tree (`mainRoot`): the rig makes the repository of it and
+    // lays the checkout into a holder tree of its own.
+    const rig = await makeWorktreeRig('superworker-register-', { mainRoot: root });
+    const { worktree } = rig;
     try {
-      await git(root, 'worktree', 'add', worktree, '-b', 'side');
       await open(worktree).ledger.init({ git: realGit });
       const driver = (await git(root, 'config', '--local', '--get', 'merge.superworker.driver')).trim();
       expect(driver).toBe(mergeDriverCommand());
@@ -72,7 +73,7 @@ describe('ledger.register', () => {
       expect(excludeLines(readFileSync(join(root, '.git', 'info', 'exclude'), 'utf8')))
         .toEqual(['/.superworker/']);
     } finally {
-      rmSync(join(worktree, '..'), { recursive: true, force: true });
+      rig.cleanup();
     }
   }, 20000);
 });

@@ -25,8 +25,8 @@ export interface PristineRig {
   readonly root: string;
   /** A fresh case root: a temp dir with the template's records copied in (`plugins/` too when asked). */
   fresh(prefix: string, options?: { readonly plugins?: boolean }): string;
-  /** Copy the template's records into a root that already exists (a lab root). */
-  copyInto(root: string): void;
+  /** Copy the template's records into a root that already exists (a lab root; `plugins` brings the template's plugin kit too). */
+  copyInto(root: string, options?: { readonly plugins?: boolean }): void;
   /** Take the template tree away (once, when the file's cases are done). */
   cleanup(): void;
 }
@@ -51,8 +51,9 @@ export async function makePristineRig(prefix: string, options: PristineRigOption
       if (freshOptions.plugins === true) cpSync(join(root, 'plugins'), join(caseRoot, 'plugins'), { recursive: true });
       return caseRoot;
     },
-    copyInto(target) {
+    copyInto(target, copyOptions = {}) {
       cpSync(records, join(target, '.superworker'), { recursive: true });
+      if (copyOptions.plugins === true) cpSync(join(root, 'plugins'), join(target, 'plugins'), { recursive: true });
     },
     cleanup() {
       rmSync(root, { recursive: true, force: true });

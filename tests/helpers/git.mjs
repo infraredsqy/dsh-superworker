@@ -41,7 +41,8 @@ export function gitIn(cwd, ...args) {
 /**
  * A linked worktree rig, laid down the way the doors meet it in production: a temporary main repo
  * (`init -b main`, one seed commit, `core.autocrlf=false` pinned so the seed bytes do not drift by
- * machine) plus a linked checkout git itself wrote the `.git` pointer of (`worktree add … -b side`).
+ * machine, `commit.gpgsign=false` so a machine that signs commits cannot stall the seed) plus a
+ * linked checkout git itself wrote the `.git` pointer of (`worktree add … -b side`).
  * The checkout carries no record of its own — that is the fact the callers pin.
  *
  * `prefix` names both temp dirs (`<prefix>main-`, `<prefix><holderLabel>-`, the label defaults to
@@ -53,6 +54,7 @@ export async function makeWorktreeRig(prefix, holderLabel = 'holder') {
   const worktree = join(holder, 'tree')
   await gitIn(main, 'init', '-b', 'main')
   await gitIn(main, 'config', 'core.autocrlf', 'false')
+  await gitIn(main, 'config', 'commit.gpgsign', 'false')
   writeFileSync(join(main, 'seed.md'), '# seed\n', 'utf8')
   await gitIn(main, 'add', '-A')
   await gitIn(main, 'commit', '-m', 'seed', '--no-gpg-sign')

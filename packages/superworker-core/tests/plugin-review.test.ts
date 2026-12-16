@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createConductorNamespace, warningsOf } from '../src/conductor';
 import { readRouteSession, recordRouteSession } from '../src/sessions';
 import { makeLab, putSignal, stageCycle, type PluginLab } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * End to end for the review plugin: the copy installed into the temp project's plugin dir is the
@@ -22,19 +23,19 @@ const SHIPPED = fileURLToPath(new URL('../plugins/review', import.meta.url));
 const IDENTITY = 'review';
 
 /** Install this repo's copy into the temp project's plugin dir. */
-function installShipped(lab: PluginLab): string {
-  const folder = join(lab.root, 'plugins', IDENTITY);
+function installShipped(root: string): string {
+  const folder = join(root, 'plugins', IDENTITY);
   cpSync(SHIPPED, folder, { recursive: true });
   return folder;
 }
 
 /** The fork grounds: a host that can fork, and the line's route-session anchor. Either can be left out by name. */
 function putForkGrounds(
-  lab: PluginLab,
+  root: string,
   cycle: string,
   options: { readonly fork?: boolean; readonly anchor?: boolean } = {},
 ): void {
-  const meta = join(lab.root, '.superworker', 'meta');
+  const meta = join(root, '.superworker', 'meta');
   mkdirSync(join(meta, 'routes'), { recursive: true });
   writeFileSync(join(meta, 'host.json'), JSON.stringify({ v: 1, host: 'dsh', fork: options.fork !== false }), 'utf8');
   if (options.anchor !== false) {
@@ -47,33 +48,32 @@ const SINCE = '2020-01-01T00:00:02Z';
 const ROUND_ENDED_AT = '2020-01-01T00:00:03Z';
 
 /**
- * The pristine drained scene, laid once for the whole file: the init-ed records with the work node
- * completed and ticketed, the plain line staged, the config word down, the fork grounds in place,
- * and the shipped plugin installed. Every one of these writes is a constant (the stamps are fixed
- * dates; the tree carries no path of its root), so one copy per case is the scene `seeded` used to
- * lay segment by segment — only what a case varies is written after the copy.
+ * The pristine drained scene, laid once for the whole file through the shared rig's build face
+ * (`makePristineRig`'s `build`): the init-ed records with the work node completed and ticketed, the
+ * plain line staged, the config word down, the fork grounds in place, and the shipped plugin
+ * installed. Every one of these writes is a constant (the stamps are fixed dates; the tree carries
+ * no path of its root), so one copy per case is the scene `seeded` used to lay segment by segment —
+ * only what a case varies is written after the copy.
  */
-let pristineRoot: string;
+let pristine: PristineRig;
 
 beforeAll(async () => {
-  const lab = makeLab('sw-review-pristine-');
-  await lab.superworker.ledger.init({ preset: 'code' });
-  const work = (await lab.superworker.ledger.dag.add({ title: 'the work' })).id;
-  await lab.superworker.ledger.dag.setStatus(work, 'completed');
-  putSignal(lab.root, 'c1', work);
-  stageCycle(lab.root, 'c1', [work], { since: SINCE, nodes: [work], path: [] });
-  writeFileSync(
-    join(lab.root, '.superworker', 'config.json'),
-    JSON.stringify({ review_auto: 'on' }, null, 2),
-    'utf8',
-  );
-  putForkGrounds(lab, 'c1');
-  installShipped(lab);
-  pristineRoot = lab.root;
+  pristine = await makePristineRig('sw-review-pristine-', {
+    preset: 'code',
+    build: async (root, superworker) => {
+      const work = (await superworker.ledger.dag.add({ title: 'the work' })).id;
+      await superworker.ledger.dag.setStatus(work, 'completed');
+      putSignal(root, 'c1', work);
+      stageCycle(root, 'c1', [work], { since: SINCE, nodes: [work], path: [] });
+      writeFileSync(join(root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
+      putForkGrounds(root, 'c1');
+      installShipped(root);
+    },
+  });
 });
 
 afterAll(() => {
-  rmSync(pristineRoot, { recursive: true, force: true });
+  pristine.cleanup();
 });
 
 function walkedPath(walked: readonly string[]) {
@@ -103,8 +103,7 @@ async function seeded(
   } = {},
 ) {
   const lab = makeLab(prefix);
-  cpSync(join(pristineRoot, '.superworker'), join(lab.root, '.superworker'), { recursive: true });
-  cpSync(join(pristineRoot, 'plugins'), join(lab.root, 'plugins'), { recursive: true });
+  pristine.copyInto(lab.root, { plugins: true });
   // The work node comes with the copy: its id on the copied graph is the one the whole scene names.
   const work = (await lab.superworker.ledger.dag.list()).find((row) => row.title === 'the work')!.id;
   // The line's real shape below the ceiling: each review round is followed by the follow-up work it
@@ -130,7 +129,7 @@ async function seeded(
     JSON.stringify({ review_auto: 'on', ...(options.projectKnobs ?? {}) }, null, 2),
     'utf8',
   );
-  putForkGrounds(lab, 'c1', { fork: options.fork, anchor: options.anchor });
+  putForkGrounds(lab.root, 'c1', { fork: options.fork, anchor: options.anchor });
   // The template carries the default anchor; a case that states none lays none, so the copied file goes.
   if (options.anchor === false) rmSync(join(lab.root, '.superworker', 'meta', 'routes', 'c1.json'), { force: true });
   return { lab, work, reviewIds: walked.filter((_, i) => i % 2 === 0) };
@@ -186,8 +185,8 @@ describe('the drain inserts an acceptance round', () => {
       await lab.superworker.ledger.dag.setStatus(side, 'completed');
       putSignal(lab.root, 'c1', tail);
       stageCycle(lab.root, 'c1', [tail], { since: SINCE, nodes: [head, tail, side], path: walkedPath([head, tail, side]) });
-      putForkGrounds(lab, 'c1');
-      installShipped(lab);
+      putForkGrounds(lab.root, 'c1');
+      installShipped(lab.root);
       await closer(lab).close({ cycle: 'c1', node: tail });
       const rows = await insertedRows(lab);
       expect(rows).toHaveLength(1);
@@ -257,7 +256,7 @@ describe('a passed round archives: the drain without a new insert is the archive
       // The work walked first, the review round last and in hand: the work was judged and passed.
       stageCycle(lab.root, 'c1', [round], { since: SINCE, nodes: [work, round], path: walkedPath([work]) });
       // No grounds at all — the passed check answers before the grounds would be asked.
-      installShipped(lab);
+      installShipped(lab.root);
       const line = await closer(lab).close({ cycle: 'c1', node: round });
       expect(await insertedRows(lab, [round])).toHaveLength(0);
       expect(warningsOf(line)).toEqual([]);
@@ -347,7 +346,7 @@ describe('the ceiling', () => {
     try {
       await lab.superworker.ledger.init({ preset: 'code' });
       writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
-      installShipped(lab);
+      installShipped(lab.root);
       // The factory default reads off the chain with its source saying nobody stated it.
       expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
       // 0 sits below the knob's own floor: the write refuses by name, nothing written.

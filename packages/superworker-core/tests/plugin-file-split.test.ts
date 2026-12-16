@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createConductorNamespace, warningsOf } from '../src/conductor';
 import { pluginBase } from '../src/plugins/base';
-import { git, makeRepo } from './helpers/git-runner';
+import { git, makeRepo, makeWorktreeRig } from './helpers/git-runner';
 import { makeLab, putSignal, stageCycle, type PluginLab } from './helpers/plugin-lab';
 import { SLOW } from './helpers/slow';
 import {
@@ -484,10 +484,16 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
   /** Fork one node's own worktree from the root's current tip: the tree a fork-mode close measures. */
   async function forkWorktree(lab: PluginLab, nodeId: string): Promise<string> {
     const short = nodeId.slice(0, 8);
-    const worktree = join(lab.root, '.superworker', 'worktrees', short);
-    mkdirSync(dirname(worktree), { recursive: true });
-    await git(lab.root, 'worktree', 'add', join('.superworker', 'worktrees', short), '-b', `sw/${short}`);
-    return worktree;
+    // The lab root is a repository that already stands (`standing`): the rig forks the node's own
+    // checkout off its tip, at the path and branch the fork-mode close really measures, and owns
+    // nothing of the lab's tree.
+    const rig = await makeWorktreeRig('sw-file-split-fork-', {
+      mainRoot: lab.root,
+      checkout: join(lab.root, '.superworker', 'worktrees', short),
+      branch: `sw/${short}`,
+      standing: true,
+    });
+    return rig.worktree;
   }
 
   /** One more held node on the same line, for a second close in one lab. */

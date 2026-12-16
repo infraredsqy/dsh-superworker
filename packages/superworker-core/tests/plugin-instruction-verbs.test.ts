@@ -9,7 +9,7 @@ import { pluginBase, type PluginBase } from '../src/plugins/base';
 import { atomicWriteJson, jsonBytes, jsonOptionsForRecord } from '../src/jsonio';
 import { open } from '../src/open';
 import { projectRootOf } from '../src/words/out';
-import { git, makeRepo } from './helpers/git-runner';
+import { makeWorktreeRig } from './helpers/git-runner';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { SLOW } from './helpers/slow';
 
@@ -1199,12 +1199,9 @@ describe('a real linked worktree: one answer, one account', () => {
       // The fixture is a real worktree, not a hand-written pointer: `git worktree add` lays down the
       // checkout this pipeline's parallel mode really produces — a `.git` *file* pointing into the main
       // tree's `.git/worktrees/<name>`, and no `.superworker/` of its own.
-      const main = mkdtempSync(join(tmpdir(), 'superworker-ins-wt-main-'));
-      const side = mkdtempSync(join(tmpdir(), 'superworker-ins-wt-side-'));
-      const worktree = join(side, 'tree');
+      const rig = await makeWorktreeRig('superworker-ins-wt-');
+      const { main, worktree } = rig;
       try {
-        await makeRepo(main);
-        await git(main, 'worktree', 'add', worktree, '-b', 'side');
         expect(statSync(join(worktree, '.git')).isFile()).toBe(true);
         expect(existsSync(join(worktree, '.superworker'))).toBe(false);
 
@@ -1225,8 +1222,7 @@ describe('a real linked worktree: one answer, one account', () => {
         expect(await idsOf(['list', '--json', '--all', '--project', projectRootOf(worktree, worktree)]))
           .toEqual(['i-0001']);
       } finally {
-        rmSync(main, { recursive: true, force: true });
-        rmSync(side, { recursive: true, force: true });
+        rig.cleanup();
       }
     },
     20000,
@@ -1239,12 +1235,9 @@ describe('a real linked worktree: one answer, one account', () => {
       // reading of the rule. This one routes through `conductor.pluginCommand` — the real
       // assembly (`createContext`) that fills the cell in — and pins the cell's *wiring*, which
       // no hand-built context can observe.
-      const main = mkdtempSync(join(tmpdir(), 'superworker-ins-prod-main-'));
-      const side = mkdtempSync(join(tmpdir(), 'superworker-ins-prod-side-'));
-      const worktree = join(side, 'tree');
+      const rig = await makeWorktreeRig('superworker-ins-prod-');
+      const { main, worktree } = rig;
       try {
-        await makeRepo(main);
-        await git(main, 'worktree', 'add', worktree, '-b', 'side');
         expect(statSync(join(worktree, '.git')).isFile()).toBe(true);
         expect(existsSync(join(worktree, '.superworker'))).toBe(false);
 
@@ -1278,8 +1271,7 @@ describe('a real linked worktree: one answer, one account', () => {
         });
         expect((JSON.parse(String(listed.text)) as InstructionRecord[]).map((row) => row.id)).toEqual(['i-0001']);
       } finally {
-        rmSync(main, { recursive: true, force: true });
-        rmSync(side, { recursive: true, force: true });
+        rig.cleanup();
       }
     },
     30000,

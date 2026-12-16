@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import type { GitResult, GitRunner } from '../../src/git.ts';
 
 /**
@@ -82,4 +83,65 @@ export async function makeRepo(root: string, branch = 'master'): Promise<string>
   await git(root, 'add', '-A');
   await git(root, 'commit', '-m', 'seed', '--no-gpg-sign');
   return (await git(root, 'rev-parse', 'HEAD')).trim();
+}
+
+/** How the rig is shaped: fresh trees wherever the case names no tree of its own. */
+export interface WorktreeRigOptions {
+  /** Make this existing directory the main repository instead of laying a fresh temp tree. */
+  readonly mainRoot?: string;
+  /** Lay the checkout in this existing tree instead of a fresh holder temp dir. */
+  readonly holderRoot?: string;
+  /** The checkout's own path (default `<holder>/tree`). */
+  readonly checkout?: string;
+  /** The branch the checkout starts on (default `side`). */
+  readonly branch?: string;
+  /** The main tree already is a repository: fork the checkout off its tip, init and seed nothing. */
+  readonly standing?: boolean;
+}
+
+export interface WorktreeRig {
+  /** The main repository tree (a fresh temp tree, or the caller's own `mainRoot`). */
+  readonly main: string;
+  /** The tree the checkout is laid in (a fresh temp tree, the caller's `holderRoot`, or the checkout's own directory). */
+  readonly holder: string;
+  /** The linked checkout git itself wrote the `.git` pointer of. */
+  readonly worktree: string;
+  /** Take the trees the rig laid down away — a tree the caller handed in stands. */
+  cleanup(): void;
+}
+
+/**
+ * Lay a linked-worktree rig down the way the doors meet it in production: a main repository
+ * (`makeRepo`'s own shape) plus a linked checkout git itself wrote the `.git` pointer of
+ * (`worktree add … -b <branch>`). A case that owns a tree of its own hands it in (`mainRoot`,
+ * `holderRoot`, `checkout`), and a case whose main repository already stands says `standing` —
+ * the checkout then forks off that tree's tip and no byte of it is rewritten. `cleanup` takes
+ * only what the rig laid down; a failed lay takes its own trees back with it.
+ */
+export async function makeWorktreeRig(prefix: string, options: WorktreeRigOptions = {}): Promise<WorktreeRig> {
+  const main = options.mainRoot ?? mkdtempSync(join(tmpdir(), `${prefix}main-`));
+  const ownMain = options.mainRoot === undefined;
+  const holder =
+    options.holderRoot ??
+    (options.checkout !== undefined ? dirname(options.checkout) : mkdtempSync(join(tmpdir(), `${prefix}holder-`)));
+  const ownHolder = options.holderRoot === undefined && options.checkout === undefined;
+  const worktree = options.checkout ?? join(holder, 'tree');
+  try {
+    if (options.standing !== true) await makeRepo(main);
+    mkdirSync(dirname(worktree), { recursive: true });
+    await git(main, 'worktree', 'add', worktree, '-b', options.branch ?? 'side');
+  } catch (error) {
+    if (ownMain) rmSync(main, { recursive: true, force: true });
+    if (ownHolder) rmSync(holder, { recursive: true, force: true });
+    throw error;
+  }
+  return {
+    main,
+    holder,
+    worktree,
+    cleanup() {
+      if (ownMain) rmSync(main, { recursive: true, force: true });
+      if (ownHolder) rmSync(holder, { recursive: true, force: true });
+    },
+  };
 }
