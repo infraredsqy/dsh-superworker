@@ -131,6 +131,29 @@ describe('`config set model` speaks one host at a time', () => {
     }
   });
 
+  it('refuses `--host` on a knob that is not keyed by host, at `get` as at the two write verbs', async () => {
+    const { root } = await makeProject();
+    try {
+      // A scalar answering "no value" (`-`) to a question about a host, a write going through as if
+      // the flag had not been typed, an unset dropping the whole entry: three ways the same --host
+      // would say something the record does not. All three refuse instead.
+      const got = await answer(['config', 'get', 'max_agents', '--host', 'dsh'], { root, drivingHost: 'dsh' });
+      expect(got.code).not.toBe(0);
+      expect(got.stderr).toContain('--host');
+      expect(got.stdout.trim()).toBe('');
+      const put = await answer(['config', 'set', 'max_agents', '4', '--host', 'dsh'], { root, drivingHost: 'dsh' });
+      expect(put.code).not.toBe(0);
+      expect(put.stderr).toContain('--host');
+      expect((await open(root).config.get('max_agents')).value).not.toBe(4);
+      const dropped = await answer(['config', 'unset', 'max_agents', '--host', 'dsh'], { root, drivingHost: 'dsh' });
+      expect(dropped.code).not.toBe(0);
+      expect(dropped.stderr).toContain('--host');
+      expect((await open(root).config.get('max_agents')).value).toBe(3);
+    } finally {
+      cleanup(root);
+    }
+  });
+
   it('answers `config get model --host` with that host\'s route alone', async () => {
     const { root } = await makeProject();
     try {

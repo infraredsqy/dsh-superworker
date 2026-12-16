@@ -1181,14 +1181,35 @@ export const configListVerb = run("config list", async (call) => {
   return { stdout: cells.length === 0 ? '{}' : `{\n${cells.join(',\n')}\n}` };
 });
 
+/**
+ * Refuse `--host` on a knob that is not keyed by host.
+ *
+ * `--host` names one host's entry, and only a `routes` cell has entries to name. Left unrefused on
+ * any other knob, the flag turns a true answer into a false one: `config get max_agents --host dsh`
+ * printed the dash that means "nobody stated a value", a scalar `set` wrote as if the flag were not
+ * there, and a scalar `unset` took the whole entry off while the caller asked for one host's. The
+ * three verbs refuse it the way `config set model '<map>' --host x` refuses two spellings that would
+ * fight: the flag has nothing to say here, and saying so is cheaper than answering a question the
+ * record cannot answer.
+ */
+function refuseHostOnScalar(key: string, kind: string | undefined, values: Record<string, any>, verb: string): void {
+  if (typeof values.host !== 'string' || values.host === '') return;
+  if (kind === undefined || kind === 'routes') return;
+  throw new Error(
+    `config ${verb} ${key} took --host ${values.host}, but ${key} is not keyed by host: only \`model\` is. ` +
+      'A scalar setting is one value, the same for every host. Drop --host.',
+  );
+}
+
 export const configGetVerb = run("config get", async (call) => {
-  const { values, io, superworker } = call;
+  const { values, io, superworker, root } = call;
   const key = call.at(0)!;
   const reading = await superworker.config.get(key, readLayerOf(values));
   /* A host-keyed knob answers for one host: with `--host` the route that host would open on, which is
    * the question a caller really has ("what will this cost me over there?"). Without it the map is
    * printed whole, because a route in the abstract says nothing about whose it is. */
   if (typeof values.host === 'string' && values.host !== '') {
+    refuseHostOnScalar(key, await knobKindOf(root, io, key), values, 'get');
     const route = routeForHostOf(reading.value, values.host, io.drivingHost);
     return { stdout: route === undefined ? '-' : route };
   }
@@ -1221,6 +1242,7 @@ export const configSetVerb = run("config set", async (call) => {
    * overwriting the other. */
   const host = typeof values.host === 'string' && values.host !== '' ? values.host : io.drivingHost;
   const kind = await knobKindOf(root, io, key);
+  refuseHostOnScalar(key, kind, values, 'set');
   if (kind === 'routes') {
     /* The value may arrive two ways, and they mean the same thing:
      *
@@ -1295,7 +1317,9 @@ export const configUnsetVerb = run("config unset", async (call) => {
    * with no `--host` (and nothing but this harness standing in, which is not a statement) the whole
    * cell goes, which is what "take this setting off this layer" means for a cell that names no host. */
   const namedHost = typeof values.host === 'string' && values.host !== '' ? values.host : '';
-  if (namedHost !== '' && (await knobKindOf(root, io, key)) === 'routes') {
+  const kind = namedHost === '' ? undefined : await knobKindOf(root, io, key);
+  if (namedHost !== '') refuseHostOnScalar(key, kind, values, 'unset');
+  if (namedHost !== '' && kind === 'routes') {
     const held = (await layerValuesOf(root, target.at, { homeDir: io.homeDir }))[key];
     if (held !== null && held !== undefined && typeof held === 'object' && !Array.isArray(held)) {
       const kept: Record<string, string> = {};
