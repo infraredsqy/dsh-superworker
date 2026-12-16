@@ -18,6 +18,7 @@ import {
   type ViewId,
 } from '../host/settings-fields.ts'
 import { clampConfigWidth } from './prefs.ts'
+import { safeStorage } from './storage.ts'
 
 /** The one key this browser tab's remembered view lives under. */
 export const VIEW_MEMORY_KEY = 'dsh-superworker.view-memory'
@@ -53,11 +54,7 @@ export interface ViewMemoryStorage {
 }
 
 function defaultStorage(): ViewMemoryStorage | null {
-  try {
-    return (globalThis as { readonly sessionStorage?: ViewMemoryStorage | null }).sessionStorage ?? null
-  } catch {
-    return null
-  }
+  return safeStorage('sessionStorage')
 }
 
 function storageOf(explicit: ViewMemoryStorage | null | undefined): ViewMemoryStorage | null {

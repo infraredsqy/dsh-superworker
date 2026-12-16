@@ -41,13 +41,9 @@
  * being cleared once and forgotten. A delivered leg is never a window; it owes
  * nobody.
  *
- * A stop is read against the work the conversation still has out. A turn that
- * closed itself is a **yield** while a session it dispatched is running or came
- * home after its own last word — the notice that wakes it is still crossing, so
- * nothing is stuck and nothing is red. Only a turn the log cut short (an abort, an
- * error, an interruption), or one that closed with its work still owed and nobody
- * left to wake it, is a break. That is why a subagent that finished its job never
- * paints the frame red: it hands its turn back, and delivering is not its to do.
+ * Which word a stopped window wears — waiting at a gate, delivered, alert, or
+ * silence — is one judgment, read once and told in full where it is made
+ * (`verdictOf` in `overview/state.ts`).
  *
  * A session DSH ran **for** one of these windows — its row carries the
  * `parentId` of the session that dispatched it, and the ordered list leaves it
@@ -59,12 +55,9 @@
  * turn was cut keeps a red seat while the line stands, because that cut is where
  * the line stands.
  *
- * The main window is the conversation this panel lives in, and it
- * carries the facts the drawing's states are read from: `settled` (the list's
- * running bit is not true — the rows will not move again), `delivered` (the
- * record says the work is handed in), `waiting` (the record names this session
- * as one whose node stands at a person's gate) and `alert` (work is owed,
- * nobody is doing it, and the line has stopped). See `OverviewWindow`.
+ * The main window is the conversation this panel lives in, and it carries the
+ * facts the drawing's states are read from; each field says what it means on
+ * `OverviewWindow`, and the words about the work are the one judgment's answer.
  *
  * The snapshot's and the log's field spellings are DSH's own (`running`,
  * `parentId`, `updatedAt`, `tool/call`, …), read defensively: a field that is
@@ -147,18 +140,9 @@ const WINDOW_CAP = 5
  * one it is replacing. A **child** is never one of them, however it is drawn: a
  * seat on the stage is a conversation to read, not a step to switch to.
  *
- * The window's state is one judgment, read here and nowhere else (`verdictOf` in
- * `overview/state.ts`): the frame, the
- * rail bar and a ghost seat all carry that same answer, so one step can never wear two words on one
- * page. Every answer that is a word about a cell is read off the judgement packet the record
- * assembled (`OverviewJudgement`): `waiting` is the record naming this session's cell as one
- * owing a person a word **and the window being at rest** — a gate is a stop, and a conversation still
- * running is being worked — `delivered` is that cell's entry saying the record calls the work
- * completed, and `alert` is a debt nobody is working: the record still owes the work, no ticket
- * stands behind it, and nothing of the window itself is on the way back. `settled` is the one fact
- * that is the list's own, not the record's: the running bit not being true. The check belongs to
- * `delivered` alone: a conversation going quiet is not a piece of work handed in, and a checkpoint's
- * silence is why the gate is drawn first.
+ * The window's state is one judgment, told in full at `verdictOf` in
+ * `overview/state.ts`: the frame, the rail bar and a ghost seat all carry that
+ * same answer, so one step can never wear two words on one page.
  *
  * While a window's step streams, its two tail rows — each the newest slice of
  * one live buffer, read off the transient chunks the caller hands over — hang

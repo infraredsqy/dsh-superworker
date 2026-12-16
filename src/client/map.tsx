@@ -10,7 +10,7 @@
  */
 import * as React from 'react'
 import type { NodeReading, ProjectReading, RelayFaultReading } from '../model/index.ts'
-import { bucketOf, ownersOf } from '../model/index.ts'
+import { bucketOf, isAdrift, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { Translate } from './locale.ts'
 import {
@@ -780,10 +780,10 @@ function Card(props: {
   const moment = node.stampAt
   const dead = props.dead !== null && props.dead.length > 0
   /* The lines this cell belongs to, in the model's own order: every line whose subgraph colors it in
-   * first, then any line holding it now. A cell no line colors in and none holds, not yet delivered,
-   * is adrift — the same reading the board's own gate counts, said here by the frame's line. */
+   * first, then any line holding it now. Whether the cell is adrift is the model's one judgment
+   * (`isAdrift`) — the same reading the board's own gate counts, said here by the frame's line. */
   const owners = ownersOf(node)
-  const unassigned = node.state !== 'completed' && owners.length === 0
+  const unassigned = isAdrift(node)
   const hand = !props.tag && owners.length > 0
   /* The record's past, said one step down — but never for a stranded claim: a round that is out with
    * nothing moving it is the one thing on this page that wants a person more than the day does. */

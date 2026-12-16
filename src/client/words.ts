@@ -86,10 +86,6 @@ const ISSUE_WORDS: Readonly<Record<IssueState, WordKey>> = {
   resolved: 'issue.resolved',
 }
 
-export function nodeWord(t: Translate, state: NodeState): string {
-  return t(NODE_WORDS[state])
-}
-
 /** Which kind of person-wait this is, in words. */
 export function gateWord(t: Translate, gate: GateReading): string {
   return t(GATE_WORDS[gate.kind])
@@ -329,12 +325,6 @@ const PRESET_WORDS: Readonly<Record<StarterPresetName, WordKey>> = {
 
 export function starterPresetWord(t: Translate, name: StarterPresetName): string {
   return t(PRESET_WORDS[name])
-}
-
-/** A starter preset's value as a picker candidate reads: the reader's name for one of the two, else the value itself. */
-export function presetNameWord(t: Translate, value: string): string {
-  const word = PRESET_WORDS[value as StarterPresetName]
-  return word === undefined ? value : t(word)
 }
 
 /** What a project's standing against the machine's starter preset says, in the pieces the view draws. */

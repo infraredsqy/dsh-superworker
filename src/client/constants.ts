@@ -10,6 +10,14 @@ import type { WordKey } from './locales/index.ts'
 export const NOT_ENABLED_WORD: WordKey = 'panel.not-enabled'
 
 /**
+ * The two standing skills, spelled exactly as a session is opened with them: the route door and the
+ * conduct door each start one session whose first word is one of these, so every corner, tour screen
+ * and capability row reads the invocation from here rather than spelling its own copy.
+ */
+export const ROUTE_SKILL = '/sw-route'
+export const CONDUCT_SKILL = '/sw-conduct'
+
+/**
  * How long a settings-backed write may keep its controls pending before the surface treats it as a
  * failure. The underlying write is not cancelled: a later confirmation still paints the new value.
  */

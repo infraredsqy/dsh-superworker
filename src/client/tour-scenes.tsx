@@ -3,7 +3,9 @@
  * already carries. Screen 6's conversation is a timeline, so it is the one that keeps state.
  */
 import * as React from 'react'
+import { CONDUCT_SKILL, ROUTE_SKILL } from './constants.ts'
 import { useT } from './locale.ts'
+import { CheckGlyph } from './marks.tsx'
 import { PresetPicker } from './preset-picker.tsx'
 
 /** Where one screen stands: in front, just left behind, or waiting off to one side. */
@@ -88,13 +90,13 @@ export function TourScenePlus(props: { readonly state: SceneState }): React.Reac
       <div className="superworker-tour-win superworker-tour-s2-ghost" style={{ left: 24, top: 52, width: 230, height: 132 }}><i style={{ width: '50%' }}></i><i style={{ width: '78%' }}></i><i style={{ width: '64%' }}></i><i style={{ width: '40%' }}></i></div>
       <div className="superworker-tour-win superworker-tour-s2-ghost" style={{ left: 278, top: 52, width: 200, height: 74 }}><i style={{ width: '60%' }}></i><i style={{ width: '36%' }}></i></div>
       <span className="superworker-tour-s2-hint">{t('tour.stage.plus.hint')}</span>
-      <div className="superworker-tour-s2-toast"><svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg><span>{t('tour.stage.plus.toast')}</span><code>{'/sw-route'}</code></div>
+      <div className="superworker-tour-s2-toast"><CheckGlyph size={11} stroke={1.4} /><span>{t('tour.stage.plus.toast')}</span><code>{ROUTE_SKILL}</code></div>
       <div className="superworker-tour-s2-fab">
         <span className="superworker-tour-s2-door is-route">
-          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M6 3.6 3.4 8.7M6 3.6l2.6 5.1" fill="none" stroke="currentColor" strokeWidth="1.1" /><circle cx="6" cy="2.7" r="1.3" fill="currentColor" /><circle cx="2.9" cy="9.2" r="1.3" fill="currentColor" /><circle cx="9.1" cy="9.2" r="1.3" fill="currentColor" /></svg>{'/sw-route'}
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M6 3.6 3.4 8.7M6 3.6l2.6 5.1" fill="none" stroke="currentColor" strokeWidth="1.1" /><circle cx="6" cy="2.7" r="1.3" fill="currentColor" /><circle cx="2.9" cy="9.2" r="1.3" fill="currentColor" /><circle cx="9.1" cy="9.2" r="1.3" fill="currentColor" /></svg>{ROUTE_SKILL}
         </span>
         <span className="superworker-tour-s2-door is-conduct">
-          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.2 2.9v6.2l5-3.1z" fill="currentColor" /></svg>{'/sw-conduct'}
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.2 2.9v6.2l5-3.1z" fill="currentColor" /></svg>{CONDUCT_SKILL}
         </span>
         <span className="superworker-tour-s2-pin"><svg viewBox="0 0 12 12" width="13" height="13" aria-hidden="true"><path d="M6 3.1v5.8M3.1 6h5.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg></span>
       </div>
@@ -118,7 +120,7 @@ export function TourSceneCurrent(props: { readonly state: SceneState }): React.R
         <path className="superworker-tour-link is-live" d="M294 200 C334 200 334 197 374 197" />
       </svg>
       <div className="superworker-tour-win superworker-tour-s3-main">
-        <div className="superworker-tour-s3-whead"><span className="superworker-tour-ring"></span>{t('tour.stage.current.agent')}<code>{'/sw-conduct'}</code></div>
+        <div className="superworker-tour-s3-whead"><span className="superworker-tour-ring"></span>{t('tour.stage.current.agent')}<code>{CONDUCT_SKILL}</code></div>
         <div className="superworker-tour-s3-row"><span className="superworker-tour-s3-tag">{t('tour.stage.current.think')}</span>{t('tour.stage.current.thinkText')}</div>
         <div className="superworker-tour-s3-row"><span className="superworker-tour-s3-tag">{t('tour.stage.current.read')}</span><code>{'src/theme.ts'}</code></div>
         <div className="superworker-tour-s3-row"><span className="superworker-tour-s3-tag">{t('tour.stage.current.write')}</span><code>{'styles/dark.css'}</code></div>
@@ -161,17 +163,17 @@ export function TourSceneOverview(props: { readonly state: SceneState }): React.
           <path className="superworker-tour-link is-done" d="M360 123 C379 123 379 85 398 85" />
           <path className="superworker-tour-link is-idle" d="M496 85 L534 85" />
         </svg>
-        <div className="superworker-tour-node" style={{ left: 20, top: 72, width: 88 }}><svg className="superworker-tour-tick" viewBox="0 0 12 12" width="11" height="11"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{t('tour.stage.overview.node.scope')}</div>
-        <div className="superworker-tour-node" style={{ left: 136, top: 72, width: 88 }}><svg className="superworker-tour-tick" viewBox="0 0 12 12" width="11" height="11"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{t('tour.stage.overview.node.design')}</div>
+        <div className="superworker-tour-node" style={{ left: 20, top: 72, width: 88 }}><span className="superworker-tour-tick"><CheckGlyph size={11} stroke={1.5} /></span>{t('tour.stage.overview.node.scope')}</div>
+        <div className="superworker-tour-node" style={{ left: 136, top: 72, width: 88 }}><span className="superworker-tour-tick"><CheckGlyph size={11} stroke={1.5} /></span>{t('tour.stage.overview.node.design')}</div>
         <div className="superworker-tour-node is-run" style={{ left: 262, top: 34, width: 98 }}><span className="superworker-tour-ring"></span>{t('tour.stage.current.palette')}</div>
-        <div className="superworker-tour-node" style={{ left: 262, top: 110, width: 98 }}><svg className="superworker-tour-tick" viewBox="0 0 12 12" width="11" height="11"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>{t('tour.stage.overview.node.toggle')}</div>
+        <div className="superworker-tour-node" style={{ left: 262, top: 110, width: 98 }}><span className="superworker-tour-tick"><CheckGlyph size={11} stroke={1.5} /></span>{t('tour.stage.overview.node.toggle')}</div>
         <div className="superworker-tour-node is-gate" style={{ left: 398, top: 72, width: 98 }}><span className="superworker-tour-s3-gatedot"></span>{t('tour.stage.overview.node.review')}</div>
         <div className="superworker-tour-node is-idle" style={{ left: 534, top: 72, width: 88 }}><span className="superworker-tour-hollow"></span>{t('tour.stage.overview.node.release')}</div>
       </div>
       <div className="superworker-tour-s4-list">
-        <div className="superworker-tour-ach"><span className="superworker-tour-medal"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>{t('tour.stage.overview.node.toggle')}<span className="superworker-tour-ach-state">{t('state.done')}</span><small>{t('tour.stage.overview.ago.now')}</small></div>
-        <div className="superworker-tour-ach"><span className="superworker-tour-medal"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>{t('tour.stage.overview.node.design')}<span className="superworker-tour-ach-state">{t('state.done')}</span><small>{t('tour.stage.overview.ago.hour1')}</small></div>
-        <div className="superworker-tour-ach"><span className="superworker-tour-medal"><svg viewBox="0 0 12 12" width="10" height="10"><path d="M2.5 6.3l2.3 2.3L9.5 3.8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>{t('tour.stage.overview.node.scope')}<span className="superworker-tour-ach-state">{t('state.done')}</span><small>{t('tour.stage.overview.ago.hour2')}</small></div>
+        <div className="superworker-tour-ach"><span className="superworker-tour-medal"><CheckGlyph size={10} stroke={1.6} /></span>{t('tour.stage.overview.node.toggle')}<span className="superworker-tour-ach-state">{t('state.done')}</span><small>{t('tour.stage.overview.ago.now')}</small></div>
+        <div className="superworker-tour-ach"><span className="superworker-tour-medal"><CheckGlyph size={10} stroke={1.6} /></span>{t('tour.stage.overview.node.design')}<span className="superworker-tour-ach-state">{t('state.done')}</span><small>{t('tour.stage.overview.ago.hour1')}</small></div>
+        <div className="superworker-tour-ach"><span className="superworker-tour-medal"><CheckGlyph size={10} stroke={1.6} /></span>{t('tour.stage.overview.node.scope')}<span className="superworker-tour-ach-state">{t('state.done')}</span><small>{t('tour.stage.overview.ago.hour2')}</small></div>
       </div>
       <svg className="superworker-tour-cursor" viewBox="0 0 16 18"><path d="M1.5 1.2v13.6l3.6-3.3 2.4 5.3 2.3-1-2.4-5.2h4.9z" /></svg>
     </section>
@@ -297,7 +299,7 @@ export function TourSceneGo(props: { readonly state: SceneState }): React.ReactE
             ? <span className="superworker-tour-ph">{t('tour.stage.go.placeholder')}</span>
             : (
               <>
-                <span className="superworker-tour-slash">{'/sw-route'}</span>
+                <span className="superworker-tour-slash">{ROUTE_SKILL}</span>
                 <span>{idea.slice(0, shown.typed)}</span>
                 <span className="superworker-tour-caret"></span>
               </>

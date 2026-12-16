@@ -13,6 +13,7 @@
  * here, beside the only code that builds them.
  */
 import { asRecord, text } from './fields.ts'
+import { cutText } from './cutline.ts'
 import { activityOf } from './brief.ts'
 
 /** One event of a session's own log, as far as the fold reads it. */
@@ -158,8 +159,8 @@ function pushRow(rows: OverviewRow[], kind: OverviewRowKind, full: string | unde
 const LIVE_TAIL_LIMIT = 120
 
 /**
- * The buffer's tail: its newest line, whitespace runs collapsed, cut to the
- * newest characters. A line break is where the newest content starts, so an
+ * The buffer's tail: its newest line, cut the one way a drawn line's text is
+ * cut ({@link cutText}). A line break is where the newest content starts, so an
  * earlier finished line yields to the one being written — and a trailing break
  * (the newest line not yet begun) yields back to the line just finished, so
  * the row never goes blank between the two.
@@ -168,19 +169,8 @@ function tailOf(buffer: string, limit: number): string {
   let cut = buffer.length
   while (cut > 0) {
     const start = buffer.lastIndexOf('\n', cut - 1) + 1
-    const line = buffer.slice(start, cut).replace(/\s+/gu, ' ').trim()
-    if (line.length > 0) {
-      if (line.length <= limit) return line
-      const tail = line.slice(-limit)
-      /* A cut through a surrogate pair would print half a glyph: an orphaned
-       * half at the slice's head is dropped, a whole pair kept. */
-      const head = tail.charCodeAt(0)
-      const next = tail.charCodeAt(1)
-      const orphaned = head >= 0xd800 && head <= 0xdbff
-        ? !(next >= 0xdc00 && next <= 0xdfff)
-        : head >= 0xdc00 && head <= 0xdfff
-      return orphaned ? tail.slice(1) : tail
-    }
+    const tail = cutText(buffer.slice(start, cut), limit, 'tail')
+    if (tail.length > 0) return tail
     cut = start === 0 ? 0 : start - 1
   }
   return ''

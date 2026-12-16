@@ -10,8 +10,6 @@
 import type { SuperworkerReading, SuperworkerSourceState } from './records.ts'
 import type { CycleReading, NodeBucket, NodeRank, NodeReading, ProjectReading } from './contract.ts'
 
-export type { NodeBucket, NodeRank }
-
 /** The keys of the detail's five groups: shelved, running, ready, not started, completed. */
 export type DetailGroupKey = 'shelved' | 'run' | 'ready' | 'wait' | 'done'
 
@@ -92,6 +90,15 @@ export function ownersOf(node: NodeReading): readonly string[] {
     if (!owners.includes(holder)) owners.push(holder)
   }
   return owners
+}
+
+/**
+ * Whether this cell is adrift: not delivered, and no line colors it in nor holds it — the one
+ * judgment the board's unassigned gate counts, the map's card frame wears and the map's recent
+ * lens draws by, asked here and nowhere else so the readings cannot drift apart.
+ */
+export function isAdrift(node: NodeReading): boolean {
+  return node.state !== 'completed' && ownersOf(node).length === 0
 }
 
 /** Whether that line has this cell: see {@link ownersOf}. */

@@ -115,32 +115,17 @@ export interface OverviewWindow {
    */
   readonly settled?: boolean
   /**
-   * Whether the record says this window's work is handed in: its node is
-   * delivered, no gate stands on it, and the conversation is over — while it
-   * still runs, the record's word belongs to the previous round. This is the one
-   * fact the check is drawn on — never the conversation being quiet.
+   * Whether the record says this window's work is handed in: the one standing
+   * judgment the frame, the rail bar and a ghost seat all read ({@link verdictOf}
+   * in `overview/state.ts`), carried here as the window's own word — that
+   * judgment is the rule's only full telling.
    */
   readonly delivered?: boolean
   /**
-   * Whether this window owes work nobody is doing: the record still owes the work, no ticket stands
-   * behind it, and the conversation is at rest. What motion excuses is read last, and the ending
-   * decides it:
-   *
-   * - A turn the log cut short (aborted, errored, interrupted) is a break **wherever it stands**, and
-   *   that read comes before any child of its own still running: a step killed mid-round was doing
-   *   nobody's work when it died, and a worker of its own still running afterwards does not quench it.
-   * - A turn that closed itself is no break while a child of its own still runs, nor while one came
-   *   home after the conversation's last word — that child is the notice still crossing, a yield
-   *   rather than a quit.
-   *
-   * So a window may carry `alert` while the stage draws a child of its own still running, and that is
-   * not a contradiction: the break is about this window's own cut-off turn, not about who is busy
-   * under it. The record's own claim outliving its session can accuse a conversation whose log says
-   * nothing at all; one with no cell of its own owes nobody a delivery, so only a cut-short turn is
-   * its break.
-   *
-   * This is the same judgment the rail's bar and a ghost seat read ({@link verdictOf}), carried as
-   * the window's own word.
+   * Whether this window owes work nobody is doing: the one standing judgment the
+   * frame, the rail bar and a ghost seat all read ({@link verdictOf} in
+   * `overview/state.ts`), carried here as the window's own word — that judgment
+   * is the rule's only full telling.
    */
   readonly alert?: boolean
   /**
@@ -150,22 +135,10 @@ export interface OverviewWindow {
    */
   readonly ending?: OverviewEnding
   /**
-   * Whether this window stands at a person's gate: the record named this session
-   * as one whose node owes a person a word — a checkpoint (delivered, not
-   * approved, and the line not yet walked past it) or a manual node nobody has
-   * started — **and** the conversation is at rest. A gate is a stop: a window
-   * still running is being worked, so it is waiting on nobody. That judgment is
-   * the record's own (`readProject`'s node gate), read into the packet's cell
-   * verdicts; this module carries the fact the packet states and never re-reads
-   * the record for it. The drawing reads it before anything else: a window at the
-   * gate is drawn as waiting, never as finished and never as broken.
-   *
-   * Two kinds of window can carry it: the **main window**, and a **standing ghost
-   * seat** — a child that stopped while the record still owes its work, which keeps
-   * its window so the debt has somewhere to be read (see `seats.ts`'s
-   * `childSeatsOf`). A window that is still moving never carries it: a gate is a
-   * stop. The rail's bar carries the same judgment as its own word
-   * ({@link OverviewLeg.waiting}), read off the same one verdict.
+   * Whether this window stands at a person's gate: the one standing judgment the
+   * frame, the rail bar and a ghost seat all read ({@link verdictOf} in
+   * `overview/state.ts`), carried here as the window's own word — that judgment
+   * is the rule's only full telling.
    */
   readonly waiting?: boolean
 }

@@ -12,7 +12,7 @@ import type { OverviewJudgement } from './judgement.ts'
 import { cellOf, nodeIdOf } from './judgement.ts'
 import type { ChildLinks, SessionDerived } from './per-session.ts'
 import { derivedIn } from './per-session.ts'
-import { cutShortOf, isLegOf, owesOf, supersededByOf, verdictOf, yieldingOf } from './state.ts'
+import { barWordsOf, cutShortOf, factsOf, isLegOf, owesOf, supersededByOf, verdictOf, yieldingOf } from './state.ts'
 import type { OverviewLeg, OverviewSessionRow, OverviewWindow } from './types.ts'
 import type { WindowContext } from './window.ts'
 import { windowFor } from './window.ts'
@@ -191,21 +191,17 @@ export function childSeatsOf(
     if (isLegOf(id, named)) continue
     const window = windowFor(id, stock)
     if (window.title === null && window.rows.length === 0) continue
-    const ending = derivedIn(stock.derived, id).ending
-    const verdict = verdictOf({
-      cell: cellOf(stock.judgement, id),
-      settled: true,
-      delivered: false,
-      owed: true,
-      moving: false,
-      yielding: yieldingOf(id, rowIds, stock.rows, stock.links, named, stock.derived),
-      ending,
-    })
     seats.push({
       ...window,
-      settled: true,
-      ...(verdict === 'waiting' ? { waiting: true } : verdict === 'alert' ? { alert: true } : {}),
-      ...(ending === undefined ? {} : { ending }),
+      ...factsOf({
+        cell: cellOf(stock.judgement, id),
+        settled: true,
+        delivered: false,
+        owed: true,
+        moving: false,
+        yielding: yieldingOf(id, rowIds, stock.rows, stock.links, named, stock.derived),
+        ending: derivedIn(stock.derived, id).ending,
+      }),
     })
   }
   return seats
@@ -250,7 +246,6 @@ export function legsOf(
       yielding: yieldingOf(id, rowIds, stock.rows, stock.links, named, stock.derived),
       ending: derivedIn(stock.derived, id).ending,
     })
-    if (verdict === 'waiting') return { ...leg, waiting: true }
-    return verdict === 'alert' ? { ...leg, alert: true } : leg
+    return { ...leg, ...barWordsOf(verdict) }
   })
 }

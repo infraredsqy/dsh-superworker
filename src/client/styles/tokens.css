@@ -865,28 +865,6 @@
   margin-bottom: 0;
 }
 
-/* The tail's own expand control: it reports how many rows are still folded
- * under it. Hover moves the fill under a row that is a control, never the
- * surface of a card. */
-.superworker-page .superworker-trim {
-  flex: none;
-  width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--dsw-radius-xs);
-  background: none;
-  font: var(--dsw-font-xs-13);
-  color: var(--dsw-alias-label-caption);
-  text-align: left;
-  cursor: pointer;
-}
-
-.superworker-page .superworker-trim:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-tertiary);
-}
-
 /* The setting's name: the row's one prominent word, at the reading tier. */
 .superworker-page .superworker-setlabel {
   font: var(--dsw-font-s-14);

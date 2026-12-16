@@ -23,6 +23,7 @@ import type {
   PoolReading,
   PoolWeights,
 } from './contract.ts'
+import { append } from './buckets.ts'
 import { cutAt, field, text, toMoment, writtenBy } from './fields.ts'
 
 /** The policy line's setting name, verbatim as the tool spells it. */
@@ -56,13 +57,6 @@ export function readPool(
   /* The one partition: every row lands in the pile its state names as it is read, so no later pass
    * has to walk the rows again to find out what is in a pile. */
   const piles = new Map<IssueState, IssueReading[]>()
-  const pileOf = (state: IssueState): IssueReading[] => {
-    const known = piles.get(state)
-    if (known !== undefined) return known
-    const made: IssueReading[] = []
-    piles.set(state, made)
-    return made
-  }
   const countOf = (state: IssueState): number => piles.get(state)?.length ?? 0
   for (const entry of Object.values(issues)) {
     const discoveredAt = cutAt(toMoment(entry.discovered), at)
@@ -97,7 +91,7 @@ export function readPool(
       ...field('planPath', text(entry.plan_path)),
     }
     rows.push(row)
-    pileOf(row.status).push(row)
+    append(piles, row.status, row)
   }
 
   const groups: IssueGroupReading[] = []

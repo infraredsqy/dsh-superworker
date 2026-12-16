@@ -432,14 +432,7 @@ export interface IssueGroupReading {
   readonly weight: number | null
 }
 
-/**
- * The weight table: how many times a tier written in the pool counts.
- *
- * Its one home is the issue plugin's own declaration (`SEVERITY_WEIGHTS` in that plugin's storage
- * layer), which is also what its `issue weight` command adds up by. Nothing else writes the numbers
- * down: the host reads that declaration, and this layer is handed the table rather than looking for
- * it in the records.
- */
+/** The weight table, declared and explained once at its home in `records.ts`. */
 export type { PoolWeights }
 
 /** The issue pool's reading at that moment. */

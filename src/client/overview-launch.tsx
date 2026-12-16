@@ -18,6 +18,7 @@
  * and a control that opens on hover has no road there.
  */
 import * as React from 'react'
+import { CONDUCT_SKILL, ROUTE_SKILL } from './constants.ts'
 import { LaunchCorner } from './launch-corner.tsx'
 import { useT } from './locale.ts'
 
@@ -48,7 +49,7 @@ export function OverviewLaunch(props: {
               <circle cx="2.9" cy="9.2" r="1.3" fill="currentColor" />
               <circle cx="9.1" cy="9.2" r="1.3" fill="currentColor" />
             </svg>
-            <span className="superworker-ofab-word">{'/sw-route'}</span>
+            <span className="superworker-ofab-word">{ROUTE_SKILL}</span>
           </button>
           <button
             type="button"
@@ -61,7 +62,7 @@ export function OverviewLaunch(props: {
             <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true">
               <path d="M4.2 2.9v6.2l5-3.1z" fill="currentColor" />
             </svg>
-            <span className="superworker-ofab-word">{'/sw-conduct'}</span>
+            <span className="superworker-ofab-word">{CONDUCT_SKILL}</span>
           </button>
         </React.Fragment>
       )}

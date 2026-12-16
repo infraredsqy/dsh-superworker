@@ -1,13 +1,14 @@
 /**
- * The session notes' reading: which session each node should send the reader
- * to.
+ * Three readings off what the host half moves back verbatim — file names
+ * as-is, contents as-is: the session each node should send the reader to, the
+ * line a stranded dispatch's claim belongs to (`strandedCycleOf`), and the
+ * relay faults projected per node (`readRelayFaultsMap`).
  *
- * What comes in is the layer of notes the host half moved back verbatim —
- * file names as-is, contents as-is. Which files count as notes, which node
- * they belong to (the file name itself is the node id), and which one to show
- * when a node has several sessions are all judged here; a file that cannot be
- * parsed skips its node and the rest are read as usual — that node simply has
- * no session to go to on this machine, and the panel draws "none".
+ * The first is the session notes' reading. Which files count as notes, which
+ * node they belong to (the file name itself is the node id), and which one to
+ * show when a node has several sessions are all judged here; a file that
+ * cannot be parsed skips its node and the rest are read as usual — that node
+ * simply has no session to go to on this machine, and the panel draws "none".
  *
  * A note carries two lists answering two different questions, and they are
  * never interchangeable: `run` names the session that **works** the node,

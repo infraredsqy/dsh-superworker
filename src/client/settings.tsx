@@ -7,6 +7,7 @@
  */
 import * as React from 'react'
 import settingsSheet from 'virtual:superworker-settings-section'
+import { CONDUCT_SKILL, ROUTE_SKILL } from './constants.ts'
 import { DEFAULT_SOURCE, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS } from './prefs.ts'
 import type { PanelPrefs, PluggablePluginId, PrefField, PrefsForm, PrefsSource, PrefsStore, UpdateChannel } from './prefs.ts'
 import { sameList } from './store.ts'
@@ -796,7 +797,7 @@ function ModulesTree(props: {
         id="core"
         title={t('settings.core.name')}
         desc={t('settings.core.desc')}
-        capability={{ skills: ['/sw-route', '/sw-conduct'] }}
+        capability={{ skills: [ROUTE_SKILL, CONDUCT_SKILL] }}
         canExpand
         rightControl={<span className="superworker-settings-tag">{t('settings.core.badge')}</span>}
       >

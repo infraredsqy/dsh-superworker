@@ -13,6 +13,7 @@
  */
 import * as React from 'react'
 import type { SuperworkerConfigReading } from '../host/project-config.ts'
+import { CONDUCT_SKILL, ROUTE_SKILL } from './constants.ts'
 import { useT } from './locale.ts'
 import { presetSwitchHasCost } from './preset-picker.tsx'
 import { UsageNoticeStage, type PanelHost } from './notice.tsx'
@@ -157,12 +158,12 @@ export function TourDialog(props: {
             <p>{t('tour.s2.lead')}</p>
             <ul className="superworker-tour-list">
               <li>
-                <span className="superworker-tour-cmd">{'/sw-route'}</span>
+                <span className="superworker-tour-cmd">{ROUTE_SKILL}</span>
                 {' '}
                 {t('tour.s2.route')}
               </li>
               <li>
-                <span className="superworker-tour-cmd is-conduct">{'/sw-conduct'}</span>
+                <span className="superworker-tour-cmd is-conduct">{CONDUCT_SKILL}</span>
                 {' '}
                 {t('tour.s2.conduct')}
               </li>
@@ -198,7 +199,7 @@ export function TourDialog(props: {
             >
               <span>
                 {t('tour.start.lead')}
-                <code>{'/sw-route'}</code>
+                <code>{ROUTE_SKILL}</code>
                 {t('tour.start.after')}
               </span>
               <svg viewBox="0 0 14 14" width="12" height="12" fill="none" strokeWidth="1.5" aria-hidden="true">

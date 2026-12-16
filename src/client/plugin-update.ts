@@ -9,6 +9,7 @@
 import type { UpdateChannel } from '../host/settings-fields.ts'
 import { injectAt, report } from './context.ts'
 import { serviceAt } from './data.ts'
+import { safeStorage } from './storage.ts'
 import { createStore } from './store.ts'
 
 export const PLUGIN_PACKAGE_NAME = 'dsh-superworker'
@@ -127,8 +128,8 @@ export function formatRequirementSummary(requirements: Readonly<Record<string, s
 
 export function readDismissedUpdateVersion(): string | null {
   try {
-    const storage = globalThis.localStorage
-    if (storage === undefined || storage === null) return null
+    const storage = safeStorage('localStorage')
+    if (storage === null) return null
     const value = storage.getItem(DISMISSED_STORAGE_KEY)
     return value !== null && value.length > 0 ? value : null
   } catch {
@@ -138,8 +139,8 @@ export function readDismissedUpdateVersion(): string | null {
 
 export function writeDismissedUpdateVersion(version: string): void {
   try {
-    const storage = globalThis.localStorage
-    if (storage === undefined || storage === null) return
+    const storage = safeStorage('localStorage')
+    if (storage === null) return
     storage.setItem(DISMISSED_STORAGE_KEY, version)
   } catch {
     /* Storage unavailable in restricted frames; dismissal stays in memory for this session. */

@@ -22,7 +22,7 @@ export function createStore<T>(initial: T, same: (left: T, right: T) => boolean 
 
   const announce = (): void => {
     /* The kick lands on a microtask, never synchronously in the caller's frame: a forced re-render
-     * issued while React is already rendering replays the hook walk (#310/#311). One kick per
+     * issued while React is already rendering replays the hook walk. One kick per
      * burst; a listener that joins late reads the latest snapshot whenever its re-render lands. */
     if (scheduled) return
     scheduled = true

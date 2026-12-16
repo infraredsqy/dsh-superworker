@@ -43,6 +43,7 @@
  * no such business, and a line whose beginning slides under the reader's eye is the flicker this
  * drawing exists to be free of.)
  */
+import { cutText } from './cutline.ts'
 import type { OverviewRow, OverviewRowKind } from './overview-fold.ts'
 
 /**
@@ -149,19 +150,9 @@ function nowOf(row: OverviewRow): BriefCategory | null {
   return null
 }
 
-/** The head of a buffer, its whitespace flattened, cut to what one line may keep. A cut through a
- *  surrogate pair drops the orphaned half rather than printing half a glyph. */
-function headOf(full: string): string {
-  const flat = full.replace(/\s+/gu, ' ').trim()
-  if (flat.length <= BRIEF_HEAD) return flat
-  const cut = flat.slice(0, BRIEF_HEAD)
-  const last = cut.charCodeAt(cut.length - 1)
-  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut
-}
-
 /** What an answer's line says: its opening sentence once it has settled, its head while it streams. */
 function replyTextOf(row: OverviewRow): string {
-  return row.live === true ? headOf(row.full) : row.text
+  return row.live === true ? cutText(row.full, BRIEF_HEAD, 'head') : row.text
 }
 
 /**

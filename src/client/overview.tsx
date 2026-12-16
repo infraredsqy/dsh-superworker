@@ -87,7 +87,14 @@
  * A window's id is wiring, not words: it rides a `data-window` attribute and never prints.
  */
 import * as React from 'react'
-import type { BriefRow, OverviewEnding, OverviewReading, OverviewRowKind, OverviewWindow } from '../model/index.ts'
+import type {
+  BriefRow,
+  OverviewEnding,
+  OverviewReading,
+  OverviewRow,
+  OverviewRowKind,
+  OverviewWindow,
+} from '../model/index.ts'
 import { briefRowsOf, secondsBetween } from '../model/index.ts'
 import {
   BORN_BASE_W,
@@ -131,6 +138,15 @@ import type { WordKey } from './locales/index.ts'
 import { briefLineOf } from './brief.ts'
 import { OverviewModeControl } from './overview-mode.tsx'
 import type { OverviewMode } from './prefs.ts'
+
+/**
+ * A settled row's identity: the record's moment, the row's kind and the call it folds, one string
+ * that both the feed's keys and the fresh judgment read, so the two can never disagree about which
+ * row is which. A row without a moment (a live tail is not an event of its own) says nothing.
+ */
+function rowKeyOf(row: OverviewRow): string {
+  return row.at === undefined ? '' : `${row.at}:${row.kind}:${row.callId ?? ''}`
+}
 
 /** How long the leave's fold runs, and a breath past it before the page loses the pane. The fold
  * itself lives in the sheet. */
@@ -395,7 +411,7 @@ function FullRows(props: {
       ? `live:${row.kind}`
       : row.at === undefined
         ? `row:${index}`
-        : `${row.at}:${row.kind}:${row.callId ?? ''}`
+        : rowKeyOf(row)
     let key = base
     while (seen.has(key)) key = `${key}+`
     seen.add(key)
@@ -758,7 +774,7 @@ export function OverviewPane(props: {
    * that, and a commit ending with an update pending is exactly what React counts against its
    * nested-update limit. Since this runs on every commit, an unguarded measure counts itself up once
    * per commit on a stage that has not moved at all, and the fifty-first is a
-   * `Maximum update depth exceeded` (#185) which the slot boundary answers by retiring the whole
+   * `Maximum update depth exceeded`, which the slot boundary answers by retiring the whole
    * panel — a blank cell, and no way back but a reload.
    */
   const measure = React.useCallback((): void => {
@@ -1183,9 +1199,7 @@ export function OverviewPane(props: {
       if (one === null) continue
       const settled = one.rows.filter((row) => row.live !== true)
       const newest = settled[settled.length - 1]
-      const key = newest === undefined || newest.at === undefined
-        ? ''
-        : `${newest.at}:${newest.kind}:${newest.callId ?? ''}`
+      const key = newest === undefined ? '' : rowKeyOf(newest)
       const was = lastRowKeyRef.current.get(one.id)
       if (was !== undefined && key !== '' && key !== was) arrived.add(one.id)
       if (key !== '') lastRowKeyRef.current.set(one.id, key)

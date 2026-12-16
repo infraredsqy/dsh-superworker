@@ -30,6 +30,7 @@
  * delivery moment has `completedAt: null`, and one that owns no cell at all is not a milestone.
  */
 import type { AchievementsReading, CycleReading, MilestoneReading, ProjectReading } from './contract.ts'
+import { appendOnce } from './buckets.ts'
 import { field } from './fields.ts'
 
 /** One delivered line's own work: the cells it stands for, and what their durations measured. */
@@ -155,16 +156,11 @@ function foldOf(project: ProjectReading): { readonly milestones: readonly Milest
    * line is that line's own business: it is folded into the card, not drawn out of it. */
   const up = new Map<string, string[]>()
   const down = new Map<string, string[]>()
-  const add = (into: Map<string, string[]>, key: string, value: string): void => {
-    const held = into.get(key)
-    if (held === undefined) into.set(key, [value])
-    else if (!held.includes(value)) held.push(value)
-  }
   for (const edge of project.graph.edges) {
     const waiting = ofCell.get(edge.to)
     const owed = ofCell.get(edge.from)
-    if (waiting !== undefined && waiting !== owed) add(up, waiting, edge.from)
-    if (owed !== undefined && owed !== waiting) add(down, owed, edge.to)
+    if (waiting !== undefined && waiting !== owed) appendOnce(up, waiting, edge.from)
+    if (owed !== undefined && owed !== waiting) appendOnce(down, owed, edge.to)
   }
 
   const milestones: MilestoneReading[] = []

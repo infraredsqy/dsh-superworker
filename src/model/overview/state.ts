@@ -101,6 +101,15 @@ export function verdictOf(input: {
 }
 
 /**
+ * The two words a rail bar wears, picked off the one judgment: nothing when
+ * that judgment leaves the bar no standing of its own to state.
+ */
+export function barWordsOf(verdict: WindowVerdict): { readonly waiting?: boolean; readonly alert?: boolean } {
+  if (verdict === 'waiting') return { waiting: true }
+  return verdict === 'alert' ? { alert: true } : {}
+}
+
+/**
  * The window fields a standing is drawn with: the three verdicts on the window, and the two facts
  * that ride beside every one of them — `settled` (the list's own bit, negated) and the ending
  * verbatim.

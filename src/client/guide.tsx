@@ -16,6 +16,7 @@
  */
 import * as React from 'react'
 import { useT } from './locale.ts'
+import { safeStorage } from './storage.ts'
 
 /** The key an older version kept the quick start's "seen" flag under, before the settings document held it. */
 const LEGACY_SEEN_KEY = 'dsh-superworker.guide.seen'
@@ -29,8 +30,8 @@ const LEGACY_SEEN_KEY = 'dsh-superworker.guide.seen'
  */
 export function readLegacyGuideSeen(): boolean {
   try {
-    const storage = globalThis.localStorage
-    if (storage === undefined || storage === null) return false
+    const storage = safeStorage('localStorage')
+    if (storage === null) return false
     return storage.getItem(LEGACY_SEEN_KEY) === '1'
   } catch {
     return false
@@ -44,8 +45,8 @@ export function readLegacyGuideSeen(): boolean {
  */
 export function clearLegacyGuideSeen(): void {
   try {
-    const storage = globalThis.localStorage
-    if (storage === undefined || storage === null) return
+    const storage = safeStorage('localStorage')
+    if (storage === null) return
     storage.removeItem(LEGACY_SEEN_KEY)
   } catch {
     /* A store that cannot be written is no memory either: the document is the one that answers. */

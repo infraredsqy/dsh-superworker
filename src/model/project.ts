@@ -28,12 +28,13 @@ import type {
   StampKind,
   StepReading,
 } from './contract.ts'
+import { append } from './buckets.ts'
 import { cutAt, field, happenedAt, secondsBetween, text, toMoment, writtenBy } from './fields.ts'
 import { readGraph } from './graph.ts'
 import { readInstructions } from './instructions.ts'
 import { readPool } from './pool.ts'
 import { readSparks } from './spark.ts'
-import { belongsTo, classify, ownersOf } from './reading.ts'
+import { belongsTo, classify, isAdrift } from './reading.ts'
 
 /** The two verdicts that mean not completed: on a card, the node is shelved. */
 const PARKED_RESULTS = new Set(['failed', 'stopped'])
@@ -101,9 +102,8 @@ export function readProject(input: RecordsAtMoment): ProjectReading {
   const nodeById = Object.fromEntries(nodes.map((node) => [node.id, node]))
   const cycles = cut.map((item) => finishCycle(item, nodes, nodeById))
   const cycleById = Object.fromEntries(cycles.map((cycle) => [cycle.id, cycle]))
-  /* The cells nobody owns: unfinished, and outside every cycle's explicit subgraph and every claim.
-     One criterion, asked once here — the same `ownersOf` the boards and the sections read. */
-  const unassigned = nodes.filter((node) => node.state !== 'completed' && ownersOf(node).length === 0)
+  /* The cells nobody owns: unfinished, and outside every cycle's explicit subgraph and every claim. */
+  const unassigned = nodes.filter(isAdrift)
 
   return {
     at,
@@ -244,15 +244,15 @@ function readFacts(
   for (const cycle of cut) {
     /* The record's explicit coloring is the ownership reading: a cell belongs to the lines whose
        `nodes` set names it, in record order. */
-    for (const nodeId of cycle.nodes) collect(ownedBy, nodeId, cycle.id)
+    for (const nodeId of cycle.nodes) append(ownedBy, nodeId, cycle.id)
     for (const step of cycle.steps) {
       if (step.nodeId === null) continue
-      collect(stepsOf, step.nodeId, step.reading)
+      append(stepsOf, step.nodeId, step.reading)
       const walkers = walkedBy.get(step.nodeId)
       if (walkers === undefined) walkedBy.set(step.nodeId, [cycle.id])
       else if (!walkers.includes(cycle.id)) walkers.push(cycle.id)
     }
-    for (const holding of cycle.holding) collect(heldOf, holding.holding.nodeId, holding)
+    for (const holding of cycle.holding) append(heldOf, holding.holding.nodeId, holding)
   }
 
   const seeds: readonly NodeSeed[] = Object.entries(source).map(([id, node]) => {
@@ -282,7 +282,7 @@ function readFacts(
   /* Who waits on whom, read off the nodes' own dependency lists: a dependency no node carries simply names nobody. */
   const dependents = new Map<string, string[]>()
   for (const [id, node] of Object.entries(source)) {
-    for (const dependency of node.dependencies ?? []) collect(dependents, dependency, id)
+    for (const dependency of node.dependencies ?? []) append(dependents, dependency, id)
   }
   const seedById = new Map(seeds.map((seed) => [seed.id, seed]))
   return seeds.map((seed) => ({
@@ -590,10 +590,4 @@ function columnsOf(nodes: readonly NodeReading[]): ColumnReadings {
     }
   }
   return { completed, running, shelved, todo, ready, blocked }
-}
-
-function collect<T>(into: Map<string, T[]>, key: string, value: T): void {
-  const known = into.get(key)
-  if (known === undefined) into.set(key, [value])
-  else known.push(value)
 }

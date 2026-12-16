@@ -15,7 +15,7 @@
  * the page", the placement answers "where".
  */
 import type { CycleReading, NodeReading, ProjectReading } from '../model/index.ts'
-import { belongsTo, byDelivery, depthsOf, ownersOf, rankOf, readMilestones } from '../model/index.ts'
+import { belongsTo, byDelivery, depthsOf, isAdrift, ownersOf, rankOf, readMilestones } from '../model/index.ts'
 
 /** One card's box, in canvas pixels. */
 export const CARD_W = 380
@@ -149,13 +149,13 @@ export function lensNodesOf(project: ProjectReading, base: LensBase, scope: stri
   if (base === 'all') return project.nodes
 
   const open = project.cycles.filter((cycle) => cycle.state !== 'archived')
-  const adrift = project.nodes.filter((node) => ownersOf(node).length === 0 && node.state !== 'completed')
+  const adrift = project.nodes.filter((node) => isAdrift(node))
   if (open.length > 0 || adrift.length > 0) {
     const lines = new Set(open.map((cycle) => cycle.id))
     const moving = project.nodes.filter((node) =>
       node.ownedBy.some((id) => lines.has(id))
       || node.heldBy.some((id) => lines.has(id))
-      || (ownersOf(node).length === 0 && node.state !== 'completed'))
+      || isAdrift(node))
     if (moving.length > 0) return moving
   }
   const kept = new Set<string>()

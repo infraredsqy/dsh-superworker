@@ -21,6 +21,7 @@
  */
 import type { SuperworkerInstruction } from './records.ts'
 import type { CycleReading, CycleState, InstructionGroupReading, InstructionReading } from './contract.ts'
+import { append, bucketOf } from './buckets.ts'
 import { cutAt, field, text, toMoment } from './fields.ts'
 
 /** The two state words that mean a line is not carrying anything right now: nothing to count a sentence on. */
@@ -91,25 +92,18 @@ export function groupInstructions(
   entries: readonly InstructionReading[],
 ): readonly InstructionGroupReading[] {
   const groups = new Map<string, InstructionReading[]>()
-  const group = (key: string): InstructionReading[] => {
-    const held = groups.get(key)
-    if (held !== undefined) return held
-    const fresh: InstructionReading[] = []
-    groups.set(key, fresh)
-    return fresh
-  }
   /* Pre-register every bucket, empty included: it fixes the order the cycle-bound buckets come out
    * in (record order, not first-entry order) and gives the unnamed bucket a place to sit. What
    * each bucket is CALLED is the client's business — the key says which bucket it is. */
-  group('global')
-  for (const cycle of cycles) group(`cycle:${cycle.id}`)
-  group('cycle:')
+  bucketOf(groups, 'global')
+  for (const cycle of cycles) bucketOf(groups, `cycle:${cycle.id}`)
+  bucketOf(groups, 'cycle:')
 
   for (const entry of entries) {
     const key = entry.scope === 'cycle'
       ? (entry.cycleId === null ? 'cycle:' : `cycle:${entry.cycleId}`)
       : 'global'
-    group(key).push(entry)
+    append(groups, key, entry)
   }
 
   const order = ['global', ...[...groups.keys()].filter((key) => key.startsWith('cycle:') && key !== 'cycle:'), 'cycle:']
