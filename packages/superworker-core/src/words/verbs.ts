@@ -1041,6 +1041,29 @@ function layerLabel(source: unknown, cycle: unknown, node: unknown): string {
 }
 
 /**
+ * Where a reading's value came from, as prose: one layer for a scalar, and **one layer per host** for a
+ * host-keyed cell.
+ *
+ * A cell keyed by host is several statements that can come from several layers at once — a line stating
+ * its own harness's route while the project keeps the other harness's — so one layer word cannot answer
+ * for it. Printing the narrowest layer alone (what this used to do) is not a summary but a false claim:
+ * it credited the line with a route the project wrote.
+ */
+function sourceText(
+  reading: { source: unknown; sources?: Readonly<Record<string, unknown>> } | undefined,
+  cycle: unknown,
+  node: unknown,
+): string {
+  const sources = reading?.sources;
+  if (sources === undefined) return layerLabel(reading?.source ?? 'builtin', cycle, node);
+  const hosts = Object.entries(sources);
+  if (hosts.length === 0) return layerLabel(reading?.source ?? 'builtin', cycle, node);
+  return hosts
+    .map(([host, source]) => `${host} from ${layerLabel(source, cycle, node)}`)
+    .join(', ');
+}
+
+/**
  * One reading as a printable word. A `routes` value is a host-keyed map, printed one host per line so
  * a reader can see whose word is whose: the map's meaning is exactly that the entries are not
  * interchangeable, and a one-line collapse would hide it.
@@ -1099,17 +1122,63 @@ function readLayerOf(values: Record<string, any>): ConfigLayer | undefined {
   return Object.keys(at).length === 0 ? undefined : (at as ConfigLayer);
 }
 
+/**
+ * One reading as the lines a `config describe` entry carries: the value and where it came from.
+ *
+ * A scalar is one line, spelled as it always was. A host-keyed cell is one line per host, because that
+ * is how many statements it holds and each of them can come from a different layer — a single line
+ * could only show one of them, and either choice would be a claim the record does not make. The hosts
+ * are aligned so the reader compares the routes rather than hunting for where each one starts.
+ */
+function valueLines(
+  reading: { value: unknown; source: unknown; sources?: Readonly<Record<string, unknown>> } | undefined,
+  cycle: unknown,
+  node: unknown,
+): string[] {
+  const value = reading?.value;
+  const sources = reading?.sources;
+  if (sources === undefined || value === null || typeof value !== 'object') {
+    return [`  value: ${shownValue(value ?? null)} (from ${layerLabel(reading?.source ?? 'builtin', cycle, node)})`];
+  }
+  const hosts = Object.entries(value as Record<string, unknown>);
+  const width = hosts.reduce((wide, [host]) => Math.max(wide, host.length), 0);
+  return hosts.map(([host, route], index) => {
+    const lead = index === 0 ? '  value: ' : '         ';
+    const layer = layerLabel(sources[host] ?? reading?.source ?? 'builtin', cycle, node);
+    return `${lead}${host.padEnd(width)} = ${pyScalar(route)} (from ${layer})`;
+  });
+}
+
+/**
+ * One reading as the table spells it: `{"value": …, "source": …}`.
+ *
+ * `source` is spelled in the value's own shape, which is the one rule this output follows — a scalar
+ * cell is one statement and answers one layer word; a host-keyed cell is several statements that can
+ * come from several layers at once, so it answers one layer word per host, keyed exactly like the value
+ * beside it. Nothing here has a second spelling for a table: a knob added by a plugin, a value kind
+ * added by the engine, both land in this shape without an edit.
+ *
+ * A layer is spelled as the layer's own name — `project`, `cycle`, `global`, `node`, `builtin` — never
+ * as a path or a sentence: this output has readers that parse it, and a layer word a reader has to
+ * un-spell is a second vocabulary between the two halves of the product.
+ */
+function readingCell(reading: { value: unknown; source: string; sources?: Readonly<Record<string, string>> }): Record<string, unknown> {
+  return reading.sources === undefined
+    ? { value: reading.value, source: reading.source }
+    : { value: reading.value, source: reading.sources };
+}
+
 export const configListVerb = run("config list", async (call) => {
   const { values, superworker } = call;
   const at = readLayerOf(values);
   const readings = await superworker.config.list(at);
-  const keys = Object.keys(readings);
-  const width = keys.reduce((wide, key) => Math.max(wide, key.length), 0);
-  return {
-    stdout: keys
-      .map((key) => `${key.padEnd(width)} = ${shownValue(readings[key]!.value)} (${layerLabel(readings[key]!.source, values.cycle, values.node)})`)
-      .join('\n'),
-  };
+  /* One JSON document, keys in the engine's own order. It is spelled with one key per line because a
+   * person reads it too: JSON allows the newlines, a parser does not care, and the alternative — every
+   * knob's value on one line — is unreadable exactly for the knobs that carry the most (a route map). */
+  const cells = Object.entries(readings).map(([key, reading]) =>
+    `  ${JSON.stringify(key)}: ${pyCompact(readingCell(reading))}`,
+  );
+  return { stdout: cells.length === 0 ? '{}' : `{\n${cells.join(',\n')}\n}` };
 });
 
 export const configGetVerb = run("config get", async (call) => {
@@ -1180,7 +1249,7 @@ export const configSetVerb = run("config set", async (call) => {
       return {
         stdout:
           `CONFIG: ${key} = ${shownValue(whole)} (written to ${layerLabel(target.layer, values.cycle, values.node)})\n` +
-          `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${layerLabel(reading.source, values.cycle, values.node)})`,
+          `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${sourceText(reading, values.cycle, values.node)})`,
       };
     }
     if (host === undefined || host === '') {
@@ -1201,7 +1270,7 @@ export const configSetVerb = run("config set", async (call) => {
     return {
       stdout:
         `CONFIG: ${key}[${host}] = ${pyScalar(raw)} (written to ${layerLabel(target.layer, values.cycle, values.node)})\n` +
-        `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${layerLabel(reading.source, values.cycle, values.node)})`,
+        `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${sourceText(reading, values.cycle, values.node)})`,
     };
   }
   // The word travels to the gate exactly as typed: the gate parses it by the knob's kind, which is
@@ -1212,7 +1281,7 @@ export const configSetVerb = run("config set", async (call) => {
   return {
     stdout:
       `CONFIG: ${key} = ${pyScalar(raw)} (written to ${layerLabel(target.layer, values.cycle, values.node)})\n` +
-      `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${layerLabel(reading.source, values.cycle, values.node)})`,
+      `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${sourceText(reading, values.cycle, values.node)})`,
   };
 });
 
@@ -1241,7 +1310,7 @@ export const configUnsetVerb = run("config unset", async (call) => {
       return {
         stdout:
           `CONFIG: ${key}[${namedHost}] dropped from ${layerLabel(target.layer, values.cycle, values.node)}\n` +
-          `CONFIG: effective ${key} = ${shownValue(after.value)} (from ${layerLabel(after.source, values.cycle, values.node)})`,
+          `CONFIG: effective ${key} = ${shownValue(after.value)} (from ${sourceText(after, values.cycle, values.node)})`,
       };
     }
   }
@@ -1250,7 +1319,7 @@ export const configUnsetVerb = run("config unset", async (call) => {
   return {
     stdout:
       `CONFIG: ${key} override dropped from ${layerLabel(target.layer, values.cycle, values.node)}\n` +
-      `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${layerLabel(reading.source, values.cycle, values.node)})`,
+      `CONFIG: effective ${key} = ${shownValue(reading.value)} (from ${sourceText(reading, values.cycle, values.node)})`,
   };
 });
 
@@ -1422,7 +1491,7 @@ export const configDescribeVerb = run("config describe", async (call) => {
     lines.push(!verbose || spec.summary === '' ? nameLine : `${nameLine} — ${spec.summary}`);
     lines.push(`  ${kindText(spec)} — default: ${defaultText(spec, root)} — layers: ${acceptedLayers(spec).join(', ')}`);
     const reading = effective[key] ?? disabledReadings?.[key];
-    lines.push(`  value: ${pyScalar(reading?.value ?? null)} (from ${layerLabel(reading?.source ?? 'builtin', values.cycle, values.node)})`);
+    lines.push(...valueLines(reading, values.cycle, values.node));
   }
   const guideLines: string[] = [];
   for (const folder of folders) {

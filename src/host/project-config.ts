@@ -25,56 +25,38 @@
  * the plugin edit move the reading without a host or client change.
  */
 import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs, loadPlugins } from 'superworker-core'
-import type { PluginFolder, StarterPresetName, StarterPresetStanding } from 'superworker-core'
+import type { ConfigValue, PluginFolder, StarterPresetName, StarterPresetStanding } from 'superworker-core'
 import { shippedPluginsDir } from './skill-paths.ts'
 import type { RecordRefusal } from './failure.ts'
 import type { ModelRoute } from './seams.ts'
 
-/** Which layer a value actually lives on. */
-export type ConfigLayer = 'default' | 'cycle' | 'project' | 'global'
-
 /**
- * What a layer's overwrite tag looks like in the tool's printed line: recognized by the first two
- * characters; an unreadable layer name gets no layer rather than inventing a reading the tool never
- * gave.
+ * Which layer a value actually lives on: the engine's own layer words, at the engine's own spelling.
  *
- * Both spellings the tool has printed are accepted — the Chinese words and the English ones — and
- * they map to the same three layers. These are INBOUND tokens matched against the tool's stdout, not
- * words this plugin says: they are never rendered, so they are not in the client's dictionary and
- * must not move there. Accepting both is what keeps this reader working across the tool's own
- * wording changes; a layer name neither spelling covers still yields no layer.
+ * The engine prints one of these per value, so this half reads the word the engine wrote rather than
+ * decoding a sentence the engine wrapped around it. A tag this half has to un-spell — a file path, a
+ * Chinese phrase, a parenthesised glob — is a second vocabulary sitting between the two halves, and it
+ * breaks silently the day the other half rewords a line. Five words cover the chain, and `builtin` is
+ * the declaration's own factory value.
  */
-const LAYER_HEADS: readonly (readonly [ConfigLayer, string])[] = [
-  ['default', '出厂默认'],
-  ['cycle', 'cycle '],
-  ['project', '项目 '],
-  ['global', '全局 '],
-  ['default', 'factory default'],
-  ['project', 'project '],
-  ['global', 'global '],
-]
-
-/**
- * The printed line. Key names are alphanumerics and underscores; the value
- * sits between the equals sign and the parentheses, the layer name inside the
- * parentheses and itself free of parentheses.
- *
- * Either width of parenthesis is accepted: the tool has printed the full-width
- * pair and the half-width pair, and this reader's job is to read what it is
- * given rather than to insist on one of them.
- *
- * The value group is lazy: values like `worktree_mode = off` contain no
- * spaces, but if a value with spaces ever shows up, the trailing "space +
- * parenthesis" is the separator — the greedy version would swallow the value up
- * to just before the last parenthesis.
- */
-const CONFIG_LINE = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*[（(]([^（）()]*)[）)]\s*$/u
+export type ConfigLayer = 'builtin' | 'node' | 'cycle' | 'project' | 'global'
 
 export interface ConfigEntry {
-  /** The effective value as the tool printed it. */
-  readonly value: string
-  /** Which layer this value lives on; `null` when the layer name is unreadable. */
+  /**
+   * The value in force, as the engine printed it: a JSON scalar (`3`, `"full"`, `true`) or, for the one
+   * host-keyed kind, a `{ host: route }` table. Nothing is re-spelled into a string here — the engine
+   * hands a typed value and this half passes the type through, so a count really is a number and a
+   * table really is a table wherever a reader asks.
+   */
+  readonly value: ConfigValue | null
+  /**
+   * Which layer this value lives on. For a host-keyed cell — the one kind whose entries can come from
+   * several layers at once — this is the layer of the **single host the reader asks about**, resolved
+   * through {@link sourceOfHost}; the whole table is {@link sourcesOf}.
+   */
   readonly layer: ConfigLayer | null
+  /** A host-keyed cell's layer per host, as the engine printed it; absent for every scalar value. */
+  readonly sources?: Readonly<Record<string, ConfigLayer>>
   /**
    * The words this key's declaration accepts, in the order the engine states them. Absent for a key
    * whose declaration states no vocabulary: the row drawn for it falls back to a text box, and no
@@ -158,26 +140,59 @@ export interface SuperworkerConfigReading {
   readonly globalEntries?: Readonly<Record<string, ConfigEntry>>
 }
 
-function layerOf(word: string): ConfigLayer | null {
-  const head = LAYER_HEADS.find(([, text]) => word === text || word.startsWith(text))
-  return head === undefined ? null : head[0]
+/** The engine's layer words, as a set: anything else a reading states is not a layer this half knows. */
+const LAYERS: ReadonlySet<string> = new Set(['builtin', 'node', 'cycle', 'project', 'global'])
+
+/** One layer word, narrowed; a word this half does not know yields `null` rather than a guess. */
+function layerOf(word: unknown): ConfigLayer | null {
+  return typeof word === 'string' && LAYERS.has(word) ? (word as ConfigLayer) : null
 }
 
 /**
- * Parse the lines `superworker config list` prints into a table. Unrecognizable lines
- * are skipped (the tool also prints things like `Warning:` on that stream —
- * that is other output); a line whose value is empty is skipped too: an empty
- * value yields no reading.
+ * Parse the JSON document `superworker config list` prints into a table.
+ *
+ * One document, one parse: the engine hands `{ key: { value, source } }`, where `source` is a layer word
+ * for a scalar cell and a `{ host: layer }` table for the one host-keyed kind — spelled like the value
+ * beside it, so nothing here has to know which kinds exist. A document that is not the shape promised
+ * yields no entries (the panel then draws "absent from the records"), which is the one honest answer for
+ * output this half cannot read: inventing a partial table would draw rows the engine never stated.
  */
 export function parseConfigList(text: string): Record<string, ConfigEntry> {
   const out: Record<string, ConfigEntry> = {}
-  for (const line of text.split(/\r?\n/u)) {
-    const matched = CONFIG_LINE.exec(line)
-    if (matched === null) continue
-    const [, key, value, layer] = matched
-    if (key === undefined || value === undefined || layer === undefined) continue
-    if (value.length === 0) continue
-    out[key] = { value, layer: layerOf(layer) }
+  const trimmed = text.trim()
+  if (trimmed.length === 0) return out
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return out
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return out
+  for (const [key, cell] of Object.entries(parsed as Record<string, unknown>)) {
+    if (cell === null || typeof cell !== 'object' || Array.isArray(cell)) continue
+    const reading = cell as { value?: unknown; source?: unknown }
+    if (!Object.hasOwn(reading, 'value')) continue
+    const value = reading.value
+    if (value === null || value === undefined) {
+      out[key] = { value: null, layer: layerOf(reading.source) }
+      continue
+    }
+    if (typeof value === 'object' && !Array.isArray(value)) {
+      /* The host-keyed shape: `source` is the same table's keys, one layer each. A cell that states a
+       * table but no per-host sources (a legacy bare-word cell resolved for nobody) keeps `layer` from
+       * the scalar spelling, which the engine still states. */
+      const sources: Record<string, ConfigLayer> = {}
+      const stated = reading.source
+      if (stated !== null && typeof stated === 'object' && !Array.isArray(stated)) {
+        for (const [host, layer] of Object.entries(stated as Record<string, unknown>)) {
+          const narrowed = layerOf(layer)
+          if (narrowed !== null) sources[host] = narrowed
+        }
+      }
+      out[key] = { value: value as ConfigValue, layer: layerOf(reading.source), sources }
+      continue
+    }
+    out[key] = { value: value as ConfigValue, layer: layerOf(reading.source) }
   }
   return out
 }

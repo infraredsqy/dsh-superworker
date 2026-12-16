@@ -30,12 +30,14 @@ import { project as throwaway } from './helpers/superworker-project.mjs'
 const pinned = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-host-config-home-')
 after(pinned.restore)
 
-/** The four lines printed by a local `config list`, verbatim. */
+/** The document a local `config list` prints, verbatim: one cell per knob, values typed. */
 const LISTED = [
-  'max_agents    = 1（项目 .superworker/config.json）',
-  'test_tier     = full（项目 .superworker/config.json）',
-  'worktree_mode = off（项目 .superworker/config.json）',
-  'issue_repair  = on（出厂默认）',
+  '{',
+  '  "max_agents": {"value": 1, "source": "project"},',
+  '  "test_tier": {"value": "full", "source": "project"},',
+  '  "worktree_mode": {"value": "off", "source": "project"},',
+  '  "issue_repair": {"value": "on", "source": "builtin"}',
+  '}',
 ].join('\n')
 
 /** A throwaway project: `.superworker` laid down by the engine itself, closed again when the case is done. */
@@ -63,62 +65,58 @@ after(() => {
   if (readStage !== null) readStage.done()
 })
 
-test('The four lines printed by the tool: value and the layer it lives in both read out', () => {
+test('The document the tool prints: every value and the layer it lives on both read out', () => {
   const entries = parseConfigList(LISTED)
 
-  /* The keys are whatever the tool printed: no list is maintained here — what's printed is what's parsed. */
+  /* The keys are whatever the engine printed: no list is maintained here — what's printed is what's parsed. */
   assert.deepEqual(Object.keys(entries).sort(), ['issue_repair', 'max_agents', 'test_tier', 'worktree_mode'])
-  assert.deepEqual(entries['max_agents'], { value: '1', layer: 'project' })
+  /* The value keeps the type the engine gave it; the layer is the engine's own layer word. */
+  assert.deepEqual(entries['max_agents'], { value: 1, layer: 'project' })
   assert.deepEqual(entries['test_tier'], { value: 'full', layer: 'project' })
   assert.deepEqual(entries['worktree_mode'], { value: 'off', layer: 'project' })
-  assert.deepEqual(entries['issue_repair'], { value: 'on', layer: 'default' })
+  assert.deepEqual(entries['issue_repair'], { value: 'on', layer: 'builtin' })
 })
 
-test('The global layer: the tool prints the home copy, read as global', () => {
-  const entries = parseConfigList('issue_repair  = off（全局 ~/.superworker/config.json）')
+test('The global layer: the reading says `global`, and no path is decoded from it', () => {
+  const entries = parseConfigList('{"issue_repair": {"value": "off", "source": "global"}}')
 
   assert.deepEqual(entries['issue_repair'], { value: 'off', layer: 'global' })
 })
 
 /*
- * The tool's layer tag arrives in two spellings: the Chinese words inside full-width parentheses,
- * and the English words inside half-width ones. Both are inbound tokens matched against the tool's
- * stdout — never rendered — so this reader accepts either. Getting this wrong is silent: the parse
- * yields no entries, the panel draws no settings rows, and nothing errors.
+ * A host-keyed cell is the one kind whose entries can come from several layers at once: a line stating
+ * its own harness's route while the project keeps the other harness's. The engine spells `source` in
+ * the value's own shape, so this reader gets one layer per host without knowing which kinds exist.
  */
-test('Both layer-tag spellings read: Chinese names in full-width parentheses, English in half-width', () => {
-  const chinese = parseConfigList([
-    'max_agents    = 1（项目 .superworker/config.json）',
-    'issue_repair  = on（出厂默认）',
-    'worktree_mode = off（全局 ~/.superworker/config.json）',
-  ].join('\n'))
-  const english = parseConfigList([
-    'max_agents    = 1 (project .superworker/config.json)',
-    'issue_repair  = on (factory default)',
-    'worktree_mode = off (global ~/.superworker/config.json)',
+test('A host-keyed cell reads one layer per host, so no host wears another\'s provenance', () => {
+  const entries = parseConfigList([
+    '{"model": {"value": {"dsh": "ollama/qwen3-4b", "antigravity": "hydrogen"},',
+    '            "source": {"dsh": "project", "antigravity": "cycle"}}}',
   ].join('\n'))
 
-  assert.deepEqual(chinese, english, 'both spellings must read into the same table')
-  assert.deepEqual(english['max_agents'], { value: '1', layer: 'project' })
-  assert.deepEqual(english['issue_repair'], { value: 'on', layer: 'default' })
-  assert.deepEqual(english['worktree_mode'], { value: 'off', layer: 'global' })
+  assert.deepEqual(entries['model'], {
+    value: { dsh: 'ollama/qwen3-4b', antigravity: 'hydrogen' },
+    layer: null,
+    sources: { dsh: 'project', antigravity: 'cycle' },
+  }, 'the per-host layers are the cell\'s own answer, not the narrowest layer that said anything')
 })
 
-test('Under half-width parentheses an unknown layer name still reads empty — width changes no verdict', () => {
-  const entries = parseConfigList('test_tier     = minimal (nobody knows this layer)')
+test('A layer word this half does not know reads as no layer rather than an invented one', () => {
+  const entries = parseConfigList('{"test_tier": {"value": "minimal", "source": "nobody knows this layer"}}')
 
   assert.deepEqual(entries['test_tier'], { value: 'minimal', layer: null })
 })
 
-test('Anything but a setting line is dropped: the extra warning, blank lines, the value-less line', () => {
-  const entries = parseConfigList([
-    "Warning: C:\\ws\\.superworker\\config.json 里的 'spawner' 不是可配的键，已跳过（可配的：issue_repair, max_agents）",
-    '',
-    'max_agents    = 2（项目 .superworker/config.json）',
-    'test_tier     = （项目 .superworker/config.json）',
-  ].join('\n'))
-
-  assert.deepEqual(Object.keys(entries), ['max_agents'])
+test('Anything but the document is dropped: a warning line, a partial read, a value that is not a cell', () => {
+  /* The engine prints one JSON document; a line of prose in front of it means the two halves disagree,
+   * and reading no entries is the honest answer — the panel then draws "absent from the records". */
+  assert.deepEqual(parseConfigList('Warning: spawner is not a configurable key'), {})
+  assert.deepEqual(parseConfigList(''), {})
+  assert.deepEqual(parseConfigList('null'), {})
+  assert.deepEqual(parseConfigList('[]'), {})
+  /* A cell that is not `{ value, source }` claims no key. */
+  assert.deepEqual(parseConfigList('{"max_agents": 3}'), {})
+  assert.deepEqual(Object.keys(parseConfigList('{"max_agents": {"value": 2, "source": "project"}}')), ['max_agents'])
 })
 
 test('The cells this half hands are the engine\'s own declaration, read key by key — not a second list', async () => {
@@ -255,12 +253,12 @@ test('The plugin and requires cells lay onto printed entries only, like options 
   /* The lay-on is what this case holds: a cell the table carries rides the entry the reading printed. */
   const knobs = await knobsDeclared
   const entries = withDeclaredKnobs(
-    parseConfigList('issue_pool_weight_limit = 40（项目 .superworker/config.json）'),
+    parseConfigList('{"issue_pool_weight_limit": {"value": 40, "source": "project"}}'),
     knobs,
   )
   const declared = knobs['issue_pool_weight_limit']
   assert.deepEqual(entries['issue_pool_weight_limit'], {
-    value: '40', layer: 'project',
+    value: 40, layer: 'project',
     layers: declared.layers, plugin: declared.plugin, requires: declared.requires,
   }, 'the plugin\'s own cells ride the entry the reading holds')
 
@@ -279,9 +277,9 @@ test('Cells are laid onto the parsed entries: only keys the declaration knows, n
     plugin: knobs['test_tier'].plugin,
   }, 'a plugin-declared key carries the plugin cell beside its vocabulary; a built-in one carries none')
   assert.deepEqual(entries['max_agents'], {
-    value: '1', layer: 'project', layers: knobs['max_agents'].layers,
+    value: 1, layer: 'project', layers: knobs['max_agents'].layers,
   }, 'a key with no declared vocabulary carries no candidates, and its layers still ride')
-  assert.deepEqual(entries['issue_repair'], { value: 'on', layer: 'default' }, 'a key the tool printed but the declaration does not know is untouched')
+  assert.deepEqual(entries['issue_repair'], { value: 'on', layer: 'builtin' }, 'a key the tool printed but the declaration does not know is untouched')
   /* A key the declaration knows but the tool never printed gets no entry: cells ride on readings, never stand alone. */
   assert.deepEqual(withDeclaredKnobs({}, knobs), {})
 })
@@ -301,7 +299,7 @@ test('A read answers `config list` at this workspace root; the table is the line
     },
     'init lands general preset fields on project layer, and the declaration\'s cells ride along',
   )
-  assert.equal(reading.entries['max_agents']?.layer, 'default')
+  assert.equal(reading.entries['max_agents']?.layer, 'builtin')
   assert.equal(reading.entries['max_agents']?.options, undefined, 'a key with no declared vocabulary carries no candidates')
 })
 
@@ -346,7 +344,7 @@ test('The line door reads what one line sees, and the write lands in that line\'
     const reading = await gateway.readLineConfig('s1', '', 'c1')
     assert.equal(reading.ok, true, reading.refusal?.detail)
     assert.deepEqual(reading.entries['parallel'], {
-      value: '2', layer: 'cycle', layers: (await knobsDeclared)['parallel'].layers,
+      value: 2, layer: 'cycle', layers: (await knobsDeclared)['parallel'].layers,
     }, 'the line layer speaks, and the knob\'s own cells ride')
 
     // The record slot is the landing spot: the same one the planner folds.
@@ -375,7 +373,7 @@ test('The project door takes one entry off, so the wider layer answers again', a
     const clear = await gateway.unsetConfig('s1', '', 'worktree_mode')
     assert.equal(clear.ok, true, clear.detail)
     const after = await gateway.readConfig('s1', '')
-    assert.equal(after.entries['worktree_mode']?.layer, 'default', 'the factory cell shows through again')
+    assert.equal(after.entries['worktree_mode']?.layer, 'builtin', 'the factory cell shows through again')
     const file = JSON.parse(readFileSync(join(stage.root, '.superworker', 'config.json'), 'utf8'))
     assert.equal('worktree_mode' in file, false, 'the entry is gone from the project file, not set to a word')
   } finally {
@@ -426,15 +424,15 @@ test('The global door reads the machine layer alone, and the write lands in the 
     const reading = await gateway.readGlobalConfig('s1', '')
     assert.equal(reading.ok, true, reading.refusal?.detail)
     // Both `when_shelved` and `parallel` take the wide layers too, so they read here at their factory values.
-    assert.equal(reading.entries['when_shelved']?.layer, 'default')
-    assert.equal(reading.entries['parallel']?.layer, 'default')
-    assert.equal(reading.entries['answer']?.layer, 'default')
+    assert.equal(reading.entries['when_shelved']?.layer, 'builtin')
+    assert.equal(reading.entries['parallel']?.layer, 'builtin')
+    assert.equal(reading.entries['answer']?.layer, 'builtin')
 
     const write = await gateway.setGlobalConfig('s1', '', 'max_agents', '5')
     assert.equal(write.ok, true, write.detail)
     const after = await gateway.readGlobalConfig('s1', '')
     assert.deepEqual(after.entries['max_agents'], {
-      value: '5', layer: 'global', layers: (await knobsDeclared)['max_agents'].layers,
+      value: 5, layer: 'global', layers: (await knobsDeclared)['max_agents'].layers,
     })
     assert.equal((await gateway.readConfig('s1', '')).entries['max_agents']?.layer, 'global', 'the machine value shows through the wide reading too')
   } finally {

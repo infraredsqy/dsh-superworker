@@ -345,7 +345,7 @@ test('when the reading has no value for a dropdown, no option is chosen, and non
 
 test('the route reading: unstated is the empty choice, an advertised route selects itself, an unadvertised one keeps its own option', () => {
   const routes = [{ provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai' }]
-  assert.deepEqual(routeState({ value: '-', layer: 'default' }, routes), { value: '', unset: true, extra: null })
+  assert.deepEqual(routeState({ value: null, layer: 'builtin' }, routes), { value: '', unset: true, extra: null })
   assert.deepEqual(routeState(undefined, routes), { value: '', unset: true, extra: null })
   assert.deepEqual(routeState({ value: 'zai/glm-5.4', layer: 'cycle' }, routes),
     { value: 'zai/glm-5.4', unset: false, extra: null })
@@ -447,7 +447,7 @@ test('the plugin pairing names the knobs the table describes, so no pair is a wo
 
 test('global-only knobs such as starter_preset are excluded from the project page', () => {
   const page = projectPageOf({
-    model: { value: 'openai/gpt-5', layer: 'default', layers: ['cycle', 'project', 'global'] },
+    model: { value: { dsh: 'openai/gpt-5' }, layer: 'builtin', sources: { dsh: 'builtin' }, layers: ['cycle', 'project', 'global'] },
     starter_preset: { value: 'general', layer: 'global', options: ['code', 'general'], layers: ['global'] },
   })
   const allKeys = [

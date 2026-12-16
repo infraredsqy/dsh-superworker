@@ -50,16 +50,27 @@ describe('the line layer: the policies of a line are knobs', () => {
       // `model` takes the project layer too, so the wide reading answers it and a project write lands.
       expect(await config.keys()).toContain('model');
       await config.set('model', { dsh: 'zai/glm-5.4' }, { project: true });
-      expect(await config.get('model')).toEqual({ value: { dsh: 'zai/glm-5.4' }, source: 'project' });
-      // The line's own route covers the project's, the way every narrower layer does — and a narrower
-      // map replaces the wider one whole rather than merging into it, so one layer's statement about
-      // the hosts it names is never blended with another's guesses.
+      // A host-keyed cell answers one layer per host: `source` is the narrowest layer that said
+      // anything, and `sources` says which layer stated *this* host's route.
+      expect(await config.get('model')).toEqual({
+        value: { dsh: 'zai/glm-5.4' },
+        source: 'project',
+        sources: { dsh: 'project' },
+      });
+      // The line's own route covers the project's for the host it names, and only for that host: the
+      // cell is laid on host by host, so a narrower layer stating one harness never silences the wider
+      // layer's answer for the rest.
       await config.set('model', { dsh: 'deepseek/deepseek-v4.1', antigravity: 'hydrogen' }, { cycle: 'c1' });
       expect(await config.get('model', { cycle: 'c1' })).toEqual({
         value: { dsh: 'deepseek/deepseek-v4.1', antigravity: 'hydrogen' },
         source: 'cycle',
+        sources: { dsh: 'cycle', antigravity: 'cycle' },
       });
-      expect(await config.get('model')).toEqual({ value: { dsh: 'zai/glm-5.4' }, source: 'project' });
+      expect(await config.get('model')).toEqual({
+        value: { dsh: 'zai/glm-5.4' },
+        source: 'project',
+        sources: { dsh: 'project' },
+      });
     } finally {
       cleanup(root);
     }

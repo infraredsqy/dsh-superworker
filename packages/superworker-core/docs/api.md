@@ -396,12 +396,35 @@ checkout、没给 `git` 或者 git 拒绝时静默跳过，不抛。
 | `config.list` | `list(at?, dir?)` | 到点名那一层为止的全部设置，每一项都是 `{ value, source }` |
 | `config.keys` | `keys(at?, dir?)` | 这几个设置动词此刻认得的旋钮名，排序后的字符串数组 |
 
-`get` 与 `list` 都交回 `ConfigReading { value: ConfigValue | null; source: ConfigSource }`；
+`get` 与 `list` 都交回 `ConfigReading { value: ConfigValue | null; source: ConfigSource; sources? }`；
 `source` 是五个词之一：`node` / `cycle` / `project` / `global`，或 `builtin`——链上没人说话，
 生效的是声明里的出厂缺省。`get` 交回一条读数，`list` 交回 `Record<string, ConfigReading>`；
 `get` 没有值可交时 `value` 是 `null`（只有插件声明的旋钮可能这样），`source` 照样说清是哪一层。
 不点名 `at` 时读两层宽层（global → project）。`list` 没有键可拒，就照那一层往上给：旋钮不收那一层的，
 读数来自它下面那层。
+
+**`source` 的形状跟着 `value` 的形状走。** 标量值（同一种旋钮只有一句话）的 `source` 是一个层名。
+按宿主分键的值（`routes`，今天只有 `model`）天生是好几句话，而且可以来自不同的层——线层写了自家
+主机的路由、项目层留着另一台主机的，两条同时生效——所以它的 `source` 是**按宿主分键的一张表**，
+与 `value` 同键；此时 `source` 这个单词仍是最窄开口的那一层，它说的是「这一格最窄有人说话的地方」，
+不是任何一台主机的归属。没有哪个调用方需要「每台来自哪层」时，`sources` 就不必看。
+
+这条规则值得说明为什么不是给 `model` 开特例：一台宿主的路由是只有那台宿主读得懂的字，条目之间
+不可互换，所以「这一层说了某台」不能顺带变成「这一层说了所有宿主」（见 `routes` 种类）。既然如此，
+一格的来源就不可能是一个词。输出层按值的形状分键，第七种、第八种值种类都不用再动印法。
+
+`config list` 把整份读数印成**一个 JSON 文档**（一个键一行，JSON 允许对象内换行）：
+
+```json
+{
+  "max_agents": {"value": 3, "source": "builtin"},
+  "model": {"value": {"dsh": "ollama/qwen3-4b", "antigravity": "hydrogen"},
+            "source": {"dsh": "cycle", "antigravity": "project"}}
+}
+```
+
+层名一律是上面那五个词本身，不印文件路径、不印中文短语、不加括号：这是一份有解析器的输出，
+解析器反解出来的第二个词汇表就是两个半端之间会悄悄坏掉的那条缝。
 
 `keys(at?, dir?)` 交回此刻这份清单上的名字，排序后的字符串数组：引擎自己的设置加上已装插件声明的旋钮。
 不点名 `at` 时只留收宽层（project 或 global）的那些——三个设置动词写的就是这两层，`--global` 点的
@@ -434,6 +457,10 @@ superworker 项目」，主树的设置一个字都漏不出来。相对路径�
 `config unset model --host <宿主>` 只摘那一台、摘掉最后一台才把整格从层上拿掉。写之前读的是
 **这一层自己**的格子、不是链的生效值：把生效值写回去等于把上层的条目抄到这一层，这一层从此不再
 跟着上层变。
+
+读侧因此也逐宿主记下出处：叠合时每一台宿主记下**说这句话的那一层**，读数把它交在 `sources` 里
+（见上一节）。少了它，「这一行是不是本层写的」只能拿整格最窄的层名硬套，而这个套法对没被点名
+的那些宿主是假的——它们听的分明是更宽的那一层。
 
 旋钮名得在清单上，否则 `unknown_key`（拒绝里把可配的名全列出来）。核心内置的旋钮：
 

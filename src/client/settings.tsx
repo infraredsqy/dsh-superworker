@@ -14,7 +14,7 @@ import type { PanelPort } from './data.ts'
 import { currentSessionOf } from './sessions-view.ts'
 import { bridgedSessions } from './session-bridge.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
-import { KIT_DEPENDENT_IDS, localizedConfigOption, PLAIN_NUM_KEYS } from './config-rows.ts'
+import { configText, KIT_DEPENDENT_IDS, localizedConfigOption, PLAIN_NUM_KEYS } from './config-rows.ts'
 import { failureOf } from './failure.ts'
 import type { Failure } from './failure.ts'
 import type { Load as LoadOf } from './outcome.ts'
@@ -395,7 +395,7 @@ function SubPickRow(props: {
   if (entry === undefined) return null
   const candidates = entry.options ?? []
   const isUnsetAuto = props.allowAutoUnset === true && entry.layer !== 'global'
-  const selectValue = isUnsetAuto ? '' : entry.value
+  const selectValue = isUnsetAuto ? '' : configText(entry)
   const pending = props.machine.pending.has(`g:${props.knob}`)
 
   return (
@@ -448,7 +448,7 @@ function SubNumberRow(props: {
   const t = useT()
   const entry = props.entry
   if (entry === undefined) return null
-  const held = entry.value
+  const held = configText(entry)
   const numeric = held.length > 0 && Number.isFinite(Number(held))
   const pending = props.machine.pending.has(`g:${props.knob}`)
 
@@ -513,7 +513,7 @@ function SubSwitchRow(props: {
   const t = useT()
   const entry = props.entry
   if (entry === undefined) return null
-  const on = entry.value === 'on'
+  const on = configText(entry) === 'on'
   const label = t(props.label)
   const pending = props.machine.pending.has(`g:${props.knob}`)
   return (
@@ -649,7 +649,7 @@ function ModulesTree(props: {
   const entries = props.machineEntries
 
   const kitEntry = entries['code']
-  const kitOn = kitEntry === undefined || kitEntry.value === 'on'
+  const kitOn = kitEntry === undefined || configText(kitEntry) === 'on'
   const gateOf = (id: PluggablePluginId): boolean => kitEntry !== undefined && !kitOn && KIT_DEPENDENT_IDS.includes(id)
 
   const togglePlugin = (id: PluggablePluginId): void => {
@@ -674,18 +674,18 @@ function ModulesTree(props: {
 
   const issueInstalled = !disabledSet.has('issue')
   const issueGated = gateOf('issue')
-  const issuePoolOn = entries['issue_pool']?.value === 'on'
+  const issuePoolOn = configText(entries['issue_pool']) === 'on'
 
   const reviewInstalled = !disabledSet.has('review')
   const fileSplitInstalled = !disabledSet.has('file-split')
   const fileSplitGated = gateOf('file-split')
-  const fileSplitOn = entries['file_split']?.value === 'on'
+  const fileSplitOn = configText(entries['file_split']) === 'on'
 
   const testAuditInstalled = !disabledSet.has('test-audit')
   const testAuditGated = gateOf('test-audit')
-  const testAuditOn = entries['test_audit']?.value === 'on'
+  const testAuditOn = configText(entries['test_audit']) === 'on'
 
-  const roundsZero = entries['node_review_rounds']?.value === '0'
+  const roundsZero = configText(entries['node_review_rounds']) === '0'
 
   React.useEffect(() => {
     if (!resetStarted || props.resetPending) return

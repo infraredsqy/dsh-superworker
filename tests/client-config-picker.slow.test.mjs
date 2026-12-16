@@ -879,7 +879,7 @@ test('a record with only work lines: the list stands unlabelled — one reading 
 
 /* ── The route row: the host's live catalogue, drawn as a grouped picker ─────────────────────── */
 
-const routeReading = (value, layer = 'project') => ({
+const routeReading = (route, layer = 'project') => ({
   workspaceRoot: 'C:\\workspace-for-the-render-check',
   ok: true,
   text: '',
@@ -888,11 +888,16 @@ const routeReading = (value, layer = 'project') => ({
     { provider: 'zai', model: 'glm-5.4', name: 'GLM-5.4', providerName: 'Z.ai' },
     { provider: 'google', model: 'flash', name: 'Flash-Lite Latest (free tier)', providerName: 'Google' },
   ],
-  entries: { model: { value, layer, layers: ['cycle', 'project'] } },
+  /* A route is stored per host, so the cell is a table: this host's entry, and the layer that stated it. */
+  entries: {
+    model: route === null
+      ? { value: null, layer: 'builtin', layers: ['cycle', 'project'] }
+      : { value: { dsh: route }, layer, sources: { dsh: layer }, layers: ['cycle', 'project'] },
+  },
 })
 
 test('the project route row offers the host catalogue, grouped by provider, and writes the route back', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings({ project: routeReading('-') })
+  const { mounted, writes } = await openSettings({ project: routeReading(null) })
   try {
     const row = rowOf(mounted, 'model')
     assert.notEqual(row, null, 'the route is a row on the project page: the project layer can state it')

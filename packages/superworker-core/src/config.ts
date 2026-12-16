@@ -125,10 +125,28 @@ export type ConfigLayer =
   | { readonly cycle: string }
   | { readonly node: string };
 
-/** The reading of one setting: the value in force, and the layer it came from. */
+/**
+ * The reading of one setting: the value in force, and the layer it came from.
+ *
+ * `source` is spelled in the value's own shape. A scalar value's source is one layer word, because a
+ * scalar cell is one statement. A host-keyed cell (`routes`) is several statements that can come from
+ * several layers at once — a line stating its own harness's route while the project keeps the other
+ * harness's — so its source is a map keyed the same way the value is, and `sources` carries it.
+ *
+ * `sources` is present exactly for a `routes` cell that states at least one host, and absent for every
+ * scalar. It is absent for a legacy bare-word cell too: that shape names no host, so there is no key
+ * to put a layer under (the one host it resolves for is the one reading the record, `routeForHostOf`).
+ */
 export interface ConfigReading {
   readonly value: ConfigValue | null;
+  /**
+   * The layer the cell's value in force came from. For a host-keyed cell this is the narrowest layer
+   * that stated anything about it — a true statement about the cell, not about any one host; ask
+   * `sources` for "why is this host on that route".
+   */
   readonly source: ConfigSource;
+  /** A host-keyed cell's layer per host, spelled like the value it describes. Absent for a scalar. */
+  readonly sources?: Readonly<Record<string, ConfigSource>>;
 }
 
 /**
@@ -925,42 +943,49 @@ async function chainValues(
   }
   for (const [layer, values] of stated) {
     for (const [key, value] of Object.entries(values)) {
-      /* A `routes` cell is keyed by host, and its entries are not interchangeable: a narrower layer
-       * naming one host says nothing about the others. So it is laid on host by host — the narrower
-       * layer's entry wins where it speaks, and every host it does not mention keeps the answer the
-       * wider layer already gave. Reading a whole cell as one unit would make "the line routes its
-       * sessions to another harness" silently drop the project's default for this one, which is the
-       * trap keying by host exists to remove.
-       *
-       * `source` stays the layer that spoke *last*, not each host's own origin: it is one word for
-       * one cell, and it means "this is the narrowest layer with something to say here". A caller
-       * asking about one host reads that host's route out of the merged value (`routeForHostOf`);
-       * a caller asking which layer to attribute it to is asking a question this one word cannot
-       * answer per host, and no current reader asks it. */
       const spec = specs[key];
-      const merged = spec !== undefined && spec.kind === 'routes'
-        ? mergeRoutes(out[key]?.value, value)
-        : null;
-      out[key] = merged === null ? { value, source: layer } : { value: merged, source: layer };
+      out[key] = spec !== undefined && spec.kind === 'routes'
+        ? layRoutes(out[key], value, layer)
+        : { value, source: layer };
     }
   }
   return out;
 }
 
 /**
- * Two `routes` cells laid one on another, the narrower (`over`) winning host by host: every host the
- * narrower cell names takes its route, and every host it leaves out keeps what the wider cell said.
- * `null` when the pair is not two route maps to merge — the caller then lays the value whole, which is
- * how a legacy bare-string cell and the factory default both travel.
+ * One `routes` layer laid onto the reading beneath it: the narrower layer's cell wins **host by host**,
+ * and every host it does not name keeps the route — and the source layer — it already had.
  *
- * A legacy bare string on the wider side is not a map and cannot be keyed for another host, so it is
- * left to `routeForHostOf`'s own rule: merging it here would have to guess which host it belonged to,
- * and the one host it does belong to is the one reading the record.
+ * This is what keying a cell by host is for. A line that routes its sessions to another harness says
+ * nothing about the harness it did not name, so reading its whole cell as one unit would silently drop
+ * the project's entry for this one. `source` and `sources` therefore move together: `sources` maps each
+ * host to the layer that stated **that host's** entry, and `source` stays the layer that spoke most
+ * recently, which is a true statement about the cell rather than about any one host.
+ *
+ * A legacy bare word is not a map and cannot be keyed for a host it never named, so it travels whole
+ * and leaves no per-host source behind: that shape belongs to the host reading the record
+ * (`routeForHostOf`), and inventing a key for it here would guess which harness wrote it.
  */
-function mergeRoutes(wider: ConfigValue | null | undefined, over: ConfigValue): ConfigRouteMap | null {
-  if (typeof over !== 'object' || over === null) return null;
-  if (wider !== null && wider !== undefined && (typeof wider !== 'object' || wider === null)) return null;
-  return { ...(wider ?? {}), ...over };
+function layRoutes(
+  before: ConfigReading | undefined,
+  over: ConfigValue,
+  layer: ConfigLayerName,
+): ConfigReading {
+  const wider = before?.value ?? null;
+  /* A bare word on either side is the legacy shape: it names no host, so nothing can be keyed and the
+   * narrower cell replaces the value whole. A bare *narrower* cell then has no per-host source either —
+   * its value is a string, and a string's source is one layer word. */
+  if (typeof over !== 'object' || over === null) return { value: over, source: layer };
+  const widerMap: ConfigRouteMap = typeof wider === 'object' && wider !== null ? (wider as ConfigRouteMap) : {};
+  const overMap = over as ConfigRouteMap;
+  const sources: Record<string, ConfigSource> = {};
+  /* Every host beneath keeps the layer that stated it; a reading beneath that carries no per-host map
+   * credits them to its own `source` (the declaration's `builtin` for every route map the engine ships). */
+  for (const host of Object.keys(widerMap)) {
+    sources[host] = before?.sources?.[host] ?? before?.source ?? 'builtin';
+  }
+  for (const host of Object.keys(overMap)) sources[host] = layer;
+  return { value: { ...widerMap, ...overMap }, source: layer, sources };
 }
 
 /** The chain one named layer asks for: reading up to `global` stops at the machine layer, up to `project` takes both wide layers, and the two narrow layers add themselves on top. */
@@ -1007,11 +1032,12 @@ export async function withNodeLayer(
   );
   const out: Record<string, ConfigReading> = { ...readings };
   for (const [key, value] of Object.entries(stated)) {
-    /* The same host-by-host lay the chain makes (`chainValues`): a node naming one host leaves the
-     * other hosts on whatever the line or the project said for them. */
+    /* The same host-by-host lay the chain makes (`layRoutes`): a node naming one host leaves the other
+     * hosts — and their sources — on whatever the line or the project said for them. */
     const spec = specs[key];
-    const merged = spec !== undefined && spec.kind === 'routes' ? mergeRoutes(out[key]?.value, value) : null;
-    out[key] = merged === null ? { value, source: 'node' } : { value: merged, source: 'node' };
+    out[key] = spec !== undefined && spec.kind === 'routes'
+      ? layRoutes(out[key], value, 'node')
+      : { value, source: 'node' };
   }
   return out;
 }

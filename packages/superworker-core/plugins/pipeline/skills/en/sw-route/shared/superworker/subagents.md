@@ -1,6 +1,6 @@
 # Subagent concurrency control
 
-> The limit itself is not stored here. Before dispatching work, run `config get max_agents` to read the active value (resolved from built-in default → global `~/.superworker/config.json` → project `<project>/.superworker/config.json`; `config list` prints each value alongside its source layer). This document covers only how to apply the cap.
+> The limit itself is not stored here. Before dispatching work, run `config get max_agents` to read the active value (resolved from built-in default → global `~/.superworker/config.json` → project `<project>/.superworker/config.json`; `config get <key>` answers this one value, and `config describe <key>` adds the layer it came from). This document covers only how to apply the cap.
 
 **This cap is a per-session estimate**: it does not query the host runtime, nor does it synchronize live counts across separate sessions via shared lock files. Each session budgets its own dispatches against this limit independently.
 

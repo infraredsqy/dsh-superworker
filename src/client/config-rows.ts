@@ -22,7 +22,8 @@
  * The names a row carries are dictionary KEYS, never the words themselves: which language they read
  * in is decided where the row is drawn, by the translator handed to {@link rowWords}.
  */
-import type { ConfigEntry } from '../host/project-config.ts'
+import type { ConfigValue } from 'superworker-core'
+import type { ConfigEntry, ConfigLayer } from '../host/project-config.ts'
 import type { ModelRoute } from '../host/seams.ts'
 import type { Translate } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
@@ -555,6 +556,47 @@ function unstated(value: string | undefined): boolean {
 }
 
 /**
+ * A scalar reading spelled as the text a control takes.
+ *
+ * The engine hands typed values (a count is a number, a switch is the word `on` / `off`), and every
+ * control on these pages speaks text, so this is the one place the two meet. A table spells empty: a
+ * caller asking one string of a host-keyed cell is asking the wrong question, and `routeMapOf` is where
+ * that question belongs.
+ */
+export function configText(entry: ConfigEntry | undefined): string {
+  const value = entry?.value
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'object') return ''
+  return String(value)
+}
+
+/**
+ * One cell's layer per host: the per-host map when the engine printed one, else the single layer the
+ * cell states under every host it names.
+ *
+ * A host-keyed cell's entries can come from different layers at once — a line stating its own harness's
+ * route while the project keeps the other harness's — so "which layer is this row on" has one answer
+ * per host. Handing the cell's single `layer` word to every host would credit each of them with the
+ * narrowest layer that said anything, which for most of them is a layer that said nothing about them.
+ */
+export function sourcesOf(entry: ConfigEntry | undefined): Readonly<Record<string, ConfigLayer>> {
+  if (entry === undefined) return {}
+  if (entry.sources !== undefined) return entry.sources
+  const value = entry.value
+  if (value === null || typeof value !== 'object') return {}
+  const layer = entry.layer
+  if (layer === null) return {}
+  const out: Record<string, ConfigLayer> = {}
+  for (const host of Object.keys(value)) out[host] = layer
+  return out
+}
+
+/** Which layer stated one host's entry of a host-keyed cell; `null` when this host's entry came from nowhere. */
+export function sourceOfHost(entry: ConfigEntry | undefined, host: string): ConfigLayer | null {
+  return sourcesOf(entry)[host] ?? null
+}
+
+/**
  * Whether this row's value lives on the layer the page edits: the page's override ink and its reset
  * text button both read it.
  * @param entry - The row's reading; undefined when the reading does not hold the key.
@@ -568,8 +610,16 @@ export function overriddenOn(
   if (entry === undefined) return false
   if (scope === 'line') return entry.layer === 'cycle'
   if (entry.layer !== 'project') return false
-  if (globalEntry !== undefined && entry.value === globalEntry.value) return false
+  /* The project page's own rule: an entry identical to the machine layer's is the machine's word
+   * showing through, not this project's, and it carries no reset. Values are compared in their own
+   * types, so a table equals a table by content and a scalar by value. */
+  if (globalEntry !== undefined && sameValue(entry.value, globalEntry.value)) return false
   return true
+}
+
+/** Whether two readings hold the same value: compared as JSON, since a value may be a scalar or a table. */
+function sameValue(left: ConfigValue | null, right: ConfigValue | null): boolean {
+  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
 }
 
 /** What one plugin's two rows read off the chain, before either is drawn. */
@@ -987,34 +1037,31 @@ export const LOCAL_HOST = 'dsh'
  * One layer's `model` cell as a host-keyed map.
  *
  * The engine stores a route per host — a route is a word only the host that serves it can read — and
- * `config list` prints that map as compact JSON. This reads it back into a table, and reads the older
- * one-word shape as well: before routes were keyed, one word stood for "the model" whole, and the
- * engine still resolves such a word for the driving host alone. The panel draws that same meaning.
+ * prints that map as a table. The older one-word shape is read too: before routes were keyed, one word
+ * stood for "the model" whole, and the engine still resolves such a word for the driving host alone.
+ * The panel draws that same meaning.
  */
 export function routeMapOf(entry: ConfigEntry | undefined): Readonly<Record<string, string>> {
-  const held = entry?.value ?? ''
-  if (held.length === 0 || unstated(held)) return {}
-  if (held.startsWith('{')) {
-    try {
-      const parsed: unknown = JSON.parse(held)
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-      const out: Record<string, string> = {}
-      for (const [host, route] of Object.entries(parsed as Record<string, unknown>)) {
-        if (typeof route === 'string' && route.length > 0) out[host] = route
-      }
-      return out
-    } catch {
-      return {}
-    }
+  const held = entry?.value
+  if (held === null || held === undefined) return {}
+  if (typeof held === 'string') {
+    /* The legacy one-word shape: the driving host's route, which is what the engine reads it as too.
+     * The engine's old dash spelling for "nobody said anything" is not a route, so it names no host. */
+    if (held.length === 0 || unstated(held)) return {}
+    return { [LOCAL_HOST]: held }
   }
-  /* The legacy one-word shape: the driving host's route, which is what the engine reads it as too. */
-  return { [LOCAL_HOST]: held }
+  if (typeof held !== 'object') return {}
+  const out: Record<string, string> = {}
+  for (const [host, route] of Object.entries(held as Record<string, unknown>)) {
+    if (typeof route === 'string' && route.length > 0) out[host] = route
+  }
+  return out
 }
 
 /** The host whose route a page's `model` row writes: the line's own when a line is named, else this one. */
 export function modelHostOf(entries: Readonly<Record<string, ConfigEntry>>, scope: ConfigScope): string {
   if (scope !== 'line') return LOCAL_HOST
-  const held = entries['host']?.value ?? ''
+  const held = configText(entries['host'])
   return held.length === 0 || unstated(held) ? LOCAL_HOST : held
 }
 
@@ -1064,7 +1111,12 @@ export function routeStatedOn(
   globalEntry?: ConfigEntry | undefined,
 ): boolean {
   if (entry === undefined) return false
-  if (scope === 'line' ? entry.layer !== 'cycle' : entry.layer !== 'project') return false
+  /* The question is per host, so the answer is read per host: this host's entry must be the one the
+   * page's own layer stated. Asking the cell's single `layer` word instead would credit this host with
+   * a layer that spoke about a different host — the layer tag is the narrowest layer that said
+   * anything, not the layer that said *this*. */
+  const stated = sourceOfHost(entry, host)
+  if (scope === 'line' ? stated !== 'cycle' : stated !== 'project') return false
   const held = routeOfHost(entry, host)
   if (held.length === 0) return false
   /* The project page's own global rule (`overriddenOn`): an entry identical to the machine layer's is
@@ -1112,7 +1164,7 @@ export interface PickState {
  * on the spot, keeping the view consistent with the record.
  */
 export function pickState(entry: ConfigEntry | undefined, options: readonly string[]): PickState {
-  const value = entry?.value ?? ''
+  const value = configText(entry)
   if (value.length === 0) return { value: '', extra: null }
   return options.includes(value) ? { value, extra: null } : { value, extra: value }
 }

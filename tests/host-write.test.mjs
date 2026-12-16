@@ -286,7 +286,7 @@ test('Reading settings: every line the engine printed parses into the table, and
     assert.equal(reading.entries['worktree_mode']?.value, 'fork', 'the value written to the project layer is here')
     assert.equal(reading.entries['worktree_mode']?.layer, 'project', 'the layer it was written to is the layer the tag reads')
     assert.deepEqual(reading.entries['worktree_mode']?.options, (await knobsDeclared)['worktree_mode']?.options, 'the declaration\'s candidates ride along')
-    assert.equal(reading.entries['max_agents']?.layer, 'default', 'an unwritten key reads as the factory default')
+    assert.equal(reading.entries['max_agents']?.layer, 'builtin', 'an unwritten key reads as the factory default')
   } finally {
     stage.done()
   }
@@ -305,7 +305,7 @@ test('The global layer: a value written into the home copy reads as global, and 
 
     assert.equal(reading.ok, true, reading.refusal?.detail)
     assert.deepEqual(reading.entries['max_agents'], {
-      value: '3', layer: 'global', layers: (await knobsDeclared)['max_agents'].layers,
+      value: 3, layer: 'global', layers: (await knobsDeclared)['max_agents'].layers,
     }, 'the home copy outranks the factory default, the layer tag reads global')
   } finally {
     rmSync(join(pinned.home, '.superworker'), { recursive: true, force: true })

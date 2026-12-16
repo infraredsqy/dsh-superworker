@@ -41,6 +41,7 @@ import type { ModelRoute } from '../host/seams.ts'
 import { CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../host/settings-fields.ts'
 import type { CycleState } from '../model/contract.ts'
 import {
+  configText,
   configPageOf,
   LOCAL_HOST,
   localizedConfigOption,
@@ -1213,7 +1214,7 @@ function NumberBox(props: {
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
-  const held = props.entry?.value ?? ''
+  const held = configText(props.entry)
   const numeric = held.length > 0 && Number.isFinite(Number(held))
   const floor = props.row.min ?? 1
   if (props.row.modeCount === true) {
@@ -1293,7 +1294,7 @@ function TextBox(props: {
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
-  const held = props.entry?.value ?? ''
+  const held = configText(props.entry)
   const unset = held.length === 0 || held === '-'
   return (
     <CommitNumberInput
@@ -1336,7 +1337,7 @@ function Toggle(props: {
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
-  const on = props.entry?.value === 'on'
+  const on = configText(props.entry) === 'on'
   return (
     <button
       type="button"

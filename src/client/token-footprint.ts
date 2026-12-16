@@ -1,4 +1,5 @@
 import type { ConfigEntry } from '../host/project-config.ts'
+import { configText } from './config-rows.ts'
 import type { PluggablePluginId } from './prefs.ts'
 import type { WordKey } from './locales/index.ts'
 
@@ -34,25 +35,25 @@ export function estimateTokenFootprint(
   const disabled = new Set<PluggablePluginId>(disabledPlugins)
   let score = 0
 
-  score += roundWeight(entries['node_review_rounds']?.value)
+  score += roundWeight(configText(entries['node_review_rounds']))
 
   if (!disabled.has('instruction')) score += 0.5
 
   if (!disabled.has('review')) {
-    if (entries['review_auto']?.value === 'on') {
-      score += entries['max_review_rounds']?.value === '1' ? 2 : 3
+    if (configText(entries['review_auto']) === 'on') {
+      score += configText(entries['max_review_rounds']) === '1' ? 2 : 3
     } else {
       score += 0.5
     }
   }
 
-  const kitOn = entries['code'] === undefined || entries['code'].value === 'on'
+  const kitOn = entries['code'] === undefined || configText(entries['code']) === 'on'
   if (kitOn) {
-    if (entries['doc_sync']?.value === 'on') score += 0.5
-    if (entries['test_tier']?.value === 'full') score += 0.5
-    if (!disabled.has('issue')) score += entries['issue_pool']?.value === 'on' ? 2 : 0.5
-    if (!disabled.has('file-split')) score += entries['file_split']?.value === 'on' ? 1.5 : 0.5
-    if (!disabled.has('test-audit')) score += entries['test_audit']?.value === 'on' ? 2 : 0.5
+    if (configText(entries['doc_sync']) === 'on') score += 0.5
+    if (configText(entries['test_tier']) === 'full') score += 0.5
+    if (!disabled.has('issue')) score += configText(entries['issue_pool']) === 'on' ? 2 : 0.5
+    if (!disabled.has('file-split')) score += configText(entries['file_split']) === 'on' ? 1.5 : 0.5
+    if (!disabled.has('test-audit')) score += configText(entries['test_audit']) === 'on' ? 2 : 0.5
   }
 
   const pct = Math.min(100, Math.round(8 + (score / 12.5) * 92))
