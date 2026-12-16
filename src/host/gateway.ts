@@ -32,11 +32,10 @@ import { readPoolWeights, type PoolWeightsFolder } from './pool-weights.ts'
 import { declaredKnobs, parseConfigList, withDeclaredKnobs, type SuperworkerConfigReading } from './project-config.ts'
 import { dispatchCell } from './relay.ts'
 import { NEVER_ABORT, readReading } from './records.ts'
-import { configWriteTouchesCode } from './skills/provider.ts'
 import { aliveAgentIds, disabledPluginsOf, modelRoutesOf, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
 import { sparkAddLine, sparkDoneLine, sparkDropLine } from './spark-lines.ts'
-import { backfillProjectFieldsLines, backfillProjectPresetLines, runWords, starterPresetNamed } from './write.ts'
+import { backfillProjectFieldsLines, backfillProjectPresetLines, configWriteTouchesCode, runWords, starterPresetNamed } from './write.ts'
 
 /**
  * The word a panel scope is forwarded as: the vocabulary belongs to the instruction plugin

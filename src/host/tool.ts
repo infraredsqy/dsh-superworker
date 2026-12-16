@@ -19,9 +19,8 @@ import { stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { answer, describe, longResultPointerOf, type Executor, type HostPreflightProbe } from 'superworker-core'
 import { markSuperworkerVerbRun } from './instruction-context.ts'
-import { configWriteTouchesCode } from './skills/provider.ts'
 import { workspaceRootOf } from './seams.ts'
-import { answerHandleOf } from './write.ts'
+import { answerHandleOf, configWriteTouchesCode } from './write.ts'
 
 /** The agent-facing tool's own name: the same spelling the skills and the README name. */
 export const TOOL_NAME = 'superworker'

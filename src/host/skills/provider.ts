@@ -59,6 +59,7 @@ import {
 } from '../seams.ts'
 import { PANEL_PREF_FIELDS } from '../settings-fields.ts'
 import { DEFAULT_LANGUAGE, shippedPluginsDir } from '../skill-paths.ts'
+import { configWriteTouchesCode } from '../write.ts'
 import { absent as persistentReadFailure } from './manifest.ts'
 import { SKILL_NAME, readSkillFile } from './frontmatter.ts'
 import { cleanLegacyPlacement } from './legacy.ts'
@@ -167,12 +168,6 @@ const lineConfigs = new WeakMap<object, unknown>()
 /** The disabled set in force for one host context, as the line's settings state it (the factory list when nothing was kept for it). */
 export function disabledOfContext(ctx: Context): readonly string[] {
   return disabledPluginsOf(lineConfigs.get(ctx))
-}
-
-/** Whether one landed word line is a settings write that names `code` — the only write that changes what the provider serves. */
-export function configWriteTouchesCode(argv: readonly string[]): boolean {
-  const [word, verb, key] = argv
-  return word === 'config' && (verb === 'set' || verb === 'unset') && key === 'code'
 }
 
 /**

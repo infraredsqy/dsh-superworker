@@ -54,7 +54,9 @@ import {
   modelSelectionOf,
   profileNameOf,
   requireExplicitModelOf,
+  routeIdOf,
   subscribeVolatile,
+  nonEmpty,
 } from './seams.ts'
 import { dshHomeOf } from './skill-paths.ts'
 import { openDispatchSession } from './dsh-adapter.ts'
@@ -153,6 +155,12 @@ async function writeDoorFile(file: string, door: DoorDiscovery | UnifiedDoorDisc
   await rename(tmp, file)
 }
 
+/** Whether a parsed discovery file names this door: our pid, our kind word, our token — all three. A body that cannot be read as an object throws here, and the callers' catch judges that ours: we wrote that name, so whatever sits on it goes with us. */
+function ownsDoorFile(parsed: unknown, token: string, kind: string): boolean {
+  const held = parsed as Record<string, unknown>
+  return held['pid'] === process.pid && held['kind'] === kind && held['token'] === token
+}
+
 /**
  * Take one discovery file back, only when it is still ours: the content must name this process's
  * own pid, this door's kind, and this door's own token before the unlink runs. A file that names
@@ -164,8 +172,7 @@ async function writeDoorFile(file: string, door: DoorDiscovery | UnifiedDoorDisc
 async function removeOwnDoorFile(file: string, token: string, kind: string = DOOR_KIND): Promise<boolean> {
   let own = true
   try {
-    const parsed = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>
-    own = parsed['pid'] === process.pid && parsed['kind'] === kind && parsed['token'] === token
+    own = ownsDoorFile(JSON.parse(await readFile(file, 'utf8')), token, kind)
   } catch {
     own = true
   }
@@ -182,8 +189,7 @@ async function removeOwnDoorFile(file: string, token: string, kind: string = DOO
 function removeOwnDoorFileSync(file: string, token: string, kind: string): void {
   let own = true
   try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
-    own = parsed['pid'] === process.pid && parsed['kind'] === kind && parsed['token'] === token
+    own = ownsDoorFile(JSON.parse(readFileSync(file, 'utf8')), token, kind)
   } catch {
     own = true
   }
@@ -289,10 +295,10 @@ const DOOR_PATHS = ['/health', '/models', '/open'] as const
 /** The capabilities `/health` advertises: the model listing route this door adds. */
 const DOOR_CAPABILITIES = ['models'] as const
 
-/** One non-empty string field off a parsed body, or `undefined` when the body does not carry one. */
+/** One non-empty string field off a parsed body, or `undefined` when the body does not carry one: a whitespace-only field names nothing, and the value rides as it came. */
 function fieldOf(body: Record<string, unknown>, key: string): string | undefined {
   const value = body[key]
-  return typeof value === 'string' && value.trim().length > 0 ? value : undefined
+  return typeof value === 'string' && nonEmpty(value.trim()) !== undefined ? value : undefined
 }
 
 /** Parse one POST body: the object the verbs read, or the answer that refuses it. */
@@ -370,12 +376,7 @@ async function handleDoorCall(
       return { status: 405, body: { ok: false, protocolVersion: DOOR_PROTOCOL_VERSION, code: 'method_not_allowed' } }
     }
     const sel = modelSelectionOf(handle.ctx)
-    const defaultModel =
-      typeof sel?.provider === 'string' && sel.provider.length > 0 && typeof sel?.model === 'string' && sel.model.length > 0
-        ? `${sel.provider}/${sel.model}`
-        : typeof sel?.model === 'string' && sel.model.length > 0
-          ? sel.model
-          : undefined
+    const defaultModel = routeIdOf(sel?.provider, sel?.model)
     return carried({
       kind: DOOR_KIND,
       host: DOOR_HOST_NAME,

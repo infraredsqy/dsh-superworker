@@ -65,6 +65,12 @@ export async function runWords(
   return { ok: false, code: 'tool-refused', ...(detail.length > 0 ? { detail } : {}) }
 }
 
+/** Whether one landed word line is a settings write that names `code` — the only write that changes what the skills provider serves, so the two doors that land word lines hand each landed one here before they trigger the catalog's refresh. */
+export function configWriteTouchesCode(argv: readonly string[]): boolean {
+  const [word, verb, key] = argv
+  return word === 'config' && (verb === 'set' || verb === 'unset') && key === 'code'
+}
+
 /**
  * Whether the word names one of the starter presets the engine ships: the closed two-word list is
  * the engine's own (`STARTER_PRESET_NAMES`), read here rather than respelled, so a third preset the

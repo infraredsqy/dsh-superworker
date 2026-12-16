@@ -2,14 +2,15 @@
  * A map whose entries stay bounded: past the explicit cap, the least recently
  * used entries give way — except the ones a tenant is holding.
  *
- * Two tenants in this half keep per-root state for the process's whole life —
- * the opener's per-workspace queues (`executor.ts`) and the injection's
- * carried listings (`instruction-context.ts`) — and a long-lived fork-mode
- * host keeps meeting new worktree roots: without a bound those tables only
- * ever grow. Both take this one mechanism, so the bound is stated once here.
- * A hit refreshes its recency, an insert past the cap gives the oldest entry
- * away, and the cap is generous enough that it never bites a real deployment —
- * it exists so the growth has an end, not to manage the working set.
+ * The tenants in this half that keep per-root state for the process's whole
+ * life — the dispatch adapter's per-workspace queues (`dsh-adapter.ts`), the
+ * injection's carried listings (`instruction-context.ts`, three tables) and
+ * the relay's tracked sessions (`relay.ts`) — keep meeting new worktree roots
+ * in a long-lived fork-mode host: without a bound those tables only ever grow.
+ * Each takes this one mechanism, so the bound is stated once here. A hit
+ * refreshes its recency, an insert past the cap gives the oldest entry away,
+ * and the cap is generous enough that it never bites a real deployment — it
+ * exists so the growth has an end, not to manage the working set.
  *
  * A tenant with work still in flight holds the entry that work sits behind:
  * eviction skips held entries and takes the next oldest unheld one, and when
@@ -21,7 +22,7 @@
  * root hold it twice and neither release strands the other's line.
  */
 
-/** The one cap both per-root tenants share: workspaces holding an open line, and (root, session) listings — a count no real host crosses. */
+/** The one cap every per-root tenant shares: workspaces holding an open line, and (root, session) listings — a count no real host crosses. */
 export const PER_ROOT_STATE_CAP = 128
 
 /** A map that keeps at most `cap` entries, evicting the least recently used — never one a tenant still holds. */
@@ -107,26 +108,5 @@ export class BoundedMap<K, V> {
   delete(key: K): boolean {
     this.#holds.delete(key)
     return this.#entries.delete(key)
-  }
-
-  /**
-   * The keys seated right now, oldest seat first, as a snapshot: a walk over
-   * it reads a fixed table and refreshes nothing — a reader that judges what
-   * it visits (and may drop entries as it goes) does so against the seats it
-   * actually saw, not against seats a concurrent write added mid-walk.
-   */
-  keysSnapshot(): readonly K[] {
-    return [...this.#entries.keys()]
-  }
-
-  /**
-   * Drop every entry at once; every hold lapses with its entry. The one
-   * legitimate caller is the tenant shutting its own table down with the rest
-   * of its state — a live table emptied under its tenants' feet is a bug, not
-   * an offer this method makes.
-   */
-  clear(): void {
-    this.#holds.clear()
-    this.#entries.clear()
   }
 }

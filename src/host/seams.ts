@@ -78,8 +78,7 @@ export interface ToolInclusionPort {
 
 /** The session identity one agent stands for (`agent.id`), when the object carries a non-empty string. */
 export function agentIdOf(agent: object): string | undefined {
-  const id = (agent as { id?: unknown }).id
-  return typeof id === 'string' && id.length > 0 ? id : undefined
+  return nonEmpty((agent as { id?: unknown }).id)
 }
 
 /**
@@ -289,6 +288,16 @@ export function fullRouteOf(named: string | undefined): { provider: string; mode
   return { provider: route.provider, model: route.model }
 }
 
+/**
+ * One route id, joined here: `provider/model` when both halves are named, else the bare model word
+ * (the host's own default provider answers for it), and nothing when no model is named. The
+ * `/models` default and the inbound door's `/health` both answer with this one spelling.
+ */
+export function routeIdOf(provider: string | undefined, model: string | undefined): string | undefined {
+  if (model === undefined || model.length === 0) return undefined
+  return provider !== undefined && provider.length > 0 ? `${provider}/${model}` : model
+}
+
 /** One winning catalog entry, as much of it as the diagnostic reads. */
 export interface SkillSummaryReading {
   readonly name: string
@@ -416,8 +425,8 @@ export function aliveAgentIds(ctx: Context): readonly string[] | null {
   }
 }
 
-/** A string that really names a place; anything else (an empty string, a number, nothing) names none. */
-function nonEmpty(value: unknown): string | undefined {
+/** A string that really names something; anything else (an empty string, a number, nothing) names none. The antigravity road's `asText` is this one spelling. */
+export function nonEmpty(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
@@ -948,15 +957,8 @@ export async function modelCatalogOf(
     group: route.providerName,
   }))
   const selected = modelSelectionOf(ctx)
-  let defaultModel: { readonly id: string; readonly label: string } | null = null
-  if (selected?.model !== undefined && selected.model.length > 0) {
-    const id =
-      selected.provider !== undefined && selected.provider.length > 0
-        ? `${selected.provider}/${selected.model}`
-        : selected.model
-    const found = models.find((model) => model.id === id)
-    defaultModel = { id, label: found?.label ?? id }
-  }
+  const id = routeIdOf(selected?.provider, selected?.model)
+  const defaultModel = id === undefined ? null : { id, label: models.find((model) => model.id === id)?.label ?? id }
   return { defaultModel, models, complete: scan.complete() && !timedOut }
 }
 
@@ -1195,17 +1197,4 @@ export function effectOf(ctx: unknown): EffectFace | undefined {
 /** An error's own words, or its string form: the one spelling of "say what was refused" in this half. */
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-/**
- * The slice of one upstream error text a notice may carry, in a log line and in memory alike: a
- * backend error is the outside world's words, and a listener reads no essays. Whitespace folds to
- * single spaces (the text travels inside one log line), the cap slices it, and the ellipsis says
- * so — the full text stays wherever the upstream wrote it.
- */
-export const STOP_ERROR_TEXT_CAP = 512
-
-export function boundedErrorTextOf(text: string): string {
-  const folded = text.replace(/\s+/gu, ' ').trim()
-  return folded.length <= STOP_ERROR_TEXT_CAP ? folded : `${folded.slice(0, STOP_ERROR_TEXT_CAP)}…`
 }
