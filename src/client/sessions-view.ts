@@ -61,7 +61,9 @@ export function currentSessionOf(snapshot: unknown): string | undefined {
  * Which sessions this machine has, within the session list's snapshot at this moment. Both places
  * count: `ids` is the host list's order, `byId` is the list rows plus those kept locally. The panel
  * compares this roster against the record to see whether its session exists here — absent from
- * both, a card click has nowhere to go.
+ * both, a card click has nowhere to go. The stranded reading judges by the narrower sister
+ * projection ({@link knownByIdOf}); this snapshot's two shapes are each read in exactly one way,
+ * here.
  */
 export function knownSessionsOf(snapshot: unknown): ReadonlySet<string> {
   const known = new Set<string>()
@@ -70,6 +72,23 @@ export function knownSessionsOf(snapshot: unknown): ReadonlySet<string> {
   if (Array.isArray(held.ids)) {
     for (const id of held.ids) if (typeof id === 'string' && id.length > 0) known.add(id)
   }
+  if (typeof held.byId === 'object' && held.byId !== null) {
+    for (const id of Object.keys(held.byId)) if (id.length > 0) known.add(id)
+  }
+  return known
+}
+
+/**
+ * Which sessions the snapshot's own map names — the `byId` half alone: the list rows plus those
+ * kept locally, without the host list's order. This is the roster a dead-claim judgment may speak
+ * against: a session absent from this map is one this machine provably does not hold, while `ids`
+ * is only the host list's own order and says nothing about what is kept beside it. The panel's
+ * stranded reading consumes this; the card admission consumes {@link knownSessionsOf}.
+ */
+export function knownByIdOf(snapshot: unknown): ReadonlySet<string> {
+  const known = new Set<string>()
+  if (typeof snapshot !== 'object' || snapshot === null) return known
+  const held = snapshot as { readonly byId?: unknown }
   if (typeof held.byId === 'object' && held.byId !== null) {
     for (const id of Object.keys(held.byId)) if (id.length > 0) known.add(id)
   }

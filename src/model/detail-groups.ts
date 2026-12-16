@@ -23,8 +23,9 @@
  * trailing section of cells no line owns follows its own work — folded only once nothing in it is
  * still owed.
  */
-import type { CycleReading, NodeReading, ProjectReading } from '../model/index.ts'
-import { belongsTo, byDelivery, rankOf, readMilestones } from '../model/index.ts'
+import type { CycleReading, NodeReading, ProjectReading } from './contract.ts'
+import { belongsTo, rankOf } from './reading.ts'
+import { byDelivery, readMilestones } from './milestones.ts'
 
 /** One section of the list: a line's cells, or the cells no line owns. */
 export interface DetailGroup {

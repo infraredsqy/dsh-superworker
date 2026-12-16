@@ -19,7 +19,7 @@
 import { injectAt, type ClientContext } from './context.ts'
 import { serviceAt } from './data.ts'
 import type { OverviewEvent } from '../model/index.ts'
-import { sameList } from './store.ts'
+import { forwardLateService, sameList } from './store.ts'
 
 /**
  * The overview's face on DSH's session windows: watch, read, subscribe.
@@ -244,45 +244,34 @@ export function sessionWindowsAt(owner: unknown): SessionWindows | undefined {
  * @param ctx - The browser-half plugin context.
  */
 export function createSessionWindows(ctx: unknown): SessionWindows {
-  let face: SessionWindows | undefined
   const listeners = new Set<() => void>()
-  let stopFace: (() => void) | undefined
   const sync = (): void => {
     for (const listener of listeners) listener()
   }
-  const adopt = (found: SessionWindows | undefined): void => {
-    if (found === undefined || found === face) return
-    stopFace?.()
-    stopFace = undefined
-    face = found
-    if (listeners.size > 0) stopFace = found.subscribe(sync)
-    sync()
-  }
-  adopt(sessionWindowsAt(ctx))
-  if (face === undefined) {
-    injectAt(ctx as ClientContext, ['sessions'], 'the session windows did not attach', (owner) => {
-      adopt(sessionWindowsAt(owner))
-    })
-  }
+  const binding = forwardLateService<SessionWindows>({
+    probe: () => sessionWindowsAt(ctx),
+    wait: (adopt) => {
+      injectAt(ctx as ClientContext, ['sessions'], 'the session windows did not attach', (owner) => {
+        adopt(sessionWindowsAt(owner))
+      })
+    },
+    watching: () => listeners.size > 0,
+    attach: (face) => face.subscribe(sync),
+    sync,
+  })
   return {
-    getSnapshot: () => face?.getSnapshot() ?? EMPTY,
-    getLive: () => face?.getLive() ?? EMPTY,
+    getSnapshot: () => binding.face()?.getSnapshot() ?? EMPTY,
+    getLive: () => binding.face()?.getLive() ?? EMPTY,
     subscribe(listener) {
       listeners.add(listener)
-      if (listeners.size === 1 && face !== undefined) {
-        stopFace = face.subscribe(sync)
-        sync()
-      }
+      if (listeners.size === 1) binding.joined()
       return () => {
         listeners.delete(listener)
-        if (listeners.size === 0) {
-          stopFace?.()
-          stopFace = undefined
-        }
+        if (listeners.size === 0) binding.left()
       }
     },
     watch(ids) {
-      face?.watch(ids)
+      binding.face()?.watch(ids)
     },
   }
 }

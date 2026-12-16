@@ -5,8 +5,8 @@
  * lines after and folded, the cells no line owns in one trailing section — and the ledger is read
  * whole: which line the map's lens seats is the map's own business, and the walk back here from a
  * scoped map must still find every line and leave no scope to clear. Which sections there are, what
- * each holds and how each stands by default is the reading's (`detail-groups.ts`); this file only
- * draws it. A row
+ * each holds and how each stands by default is the model's list reading (`detailGroupsOf`); this file
+ * only draws it. A row
  * carries the cell's readings (its mark, its title, the moment it speaks of, the lines it belongs
  * to, its gate, what it still owes) and the two presses it can answer: the session the cell was
  * born in, and a fresh session for a cell that may start.
@@ -26,7 +26,7 @@ import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 import { gateWord, NODE_WORDS, rowTitle, stampOf, timeOf, unit } from './words.ts'
 import { lineName, nodeName, nodeHover } from './nodes.ts'
-import { detailGroupsOf, type DetailGroup } from './detail-groups.ts'
+import { detailGroupsOf, type DetailGroup } from '../model/index.ts'
 import { CellRow, FoldSection, useRowPress } from './widgets.tsx'
 import { DepsChip, FaultChip, GateChip, OwnerTag, SourceChip, StateMark } from './marks.tsx'
 import type { NodeGo } from './map.tsx'

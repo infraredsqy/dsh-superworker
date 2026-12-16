@@ -17,6 +17,7 @@ import { CONDUCT_SKILL, ROUTE_SKILL } from './constants.ts'
 import { useT } from './locale.ts'
 import { presetSwitchHasCost } from './preset-picker.tsx'
 import { UsageNoticeStage, type PanelHost } from './notice.tsx'
+import { useDismiss } from './widgets.tsx'
 import {
   TourSceneCurrent,
   TourSceneGo,
@@ -67,18 +68,11 @@ export function TourDialog(props: {
     next.current?.focus()
   }, [])
 
-  React.useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        onSkip()
-        return
-      }
-      if (event.key === 'ArrowRight') go(nav.step + 1)
-      else if (event.key === 'ArrowLeft') go(nav.step - 1)
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [go, nav.step, onSkip])
+  const onArrow = React.useCallback((event: KeyboardEvent): void => {
+    if (event.key === 'ArrowRight') go(nav.step + 1)
+    else if (event.key === 'ArrowLeft') go(nav.step - 1)
+  }, [go, nav.step])
+  useDismiss(true, null, onSkip, { onKey: onArrow })
 
   const sceneState = (index: number): SceneState => {
     if (index === nav.step) return 'on'

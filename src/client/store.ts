@@ -120,3 +120,65 @@ export function upstreamBinding(): UpstreamBinding {
     },
   }
 }
+
+/** The adopt/subscribe-count half every late-service forwarder shares (see {@link forwardLateService}). */
+export interface LateService<F> {
+  /** The service in hand; `undefined` until one has been adopted. */
+  face(): F | undefined
+  /** Hand it the service (or a replacement): the previous upstream join comes down, a watched one goes back up, and one sync goes out either way. */
+  adopt(found: F | undefined): void
+  /** The first subscriber's move: join the upstream and tell the reader what it holds right now. */
+  joined(): void
+  /** The last detach's move: take the upstream join down, so this layer holds no hanging subscription. */
+  left(): void
+}
+
+/**
+ * The one late-service forwarding skeleton: a service some deployments stand up only after this
+ * layer is already running. The forwarder adopts the service once (or whenever it arrives), keeps
+ * its unsubscribe hanging, joins the upstream only while somebody watches — the first subscriber
+ * attaches it, the last detach takes it down — and until then serves its own stable empty reading,
+ * then one sync so the readers re-read. The workspace list's and the session windows' forwards
+ * were the same forty lines written twice; each now states only its probe, its wait, and what one
+ * sync means.
+ */
+export function forwardLateService<F>(options: {
+  /** Probe the context for the service once, at setup. */
+  readonly probe: () => F | undefined
+  /** The context's own wait: it calls back with the owner once the service arrives late. */
+  readonly wait: (adopt: (found: F | undefined) => void) => void
+  /** Whether anyone is watching right now — a store's `watching`, a listener set's size. */
+  readonly watching: () => boolean
+  /** Subscribe to the service in hand; returns its unsubscribe. */
+  readonly attach: (face: F) => () => void
+  /** One sync, handed the service just adopted or joined: tell the readers what it holds. */
+  readonly sync: (face: F) => void
+}): LateService<F> {
+  let face: F | undefined
+  let stopFace: (() => void) | undefined
+  const adopt = (found: F | undefined): void => {
+    if (found === undefined || found === face) return
+    stopFace?.()
+    stopFace = undefined
+    face = found
+    if (options.watching()) stopFace = options.attach(found)
+    options.sync(found)
+  }
+  const probed = options.probe()
+  if (probed !== undefined) adopt(probed)
+  if (face === undefined) options.wait(adopt)
+  return {
+    face: () => face,
+    adopt,
+    joined() {
+      const held = face
+      if (held === undefined) return
+      stopFace = options.attach(held)
+      options.sync(held)
+    },
+    left() {
+      stopFace?.()
+      stopFace = undefined
+    },
+  }
+}

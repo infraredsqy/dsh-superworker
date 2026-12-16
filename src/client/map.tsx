@@ -3,8 +3,8 @@
  *
  * The reading comes in from the shell; this file holds only what a reader does with it — which lens
  * the page stands on, which card is in focus, and where the camera stands. Which cells are in scope
- * is decided once by the lens (`lensNodesOf` in `map-layout.ts`), the same answer the lens control
- * prints, and the placement and camera arithmetic live there too. What stands here is the
+ * is decided once by the lens (the model layer's lens readings), the same answer the lens control
+ * prints, and the placement and camera arithmetic live in `map-layout.ts`. What stands here is the
  * interaction: a wheel — or two fingers pinched — zooms, a drag pans, a press on a card moves the
  * focus, and a press on the card already in focus goes to that card's session.
  */
@@ -18,12 +18,9 @@ import {
   CARD_W,
   CARD_H,
   LENS_BASES,
-  behindOf,
   emphasisOf,
   fitView,
   focusView,
-  lensNodesOf,
-  lensRowsOf,
   lodOf,
   panView,
   place,
@@ -31,10 +28,10 @@ import {
   rubberView,
   wirePathThrough,
   zoomAt,
-  type LensBase,
   type Size,
   type View,
 } from './map-layout.ts'
+import { behindOf, lensNodesOf, lensRowsOf, type LensBase } from '../model/index.ts'
 import { FaultChip, GateChip, OwnerTag, runningTitle, SourceChip, StrandedMark } from './marks.tsx'
 import { lineHover, lineName, nodeHover, nodeName } from './nodes.ts'
 import type { JumpTarget } from './spark-jump.ts'
@@ -157,9 +154,9 @@ export function MapBody(props: {
   const [lensOpen, setLensOpen] = React.useState(false)
 
   const scope = props.scope
-  /* The drawn cells: the lens answers once, in `map-layout.ts` — a picked line's own cells, the
-   * record whole, or the recent work — so the drawing and the lens control's rows are projections of
-   * one answer and never two readings. */
+  /* The drawn cells: the lens answers once, in the model's lens readings — a picked line's own
+   * cells, the record whole, or the recent work — so the drawing and the lens control's rows are
+   * projections of one answer and never two readings. */
   const drawn = React.useMemo(
     () => (props.project === null ? [] : lensNodesOf(props.project, props.lens, scope)),
     [props.project, props.lens, scope],

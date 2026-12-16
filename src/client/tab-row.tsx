@@ -18,6 +18,7 @@ import { useT } from './locale.ts'
 import type { ViewId } from './prefs.ts'
 import { AUX_VIEW_IDS, VIEW_WORDS } from './prefs.ts'
 import { unpinnedViews } from './tabs.ts'
+import { DoorButton, useDismiss } from './widgets.tsx'
 
 /** Which half of the target a drop landed on. */
 export type DropSide = 'before' | 'after'
@@ -41,29 +42,23 @@ export interface TabRowProps {
  * The configuration door: one glyph standing at the header's right end.
  *
  * It is a gear because the word would take a place in the row a working view could have. It keeps
- * `aria-pressed` rather than `aria-selected`: it is not one of the row's stops, and it is lit only
- * while the page it opens is the one standing.
+ * the settings page's own gear drawing: the geometry of DSH's own settings glyph, so the header's
+ * gear and the settings page's gear read as one drawing rather than two lookalikes.
  */
 export function SettingsDoor(props: {
   readonly active: boolean
   readonly onPress: () => void
 }): React.ReactElement {
   const t = useT()
-  const word = t('common.settings')
   return (
-    <button
-      type="button"
-      className="superworker-gear"
+    <DoorButton
       id="superworker-settings-door"
-      aria-label={word}
-      title={word}
-      aria-pressed={props.active}
-      aria-controls="pane-config"
-      onClick={props.onPress}
+      word={t('common.settings')}
+      active={props.active}
+      onPress={props.onPress}
+      controls="pane-config"
     >
-      {/* A ring with the cog's own toothed profile, drawn in the current ink: the geometry of DSH's
-       * own settings glyph (`settings-outline`, 16 box, medium weight), so the header's gear and the
-       * settings page's gear read as one drawing rather than two lookalikes. */}
+      {/* A ring with the cog's own toothed profile, drawn in the current ink. */}
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" strokeWidth="1.3">
         <path
           d="M8 9.75012C8.9665 9.75012 9.75 8.96662 9.75 8.00012C9.75 7.03362 8.9665 6.25012 8 6.25012C7.0335 6.25012 6.25 7.03362 6.25 8.00012C6.25 8.96662 7.0335 9.75012 8 9.75012Z"
@@ -75,7 +70,7 @@ export function SettingsDoor(props: {
           strokeMiterlimit="10"
         />
       </svg>
-    </button>
+    </DoorButton>
   )
 }
 
@@ -130,26 +125,18 @@ export function TabRow(props: TabRowProps): React.ReactElement {
     if (waiting.length === 0) setOpen(false)
   }, [waiting.length])
 
-  React.useEffect(() => {
-    if (!open) return undefined
-    const away = (event: Event): void => {
-      if (event.target instanceof Node && moreRef.current?.contains(event.target)) return
-      setOpen(false)
-    }
-    const key = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      /* Escape is the keyboard reader's own way out of the menu: the item they were standing on is
-       * about to be removed by the fold, so the press hands them back the trigger it opened with. */
+  const closeMenu = React.useCallback((): void => setOpen(false), [])
+  const menuInside = React.useCallback(
+    (target: EventTarget | null): boolean => target instanceof Node && moreRef.current?.contains(target) === true,
+    [],
+  )
+  useDismiss(open, menuInside, closeMenu, {
+    /* Escape is the keyboard reader's own way out of the menu: the item they were standing on is
+     * about to be removed by the fold, so the press hands them back the trigger it opened with. */
+    onEscape: (event) => {
       if (moreRef.current?.contains(event.target as Node | null) === true) handBack.current = true
-      setOpen(false)
-    }
-    document.addEventListener('pointerdown', away)
-    document.addEventListener('keydown', key)
-    return () => {
-      document.removeEventListener('pointerdown', away)
-      document.removeEventListener('keydown', key)
-    }
-  }, [open])
+    },
+  })
 
   /* The hand-back itself, run after the fold has taken the menu's items off the page: focus on a node
    * that no longer exists is focus on nothing, and the reader is left with no place in the row. One

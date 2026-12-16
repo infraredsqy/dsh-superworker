@@ -35,6 +35,7 @@ import { writeToNote } from './outcome.ts'
 import type { PanelPort } from './data.ts'
 import { NO_WORKSPACES, workspaceOf, type WorkspaceSource } from './workspaces.ts'
 import { NO_WINDOWS, type SessionWindows } from './session-events.ts'
+import { knownByIdOf } from './sessions-view.ts'
 import { READING_CAPACITY } from './overview-geom.ts'
 import { OverviewPane, type WindowGo } from './overview.tsx'
 import { OverviewEmptyStage } from './overview-empty.tsx'
@@ -121,6 +122,11 @@ const NO_CLAIMS: Readonly<Record<string, string>> = Object.freeze({})
 const NO_TICKETS: Readonly<Record<string, string>> = Object.freeze({})
 
 const NO_SESSIONS: ReadonlySet<string> = new Set<string>()
+
+/* The consult doors: the port's own method names, which are also the whole difference between the
+ * four callbacks — one consult hand, one argument shape, four endpoints. */
+const CONSULT_HANDS = ['consultMigration', 'consultRoute', 'consultConduct', 'consultUnassigned'] as const
+type ConsultHand = (typeof CONSULT_HANDS)[number]
 
 /**
  * How far one reading has got, widened with this shell's own phase. Which words a failure reads as is
@@ -284,9 +290,16 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * can see it, and it travels with the document. The door is this screen's own state: the reader
    * asking to look at the guide again is not a fact to remember after the look. */
   const [coreGuideVersion, setCoreGuideVersion] = usePreference<number>(guideVersionOf(stored, CORE_GUIDE_ID))
-  const [guideDoor, setGuideDoor] = React.useState(false)
-  const [noticeOpen, setNoticeOpen] = React.useState(false)
-  const [updateOpen, setUpdateOpen] = React.useState(false)
+  /* The three doors at the header's right end are exclusive: opening one folds the other two. One
+   * state names the door standing open — a press writes it once here, so the three doors' onPress
+   * rows are one word each instead of three copies of the same flip-and-close-two. */
+  const [openDoor, setOpenDoor] = React.useState<'update' | 'notice' | 'guide' | null>(null)
+  const pressDoor = React.useCallback((door: 'update' | 'notice' | 'guide'): void => {
+    setOpenDoor((held) => (held === door ? null : door))
+  }, [])
+  const guideDoor = openDoor === 'guide'
+  const noticeOpen = openDoor === 'notice'
+  const updateOpen = openDoor === 'update'
   const [dismissedVersion, setDismissedVersion] = React.useState<string | null>(() => readDismissedUpdateVersion())
   const updateSource = props.pluginUpdate ?? NO_PLUGIN_UPDATE
   const updateSnapshot = React.useSyncExternalStore(
@@ -449,15 +462,14 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   )
 
   /* The conversations this machine's own session list holds: the only ones any judgement about a
-     dead claim may speak for. The record is one file tree several machines can read at once (a shared
-     workspace), so a claim on it can belong to a worker this process never opened — and the roster
-     behind `alive` lists live agents here, which would call every one of those a dead claim. Absent a
-     snapshot the set is empty and nothing is judged: a warning this machine cannot prove is the
-     cheaper mistake, next to a sentence telling the reader to drop a live worker's claim. */
-  const knownHere = React.useMemo((): ReadonlySet<string> => {
-    const held = (props.sessions ?? {}) as OverviewSnapshot
-    return new Set(Object.keys(held.byId ?? {}))
-  }, [props.sessions])
+      dead claim may speak for. The record is one file tree several machines can read at once (a shared
+      workspace), so a claim on it can belong to a worker this process never opened — and the roster
+      behind `alive` lists live agents here, which would call every one of those a dead claim. Absent a
+      snapshot the set is empty and nothing is judged: a warning this machine cannot prove is the
+      cheaper mistake, next to a sentence telling the reader to drop a live worker's claim. The
+      snapshot's shape is read in exactly one place, the projection layer (`sessions-view.ts`): the
+      stranded roster is its `byId` half, the card admission its union. */
+  const knownHere = React.useMemo(() => knownByIdOf(props.sessions), [props.sessions])
 
   /* The stranded dispatches, judged once per reading: claim on disk, the cell still held, and the
      session its note names absent from this host's live agents — among the sessions this machine
@@ -668,25 +680,21 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     void writeToNote(() => opened, { note: (next) => setNote(next) }).finally(() => setConsulting(false))
   }, [consulting, openSession])
 
-  const consultMigration = React.useCallback(() => {
-    consult(() => port.consultMigration(sessionId ?? '', workspaceRoot))
-  }, [consult, port, sessionId, workspaceRoot])
-
   /* The standing corner's two doors, each a bare skill invocation for a first word: the graph's and
    * the line's own sessions. What the session then asks — whether the graph needs drawing, which
    * line to drive — is the skill's own opening conversation, so neither door carries a reading of
    * the record; the one judgment behind them is `runnable`, below, and it only greys a door. */
-  const consultRoute = React.useCallback(() => {
-    consult(() => port.consultRoute(sessionId ?? '', workspaceRoot))
+  const consulters = React.useMemo((): Record<ConsultHand, () => void> => {
+    const hands = {} as Record<ConsultHand, () => void>
+    for (const hand of CONSULT_HANDS) {
+      hands[hand] = () => consult(() => port[hand](sessionId ?? '', workspaceRoot))
+    }
+    return hands
   }, [consult, port, sessionId, workspaceRoot])
-
-  const consultConduct = React.useCallback(() => {
-    consult(() => port.consultConduct(sessionId ?? '', workspaceRoot))
-  }, [consult, port, sessionId, workspaceRoot])
-
-  const consultUnassigned = React.useCallback(() => {
-    consult(() => port.consultUnassigned(sessionId ?? '', workspaceRoot))
-  }, [consult, port, sessionId, workspaceRoot])
+  const consultMigration = consulters.consultMigration
+  const consultRoute = consulters.consultRoute
+  const consultConduct = consulters.consultConduct
+  const consultUnassigned = consulters.consultUnassigned
 
   /* Whether the record still holds a node that could ever be worked: any cell not yet delivered and
    * not shelved out of the game. It is the line door's light, and nothing more — which line to
@@ -783,7 +791,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     : rawUpdateNotice
 
   const closeGuide = React.useCallback(() => {
-    setGuideDoor(false)
+    setOpenDoor(null)
     setCoreGuideVersion(CORE_GUIDE_VERSION)
     clearLegacyGuideSeen()
     /* Only a writable document remembers the answer; on any other seat it lives on this screen alone. */
@@ -982,17 +990,8 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           <UpdateDoor
             notice={updateNotice}
             open={updateOpen}
-            onToggle={() => {
-              setUpdateOpen((open) => {
-                const next = !open
-                if (next) {
-                  setGuideDoor(false)
-                  setNoticeOpen(false)
-                }
-                return next
-              })
-            }}
-            onClose={() => setUpdateOpen(false)}
+            onToggle={() => pressDoor('update')}
+            onClose={() => setOpenDoor(null)}
             onDismiss={(version) => {
               writeDismissedUpdateVersion(version)
               setDismissedVersion(version)
@@ -1001,29 +1000,11 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
           />
           <NoticeDoor
             active={noticeOpen}
-            onPress={() => {
-              setNoticeOpen((open) => {
-                const next = !open
-                if (next) {
-                  setGuideDoor(false)
-                  setUpdateOpen(false)
-                }
-                return next
-              })
-            }}
+            onPress={() => pressDoor('notice')}
           />
           <GuideDoor
             active={guideOpen}
-            onPress={() => {
-              setGuideDoor((open) => {
-                const next = !open
-                if (next) {
-                  setNoticeOpen(false)
-                  setUpdateOpen(false)
-                }
-                return next
-              })
-            }}
+            onPress={() => pressDoor('guide')}
           />
           {props.includeGlobalSettings === true || ((nothing === null || noRecord) && legacy === null) ? (
             <SettingsDoor active={effectiveTab === 'config'} onPress={pressSettings} />
@@ -1201,7 +1182,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       ) : null}
 
       {noticeOpen ? (
-        <UsageNoticeDialog host={host} onClose={() => setNoticeOpen(false)} />
+        <UsageNoticeDialog host={host} onClose={() => setOpenDoor((held) => (held === 'notice' ? null : held))} />
       ) : null}
 
       {deleting === null ? null : (

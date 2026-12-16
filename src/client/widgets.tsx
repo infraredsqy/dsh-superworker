@@ -1,12 +1,14 @@
 /**
  * The widgets shared by the client's panes: a movable split, a foldable section, a count pill, a
- * modal shell, a commit-style input, and the pane shell every view stands in — with the crash
- * guard (`pane-boundary.tsx`) wired into that shell, so a pane's body always draws behind it.
+ * modal shell, a commit-style input, the header door every standing door is drawn through, and the
+ * pane shell every view stands in — with the crash guard (`pane-boundary.tsx`) wired into that
+ * shell, so a pane's body always draws behind it.
  *
  * Each exists only once: the drag measurement differs in three places, but draggable + keyboard +
  * double-click-to-default is written down in one way; the modal's overlay, Escape, and focus all
- * come from one place, with each pane contributing only its body; and the pane shell's tab wiring
- * and "no record yet" sentence are stated once for the six views.
+ * come from one place, with each pane contributing only its body; every popup's document-level
+ * dismissal road (`useDismiss`) and every header door's face (`DoorButton`) are written here; and
+ * the pane shell's tab wiring and "no record yet" sentence are stated once for the six views.
  */
 import * as React from 'react'
 import { UNLIMITED_VALUE } from './config-rows.ts'
@@ -490,12 +492,115 @@ export function Pill(props: { readonly cls: string; readonly n: number; readonly
   )
 }
 
+/** What a floating surface adds to the shared dismissal road, when it differs from the default. */
+export interface DismissOptions {
+  /** Escape folds the surface too; `true` when absent. */
+  readonly escape?: boolean
+  /** A press outside the surface folds it; `true` when absent. `false` for a masked dialog, whose
+   * overlay click is its own road and whose `isInside` is therefore `null`. */
+  readonly away?: boolean
+  /** Anything that moves the page under a surface pinned to a measured viewport box folds it too. */
+  readonly onScroll?: boolean
+  /** Runs before the fold an Escape asked for: the menu that hands focus back to its trigger decides here. */
+  readonly onEscape?: (event: KeyboardEvent) => void
+  /** The surface's own other keys, riding the same keydown road (the tour's arrows beside Escape). */
+  readonly onKey?: (event: KeyboardEvent) => void
+}
+
+/**
+ * The one document-level dismissal road a floating surface rides: a pointer press outside the
+ * surface folds it, Escape folds it, and — when the surface is pinned to a measured box — anything
+ * that moves the page under it folds it as well. Every popup once wrote this registration and its
+ * cleanup by hand; a surface now declares only whether a target is its own (`isInside`, `null` when
+ * it has no outside), how to fold (`onClose`), and which of the defaults it departs from.
+ *
+ * The listeners live only while the surface stands (`open`), so a folded one costs nothing.
+ */
+export function useDismiss(
+  open: boolean,
+  isInside: ((target: EventTarget | null) => boolean) | null,
+  onClose: () => void,
+  options: DismissOptions = {},
+): void {
+  const escape = options.escape ?? true
+  const away = options.away ?? isInside !== null
+  const onScroll = options.onScroll ?? false
+  const { onEscape, onKey } = options
+  React.useEffect(() => {
+    if (!open) return undefined
+    const inside = (event: Event): boolean => isInside !== null && isInside(event.target)
+    const onPointer = away
+      ? (event: PointerEvent): void => { if (!inside(event)) onClose() }
+      : undefined
+    const key = escape || onKey !== undefined
+      ? (event: KeyboardEvent): void => {
+        if (event.key !== 'Escape') {
+          onKey?.(event)
+          return
+        }
+        onEscape?.(event)
+        if (escape) onClose()
+      }
+      : undefined
+    const moved = onScroll
+      ? (event: Event): void => { if (!inside(event)) onClose() }
+      : undefined
+    if (onPointer !== undefined) document.addEventListener('pointerdown', onPointer)
+    if (key !== undefined) document.addEventListener('keydown', key)
+    if (moved !== undefined) {
+      document.addEventListener('scroll', moved, true)
+      window.addEventListener('resize', moved)
+    }
+    return () => {
+      if (onPointer !== undefined) document.removeEventListener('pointerdown', onPointer)
+      if (key !== undefined) document.removeEventListener('keydown', key)
+      if (moved !== undefined) {
+        document.removeEventListener('scroll', moved, true)
+        window.removeEventListener('resize', moved)
+      }
+    }
+  }, [open, isInside, onClose, escape, away, onScroll, onEscape, onKey])
+}
+
+/**
+ * One header door: the round button every standing door at the header's right end is drawn
+ * through — its accessible name and hover word, the lit mark (`aria-pressed` rather than
+ * `aria-selected`: a door is not one of the tab row's stops), and the 16-box glyph in the current
+ * ink. Each door brings only its own id, word and icon; the face is written here once, so changing
+ * a door's means changing one file.
+ */
+export function DoorButton(props: {
+  /** The door's own id on the page: the tour and the tests knock on it by name. */
+  readonly id: string
+  /** The door's name, heard by a screen reader and shown on hover. */
+  readonly word: string
+  /** Lit while the page this door opens is the one standing. */
+  readonly active: boolean
+  readonly onPress: () => void
+  /** The region the door opens (`aria-controls`), when it opens a region of this page. */
+  readonly controls?: string | undefined
+  /** The door's glyph: a 16-box svg drawn in the current ink. */
+  readonly children: React.ReactNode
+}): React.ReactElement {
+  return (
+    <button
+      type="button"
+      className="superworker-gear"
+      id={props.id}
+      aria-label={props.word}
+      title={props.word}
+      aria-pressed={props.active}
+      aria-controls={props.controls}
+      onClick={props.onPress}
+    >
+      {props.children}
+    </button>
+  )
+}
+
 /**
  * A modal shell: one click on the overlay closes it, Escape closes it, and focus moves to the
  * shell on the mount beat.
- *
- * The listener's dependencies are narrowed to the single `onClose` value, instead of re-mounting
- * the whole props bundle on every render.
  */
 export function ModalShell(props: {
   /** The title row's id: the dialog reports its name by it. */
@@ -516,12 +621,8 @@ export function ModalShell(props: {
   const t = useT()
   const { onClose } = props
   const panel = React.useRef<HTMLDivElement | null>(null)
-  React.useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose() }
-    panel.current?.focus()
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  React.useEffect(() => { panel.current?.focus() }, [])
+  useDismiss(true, null, onClose)
   return (
     <div className="superworker-modal" onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
       <div
@@ -880,32 +981,11 @@ export function LensControl(props: {
    * under it — a scroll in any scroller, a window resize — folds it, because the box it was measured
    * from no longer says where the pill is. A scroll inside the list itself is the list's own and
    * stands, the same guard the outside-press keeps. */
-  React.useEffect(() => {
-    if (!props.open) return undefined
-    const inside = (event: Event): boolean => {
-      const element = event.target as Element | null
-      return element !== null && typeof element.closest === 'function' && element.closest('.superworker-lens') !== null
-    }
-    const away = (event: Event): void => { if (!inside(event)) props.onToggle() }
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') props.onToggle() }
-    const moved = fixed
-      ? (event: Event): void => { if (!inside(event)) props.onToggle() }
-      : undefined
-    document.addEventListener('pointerdown', away)
-    document.addEventListener('keydown', onKey)
-    if (moved !== undefined) {
-      document.addEventListener('scroll', moved, true)
-      window.addEventListener('resize', moved)
-    }
-    return () => {
-      document.removeEventListener('pointerdown', away)
-      document.removeEventListener('keydown', onKey)
-      if (moved !== undefined) {
-        document.removeEventListener('scroll', moved, true)
-        window.removeEventListener('resize', moved)
-      }
-    }
-  }, [props.open, props.onToggle, fixed])
+  const listInside = React.useCallback((target: EventTarget | null): boolean => {
+    const element = target as Element | null
+    return element !== null && typeof element.closest === 'function' && element.closest('.superworker-lens') !== null
+  }, [])
+  useDismiss(props.open, listInside, props.onToggle, { onScroll: fixed })
   /* The list's rows: a new group word opens a labelled group, and a group that has rows above it
    * takes the separator first — one list, read top to bottom, the labels riding where the reading
    * changes. */

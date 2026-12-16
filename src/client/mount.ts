@@ -22,7 +22,7 @@ import { injectAt, report, serveOn, type SlotsService } from './context.ts'
 import { serviceAt } from './data.ts'
 import { localeOf, LOCALE_NS } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
-import { createStore } from './store.ts'
+import { createStore, forwardLateService } from './store.ts'
 import { NO_WORKSPACES, workspacesAt, type WorkspaceSnapshot, type WorkspaceSource } from './workspaces.ts'
 
 /** The sidebar row's position: "plugins" is 0, "schedule" is 10; this tier sits right below plugins. */
@@ -90,42 +90,31 @@ export function createSessionNav(ctx: unknown): SessionNav {
  * @param ctx - The browser-half plugin context.
  */
 export function createWorkspaceNav(ctx: unknown): WorkspaceSource {
-  let face: WorkspaceSource | undefined
-  let stopFace: (() => void) | undefined
   /* The same store skeleton the panel's own ports stand on (`store.ts`): the forwarding only differs
-     in what it holds — the list currently in hand, replaced when the service changes hands. With no
-     listeners the upstream join is not taken, so after the panel unmounts this layer does not keep
-     someone else's subscription hanging. */
+      in what it holds — the list currently in hand, replaced when the service changes hands. With no
+      listeners the upstream join is not taken, so after the panel unmounts this layer does not keep
+      someone else's subscription hanging. */
   const store = createStore<WorkspaceSnapshot>(NO_WORKSPACES.getSnapshot())
-  const sync = (): void => {
-    store.put(face?.getSnapshot() ?? NO_WORKSPACES.getSnapshot())
+  const sync = (face: WorkspaceSource): void => {
+    store.put(face.getSnapshot() ?? NO_WORKSPACES.getSnapshot())
   }
-  const adopt = (found: WorkspaceSource | undefined): void => {
-    if (found === undefined || found === face) return
-    stopFace?.()
-    stopFace = undefined
-    face = found
-    if (store.watching > 0) stopFace = found.subscribe(sync)
-    sync()
-  }
-  adopt(workspacesAt(ctx))
-  if (face === undefined) {
-    injectAt(ctx, ['workspaces'], 'the workspace list did not attach', (owner) => { adopt(workspacesAt(owner)) })
-  }
+  const binding = forwardLateService<WorkspaceSource>({
+    probe: () => workspacesAt(ctx),
+    wait: (adopt) => {
+      injectAt(ctx, ['workspaces'], 'the workspace list did not attach', (owner) => { adopt(workspacesAt(owner)) })
+    },
+    watching: () => store.watching > 0,
+    attach: (face) => face.subscribe(() => sync(face)),
+    sync,
+  })
   return {
     getSnapshot: store.getSnapshot,
     subscribe(listener) {
       const off = store.subscribe(listener)
-      if (store.watching === 1 && face !== undefined) {
-        stopFace = face.subscribe(sync)
-        sync()
-      }
+      if (store.watching === 1) binding.joined()
       return () => {
         off()
-        if (store.watching === 0) {
-          stopFace?.()
-          stopFace = undefined
-        }
+        if (store.watching === 0) binding.left()
       }
     },
   }

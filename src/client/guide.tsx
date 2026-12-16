@@ -17,6 +17,7 @@
 import * as React from 'react'
 import { useT } from './locale.ts'
 import { safeStorage } from './storage.ts'
+import { DoorButton } from './widgets.tsx'
 
 /** The key an older version kept the quick start's "seen" flag under, before the settings document held it. */
 const LEGACY_SEEN_KEY = 'dsh-superworker.guide.seen'
@@ -58,16 +59,12 @@ export function GuideDoor(props: {
   readonly onPress: () => void
 }): React.ReactElement {
   const t = useT()
-  const word = t('guide.door')
   return (
-    <button
-      type="button"
-      className="superworker-gear"
+    <DoorButton
       id="superworker-guide-door"
-      aria-label={word}
-      title={word}
-      aria-pressed={props.active}
-      onClick={props.onPress}
+      word={t('guide.door')}
+      active={props.active}
+      onPress={props.onPress}
     >
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" strokeWidth="1.3">
         <circle cx="8" cy="8" r="6.1" stroke="currentColor" />
@@ -78,6 +75,6 @@ export function GuideDoor(props: {
         />
         <circle cx="8" cy="11.7" r="0.65" fill="currentColor" />
       </svg>
-    </button>
+    </DoorButton>
   )
 }

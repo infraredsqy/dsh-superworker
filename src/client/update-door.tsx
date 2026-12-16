@@ -8,6 +8,7 @@ import {
   formatRequirementSummary,
   type PluginUpdateNotice,
 } from './plugin-update.ts'
+import { useDismiss } from './widgets.tsx'
 
 export interface UpdateDoorProps {
   readonly notice: PluginUpdateNotice
@@ -22,24 +23,11 @@ export function UpdateDoor(props: UpdateDoorProps): React.ReactElement | null {
   const t = useT()
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   const { notice, open, onClose } = props
-
-  React.useEffect(() => {
-    if (!open) return
-    const onPointerDown = (event: PointerEvent): void => {
-      const target = event.target as Node | null
-      if (target !== null && rootRef.current?.contains(target) === true) return
-      onClose()
-    }
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open, onClose])
+  const inside = React.useCallback(
+    (target: EventTarget | null): boolean => target instanceof Node && rootRef.current?.contains(target) === true,
+    [],
+  )
+  useDismiss(open, inside, onClose)
 
   if (notice.kind === 'none') return null
 

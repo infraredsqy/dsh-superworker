@@ -14,6 +14,7 @@
  * invisible and untouchable), so a draft a reader folded away is still there when they come back.
  */
 import * as React from 'react'
+import { useDismiss } from './widgets.tsx'
 
 export function LaunchCorner(props: {
   /** The fold disc's own name, heard by a reader arriving by keyboard. */
@@ -29,15 +30,11 @@ export function LaunchCorner(props: {
   const [open, setOpen] = React.useState(false)
   const root = React.useRef<HTMLDivElement | null>(null)
   const close = React.useCallback(() => setOpen(false), [])
-  React.useEffect(() => {
-    if (!open) return
-    const onPointer = (event: PointerEvent): void => {
-      if (event.target instanceof Node && root.current?.contains(event.target)) return
-      setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointer)
-    return () => document.removeEventListener('pointerdown', onPointer)
-  }, [open])
+  const inside = React.useCallback(
+    (target: EventTarget | null): boolean => target instanceof Node && root.current?.contains(target) === true,
+    [],
+  )
+  useDismiss(open, inside, close, { escape: false })
   return (
     <div ref={root} className={`superworker-ofab${open ? ' is-open' : ''}`}>
       {props.children(close, open)}

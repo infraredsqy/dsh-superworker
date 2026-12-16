@@ -6,6 +6,7 @@ import * as React from 'react'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 import type { SceneState } from './tour-scenes.tsx'
+import { DoorButton, useDismiss } from './widgets.tsx'
 
 export type PanelHost = 'dsh' | 'antigravity'
 
@@ -53,23 +54,19 @@ export function NoticeDoor(props: {
   readonly onPress: () => void
 }): React.ReactElement {
   const t = useT()
-  const word = t('notice.door')
   return (
-    <button
-      type="button"
-      className="superworker-gear"
+    <DoorButton
       id="superworker-notice-door"
-      aria-label={word}
-      title={word}
-      aria-pressed={props.active}
-      onClick={props.onPress}
+      word={t('notice.door')}
+      active={props.active}
+      onPress={props.onPress}
     >
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" strokeWidth="1.3">
         <circle cx="8" cy="8" r="6.1" stroke="currentColor" />
         <path d="M8 7.4v4.1" stroke="currentColor" strokeLinecap="round" />
         <circle cx="8" cy="4.9" r="0.7" fill="currentColor" />
       </svg>
-    </button>
+    </DoorButton>
   )
 }
 
@@ -119,14 +116,9 @@ export function UsageNoticeDialog(props: {
   React.useEffect(() => {
     closeRef.current?.focus()
   }, [])
-
-  React.useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
+  /* The masked dialog's overlay click is its own road (a press on the mask, not outside a
+   * surface), so there is no `isInside`: Escape is the shared road's whole part here. */
+  useDismiss(true, null, onClose)
 
   return (
     <div
