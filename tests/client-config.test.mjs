@@ -36,9 +36,9 @@ import {
   routesOfferableFor,
   rowWords,
   UNLIMITED_VALUE,
-} from '../src/client/config-rows.ts'
-import { createLocalePort } from '../src/client/locale.ts'
-import { presetStandingWords } from '../src/client/words.ts'
+} from '../src/client/shared/config-rows.ts'
+import { createLocalePort } from '../src/client/seams/locale.ts'
+import { presetStandingWords } from '../src/client/shared/words.ts'
 
 /** The zh translator the panel itself stands on before any language service attaches: the words a reader actually sees. */
 const t = createLocalePort().getSnapshot().t

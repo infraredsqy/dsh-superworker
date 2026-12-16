@@ -2,7 +2,7 @@
  * hover shows "full name · short handle" and does not repeat the name when it already equals
  * the handle, and a name cut to a place's own width is cut the same way everywhere.
  *
- * These literals live in src/client/nodes.ts — pure functions, loadable in Node; how a card
+ * These literals live in src/client/shared/nodes.ts — pure functions, loadable in Node; how a card
  * and a row pair the name with the handle is a rendering concern, walked by hand,
  * while this file locks the criteria themselves: the long/short bounds of truncation, missing vs
  * empty-string titles, both hover outcomes, and the one cut-with-ellipsis spelling.
@@ -11,7 +11,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { shortId, nameWithin, nodeName, nodeHover } from '../src/client/nodes.ts'
+import { shortId, nameWithin, nodeName, nodeHover } from '../src/client/shared/nodes.ts'
 
 function aNode(id, title) {
   return { id, title }

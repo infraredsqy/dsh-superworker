@@ -14,7 +14,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readSparks } from '../src/model/index.ts'
-import { hasClosedSparks, hiddenSparkCount, visibleSparkRows } from '../src/client/spark-rows.ts'
+import { hasClosedSparks, hiddenSparkCount, visibleSparkRows } from '../src/client/views/spark-rows.ts'
 import { AT, spark } from './helpers/record-fixtures.mjs'
 
 const POOL = readSparks(Object.fromEntries([

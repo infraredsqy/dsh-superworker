@@ -17,16 +17,16 @@
  */
 import * as React from 'react'
 import { createRoot } from 'react-dom/client'
-import { SuperworkerPanel, type PanelProps } from './panel.tsx'
-import { LocaleProvider, type LocaleSource } from './locale.ts'
+import { SuperworkerPanel, type PanelProps } from './views/panel.tsx'
+import { LocaleProvider, type LocaleSource } from './seams/locale.ts'
 
 /* ---- the component and the mount hand ---- */
 
-export { SuperworkerPanel } from './panel.tsx'
-export type { PanelProps } from './panel.tsx'
-export type { PanelHost } from './notice.tsx'
-export { SettingsSection } from './settings.tsx'
-export type { SettingsSectionProps } from './settings.tsx'
+export { SuperworkerPanel } from './views/panel.tsx'
+export type { PanelProps } from './views/panel.tsx'
+export type { PanelHost } from './views/notice.tsx'
+export { SettingsSection } from './views/settings.tsx'
+export type { SettingsSectionProps } from './views/settings.tsx'
 
 /** What a mount call takes: the panel's own props, a container to draw into, and the language source when the host owns one. */
 export interface SuperworkerPanelMount extends PanelProps {
@@ -63,7 +63,7 @@ export function mountSuperworkerPanel(mount: SuperworkerPanelMount): PanelHandle
 /* ---- the seams a host fills in ---- */
 
 /** The port: every reading the panel draws arrives through it, every write goes back over it. */
-export type { PanelPort, WriteVerb } from './data.ts'
+export type { PanelPort, WriteVerb } from './seams/data.ts'
 
 /** The record shapes one frame carries, and the settings and session readings beside them. */
 export type { SuperworkerFrame, SuperworkerReading } from '../host/contract.ts'
@@ -73,23 +73,23 @@ export type { InstructionScope } from '../host/gateway.ts'
 export type { SessionOpenOutcome } from '../host/executor.ts'
 
 /** The refusal vocabulary a port implementation answers with, on reads and writes alike. */
-export type { Failure, FailureCode, Outcome } from './failure.ts'
+export type { Failure, FailureCode, Outcome } from './shared/failure.ts'
 
 /** The preferences seam: the panel's own switches, remembered wherever the host remembers things. */
-export type { PrefsSource, PrefsSnapshot, PanelPrefs, PrefField } from './prefs.ts'
-export { DEFAULT_PREFS, PANEL_PREF_FIELDS, VIEW_IDS } from './prefs.ts'
+export type { PrefsSource, PrefsSnapshot, PanelPrefs, PrefField } from './seams/prefs.ts'
+export { DEFAULT_PREFS, PANEL_PREF_FIELDS, VIEW_IDS } from './seams/prefs.ts'
 
 /** The language seam: the tables are the bundled ones; the source decides which is in force. */
-export type { LocaleSource, LocaleSnapshot, Translate } from './locale.ts'
-export { FALLBACK_LOCALE } from './locale.ts'
+export type { LocaleSource, LocaleSnapshot, Translate } from './seams/locale.ts'
+export { FALLBACK_LOCALE } from './seams/locale.ts'
 export type { WordKey, WordTable } from './locales/index.ts'
 export { WORD_TABLES, zh, en } from './locales/index.ts'
 
 /** The workspace list and the session-event windows: both optional, each degrading to a stable empty. */
-export type { WorkspaceSource, WorkspaceChoice, WorkspaceSnapshot } from './workspaces.ts'
-export { NO_WORKSPACES, workspaceOf } from './workspaces.ts'
-export type { SessionWindows } from './session-events.ts'
-export { NO_WINDOWS } from './session-events.ts'
+export type { WorkspaceSource, WorkspaceChoice, WorkspaceSnapshot } from './seams/workspaces.ts'
+export { NO_WORKSPACES, workspaceOf } from './seams/workspaces.ts'
+export type { SessionWindows } from './seams/session-events.ts'
+export { NO_WINDOWS } from './seams/session-events.ts'
 
 /** The session-list projections: which conversation is current and which this machine knows. */
-export { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from './sessions-view.ts'
+export { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from './shared/sessions-view.ts'

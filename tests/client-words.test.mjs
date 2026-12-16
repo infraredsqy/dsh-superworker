@@ -15,7 +15,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readInstructions, readProject } from '../src/model/index.ts'
-import { gateTitle, gateWord, instructionScopeWord, momentTitle, rowTitle, stampOf } from '../src/client/words.ts'
+import { gateTitle, gateWord, instructionScopeWord, momentTitle, rowTitle, stampOf } from '../src/client/shared/words.ts'
 import { zh } from '../src/client/locales/zh.ts'
 import { en } from '../src/client/locales/en.ts'
 import { AT, instruction, node, cycle, record } from './helpers/record-fixtures.mjs'

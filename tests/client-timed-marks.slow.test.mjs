@@ -32,7 +32,7 @@ const { default: React } = await import('react')
 const { createRoot } = await import('react-dom/client')
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const { act } = React
-const { useTimedMarks } = await import('../src/client/timed-marks.ts')
+const { useTimedMarks } = await import('../src/client/views/timed-marks.ts')
 
 /** One station rendered against the registry: the api, the ids standing at every draw, and the ids expiry answered, each with its moment. */
 function station() {

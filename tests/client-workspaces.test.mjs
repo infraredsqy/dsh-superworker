@@ -9,7 +9,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { NO_WORKSPACES, workspaceOf, workspacesAt } from '../src/client/workspaces.ts'
+import { NO_WORKSPACES, workspaceOf, workspacesAt } from '../src/client/seams/workspaces.ts'
 
 function choice(workspaceId, sessionIds = []) {
   return { workspaceId, path: `C:\\${workspaceId}`, title: workspaceId, sessionIds }

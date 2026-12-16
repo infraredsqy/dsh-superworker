@@ -10,8 +10,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { briefLineOf } from '../src/client/brief.ts'
-import { createLocalePort, localeOf } from '../src/client/locale.ts'
+import { briefLineOf } from '../src/client/shared/brief.ts'
+import { createLocalePort, localeOf } from '../src/client/seams/locale.ts'
 import { en } from '../src/client/locales/index.ts'
 
 /** The bundled table's translator: what a deployment with no locale service speaks. */

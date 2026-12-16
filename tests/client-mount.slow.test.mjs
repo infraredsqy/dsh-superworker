@@ -25,10 +25,10 @@ import {
   createSessionNav,
   registerSeats,
 } from '../src/client/mount.ts'
-import { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from '../src/client/sessions-view.ts'
-import { FALLBACK_LOCALE, LOCALE_NS, createLocalePort, localeOf } from '../src/client/locale.ts'
+import { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from '../src/client/shared/sessions-view.ts'
+import { FALLBACK_LOCALE, LOCALE_NS, createLocalePort, localeOf } from '../src/client/seams/locale.ts'
 import { WORD_TABLES } from '../src/client/locales/index.ts'
-import { PANEL_STYLE_ID, SETTINGS_STYLE_ID, dropStyleTag, ensureStyleTag } from '../src/client/style-tags.ts'
+import { PANEL_STYLE_ID, SETTINGS_STYLE_ID, dropStyleTag, ensureStyleTag } from '../src/client/shared/style-tags.ts'
 import { fakeLocaleService, fakeSlotRoster } from './helpers/dsh-standins.mjs'
 
 const PANEL_ID = 'superworker'

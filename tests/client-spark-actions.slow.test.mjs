@@ -28,7 +28,7 @@ import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { spark, json } from './helpers/record-fixtures.mjs'
 import { press, type } from './helpers/client-interact.mjs'
-import { VIEW_MEMORY_KEY } from '../src/client/view-memory.ts'
+import { VIEW_MEMORY_KEY } from '../src/client/seams/view-memory.ts'
 
 const viewSeed = (values) => ({ [VIEW_MEMORY_KEY]: JSON.stringify(values) })
 

@@ -21,7 +21,7 @@ import { JSDOM } from 'jsdom'
 import { assertScopedProduct } from '../tools/lib/cssrules.mjs'
 import { LAYER_CLASSES } from '../tools/lib/sheets.mjs'
 import { zh } from '../src/client/locales/zh.ts'
-import { DEFAULT_PREFS } from '../src/client/prefs.ts'
+import { DEFAULT_PREFS } from '../src/client/seams/prefs.ts'
 import { until } from './helpers/wait.mjs'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))

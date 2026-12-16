@@ -93,7 +93,7 @@ export interface ConfigEntry {
  *
  * A failure's reason is a code, not a sentence: the tool speaks a language this half cannot know,
  * and neither can it know which language the reader is looking at — the panel spells it
- * (`src/client/words.ts`). What the tool itself said, when it said anything, rides along in
+ * (`src/client/shared/words.ts`). What the tool itself said, when it said anything, rides along in
  * `refusal.detail`.
  */
 export interface SuperworkerConfigReading {

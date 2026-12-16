@@ -77,7 +77,7 @@ export function fakeSettingsForm(initial, { watchCount = false, writeLog = false
 }
 
 /**
- * A stand-in for DSH's locale service, shaped like the interface `src/client/locale.ts` binds to:
+ * A stand-in for DSH's locale service, shaped like the interface `src/client/seams/locale.ts` binds to:
  * lookup tables registered per namespace (the same namespace+locale registered twice throws), a
  * translator bound per namespace, a snapshot saying which language is active, and a subscriber
  * list the language switch walks.

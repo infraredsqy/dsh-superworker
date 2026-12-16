@@ -11,9 +11,9 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createPanelPort } from '../src/client/data.ts'
+import { createPanelPort } from '../src/client/seams/data.ts'
 import { byDelivery, readProject } from '../src/model/index.ts'
-import { sparkTargetOf } from '../src/client/spark-jump.ts'
+import { sparkTargetOf } from '../src/client/views/spark-jump.ts'
 import { palettesOf, inkOnGround, parseRules, winningDeclaration } from '../tools/lib/palette.mjs'
 import { sheetSource } from '../tools/lib/sheet-source.mjs'
 import { SHEETS } from '../tools/lib/sheets.mjs'

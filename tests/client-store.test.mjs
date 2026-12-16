@@ -1,4 +1,4 @@
-/* The one external-store skeleton the panel's ports stand on (src/client/store.ts): a subscriber set
+/* The one external-store skeleton the panel's ports stand on (src/client/shared/store.ts): a subscriber set
  * where one throwing listener does not silence the next, a snapshot that keeps its identity unless
  * the caller's own comparison says it truly changed, and the watch count an upstream join is taken
  * on. The notification itself is a queued kick: it lands on a microtask, never synchronously inside
@@ -9,7 +9,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createStore } from '../src/client/store.ts'
+import { createStore } from '../src/client/shared/store.ts'
 
 /** Let one queued announce land before asserting on what the listeners heard. */
 const drain = () => new Promise((resolve) => queueMicrotask(resolve))

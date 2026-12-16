@@ -9,7 +9,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { gaugeOf } from '../src/client/pool-gauge.ts'
+import { gaugeOf } from '../src/client/views/pool-gauge.ts'
 import { SEVERITY_WEIGHTS } from '../packages/superworker-core/plugins/issue/tools/storage.mjs'
 
 /** A pool segment with only the fields the gauge's judgment reads. */

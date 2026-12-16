@@ -662,7 +662,7 @@ export const zh = {
   'brief.step.more': '{title}等',
 
   /* ── When an operation is refused ─────────────────────────────────────────────────────────── */
-  /* Each code from `src/host/failure.ts` and `src/client/failure.ts` reads as one of these.
+  /* Each code from `src/host/failure.ts` and `src/client/shared/failure.ts` reads as one of these.
    *
    * Two of them are the whole detail and nothing else: `tool-refused` and `transport-failed` carry
    * another program's words — the words layer's own reason, or a message from the transport — and no

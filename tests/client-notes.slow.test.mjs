@@ -25,7 +25,7 @@ import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { pick, press, type } from './helpers/client-interact.mjs'
 import { zh } from '../src/client/locales/zh.ts'
-import { VIEW_MEMORY_KEY } from '../src/client/view-memory.ts'
+import { VIEW_MEMORY_KEY } from '../src/client/seams/view-memory.ts'
 
 /** The word the locale table gives a key, so the copy is never pinned twice. */
 const word = (key) => zh[key]

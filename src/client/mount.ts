@@ -18,12 +18,12 @@
  */
 import * as React from 'react'
 import type { SuperworkerPanelApi } from './index.ts'
-import { injectAt, registerSlot, report, serveOn, type SlotsService } from './context.ts'
-import { serviceAt } from './data.ts'
-import { localeOf, LOCALE_NS } from './locale.ts'
+import { injectAt, registerSlot, report, serveOn, type SlotsService } from './seams/context.ts'
+import { serviceAt } from './seams/data.ts'
+import { localeOf, LOCALE_NS } from './seams/locale.ts'
 import type { WordKey } from './locales/index.ts'
-import { createStore, forwardLateService } from './store.ts'
-import { NO_WORKSPACES, workspacesAt, type WorkspaceSnapshot, type WorkspaceSource } from './workspaces.ts'
+import { createStore, forwardLateService } from './shared/store.ts'
+import { NO_WORKSPACES, workspacesAt, type WorkspaceSnapshot, type WorkspaceSource } from './seams/workspaces.ts'
 
 /** The sidebar row's position: "plugins" is 0, "schedule" is 10; this tier sits right below plugins. */
 export const PANEL_ORDER = 1

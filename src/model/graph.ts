@@ -79,7 +79,7 @@ export function readGraph(nodes: readonly NodeReading[]): GraphReading {
  * hands as ready to start. Completed, running, and shelved nodes owe no such
  * answer and say nothing.
  *
- * The wording is the client's (`src/client/words.ts`): this hands over the two
+ * The wording is the client's (`src/client/shared/words.ts`): this hands over the two
  * facts and nothing else.
  */
 export function readDeps(node: NodeReading): DepsReading | null {

@@ -20,8 +20,8 @@ import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry'
 import { apply as gatewayApply } from '@deepseek-ai/dsh-api-gateway/client'
-import { createPanelPort, NAMESPACE, REMOTE_PARAM_ORDER, REMOTE_STREAMS } from '../src/client/data.ts'
-import { mountRemoteNamespace, remoteContribution, REMOTE_PACKAGE } from '../src/client/remote-mount.ts'
+import { createPanelPort, NAMESPACE, REMOTE_PARAM_ORDER, REMOTE_STREAMS } from '../src/client/seams/data.ts'
+import { mountRemoteNamespace, remoteContribution, REMOTE_PACKAGE } from '../src/client/seams/remote-mount.ts'
 
 /**
  * A Client context with the real Gateway and Registry on it, over a stand-in carrier.

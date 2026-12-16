@@ -7,7 +7,7 @@
 import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { bundleSkip, loadSpecOnly } from './helpers/client-shell.mjs'
-import { createLocalePort } from '../src/client/locale.ts'
+import { createLocalePort } from '../src/client/seams/locale.ts'
 
 const page = bundleSkip === false ? await loadSpecOnly() : null
 const t = createLocalePort().getSnapshot().t

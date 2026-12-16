@@ -16,8 +16,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createPanelPort, NAMESPACE, REMOTE_PARAM_ORDER, REMOTE_STREAMS } from '../src/client/data.ts'
-import { remoteContribution } from '../src/client/remote-mount.ts'
+import { createPanelPort, NAMESPACE, REMOTE_PARAM_ORDER, REMOTE_STREAMS } from '../src/client/seams/data.ts'
+import { remoteContribution } from '../src/client/seams/remote-mount.ts'
 
 /** Silence one call of `console.warn`, handing back what it said. */
 async function quietWarnings(run) {
@@ -112,7 +112,7 @@ test('the mount: $mount is called once with the contribution, before anything su
   remote.$mount = (contribution) => { contributions.push(contribution); return realMount(contribution) }
 
   let mounted = 0
-  const { mountRemoteNamespace } = await import('../src/client/remote-mount.ts')
+  const { mountRemoteNamespace } = await import('../src/client/seams/remote-mount.ts')
   mountRemoteNamespace(ctx, { namespace: NAMESPACE, order: REMOTE_PARAM_ORDER, streams: REMOTE_STREAMS }, () => { mounted += 1 })
   await Promise.resolve()
   await Promise.resolve()
@@ -125,7 +125,7 @@ test('the mount: $mount is called once with the contribution, before anything su
 test('the mount: a refused mount leaves a trace, does not throw, and reports no success', async () => {
   const { remote } = fakeRemote({ refuse: new Error('namespace already taken') })
   const ctx = { get: (name) => (name === 'remote' ? remote : undefined), inject: (_names, callback) => callback(ctx) }
-  const { mountRemoteNamespace } = await import('../src/client/remote-mount.ts')
+  const { mountRemoteNamespace } = await import('../src/client/seams/remote-mount.ts')
 
   let mounted = 0
   const warned = await quietWarnings(async () => {

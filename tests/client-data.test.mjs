@@ -13,7 +13,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createPanelPort } from '../src/client/data.ts'
+import { createPanelPort } from '../src/client/seams/data.ts'
 
 function fakeNamespace(answer = { ok: true, value: { workspaceRoot: 'C:\\ws' } }) {
   const calls = []

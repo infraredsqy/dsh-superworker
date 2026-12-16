@@ -6,7 +6,7 @@ import {
   createDshPluginUpdate,
   formatRequirementSummary,
   selectUpdateCandidate,
-} from '../src/client/plugin-update.ts'
+} from '../src/client/seams/plugin-update.ts'
 
 test('selectUpdateCandidate: follow channel matches installed stability tier', () => {
   const versions = [

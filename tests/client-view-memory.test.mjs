@@ -7,7 +7,7 @@ import {
   VIEW_MEMORY_KEY,
   readViewMemory,
   rememberView,
-} from '../src/client/view-memory.ts'
+} from '../src/client/seams/view-memory.ts'
 
 function memoryStorage(initial = {}) {
   const map = new Map(Object.entries(initial))

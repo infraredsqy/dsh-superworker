@@ -207,7 +207,7 @@ export const AUX_VIEW_IDS: readonly ViewId[] = TAB_VIEW_IDS.filter((id) => !ANCH
  * The tab and panel-view fields (`lastTab`, `nodeMode`, `overviewMode`, `mapLens`, `showArchived`,
  * `showOtherStates`, `showClosedSparks`, `configWidth`) are retained here only so older settings
  * documents still load. The panel no longer reads or writes them: those facts are remembered per
- * browser tab (`src/client/view-memory.ts`).
+ * browser tab (`src/client/seams/view-memory.ts`).
  *
  * `guideSeen`, `guideVersions`, `disabledPlugins` and `inboundDoor` remain real settings-document
  * fields. `injectInstructions` is a legacy no-op: no row renders for it and the host reads it as a

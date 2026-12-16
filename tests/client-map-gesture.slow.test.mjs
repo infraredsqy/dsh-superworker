@@ -1,4 +1,4 @@
-/* The map's gesture wiring (src/client/map.tsx): one finger on the field pans the drawing and holds
+/* The map's gesture wiring (src/client/views/map.tsx): one finger on the field pans the drawing and holds
  * the gesture; two fingers pinch — the camera scales around the midpoint and rides its travel.
  *
  * Rendered from the built panel, then the map pane is opened and the field and the canvas are read

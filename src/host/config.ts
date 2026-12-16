@@ -53,7 +53,7 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
       z.union([...VIEW_IDS, ...LEGACY_LAST_TABS]).default(PANEL_PREF_DEFAULTS.lastTab),
     ),
     /* The row's own order, remembered: a list, nothing more. Which words the row can stand is
-     * decided by the reader that reads this field back (`pinnedOrder` in `src/client/tabs.ts`:
+     * decided by the reader that reads this field back (`pinnedOrder` in `src/client/shared/tabs.ts`:
      * drop the settings page, drop words no view answers to, drop repeats, put a missing anchor
      * back) — so a hand-written document, or one spelled by an older version, still loads; a
      * schema that refused those words would take the whole line down before that reader ran.

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { classifyDispatchFailure } from '../src/host/relay.ts'
 import { hostPreflightProbeOf } from '../src/host/preflight.ts'
-import { failureWord } from '../src/client/words.ts'
+import { failureWord } from '../src/client/shared/words.ts'
 import { zh } from '../src/client/locales/zh.ts'
 import { en } from '../src/client/locales/en.ts'
 

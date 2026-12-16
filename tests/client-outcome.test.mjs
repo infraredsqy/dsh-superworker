@@ -1,12 +1,12 @@
-/* What one write leaves on the note line (src/client/outcome.ts): the shell and the settings page
+/* What one write leaves on the note line (src/client/shared/outcome.ts): the shell and the settings page
  * read one answer, so a landed sentence, a silent success and a refusal are told apart in one place.
  *
  *   node --test tests/
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { noteOf, writeToNote } from '../src/client/outcome.ts'
-import { RefusedError } from '../src/client/failure.ts'
+import { noteOf, writeToNote } from '../src/client/shared/outcome.ts'
+import { RefusedError } from '../src/client/shared/failure.ts'
 
 test('a successful answer: words from the tool keep one line as they are, no words leaves none', () => {
   assert.deepEqual(noteOf({ ok: true, text: 'noted already' }), { kind: 'said', text: 'noted already' })

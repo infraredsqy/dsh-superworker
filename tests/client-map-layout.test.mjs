@@ -1,4 +1,4 @@
-/* The map's placement and its camera (src/client/map-layout.ts): behaviour only — which card comes
+/* The map's placement and its camera (src/client/views/map-layout.ts): behaviour only — which card comes
  * first, which island a card lands in and on which row, where the camera stands, and which cards
  * stay in ink. No snapshots, no pixel values beyond the geometry the engine states itself. The
  * readings that decide what stands on the page at all — the lens and the day behind it — are the
@@ -32,7 +32,7 @@ import {
   wirePath,
   wirePathThrough,
   zoomAt,
-} from '../src/client/map-layout.ts'
+} from '../src/client/views/map-layout.ts'
 
 /** The reading a case starts from, cut at the fixture's moment. */
 function readingOf(parts) {

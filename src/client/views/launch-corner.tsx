@@ -1,0 +1,55 @@
+/**
+ * The panel's shared launch corner: the round `+` disc on a pane's bottom-right edge, and whatever
+ * unfolds out of it. One control, spoken three ways: on the Now tab (zh locale key `view.overview`)
+ * it unfolds the two session doors (`overview-launch.tsx`), and the Instructions tab (`view.notes`)
+ * and the Sparks tab (`view.spark`) each unfold their own compact record-one form.
+ *
+ * Whatever the fold contains stands up over the disc, in the disc's own column, so every version of
+ * the corner reads as one object growing out of the thing that was pressed — the motion leaves from
+ * the element that triggered it. A press anywhere else folds it back, and the listener lives only
+ * while it stands, so a folded corner costs nothing.
+ *
+ * The fold's content is a render prop rather than a caller-owned boolean: the open state is the
+ * corner's own — one disc, one fold. The content stays mounted while folded (the CSS holds it
+ * invisible and untouchable), so a draft a reader folded away is still there when they come back.
+ */
+import * as React from 'react'
+import { useDismiss } from '../shared/widgets.tsx'
+
+export function LaunchCorner(props: {
+  /** The fold disc's own name, heard by a reader arriving by keyboard. */
+  readonly pinLabel: string
+  /** Why the disc stands down: a call already out must not be fired a second time. */
+  readonly pinDisabled?: boolean | undefined
+  /**
+   * What the fold contains: the doors, or the pane's own form. Handed the fold — a write that
+   * landed closes its own corner with it — and whether the fold stands.
+   */
+  readonly children: (close: () => void, open: boolean) => React.ReactNode
+}): React.ReactElement {
+  const [open, setOpen] = React.useState(false)
+  const root = React.useRef<HTMLDivElement | null>(null)
+  const close = React.useCallback(() => setOpen(false), [])
+  const inside = React.useCallback(
+    (target: EventTarget | null): boolean => target instanceof Node && root.current?.contains(target) === true,
+    [],
+  )
+  useDismiss(open, inside, close, { escape: false })
+  return (
+    <div ref={root} className={`superworker-ofab${open ? ' is-open' : ''}`}>
+      {props.children(close, open)}
+      <button
+        type="button"
+        className="superworker-ofab-pin"
+        aria-label={props.pinLabel}
+        aria-expanded={open}
+        disabled={props.pinDisabled === true}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden="true">
+          <path d="M6 3.1v5.8M3.1 6h5.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
+      </button>
+    </div>
+  )
+}

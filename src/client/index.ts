@@ -6,21 +6,21 @@
  * settings and are written back to settings.
  */
 import * as React from 'react'
-import { report } from './context.ts'
-import { injectAt } from './context.ts'
-import { createPanelPort, NAMESPACE, REMOTE_PARAM_ORDER, REMOTE_STREAMS, serviceAt, type PanelPort } from './data.ts'
-import { createLocalePort, LocaleProvider, localeOf, type LocaleService, type LocaleSource } from './locale.ts'
-import { mountRemoteNamespace } from './remote-mount.ts'
-import { createSessionWindows, type SessionWindows } from './session-events.ts'
-import { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from './sessions-view.ts'
+import { report } from './seams/context.ts'
+import { injectAt } from './seams/context.ts'
+import { createPanelPort, NAMESPACE, REMOTE_PARAM_ORDER, REMOTE_STREAMS, serviceAt, type PanelPort } from './seams/data.ts'
+import { createLocalePort, LocaleProvider, localeOf, type LocaleService, type LocaleSource } from './seams/locale.ts'
+import { mountRemoteNamespace } from './seams/remote-mount.ts'
+import { createSessionWindows, type SessionWindows } from './seams/session-events.ts'
+import { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from './shared/sessions-view.ts'
 import { registerSeats, SEAT_WORD } from './mount.ts'
-import { SuperworkerPanel } from './panel.tsx'
-import { createDshPluginUpdate, type PluginUpdateSource } from './plugin-update.ts'
-import { createPrefsSource, type PrefsStore } from './prefs.ts'
-import { bridgeSessions } from './session-bridge.ts'
-import { dropSettingsStyle, registerSettingsSection } from './settings.tsx'
-import { dropStyle, ensureStyle } from './styles.ts'
-import type { WorkspaceSource } from './workspaces.ts'
+import { SuperworkerPanel } from './views/panel.tsx'
+import { createDshPluginUpdate, type PluginUpdateSource } from './seams/plugin-update.ts'
+import { createPrefsSource, type PrefsStore } from './seams/prefs.ts'
+import { bridgeSessions } from './seams/session-bridge.ts'
+import { dropSettingsStyle, registerSettingsSection } from './views/settings.tsx'
+import { dropStyle, ensureStyle } from './shared/styles.ts'
+import type { WorkspaceSource } from './seams/workspaces.ts'
 
 /** The panel's identity: used as key by the center-column cell and as id by the sidebar row. */
 export const PANEL_ID = 'superworker'
@@ -31,7 +31,7 @@ export const SERVICE_KEY = 'superworkerPanel'
  * The body of the panel's stylesheet, as the bundle carries it: re-exported so a caller that holds
  * only `lib/client.js` can attach the same sheet the panel ships rather than fetch some other copy.
  */
-export { PANEL_CSS } from './styles.ts'
+export { PANEL_CSS } from './shared/styles.ts'
 
 /** The settings section's identity and component, readable off the bundle. */
 export {
@@ -42,13 +42,13 @@ export {
   SETTINGS_NAMESPACE,
   SettingsSection,
   estimateTokenFootprint,
-} from './settings.tsx'
+} from './views/settings.tsx'
 
 /** The identities of the two Superworker spots, readable off the bundle. */
 export { createWorkspaceNav, PANEL_ORDER, SEAT_WORD } from './mount.ts'
 
 /** Why and which session a card opens: the session-list projections, readable off the bundle. */
-export { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from './sessions-view.ts'
+export { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from './shared/sessions-view.ts'
 
 /**
  * The language machinery and the bundled tables, readable off the bundle.
@@ -57,19 +57,19 @@ export { currentSessionOf, knownSessionsOf, sessionsSnapshotOf } from './session
  * serves — so a caller that reads a word off the panel and compares it against this cannot drift
  * from what a deployment without a locale service really draws.
  */
-export { createLocalePort, FALLBACK_LOCALE, localeOf, LOCALE_NS, LocaleProvider, useT } from './locale.ts'
-export type { LocaleService, LocaleSource, LocaleSnapshot, Translate } from './locale.ts'
+export { createLocalePort, FALLBACK_LOCALE, localeOf, LOCALE_NS, LocaleProvider, useT } from './seams/locale.ts'
+export type { LocaleService, LocaleSource, LocaleSnapshot, Translate } from './seams/locale.ts'
 export { WORD_TABLES, zh as FALLBACK_WORD_TABLE } from './locales/index.ts'
-export { failureWord } from './words.ts'
+export { failureWord } from './shared/words.ts'
 
 /** The pane-level crash guard, readable off the bundle so a case can press it directly. */
-export { PaneBoundary } from './pane-boundary.tsx'
+export { PaneBoundary } from './shared/pane-boundary.tsx'
 
-export { NO_WORKSPACES, workspaceOf, workspacesAt } from './workspaces.ts'
-export type { WorkspaceChoice, WorkspaceSnapshot, WorkspaceSource } from './workspaces.ts'
+export { NO_WORKSPACES, workspaceOf, workspacesAt } from './seams/workspaces.ts'
+export type { WorkspaceChoice, WorkspaceSnapshot, WorkspaceSource } from './seams/workspaces.ts'
 
 /** Markers of the two injected stylesheets in the document: neither should remain after unmount. */
-export { PANEL_STYLE_ID, SETTINGS_STYLE_ID } from './style-tags.ts'
+export { PANEL_STYLE_ID, SETTINGS_STYLE_ID } from './shared/style-tags.ts'
 
 /** The panel's identity and service face: the port, preferences, language, session-event windows, and the panel itself. */
 export interface SuperworkerPanelApi {

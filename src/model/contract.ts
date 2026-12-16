@@ -72,7 +72,7 @@ export type NodeRank = 0 | 1 | 2 | 3 | 4
  * in the records — no new data here.
  *
  * The kind is the whole fact. What a reader calls it is a word, and words are the client's business
- * (see `src/client/words.ts`): a reading that carried the word as well as the kind would carry two
+ * (see `src/client/shared/words.ts`): a reading that carried the word as well as the kind would carry two
  * spellings of one fact, and only one of them could be the reader's language.
  */
 export interface GateReading {
@@ -98,7 +98,7 @@ export interface StepReading {
 /**
  * Which of a card's moments the stamp is the moment of — the four turns a card's life takes that a
  * time reading can name. The value is the model's; what a reader calls each turn is the client's
- * word (see `src/client/words.ts`).
+ * word (see `src/client/shared/words.ts`).
  */
 export type StampKind = 'added' | 'started' | 'delivered' | 'shelved'
 
@@ -198,7 +198,7 @@ export interface NodeReading {
  * not yet started.
  *
  * The sentence itself is not here: a reader's wording differs per language, so
- * the client spells it from these two facts (`src/client/words.ts`).
+ * the client spells it from these two facts (`src/client/shared/words.ts`).
  */
 export interface DepsReading {
   /** Whether it is the ready-to-start answer. */

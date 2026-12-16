@@ -32,9 +32,9 @@ import {
   prefsFromSection,
   prefsWriteOp,
   VIEW_WORDS,
-} from '../src/client/prefs.ts'
-import { moveView, pinView, pinnedOrder, unpinView, unpinnedViews } from '../src/client/tabs.ts'
-import { createLocalePort } from '../src/client/locale.ts'
+} from '../src/client/seams/prefs.ts'
+import { moveView, pinView, pinnedOrder, unpinView, unpinnedViews } from '../src/client/shared/tabs.ts'
+import { createLocalePort } from '../src/client/seams/locale.ts'
 import { en, zh } from '../src/client/locales/index.ts'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 
@@ -430,7 +430,7 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
   }
 
   /* The retired tab words ride in the same union so an old document left on one still loads —
-   * the reader that maps them (`LEGACY_TABS` in `src/client/prefs.ts`) only runs if the schema let the line start. */
+   * the reader that maps them (`LEGACY_TABS` in `src/client/seams/prefs.ts`) only runs if the schema let the line start. */
   assert.deepEqual(read(PANEL_PREF_FIELDS.lastTab), {
     kind: 'union',
     defaults: [PANEL_PREF_DEFAULTS.lastTab],
@@ -541,7 +541,7 @@ test('the row\'s own words exist in both languages, and both tables carry the sa
 })
 
 test('prefs no longer carries POLICY_KEYS: no second policy-key list on the panel side', async () => {
-  const prefs = await import('../src/client/prefs.ts')
+  const prefs = await import('../src/client/seams/prefs.ts')
 
   assert.equal(prefs.POLICY_KEYS, undefined, 'the panel keeps no policy-key list of its own: whether a key is writable is the tool\'s call')
 })

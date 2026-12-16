@@ -36,7 +36,7 @@ const SEVERITY_RANK: Readonly<Record<string, number>> = { P0: 0, P1: 1, P2: 2, P
  * The piles' order, along with whether each counts as still owed by the pool.
  *
  * Only the key and the standing flag: what a pile is called is a word, and words belong to the
- * client's dictionary (`src/client/words.ts`), where the reader's language decides them.
+ * client's dictionary (`src/client/shared/words.ts`), where the reader's language decides them.
  */
 const GROUPS: readonly { readonly key: IssueState; readonly standing: boolean }[] = [
   { key: 'open', standing: true },
