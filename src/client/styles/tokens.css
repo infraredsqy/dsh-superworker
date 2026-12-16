@@ -463,7 +463,12 @@
 }
 
 .superworker-page .superworker-pick select:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.superworker-page .superworker-pick select optgroup {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .superworker-page .superworker-pick select option {
