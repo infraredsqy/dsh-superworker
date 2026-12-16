@@ -1094,13 +1094,11 @@ export function inboundDoorEnabledOf(config: unknown): boolean {
  * Whether an external open through the inbound door must name a model of its own, read loosely off
  * the line's resolved settings the way {@link inboundDoorEnabledOf} reads its knob.
  *
- * The factory is **off**, and that is a statement about whose business a model is: the host receiving
- * a knock serves its own models, so a request that names none is asking for this host's default — a
- * perfectly ordinary request, and the answer is this host's own to give. Refusing it would make the
- * caller responsible for knowing a vocabulary that belongs to the callee, which is the coupling the
- * per-host settings shape exists to remove. A deployment that would rather not spend its quota on an
- * unnamed open turns this on; the door's own switch is independent, and this one only decides what an
- * open through it may omit.
+ * The factory is **on**: a request that names no model would otherwise spend this host's quota on
+ * whichever default model happens to be configured, and letting an external caller do that is a
+ * decision only the person who pays for it should make. A missing or unreadable value falls back to
+ * the factory `true`; only an explicit `false` lets an unnamed open through. The door's own switch
+ * is independent, and this one only decides what an open through it may omit.
  */
 export function requireExplicitModelOf(config: unknown): boolean {
   const value = volatileFieldOf(config, PANEL_PREF_FIELDS.requireExplicitModel)

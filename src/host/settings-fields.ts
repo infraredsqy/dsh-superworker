@@ -263,12 +263,11 @@ export const PANEL_PREF_DEFAULTS = {
    * closes it live when unwanted. */
   inboundDoor: true,
   /* The inbound door's model rule: an external host's open that names no model is refused with
-   * `model_required` rather than answered with this host's own default. Off is the factory, because
-   * refusing it makes the caller responsible for a vocabulary that belongs to this host: the host
-   * that serves the models is the one that should say which one to run, and "use your default" is an
-   * ordinary request. Turning it on is for a deployment that would rather not spend its quota on an
-   * unnamed open; the door's own switch above is independent of it. */
-  requireExplicitModel: false,
+   * `model_required` rather than answered with this host's own default. On is the factory — a
+   * missing or unreadable value reads as the safe side, and only a user who chooses to let an
+   * unnamed open spend this host's quota turns it off. The door's own switch above is independent
+   * of it. */
+  requireExplicitModel: true,
   /* The command that may pull the Antigravity app back up when a dispatch or a wake finds no alive
    * hub, spelled whole (path, arguments and quoting included) and launched as one hidden child.
    * Empty is the factory: launching a GUI application on an unattended machine is an explicit act,
