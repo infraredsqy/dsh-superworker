@@ -584,8 +584,14 @@
   cursor: pointer;
 }
 
-.superworker-page .superworker-segbtn:hover {
+.superworker-page .superworker-segbtn:hover:not(:disabled) {
   color: var(--dsw-alias-label-primary);
+}
+
+.superworker-page .superworker-segbtn:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .superworker-page .superworker-segbtn[aria-pressed='true'] {

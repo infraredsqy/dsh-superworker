@@ -324,6 +324,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.scope.global': 'Global',
   'config.scope.project': 'Project defaults',
   'config.scope.line': 'One pipeline',
+  'config.scope.disabled.no-nodes': 'Superworker is not enabled in this workspace yet',
+  'config.scope.disabled.no-lines': 'No pipeline lines in this workspace yet',
   'config.section.common': 'Runtime',
   'config.section.modules': 'Modules',
   'config.section.kit': 'Code engineering kit',

@@ -378,6 +378,8 @@ export const zh = {
   'config.scope.global': '全局设置',
   'config.scope.project': '项目默认',
   'config.scope.line': '单条管线',
+  'config.scope.disabled.no-nodes': '当前工作区尚未启用 Superworker',
+  'config.scope.disabled.no-lines': '当前工作区暂无管线记录',
   'config.section.common': '运行参数',
   'config.section.modules': '模块配置',
   'config.section.kit': '代码工程套件',

@@ -166,11 +166,16 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
       ?? cycles[cycles.length - 1]
     )?.id ?? null
   /* The scope in force: a record with no lines has no line page to offer, and a workspace with
-   * no .superworker/ record only offers global settings when `includeGlobal` is active. */
-  const availableScopes: readonly ConfigPaneScope[] = includeGlobal
+   * no .superworker/ record cannot edit project/line settings. When `includeGlobal` is active,
+   * all three scope buttons remain visible (with unavailable ones disabled) so the user can see
+   * that project and line scopes exist even before initializing the workspace. */
+  const enabledScopes: readonly ConfigPaneScope[] = includeGlobal
     ? (noNodes ? ['global'] : cycles.length > 0 ? ['global', ...PROJECT_SCOPES] : ['global', 'project'])
     : (cycles.length > 0 ? PROJECT_SCOPES : ['project'])
-  const scopeNow: ConfigPaneScope = availableScopes.includes(scope) ? scope : availableScopes[0]!
+  const displayedScopes: readonly ConfigPaneScope[] = includeGlobal
+    ? ['global', ...PROJECT_SCOPES]
+    : enabledScopes
+  const scopeNow: ConfigPaneScope = enabledScopes.includes(scope) ? scope : enabledScopes[0]!
   const projectScope: ConfigScope = scopeNow === 'line' ? 'line' : 'project'
   /* The two loads, the pending keys and the locked writes live in the hook
    * (`useConfigLoadsWithWrite`): the whole read → write → read-back road is its own function, out
@@ -241,21 +246,33 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
           <div className="superworker-cfg" style={{ ['--superworker-cfg-w' as string]: `${String(width)}px` }}>
             <div className="superworker-cfgband">
               <div className="superworker-cfgband-top">
-                {availableScopes.length <= 1
+                {displayedScopes.length <= 1
                   ? <span className="superworker-cfgscope">{t(ALL_SCOPE_WORDS[scopeNow])}</span>
                   : (
                     <div className="superworker-seg" role="group" aria-label={t('config.scope.aria')}>
-                      {availableScopes.map((one) => (
-                        <button
-                          key={one}
-                          type="button"
-                          className="superworker-segbtn"
-                          aria-pressed={scopeNow === one}
-                          onClick={() => setScope(one)}
-                        >
-                          {t(ALL_SCOPE_WORDS[one])}
-                        </button>
-                      ))}
+                      {displayedScopes.map((one) => {
+                        const isEnabled = enabledScopes.includes(one)
+                        const disabledReason = isEnabled
+                          ? undefined
+                          : noNodes
+                            ? t('config.scope.disabled.no-nodes')
+                            : t('config.scope.disabled.no-lines')
+                        return (
+                          <button
+                            key={one}
+                            type="button"
+                            className="superworker-segbtn"
+                            aria-pressed={scopeNow === one}
+                            disabled={!isEnabled}
+                            title={disabledReason}
+                            onClick={() => {
+                              if (isEnabled) setScope(one)
+                            }}
+                          >
+                            {t(ALL_SCOPE_WORDS[one])}
+                          </button>
+                        )
+                      })}
                     </div>
                   )}
                 {scopeNow === 'line' && held !== null ? <LinePicker cycles={cycles} line={line} onPick={setPicked} /> : null}
@@ -272,7 +289,9 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
               tabIndex={0}
             >
               {scopeNow === 'global' ? (
-                <SettingsSection source={props.prefs} port={port} />
+                <div className="superworker-cfg-global">
+                  <SettingsSection source={props.prefs} port={port} />
+                </div>
               ) : page === null ? null : (
               <React.Fragment>
                 {notice === null ? null : (

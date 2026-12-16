@@ -186,6 +186,23 @@ test('the artifact mounts the panel on a plain page from a mock port, switches v
       'the row did not open on the three anchors',
     )
 
+    /* Before any workspace nodes exist, standalone settings still shows all three scopes, with
+     * Project & Line disabled and Global active. */
+    port.push(frameOf({}))
+    const gearBeforeNodes = container.querySelector('#superworker-settings-door')
+    assert.notEqual(gearBeforeNodes, null, 'the settings gear is missing')
+    gearBeforeNodes.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await until(() => {
+      const btns = [...container.querySelectorAll('#pane-config .superworker-segbtn')]
+      return btns.length === 3 && btns[1].disabled === true && btns[2].disabled === true
+    }, 'config pane did not disable project and line scopes when workspace has no nodes')
+    const emptyScopeBtns = [...container.querySelectorAll('#pane-config .superworker-segbtn')]
+    assert.deepEqual(emptyScopeBtns.map((btn) => btn.textContent), [word('config.scope.global'), word('config.scope.project'), word('config.scope.line')])
+    assert.deepEqual(emptyScopeBtns.map((btn) => btn.disabled), [false, true, true])
+    assert.equal(emptyScopeBtns[0].getAttribute('aria-pressed'), 'true')
+    overviewTab.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await until(() => overviewTab.getAttribute('aria-selected') === 'true', 'returning to overview tab failed')
+
     /* The view is the reader's pick: pressing the board tab moves the screen. */
     const nodesTab = container.querySelector('.superworker-tab[aria-controls="pane-nodes"]')
     nodesTab.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))

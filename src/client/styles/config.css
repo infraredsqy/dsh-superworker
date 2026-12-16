@@ -188,8 +188,12 @@
   max-width: none;
 }
 
-.superworker-page .superworker-cfgpage > .superworker-settings-page {
-  padding: 8px 6px;
+.superworker-page .superworker-cfg-global {
+  padding: 0 6px;
+}
+
+.superworker-page .superworker-cfg-global > * {
+  max-width: none;
 }
 
 /* ---- section heads -------------------------------------------------------------------------
