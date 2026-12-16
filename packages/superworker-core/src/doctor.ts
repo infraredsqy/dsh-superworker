@@ -462,7 +462,7 @@ async function modelCellOfFile(path: string): Promise<Record<string, unknown> | 
 
 /** The host names one `model` map states, in the order the file lists them. */
 function routeHostsOf(value: unknown): string[] {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
+  if (!isJsonObject(value)) return [];
   return Object.entries(value as Record<string, unknown>)
     .filter(([, route]) => typeof route === 'string')
     .map(([host]) => host);
@@ -510,8 +510,8 @@ export async function modelChecks(root: string, options: PresetChecksOptions = {
   const hostsOfCycle = async (record: { readonly id?: unknown; readonly policies?: unknown; readonly holding?: unknown }): Promise<string[]> => {
     const hosts = new Set<string>();
     const policies = record.policies;
-    if (policies !== null && typeof policies === 'object') {
-      const stated = (policies as Record<string, unknown>)['host'];
+    if (isJsonObject(policies)) {
+      const stated = policies['host'];
       if (typeof stated === 'string' && stated !== '') hosts.add(stated);
     }
     try {

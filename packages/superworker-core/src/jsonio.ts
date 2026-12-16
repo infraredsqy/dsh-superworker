@@ -7,6 +7,7 @@ import {
   RETRY_ATTEMPTS,
   RETRY_BASE_MS,
   isBusyPath,
+  isJsonObject,
   isMissingPath,
   messageOf,
   sleep,
@@ -213,7 +214,7 @@ function topLevelNumberLiterals(text: string): Record<string, string> {
     }) as (this: unknown, key: string, value: unknown) => unknown,
   ) as unknown;
   const out: Record<string, string> = {};
-  if (annotated === null || typeof annotated !== 'object' || Array.isArray(annotated)) return out;
+  if (!isJsonObject(annotated)) return out;
   for (const [key, cell] of Object.entries(annotated as Record<string, unknown>)) {
     if (isMarkedNumber(cell)) out[key] = cell[numberLiteralMark];
   }

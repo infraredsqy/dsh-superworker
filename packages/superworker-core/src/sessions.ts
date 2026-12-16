@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { nowSeconds } from './clock.ts';
 import { readNodeTable, resolveNodeId } from './graph.ts';
-import { isMissingPath } from './fs-helpers.ts';
+import { isJsonObject, isMissingPath } from './fs-helpers.ts';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio.ts';
 import { withLedgerLock } from './ledgerlock.ts';
 import { recordPaths, routeSessionPath, sessionNotePath, type RecordPaths } from './paths.ts';
@@ -79,7 +79,7 @@ type HostPolicy = 'read' | 'keep';
  * one host this engine opens sessions with, while the file may still carry an older word as data.
  */
 function cleanEntry(raw: unknown, hostPolicy: HostPolicy): SessionNoteEntry | null {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (!isJsonObject(raw)) return null;
   const entry = raw as Record<string, unknown>;
   const session = entry.session;
   if (typeof session !== 'string' || session === '') return null;
@@ -129,7 +129,7 @@ async function readRawNote(paths: RecordPaths, nodeId: string): Promise<Record<s
   } catch {
     return null;
   }
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (!isJsonObject(raw)) return null;
   const record = raw as Record<string, unknown>;
   if (record.v !== NOTE_VERSION) return null;
   return record;
@@ -227,7 +227,7 @@ async function anchorSessionOf(path: string): Promise<string | null> {
   }
   if (read.kind !== 'present') return null;
   const record = read.value;
-  if (record === null || typeof record !== 'object' || Array.isArray(record)) return null;
+  if (!isJsonObject(record)) return null;
   const session = (record as Record<string, unknown>).session;
   return typeof session === 'string' && session !== '' ? session : null;
 }

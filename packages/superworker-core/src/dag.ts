@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { nowMicro } from './clock.ts';
 import { envSessionId } from './env.ts';
 import { RecordError } from './errors.ts';
-import { messageOf, rmDirWithRetry, unlinkWithRetry } from './fs-helpers.ts';
+import { isJsonObject, messageOf, rmDirWithRetry, unlinkWithRetry } from './fs-helpers.ts';
 import {
   atomicWriteJson,
   jsonOptionsForRecord,
@@ -209,7 +209,7 @@ function shapeBatchRows(
 
   for (const [index, raw] of rows.entries()) {
     const at = index + 1;
-    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    if (!isJsonObject(raw)) {
       throw new Error(`row ${at}: expected an object with a title`);
     }
     const cells = raw as unknown as Record<string, unknown>;

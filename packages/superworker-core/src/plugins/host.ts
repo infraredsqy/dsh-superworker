@@ -1,5 +1,6 @@
 import type { NormalizedOffer, PluginContext, PluginFolder, PluginTiming } from './types';
 import type { PluginAssembly } from './assembly';
+import { isJsonObject } from '../fs-helpers';
 import { warnLine } from './context';
 import { pluginGateOn, requiresOf, usable } from './declare';
 import { doorOf, doorWarningLine, noDoor, noneThisRound } from './doors';
@@ -83,7 +84,7 @@ async function dependenciesHold(
 
 /** Turn a shape-valid offer into the host's internal shape; one wrong cell spends this plugin's round (one warning). */
 function normalizeOffer(plugin: string, offer: unknown, warnings: string[]): NormalizedOffer | null {
-  if (offer === null || typeof offer !== 'object' || Array.isArray(offer)) {
+  if (!isJsonObject(offer)) {
     warnings.push(warnLine(plugin, 'returned an unusable offer', `an offer is an object, got ${describe(offer)}`));
     return null;
   }

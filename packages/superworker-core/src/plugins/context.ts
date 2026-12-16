@@ -1,5 +1,5 @@
 import { resolveConfig, type ConfigValue, type KnobSpec } from '../config';
-import { messageOf } from '../fs-helpers';
+import { isJsonObject, messageOf } from '../fs-helpers';
 import { nodeSpecPath, projectRootOf, recordPaths } from '../paths';
 import { pluginBase } from './base';
 import type { PluginAssembly } from './assembly';
@@ -54,12 +54,12 @@ function asNumber(value: unknown): number | null {
 
 /** The number reported inside a ticket (the outputs of a handoff ticket). */
 function fromSig(sig: unknown, key: string): number | null {
-  if (sig === null || typeof sig !== 'object') return null;
-  const outputs = (sig as Record<string, unknown>).outputs;
-  if (outputs === null || typeof outputs !== 'object') return null;
-  const reading = (outputs as Record<string, unknown>).reading;
-  if (reading === null || typeof reading !== 'object') return null;
-  return asNumber((reading as Record<string, unknown>)[key]);
+  if (!isJsonObject(sig)) return null;
+  const outputs = sig.outputs;
+  if (!isJsonObject(outputs)) return null;
+  const reading = outputs.reading;
+  if (!isJsonObject(reading)) return null;
+  return asNumber(reading[key]);
 }
 
 /**
@@ -88,8 +88,8 @@ export interface CommandRoute {
  * A number on a thrown error is not a general exit-code channel.
  */
 export function refusalCodeOf(error: unknown): number | null {
-  if (error === null || typeof error !== 'object') return null;
-  return (error as { code?: unknown }).code === 2 ? 2 : null;
+  if (!isJsonObject(error)) return null;
+  return error.code === 2 ? 2 : null;
 }
 
 /**
@@ -324,11 +324,7 @@ export function createContext(options: ContextOptions): PluginContext {
     nodesInsertedBy(identity: string): string[] {
       const out: string[] = [];
       for (const [id, node] of Object.entries(context.dag.nodes)) {
-        if (
-          node === null ||
-          typeof node !== 'object' ||
-          (node.status !== 'todo' && node.status !== 'shelved')
-        ) {
+        if (!isJsonObject(node) || (node.status !== 'todo' && node.status !== 'shelved')) {
           continue;
         }
         if (node.inserted_by === identity) out.push(id);

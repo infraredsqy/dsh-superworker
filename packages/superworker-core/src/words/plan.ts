@@ -8,6 +8,7 @@
  * criteria `settle` lands).
  */
 import { EXIT, pyIndented, refuse, run } from './out';
+import { isJsonObject } from '../fs-helpers';
 import type { VerbAnswer } from './types';
 import { lineHoldingOf } from './holder';
 
@@ -28,7 +29,7 @@ export function actionText(action: Record<string, any>): string {
     lines.push(`node:   ${action.node_title ?? ''}  (${action.node_id})`);
   }
   for (const item of (action.nodes ?? []) as any[]) {
-    if (typeof item === 'object' && item !== null && item.node_id !== action.node_id) {
+    if (isJsonObject(item) && item.node_id !== action.node_id) {
       lines.push(`node:   ${item.node_title ?? ''}  (${item.node_id})`);
     }
   }
@@ -36,8 +37,8 @@ export function actionText(action: Record<string, any>): string {
   if (action.prompt !== undefined) lines.push(`prompt: ${action.prompt}`);
   if (action.spec !== undefined) lines.push(`spec:   ${action.spec}`);
   if (action.action === 'dispatch') lines.push(`mode:   ${action.mode}`);
-  if (action.last_relay_fault !== undefined && typeof action.last_relay_fault === 'object' && action.last_relay_fault !== null) {
-    const f = action.last_relay_fault as Record<string, unknown>;
+  if (isJsonObject(action.last_relay_fault)) {
+    const f = action.last_relay_fault;
     const hostPart = typeof f.host === 'string' && f.host !== '' ? ` host=${f.host}` : '';
     const detailPart = typeof f.detail === 'string' && f.detail !== '' ? ` — ${f.detail}` : '';
     lines.push(`fault:  ${String(f.code ?? '')}${hostPart} (x${String(f.count ?? 1)} at ${String(f.at ?? '')})${detailPart}`);

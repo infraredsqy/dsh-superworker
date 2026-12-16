@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acceptedLayers, BUILTIN_KNOBS, createConfigNamespace, knobInForce, knobSpecs, layerValuesOf, mootOf, routeForHostOf, type ConfigLayer, type ConfigLayerName, type ConfigRouteMap, type KnobSpec } from '../config';
 import { MISSING_CODE_HINT } from '../doctor';
+import { isJsonObject } from '../fs-helpers';
 import { readNodeTable } from '../graph';
 import type { DagAddManyRow, LedgerMigrateOptions, NodeSummary } from '../ledger';
 import { runMergeDriver, USAGE_SENTENCE } from '../ledgermerge/driver';
@@ -345,7 +346,7 @@ async function readOutputs(
   }
   try {
     const value = JSON.parse(payload);
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    if (!isJsonObject(value)) {
       return { error: '-o must be a JSON object' };
     }
     return { value };
@@ -1095,7 +1096,7 @@ function routeMapText(raw: string): ConfigRouteMap | null {
   } catch {
     return null;
   }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  if (!isJsonObject(parsed)) return null;
   const out: Record<string, string> = {};
   for (const [host, route] of Object.entries(parsed as Record<string, unknown>)) {
     if (typeof route !== 'string' || route.trim().length === 0) return null;
@@ -1137,10 +1138,10 @@ function valueLines(
 ): string[] {
   const value = reading?.value;
   const sources = reading?.sources;
-  if (sources === undefined || value === null || typeof value !== 'object') {
+  if (sources === undefined || !isJsonObject(value)) {
     return [`  value: ${shownValue(value ?? null)} (from ${layerLabel(reading?.source ?? 'builtin', cycle, node)})`];
   }
-  const hosts = Object.entries(value as Record<string, unknown>);
+  const hosts = Object.entries(value);
   const width = hosts.reduce((wide, [host]) => Math.max(wide, host.length), 0);
   return hosts.map(([host, route], index) => {
     const lead = index === 0 ? '  value: ' : '         ';
@@ -1282,7 +1283,7 @@ export const configSetVerb = run("config set", async (call) => {
     }
     const held = (await layerValuesOf(root, target.at, { homeDir: io.homeDir }))[key];
     const map: Record<string, string> = {};
-    if (held !== null && held !== undefined && typeof held === 'object' && !Array.isArray(held)) {
+    if (isJsonObject(held)) {
       for (const [name, route] of Object.entries(held as Record<string, unknown>)) {
         if (typeof route === 'string') map[name] = route;
       }
@@ -1321,7 +1322,7 @@ export const configUnsetVerb = run("config unset", async (call) => {
   if (namedHost !== '') refuseHostOnScalar(key, kind, values, 'unset');
   if (namedHost !== '' && kind === 'routes') {
     const held = (await layerValuesOf(root, target.at, { homeDir: io.homeDir }))[key];
-    if (held !== null && held !== undefined && typeof held === 'object' && !Array.isArray(held)) {
+    if (isJsonObject(held)) {
       const kept: Record<string, string> = {};
       for (const [name, route] of Object.entries(held as Record<string, unknown>)) {
         if (name !== namedHost && typeof route === 'string') kept[name] = route;

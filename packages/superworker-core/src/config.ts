@@ -525,7 +525,7 @@ export function parseConfigValue(
  * string form taken is the legacy one (`parseRouteMap` never sees it) — see {@link legacyRouteOf}.
  */
 function parseRouteMap(value: unknown): ConfigRouteMap | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (!isJsonObject(value)) return null;
   const out: Record<string, string> = {};
   const keys = Object.keys(value as Record<string, unknown>);
   if (keys.length === 0) return null;
@@ -712,7 +712,7 @@ const LAYER_VERBS: Readonly<Record<string, string>> = {
  */
 function layerPointOf(at: ConfigLayer | undefined, verb: string): LayerPoint {
   const does = LAYER_VERBS[verb] ?? 'works on';
-  if (at === null || typeof at !== 'object') {
+  if (!isJsonObject(at)) {
     throw new TypeError(`${verb} needs the layer it ${does}: project / global / cycle / node.`);
   }
   const named: LayerPoint[] = [];
@@ -844,7 +844,7 @@ async function readLayerValues(
   const read = await readJsonFile(path, path, { numberLiterals: true });
   if (read.kind === 'missing') return {};
   const data = read.value;
-  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+  if (!isJsonObject(data)) {
     throw new RecordError('invalid_config_file', path, `${path} must be a JSON object (key -> value)`);
   }
   return mergeLayerValues(data as Record<string, unknown>, specs, layer, read.numberLiterals);
@@ -855,7 +855,7 @@ function cycleLayerValues(
   policies: unknown,
   specs: Readonly<Record<string, KnobSpec>>,
 ): Record<string, ConfigValue> {
-  if (policies === null || typeof policies !== 'object' || Array.isArray(policies)) return {};
+  if (!isJsonObject(policies)) return {};
   return mergeLayerValues(policies as Record<string, unknown>, specs, 'cycle');
 }
 

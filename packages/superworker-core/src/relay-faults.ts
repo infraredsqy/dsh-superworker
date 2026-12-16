@@ -1,6 +1,6 @@
 import { readdir, rm } from 'node:fs/promises';
 import { nowSeconds } from './clock';
-import { isFileThere } from './fs-helpers';
+import { isFileThere, isJsonObject } from './fs-helpers';
 import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
 import { withLedgerLock } from './ledgerlock';
 import { recordPaths, relayFaultPath } from './paths';
@@ -36,7 +36,7 @@ const FAULT_VERSION = 1;
 const FAULT_SUFFIX = '.json';
 
 function parseFault(raw: unknown, expectedNode?: string): RelayFaultRecord | null {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (!isJsonObject(raw)) return null;
   const record = raw as Record<string, unknown>;
   if (record.v !== FAULT_VERSION) return null;
   const node = record.node;

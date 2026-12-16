@@ -459,7 +459,7 @@ function parsePolicyValue(
 export function cyclePolicy(record: CycleRecord): CyclePolicySet {
   const out: CyclePolicySet = { ...policyDefaults() };
   const stated = record.policies;
-  if (stated === undefined || stated === null || typeof stated !== 'object') return out;
+  if (!isJsonObject(stated)) return out;
   for (const [key, value] of Object.entries(stated as CyclePolicies)) {
     const spec = policyTable()[key];
     if (spec === undefined) continue;

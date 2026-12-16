@@ -23,7 +23,7 @@ import type { DispatchRequest, Executor, OpenedSession } from './executor';
 import { envModel, envSpawnDryRun } from './env';
 import { RecordError } from './errors';
 import type { GitRunner } from './git';
-import { isFileThere, messageOf } from './fs-helpers';
+import { isFileThere, isJsonObject, messageOf } from './fs-helpers';
 import { atomicWriteBytes, readJsonFile, recordTransaction, textBytes } from './jsonio';
 import { assertLedgerInitialized } from './initledger';
 import { materialOf, pinSlots, planNext, promptTextOf, settleClose, settleGate, short } from './planner';
@@ -469,9 +469,7 @@ export function createConductorNamespace(
   /** The ticket of one cell as it is on disk, or `null` when absent or not an object — the read side presumes no shape (`pending` is not a verdict). */
   async function ticketOf(cycleId: string, nodeId: string): Promise<Record<string, unknown> | null> {
     const read = await readJsonFile(signalPath(paths, cycleId, nodeId), `signals/${cycleId}/${nodeId}.json`);
-    return read.kind === 'present' && read.value !== null && typeof read.value === 'object'
-      ? (read.value as Record<string, unknown>)
-      : null;
+    return read.kind === 'present' && isJsonObject(read.value) ? read.value : null;
   }
 
   /** The refusal of a close with nothing to settle: no verdict on disk (absent ticket, or the `pending` mark a re-run leaves) — the criterion and sentence come from `settleGate`. */
@@ -893,7 +891,7 @@ export function createConductorNamespace(
         throw new TypeError('conductor.handoff needs a one-line summary (a string)');
       }
       const outputs = input.outputs ?? {};
-      if (outputs === null || typeof outputs !== 'object' || Array.isArray(outputs)) {
+      if (!isJsonObject(outputs)) {
         throw new TypeError('conductor.handoff outputs must be a JSON object');
       }
       // Two gates first, and the refusal writes nothing: the line must exist and the node must be on its

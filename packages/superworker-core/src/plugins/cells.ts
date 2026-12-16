@@ -1,4 +1,5 @@
 import { CHAIN_LAYERS, parseConfigValue, type ConfigKind, type ConfigLayerName } from '../config.ts';
+import { isJsonObject } from '../fs-helpers.ts';
 import type { PluginAction, PluginDeclaration, PluginFolder, PluginTiming } from './types.ts';
 import { CORE_READING_SOURCES } from './types.ts';
 
@@ -30,16 +31,12 @@ export function enableKnobOf(decl: PluginDeclaration): string | undefined {
 /** One name group of a declaration, tidied into a mapping (an absent or malformed one counts as an empty table). */
 export function group(decl: PluginDeclaration, key: string): Record<string, unknown> {
   const value = (decl as Record<string, unknown>)[key];
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return isJsonObject(value) ? value : {};
 }
 
 /** One cell of a declaration group, or null when the entry is not an object at all. */
 export function cellOf(raw: unknown): Record<string, unknown> | null {
-  return raw !== null && typeof raw === 'object' && !Array.isArray(raw)
-    ? (raw as Record<string, unknown>)
-    : null;
+  return isJsonObject(raw) ? raw : null;
 }
 
 /** Whether a declared value counts as one word: non-empty, no whitespace, not opening with a dash (a leading dash is how an option is spelled, and neither table talks about options). */

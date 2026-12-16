@@ -1,3 +1,4 @@
+import { isJsonObject } from '../fs-helpers';
 import { declarationProblems } from './declare';
 import { commandsOf } from './tables';
 import type { PluginCommandEntry, PluginFolder } from './types';
@@ -48,9 +49,7 @@ export function commandTable(folders: readonly PluginFolder[]): PluginCommandEnt
     const decl = folder.decl;
     if (decl === null || declarationProblems(folder).length > 0) continue;
     const commands = (decl as Record<string, unknown>).commands;
-    const cells = commands !== null && typeof commands === 'object' && !Array.isArray(commands)
-      ? (commands as Record<string, unknown>)
-      : {};
+    const cells = isJsonObject(commands) ? commands : {};
     for (const key of commandsOf(folder)) {
       if (seen.has(key)) continue;
       seen.add(key);

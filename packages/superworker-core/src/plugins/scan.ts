@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { envPluginsDir } from '../env.ts';
-import { isMissingPath, messageOf } from '../fs-helpers.ts';
+import { isJsonObject, isMissingPath, messageOf } from '../fs-helpers.ts';
 import { readJsonFile } from '../jsonio.ts';
 import { byName } from './cells.ts';
 import type { PluginDeclaration, PluginFolder, PluginImplModule } from './types.ts';
@@ -95,7 +95,7 @@ export async function loadPlugins(
       if (read.kind === 'missing') {
         problems.push(`plugin ${JSON.stringify(name)}: no ${PLUGIN_DECLARATION_NAME} ` +
           '(a plugin is a folder with a declaration in it)');
-      } else if (read.value === null || typeof read.value !== 'object' || Array.isArray(read.value)) {
+      } else if (!isJsonObject(read.value)) {
         problems.push(`plugin ${JSON.stringify(name)}: ${PLUGIN_DECLARATION_NAME} must be a JSON object ` +
           '(one declaration per plugin)');
       } else {

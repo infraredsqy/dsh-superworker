@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { isFileThere } from '../fs-helpers';
+import { isFileThere, isJsonObject } from '../fs-helpers';
 import {
   cellOf,
   declOf,
@@ -342,7 +342,7 @@ export function declarationProblems(folder: PluginFolder): string[] {
   // Only the shape is the declaration's business: whether each named file is really on disk belongs to
   // `folderProblems`, the way `files`' existence does there (both doctor and runtime usability read it).
   const guides = record.guides;
-  if (guides !== undefined && guides !== null && (typeof guides !== 'object' || Array.isArray(guides))) {
+  if (guides !== undefined && guides !== null && !isJsonObject(guides)) {
     out.push(`plugin ${JSON.stringify(name)}: guides must be a table of guide cells, got ${typeof guides}`);
   }
   for (const [key, raw] of Object.entries(group(decl, 'guides'))) {

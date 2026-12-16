@@ -188,8 +188,8 @@ function defaultModelOf(value: unknown): { readonly id: string; readonly label: 
     const id = nonEmptyString(value);
     return id === null ? null : { id, label: id };
   }
-  if (typeof value !== 'object' || Array.isArray(value)) return null;
-  const held = value as Record<string, unknown>;
+  if (!isJsonObject(value)) return null;
+  const held = value;
   const id = nonEmptyString(held['id']);
   if (id === null) return null;
   return { id, label: nonEmptyString(held['label']) ?? id };
@@ -330,7 +330,7 @@ function modelsOf(value: unknown): HostModel[] {
   if (!Array.isArray(value)) return [];
   const out: HostModel[] = [];
   for (const entry of value as unknown[]) {
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    if (!isJsonObject(entry)) continue;
     const held = entry as Record<string, unknown>;
     const id = nonEmptyString(held['id']);
     if (id === null) continue;
@@ -372,7 +372,7 @@ export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODE
   let body: Record<string, unknown>;
   try {
     const parsed = JSON.parse(answer.text) as unknown;
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return degraded('GET /models returned a non-object body');
+    if (!isJsonObject(parsed)) return degraded('GET /models returned a non-object body');
     body = parsed as Record<string, unknown>;
   } catch {
     return degraded('GET /models returned invalid JSON');
