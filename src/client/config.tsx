@@ -68,6 +68,7 @@ import type { Outcome } from './failure.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 import { lineHover, lineName } from './nodes.ts'
+import type { PanelHost } from './notice.tsx'
 import type { Load as LoadOf, Note } from './outcome.ts'
 import { writeToNote } from './outcome.ts'
 import { SettingsSection } from './settings.tsx'
@@ -163,10 +164,13 @@ export interface ConfigPaneProps {
   readonly includeGlobal?: boolean | undefined
   /** Host preferences source passed to SettingsSection when `includeGlobal` is enabled. */
   readonly prefs?: PrefsSource | undefined
+  /** Which host desktop app runs this panel (`'dsh'` by default); drives the local `model` row. */
+  readonly host?: PanelHost | undefined
 }
 
 export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const { port, sessionId, workspaceRoot, noNodes, active, cycles, disabledPlugins = [], width, onWidth, onWidthCommit, includeGlobal = false } = props
+  const panelHost: PanelHost = props.host ?? LOCAL_HOST
   /* Every word this pane prints comes from here; the translator reads the active language at call
    * time, so a redraw after a language switch says the new one. */
   const t = useT()
@@ -464,6 +468,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                     entries={entries}
                     globalEntries={globalEntries}
                     routes={routes}
+                    host={panelHost}
                     revision={tick}
                     scope={projectScope}
                     pendingKeys={pendingKeys}
@@ -475,6 +480,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                   entries={entries}
                   globalEntries={globalEntries}
                   routes={routes}
+                  host={panelHost}
                   revision={tick}
                   scope={projectScope}
                   pendingKeys={pendingKeys}
@@ -562,6 +568,7 @@ function Section(props: {
   readonly entries: Readonly<Record<string, ConfigEntry>>
   readonly globalEntries?: Readonly<Record<string, ConfigEntry>> | undefined
   readonly routes: readonly ModelRoute[]
+  readonly host: PanelHost
   readonly revision: number
   readonly scope: ConfigScope
   readonly pendingKeys: ReadonlySet<string>
@@ -582,6 +589,7 @@ function Section(props: {
             entries={props.entries}
             globalEntry={props.globalEntries?.[row.key]}
             routes={props.routes}
+            host={props.host}
             revision={props.revision}
             idPrefix="cfg-note"
             scope={props.scope}
@@ -679,6 +687,7 @@ function PluginPairRows(props: {
   readonly entries: Readonly<Record<string, ConfigEntry>>
   readonly globalEntries?: Readonly<Record<string, ConfigEntry>> | undefined
   readonly routes: readonly ModelRoute[]
+  readonly host: PanelHost
   readonly revision: number
   readonly scope: ConfigScope
   readonly pendingKeys: ReadonlySet<string>
@@ -695,6 +704,7 @@ function PluginPairRows(props: {
         entries={props.entries}
         globalEntry={props.globalEntries?.[switchRow.key]}
         routes={props.routes}
+        host={props.host}
         revision={props.revision}
         idPrefix="cfg-note"
         scope={props.scope}
@@ -709,6 +719,7 @@ function PluginPairRows(props: {
             entries={props.entries}
             globalEntry={props.globalEntries?.[limitRow.key]}
             routes={props.routes}
+            host={props.host}
             revision={props.revision}
             idPrefix="cfg-note"
             scope={props.scope}
@@ -726,6 +737,7 @@ function ModulesSection(props: {
   readonly entries: Readonly<Record<string, ConfigEntry>>
   readonly globalEntries?: Readonly<Record<string, ConfigEntry>> | undefined
   readonly routes: readonly ModelRoute[]
+  readonly host: PanelHost
   readonly revision: number
   readonly scope: ConfigScope
   readonly pendingKeys: ReadonlySet<string>
@@ -813,6 +825,7 @@ function ModulesSection(props: {
                     entries={props.entries}
                     globalEntry={props.globalEntries?.[row.key]}
                     routes={props.routes}
+                    host={props.host}
                     revision={props.revision}
                     idPrefix="cfg-note"
                     scope={props.scope}
@@ -829,6 +842,7 @@ function ModulesSection(props: {
                 entries={props.entries}
                 globalEntries={props.globalEntries}
                 routes={props.routes}
+                host={props.host}
                 revision={props.revision}
                 scope={props.scope}
                 pendingKeys={props.pendingKeys}
@@ -856,6 +870,7 @@ function ModulesSection(props: {
                     entries={props.entries}
                     globalEntry={props.globalEntries?.[row.key]}
                     routes={props.routes}
+                    host={props.host}
                     revision={props.revision}
                     idPrefix="cfg-note"
                     scope={props.scope}
@@ -872,6 +887,7 @@ function ModulesSection(props: {
                 entries={props.entries}
                 globalEntries={props.globalEntries}
                 routes={props.routes}
+                host={props.host}
                 revision={props.revision}
                 scope={props.scope}
                 pendingKeys={props.pendingKeys}
@@ -897,6 +913,7 @@ function ModulesSection(props: {
                   entries={props.entries}
                   globalEntry={props.globalEntries?.[row.key]}
                   routes={props.routes}
+                  host={props.host}
                   revision={props.revision}
                   idPrefix="cfg-note"
                   scope={props.scope}
@@ -933,6 +950,7 @@ function Row(props: {
   readonly globalEntry?: ConfigEntry | undefined
   /** The host's live route list; empty on a host with no model registry, which types the route instead. */
   readonly routes: readonly ModelRoute[]
+  readonly host: PanelHost
   readonly revision: number
   /** The prefix the control's description id wears: the two scopes name their rows separately. */
   readonly idPrefix: string
@@ -944,25 +962,26 @@ function Row(props: {
 }): React.ReactElement {
   const t = useT()
   const { row, entry, scope } = props
+  const localHost = props.host
   const noteId = `${props.idPrefix}-${row.key}`
-  const words = rowWords(t, row)
+  const words = rowWords(t, row, localHost)
   /* A `model` row states one host's entry, and which host that is comes from the page: a line's own
    * `host` when the line page names one, this panel's own harness otherwise. Only this harness's
    * routes are ever offered as choices — another host's are a vocabulary this product does not serve,
    * so that entry is typed instead of listed. */
-  const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope) : LOCAL_HOST
+  const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope, localHost) : localHost
   /* Whether this row is overridden *for the host it speaks for*. Every other row asks the layer
    * alone; a host-keyed cell cannot, because the layer may well hold entries for other hosts while
    * stating nothing about this one — and "reset" there must not be offered, since the button would
    * drop all of them. */
   const overridden = row.kind === 'model'
-    ? routeStatedOn(entry, scope, modelHost, props.globalEntry)
+    ? routeStatedOn(entry, scope, modelHost, props.globalEntry, localHost)
     : overriddenOn(entry, scope, props.globalEntry)
   const gate = row.gate
   const disabled = gate !== undefined || props.dimmed === true
   const nameClass = overridden ? ' is-override' : ''
   const pending = props.pending
-  const offerRoutes = row.kind === 'model' && routesOfferableFor(modelHost) && props.routes.length > 0
+  const offerRoutes = row.kind === 'model' && routesOfferableFor(modelHost, localHost) && props.routes.length > 0
   const control = (
     <React.Fragment>
       {row.kind === 'pick'
@@ -974,12 +993,12 @@ function Row(props: {
             : offerRoutes
               /* This harness's own routes, offered from its own registry; the row's value is the entry
                * this host holds in the layer's host-keyed map. */
-              ? <ModelPick row={row} entry={entry} host={modelHost} routes={props.routes} noteId={noteId} scope={scope} overridden={overridden} pending={pending} write={props.write} />
+              ? <ModelPick row={row} entry={entry} host={modelHost} localHost={localHost} routes={props.routes} noteId={noteId} scope={scope} overridden={overridden} pending={pending} write={props.write} />
               : row.kind === 'model'
                 /* Either the route belongs to another harness (so this product has no catalog to offer)
                  * or this one has no registry to read: a typed box in both cases, never a list that
                  * pretends to know another host's models. */
-                ? <ModelText row={row} entry={entry} host={modelHost} noteId={noteId} overridden={overridden} pending={pending} write={props.write} />
+                ? <ModelText row={row} entry={entry} host={modelHost} localHost={localHost} noteId={noteId} overridden={overridden} pending={pending} write={props.write} />
                 : <TextBox row={row} entry={entry} noteId={noteId} revision={props.revision} overridden={overridden} pending={pending} write={props.write} />}
     </React.Fragment>
   )
@@ -1076,6 +1095,7 @@ function ModelPick(props: {
   readonly entry: ConfigEntry | undefined
   /** The host whose entry this row states: the page's own line host, or this panel's harness. */
   readonly host: string
+  readonly localHost: PanelHost
   readonly routes: readonly ModelRoute[]
   readonly noteId: string
   /** Which page this row stands on: the empty choice means the layer below a line, and the host's own default on a project. */
@@ -1086,7 +1106,7 @@ function ModelPick(props: {
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
-  const held = routeState(props.entry, props.routes, props.host)
+  const held = routeState(props.entry, props.routes, props.host, props.localHost)
   const groups = routeGroupsOf(props.routes)
   return (
     <span className="superworker-pick">
@@ -1140,13 +1160,14 @@ function ModelText(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
   readonly host: string
+  readonly localHost: PanelHost
   readonly noteId: string
   readonly overridden: boolean
   readonly pending: boolean
   readonly write: Write
 }): React.ReactElement {
   const t = useT()
-  const held = routeOfHost(props.entry, props.host)
+  const held = routeOfHost(props.entry, props.host, props.localHost)
   const [draft, setDraft] = React.useState<string | null>(null)
   // A re-read after the write replaces the box's copy: a refused word never squats here.
   React.useEffect(() => setDraft(null), [held])

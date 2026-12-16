@@ -472,6 +472,7 @@ export const zh = {
   'config.row.split_line_threshold.caption': '改动过的源码文件达到该行数才触发拆分评估',
   'config.row.model.name': '本机模型',
   'config.row.model.caption': '本项目各管线在本机 DSH 上使用的模型，仅对本机生效，其余宿主各自独立配置',
+  'config.row.model.caption.antigravity': '本项目各管线在本机 Antigravity 上使用的模型，仅对本机生效，其余宿主各自独立配置',
   'config.row.host.name': '默认执行宿主',
   'config.row.host.caption': '本项目各管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则由当前驱动宿主负责；这一项跟机器走，不写进项目文件',
   /* The line category's rows: the engine's own line-layer knobs, then the kit's, the per-node
@@ -483,6 +484,7 @@ export const zh = {
   'config.line.row.parallel.caption': '该管线同时执行的最大节点与会话数量，留空则继承项目或全局配置',
   'config.line.row.model.name': '本机模型',
   'config.line.row.model.caption': '该管线的会话在本机 DSH 上使用的模型，留空则继承项目配置',
+  'config.line.row.model.caption.antigravity': '该管线的会话在本机 Antigravity 上使用的模型，留空则继承项目配置',
   'config.line.row.host.name': '指定宿主',
   'config.line.row.host.caption': '该管线默认派发到的执行宿主（如 dsh 或 antigravity），留空则沿用当前驱动宿主',
   /* The route control's one non-route choice: a line inherits the project's route, and the project's

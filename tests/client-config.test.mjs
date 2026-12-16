@@ -25,12 +25,15 @@ import {
   KNOWN_CONFIG_ROWS,
   LINE_COMMON_KEYS,
   linePageOf,
+  modelHostOf,
   overriddenOn,
   pickState,
   PLUGIN_SWITCH_KEYS,
   projectPageOf,
   routeGroupsOf,
+  routeMapOf,
   routeState,
+  routesOfferableFor,
   rowWords,
   UNLIMITED_VALUE,
 } from '../src/client/config-rows.ts'
@@ -364,6 +367,31 @@ test('routes fold into one group per provider, in the host\'s own order, and a r
     { provider: 'google', name: 'Google', models: [{ value: 'google/flash', name: 'Flash-Lite' }] },
   ])
   assert.deepEqual(routeGroupsOf([]), [], 'a host with no registry offers no groups, and invents none')
+})
+
+test('model host routing and captions follow the active PanelHost', () => {
+  assert.equal(modelHostOf({}, 'project', 'antigravity'), 'antigravity')
+  assert.equal(modelHostOf({}, 'line', 'antigravity'), 'antigravity')
+  assert.equal(modelHostOf({ host: entry('dsh', 'cycle') }, 'line', 'antigravity'), 'dsh')
+  assert.equal(routesOfferableFor('antigravity', 'antigravity'), true)
+  assert.equal(routesOfferableFor('dsh', 'antigravity'), false)
+  assert.deepEqual(routeMapOf(entry('google/flash'), 'antigravity'), { antigravity: 'google/flash' })
+
+  const routes = [{ provider: 'google', model: 'flash', name: 'Flash', providerName: 'Google' }]
+  assert.deepEqual(
+    routeState({ value: { antigravity: 'google/flash', dsh: 'zai/glm-5.4' }, layer: 'project' }, routes, 'antigravity', 'antigravity'),
+    { value: 'google/flash', unset: false, extra: null },
+  )
+
+  const projectModelWords = rowWords(t, KNOWN_CONFIG_ROWS.model, 'antigravity')
+  assert.ok(projectModelWords.caption.includes('Antigravity'))
+  assert.equal(projectModelWords.caption.includes('DSH'), false)
+  const linePage = linePageOf({ model: entry({}) })
+  const lineModelRow = linePage.common.find((row) => row.key === 'model')
+  assert.ok(lineModelRow !== undefined)
+  const lineModelWords = rowWords(t, lineModelRow, 'antigravity')
+  assert.ok(lineModelWords.caption.includes('Antigravity'))
+  assert.equal(lineModelWords.caption.includes('DSH'), false)
 })
 
 /* ── Empty and absent ──────────────────────────────────────────────────────────────────────── */

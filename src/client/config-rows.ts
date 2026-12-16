@@ -27,6 +27,7 @@ import type { ConfigEntry, ConfigLayer } from '../host/project-config.ts'
 import type { ModelRoute } from '../host/seams.ts'
 import type { Translate } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
+import type { PanelHost } from './notice.tsx'
 
 /**
  * How a row's value is held. Every kind draws a control the tool can answer:
@@ -985,8 +986,14 @@ export function configPageOf(scope: ConfigScope, entries: Readonly<Record<string
  * @param t - The translator for the language in force.
  * @param row - The row whose words are wanted.
  */
-export function rowWords(t: Translate, row: ConfigRow): { readonly name: string; readonly caption: string } {
-  return { name: row.name === null ? row.key : t(row.name), caption: t(row.caption) }
+const MODEL_ANTIGRAVITY_CAPTIONS: Readonly<Partial<Record<WordKey, WordKey>>> = {
+  'config.row.model.caption': 'config.row.model.caption.antigravity',
+  'config.line.row.model.caption': 'config.line.row.model.caption.antigravity',
+}
+
+export function rowWords(t: Translate, row: ConfigRow, host: PanelHost = LOCAL_HOST): { readonly name: string; readonly caption: string } {
+  const captionKey = host === 'antigravity' ? (MODEL_ANTIGRAVITY_CAPTIONS[row.caption] ?? row.caption) : row.caption
+  return { name: row.name === null ? row.key : t(row.name), caption: t(captionKey) }
 }
 
 /**
@@ -1041,14 +1048,14 @@ export const LOCAL_HOST = 'dsh'
  * stood for "the model" whole, and the engine still resolves such a word for the driving host alone.
  * The panel draws that same meaning.
  */
-export function routeMapOf(entry: ConfigEntry | undefined): Readonly<Record<string, string>> {
+export function routeMapOf(entry: ConfigEntry | undefined, localHost: string = LOCAL_HOST): Readonly<Record<string, string>> {
   const held = entry?.value
   if (held === null || held === undefined) return {}
   if (typeof held === 'string') {
     /* The legacy one-word shape: the driving host's route, which is what the engine reads it as too.
      * The engine's old dash spelling for "nobody said anything" is not a route, so it names no host. */
     if (held.length === 0 || unstated(held)) return {}
-    return { [LOCAL_HOST]: held }
+    return { [localHost]: held }
   }
   if (typeof held !== 'object') return {}
   const out: Record<string, string> = {}
@@ -1059,15 +1066,19 @@ export function routeMapOf(entry: ConfigEntry | undefined): Readonly<Record<stri
 }
 
 /** The host whose route a page's `model` row writes: the line's own when a line is named, else this one. */
-export function modelHostOf(entries: Readonly<Record<string, ConfigEntry>>, scope: ConfigScope): string {
-  if (scope !== 'line') return LOCAL_HOST
+export function modelHostOf(
+  entries: Readonly<Record<string, ConfigEntry>>,
+  scope: ConfigScope,
+  localHost: string = LOCAL_HOST,
+): string {
+  if (scope !== 'line') return localHost
   const held = configText(entries['host'])
-  return held.length === 0 || unstated(held) ? LOCAL_HOST : held
+  return held.length === 0 || unstated(held) ? localHost : held
 }
 
 /** The route one host holds in a `model` cell, or the empty word when the cell names it not at all. */
-export function routeOfHost(entry: ConfigEntry | undefined, host: string): string {
-  return routeMapOf(entry)[host] ?? ''
+export function routeOfHost(entry: ConfigEntry | undefined, host: string, localHost: string = LOCAL_HOST): string {
+  return routeMapOf(entry, localHost)[host] ?? ''
 }
 
 /**
@@ -1090,8 +1101,8 @@ export function withRouteOfHost(host: string, route: string): string {
  * Another harness's routes are a vocabulary this host does not serve, and a panel that listed them
  * would be guessing at another product's model catalog — so that host's entry is a typed word instead.
  */
-export function routesOfferableFor(host: string): boolean {
-  return host === LOCAL_HOST
+export function routesOfferableFor(host: string, localHost: string = LOCAL_HOST): boolean {
+  return host === localHost
 }
 
 /**
@@ -1109,6 +1120,7 @@ export function routeStatedOn(
   scope: ConfigScope,
   host: string,
   globalEntry?: ConfigEntry | undefined,
+  localHost: string = LOCAL_HOST,
 ): boolean {
   if (entry === undefined) return false
   /* The question is per host, so the answer is read per host: this host's entry must be the one the
@@ -1117,11 +1129,11 @@ export function routeStatedOn(
    * anything, not the layer that said *this*. */
   const stated = sourceOfHost(entry, host)
   if (scope === 'line' ? stated !== 'cycle' : stated !== 'project') return false
-  const held = routeOfHost(entry, host)
+  const held = routeOfHost(entry, host, localHost)
   if (held.length === 0) return false
   /* The project page's own global rule (`overriddenOn`): an entry identical to the machine layer's is
    * the machine's word showing through, not this project's, and it carries no reset. */
-  if (scope === 'project' && globalEntry !== undefined && routeOfHost(globalEntry, host) === held) return false
+  if (scope === 'project' && globalEntry !== undefined && routeOfHost(globalEntry, host, localHost) === held) return false
   return true
 }
 
@@ -1136,8 +1148,9 @@ export function routeState(
   entry: ConfigEntry | undefined,
   routes: readonly ModelRoute[],
   host: string = LOCAL_HOST,
+  localHost: string = host,
 ): { readonly value: string; readonly unset: boolean; readonly extra: string | null } {
-  const held = routeOfHost(entry, host)
+  const held = routeOfHost(entry, host, localHost)
   if (held.length === 0) return { value: '', unset: true, extra: null }
   const offered = routes.some((route) => `${route.provider}/${route.model}` === held)
   return { value: held, unset: false, extra: offered ? null : held }

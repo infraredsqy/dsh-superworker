@@ -413,6 +413,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.row.split_line_threshold.caption': 'A changed source file must reach this line count before a split evaluation is inserted',
   'config.row.model.name': 'Local model',
   'config.row.model.caption': 'Model this project’s pipelines run on the local DSH; applies to this host only, leaving other harnesses independent',
+  'config.row.model.caption.antigravity': 'Model this project’s pipelines run on the local Antigravity; applies to this host only, leaving other harnesses independent',
   'config.row.host.name': 'Dispatch host',
   'config.row.host.caption': 'Default execution harness for this project (such as dsh or antigravity); leave blank to use the driving host. This one follows the machine and is never written into the project file',
   /* The line category's rows: the engine's own line-layer knobs, then the kit's, the per-node
@@ -424,6 +425,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.line.row.parallel.caption': 'Maximum number of nodes and sessions this pipeline runs concurrently; leave blank to inherit the project or global setting',
   'config.line.row.model.name': 'Local model',
   'config.line.row.model.caption': 'Model this pipeline’s sessions run on the local DSH; leave blank to inherit the project setting',
+  'config.line.row.model.caption.antigravity': 'Model this pipeline’s sessions run on the local Antigravity; leave blank to inherit the project setting',
   'config.line.row.host.name': 'Pipeline host',
   'config.line.row.host.caption': 'Execution harness for this pipeline (such as dsh or antigravity); leave blank to use the driving host',
   'config.model.inherit': 'Inherit the project setting',

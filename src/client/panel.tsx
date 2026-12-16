@@ -1065,6 +1065,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             onWidthCommit={(px) => rememberView('configWidth', px)}
             includeGlobal={props.includeGlobalSettings}
             prefs={props.prefs}
+            host={host}
           />
         </div>
       </div>
@@ -1085,6 +1086,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
               onWidthCommit={(px) => rememberView('configWidth', px)}
               includeGlobal
               prefs={props.prefs}
+              host={host}
             />
           </div>
         </div>
