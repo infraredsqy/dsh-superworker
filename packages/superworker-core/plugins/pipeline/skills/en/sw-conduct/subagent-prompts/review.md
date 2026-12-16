@@ -31,7 +31,6 @@
 - Read and report only; modify no files, especially never `spec.md`.
 - Compare implementation and verification evidence against the spec item by item.
 - Independently verify deliverables and evidence against `spec.md`'s done criteria (if the supplement includes `code = on` fast-lane commands and tests for touched files, run them and record actual commands and results; full-suite verification at close belongs to the conductor—do not run it here).
-- Track runtime: flag any single command taking over 10 seconds as a `minor` finding with measured duration.
 - Run the full node checklist on every round; checking only the previous round's findings and reporting `PASS` is invalid.
 - Note unrelated pre-existing failures in one line without re-running them or counting them as findings.
 - Mention out-of-scope omissions in one sentence without adding them to the findings list; note any cross-boundary dependency worth the conductor's attention in a single plain-language sentence at the end.
