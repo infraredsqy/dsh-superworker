@@ -686,6 +686,14 @@ export const zh = {
   'failure.settings-refused': '保存失败：设置服务没有接受这次改动。',
   'failure.settings-unwritable': '显示偏好未能保存：设置服务未连接，本次改动只在当前页面生效。',
   'failure.unstated': '这次操作没有成功，也没有说出原因。',
+  'relay.fault.host-offline': '宿主离线',
+  'relay.fault.host-auth-failed': '鉴权失败',
+  'relay.fault.host-workspace-unregistered': '未注册工作区',
+  'relay.fault.host-approval-required': '需人工审批',
+  'relay.fault.recovery-spent': '重试耗尽',
+  'relay.fault.dispatch-refused': '接力失败',
+  'relay.fault.title': '{label}（{count} 次）· {detail}',
+  'relay.fault.title.bare': '{label}（{count} 次）',
 
   /* ── First-run Quick Start tour ───────────────────────────────────────────────────────────── */
   /* The six screens' words, in the order the card walks them. The two-line bodies are two keys

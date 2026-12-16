@@ -27,6 +27,7 @@ import type {
   NodeReading,
   NodeState,
   PoolReading,
+  RelayFaultReading,
   SparkCensus,
   SparkState,
   StampKind,
@@ -446,4 +447,31 @@ const FAILURE_WORDS: Readonly<Record<FailureCode, WordKey>> = {
 export function failureWord(t: Translate, failure: Failure): string {
   const said = t(FAILURE_WORDS[failure.code], { detail: failure.detail ?? '' }).trim()
   return said.length > 0 ? said : t('failure.unstated')
+}
+
+const RELAY_FAULT_WORDS: Readonly<Record<string, WordKey>> = {
+  'host-offline': 'relay.fault.host-offline',
+  'dsh-offline': 'relay.fault.host-offline',
+  'host-auth-failed': 'relay.fault.host-auth-failed',
+  'sidecar-unauthorized': 'relay.fault.host-auth-failed',
+  'host-workspace-unregistered': 'relay.fault.host-workspace-unregistered',
+  'host-approval-required': 'relay.fault.host-approval-required',
+  'recovery-spent': 'relay.fault.recovery-spent',
+  'dispatch-refused': 'relay.fault.dispatch-refused',
+}
+
+export function relayFaultLabel(t: Translate, fault: RelayFaultReading): string {
+  return t(RELAY_FAULT_WORDS[fault.code] ?? 'relay.fault.dispatch-refused')
+}
+
+export function relayFaultTitle(t: Translate, fault: RelayFaultReading, at: Date): string {
+  const label = relayFaultLabel(t, fault)
+  const parts: string[] = []
+  if (fault.host !== undefined && fault.host.length > 0) parts.push(fault.host)
+  if (fault.detail !== undefined && fault.detail.length > 0) parts.push(fault.detail)
+  if (fault.at !== null) parts.push(timeOf(t, fault.at, at))
+  const detail = parts.join(' · ')
+  return detail.length > 0
+    ? t('relay.fault.title', { label, count: fault.count, detail })
+    : t('relay.fault.title.bare', { label, count: fault.count })
 }

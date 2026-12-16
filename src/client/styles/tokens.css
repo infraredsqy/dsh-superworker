@@ -377,6 +377,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.superworker-page .superworker-mtag.is-fault {
+  color: var(--superworker-state-fail);
+}
 
 /* ---- tags ------------------------------------------------------------------
  * `maint:*` rides the same pill. A tag is a pill: rounded, a touch lighter

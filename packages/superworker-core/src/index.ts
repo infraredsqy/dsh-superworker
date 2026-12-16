@@ -235,5 +235,7 @@ export type { RecordLockOptions } from './ledgerlock';
    has nowhere to appear. The tickets' directory name comes out the same way: the panel reads the
    handoff tickets to tell a cell that handed its work in from one that stopped before doing so. */
 export { RECORD_DIR_NAME, SIGNALS_DIR_NAME, globalDoorPath, globalDoorsDir } from './paths';
+export { clearRelayFault, readRelayFaults, recordRelayFault } from './relay-faults';
+export type { RelayFaultInput, RelayFaultRecord } from './relay-faults';
 
 export type { RecordLocations, RecordPaths } from './paths';

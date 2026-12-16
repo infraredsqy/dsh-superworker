@@ -612,6 +612,14 @@ export const en: Readonly<Record<WordKey, string>> = {
   'failure.settings-refused': 'Not saved: the settings service did not accept this change.',
   'failure.settings-unwritable': 'Display preferences were not saved: no settings service is connected, so this change lives only on this screen.',
   'failure.unstated': 'The operation did not succeed and said nothing about why.',
+  'relay.fault.host-offline': 'Host offline',
+  'relay.fault.host-auth-failed': 'Auth failed',
+  'relay.fault.host-workspace-unregistered': 'Unregistered',
+  'relay.fault.host-approval-required': 'Approval needed',
+  'relay.fault.recovery-spent': 'Retries spent',
+  'relay.fault.dispatch-refused': 'Relay failed',
+  'relay.fault.title': '{label} ({count}x) · {detail}',
+  'relay.fault.title.bare': '{label} ({count}x)',
 
   /* ── First-run Quick Start tour ───────────────────────────────────────────────────────────── */
   /* The six screens' words, in the order the card walks them. The two-line bodies are two keys

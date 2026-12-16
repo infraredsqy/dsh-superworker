@@ -15,7 +15,7 @@
  * session this node owns; the second is somebody else's conversation.
  */
 
-import { asRecord } from './fields.ts'
+import { asRecord, toMoment } from './fields.ts'
 
 /** The file-name suffix of a note: the file name itself is the node id. */
 const NOTE_SUFFIX = '.json'
@@ -162,4 +162,62 @@ export function strandedCycleOf(
   if (session === undefined || session.length === 0) return null
   if (!known.has(session)) return null
   return alive.has(session) ? null : claim
+}
+
+/** Latest background relay/recovery fault projected for one node. */
+export interface RelayFaultReading {
+  readonly node: string
+  readonly cycle: string
+  readonly code: string
+  readonly detail?: string
+  readonly source: string
+  readonly host?: string
+  readonly count: number
+  readonly at: Date | null
+}
+
+/**
+ * Parse raw `meta/relay-faults/*.json` files into per-node readings, dropping stale faults
+ * for nodes that are already completed or actively running (not stranded).
+ */
+export function readRelayFaultsMap(
+  raw: Readonly<Record<string, string>> | undefined,
+  nodes: readonly { readonly id: string; readonly state: string; readonly running: boolean }[],
+  stranded: Readonly<Record<string, string>> = {},
+): Readonly<Record<string, RelayFaultReading>> {
+  if (raw === undefined) return {}
+  const nodeMap = new Map(nodes.map((node) => [node.id, node]))
+  const out: Record<string, RelayFaultReading> = {}
+  for (const [name, text] of Object.entries(raw)) {
+    if (!name.endsWith(NOTE_SUFFIX)) continue
+    const nodeId = name.slice(0, -NOTE_SUFFIX.length)
+    if (nodeId.length === 0) continue
+    const node = nodeMap.get(nodeId)
+    if (node !== undefined) {
+      if (node.state === 'completed') continue
+      if (node.running && stranded[nodeId] === undefined) continue
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      continue
+    }
+    const held = asRecord(parsed)
+    if (held === undefined || held.v !== 1) continue
+    if (typeof held.code !== 'string' || held.code.length === 0) continue
+    if (typeof held.cycle !== 'string' || held.cycle.length === 0) continue
+    const count = typeof held.count === 'number' && Number.isInteger(held.count) && held.count > 0 ? held.count : 1
+    out[nodeId] = {
+      node: nodeId,
+      cycle: held.cycle,
+      code: held.code,
+      ...(typeof held.detail === 'string' && held.detail.length > 0 ? { detail: held.detail } : {}),
+      source: typeof held.source === 'string' && held.source.length > 0 ? held.source : 'relay',
+      ...(typeof held.host === 'string' && held.host.length > 0 ? { host: held.host } : {}),
+      count,
+      at: toMoment(held.at) ?? null,
+    }
+  }
+  return out
 }

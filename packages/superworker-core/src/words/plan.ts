@@ -36,6 +36,12 @@ export function actionText(action: Record<string, any>): string {
   if (action.prompt !== undefined) lines.push(`prompt: ${action.prompt}`);
   if (action.spec !== undefined) lines.push(`spec:   ${action.spec}`);
   if (action.action === 'dispatch') lines.push(`mode:   ${action.mode}`);
+  if (action.last_relay_fault !== undefined && typeof action.last_relay_fault === 'object' && action.last_relay_fault !== null) {
+    const f = action.last_relay_fault as Record<string, unknown>;
+    const hostPart = typeof f.host === 'string' && f.host !== '' ? ` host=${f.host}` : '';
+    const detailPart = typeof f.detail === 'string' && f.detail !== '' ? ` — ${f.detail}` : '';
+    lines.push(`fault:  ${String(f.code ?? '')}${hostPart} (x${String(f.count ?? 1)} at ${String(f.at ?? '')})${detailPart}`);
+  }
   for (const item of (action.attention ?? []) as any[]) {
     const who = item.node_id ? `${item.node_title} (${item.node_id})` : '?';
     lines.push(`attention: ${item.kind}  ${who}`);

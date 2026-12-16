@@ -20,11 +20,11 @@
  * pane hands the row the line, and the row hands it back with the cell.
  */
 import * as React from 'react'
-import type { DetailGroupKey, NodeBucket, NodeReading, ProjectReading } from '../model/index.ts'
+import type { DetailGroupKey, NodeBucket, NodeReading, ProjectReading, RelayFaultReading } from '../model/index.ts'
 import { bucketOf, dispatchCycleOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
-import { gateWord, NODE_WORDS, rowTitle, sourceWord, stampOf, timeOf, unit } from './words.ts'
+import { gateWord, NODE_WORDS, relayFaultLabel, relayFaultTitle, rowTitle, sourceWord, stampOf, timeOf, unit } from './words.ts'
 import { lineName, nodeName, nodeHover } from './nodes.ts'
 import { detailGroupsOf, type DetailGroup } from './detail-groups.ts'
 import { CellRow, FoldSection, useRowPress } from './widgets.tsx'
@@ -61,6 +61,7 @@ export function DetailBody(props: {
   readonly go: NodeGo | null
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
+  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>>
   /** The cell whose open-session write is in flight; its own action stands disabled meanwhile. */
   readonly openingNode: string | null
   readonly onOpenNode: (nodeId: string, cycle: string) => void
@@ -85,6 +86,7 @@ export function DetailBody(props: {
           at={project.at}
           go={props.go}
           stranded={props.stranded}
+          relayFaults={props.relayFaults}
           openingNode={props.openingNode}
           onOpenNode={props.onOpenNode}
           onTopology={props.onTopology}
@@ -106,6 +108,7 @@ function DetailSection(props: {
   readonly at: Date
   readonly go: NodeGo | null
   readonly stranded: Readonly<Record<string, string>>
+  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>>
   readonly openingNode: string | null
   readonly onOpenNode: (nodeId: string, cycle: string) => void
   readonly onTopology: (cycleId: string) => void
@@ -159,6 +162,7 @@ function DetailSection(props: {
           at={props.at}
           go={props.go}
           stranded={props.stranded}
+          relayFaults={props.relayFaults}
           openingNode={props.openingNode}
           onOpenNode={props.onOpenNode}
         />
@@ -182,6 +186,7 @@ function Row(props: {
   readonly at: Date
   readonly go: NodeGo | null
   readonly stranded: Readonly<Record<string, string>>
+  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>>
   readonly openingNode: string | null
   readonly onOpenNode: (nodeId: string, cycle: string) => void
 }): React.ReactElement {
@@ -207,6 +212,7 @@ function Row(props: {
     : node.gate === null && node.checkpointAhead
       ? { word: t('gate.checkpoint'), quiet: true }
       : null
+  const fault = props.relayFaults?.[node.id]
   const press = useRowPress({
     admitted: target !== null,
     press: () => {
@@ -236,6 +242,7 @@ function Row(props: {
           this list. */}
       {owners.length === 0 ? null : <span className="superworker-mtag">{owners.join('·')}</span>}
       {gate === null ? null : <span className={`superworker-gate${gate.quiet ? ' is-quiet' : ''}`}>{gate.word}</span>}
+      {fault === undefined ? null : <span className="superworker-mtag is-fault" title={relayFaultTitle(t, fault, at)}>{relayFaultLabel(t, fault)}</span>}
       {/* The dependency answer is the reading's own (`readDeps`): ready rows say the ready word,
           rows that still owe a prerequisite say how many, and finished, held and parked rows owe no
           answer at all and draw nothing. One section holds rows in several states, so the answer

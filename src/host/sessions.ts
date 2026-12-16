@@ -6,7 +6,7 @@
  * count as notes and which to show are the model layer's reading judgments.
  * When the directory layer cannot be fetched, an empty reading is returned.
  */
-import { RECORD_LAUNCH, RECORD_SESSIONS, RECORD_SIGNALS } from './contract.ts'
+import { RECORD_LAUNCH, RECORD_RELAY_FAULTS, RECORD_SESSIONS, RECORD_SIGNALS } from './contract.ts'
 import { isAbsent, readWholeFile, type SuperworkerScope, type WorkspaceDirectoryEntry, type WorkspaceFilesPort } from './records.ts'
 
 /** What the panel gets when it fetches session notes. */
@@ -44,6 +44,11 @@ export interface SuperworkerSessionsReading {
    * the log alone cannot say (its last `turn/end` is `completed` either way).
    */
   readonly tickets: Readonly<Record<string, string>>
+  /**
+   * Latest background relay/recovery fault per node, verbatim JSON keyed by file name (`<node>.json`).
+   * Absent when no background relay fault is recorded.
+   */
+  readonly relayFaults?: Readonly<Record<string, string>>
 }
 
 /**
@@ -176,18 +181,47 @@ export async function readTickets(
  *   the reading goes out, not the moment it started. A reader because it is
  *   the host registry's answer, not a files-port read this module could make.
  */
+/**
+ * Bring back per-node background relay-fault files, verbatim JSON keyed by file name.
+ * Absent directory returns an empty map; unreadable individual files are skipped.
+ */
+export async function readRelayFaultsRaw(
+  port: WorkspaceFilesPort,
+  scope: SuperworkerScope,
+  signal: AbortSignal,
+): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  let entries: readonly WorkspaceDirectoryEntry[]
+  try {
+    entries = (await port.list(scope, RECORD_RELAY_FAULTS, signal)).entries
+  } catch (error) {
+    if (!isAbsent(error)) throw error
+    return out
+  }
+  for (const entry of entries) {
+    if (entry.type !== 'file' || !entry.name.endsWith('.json')) continue
+    try {
+      out[entry.name] = await readWholeFile(port, scope, `${RECORD_RELAY_FAULTS}/${entry.name}`, signal)
+    } catch {
+      /* One unreadable fault file never breaks the rest of the session reading. */
+    }
+  }
+  return out
+}
+
 export async function readSessionSide(
   port: WorkspaceFilesPort,
   scope: SuperworkerScope,
   signal: AbortSignal,
   alive: () => readonly string[] | null,
 ): Promise<SuperworkerSessionsReading> {
-  const [notes, claims, tickets] = await Promise.all([
+  const [notes, claims, tickets, relayFaults] = await Promise.all([
     readSessionNotes(port, scope, signal),
     readClaims(port, scope, signal),
     readTickets(port, scope, signal),
+    readRelayFaultsRaw(port, scope, signal),
   ])
-  return { ...notes, claims, tickets, alive: alive() }
+  return { ...notes, claims, tickets, relayFaults, alive: alive() }
 }
 
 /**

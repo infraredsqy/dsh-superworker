@@ -90,6 +90,13 @@ export const HOST_CAPABILITY_FILE = `${RECORD_DIR}/meta/host.json`
 export const RECORD_LAUNCH = `${RECORD_DIR}/meta/launch`
 
 /**
+ * The directory layer holding per-node latest background relay faults, workspace-relative:
+ * one small JSON file per node (`<relay-faults>/<node>.json`), overwritten in place and cleared
+ * when a dispatch succeeds or the node settles.
+ */
+export const RECORD_RELAY_FAULTS = `${RECORD_DIR}/meta/relay-faults`
+
+/**
  * The directory layer holding the handoff tickets, workspace-relative:
  * `<signals>/<line>/<node>.json`, the verdict sheet one step of work hands back.
  *

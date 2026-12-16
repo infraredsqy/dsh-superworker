@@ -32,6 +32,7 @@ import type { CellMaterial } from './planner';
 import { prepareDispatch, ticketReadings } from './prepare';
 import type { PreparedDispatch } from './prepare';
 import { launchPromptPath, nodeDir, recordPaths, sessionNotePath, signalPath, startedMarkerPath } from './paths';
+import { clearRelayFault, readRelayFaults } from './relay-faults';
 import type { ConductorTarget, NextPlan, NextQuery } from './plan-types';
 import type { CycleRecord, HandoffRecord, NodeRecord, NodeResult } from './types';
 import type { NormalizedOffer, PluginCommandEntry, PluginContext, PluginFolder } from './plugins/types';
@@ -835,7 +836,19 @@ export function createConductorNamespace(
   const base: Omit<ConductorNamespace, 'advance'> = {
     next: async (input) => {
       const query = input ?? {};
-      return planNext(root, query, { homeDir: options.homeDir });
+      const plan = await planNext(root, query, { homeDir: options.homeDir });
+      const faults = await readRelayFaults(root);
+      const directId = 'node_id' in plan && typeof plan.node_id === 'string' ? plan.node_id : undefined;
+      const listIds = 'nodes' in plan && Array.isArray(plan.nodes)
+        ? plan.nodes
+            .map((item) => (typeof item === 'object' && item !== null && 'node_id' in item && typeof item.node_id === 'string' ? item.node_id : undefined))
+            .filter((id): id is string => id !== undefined)
+        : [];
+      const faultNodeId = [directId, ...listIds].find((id) => id !== undefined && faults[id] !== undefined);
+      if (faultNodeId !== undefined) {
+        return { ...plan, last_relay_fault: faults[faultNodeId] } as NextPlan;
+      }
+      return plan;
     },
 
     prepare: async (input) => {
@@ -988,6 +1001,7 @@ export function createConductorNamespace(
         } catch (error) {
           throw claimMissingError(nodeId, session, error);
         }
+        await clearRelayFault(root, nodeId);
       }
       const receipt: DispatchReceipt = {
         action: 'opened',
@@ -1034,7 +1048,14 @@ export function createConductorNamespace(
       };
     },
 
-    settle: async (input) => await settleNode(input),
+    settle: async (input) => {
+      const settled = await settleNode(input);
+      const settledNode = input?.node;
+      if (typeof settledNode === 'string' && settledNode !== '') {
+        await clearRelayFault(root, settledNode);
+      }
+      return settled;
+    },
 
     startedHolding: async (input) => {
       assertLedgerInitialized(paths);
@@ -1074,6 +1095,9 @@ export function createConductorNamespace(
 
     close: async (input) => {
       const settled = await settleNode(input);
+      if (typeof input?.node === 'string' && input.node !== '') {
+        await clearRelayFault(root, input.node);
+      }
       const cycleId = String(settled.id ?? '');
       await applySteps(cycleId, { openSessions: false });
       const after = await cycles.show(cycleId);

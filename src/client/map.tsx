@@ -9,7 +9,7 @@
  * focus, and a press on the card already in focus goes to that card's session.
  */
 import * as React from 'react'
-import type { NodeReading, ProjectReading } from '../model/index.ts'
+import type { NodeReading, ProjectReading, RelayFaultReading } from '../model/index.ts'
 import { bucketOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { Translate } from './locale.ts'
@@ -38,7 +38,7 @@ import {
 import { runningTitle, StrandedMark } from './marks.tsx'
 import { lineHover, lineName, nodeHover, nodeName } from './nodes.ts'
 import type { JumpTarget } from './spark-jump.ts'
-import { gateWord, momentTitle, sourceWord, stampOf } from './words.ts'
+import { gateWord, momentTitle, relayFaultLabel, relayFaultTitle, sourceWord, stampOf } from './words.ts'
 import { LensControl } from './widgets.tsx'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
@@ -93,6 +93,7 @@ export function MapBody(props: {
   readonly go: NodeGo | null
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
+  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>>
   /** Read the record again: the page's own reading is fixed until this lands. */
   readonly onRefresh: () => void
   /** The base lens: how much of the record the page stands on with no line picked. */
@@ -634,6 +635,7 @@ export function MapBody(props: {
                   onPickCycle={props.onFocusCycle}
                   pointerDown={pointerDown}
                   dead={props.stranded[node.id] ?? null}
+                  fault={props.relayFaults?.[node.id]}
                   onPress={() => press(node)}
                 />
               )
@@ -764,6 +766,7 @@ function Card(props: {
   readonly pointerDown: React.MutableRefObject<boolean>
   /** The line this card's stranded claim belongs to, when the round is out with nothing moving it. */
   readonly dead: string | null
+  readonly fault?: RelayFaultReading | undefined
   readonly onPress: () => void
 }): React.ReactElement {
   const { node, t } = props
@@ -849,6 +852,7 @@ function Card(props: {
             in the same slot's family. The meta row is the full tier's reading — the dot and mid
             tiers hide the whole row, so the tag rides their existing rules and no card grows. */}
         {node.insertedBy === undefined ? null : <span className="superworker-mtag">{sourceWord(t, node.insertedBy)}</span>}
+        {props.fault === undefined ? null : <span className="superworker-mtag is-fault" title={relayFaultTitle(t, props.fault, props.at)}>{relayFaultLabel(t, props.fault)}</span>}
         {/* The gate's word sits loud where the gate stands. A checkpoint the line has not reached
             yet (`checkpointAhead`: the model's judgment, not re-made here) says its one word in the
             same slot, quiet — a promise, not a wait. The time reading is how long ago the moment

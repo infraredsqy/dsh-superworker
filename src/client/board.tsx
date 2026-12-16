@@ -23,7 +23,7 @@
  * drawing is a look at the same cells from another side, not a fresh arrival.
  */
 import * as React from 'react'
-import type { ProjectReading } from '../model/index.ts'
+import type { ProjectReading, RelayFaultReading } from '../model/index.ts'
 import { nodesOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
@@ -58,6 +58,7 @@ export function BoardPane(props: {
   readonly go: NodeGo | null
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
+  readonly relayFaults?: Readonly<Record<string, RelayFaultReading>>
   readonly onRefresh: () => void
   /** The cell whose open-session write is in flight; its own action stands disabled meanwhile. */
   readonly openingNode: string | null
@@ -190,6 +191,7 @@ export function BoardPane(props: {
         project={project}
         go={props.go}
         stranded={props.stranded}
+        relayFaults={props.relayFaults}
         onRefresh={props.onRefresh}
         lens={props.lens}
         scope={live}
@@ -212,6 +214,7 @@ export function BoardPane(props: {
         hidden={props.mode !== 'detail'}
         go={props.go}
         stranded={props.stranded}
+        relayFaults={props.relayFaults}
         openingNode={props.openingNode}
         onOpenNode={props.onOpenNode}
         onTopology={props.onTopology}

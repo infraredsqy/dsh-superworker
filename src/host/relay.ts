@@ -52,7 +52,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { open, type Executor } from 'superworker-core'
+import { open, recordRelayFault, type Executor } from 'superworker-core'
 import type { AntigravityDeps } from './antigravity-adapter/machine.ts'
 import { antigravityAdapterOf } from './antigravity-adapter/adapter.ts'
 import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
@@ -308,16 +308,47 @@ function chained<T>(step: () => Promise<T>): Promise<T> {
  * One advance at an already-canonical root: no spelling is taken here, and none is taken below —
  * this is the shape both the entered advance and the trigger's own judgement call.
  */
+async function persistRelayFault(
+  ctx: Context,
+  root: string,
+  cycle: string,
+  nodeId: string,
+  detail: string,
+  source: string,
+): Promise<void> {
+  const classified = classifyDispatchFailure(detail)
+  const host = dispatchHostOf(relayConfigs.get(ctx))
+  try {
+    await recordRelayFault(root, {
+      node: nodeId,
+      cycle,
+      code: classified.code,
+      detail: classified.detail,
+      source,
+      ...(host.length > 0 ? { host } : {}),
+    })
+  } catch (error) {
+    logLineOf(ctx, 'warn', `could not persist relay fault for ${cycle}/${nodeId}: ${messageOf(error)}`)
+  }
+}
+
 async function carryLine(
   ctx: Context,
   sessionId: SessionId,
   root: string,
   cycle: string,
+  targetNode?: string,
+  persistFault = false,
 ): Promise<DispatchOutcome> {
   try {
     const receipt = await dispatchHandleOf(ctx, sessionId, root).conductor.advance({ cycle })
     for (const cell of receipt.dispatches) rememberReceipt(cell.receipt, root, cycle)
     if (receipt.failures !== undefined && receipt.failures.length > 0) {
+      if (persistFault) {
+        for (const failure of receipt.failures) {
+          await persistRelayFault(ctx, root, cycle, failure.node_id, failure.error, 'relay')
+        }
+      }
       if (receipt.dispatches.length === 0) {
         return classifyDispatchFailure(receipt.failures[0]!.error)
       }
@@ -328,7 +359,11 @@ async function carryLine(
     const first = receipt.dispatches[0]?.receipt
     return { ok: true, session: first?.session?.sessionId ?? '' }
   } catch (error) {
-    return classifyDispatchFailure(messageOf(error))
+    const detail = messageOf(error)
+    if (persistFault && targetNode !== undefined) {
+      await persistRelayFault(ctx, root, cycle, targetNode, detail, 'relay')
+    }
+    return classifyDispatchFailure(detail)
   }
 }
 
@@ -345,10 +380,11 @@ async function judgePlanOf(
   sessionId: SessionId,
   workspaceRoot: string,
   cycle: string,
-): Promise<{ readonly root: string; readonly dispatchable: boolean }> {
+): Promise<{ readonly root: string; readonly dispatchable: boolean; readonly nodeId?: string }> {
   const root = await (await workspaceRootOf(ctx, { sessionId, named: workspaceRoot, emptyNamed: 'root' })).canonicalRoot()
   const plan = await dispatchHandleOf(ctx, sessionId, root).conductor.next({ cycle })
-  return { root, dispatchable: plan.action === 'dispatch' || plan.action === 'open_node' }
+  const nodeId = 'node_id' in plan && typeof plan.node_id === 'string' && plan.node_id.length > 0 ? plan.node_id : undefined
+  return { root, dispatchable: plan.action === 'dispatch' || plan.action === 'open_node', ...(nodeId === undefined ? {} : { nodeId }) }
 }
 
 /**
@@ -356,8 +392,14 @@ async function judgePlanOf(
  * chain, and a refusal as a log line, never a throw — the plan's own note (or the panel's button)
  * is where a person acts.
  */
-async function carryOrRefuse(ctx: Context, sessionId: SessionId, root: string, cycle: string): Promise<JudgeAnswer> {
-  const outcome = await chained(() => carryLine(ctx, sessionId, root, cycle))
+async function carryOrRefuse(
+  ctx: Context,
+  sessionId: SessionId,
+  root: string,
+  cycle: string,
+  targetNode?: string,
+): Promise<JudgeAnswer> {
+  const outcome = await chained(() => carryLine(ctx, sessionId, root, cycle, targetNode, true))
   if (!outcome.ok) {
     logLineOf(ctx, 'warn', `dispatch relay could not advance ${cycle}: ${outcome.detail ?? outcome.code}`)
     return 'refused'
@@ -382,9 +424,9 @@ async function carryOrRefuse(ctx: Context, sessionId: SessionId, root: string, c
  * the one place in this file where an empty name would be read as "not named".
  */
 async function judge(ctx: Context, sessionId: SessionId, workspaceRoot: string, cycle: string): Promise<JudgeAnswer> {
-  const { root, dispatchable } = await judgePlanOf(ctx, sessionId, workspaceRoot, cycle)
+  const { root, dispatchable, nodeId } = await judgePlanOf(ctx, sessionId, workspaceRoot, cycle)
   if (!dispatchable) return 'wait'
-  return carryOrRefuse(ctx, sessionId, root, cycle)
+  return carryOrRefuse(ctx, sessionId, root, cycle, nodeId)
 }
 
 export function installRelay(

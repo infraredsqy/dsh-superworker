@@ -103,6 +103,7 @@ export interface RecordPaths {
   readonly worktreesDir: string;
   readonly metaDir: string;
   readonly sessionsDir: string;
+  readonly relayFaultsDir: string;
 }
 
 export function recordPaths(projectRoot: string): RecordPaths {
@@ -119,6 +120,7 @@ export function recordPaths(projectRoot: string): RecordPaths {
     worktreesDir: worktreesIn(recordDir),
     metaDir: join(recordDir, 'meta'),
     sessionsDir: join(recordDir, 'meta', 'sessions'),
+    relayFaultsDir: join(recordDir, 'meta', 'relay-faults'),
   };
 }
 
@@ -247,6 +249,12 @@ export function signalPath(paths: RecordPaths, cycleId: string, nodeId: string):
 export function sessionNotePath(paths: RecordPaths, nodeId: string): string {
   assertOneNodeId(paths, nodeId);
   return join(paths.sessionsDir, `${nodeId}.json`);
+}
+
+/** The latest background relay-fault snapshot of one node: `<record>/meta/relay-faults/<node>.json`. */
+export function relayFaultPath(paths: RecordPaths, nodeId: string): string {
+  assertOneNodeId(paths, nodeId);
+  return join(paths.relayFaultsDir, `${nodeId}.json`);
 }
 
 /**

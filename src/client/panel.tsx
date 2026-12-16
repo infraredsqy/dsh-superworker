@@ -21,7 +21,7 @@ import * as React from 'react'
 import type { SuperworkerConfigReading } from '../host/project-config.ts'
 import type { SuperworkerReading } from '../host/contract.ts'
 import type { InstructionReading, OverviewReading, OverviewSnapshot } from '../model/index.ts'
-import { everySourceIs, owedSessions, readBirthplaces, readJudgement, readOverview, readProject, readSessions, strandedCycleOf } from '../model/index.ts'
+import { everySourceIs, owedSessions, readBirthplaces, readJudgement, readOverview, readProject, readRelayFaultsMap, readSessions, strandedCycleOf } from '../model/index.ts'
 import type { LensBase, NodeMode, OverviewMode, PrefField, PrefsSource, ViewId } from './prefs.ts'
 import { CORE_GUIDE_ID, CORE_GUIDE_VERSION, DEFAULT_SOURCE, PANEL_PREF_FIELDS, disabledViewsOf, guideVersionOf } from './prefs.ts'
 import { VIEW_MEMORY_DEFAULTS, readViewMemory, rememberView } from './view-memory.ts'
@@ -466,6 +466,11 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     }
     return out
   }, [project, claims, notes, alive, knownHere])
+
+  const relayFaults = React.useMemo(
+    () => readRelayFaultsMap(sessions?.relayFaults, project?.nodes ?? [], stranded),
+    [sessions?.relayFaults, project?.nodes, stranded],
+  )
 
   /* Whether this workspace has any nodes: not a single cell in the reading means none. When there
    * are none, the node-following panes each collapse to one sentence, and the header's count
@@ -1064,6 +1069,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             onLens={pickMapLens}
             go={cellGo}
             stranded={stranded}
+            relayFaults={relayFaults}
             onRefresh={() => setTick((value) => value + 1)}
             openingNode={openingNode}
             onOpenNode={(nodeId, cycle) => {
