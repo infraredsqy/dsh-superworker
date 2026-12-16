@@ -23,7 +23,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createConfigNamespace, type ConfigLayer, type ConfigNamespace, type KnobSpec } from '../../src/config';
-import { isRecordError, type RecordError } from '../../src/errors';
 import { open } from '../../src/open';
 
 /** The shipped plugin set (this package's own `plugins/`), scanned in place: the three knob names the completion check lists are declared there. */
@@ -121,27 +120,8 @@ export function seedProjectConfig(root: string, text: string): void {
   writeFileSync(join(root, '.superworker', 'config.json'), text, 'utf8');
 }
 
-/** Take the refusal of one operation (a RecordError); letting it through means this test fails on its own. */
-export async function refusalOf(run: () => Promise<unknown>): Promise<RecordError> {
-  try {
-    await run();
-  } catch (error) {
-    if (isRecordError(error)) return error;
-    throw error;
-  }
-  throw new Error('an operation expected to be refused went through');
-}
-
-/** The same, for one synchronous call (the id-to-path guard). */
-export function thrownBy(run: () => unknown): RecordError {
-  try {
-    run();
-  } catch (error) {
-    if (isRecordError(error)) return error;
-    throw error;
-  }
-  throw new Error('a call expected to be refused went through');
-}
+/** The catch-helpers live in the shared home beside the rest of the suite: `tests/helpers/rejection.ts`. */
+export { rejection, thrownBy } from '../helpers/rejection';
 
 /** The missing layer, in the shape the type wants: the refusal is a runtime rule, not only a type rule. */
 export const NO_LAYER = undefined as unknown as ConfigLayer;

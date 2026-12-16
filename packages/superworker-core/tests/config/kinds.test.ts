@@ -14,7 +14,7 @@ import {
   DECLARED,
   makeProject,
   projectConfigText,
-  refusalOf,
+  rejection,
   seedCycle,
   seedProjectConfig,
   SHIPPED,
@@ -26,7 +26,7 @@ describe('kinds and refusals', () => {
     try {
       seedProjectConfig(root, '{}');
       for (const bad of [0, -2, 4.5, true, 'three', '']) {
-        const refusal = await refusalOf(() => config.set('max_agents', bad as number, { project: true }));
+        const refusal = await rejection(() => config.set('max_agents', bad as number, { project: true }));
         expect(refusal.code).toBe('invalid_value');
         expect(refusal.message).toContain('max_agents');
       }
@@ -44,7 +44,7 @@ describe('kinds and refusals', () => {
       await config.set('max_agents', '1_000', { project: true });
       expect(await config.get('max_agents')).toEqual({ value: 1000, source: 'project' });
       expect(projectConfigText(root)).toBe('{\n  "max_agents": 1000\n}');
-      const hexRefusal = await refusalOf(() => config.set('proj_depth', '0x10', { project: true }));
+      const hexRefusal = await rejection(() => config.set('proj_depth', '0x10', { project: true }));
       expect(hexRefusal.code).toBe('invalid_value');
       expect(hexRefusal.message).toContain('wants a positive number');
     } finally {
@@ -56,11 +56,11 @@ describe('kinds and refusals', () => {
     const { root, config } = await makeProject();
     try {
       seedProjectConfig(root, '{}');
-      const refusal = await refusalOf(() => config.set('on_review_limit', 'halt', { project: true }));
+      const refusal = await rejection(() => config.set('on_review_limit', 'halt', { project: true }));
       expect(refusal.code).toBe('invalid_value');
       expect(refusal.message).toContain('stop');
       expect(refusal.message).toContain('continue');
-      const offRefusal = await refusalOf(() => config.set('on_review_limit', 'off', { project: true }));
+      const offRefusal = await rejection(() => config.set('on_review_limit', 'off', { project: true }));
       expect(offRefusal.code).toBe('invalid_value');
       await config.set('on_review_limit', 'continue', { project: true });
       expect(projectConfigText(root)).toBe('{\n  "on_review_limit": "continue"\n}');
@@ -75,7 +75,7 @@ describe('kinds and refusals', () => {
       seedProjectConfig(root, '{}');
       await config.set('sandbox_on', 'off', { project: true });
       expect(projectConfigText(root)).toBe('{\n  "sandbox_on": "off"\n}');
-      expect((await refusalOf(() => config.set('sandbox_on', 'maybe', { project: true }))).code).toBe('invalid_value');
+      expect((await rejection(() => config.set('sandbox_on', 'maybe', { project: true }))).code).toBe('invalid_value');
     } finally {
       cleanup(root);
     }
@@ -87,8 +87,8 @@ describe('kinds and refusals', () => {
       seedProjectConfig(root, '{}');
       await config.set('proj_depth', '12.5', { project: true });
       expect(projectConfigText(root)).toBe('{\n  "proj_depth": 12.5\n}');
-      expect((await refusalOf(() => config.set('proj_depth', -2, { project: true }))).code).toBe('invalid_value');
-      expect((await refusalOf(() => config.set('proj_depth', true, { project: true }))).code).toBe('invalid_value');
+      expect((await rejection(() => config.set('proj_depth', -2, { project: true }))).code).toBe('invalid_value');
+      expect((await rejection(() => config.set('proj_depth', true, { project: true }))).code).toBe('invalid_value');
     } finally {
       cleanup(root);
     }
@@ -127,7 +127,7 @@ describe('kinds and refusals', () => {
       await config.set('cap_rounds', '3', { project: true });
       expect(await config.get('cap_rounds')).toEqual({ value: 3, source: 'project' });
       for (const bad of [-1, 1.5, '-1', '1.5', true, 'none', 'off', 'unbounded', '']) {
-        const refusal = await refusalOf(() => config.set('cap_rounds', bad as number, { project: true }));
+        const refusal = await rejection(() => config.set('cap_rounds', bad as number, { project: true }));
         expect(refusal.code, String(bad)).toBe('invalid_value');
         expect(refusal.message, String(bad)).toContain('cap_rounds');
       }
@@ -180,11 +180,11 @@ describe('kinds and refusals', () => {
     try {
       seedCycle(root, 'c1');
       for (const bad of [0, -2]) {
-        expect((await refusalOf(() => config.set('parallel', bad, { cycle: 'c1' }))).code, `parallel ${bad}`)
+        expect((await rejection(() => config.set('parallel', bad, { cycle: 'c1' }))).code, `parallel ${bad}`)
           .toBe('invalid_value');
-        expect((await refusalOf(() => config.set('proj_depth', bad, { project: true }))).code, `proj_depth ${bad}`)
+        expect((await rejection(() => config.set('proj_depth', bad, { project: true }))).code, `proj_depth ${bad}`)
           .toBe('invalid_value');
-        expect((await refusalOf(() => config.set('narrow_limit', bad, { project: true }))).code, `narrow_limit ${bad}`)
+        expect((await rejection(() => config.set('narrow_limit', bad, { project: true }))).code, `narrow_limit ${bad}`)
           .toBe('invalid_value');
       }
       seedProjectConfig(root, '{\n  "proj_depth": 0\n}');
@@ -207,7 +207,7 @@ describe('kinds and refusals', () => {
       for (const name of ['issue_pool_weight_limit', 'test_seconds_limit', 'split_line_threshold']) {
         expect(keys, name).toContain(name);
         for (const bad of [0, -1]) {
-          const refusal = await refusalOf(() => superworker.config.set(name, bad, { project: true }));
+          const refusal = await rejection(() => superworker.config.set(name, bad, { project: true }));
           expect(refusal.code, `${name} ${bad}`).toBe('invalid_value');
           expect(refusal.message).toContain(name);
         }
@@ -224,7 +224,7 @@ describe('kinds and refusals', () => {
     const { root, config } = await makeProject();
     try {
       const before = projectConfigText(root);
-      await refusalOf(() => config.set('max_agents', 0, { project: true }));
+      await rejection(() => config.set('max_agents', 0, { project: true }));
       expect(projectConfigText(root)).toBe(before);
     } finally {
       cleanup(root);

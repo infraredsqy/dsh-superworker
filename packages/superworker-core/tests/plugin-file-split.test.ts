@@ -518,7 +518,10 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     utimesSync(join(tree, ...rel.split('/')), when, when);
   }
 
-  it('only what this close changed is scanned: a big file the node never touched never triggers', async () => {
+  // The real-git scenes spawn git processes and walk big trees: wall time is a function of
+  // machine load, not behavior, and under a fully loaded slow run it brushes the default 5s
+  // budget. Each real-git scene below carries its own 20s budget.
+  it('only what this close changed is scanned: a big file the node never touched never triggers', { timeout: 20_000 }, async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       writeProjectFile(lab.root, 'src/untouched.ts', bigLines(1600));
@@ -537,7 +540,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('excluded directories and data suffixes are out even when changed and over the line', async () => {
+  it('excluded directories and data suffixes are out even when changed and over the line', { timeout: 20_000 }, async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       const rels = ['node_modules/pkg/big.js', 'docs/big.md', 'data/big.json', 'dist/big.ts'];
@@ -596,7 +599,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('one live split evaluation per cycle: an open sw-split node colored in this line means this close waits', async () => {
+  it('one live split evaluation per cycle: an open sw-split node colored in this line means this close waits', { timeout: 20_000 }, async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       const open = (await lab.superworker.ledger.dag.add({ title: 'open split', inserted_by: IDENTITY })).id;
@@ -676,7 +679,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('a freshly created file the worker never staged counts too: an untracked text source triggers', async () => {
+  it('a freshly created file the worker never staged counts too: an untracked text source triggers', { timeout: 20_000 }, async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       const worktree = await forkWorktree(lab, nodeId);
@@ -691,7 +694,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it("a close with no worktree over a repository hands back nothing: the main tree is nobody's tree", async () => {
+  it("a close with no worktree over a repository hands back nothing: the main tree is nobody's tree", { timeout: 20_000 }, async () => {
     // A fork-mode session that lost its worktree before the close, or one that never forked: the
     // root carries another cycle's commits and bytes, so whose work they are cannot be answered.
     // The patrol measures nothing rather than blame this close for them.
@@ -709,7 +712,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('a worker that committed inside its own worktree before the close is still seen: the merge-base answers', async () => {
+  it('a worker that committed inside its own worktree before the close is still seen: the merge-base answers', { timeout: 20_000 }, async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       writeProjectFile(lab.root, 'src/big.ts', bigLines(50));

@@ -8,13 +8,27 @@ import { isRecordError, type RecordError } from '../../src/errors.ts';
  * same time, and a rejection point that passes but stays silent (a gate that should reject but
  * lets the call through, say) always turns red here instead of being hidden by the assertions
  * further down.
+ *
+ * The call comes in either already started (a promise) or as a thunk that starts it — both
+ * spellings are caught here alike.
  */
-export async function rejection(promise: Promise<unknown>): Promise<RecordError> {
+export async function rejection(run: Promise<unknown> | (() => unknown)): Promise<RecordError> {
   try {
-    await promise;
+    await (typeof run === 'function' ? run() : run);
   } catch (error) {
     if (isRecordError(error)) return error;
     throw error;
   }
   throw new Error('this call should have been rejected, but it went through');
+}
+
+/** The same for one synchronous call: a throw comes back, a silent pass fails here. */
+export function thrownBy(run: () => unknown): RecordError {
+  try {
+    run();
+  } catch (error) {
+    if (isRecordError(error)) return error;
+    throw error;
+  }
+  throw new Error('a call expected to be refused went through');
 }

@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_STARTER_PRESET, STARTER_PRESET_KNOB } from '../../src/presets';
-import { cleanup, homeConfigText, makeProject, refusalOf, seedCycle } from './helpers';
+import { cleanup, homeConfigText, makeProject, rejection, seedCycle } from './helpers';
 
 describe('the starter_preset knob', () => {
   it('it is on the wide vocabulary, off the line\'s, and takes the machine layer alone', async () => {
@@ -20,7 +20,7 @@ describe('the starter_preset knob', () => {
       expect((await config.keys({ cycle: 'c1' }))).toContain(STARTER_PRESET_KNOB);
       // The factory default answers while nobody states it — on the wide door, from the builtin cell.
       expect(await config.get(STARTER_PRESET_KNOB)).toEqual({ value: DEFAULT_STARTER_PRESET, source: 'builtin' });
-      const refusal = await refusalOf(() => config.set(STARTER_PRESET_KNOB, 'general', { project: true }));
+      const refusal = await rejection(() => config.set(STARTER_PRESET_KNOB, 'general', { project: true }));
       expect(refusal.code).toBe('layer_not_allowed');
       expect(refusal.message).toContain('global');
     } finally {
@@ -32,7 +32,7 @@ describe('the starter_preset knob', () => {
     const { root, home, config } = await makeProject();
     try {
       for (const bad of ['minimal', 'off', 0, true]) {
-        const refusal = await refusalOf(() => config.set(STARTER_PRESET_KNOB, bad as string, { global: true }));
+        const refusal = await rejection(() => config.set(STARTER_PRESET_KNOB, bad as string, { global: true }));
         expect(refusal.code, String(bad)).toBe('invalid_value');
         expect(refusal.message).toContain('code');
         expect(refusal.message).toContain('general');

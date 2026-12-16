@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { cleanup, DECLARED, makeProject, projectConfigText, refusalOf, seedProjectConfig } from './helpers';
+import { cleanup, DECLARED, makeProject, projectConfigText, rejection, seedProjectConfig } from './helpers';
 
 describe('how tight the read is: only a wrong layer and an unreadable file stop it', () => {
   it('a value on disk that is not of its kind is silent: the next layer, or the declaration default, is what counts', async () => {
@@ -45,8 +45,8 @@ describe('how tight the read is: only a wrong layer and an unreadable file stop 
     const { root, config } = await makeProject();
     try {
       seedProjectConfig(root, '[1, 2]');
-      expect((await refusalOf(() => config.list())).code).toBe('invalid_config_file');
-      expect((await refusalOf(() => config.get('max_agents'))).code).toBe('invalid_config_file');
+      expect((await rejection(() => config.list())).code).toBe('invalid_config_file');
+      expect((await rejection(() => config.get('max_agents'))).code).toBe('invalid_config_file');
     } finally {
       cleanup(root);
     }

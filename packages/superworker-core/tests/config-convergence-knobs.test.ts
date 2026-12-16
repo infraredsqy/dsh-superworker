@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
-import { cleanup, makeProject, refusalOf, seedCycle, seedNodeLayer, seedProjectConfig } from './config/helpers';
+import { cleanup, makeProject, rejection, seedCycle, seedNodeLayer, seedProjectConfig } from './config/helpers';
 import { join } from 'node:path';
 
 /**
@@ -37,7 +37,7 @@ describe('node_review_rounds: the single-node review ceiling', () => {
     const { root, config } = await makeProject();
     try {
       for (const bad of [-1, 2.5, 'many', true]) {
-        const refusal = await refusalOf(() => config.set('node_review_rounds', bad as number, { project: true }));
+        const refusal = await rejection(() => config.set('node_review_rounds', bad as number, { project: true }));
         expect(refusal.code).toBe('invalid_value');
         expect(refusal.message).toContain('node_review_rounds');
       }
@@ -98,7 +98,7 @@ describe('on_review_limit: the action past a capped review', () => {
       expect(await config.get('on_review_limit')).toEqual({ value: 'stop', source: 'builtin' });
       await config.set('on_review_limit', 'continue', { project: true });
       expect(await config.get('on_review_limit')).toEqual({ value: 'continue', source: 'project' });
-      const refusal = await refusalOf(() => config.set('on_review_limit', 'halt', { project: true }));
+      const refusal = await rejection(() => config.set('on_review_limit', 'halt', { project: true }));
       expect(refusal.code).toBe('invalid_value');
       expect(refusal.message).toContain('stop');
       expect(refusal.message).toContain('continue');

@@ -12,7 +12,8 @@
 #   same node major as CI (publish.yml pins node 26). Pass '' to use the distro node.
 # - Sync source is `git archive HEAD`: at precheck time the version bump is still uncommitted, and no
 #   test pins the version value (tests/package-surface.test.mjs checks its shape only).
-# - pnpm@11.22.0 (the version publish.yml pins) is fetched by npm into ~/.cache/wsl-check/pnpm; the
+# - pnpm (the version pinned by package.json's packageManager field, which CI reads too) is fetched
+#   by npm into ~/.cache/wsl-check/pnpm; the
 #   distro corepack cannot load it, and a bare `pnpm` on PATH resolves to the /mnt/c Windows shim.
 #
 # Exit: 0 = tests passed; anything else = stop the release precheck.
@@ -25,6 +26,12 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $tmp = Join-Path $repo '.tmp'
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+
+# The one pnpm pin lives in package.json's packageManager field; the payload below installs that
+# same version (publish.yml reads the same field).
+$manifest = Get-Content -Raw (Join-Path $repo 'package.json') | ConvertFrom-Json
+if (-not ("$($manifest.packageManager)" -match '^pnpm@(\S+)$')) { throw "package.json's packageManager field must spell pnpm@<version>, got '$($manifest.packageManager)'" }
+$pnpmVersion = $Matches[1]
 
 # Windows path -> /mnt/<drive>/... (drive letter lowercased) for use inside WSL
 function Convert-To-WslPath([string]$localPath) {
@@ -69,10 +76,10 @@ mkdir -p "$WSL_DIR"
 tar -xf "$TARBALL" -C "$WSL_DIR"
 cd "$WSL_DIR"
 # corepack on this distro cannot load pnpm 11 (ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING); npm fetches
-# the same pnpm version publish.yml pins into a cache of its own instead
+# the version pinned by package.json's packageManager field into a cache of its own instead
 PNPM_HOME="$HOME/.cache/wsl-check/pnpm"
 if [ ! -x "$PNPM_HOME/node_modules/.bin/pnpm" ]; then
-  npm install --prefix "$PNPM_HOME" pnpm@11.22.0 --no-audit --no-fund >/dev/null
+  npm install --prefix "$PNPM_HOME" pnpm@__PNPM_VERSION__ --no-audit --no-fund >/dev/null
 fi
 PNPM="$PNPM_HOME/node_modules/.bin/pnpm"
 echo "== wsl-check: node $(node -v) / npm $(npm -v) / pnpm $("$PNPM" --version)"
@@ -81,7 +88,7 @@ npm test
 '@
 
 $shFile = Join-Path $tmp "wsl-check.$PID.sh"
-$sh.Replace("`r`n", "`n") | Set-Content -NoNewline -Encoding utf8NoBOM -Path $shFile
+$sh.Replace("`r`n", "`n").Replace('__PNPM_VERSION__', $pnpmVersion) | Set-Content -NoNewline -Encoding utf8NoBOM -Path $shFile
 
 try {
     wsl.exe -e bash -l (Convert-To-WslPath $shFile) $WslDirName $NodeDirName (Convert-To-WslPath $tarFile)

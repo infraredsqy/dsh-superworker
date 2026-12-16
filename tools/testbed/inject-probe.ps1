@@ -1,10 +1,10 @@
-﻿# inject-probe.ps1 -- the real-instance readings for the instruction-context node
-# (f7206ae1): judgement 3 (a session's context carries the instructions in force, a changed
-# entry shows up on the next turn, and the panel's instruction column agrees), judgement 4
-# (with the instruction plugin moved away the injection idles, DSH still boots, the panel still
-# mounts), and judgement 5, the linked-worktree form (a session whose cwd is a git checkout of its
-# main tree carries the main tree's listing -- the shape a node's fork-mode session has, and the
-# reason the root resolution leads back to the main tree).
+﻿# inject-probe.ps1 -- real-instance readings for the instruction injection. It drives three
+# judgements: a session's context carries the instructions in force, a changed entry shows up on
+# the next turn, and the panel's instruction column agrees; with the instruction plugin moved
+# away the injection idles, DSH still boots, and the panel still mounts; and the linked-worktree
+# form, where a session whose cwd is a git checkout of its main tree carries the main tree's
+# listing -- the shape a node's fork-mode session has, and the reason the root resolution leads
+# back to the main tree.
 #
 # One command, one run:  pwsh -File tools/testbed/inject-probe.ps1
 #

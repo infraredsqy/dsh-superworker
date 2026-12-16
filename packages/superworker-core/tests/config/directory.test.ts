@@ -9,7 +9,7 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createConfigNamespace } from '../../src/config';
 import { open } from '../../src/open';
-import { cleanup, DECLARED, makeProject, projectConfigText, refusalOf, seedHoldingCycles } from './helpers';
+import { cleanup, DECLARED, makeProject, projectConfigText, rejection, seedHoldingCycles } from './helpers';
 
 describe('the directory a verb works in', () => {
   it('a named directory is read and written instead of the handle own project root', async () => {
@@ -71,9 +71,9 @@ describe('the directory a verb works in', () => {
 
       // The narrow pointers are resolved against the named project's own records, not the handle's.
       const elsewhere = (await open(other.root).ledger.dag.add({ title: 'B' })).id;
-      expect((await refusalOf(() => other.config.get('proj_depth', { node: elsewhere }, here.root))).code)
+      expect((await rejection(() => other.config.get('proj_depth', { node: elsewhere }, here.root))).code)
         .toBe('node_not_found');
-      expect((await refusalOf(() => other.config.set('proj_depth', 1, { cycle: 'c9' }, here.root))).code)
+      expect((await rejection(() => other.config.set('proj_depth', 1, { cycle: 'c9' }, here.root))).code)
         .toBe('cycle_not_found');
     } finally {
       cleanup(here.root);
@@ -96,7 +96,7 @@ describe('the directory a verb works in', () => {
     const here = await makeProject(DECLARED);
     const other = await makeProject(DECLARED);
     try {
-      const refusal = await refusalOf(() => other.config.get('nope', undefined, here.root));
+      const refusal = await rejection(() => other.config.get('nope', undefined, here.root));
       expect(refusal.code).toBe('unknown_key');
       expect(refusal.path).toBe(join(here.root, '.superworker', 'config.json'));
       // Not the handle's own project layer, which is where the verb was not pointed.
@@ -113,14 +113,14 @@ describe('the directory a verb works in', () => {
     const inside = join(lab.root, 'inside');
     mkdirSync(inside, { recursive: true });
     try {
-      const alone = await refusalOf(() => lab.config.get('max_agents', undefined, nowhere));
+      const alone = await rejection(() => lab.config.get('max_agents', undefined, nowhere));
       expect(alone.code).toBe('not_a_project');
       expect(alone.message).toContain('.superworker');
       // A directory inside a superworker project still has no .superworker of its own: it is refused, not guessed upward.
-      expect((await refusalOf(() => lab.config.list(undefined, inside))).code).toBe('not_a_project');
-      expect((await refusalOf(() => lab.config.set('max_agents', 4, { project: true }, nowhere))).code)
+      expect((await rejection(() => lab.config.list(undefined, inside))).code).toBe('not_a_project');
+      expect((await rejection(() => lab.config.set('max_agents', 4, { project: true }, nowhere))).code)
         .toBe('not_a_project');
-      expect((await refusalOf(() => lab.config.unset('max_agents', { project: true }, nowhere))).code)
+      expect((await rejection(() => lab.config.unset('max_agents', { project: true }, nowhere))).code)
         .toBe('not_a_project');
     } finally {
       cleanup(lab.root);
@@ -135,7 +135,7 @@ describe('the directory a verb works in', () => {
     const alone = mkdtempSync(join(tmpdir(), 'superworker-no-project-'));
     const config = createConfigNamespace(alone, { homeDir: join(alone, '_home') });
     try {
-      const refusal = await refusalOf(() => config.get('max_agents'));
+      const refusal = await rejection(() => config.get('max_agents'));
       expect(refusal.code).toBe('not_a_project');
       expect(refusal.message).toContain('.superworker');
       for (const run of [
@@ -143,7 +143,7 @@ describe('the directory a verb works in', () => {
         () => config.set('max_agents', 4, { project: true }),
         () => config.unset('max_agents', { project: true }),
       ]) {
-        expect((await refusalOf(run)).code).toBe('not_a_project');
+        expect((await rejection(run)).code).toBe('not_a_project');
       }
       // init on that same fresh directory still works: it does not go through the settings verbs, and
       // once .superworker is there the handle answers from it.

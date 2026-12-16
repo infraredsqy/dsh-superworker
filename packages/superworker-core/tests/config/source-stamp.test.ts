@@ -6,7 +6,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveConfig, worktreeModeOf } from '../../src/config';
-import { cleanup, DECLARED, makeProject, refusalOf, seedProjectConfig } from './helpers';
+import { cleanup, DECLARED, makeProject, rejection, seedProjectConfig } from './helpers';
 
 describe('the source stamp and factory defaults', () => {
   it('an empty chain reports factory defaults throughout; write one layer and the source changes with it', async () => {
@@ -57,7 +57,7 @@ describe('the source stamp and factory defaults', () => {
       expect(await worktreeModeOf(root, { homeDir: home })).toBe('off');
 
       seedProjectConfig(root, '{"worktree_mode": "reuse"}');
-      const refusal = await refusalOf(() => worktreeModeOf(root, { homeDir: home }));
+      const refusal = await rejection(() => worktreeModeOf(root, { homeDir: home }));
       expect(refusal.code).toBe('worktree_mode_unsupported');
       expect(refusal.message).toContain('off');
       expect(refusal.message).toContain('fork');

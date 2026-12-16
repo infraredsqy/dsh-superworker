@@ -13,7 +13,7 @@ import {
   homeConfigText,
   makeProject,
   projectConfigText,
-  refusalOf,
+  rejection,
   seedCycle,
   seedProjectConfig,
   thrownBy,
@@ -102,9 +102,9 @@ describe('where a write lands: one layer at a time', () => {
       // An id not on the graph is refused by both sides: the read path resolves its target like the
       // write path, so a mistyped id never answers with a wider layer's value.
       const unknownNode = '00000000-0000-4000-8000-000000000000';
-      expect((await refusalOf(() => config.set('proj_depth', 1, { node: unknownNode }))).code).toBe('node_not_found');
-      expect((await refusalOf(() => config.get('proj_depth', { node: unknownNode }))).code).toBe('node_not_found');
-      expect((await refusalOf(() => config.list({ node: unknownNode }))).code).toBe('node_not_found');
+      expect((await rejection(() => config.set('proj_depth', 1, { node: unknownNode }))).code).toBe('node_not_found');
+      expect((await rejection(() => config.get('proj_depth', { node: unknownNode }))).code).toBe('node_not_found');
+      expect((await rejection(() => config.list({ node: unknownNode }))).code).toBe('node_not_found');
     } finally {
       cleanup(root);
     }
@@ -138,9 +138,9 @@ describe('where a write lands: one layer at a time', () => {
       // `..` joins one directory above `nodes/<id>/`, where the project layer's own file sits —
       // reading it as a node layer would answer with project data stamped `source: 'node'`.
       for (const bad of ['..', '.', '../..', 'a/b', 'a\\b']) {
-        expect((await refusalOf(() => config.get('proj_depth', { node: bad }))).code, bad).toBe('node_not_found');
-        expect((await refusalOf(() => config.list({ node: bad }))).code, bad).toBe('node_not_found');
-        expect((await refusalOf(() => config.set('proj_depth', 1, { node: bad }))).code, bad).toBe('node_not_found');
+        expect((await rejection(() => config.get('proj_depth', { node: bad }))).code, bad).toBe('node_not_found');
+        expect((await rejection(() => config.list({ node: bad }))).code, bad).toBe('node_not_found');
+        expect((await rejection(() => config.set('proj_depth', 1, { node: bad }))).code, bad).toBe('node_not_found');
       }
       expect(projectConfigText(root)).toContain('"proj_depth": 4');
       // The guard sits at the id-to-path boundary: it refuses those spellings and the empty id,
@@ -156,11 +156,11 @@ describe('where a write lands: one layer at a time', () => {
       const ideasPath = join(root, '.superworker', 'ideas.json');
       const ideasBefore = existsSync(ideasPath) ? readFileSync(ideasPath, 'utf8') : null;
       for (const inherited of ['constructor', '__proto__', 'toString']) {
-        expect((await refusalOf(() => config.get('proj_depth', { node: inherited }))).code, inherited)
+        expect((await rejection(() => config.get('proj_depth', { node: inherited }))).code, inherited)
           .toBe('node_not_found');
-        expect((await refusalOf(() => config.list({ node: inherited }))).code, inherited)
+        expect((await rejection(() => config.list({ node: inherited }))).code, inherited)
           .toBe('node_not_found');
-        expect((await refusalOf(() => config.set('proj_depth', 1, { node: inherited }))).code, inherited)
+        expect((await rejection(() => config.set('proj_depth', 1, { node: inherited }))).code, inherited)
           .toBe('node_not_found');
         expect(existsSync(join(root, '.superworker', 'nodes', inherited)), inherited).toBe(false);
       }
@@ -209,7 +209,7 @@ describe('where a write lands: one layer at a time', () => {
       // The graph record is read, not rewritten on the way.
       expect(readFileSync(join(root, '.superworker', 'ideas.json'), 'utf8')).toBe(graph);
       for (const name of ['__proto__', 'toString']) {
-        expect((await refusalOf(() => config.set('proj_depth', 1, { node: name }))).code, name)
+        expect((await rejection(() => config.set('proj_depth', 1, { node: name }))).code, name)
           .toBe('node_not_found');
       }
     } finally {
@@ -227,7 +227,7 @@ describe('where a write lands: one layer at a time', () => {
       beforeLockBody = async () => {
         await superworker.ledger.dag.remove(node);
       };
-      const refusal = await refusalOf(() => config.set('proj_depth', 4, { node }));
+      const refusal = await rejection(() => config.set('proj_depth', 4, { node }));
       expect(refusal.code).toBe('node_not_found');
       // The deletion stands.
       expect(existsSync(join(dir, 'config.json'))).toBe(false);
@@ -243,10 +243,10 @@ describe('where a write lands: one layer at a time', () => {
     const { root, config } = await makeProject(DECLARED);
     try {
       seedCycle(root, 'c1');
-      expect((await refusalOf(() => config.set('proj_depth', 1, { cycle: 'nope' }))).code).toBe('cycle_not_found');
-      expect((await refusalOf(() => config.unset('proj_depth', { cycle: 'nope' }))).code).toBe('cycle_not_found');
-      expect((await refusalOf(() => config.list({ cycle: 'nope' }))).code).toBe('cycle_not_found');
-      expect((await refusalOf(() => config.get('proj_depth', { cycle: 'nope' }))).code).toBe('cycle_not_found');
+      expect((await rejection(() => config.set('proj_depth', 1, { cycle: 'nope' }))).code).toBe('cycle_not_found');
+      expect((await rejection(() => config.unset('proj_depth', { cycle: 'nope' }))).code).toBe('cycle_not_found');
+      expect((await rejection(() => config.list({ cycle: 'nope' }))).code).toBe('cycle_not_found');
+      expect((await rejection(() => config.get('proj_depth', { cycle: 'nope' }))).code).toBe('cycle_not_found');
     } finally {
       cleanup(root);
     }

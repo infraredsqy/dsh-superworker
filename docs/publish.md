@@ -14,9 +14,9 @@
 ## Delivery Model & Package Surface
 
 End users never run build steps. All shipped artifacts are prebuilt once in this repository through a
-single authoritative chain in `package.json`: `build:products` (engine build -> types -> host half ->
-browser half -> standalone export). `prepack` invokes `build:products`; `npm test` walks the same five
-steps through `tools/test-all.mjs`, split so the engine suite starts as soon as the engine build lands.
+single authoritative chain in `package.json`: `build:products`. `prepack` invokes it; `npm test` walks
+the same chain through `tools/test-all.mjs`, split so the engine suite starts as soon as the engine
+build lands.
 
 The chain ends in a second delivery form beside the DSH plugin: the **standalone export** — the same
 panel with a React runtime inside, bundled as one IIFE under `lib/standalone-ui/` with the joined
@@ -30,14 +30,11 @@ pnpm install --frozen-lockfile
 npm run build:products
 ```
 
-The package manifest (`files`) ships only what runtime and downstream tooling require: both runtime
-entries, the standalone pair under `lib/standalone-ui/**/*`, `lib/types/**/*.d.ts`, `locale/*.json`,
-`cordis.patch.yml`, the built engine artifacts under `packages/superworker-core/dist/**/*`, and the
-full plugin trees under
-`packages/superworker-core/plugins/**/*`. Plugin folders ship whole so bundled skills stay paired
-with their sibling reference files and match the exact engine build. Intermediate client build
-artifacts (such as `lib/client-body.js`) are removed after bundling and never enter the tarball.
-The engine package carries its own manifest `files` admitting only `dist`: packing
+What ships is the `files` inventory of `package.json` — its one authoritative copy — taken to what
+runtime and downstream tooling require, and each choice carries its reason: plugin folders ship whole
+so bundled skills stay paired with their sibling reference files and match the exact engine build.
+Intermediate client build artifacts (such as `lib/client-body.js`) are removed after bundling and
+never enter the tarball. The engine package's own manifest `files` admits only `dist`: packing
 `packages/superworker-core` alone yields the dist-only tarball an external harness inlines (the
 Antigravity sidecar vendors the engine under its sidecar).
 

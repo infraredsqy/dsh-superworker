@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptedLayers, assertDefault, createConfigNamespace, knobSpecs, type KnobSpec } from '../../src/config';
 import { declarationProblems, declaredKnobSpecs, loadPlugins } from '../../src/plugins/registry';
-import { cleanup, DECLARED, makeProject, refusalOf } from './helpers';
+import { cleanup, DECLARED, makeProject, rejection } from './helpers';
 
 describe('the knob list and its layers', () => {
   it('the merging point: a declared knob joins all four layers, a narrowed one follows its declaration, a built-in name keeps its own cell', () => {
@@ -112,14 +112,14 @@ describe('the knob list and its layers', () => {
       expect(listed['sound_knob']).toEqual({ value: 2, source: 'builtin' });
       expect(Object.hasOwn(listed, 'weird_switch')).toBe(false);
       expect(listed['max_agents']).toEqual({ value: 3, source: 'builtin' });
-      expect((await refusalOf(() => config.get('weird_switch'))).code).toBe('unknown_key');
+      expect((await rejection(() => config.get('weird_switch'))).code).toBe('unknown_key');
       // The same cell reaching the merge point directly is dropped as well: no throw on that path either.
       const viaMerge = createConfigNamespace(root, {
         homeDir: home,
         declaredKnobs: { weird_switch: { kind: 'switch', default: true, summary: 'broken' } },
       });
       expect(Object.hasOwn(await viaMerge.list(), 'weird_switch')).toBe(false);
-      expect((await refusalOf(() => viaMerge.get('weird_switch'))).code).toBe('unknown_key');
+      expect((await rejection(() => viaMerge.get('weird_switch'))).code).toBe('unknown_key');
     } finally {
       cleanup(root);
     }

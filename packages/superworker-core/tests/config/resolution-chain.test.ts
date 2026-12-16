@@ -9,7 +9,7 @@ import {
   cleanup,
   DECLARED,
   makeProject,
-  refusalOf,
+  rejection,
   seedBareHoldingCycles,
   seedCycle,
   seedHoldingCycles,
@@ -87,11 +87,11 @@ describe('the resolution chain: the narrower wins, layer by layer', () => {
         { id: 'c1', holding: [node] },
         { id: 'c2', holding: [node] },
       ]);
-      const refusal = await refusalOf(() => config.get('proj_depth', { node }));
+      const refusal = await rejection(() => config.get('proj_depth', { node }));
       expect(refusal.code).toBe('ambiguous_holder');
       expect(refusal.message).toContain('c1');
       expect(refusal.message).toContain('c2');
-      expect((await refusalOf(() => config.list({ node }))).code).toBe('ambiguous_holder');
+      expect((await rejection(() => config.list({ node }))).code).toBe('ambiguous_holder');
     } finally {
       cleanup(root);
     }
@@ -112,7 +112,7 @@ describe('the resolution chain: the narrower wins, layer by layer', () => {
         { id: 'c1', holding: [node] },
         { id: 'c2', holding: [node] },
       ]);
-      const refusal = await refusalOf(() => config.list({ node }));
+      const refusal = await rejection(() => config.list({ node }));
       expect(refusal.code).toBe('ambiguous_holder');
       expect(refusal.message).toContain('c1');
       expect(refusal.message).toContain('c2');
