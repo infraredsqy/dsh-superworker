@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { open } from '../src/open';
-import { STARTER_PRESETS } from '../src/presets';
+import { STARTER_PRESETS, effectiveGlobalStarterFields } from '../src/presets';
 import { answer } from '../src/words/router';
 
 /**
@@ -50,6 +50,46 @@ describe('the two starter preset tables', () => {
 
   it('the `general` preset is the office starter: its representative field', () => {
     expect(STARTER_PRESETS.general).toMatchObject({ code: 'off' });
+  });
+});
+
+describe('the effective starter fields are gated by the settings chain kinds', () => {
+  /** A machine layer stating exactly these raw fields (the shape a hand edit or an older writer leaves). */
+  function machineFields(fields: Record<string, unknown>): void {
+    mkdirSync(join(home, '.superworker'), { recursive: true });
+    writeFileSync(join(home, '.superworker', 'config.json'), JSON.stringify(fields), 'utf8');
+  }
+
+  it('legal values land as stated (`reuse` is a legal mode word)', async () => {
+    machineFields({ code: 'off', node_review_rounds: 3, worktree_mode: 'reuse' });
+    expect(await effectiveGlobalStarterFields(home)).toEqual({
+      code: 'off',
+      node_review_rounds: 3,
+      worktree_mode: 'reuse',
+    });
+  });
+
+  it('out-of-domain values answer as never stated, and an unknown mode word falls by the code branch', async () => {
+    // A boolean is never a switch or a number; a negative rounds sits below the count's own floor;
+    // both answer as "nothing stated here" and the preset's own fields stand.
+    machineFields({ starter_preset: 'code', code: true, node_review_rounds: -2, worktree_mode: 'bogus' });
+    expect(await effectiveGlobalStarterFields(home)).toEqual({ code: 'on', node_review_rounds: 'unlimited' });
+    // With code off, a mode word outside the knob's vocabulary falls back to `off` instead of being omitted.
+    machineFields({ code: 'off', worktree_mode: 'bogus' });
+    expect(await effectiveGlobalStarterFields(home)).toEqual({
+      code: 'off',
+      node_review_rounds: 0,
+      worktree_mode: 'off',
+    });
+  });
+
+  it('wider chain spellings are taken: an integer string becomes the number, `unlimited` survives surrounding blanks', async () => {
+    // The count gate reads the same spellings the settings chain reads (`parseConfigValue`), so a
+    // hand-written `"5"` is the number and a padded `unlimited` is still the boundless word.
+    machineFields({ node_review_rounds: '5' });
+    expect((await effectiveGlobalStarterFields(home))['node_review_rounds']).toBe(5);
+    machineFields({ node_review_rounds: '  unlimited  ' });
+    expect((await effectiveGlobalStarterFields(home))['node_review_rounds']).toBe('unlimited');
   });
 });
 

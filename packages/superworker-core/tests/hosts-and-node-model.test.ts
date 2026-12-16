@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
@@ -501,5 +501,25 @@ describe('unified door directory resolution', () => {
       hostB.server.close();
       rmSync(fakeRoot, { recursive: true, force: true });
     }
+  });
+
+  it('an injected env answers the two fallback corners exactly as the process-env reading does', () => {
+    // Corner one: a `~` at the head of an injected SW_DOORS_DIR is expanded, the same way the
+    // switch's own reading expands it — the injected path goes through the one reader
+    // (`globalDoorsDir`), so the two callers cannot spell the rule differently.
+    expect(globalDoorsDir(undefined, { SW_DOORS_DIR: '~/sw-injected-doors' })).toBe(
+      join(homedir(), 'sw-injected-doors'),
+    );
+    // Corner two: both switches absent and no home option — this machine's user home is the
+    // canonical fallback (`globalHomeDir`), and the doors directory hangs under it.
+    expect(globalDoorsDir(undefined, {})).toBe(join(homedir(), '.superworker', 'doors'));
+    // Corner three, the refutable one: the injected HOME/USERPROFILE ladder the old inline carried
+    // is gone — those two names no longer move the doors directory, whatever they name (the old
+    // chain would have landed the doors under the injected fake home, and this assertion is red
+    // there, green here).
+    const fake = join(tmpdir(), 'sw-injected-not-the-home');
+    expect(globalDoorsDir(undefined, { HOME: fake, USERPROFILE: fake })).toBe(
+      join(homedir(), '.superworker', 'doors'),
+    );
   });
 });

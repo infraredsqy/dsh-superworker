@@ -91,18 +91,6 @@ export function starterFieldsBody(fields: Readonly<Record<string, PresetValue>>)
   return utf8Text(jsonBytes(fields));
 }
 
-function isValidSwitch(value: unknown): value is 'on' | 'off' {
-  return value === 'on' || value === 'off';
-}
-
-function isValidRounds(value: unknown): value is 'unlimited' | number {
-  return value === 'unlimited' || (typeof value === 'number' && Number.isInteger(value) && value >= 0);
-}
-
-function isValidWorktreeMode(value: unknown): value is 'off' | 'fork' | 'reuse' {
-  return value === 'off' || value === 'fork' || value === 'reuse';
-}
-
 /**
  * Read the machine's effective starter fields from `<home>/.superworker/config.json`.
  * Starts from the named `starter_preset` (or factory `general`), overlays any valid explicit
@@ -110,16 +98,25 @@ function isValidWorktreeMode(value: unknown): value is 'off' | 'fork' | 'reuse' 
  * and omits `worktree_mode` when `code === 'on'` and `worktree_mode` is not explicitly pinned.
  */
 export async function effectiveGlobalStarterFields(homeDir?: string): Promise<Record<string, PresetValue>> {
+  // The three fields are judged by the settings chain's own kind gate (`parseConfigValue`) — the
+  // starter fields' value domains are the knobs' domains, so the rule is not kept twice. The gate is
+  // reached at call time, not at import: `config.ts` spells its knob table with the starter names
+  // above, so a top-level import here would close an initialisation loop between the two modules.
+  const { BUILTIN_KNOBS, parseConfigValue } = await import('./config.ts');
   const raw = await readMachineConfigDocument(homeDir);
   const baseName = raw !== null && raw[STARTER_PRESET_KNOB] !== undefined
     ? starterPresetNameOf(raw[STARTER_PRESET_KNOB])
     : DEFAULT_STARTER_PRESET;
   const fields: Record<string, PresetValue> = { ...STARTER_PRESETS[baseName] };
   if (raw !== null) {
-    if (isValidSwitch(raw['code'])) fields['code'] = raw['code'];
-    if (isValidRounds(raw['node_review_rounds'])) fields['node_review_rounds'] = raw['node_review_rounds'];
-    if (isValidWorktreeMode(raw['worktree_mode'])) {
-      fields['worktree_mode'] = raw['worktree_mode'];
+    const code = parseConfigValue('switch', raw['code']);
+    if (typeof code === 'string') fields['code'] = code;
+    const rounds = parseConfigValue('count', raw['node_review_rounds']);
+    if (typeof rounds === 'string' || typeof rounds === 'number') fields['node_review_rounds'] = rounds;
+    // The mode's vocabulary is the knob cell's own (`BUILTIN_KNOBS`), never a second list here.
+    const mode = parseConfigValue('word', raw['worktree_mode'], BUILTIN_KNOBS['worktree_mode']?.values);
+    if (typeof mode === 'string') {
+      fields['worktree_mode'] = mode;
     } else if (fields['code'] === 'on') {
       delete fields['worktree_mode'];
     } else {

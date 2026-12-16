@@ -1,5 +1,4 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
@@ -8,6 +7,7 @@ import { isRecordError } from '../src/errors';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
 import { makeLab, type PluginLab } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * The dispatch-and-close loop the way the engine really runs it: dispatch opens a session and comes
@@ -26,28 +26,20 @@ import { makeLab, type PluginLab } from './helpers/plugin-lab';
 
 const roots: string[] = [];
 
-/**
- * The pristine template, built once for the whole file: `init` writes the layout files and nothing
- * else, and every one of them is a constant (no stamp, no path of the root), so a copy of this tree
- * is byte for byte the tree `init` would land in a fresh root. Each case still gets a lab of its
- * own — a case that writes cannot reach the next one.
- */
-let pristineRoot: string;
-let pristineRecords: string;
+/** The pristine template, built once for the whole file; every case's lab copies it in (`makePristineRig`). */
+let pristine: PristineRig;
 
 beforeAll(async () => {
-  pristineRoot = mkdtempSync(join(tmpdir(), 'superworker-execute-pristine-'));
-  await open(pristineRoot).ledger.init();
-  pristineRecords = join(pristineRoot, '.superworker');
+  pristine = await makePristineRig('superworker-execute-pristine-');
 });
 
 afterAll(() => {
-  rmSync(pristineRoot, { recursive: true, force: true });
+  pristine.cleanup();
 });
 
 function freshLab(prefix: string): PluginLab {
   const lab = makeLab(prefix);
-  cpSync(pristineRecords, join(lab.root, '.superworker'), { recursive: true });
+  pristine.copyInto(lab.root);
   roots.push(lab.root);
   return lab;
 }

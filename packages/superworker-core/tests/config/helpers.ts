@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createConfigNamespace, type ConfigLayer, type ConfigNamespace, type KnobSpec } from '../../src/config';
 import { open } from '../../src/open';
+import { cycleRecordSkeleton, STAGED_STAMP } from '../helpers/plugin-lab';
 
 /** The shipped plugin set (this package's own `plugins/`), scanned in place: the three knob names the completion check lists are declared there. */
 export const SHIPPED = fileURLToPath(new URL('../../plugins', import.meta.url));
@@ -57,32 +58,22 @@ export function cleanup(root: string): void {
   rmSync(root, { recursive: true, force: true });
 }
 
+/** The one state.json writer behind the three seed… functions: the table written wholesale (init's
+ * empty one replaced), one skeleton record per line (`cycleRecordSkeleton`), `holding` already in
+ * its final on-disk shape — the seeds spell the shapes (empty, object entries, bare ids). */
+function seedCycles(root: string, cycles: Array<{ id: string; holding: unknown }>): void {
+  const records = cycles.map(({ id, holding }) => cycleRecordSkeleton(id, holding));
+  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: records }, null, 2), 'utf8');
+}
+
 /** Lay a minimal cycle down in state.json (the target for cycle-layer writes and reads). */
 export function seedCycle(root: string, cycleId: string): void {
-  const record = {
-    id: cycleId,
-    title: `cycle ${cycleId}`,
-    status: 'active',
-    holding: [],
-    path: [],
-    created_at: '2020-01-01T00:00:00Z',
-    updated_at: '2020-01-01T00:00:00Z',
-  };
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
+  seedCycles(root, [{ id: cycleId, holding: [] }]);
 }
 
 /** Lay lines down in state.json with their claim lists (`holding`): a node read takes its line layer from here. */
 export function seedHoldingCycles(root: string, cycles: Array<{ id: string; holding: string[] }>): void {
-  const records = cycles.map((cycle) => ({
-    id: cycle.id,
-    title: `cycle ${cycle.id}`,
-    status: 'active',
-    holding: cycle.holding.map((id) => ({ id, since: '2020-01-01T00:00:00Z' })),
-    path: [],
-    created_at: '2020-01-01T00:00:00Z',
-    updated_at: '2020-01-01T00:00:00Z',
-  }));
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: records }, null, 2), 'utf8');
+  seedCycles(root, cycles.map((cycle) => ({ id: cycle.id, holding: cycle.holding.map((node) => ({ id: node, since: STAGED_STAMP })) })));
 }
 
 /** A node's own settings layer, written by hand: the internal whole-chain entry (`resolveConfig`) reads the file as it is, without consulting the graph. */
@@ -94,16 +85,7 @@ export function seedNodeLayer(root: string, nodeId: string, values: Record<strin
 
 /** The same lines, with `holding` written in the old bare-id-string shape: both on-disk shapes read as a claim list. */
 export function seedBareHoldingCycles(root: string, cycles: Array<{ id: string; holding: string[] }>): void {
-  const records = cycles.map((cycle) => ({
-    id: cycle.id,
-    title: `cycle ${cycle.id}`,
-    status: 'active',
-    holding: [...cycle.holding],
-    path: [],
-    created_at: '2020-01-01T00:00:00Z',
-    updated_at: '2020-01-01T00:00:00Z',
-  }));
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: records }, null, 2), 'utf8');
+  seedCycles(root, cycles.map((cycle) => ({ id: cycle.id, holding: [...cycle.holding] })));
 }
 
 /** The project layer file verbatim (LF folded), used to pin the write shape. */

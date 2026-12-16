@@ -1,8 +1,9 @@
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { open } from '../src/open';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * The graph command face: add, update, link, the three states, approval, revival, single-node
@@ -16,24 +17,15 @@ let superworker: ReturnType<typeof open>;
 
 const MICRO_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
-/**
- * The pristine template, built once for the whole file: `init` writes the layout files and nothing
- * else, and every one of them is a constant (no stamp, no path of the root), so a copy of this tree
- * is byte for byte the tree `init` would land in a fresh root. Each case still gets a root of its
- * own — a case that writes cannot reach the next one.
- */
-let pristineRoot: string;
-let pristine: string;
+/** The pristine template, built once for the whole file; every case copies it in (`makePristineRig`). */
+let pristine: PristineRig;
 
 beforeAll(async () => {
-  pristineRoot = mkdtempSync(join(tmpdir(), 'superworker-dag-cmd-pristine-'));
-  await open(pristineRoot).ledger.init();
-  pristine = join(pristineRoot, '.superworker');
+  pristine = await makePristineRig('superworker-dag-cmd-pristine-');
 });
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'superworker-dag-cmd-'));
-  cpSync(pristine, join(root, '.superworker'), { recursive: true });
+  root = pristine.fresh('superworker-dag-cmd-');
   superworker = open(root);
 });
 
@@ -44,7 +36,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  rmSync(pristineRoot, { recursive: true, force: true });
+  pristine.cleanup();
 });
 
 describe('add: registering a node', () => {

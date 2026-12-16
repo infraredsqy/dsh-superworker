@@ -51,10 +51,31 @@ export interface CycleStageOptions {
   readonly path?: readonly StagedPathStep[];
 }
 
+/** The fixed stamp every staged/seeded record carries: no case cares when, only that it is constant. */
+export const STAGED_STAMP = '2020-01-01T00:00:00Z';
+
+/**
+ * The record skeleton every staged/seeded line shares, here so the shape lives in one place
+ * (config's seed writers build on it too): the identity cells plus the two stamps, `holding`
+ * arriving in its final on-disk shape — both shapes read as a claim list. A caller adds its own
+ * cells on top; the `status` key stays legacy on purpose: the reading must tolerate a record that
+ * carries it.
+ */
+export function cycleRecordSkeleton(id: string, holding: unknown): Record<string, unknown> {
+  return {
+    id,
+    title: `cycle ${id}`,
+    status: 'active',
+    holding,
+    path: [],
+    created_at: STAGED_STAMP,
+    updated_at: STAGED_STAMP,
+  };
+}
+
 /**
  * Lay one line record down in state.json: a record with the same id is replaced, the rest of the
- * table stays, so a scene can stage several lines one after another. The `status` key stays legacy
- * on purpose: the reading must tolerate a record that carries it.
+ * table stays, so a scene can stage several lines one after another.
  */
 export function stageCycle(
   root: string,
@@ -62,15 +83,8 @@ export function stageCycle(
   holding: readonly string[],
   options: CycleStageOptions = {},
 ): void {
-  const record: Record<string, unknown> = {
-    id,
-    title: `cycle ${id}`,
-    status: 'active',
-    holding: holding.map((node) => ({ id: node, since: options.since ?? null })),
-    path: options.path ?? [],
-    created_at: '2020-01-01T00:00:00Z',
-    updated_at: '2020-01-01T00:00:00Z',
-  };
+  const record = cycleRecordSkeleton(id, holding.map((node) => ({ id: node, since: options.since ?? null })));
+  if (options.path !== undefined) record.path = [...options.path];
   const colored = options.nodes ?? holding;
   if (colored.length > 0) record.nodes = [...colored];
   if (options.tags !== undefined) record.tags = [...options.tags];

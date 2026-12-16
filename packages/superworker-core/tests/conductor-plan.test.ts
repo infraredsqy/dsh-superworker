@@ -11,6 +11,7 @@ import { projectRootOf } from '../src/words/out';
 import { replayCase } from './helpers/corpus';
 import { hashDirectory } from './helpers/hash-dir.ts';
 import { putSignal } from './helpers/plugin-lab';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * `conductor.next`: a plan that can be read, explained and not executed.
@@ -25,28 +26,19 @@ import { putSignal } from './helpers/plugin-lab';
 const fixturesDir = fileURLToPath(new URL('./fixtures', import.meta.url));
 const roots: string[] = [];
 
-/**
- * The pristine template, built once for the whole file: `init` writes the layout files and nothing
- * else, and every one of them is a constant (no stamp, no path of the root), so a copy of this tree
- * is byte for byte the tree `init` would land in a fresh root. Each case still gets a root of its
- * own — a case that writes cannot reach the next one.
- */
-let pristineRoot: string;
-let pristine: string;
+/** The pristine template, built once for the whole file; every case copies it in (`makePristineRig`). */
+let pristine: PristineRig;
 
 beforeAll(async () => {
-  pristineRoot = mkdtempSync(join(tmpdir(), 'superworker-plan-pristine-'));
-  await open(pristineRoot).ledger.init();
-  pristine = join(pristineRoot, '.superworker');
+  pristine = await makePristineRig('superworker-plan-pristine-');
 });
 
 afterAll(() => {
-  rmSync(pristineRoot, { recursive: true, force: true });
+  pristine.cleanup();
 });
 
 function freshRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), 'superworker-plan-'));
-  cpSync(pristine, join(root, '.superworker'), { recursive: true });
+  const root = pristine.fresh('superworker-plan-');
   roots.push(root);
   return root;
 }

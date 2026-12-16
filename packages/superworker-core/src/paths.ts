@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { envDoorsDir, envHomeDir } from './env.ts';
+import { envDoorsDirFrom, envHomeDirFrom, type EnvLike } from './env.ts';
 import { RecordError } from './errors.ts';
 import { isDirectoryThere, isFileThere, toPosixSlashes } from './fs-helpers.ts';
 
@@ -210,8 +210,8 @@ export function nodeConfigPath(paths: RecordPaths, nodeId: string): string {
  * so its writers hold that directory's ledger lock (`<home>/.superworker/meta/ledger.lock`): the same protocol
  * as a project tree's record lock, its own file, never the project tree's.
  */
-export function globalHomeDir(homeDir?: string): string {
-  return homeDir ?? envHomeDir() ?? homedir();
+export function globalHomeDir(homeDir?: string, env: EnvLike = process.env): string {
+  return homeDir ?? envHomeDirFrom(env) ?? homedir();
 }
 
 /** The location of the machine-layer settings file: `<home>/.superworker/config.json` — the same spelling as the project layer. */
@@ -224,9 +224,12 @@ export function globalConfigPath(homeDir?: string): string {
  * door file here (`<host>-<pid>.json`), so discovery scans one directory instead of knowing each
  * host's private location. The dedicated `SW_DOORS_DIR` switch wins over everything; otherwise the
  * explicit home option wins over `SUPERWORKER_HOME_DIR`, and this machine's user home is the default.
+ * Both switches are read through the one switch reader in `env.ts`; an injected `env` (a caller that
+ * scans another environment, tests above all) answers the same two switches off the table handed in —
+ * the one spelling of this location, with or without an injected env.
  */
-export function globalDoorsDir(homeDir?: string): string {
-  return envDoorsDir() ?? join(globalHomeDir(homeDir), RECORD_DIR_NAME, 'doors');
+export function globalDoorsDir(homeDir?: string, env: EnvLike = process.env): string {
+  return envDoorsDirFrom(env) ?? join(globalHomeDir(homeDir, env), RECORD_DIR_NAME, 'doors');
 }
 
 /** One host's own unified door file: `<doors>/<host>-<pid>.json`. */

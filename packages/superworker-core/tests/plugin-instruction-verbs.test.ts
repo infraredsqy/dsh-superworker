@@ -10,6 +10,7 @@ import { atomicWriteJson, jsonBytes, jsonOptionsForRecord } from '../src/jsonio'
 import { open } from '../src/open';
 import { projectRootOf } from '../src/words/out';
 import { git, makeRepo } from './helpers/git-runner';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { SLOW } from './helpers/slow';
 
 /**
@@ -48,25 +49,16 @@ let superworker: ReturnType<typeof open>;
 /** The seconds shape: 2026-...T...:...:...Z. That is the only shape an instruction stamp takes. */
 const SECONDS_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
-/**
- * One init-ed empty project, laid down once for the whole file: `init` writes the four layout files
- * and nothing else, and every one of them is a constant (no stamp, no path of the root), so a copy
- * of this tree is byte for byte the tree `init` would land in a fresh root. Each case still gets a
- * root of its own — a case that writes cannot reach the next one.
- */
-let pristineRoot: string;
-let pristine: string;
+/** One init-ed empty project, laid down once for the whole file; every case copies it in (`makePristineRig`). */
+let pristine: PristineRig;
 
 beforeAll(async () => {
-  pristineRoot = mkdtempSync(join(tmpdir(), 'superworker-ins-pristine-'));
-  await open(pristineRoot).ledger.init();
-  pristine = join(pristineRoot, '.superworker');
+  pristine = await makePristineRig('superworker-ins-pristine-');
 });
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'superworker-ins-cmd-'));
+  root = pristine.fresh('superworker-ins-cmd-');
   ctx = { root, base: pluginBase(), projectRootOf };
-  cpSync(pristine, join(root, '.superworker'), { recursive: true });
   superworker = open(root);
 });
 
@@ -78,7 +70,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  rmSync(pristineRoot, { recursive: true, force: true });
+  pristine.cleanup();
 });
 
 /** One line through the plugin's own command surface, on the case's own root and record base. */

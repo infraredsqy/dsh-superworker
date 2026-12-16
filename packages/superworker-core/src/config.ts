@@ -611,6 +611,15 @@ function defaultOf(spec: KnobSpec, root: string): ConfigValue | null {
   return parseKnobValue(spec, value);
 }
 
+/**
+ * What a `routes` value takes, spelled once: the write gate's refusal (`refuseMessage`) and the
+ * record-side line-policy writer's refusal (`policyValueForRecord` in `cycles.ts`) both name the
+ * expectation with these words, so the sentence cannot drift apart between the two gates.
+ */
+export function routesExpectation(): string {
+  return 'a map of host name to that host\'s own model route (for example {"dsh": "provider/model"})';
+}
+
 /** The refusal sentence of the write side: it names the key and what this kind takes (a knob with a vocabulary names the vocabulary along with it, and a count with its own floor names the floor). */
 function refuseMessage(key: string, spec: KnobSpec, value: unknown): string {
   const read = JSON.stringify(value) ?? String(value);
@@ -623,8 +632,7 @@ function refuseMessage(key: string, spec: KnobSpec, value: unknown): string {
   }
   if (spec.kind === 'switch') return `${key} wants on or off, but read ${read}`;
   if (spec.kind === 'routes') {
-    return `${key} wants a map of host name to that host's own model route ` +
-      `(for example {"dsh": "provider/model"}), but read ${read}`;
+    return `${key} wants ${routesExpectation()}, but read ${read}`;
   }
   if (spec.values !== undefined) {
     return `${key} wants one of ${JSON.stringify(spec.values)}, but read ${read}`;

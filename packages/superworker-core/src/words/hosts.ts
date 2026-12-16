@@ -6,8 +6,12 @@ import { isJsonObject } from '../fs-helpers';
 import { globalDoorsDir } from '../paths';
 import { pyIndented, run } from './out';
 
-/** One online host, read off its own `/health` self-description. */
-export interface HostCapability {
+/**
+ * One online host, read off its own `/health` self-description. Named apart from `plugins/base.ts`'s
+ * `HostCapability` (the host half's `meta/host.json` capability statement): this is the discovery
+ * reading, not a capability declaration.
+ */
+export interface DiscoveredHost {
   readonly host: string;
   readonly pid: number;
   readonly port: number;
@@ -166,7 +170,7 @@ function candidateOf(
 
 /** One candidate after its own `/health` answered: the capability, and the credential it needs for `/models`. */
 interface ProbedHost {
-  readonly capability: HostCapability;
+  readonly capability: DiscoveredHost;
   readonly token: string;
   readonly address: string;
   readonly startedAt: string;
@@ -258,11 +262,9 @@ async function collectCandidates(home: string, homeDir: string | undefined, env:
     if (!byIdentity.has(key)) byIdentity.set(key, candidate);
   };
 
-  const unifiedDoorsDir =
-    env === process.env
-      ? globalDoorsDir(homeDir)
-      : nonEmptyString(env.SW_DOORS_DIR) ??
-        join(homeDir ?? nonEmptyString(env.SUPERWORKER_HOME_DIR) ?? home, '.superworker', 'doors');
+  // The one reader of the unified directory (`globalDoorsDir`), handed the env the caller injected:
+  // the two switches it reads (`SW_DOORS_DIR`, `SUPERWORKER_HOME_DIR`) are spelled in `env.ts` alone.
+  const unifiedDoorsDir = globalDoorsDir(homeDir, env);
 
   for (const file of await jsonFilesIn(unifiedDoorsDir)) {
     add(candidateOf(await readJsonSafe(file), null, null));
@@ -320,7 +322,7 @@ async function discoverProbedHosts(
 export async function discoverOnlineHosts(
   homeDir?: string,
   env: ProcessEnvLike = process.env,
-): Promise<HostCapability[]> {
+): Promise<DiscoveredHost[]> {
   return (await discoverProbedHosts(homeDir, env)).map((host) => host.capability);
 }
 
@@ -352,7 +354,7 @@ export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODE
   const degraded = (detail: string): HostModelsReading => ({
     host: capability.host,
     supported: false,
-    defaultModel: capability.defaultModel === null ? null : { id: capability.defaultModel, label: capability.defaultModel },
+    defaultModel: defaultModelOf(capability.defaultModel),
     models: [],
     complete: false,
     modelFormat: capability.modelFormat,
@@ -387,7 +389,7 @@ export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODE
   };
 }
 
-function hostLines(host: HostCapability, lines: string[], indent: string): void {
+function hostLines(host: DiscoveredHost, lines: string[], indent: string): void {
   if (host.modelFormat !== null) lines.push(`${indent}modelFormat:  ${host.modelFormat}`);
   lines.push(`${indent}defaultModel: ${host.defaultModel ?? '(host default)'}`);
   if (host.capabilities.length > 0) lines.push(`${indent}capabilities: ${host.capabilities.join(', ')}`);

@@ -1,11 +1,11 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
+import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
  * `config describe`: the zero-leak default listing (dormant knobs out, top switches in), the named
@@ -22,23 +22,21 @@ const KIT = ['code', 'pipeline', 'file-split', 'issue', 'test-audit'] as const;
 
 let roots: string[] = [];
 
-/**
- * The pristine template, built once for the whole file: one init-ed project carrying the shipped
- * kit. `init` with a named preset lands constants only (no stamp, no path of the root), so a copy
- * of its record tree is byte for byte what a fresh `init` would lay down.
- */
-let templateRoot: string;
+/** The pristine template, built once for the whole file: one init-ed project carrying the shipped kit (`makePristineRig`). */
+let template: PristineRig;
 
 beforeAll(async () => {
-  templateRoot = mkdtempSync(join(tmpdir(), 'superworker-config-describe-tpl-'));
-  const home = join(templateRoot, '_home');
-  mkdirSync(home, { recursive: true });
-  await open(templateRoot).ledger.init({ homeDir: home, preset: 'code' });
-  for (const name of KIT) cpSync(join(SHIPPED, name), join(templateRoot, 'plugins', name), { recursive: true });
+  template = await makePristineRig('superworker-config-describe-tpl-', {
+    home: true,
+    preset: 'code',
+    build: (root) => {
+      for (const name of KIT) cpSync(join(SHIPPED, name), join(root, 'plugins', name), { recursive: true });
+    },
+  });
 });
 
 afterAll(() => {
-  rmSync(templateRoot, { recursive: true, force: true });
+  template.cleanup();
 });
 
 afterEach(() => {
@@ -51,12 +49,10 @@ afterEach(() => {
  * carriers below) gets the kit copied beside it, so the folder holds both.
  */
 async function kitProject(ownPlugins = false): Promise<{ root: string; home: string }> {
-  const root = mkdtempSync(join(tmpdir(), 'superworker-config-describe-'));
+  const root = template.fresh('superworker-config-describe-', { plugins: ownPlugins });
   roots.push(root);
   const home = join(root, '_home');
   mkdirSync(home, { recursive: true });
-  cpSync(join(templateRoot, '.superworker'), join(root, '.superworker'), { recursive: true });
-  if (ownPlugins) cpSync(join(templateRoot, 'plugins'), join(root, 'plugins'), { recursive: true });
   return { root, home };
 }
 

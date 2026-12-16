@@ -29,7 +29,7 @@ import { assertLedgerInitialized } from './initledger';
 import { materialOf, pinSlots, planNext, promptTextOf, settleClose, settleGate, short } from './planner';
 import type { CellMaterial } from './planner';
 import { prepareDispatch, ticketReadings } from './prepare';
-import type { PreparedDispatch } from './prepare';
+import type { PrepareOptions, PreparedDispatch } from './prepare';
 import { launchPromptPath, recordPaths, signalPath, startedMarkerPath } from './paths';
 import { clearRelayFault, readRelayFaults } from './relay-faults';
 import type { ConductorTarget, NextPlan, NextQuery } from './plan-types';
@@ -49,11 +49,9 @@ import {
   readStateLedger,
   resolveDefaultCycle,
   severalRunningCyclesSentence,
+  VALID_NODE_RESULTS,
   writeHandoffTicket,
 } from './cycles';
-
-/** The verdict words a handoff ticket takes: these three only (`pending` is the marker a re-run leaves, coming from the re-run verb, not from a session). */
-const HANDOFF_RESULTS: readonly NodeResult[] = ['completed', 'failed', 'stopped'];
 
 /** The bound on one git question the check-up asks (milliseconds): it lives with the record/git face and is re-exported here, so the surface does not move. */
 export { DOCTOR_GIT_TIMEOUT_MS };
@@ -612,6 +610,22 @@ export function createConductorNamespace(
   }
 
   /**
+   * The options bag both `prepareDispatch` calls share: the machine home, the plugin folder, the
+   * host-disabled names and the driving host, spelled once here. `dispatch`'s call hands the round's
+   * own assembly in (already scanned for its gate), so the folder is not read a second time; `prepare`'s
+   * lets the preparation read it.
+   */
+  function prepareOptions(assembly?: PluginAssembly): PrepareOptions {
+    return {
+      homeDir: options.homeDir,
+      pluginsDir: options.pluginsDir,
+      disabledPlugins: options.disabledPlugins,
+      ...(assembly === undefined ? {} : { assembly }),
+      ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
+    };
+  }
+
+  /**
    * Land every offer one seam collected, inside the settle's transaction: each insertion is applied with
    * the seam's own anchors (the close seam's closed node and the node this close would have opened next,
    * the drain seam's sinks), its node colors into this line's subgraph, and a landing that fails after the
@@ -855,12 +869,7 @@ export function createConductorNamespace(
       return prepareDispatch(
         root,
         { cycle: cycleId, ...(input?.node === undefined || input.node === '' ? {} : { node: input.node }) },
-        {
-          homeDir: options.homeDir,
-          pluginsDir: options.pluginsDir,
-          disabledPlugins: options.disabledPlugins,
-          ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
-        },
+        prepareOptions(),
       );
     },
 
@@ -872,9 +881,9 @@ export function createConductorNamespace(
         throw new TypeError('conductor.handoff needs { cycle, node, status, summary } (outputs optional)');
       }
       const status = input.status;
-      if (!HANDOFF_RESULTS.includes(status)) {
+      if (!VALID_NODE_RESULTS.includes(status)) {
         throw new Error(
-          `a ticket's status must be one of ${JSON.stringify([...HANDOFF_RESULTS].sort())}; ` +
+          `a ticket's status must be one of ${JSON.stringify([...VALID_NODE_RESULTS].sort())}; ` +
             'a `pending` ticket is the mark a retry leaves behind (ledger.cycles.retry), ' +
             'not one a session files',
         );
@@ -954,12 +963,7 @@ export function createConductorNamespace(
         const prepared = await prepareDispatch(
           root,
           { cycle: cycleId, node: nodeId },
-          {
-            homeDir: options.homeDir,
-            pluginsDir: options.pluginsDir,
-            assembly,
-            ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
-          },
+          prepareOptions(assembly),
         );
         const slot = prepared.nodes[0];
         if (slot === undefined || slot.node_id !== nodeId) {

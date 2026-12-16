@@ -42,13 +42,7 @@ const COMMANDS = {
     "description": "Write `.superworker/.gitignore`, `.superworker/.gitattributes`, `.superworker/AGENTS.md` and `.superworker/config.json` (the last only when absent), and write one line into the repository's `info/exclude` -- a per-clone file, so no teammate ever sees a line about a directory that does not exist for them -- so the records never enter the project repository. A `config.json` this run lays down carries the workspace's starter preset fields explicitly (`--preset code|general`; default: the machine's `starter_preset` setting, factory `general`), so the project is decoupled from the global starter preset from birth and later switching it never reaches back into this project. `--no-own-repo` leaves `.superworker/` as plain ignored files; otherwise it gets a repository of its own. A record directory the project's git tracks is an error, not a mode: taking records back out of a repository's history is a person's decision, and the error says to consult an agent. Idempotent: re-running it never does anything twice, and an existing `config.json` is never overwritten.",
     "positionals": [],
     "options": [
-      {
-        "flags": [
-          "--project"
-        ],
-        "metavar": "PROJECT",
-        "help": "Project root (default: current directory)",
-      },
+      { "flags": ["--project"] },
       {
         "flags": [
           "--own-repo"
@@ -79,13 +73,7 @@ const COMMANDS = {
     "description": "Set `merge.superworker.name` and `merge.superworker.driver` in the project's git config. `init` already does this as part of its one setup act; the verb is here so a project can be brought forward, or a moved checkout re-pointed, without re-running setup. `register` calls exactly this.",
     "positionals": [],
     "options": [
-      {
-        "flags": [
-          "--project"
-        ],
-        "metavar": "PROJECT",
-        "help": "Project root (default: current directory)",
-      }
+      { "flags": ["--project"] }
     ]
   },
 
@@ -103,19 +91,8 @@ const COMMANDS = {
       }
     ],
     "options": [
-      {
-        "flags": [
-          "--project"
-        ],
-        "metavar": "PROJECT",
-        "help": "Project root (default: current directory)",
-      },
-      {
-        "flags": [
-          "--json"
-        ],
-        "help": "Print raw JSON",
-      }
+      { "flags": ["--project"] },
+      { "flags": ["--json"] }
     ]
   },
 
@@ -140,13 +117,7 @@ const COMMANDS = {
         "metavar": "CYCLE",
         "help": "Cycle id (default: the single running cycle)",
       },
-      {
-        "flags": [
-          "--project"
-        ],
-        "metavar": "PROJECT",
-        "help": "Project root (default: current directory)",
-      },
+      { "flags": ["--project"] },
       {
         "flags": [
           "--after"
@@ -154,12 +125,7 @@ const COMMANDS = {
         "metavar": "NODE_ID",
         "help": "The closing rehearsal: this node has handed in its ticket, and settling it, where would the line go. Read-only all the same -- the writing half is `settle`",
       },
-      {
-        "flags": [
-          "--json"
-        ],
-        "help": "Print raw JSON",
-      }
+      { "flags": ["--json"] }
     ],
     "epilog": "the full set of actions `plan` returns (the discriminant is the `action` field):\n  dispatch        a node is claimed -- `dispatch <cycle>` lands its material if the claim left none and opens its session\n  open_node       the line holds no node and the ranking's head is what a claim would pick -- `hold <node>` claims it, then `dispatch <cycle>` opens it\n  stop_pipeline   nothing left to do, the line was stopped, or nothing is left in its picking range -- read `reason`\n  wait            it is not yet time to act -- read `note` / `close_with`, never poll\n  ask_user        the state cannot explain itself -- ask a human\n  no_cycle        there is no line yet -- opening one takes a human's intent\n\nthe standard flow is one word per operation: `plan` reads, `hold` claims, `dispatch` opens; a node's end is `handoff` then `settle`. `advance` is those three moves as one word (claim, material, session) for the host that drives the line by itself.\n\nInvariant: the action is a reading of the records. The words that write are `settle`, `hold`, `dispatch` and `advance`."
   },
@@ -192,13 +158,7 @@ const COMMANDS = {
         "metavar": "CYCLE",
         "help": "Cycle id (default: the single running cycle)",
       },
-      {
-        "flags": [
-          "--project"
-        ],
-        "metavar": "PROJECT",
-        "help": "Project root (default: current directory)",
-      }
+      { "flags": ["--project"] }
     ],
     "epilog": "the claim step of the standard flow: `plan` names the head of the ranking, `hold <node>` puts it in the line's hand, `dispatch <cycle>` lands its material and opens its session. Several ids in one line are one write, all or none. An id already in that hand is not an error (nothing is written twice); an id another line holds is refused with nothing written."
   },
@@ -224,25 +184,14 @@ const COMMANDS = {
         "metavar": "CYCLE",
         "help": "Cycle id (default: the line holding the node)",
       },
-      {
-        "flags": [
-          "--project"
-        ],
-        "metavar": "PROJECT",
-        "help": "Project root (default: current directory)",
-      },
+      { "flags": ["--project"] },
       {
         "flags": [
           "--dry-run"
         ],
         "help": "Rehearse it: the path step, the graph mark and the close-time seam, with not one byte written",
       },
-      {
-        "flags": [
-          "--json"
-        ],
-        "help": "Print raw JSON",
-      }
+      { "flags": ["--json"] }
     ],
     "epilog": "settle is the write half of a worker's close, and the whole of it: the line's hand does not move. To name the next node: `hold <node> --cycle <cycle>`. To read what happens next without doing it: `plan --after <node>`; to read what this settle itself would write, `--dry-run`."
   },
@@ -261,13 +210,7 @@ const COMMANDS = {
         "metavar": "CYCLE",
         "help": "Cycle id (default: the single running cycle)",
       },
-      {
-        "flags": [
-          "--project"
-        ],
-        "metavar": "PROJECT",
-        "help": "Project root (default: current directory)",
-      },
+      { "flags": ["--project"] },
       {
         "flags": [
           "--model"
@@ -275,12 +218,7 @@ const COMMANDS = {
         "metavar": "ROUTE",
         "help": "The model route these sessions open with (`provider/model`). Default: the line's own `model` policy, then the machine's `DSH_CONDUCT_MODEL`, then the host's default.",
       },
-      {
-        "flags": [
-          "--json"
-        ],
-        "help": "Print raw JSON",
-      }
+      { "flags": ["--json"] }
     ],
     "epilog": "the composed step: claim (`hold`), material (the dispatch preparation) and session (`dispatch`), in that order, for whatever the plan says. It is never required -- `plan` -> `hold` -> `dispatch` is the same work with a reading between the moves -- and it is what the host runs when it drives a line with nobody in between."
   },
@@ -299,19 +237,8 @@ const COMMANDS = {
       }
     ],
     "options": [
-      {
-        "flags": [
-          "--project"
-        ],
-        "metavar": "PROJECT",
-        "help": "Project root (default: current directory)",
-      },
-      {
-        "flags": [
-          "--json"
-        ],
-        "help": "Print raw JSON",
-      },
+      { "flags": ["--project"] },
+      { "flags": ["--json"] },
       {
         "flags": [
           "--dry-run"
@@ -335,13 +262,7 @@ const COMMANDS = {
     "description": null,
     "positionals": [],
     "options": [
-      {
-        "flags": [
-          "--project"
-        ],
-        "metavar": "PROJECT",
-        "help": "Project root (default: current directory)",
-      },
+      { "flags": ["--project"] },
       {
         "flags": [
           "--node"
@@ -417,13 +338,7 @@ const COMMANDS = {
         ],
         "help": "Print the ticket shape this line asks for, and stop (writes nothing)",
       },
-      {
-        "flags": [
-          "--project"
-        ],
-        "metavar": "PROJECT",
-        "help": "Project root (default: cwd)",
-      },
+      { "flags": ["--project"], "help": "Project root (default: cwd)" },
     ]
   },
 
@@ -456,12 +371,7 @@ const COMMANDS = {
     "description": "Probe live local superworker host doors through /health and report each host's name, model format, current default model, capabilities and explicit-model requirement. --models <host> sends GET /models to that one host only and lists its live model routes (degrading to the /health default and format hint when the host lacks /models). Use this before configuring per-node or per-cycle host and model settings.",
     "positionals": [],
     "options": [
-      {
-        "flags": [
-          "--json"
-        ],
-        "help": "Print raw JSON"
-      },
+      { "flags": ["--json"] },
       {
         "flags": [
           "--models"
@@ -795,12 +705,7 @@ const GROUPS = {
           }
         ],
         "options": [
-          {
-            "flags": [
-              "--json"
-            ],
-            "help": "Print raw JSON"
-          }
+          { "flags": ["--json"] }
         ],
         "group": "cycle",
         "summary": "Read-only preflight over unfinished cycle nodes by effective host"
@@ -1268,13 +1173,7 @@ const GROUPS = {
         "description": null,
         "positionals": [],
         "options": [
-          {
-            "flags": [
-              "--project"
-            ],
-            "metavar": "PROJECT",
-            "help": "Project root (default: current directory)",
-          },
+          { "flags": ["--project"] },
           {
             "flags": [
               "--cycle"
@@ -1312,13 +1211,7 @@ const GROUPS = {
           }
         ],
         "options": [
-          {
-            "flags": [
-              "--project"
-            ],
-            "metavar": "PROJECT",
-            "help": "Project root (default: current directory)",
-          },
+          { "flags": ["--project"] },
           {
             "flags": [
               "--cycle"
@@ -1395,13 +1288,7 @@ const GROUPS = {
             "metavar": "HOST",
             "help": "For a host-keyed knob (`model`), which host's entry this value states: the other hosts' entries are kept. Default: the harness running this command",
           },
-          {
-            "flags": [
-              "--project"
-            ],
-            "metavar": "PROJECT",
-            "help": "Project root (default: current directory)",
-          }
+          { "flags": ["--project"] }
         ],
         "exclusive": [
           [
@@ -1427,13 +1314,7 @@ const GROUPS = {
           }
         ],
         "options": [
-          {
-            "flags": [
-              "--project"
-            ],
-            "metavar": "PROJECT",
-            "help": "Project root (default: current directory)",
-          },
+          { "flags": ["--project"] },
           {
             "flags": [
               "--cycle"
@@ -1517,13 +1398,7 @@ const GROUPS = {
             "metavar": "HOST",
             "help": "For a host-keyed knob (`model`), drop only this host's entry: the other hosts keep the routes they were given",
           },
-          {
-            "flags": [
-              "--project"
-            ],
-            "metavar": "PROJECT",
-            "help": "Project root (default: current directory)",
-          }
+          { "flags": ["--project"] }
         ],
         "exclusive": [
           [
@@ -1557,19 +1432,8 @@ const GROUPS = {
           }
         ],
         "options": [
-          {
-            "flags": [
-              "--json"
-            ],
-            "help": "Print raw JSON",
-          },
-          {
-            "flags": [
-              "--project"
-            ],
-            "metavar": "PROJECT",
-            "help": "Project root (default: current directory)",
-          }
+          { "flags": ["--json"] },
+          { "flags": ["--project"] }
         ],
         "group": "session",
         "summary": "One node's note: its discussion, and the sessions that ran it"
@@ -1580,19 +1444,8 @@ const GROUPS = {
         "description": null,
         "positionals": [],
         "options": [
-          {
-            "flags": [
-              "--json"
-            ],
-            "help": "Print raw JSON",
-          },
-          {
-            "flags": [
-              "--project"
-            ],
-            "metavar": "PROJECT",
-            "help": "Project root (default: current directory)",
-          }
+          { "flags": ["--json"] },
+          { "flags": ["--project"] }
         ],
         "group": "session",
         "summary": "Every note this machine holds, keyed by node id"

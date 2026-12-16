@@ -32,6 +32,9 @@ const DSH_CONDUCT_SPAWN_DRY_RUN = 'DSH_CONDUCT_SPAWN_DRY_RUN';
 const DSH_CONDUCT_MODEL = 'DSH_CONDUCT_MODEL';
 const DSH_SESSION_ID = 'DSH_SESSION_ID';
 
+/** One environment table as a reader hands it in: this process's own, or one a caller injected (tests, a host scanner reading another env). */
+export type EnvLike = { readonly [name: string]: string | undefined };
+
 /**
  * Every switch named above, as the one table the rest of the tree reads them from: the suite's
  * global setup shuts exactly these before any worker starts, so a name added here is shut there
@@ -50,11 +53,16 @@ export const RUNTIME_SWITCHES: readonly string[] = [
 const DRY_RUN_OFF = ['', '0', 'false', 'False'];
 
 /** One switch as a trimmed non-empty string; an absent or blank value is `undefined` (the default speaks instead). */
-function switched(name: string): string | undefined {
-  const raw = process.env[name];
+function switchedFrom(name: string, env: EnvLike): string | undefined {
+  const raw = env[name];
   if (raw === undefined) return undefined;
   const text = raw.trim();
   return text === '' ? undefined : text;
+}
+
+/** One switch as a trimmed non-empty string off this process's own environment; an absent or blank value is `undefined` (the default speaks instead). */
+function switched(name: string): string | undefined {
+  return switchedFrom(name, process.env);
 }
 
 /**
@@ -70,12 +78,22 @@ function expandHome(value: string): string {
 
 /** `SUPERWORKER_HOME_DIR`: the machine layer's home, or `undefined` when the switch names none. */
 export function envHomeDir(): string | undefined {
-  return switched(SUPERWORKER_HOME_DIR);
+  return envHomeDirFrom(process.env);
+}
+
+/** `SUPERWORKER_HOME_DIR` read off the environment table handed in, not this process's own: the one reader a caller with an injected env asks, so the switch's name stays spelled here alone. */
+export function envHomeDirFrom(env: EnvLike): string | undefined {
+  return switchedFrom(SUPERWORKER_HOME_DIR, env);
 }
 
 /** `SW_DOORS_DIR`: the unified host-door directory, or `undefined` when the switch names none; a `~` at its head is expanded. */
 export function envDoorsDir(): string | undefined {
-  const stated = switched(SW_DOORS_DIR);
+  return envDoorsDirFrom(process.env);
+}
+
+/** `SW_DOORS_DIR` read off the environment table handed in, not this process's own: the same expansion rule as the process's own reading, one reader either way. */
+export function envDoorsDirFrom(env: EnvLike): string | undefined {
+  const stated = switchedFrom(SW_DOORS_DIR, env);
   return stated === undefined ? undefined : expandHome(stated);
 }
 

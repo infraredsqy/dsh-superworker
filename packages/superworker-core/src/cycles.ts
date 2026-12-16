@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { acceptedLayers, BUILTIN_KNOBS, parseConfigValue, resolveConfig, routeForHostOf } from './config.ts';
+import { acceptedLayers, BUILTIN_KNOBS, parseConfigValue, resolveConfig, routesExpectation, routeForHostOf } from './config.ts';
 import type { ConfigReading, ConfigValue } from './config.ts';
 import type { ConfigRouteMap } from './config.ts';
 import { nowSeconds } from './clock.ts';
@@ -76,7 +76,12 @@ import {
  *   derived readings of the graph, the claims and the walked path — none of them is stored.
  */
 
-const VALID_NODE_RESULTS: readonly NodeResult[] = ['completed', 'failed', 'stopped'];
+/**
+ * The verdict words one walked step takes — and a handoff ticket's status takes the same three
+ * (`pending` is the marker a re-run leaves, coming from the re-run verb, not from a session): one
+ * table, both gates read it (this module's settle gate and the conductor's handoff gate).
+ */
+export const VALID_NODE_RESULTS: readonly NodeResult[] = ['completed', 'failed', 'stopped'];
 
 /**
  * The line's cycle-only policies, read off the settings list's one table: a folded policy is exactly a
@@ -581,8 +586,7 @@ function policyValueForRecord(key: string, value: CyclePolicyValue): string | nu
     }
     if (spec.kind === 'routes') {
       throw new Error(
-        `policy ${key} takes a map of host name to that host's own model route ` +
-          `(for example {"dsh": "provider/model"}) or \`off\`, got ${JSON.stringify(value)}`,
+        `policy ${key} takes ${routesExpectation()} or \`off\`, got ${JSON.stringify(value)}`,
       );
     }
     throw new Error(
@@ -632,6 +636,30 @@ export function cycleHoldingIds(record: CycleRecord): string[] {
 }
 
 /**
+ * The lines whose `path` already walked one node: the one reading of "walked in a line's path" —
+ * the split's standing (`splitColoringOf`) and the holder verb both come through here, so the
+ * predicate is not spelled a second time.
+ */
+export function cycleWalkedIn(cycles: readonly CycleRecord[], nodeId: string): CycleRecord[] {
+  return cycles.filter((record) =>
+    ((record.path ?? []) as readonly { node?: unknown }[]).some((step) => step.node === nodeId),
+  );
+}
+
+/**
+ * The node ids every line holds right now, as one set: the `holding` ids of all lines through the one
+ * claim reader (`cycleHoldingIds`). The temp sweep and the `dag list` marks read the same answer from
+ * here, so the aggregation is not spelled a second time.
+ */
+export function holdingIdsOfAll(cycles: readonly CycleRecord[]): ReadonlySet<string> {
+  const held = new Set<string>();
+  for (const record of cycles) {
+    for (const id of cycleHoldingIds(record)) held.add(id);
+  }
+  return held;
+}
+
+/**
  * One node's standing in the line account, as a replacement reads it before it changes anything: the
  * lines holding it right now (a claim is work already in hand), and the lines whose `path` already
  * walked it. The two readings come off the same readers every other consumer uses, so a split refuses
@@ -646,11 +674,7 @@ export function splitColoringOf(ledger: StateLedger, nodeId: string): SplitColor
   const ids = (records: CycleRecord[]): string[] => records.map((record) => String(record.id ?? ''));
   return {
     holding: ids(ledger.cycles.filter((record) => holdingIds(record).includes(nodeId))),
-    walked: ids(
-      ledger.cycles.filter((record) =>
-        ((record.path ?? []) as readonly { node?: unknown }[]).some((step) => step.node === nodeId),
-      ),
-    ),
+    walked: ids(cycleWalkedIn(ledger.cycles, nodeId)),
   };
 }
 
@@ -1238,9 +1262,7 @@ export function createCyclesNamespace(root: string, options: CycleChainOptions =
       const { cycles } = await readState();
       const lines = cycles.map((record) => viewOf(record));
       const holders = lines.filter((line) => cycleHoldingOf(line).some((item) => item.id === node));
-      const closedOn = lines.filter((line) =>
-        ((line.path ?? []) as readonly { node?: unknown }[]).some((step) => step.node === node),
-      );
+      const closedOn = cycleWalkedIn(lines, node);
       return {
         holders,
         closedOn,

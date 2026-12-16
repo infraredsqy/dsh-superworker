@@ -20,6 +20,17 @@ const HELP_OPTION = {
 };
 
 /**
+ * The common option cells many rows carry, spelled once here: `--project` and `--json` repeat
+ * across the table, and only the flags differ from row to row. The row keeps the flags — it still
+ * declares which options it takes — and this table supplies the words the flags carry (the metavar
+ * and the help line); a row that states its own keeps that cell as written, the way `HELP_OPTION`
+ * stays where a row spells it out.
+ */
+const COMMON_OPTIONS: Readonly<Record<string, { readonly metavar?: string; readonly help: string }>> = {
+  '--project': { metavar: 'PROJECT', help: 'Project root (default: current directory)' },
+  '--json': { help: 'Print raw JSON' },
+};
+/**
  * The settings a page lists when the run-time list could not be read (a folder with no record
  * directory of its own): the knobs that take only the wide layers, since the narrow ones live on a
  * line and a node such a folder does not have. Worked out from the settings table, so a new wide
@@ -35,13 +46,16 @@ function wideKnobNames(): readonly string[] {
 function optionsOf(row: WordRow): SpecAction[] {
   const options: SpecAction[] = [];
   for (const cell of row.options ?? []) {
+    const shared = COMMON_OPTIONS[cell.flags[0]];
+    const help = cell.help ?? shared?.help ?? '';
+    const metavar = cell.metavar ?? shared?.metavar;
     const option: SpecAction & { flags: readonly string[]; help: string } = {
       kind: 'option',
       isHelp: cell.flags.some((flag) => flag === '--help'),
       flags: cell.flags,
-      help: cell.help ?? '',
+      help,
       ...(cell.dest === undefined ? {} : { dest: cell.dest }),
-      ...(cell.metavar === undefined ? {} : { metavar: cell.metavar }),
+      ...(metavar === undefined ? {} : { metavar }),
       ...(cell.nargs === undefined ? {} : { nargs: cell.nargs }),
       ...(cell.required === true ? { required: true } : {}),
       ...(cell.choices === undefined ? {} : { choices: cell.choices }),

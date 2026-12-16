@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { cycleHoldingIds, readStateLedger } from './cycles.ts';
+import { holdingIdsOfAll, readStateLedger } from './cycles.ts';
 import { isDirectoryThere, isMissingPath } from './fs-helpers.ts';
 import { readNodeTable, resolveNodeId } from './graph.ts';
 import { nodeTempDir, type RecordPaths } from './paths.ts';
@@ -143,19 +143,12 @@ function measure(dir: string): { files: number; bytes: number } {
 }
 
 /**
- * The node ids the lines hold right now: the `holding` ids of every line in `state.json` (nothing held is
- * an empty set). The table comes from the engine's one reading of `state.json` (`readStateLedger`): a
- * record that will not read still refuses the whole clean through that reading (`parse_failure`), the
- * top-level shape gate included — refusing to read a document that is not an object is that reading's
- * job, not a second judgement here — and entries that cannot be line records are dropped there too.
+ * The node ids the lines hold right now, through the line layer's one aggregation (`holdingIdsOfAll`).
+ * The table comes from the engine's one reading of `state.json` (`readStateLedger`): a record that will
+ * not read still refuses the whole clean through that reading (`parse_failure`), the top-level shape
+ * gate included — refusing to read a document that is not an object is that reading's job, not a second
+ * judgement here — and entries that cannot be line records are dropped there too.
  */
 async function heldNodeIds(paths: RecordPaths): Promise<ReadonlySet<string>> {
-  const ledger = await readStateLedger(paths);
-  const held = new Set<string>();
-  for (const cycle of ledger.cycles) {
-    // Both on-disk shapes of a claim are read in one place (`cycleHoldingIds`): the canonical
-    // `[{ id, since }]` and the bare id string an older disc carries.
-    for (const id of cycleHoldingIds(cycle)) held.add(id);
-  }
-  return held;
+  return holdingIdsOfAll((await readStateLedger(paths)).cycles);
 }

@@ -20,7 +20,7 @@ import { starterPresetStanding, type StarterPresetName } from '../presets';
 import { recordPaths } from '../paths';
 import { handoffFieldSheet } from '../prepare';
 import { cycleDerivedState } from '../planner';
-import { cycleHoldingIds, cycleWhenShelved } from '../cycles';
+import { cycleWhenShelved, holdingIdsOfAll } from '../cycles';
 import { pluginAssemblyOf } from '../plugins/assembly';
 import { enableKnobOf, group } from '../plugins/cells';
 import { createContext } from '../plugins/context';
@@ -951,12 +951,7 @@ function nodeMarks(row: NodeSummary, held: ReadonlySet<string>): string[] {
  * on the graph, and "is somebody already on this" is the one thing a reader must not get wrong.
  */
 async function heldNodeIds(superworker: Superworker): Promise<ReadonlySet<string>> {
-  const cycles = await superworker.ledger.cycles.list();
-  const out = new Set<string>();
-  for (const record of cycles) {
-    for (const id of cycleHoldingIds(record)) out.add(id);
-  }
-  return out;
+  return holdingIdsOfAll(await superworker.ledger.cycles.list());
 }
 
 function hiddenNote(hidden: number): string {
