@@ -18,7 +18,7 @@ import type { IssueGroupReading, IssueReading, PoolReading, ProjectReading } fro
 import { useT } from './locale.ts'
 import { issueWord, otherStatesWord } from './words.ts'
 import { NOT_ENABLED_WORD } from './constants.ts'
-import { Grip, Pill } from './widgets.tsx'
+import { Grip, LeanFullBand } from './widgets.tsx'
 import { gaugeOf } from './pool-gauge.ts'
 
 /** How many pixels one weight unit occupies, and the gap between two units. */
@@ -165,49 +165,30 @@ export function IssuePool(props: {
 
   return (
     <div className={`superworker-page${dragging ? ' is-dragging' : ''}`}>
-      <section className="superworker-band is-register">
-        <div className="superworker-seg" role="group" aria-label={t('pool.detail-level.aria')}>
-          <button
-            type="button"
-            className="superworker-segbtn"
-            aria-pressed={!props.showOtherStates}
-            title={t('pool.lean.tip', { state: issueWord(t, 'open'), count: pool.census.open })}
-            onClick={() => props.onShowOtherStates(false)}
-          >
-            {t('pool.lean')}
-          </button>
-          <button
-            type="button"
-            className="superworker-segbtn"
-            aria-pressed={props.showOtherStates}
-            title={otherStatesWord(t, pool)}
-            onClick={() => props.onShowOtherStates(true)}
-          >
-            {t('pool.full')}
-          </button>
-        </div>
+      <LeanFullBand
+        className="is-register"
+        ariaLabel={t('pool.detail-level.aria')}
+        leanTip={t('pool.lean.tip', { state: issueWord(t, 'open'), count: pool.census.open })}
+        fullTip={otherStatesWord(t, pool)}
+        full={props.showOtherStates}
+        onFull={props.onShowOtherStates}
+        leanPills={[
+          { cls: 'is-open', n: pool.census.open, label: issueWord(t, 'open') },
+          { cls: '', n: pool.census.acknowledged + pool.census.rejected + pool.census.resolved, label: otherStatesWord(t, pool) },
+        ]}
+        fullPills={[
+          { cls: 'is-open', n: pool.census.open, label: issueWord(t, 'open') },
+          { cls: 'is-acknowledged', n: pool.census.acknowledged, label: issueWord(t, 'acknowledged') },
+          { cls: 'is-rejected', n: pool.census.rejected, label: issueWord(t, 'rejected') },
+          { cls: 'is-resolved', n: pool.census.resolved, label: issueWord(t, 'resolved') },
+        ]}
+      >
         {/* The gauge draws two numbers the reader has to trust — the weight table and the policy
             line — and `gaugeOf` is the judgment that both are really there: a scale built on a table
             nobody obtained would draw `0`s for a fact the record never stated (`weights` is `null`
             exactly when no table was obtained, `src/host/pool-weights.ts`, never a set of zeros). */}
         {gauge === null ? null : <Gauge pool={pool} line={gauge.line} total={gauge.total} />}
-        <div className="superworker-count">
-          {pool.census.open > 0
-            ? <Pill cls="is-open" n={pool.census.open} label={issueWord(t, 'open')} />
-            : null}
-          {props.showOtherStates
-            ? (
-              <React.Fragment>
-                {pool.census.acknowledged > 0 ? <Pill cls="is-acknowledged" n={pool.census.acknowledged} label={issueWord(t, 'acknowledged')} /> : null}
-                {pool.census.rejected > 0 ? <Pill cls="is-rejected" n={pool.census.rejected} label={issueWord(t, 'rejected')} /> : null}
-                {pool.census.resolved > 0 ? <Pill cls="is-resolved" n={pool.census.resolved} label={issueWord(t, 'resolved')} /> : null}
-              </React.Fragment>
-            )
-            : (pool.census.acknowledged + pool.census.rejected + pool.census.resolved > 0
-              ? <Pill cls="" n={pool.census.acknowledged + pool.census.rejected + pool.census.resolved} label={otherStatesWord(t, pool)} />
-              : null)}
-        </div>
-      </section>
+      </LeanFullBand>
 
       <div className="superworker-split" id="split" style={splitStyle} ref={splitRef}>
         <div

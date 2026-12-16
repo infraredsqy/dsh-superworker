@@ -25,9 +25,9 @@ import * as React from 'react'
 import type { AchievementsReading, MilestoneReading, NodeReading, ProjectReading } from '../model/index.ts'
 import { readAchievements } from '../model/index.ts'
 import { useT } from './locale.ts'
-import { elapsedOf, rowTitle, sourceWord, timeOf, unit } from './words.ts'
+import { elapsedOf, rowTitle, timeOf, unit } from './words.ts'
 import { lineName, nodeName, nodeHover } from './nodes.ts'
-import { StateMark } from './marks.tsx'
+import { SourceChip, StateMark } from './marks.tsx'
 import { CellRow, useRowPress } from './widgets.tsx'
 import type { NodeGo } from './map.tsx'
 
@@ -267,9 +267,9 @@ function MilestoneRow(props: {
       {node.completedAt === null
         ? null
         : <span className="superworker-rowtime superworker-num">{timeOf(t, node.completedAt, props.at)}</span>}
-      {/* The cell's source, when a plugin laid it down: the same quiet word the map's card and the
-          list's row wear — one reading, one face, wherever the cell is met. */}
-      {node.insertedBy === undefined ? null : <span className="superworker-mtag">{sourceWord(t, node.insertedBy)}</span>}
+      {/* The cell's source chip is the shared one (`marks.tsx`): the same quiet word the map's card
+          and the list's row wear — one reading, one face, wherever the cell is met. */}
+      <SourceChip node={node} />
     </CellRow>
   )
 }

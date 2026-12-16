@@ -1,15 +1,16 @@
 /**
  * Reading widgets shared by the list's rows, the instruction book, and the map's cards: a state
- * mark and a dependency line. Each cell passes its own cell and moment, so the mark is drawn once
- * and wears the same face everywhere; the words themselves (a gate's hint, a moment's day, how
- * long a step has run) are spelled in `words.ts`.
+ * mark, a dependency line, and the cell's meta chips (source, owners, gate, relay fault) that the
+ * list's row, the map's card and the delivered row all wear. Each cell passes its own cell and
+ * moment, so the marks are drawn once and wear the same face everywhere; the words themselves (a
+ * gate's hint, a moment's day, how long a step has run) are spelled in `words.ts`.
  */
 import * as React from 'react'
-import type { NodeBucket, NodeReading } from '../model/index.ts'
+import type { NodeBucket, NodeReading, RelayFaultReading } from '../model/index.ts'
 import { bucketOf, readDeps } from '../model/index.ts'
 import type { Translate } from './locale.ts'
 import { useT } from './locale.ts'
-import { depsSentence, elapsedOf, gateTitle, strandedTitle } from './words.ts'
+import { depsSentence, elapsedOf, gateTitle, relayFaultLabel, relayFaultTitle, sourceWord, strandedTitle } from './words.ts'
 
 /** One sentence for the running ring, which the list's rows and the map's card both stand up. */
 export function runningTitle(t: Translate, node: NodeReading): string {
@@ -121,4 +122,75 @@ export function DepsChip(props: { readonly node: NodeReading }): React.ReactElem
       {said.tail}
     </span>
   )
+}
+
+/**
+ * The cell's source chip: the quiet word for the plugin that laid the cell down — one face on the
+ * list's row, the map's card and the delivered row alike. A cell the plan itself named draws none:
+ * nothing is drawn for what the record does not have.
+ */
+export function SourceChip(props: { readonly node: NodeReading }): React.ReactElement | null {
+  const t = useT()
+  if (props.node.insertedBy === undefined) return null
+  return <span className="superworker-mtag">{sourceWord(t, props.node.insertedBy)}</span>
+}
+
+/**
+ * The relay fault chip: the fault's word with its moment on hover, in the one face every view
+ * wears; nothing while the cell's reading carries no fault.
+ */
+export function FaultChip(props: {
+  readonly fault: RelayFaultReading | undefined
+  /** The moment the reading was taken: the hover's "how long ago" reads against it. */
+  readonly at: Date
+}): React.ReactElement | null {
+  const t = useT()
+  if (props.fault === undefined) return null
+  return (
+    <span className="superworker-mtag is-fault" title={relayFaultTitle(t, props.fault, props.at)}>
+      {relayFaultLabel(t, props.fault)}
+    </span>
+  )
+}
+
+/**
+ * The owners tag: the lines the cell belongs to, joined the one way every view spells it; a cell
+ * no line owns draws none. The map's card hands the spotlight hands in — resting on the tag holds
+ * its first line in the spotlight, a press on it picks that line instead of opening the cell —
+ * everywhere else the tag is a plain reading.
+ */
+export function OwnerTag(props: {
+  readonly owners: readonly string[]
+  /** The map card's pointer hand: hold the spotlight on the first owner's line. */
+  readonly onSpot?: ((cycle: string | null) => void) | undefined
+  /** The map card's press guard: a press on the tag picks the line, not the cell. */
+  readonly onPick?: ((cycle: string | null) => void) | undefined
+}): React.ReactElement | null {
+  if (props.owners.length === 0) return null
+  return (
+    <span
+      className="superworker-mtag"
+      onMouseEnter={props.onSpot === undefined ? undefined : () => props.onSpot?.(props.owners[0] ?? null)}
+      onMouseLeave={props.onSpot === undefined ? undefined : () => props.onSpot?.(null)}
+      onClick={props.onPick === undefined
+        ? undefined
+        : (event) => {
+          /* The press is taken whole — the tag picks the line, and the card's own press does not
+           * fire under it. */
+          event.stopPropagation()
+          props.onPick?.(props.owners[0] ?? null)
+        }}
+    >
+      {props.owners.join('·')}
+    </span>
+  )
+}
+
+/**
+ * The gate chip: one word in the gate's slot, quiet when the caller says so. When a gate goes
+ * silent is the view's own rule — the list's shelved mark and its not-started rows hush what the
+ * map's card says loud — so the rule stays with the caller and the chip only wears the answer.
+ */
+export function GateChip(props: { readonly word: string; readonly quiet?: boolean | undefined }): React.ReactElement {
+  return <span className={`superworker-gate${props.quiet === true ? ' is-quiet' : ''}`}>{props.word}</span>
 }

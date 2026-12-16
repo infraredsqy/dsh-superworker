@@ -212,6 +212,177 @@ export function FoldSection(props: {
 }
 
 /**
+ * The module card's chevron: one drawing for every folded card, the callers' sheets styling the
+ * class they hand in.
+ */
+export function ChevronMark(props: { readonly className: string }): React.ReactElement {
+  return (
+    <svg
+      className={props.className}
+      viewBox="0 0 16 16"
+      width="12"
+      height="12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 4l4 4-4 4" />
+    </svg>
+  )
+}
+
+/**
+ * The folded module card's shell, written once: the head press with its guard against a press on a
+ * real control, the chevron button with its aria wiring, the `canExpand` gate, and the body
+ * container the open state shows. The callers bring their own classes (each page's sheet selects
+ * its own), the chevron's face, the head's contents and the body — nothing about what the card
+ * says lives here.
+ */
+export function CollapseCard(props: {
+  /** The card's class, as the page's sheet spells it (`superworker-cfgmod`). */
+  readonly cardClass: string
+  /** The head's class; the shell adds `is-clickable` while the card can expand. */
+  readonly headClass: string
+  /** The chevron button's class. */
+  readonly chevronClass: string
+  /** The body's class. */
+  readonly bodyClass: string
+  /** The face inside the chevron button: the icon while the card can expand, its locked face otherwise. */
+  readonly chevronFace: (canExpand: boolean) => React.ReactNode
+  /** The chevron button's accessible name: the card's title. */
+  readonly chevronLabel: string
+  /** Whether the card can fold at all: a locked card takes no press and wears no aria. */
+  readonly canExpand: boolean
+  /** Whether the card has anything to show when open: the open state adds nothing without it. */
+  readonly hasBody: boolean
+  /** Extra classes on the card: the page's own states (` is-gated`). */
+  readonly cardState?: string
+  /** Extra class on a card that cannot expand at all (` is-collapsed-locked`). */
+  readonly lockedClass?: string
+  /** Attributes the page's own markup hangs on the card (`data-module`, `data-block`). */
+  readonly cardData?: Readonly<Record<string, string>>
+  /** The body's id, when a page spells its own; the shell makes one otherwise. */
+  readonly bodyId?: string | undefined
+  /** The head's contents between the chevron and the right end. */
+  readonly title: React.ReactNode
+  /** The head's right end: the card's own controls, never the fold; the caller wraps its own class. */
+  readonly right?: React.ReactNode
+  readonly children?: React.ReactNode
+}): React.ReactElement {
+  const [expanded, setExpanded] = React.useState(false)
+  const madeId = React.useId()
+  const bodyId = props.bodyId ?? madeId
+  const isOpen = props.canExpand && props.hasBody && expanded
+
+  const flip = (): void => {
+    if (props.canExpand) setExpanded((open) => !open)
+  }
+  const onHeadClick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (!props.canExpand) return
+    const target = event.target as HTMLElement | null
+    if (target !== null && target.closest('button, input, select, a, label') !== null) return
+    setExpanded((open) => !open)
+  }
+
+  return (
+    <div
+      className={`${props.cardClass}${isOpen ? ' is-open' : ''}${props.cardState ?? ''}${props.canExpand ? '' : props.lockedClass ?? ''}`}
+      {...props.cardData}
+    >
+      <div className={`${props.headClass}${props.canExpand ? ' is-clickable' : ''}`} onClick={onHeadClick}>
+        <button
+          type="button"
+          className={props.chevronClass}
+          aria-expanded={props.canExpand ? isOpen : undefined}
+          aria-controls={props.canExpand ? bodyId : undefined}
+          aria-label={props.chevronLabel}
+          disabled={!props.canExpand}
+          onClick={flip}
+        >
+          {props.chevronFace(props.canExpand)}
+        </button>
+        {props.title}
+        {props.right}
+      </div>
+      {isOpen ? (
+        <div className={props.bodyClass} id={bodyId}>
+          {props.children}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * The lean/full band the three main views share: the two-segment switch, the census pill row, and
+ * the rule that the pills follow the pressed segment — what the lean side holds back counts as one
+ * merged pill, what `full` puts back shows its own buckets. The callers bring their own words and
+ * their own counts; the switch's faces (`pool.lean` / `pool.full`), the `aria-pressed` wiring and
+ * the hide-when-zero rule are this band's, so the three views' readings cannot drift apart. The
+ * view decides when the band stands at all (nothing to switch in, no band).
+ */
+export interface BandPill {
+  /** The pill's state class (`is-open`, empty for the merged one). */
+  readonly cls: string
+  readonly n: number
+  readonly label: string
+}
+
+export function LeanFullBand(props: {
+  /** The view's own extra class on the band (`is-register`, `is-spark`). */
+  readonly className?: string | undefined
+  /** The switch's group label. */
+  readonly ariaLabel: string
+  /** The lean segment's hover: what stays on the page. */
+  readonly leanTip: string
+  /** The full segment's hover: what the switch puts back. */
+  readonly fullTip: string
+  /** Whether the full segment is the one pressed. */
+  readonly full: boolean
+  readonly onFull: (full: boolean) => void
+  /** The pills while the lean segment holds the page: what is shown, plus the merged rest. */
+  readonly leanPills: readonly BandPill[]
+  /** The pills while `full` puts everything back: each bucket's own count. */
+  readonly fullPills: readonly BandPill[]
+  /** Anything between the switch and the counts (the issues pane's gauge). */
+  readonly children?: React.ReactNode
+}): React.ReactElement {
+  const t = useT()
+  const pills = props.full ? props.fullPills : props.leanPills
+  return (
+    <section className={`superworker-band${props.className === undefined ? '' : ` ${props.className}`}`}>
+      <div className="superworker-seg" role="group" aria-label={props.ariaLabel}>
+        <button
+          type="button"
+          className="superworker-segbtn"
+          aria-pressed={!props.full}
+          title={props.leanTip}
+          onClick={() => props.onFull(false)}
+        >
+          {t('pool.lean')}
+        </button>
+        <button
+          type="button"
+          className="superworker-segbtn"
+          aria-pressed={props.full}
+          title={props.fullTip}
+          onClick={() => props.onFull(true)}
+        >
+          {t('pool.full')}
+        </button>
+      </div>
+      {props.children}
+      <div className="superworker-count">
+        {pills.map((pill) => (pill.n > 0 ? <Pill key={pill.label} cls={pill.cls} n={pill.n} label={pill.label} /> : null))}
+      </div>
+    </section>
+  )
+}
+
+/**
  * A movable split: pointer dragging, keyboard stepping, double-click-to-default, and the aria value
  * all live in this one file; the three call sites contribute only their own measurement and bounds.
  *
@@ -511,6 +682,33 @@ export function CommitNumberInput(props: {
 }
 
 /**
+ * The whole-number commit rule the count boxes share, written once: digits only, a safe whole
+ * number at the row's floor, and the reading's own copy commits as no change. What an empty box
+ * means is the caller's — fall to the floor, take the entry off this layer, or refuse — because
+ * the rows genuinely differ there and nothing here invents one.
+ */
+export function wholeCountCommit(options: {
+  readonly typed: string
+  /** The reading's own copy: the same value is a no-change commit. */
+  readonly held: string
+  /** The smallest whole number the row takes. */
+  readonly floor: number
+  /** What an empty box means on this row; answers whether it was taken. */
+  readonly empty: () => boolean
+  /** The write for an accepted count. */
+  readonly write: (value: string) => void
+}): boolean {
+  if (options.typed.length === 0) return options.empty()
+  if (!/^\d+$/u.test(options.typed)) return false
+  const whole = Number(options.typed)
+  if (!Number.isSafeInteger(whole) || whole < options.floor) return false
+  const value = String(whole)
+  if (value === options.held) return true
+  options.write(value)
+  return true
+}
+
+/**
  * The count that wears its states: one pick names the states the row allows — the line's inherit
  * word only where a line stands, the pass state only where 0 is a real answer, the fixed word, and
  * no bound — and the stepped box beside it states the count alone, alive under the fixed word and
@@ -582,23 +780,20 @@ export function CountModeInput(props: {
           describedBy={props.describedBy}
           {...(props.revision === undefined ? {} : { revision: props.revision })}
           pending={props.pending}
-          onCommit={(typed) => {
-            if (typed.length === 0) {
+          onCommit={(typed) => wholeCountCommit({
+            typed,
+            held: props.held,
+            floor: boxFloor,
+            empty: () => {
               /* An empty box lands on the floor: written when the reading is elsewhere, and put
                * back when the floor already is the reading — either way the box never stands empty. */
               const value = String(boxFloor)
               if (value === props.held) return false
               props.write(value)
               return true
-            }
-            if (!/^\d+$/u.test(typed)) return false
-            const whole = Number(typed)
-            if (!Number.isSafeInteger(whole) || whole < boxFloor) return false
-            const value = String(whole)
-            if (value === props.held) return true
-            props.write(value)
-            return true
-          }}
+            },
+            write: (value) => props.write(value),
+          })}
         />
       </fieldset>
     </span>

@@ -9,6 +9,75 @@
 import * as React from 'react'
 import { WRITE_SETTLE_TIMEOUT_MS } from './constants.ts'
 
+/**
+ * One write waiting for its confirming read-back, in the one shape both writers share: the scope
+ * key the write landed on, and the read generation in force when it succeeded. The settings page's
+ * single global surface is the empty prefix; the config page's are its project/line lock prefixes —
+ * the protocol reads them the same way.
+ */
+export interface ReadbackWait {
+  /** The scope key a confirming read must name. */
+  readonly prefix: string
+  /**
+   * The read generation in force when the write succeeded: a read that began before a newer write
+   * cannot confirm that newer write.
+   */
+  readonly epoch: number
+}
+
+export interface WriteReadback {
+  /**
+   * Arm one write's read-back after its success: a new generation begins, and the token — while its
+   * lock still holds — waits on `prefix`.
+   */
+  arm(token: number, prefix: string): void
+  /** The generation in force now, captured when a read starts. */
+  startedAt(): number
+  /**
+   * A read of `prefix` that started at `startedAt` landed with good values: release every write on
+   * that scope it can confirm.
+   */
+  settle(prefix: string, startedAt: number): void
+  /** A write's wait ended without a read (its timeout fired): stop expecting its read-back. */
+  forget(token: number): void
+}
+
+/**
+ * The write → read-back → release half of the lock protocol, written once for every surface that
+ * confirms a write by reading back. A successful write arms its token on a scope key and a read
+ * generation; the next successful read of that key that began no later than the write's own
+ * generation releases the lock; a write that timed out stops waiting. The callers contribute only
+ * their scope keys — the arm, the release rule and the timeout cleanup are this hook's, so the two
+ * surfaces cannot drift into releasing a lock early or holding it until the timeout.
+ */
+export function useWriteReadback(locks: WriteLocks): WriteReadback {
+  const epoch = React.useRef(0)
+  const waiting = React.useRef(new Map<number, ReadbackWait>())
+
+  const arm = React.useCallback((token: number, prefix: string): void => {
+    epoch.current += 1
+    /* A write whose lock already timed out registers nothing: the read-back would release a lock
+     * nobody holds, and the late value still lands through the caller's own tick. */
+    if (locks.active(token)) waiting.current.set(token, { prefix, epoch: epoch.current })
+  }, [locks.active])
+
+  const startedAt = React.useCallback((): number => epoch.current, [])
+
+  const settle = React.useCallback((prefix: string, started: number): void => {
+    for (const [token, wait] of [...waiting.current]) {
+      if (wait.prefix !== prefix || wait.epoch > started) continue
+      waiting.current.delete(token)
+      locks.release(token)
+    }
+  }, [locks.release])
+
+  const forget = React.useCallback((token: number): void => {
+    waiting.current.delete(token)
+  }, [])
+
+  return React.useMemo(() => ({ arm, startedAt, settle, forget }), [arm, startedAt, settle, forget])
+}
+
 export interface WriteLocks {
   /** Keys with a write in flight or waiting for their read-back. */
   readonly pending: ReadonlySet<string>

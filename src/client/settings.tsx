@@ -28,8 +28,8 @@ import { SETTINGS_STYLE_ID, dropStyleTag, ensureStyleTag } from './style-tags.ts
 import { GLOBAL_PRESET_KEYS, PresetPicker, presetSwitchHasCost } from './preset-picker.tsx'
 import { TOKEN_LEVEL_KEYS, estimateTokenFootprint } from './token-footprint.ts'
 export { estimateTokenFootprint, type TokenFootprint, type TokenLevel } from './token-footprint.ts'
-import { CommitNumberInput, CountModeInput } from './widgets.tsx'
-import { useWriteLocks } from './write-locks.ts'
+import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, wholeCountCommit } from './widgets.tsx'
+import { useWriteLocks, useWriteReadback } from './write-locks.ts'
 
 export const SECTION_SLOT = 'settings.section'
 export const SETTINGS_NAMESPACE = 'superworker'
@@ -204,8 +204,9 @@ function useMachineLayer(port: PanelPort | undefined): MachineLayer {
   const sessionId = currentSessionOf(bridgedSessions()) ?? ''
   const connected = port !== undefined && port.source !== 'none'
   const locks = useWriteLocks()
-  const readEpoch = React.useRef(0)
-  const waitingRead = React.useRef(new Map<number, number>())
+  /* This surface has one scope: its writes and its confirming reads share the empty prefix, which
+   * is the readback's scope key here. */
+  const readback = useWriteReadback(locks)
   const [load, setLoad] = React.useState<LoadOf<SuperworkerConfigReading> | null>(null)
   const [failure, setFailure] = React.useState<Failure | null>(null)
   const [tick, setTick] = React.useState(0)
@@ -213,35 +214,30 @@ function useMachineLayer(port: PanelPort | undefined): MachineLayer {
   React.useEffect(() => {
     if (!connected) return undefined
     let live = true
-    const startedAt = readEpoch.current
+    const startedAt = readback.startedAt()
     port.readGlobalConfig(sessionId, '').then(
       (reading) => {
         if (!live) return
         setLoad({ phase: 'ok', reading })
         if (!reading.ok) return
-        for (const [token, epoch] of [...waitingRead.current]) {
-          if (epoch > startedAt) continue
-          waitingRead.current.delete(token)
-          locks.release(token)
-        }
+        readback.settle('', startedAt)
       },
       (error: unknown) => { if (live) setLoad({ phase: 'failed', failure: failureOf(error) }) },
     )
     return () => { live = false }
-  }, [port, connected, sessionId, tick, locks.release])
+  }, [port, connected, sessionId, tick, readback])
 
   const run = React.useCallback((keys: readonly string[], call: () => Promise<{ ok: boolean; code?: string; detail?: string }>): void => {
     let token: number | null = null
     token = locks.start(keys, () => {
-      if (token !== null) waitingRead.current.delete(token)
+      if (token !== null) readback.forget(token)
       setFailure({ code: 'config-write-failed' })
     })
     if (token === null) return
     call().then(
       (outcome) => {
         if (outcome.ok) {
-          readEpoch.current += 1
-          if (locks.active(token)) waitingRead.current.set(token, readEpoch.current)
+          readback.arm(token, '')
           setFailure(null)
         } else {
           locks.release(token)
@@ -255,7 +251,7 @@ function useMachineLayer(port: PanelPort | undefined): MachineLayer {
         setTick((round) => round + 1)
       },
     )
-  }, [locks.active, locks.release, locks.start])
+  }, [locks.active, locks.release, locks.start, readback])
 
   return {
     sessionId,
@@ -354,25 +350,6 @@ function PresetModeBar(props: {
                 />
               )}
     </div>
-  )
-}
-
-function ChevronIcon(): React.ReactElement {
-  return (
-    <svg
-      className="superworker-settings-mod-chevron"
-      viewBox="0 0 16 16"
-      width="12"
-      height="12"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M6 4l4 4-4 4" />
-    </svg>
   )
 }
 
@@ -500,14 +477,15 @@ function SubNumberRow(props: {
       pending={pending}
       onCommit={(typed) => {
         if (pending) return true
-        if (typed.length === 0) return false
-        if (!/^\d+$/u.test(typed)) return false
-        const whole = Number(typed)
-        if (!Number.isSafeInteger(whole) || whole < props.min) return false
-        const value = String(whole)
-        if (value === held) return true
-        props.machine.write(props.knob, value)
-        return true
+        /* The machine page's empty box means no change: only a typed whole number at the floor
+         * writes. */
+        return wholeCountCommit({
+          typed,
+          held,
+          floor: props.min,
+          empty: () => false,
+          write: (value) => props.machine.write(props.knob, value),
+        })
       }}
     />
   )
@@ -574,40 +552,26 @@ function CollapsibleModule(props: {
   readonly children?: React.ReactNode
 }): React.ReactElement {
   const t = useT()
-  const [expanded, setExpanded] = React.useState(false)
   const hasCap = props.capability !== undefined
     && (props.capability.tab !== undefined || (props.capability.skills !== undefined && props.capability.skills.length > 0))
   const hasBody = hasCap || props.notice !== undefined || props.children !== undefined
-  const isOpen = expanded && props.canExpand && hasBody
-
-  const toggle = (event: React.MouseEvent<HTMLDivElement>): void => {
-    if (!props.canExpand) return
-    const target = event.target as HTMLElement | null
-    if (target !== null && target.closest('button, input, select, a, label') !== null) return
-    setExpanded((prev) => !prev)
-  }
 
   return (
-    <div
-      className={`superworker-settings-mod${isOpen ? ' is-open' : ''}${props.gated ? ' is-gated' : ''}`}
-      data-module={props.id}
-    >
-      <div
-        className={`superworker-settings-mod-head${props.canExpand ? ' is-clickable' : ''}`}
-        onClick={toggle}
-      >
-        <button
-          type="button"
-          className="superworker-settings-mod-chevbtn"
-          aria-expanded={props.canExpand ? isOpen : undefined}
-          aria-label={props.title}
-          disabled={!props.canExpand}
-          onClick={() => {
-            if (props.canExpand) setExpanded((prev) => !prev)
-          }}
-        >
-          {props.canExpand ? <ChevronIcon /> : <span className="superworker-settings-mod-chev-spacer" />}
-        </button>
+    <CollapseCard
+      cardClass="superworker-settings-mod"
+      headClass="superworker-settings-mod-head"
+      chevronClass="superworker-settings-mod-chevbtn"
+      bodyClass="superworker-settings-mod-body"
+      chevronFace={(canExpand) => canExpand
+        ? <ChevronMark className="superworker-settings-mod-chevron" />
+        : <span className="superworker-settings-mod-chev-spacer" />}
+      canExpand={props.canExpand}
+      hasBody={hasBody}
+      cardState={props.gated === true ? ' is-gated' : ''}
+      bodyId={`superworker-settings-mod-${props.id}`}
+      cardData={{ 'data-module': props.id }}
+      chevronLabel={props.title}
+      title={(
         <div className="superworker-settings-text">
           <div className="superworker-settings-plugin-meta">
             <span className="superworker-settings-label">{props.title}</span>
@@ -620,36 +584,35 @@ function CollapsibleModule(props: {
           </div>
           <span className="superworker-settings-desc">{props.desc}</span>
         </div>
-        {props.rightControl !== undefined ? <div className="superworker-settings-mod-right">{props.rightControl}</div> : null}
-      </div>
-      {isOpen ? (
-        <div className="superworker-settings-mod-body" id={`superworker-settings-mod-${props.id}`}>
-          {hasCap && props.capability !== undefined ? (
-            <div className="superworker-settings-cap">
-              <span className="superworker-settings-cap-title">{t('settings.cap.label')}</span>
-              {props.capability.tab !== undefined ? (
-                <span className="superworker-settings-cap-item">
-                  <span className="superworker-settings-cap-key">{t('settings.cap.tab')}:</span>
-                  <span className="superworker-settings-cap-tab">{t(props.capability.tab)}</span>
-                </span>
-              ) : null}
-              {props.capability.skills !== undefined && props.capability.skills.length > 0 ? (
-                <span className="superworker-settings-cap-item">
-                  <span className="superworker-settings-cap-key">{t('settings.cap.skills')}:</span>
-                  {props.capability.skills.map((skill) => (
-                    <code key={skill} className="superworker-settings-cap-skill">{skill}</code>
-                  ))}
-                </span>
-              ) : null}
-            </div>
+      )}
+      right={props.rightControl === undefined
+        ? undefined
+        : <div className="superworker-settings-mod-right">{props.rightControl}</div>}
+    >
+      {hasCap && props.capability !== undefined ? (
+        <div className="superworker-settings-cap">
+          <span className="superworker-settings-cap-title">{t('settings.cap.label')}</span>
+          {props.capability.tab !== undefined ? (
+            <span className="superworker-settings-cap-item">
+              <span className="superworker-settings-cap-key">{t('settings.cap.tab')}:</span>
+              <span className="superworker-settings-cap-tab">{t(props.capability.tab)}</span>
+            </span>
           ) : null}
-          {props.notice !== undefined ? (
-            <div className="superworker-settings-cap-note">{t(props.notice)}</div>
+          {props.capability.skills !== undefined && props.capability.skills.length > 0 ? (
+            <span className="superworker-settings-cap-item">
+              <span className="superworker-settings-cap-key">{t('settings.cap.skills')}:</span>
+              {props.capability.skills.map((skill) => (
+                <code key={skill} className="superworker-settings-cap-skill">{skill}</code>
+              ))}
+            </span>
           ) : null}
-          {props.children}
         </div>
       ) : null}
-    </div>
+      {props.notice !== undefined ? (
+        <div className="superworker-settings-cap-note">{t(props.notice)}</div>
+      ) : null}
+      {props.children}
+    </CollapseCard>
   )
 }
 

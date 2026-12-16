@@ -76,8 +76,8 @@ import type { PrefsSource } from './prefs.ts'
 import { clampConfigWidth, type PluggablePluginId } from './prefs.ts'
 import { estimateTokenFootprint, TOKEN_LEVEL_KEYS } from './token-footprint.ts'
 import { presetStandingWords } from './words.ts'
-import { CommitNumberInput, CountModeInput, Grip, LensControl, PaneFrame } from './widgets.tsx'
-import { useWriteLocks } from './write-locks.ts'
+import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, Grip, LensControl, PaneFrame, wholeCountCommit } from './widgets.tsx'
+import { useWriteLocks, useWriteReadback } from './write-locks.ts'
 
 /** The two project/line scopes, in the order the band offers them. */
 const PROJECT_SCOPES: readonly ConfigScope[] = ['project', 'line']
@@ -174,9 +174,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   /* Every word this pane prints comes from here; the translator reads the active language at call
    * time, so a redraw after a language switch says the new one. */
   const t = useT()
-  const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
   const [scope, setScope] = React.useState<ConfigPaneScope>(includeGlobal && noNodes ? 'global' : 'project')
-  const [tick, setTick] = React.useState(0)
   /* The line the line page reads: the reader's own pick. Derived beside the reading, not stored as
    * truth: the in-service line wins until the reader picks, and a line the record no longer has
    * falls back to the reading's own order instead of a stale id squatting in the state. */
@@ -195,179 +193,21 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     : (cycles.length > 0 ? PROJECT_SCOPES : ['project'])
   const scopeNow: ConfigPaneScope = availableScopes.includes(scope) ? scope : availableScopes[0]!
   const projectScope: ConfigScope = scopeNow === 'line' ? 'line' : 'project'
-  const locks = useWriteLocks()
-  const readEpoch = React.useRef(0)
-  /** Writes whose next successful read-back is what confirms them. */
-  const waitingRead = React.useRef(new Map<number, { readonly prefix: string; readonly epoch: number }>())
-  const currentPrefix = configLockPrefix(projectScope, line)
-  const pendingKeys = React.useMemo((): ReadonlySet<string> => {
-    const out = new Set<string>()
-    for (const key of locks.pending) {
-      if (key.startsWith(currentPrefix)) out.add(key.slice(currentPrefix.length))
-    }
-    return out
-  }, [locks.pending, currentPrefix])
-  /* This pane's own last word on the note line, kept as the exact note object it handed over: a
-   * successful read takes back only what this pane said, and only while the line still holds that
-   * object — a note another pane left in between stays where it is. (The shell's `keep` writes the
-   * same discipline for its own notes.) */
-  const said = React.useRef<{ readonly who: 'read' | 'write'; readonly note: Note } | null>(null)
-  const speak = React.useRef(props.onNote)
-  React.useEffect(() => { speak.current = props.onNote }, [props.onNote])
-  const note = React.useCallback((next: Note | null | ((held: Note | null) => Note | null)): void => {
-    speak.current(next)
-  }, [])
+  /* The two loads, the pending keys and the locked writes live in the hook
+   * (`useConfigLoadsWithWrite`): the whole read → write → read-back road is its own function, out
+   * of this component's body, so it can be exercised without the pane around it. */
+  const { load, lineLoad, revision, pendingKeys, send, writeProject, writeLine } = useConfigLoadsWithWrite({
+    port,
+    sessionId,
+    workspaceRoot,
+    noNodes,
+    active,
+    scope: scopeNow,
+    line,
+    onNote: props.onNote,
+  })
 
-  /* The picked line's own reading, beside the wide one: two loads, because the two pages are read
-   * for different targets and a refusal of one is not a refusal of the other. The reading carries the
-   * line it was read for, so a pick made a moment ago never draws the previous line's values under
-   * the new line's name while its own read is in flight. */
-  const [lineLoad, setLineLoad] = React.useState<{ readonly line: string; readonly load: Load } | null>(null)
-
-  /* One read body for both targets this pane reads — the project's own page and the picked line's
-   * page differ only in which door they ask and which load they land in. Reading is skipped while the
-   * pane is hidden (one read costs a tool command), and the note line's bookkeeping is the same on
-   * either: a successful read retracts only the previous failed-read note; the failed-write note is
-   * the write's own business — otherwise every refused write would be wiped away on the spot by the
-   * re-read that follows, and the reader would see nothing. The retraction is the updater form and
-   * clears only while the line still holds this pane's own note object. */
-  /**
-   * A read-back that lands after a write was marked confirmed. The epoch is the one in force when
-   * the read started: a read that began before a newer write cannot confirm that newer write.
-   */
-  const releaseReadBack = React.useCallback((prefix: string, startedAt: number): void => {
-    for (const [token, entry] of waitingRead.current) {
-      if (entry.prefix !== prefix || entry.epoch > startedAt) continue
-      waitingRead.current.delete(token)
-      locks.release(token)
-    }
-  }, [locks.release])
-
-  const readInto = React.useCallback((read: () => Promise<SuperworkerConfigReading>, land: (next: Load) => void, prefix: string, startedAt: number): (() => void) => {
-    let live = true
-    read().then(
-      (reading) => {
-        if (!live) return
-        land({ phase: 'ok', reading })
-        if (reading.ok) {
-          releaseReadBack(prefix, startedAt)
-          const held = said.current
-          if (held !== null && held.who === 'read') {
-            said.current = null
-            note((line) => (line === held.note ? null : line))
-          }
-        } else {
-          said.current = { who: 'read', note: { kind: 'failure', failure: reading.refusal ?? { code: 'config-unreadable' } } }
-          /* The tool's run failed: why is a code, spelled by the shell when the note line is drawn.
-           * A refusal carrying nothing at all still reads as "the settings could not be read". */
-          note(said.current.note)
-        }
-      },
-      (error: unknown) => {
-        if (!live) return
-        land({ phase: 'failed', failure: failureOf(error) })
-      },
-    )
-    return () => { live = false }
-  }, [note, releaseReadBack])
-
-  /* The wide page, read only while this pane is actually visible: one read costs a tool command, and
-   * panes nobody is looking at need not spend it. */
-  React.useEffect(() => {
-    if (noNodes || !active || sessionId.length === 0 || scopeNow === 'global') return undefined
-    return readInto(
-      () => port.readConfig(sessionId, workspaceRoot),
-      setLoad,
-      configLockPrefix('project', null),
-      readEpoch.current,
-    )
-  }, [noNodes, active, sessionId, workspaceRoot, scopeNow, port, tick, readInto])
-
-  /* The picked line's page, read only while the line scope is the one in hand — the project page
-   * costs one read, and a reader who never opens a line should not pay for its chain. Kept a second
-   * effect rather than folded into the first so picking another line reads that line alone. */
-  React.useEffect(() => {
-    if (noNodes || !active || sessionId.length === 0 || scopeNow !== 'line' || line === null) return undefined
-    return readInto(
-      () => port.readLineConfig(sessionId, workspaceRoot, line),
-      (next) => setLineLoad({ line, load: next }),
-      configLockPrefix('line', line),
-      readEpoch.current,
-    )
-  }, [noNodes, active, sessionId, workspaceRoot, port, scopeNow, line, tick, readInto])
-
-  /* One write: the tool's word is final, then read again — what controls show always follows the
-     re-read copy. No key filtering: unregistered keys are passed through as well, and when the
-     tool does not recognize one, its refusal lands on the note line. The loop is the shell's own
-     (`writeToNote`); what is this pane's is who owns the note and that a re-read follows either
-     way. The two doors share the one note loop: the project rows write the project layer, the line
-     rows write the picked line's layer — a `null` value meaning "take the entry off", a door both
-     layers have. */
-  const afterWrite = React.useCallback((left: Note | null): void => {
-    /* A silent success takes the pane's own last word back — and only while the line still
-     * holds it, the same compare the read retraction makes. A word that arrived in the meantime
-     * is someone else's; this write has nothing to say over it. */
-    if (left === null) {
-      const held = said.current
-      said.current = null
-      if (held !== null) note((line) => (line === held.note ? null : line))
-      return
-    }
-    said.current = left.kind === 'failure' ? { who: 'write', note: left } : null
-    note(left)
-  }, [note])
-
-  /**
-   * One locked write. The lock is taken before the call goes out; a successful answer waits for the
-   * post-write read-back, a failure releases at once, and a timeout reports through the same note
-   * line without cancelling the write. A late success still bumps the tick so its reading lands.
-   */
-  const send = React.useCallback((write: () => Promise<Outcome>, lockKeys: readonly string[], target: WriteTarget): void => {
-    let token: number | null = null
-    token = locks.start(lockKeys, () => {
-      if (token !== null) waitingRead.current.delete(token)
-      afterWrite({ kind: 'failure', failure: { code: 'config-write-failed' } })
-    })
-    if (token === null) return
-    void writeToNote(write, {
-      note: afterWrite,
-      after: (landed) => {
-        if (landed) {
-          const epoch = readEpoch.current + 1
-          readEpoch.current = epoch
-          if (locks.active(token)) {
-            waitingRead.current.set(token, { prefix: configLockPrefix(target.scope, target.line), epoch })
-          }
-        } else {
-          locks.release(token)
-        }
-        setTick((round) => round + 1)
-      },
-    })
-  }, [afterWrite, locks.active, locks.release, locks.start])
-
-  const writeProject = React.useCallback<Write>((key, next, host): void => {
-    send(
-      () => next === null
-        ? port.unsetConfig(sessionId, workspaceRoot, key, host ?? '')
-        : port.setConfig(sessionId, workspaceRoot, key, next),
-      [configLockKey('project', null, key)],
-      { scope: 'project', line: null },
-    )
-  }, [port, sessionId, workspaceRoot, send])
-
-  const writeLine = React.useCallback<Write>((key, value, host): void => {
-    if (line === null) return
-    send(
-      () => value === null
-        ? port.unsetLineConfig(sessionId, workspaceRoot, line, key, host ?? '')
-        : port.setLineConfig(sessionId, workspaceRoot, line, key, value),
-      [configLockKey('line', line, key)],
-      { scope: 'line', line },
-    )
-  }, [port, sessionId, workspaceRoot, line, send])
-
-  /* The two readings, each drawn only once it really arrived: a failed read is a sentence on the
+  /* The readings, each drawn only once it really arrived: a failed read is a sentence on the
    * note line, never a page over values nobody read. */
   const reading = load.phase === 'ok' && load.reading.ok ? load.reading : null
   const lineReading = lineLoad !== null && lineLoad.line === line
@@ -383,6 +223,18 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const globalEntries = scopeNow === 'project' ? reading?.globalEntries : undefined
   const routes: readonly ModelRoute[] = scopeNow === 'line' ? (lineReading?.routes ?? []) : (reading?.routes ?? [])
   const write: Write = scopeNow === 'line' ? writeLine : writeProject
+  /* One bundle of what every row of this page shares — the reading, its marker, and the write road —
+   * handed whole to the row drawings, so no call site restates the twelve props. */
+  const wiring: RowWiring = {
+    entries,
+    globalEntries,
+    routes,
+    host: panelHost,
+    revision,
+    scope: projectScope,
+    pendingKeys,
+    write,
+  }
   const held = cycles.find((one) => one.id === line) ?? null
   const standing = scopeNow === 'project' && reading !== null && reading.ok ? reading.preset ?? null : null
   const notice = standing === null ? null : presetStandingWords(t, standing)
@@ -465,27 +317,10 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                     block="common"
                     title={t(scopeNow === 'line' ? 'config.section.line.common' : 'config.section.common')}
                     rows={page.common}
-                    entries={entries}
-                    globalEntries={globalEntries}
-                    routes={routes}
-                    host={panelHost}
-                    revision={tick}
-                    scope={projectScope}
-                    pendingKeys={pendingKeys}
-                    write={write}
+                    wiring={wiring}
                   />
                 ) : null}
-                <ModulesSection
-                  page={page}
-                  entries={entries}
-                  globalEntries={globalEntries}
-                  routes={routes}
-                  host={panelHost}
-                  revision={tick}
-                  scope={projectScope}
-                  pendingKeys={pendingKeys}
-                  write={write}
-                />
+                <ModulesSection page={page} wiring={wiring} />
               </React.Fragment>
               )}
             </div>
@@ -495,6 +330,203 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
       )}
     </PaneFrame>
   )
+}
+
+/** What the config page's two loads and its locked writes hand back to the pane. */
+export interface ConfigLoadsAndWrite {
+  /** The project page's load. */
+  readonly load: Load
+  /** The picked line's own load, with the line it was read for. */
+  readonly lineLoad: { readonly line: string; readonly load: Load } | null
+  /** The readings' marker: it flips when a write lands, so boxes swap to the re-read copy. */
+  readonly revision: number
+  /** The in-force scope's keys with a write settling, the lock prefix already stripped. */
+  readonly pendingKeys: ReadonlySet<string>
+  /** One locked write on an explicit target: the starter-preset backfill rides this too. */
+  readonly send: (write: () => Promise<Outcome>, lockKeys: readonly string[], target: WriteTarget) => void
+  readonly writeProject: Write
+  readonly writeLine: Write
+}
+
+/**
+ * The config page's two loads and its locked writes, lifted whole out of the pane body so the
+ * read → write → read-back road stands as one function, callable without the component: the
+ * project page's load, the picked line's load, the note-line bookkeeping both share, and the writes
+ * that lock, write, arm their read-back through {@link useWriteReadback} and re-read on landing.
+ * The scope and the line come in, so the hook knows which page to read and which lock prefix the
+ * pane's pending keys wear.
+ */
+export function useConfigLoadsWithWrite(options: {
+  readonly port: PanelPort
+  readonly sessionId: string
+  readonly workspaceRoot: string
+  /** No record yet: no read starts at all. */
+  readonly noNodes: boolean
+  /** The pane off stage reads nothing: one read costs a tool command. */
+  readonly active: boolean
+  /** The scope in force; `global` reads neither page here. */
+  readonly scope: ConfigPaneScope
+  /** The picked line while the line scope stands. */
+  readonly line: string | null
+  /** The note line this pane speaks on. */
+  readonly onNote: React.Dispatch<React.SetStateAction<Note | null>>
+}): ConfigLoadsAndWrite {
+  const { port, sessionId, workspaceRoot, noNodes, active, scope, line } = options
+  const locks = useWriteLocks()
+  /* The write → read-back → release protocol is the shared one (`write-locks.ts`): this page's
+   * scope keys are the project/line lock prefixes. */
+  const readback = useWriteReadback(locks)
+  const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
+  /* The picked line's own reading, beside the wide one: two loads, because the two pages are read
+   * for different targets and a refusal of one is not a refusal of the other. The reading carries
+   * the line it was read for, so a pick made a moment ago never draws the previous line's values
+   * under the new line's name while its own read is in flight. */
+  const [lineLoad, setLineLoad] = React.useState<{ readonly line: string; readonly load: Load } | null>(null)
+  const [revision, setRevision] = React.useState(0)
+  const currentPrefix = configLockPrefix(scope === 'line' ? 'line' : 'project', line)
+  const pendingKeys = React.useMemo((): ReadonlySet<string> => {
+    const out = new Set<string>()
+    for (const key of locks.pending) {
+      if (key.startsWith(currentPrefix)) out.add(key.slice(currentPrefix.length))
+    }
+    return out
+  }, [locks.pending, currentPrefix])
+  /* This page's own last word on the note line, kept as the exact note object it handed over: a
+   * successful read takes back only what this page said, and only while the line still holds that
+   * object — a note another pane left in between stays where it is. (The shell's `keep` writes the
+   * same discipline for its own notes.) */
+  const said = React.useRef<{ readonly who: 'read' | 'write'; readonly note: Note } | null>(null)
+  const speak = React.useRef(options.onNote)
+  React.useEffect(() => { speak.current = options.onNote }, [options.onNote])
+  const note = React.useCallback((next: Note | null | ((held: Note | null) => Note | null)): void => {
+    speak.current(next)
+  }, [])
+
+  /* One read body for both targets this page reads — the project's own page and the picked line's
+   * page differ only in which door they ask and which load they land in. Reading is skipped while the
+   * pane is hidden (one read costs a tool command), and the note line's bookkeeping is the same on
+   * either: a successful read retracts only the previous failed-read note; the failed-write note is
+   * the write's own business — otherwise every refused write would be wiped away on the spot by the
+   * re-read that follows, and the reader would see nothing. The retraction is the updater form and
+   * clears only while the line still holds this page's own note object. */
+  const readInto = React.useCallback((read: () => Promise<SuperworkerConfigReading>, land: (next: Load) => void, prefix: string, startedAt: number): (() => void) => {
+    let live = true
+    read().then(
+      (reading) => {
+        if (!live) return
+        land({ phase: 'ok', reading })
+        if (reading.ok) {
+          readback.settle(prefix, startedAt)
+          const held = said.current
+          if (held !== null && held.who === 'read') {
+            said.current = null
+            note((onLine) => (onLine === held.note ? null : onLine))
+          }
+        } else {
+          said.current = { who: 'read', note: { kind: 'failure', failure: reading.refusal ?? { code: 'config-unreadable' } } }
+          /* The tool's run failed: why is a code, spelled by the shell when the note line is drawn.
+           * A refusal carrying nothing at all still reads as "the settings could not be read". */
+          note(said.current.note)
+        }
+      },
+      (error: unknown) => {
+        if (!live) return
+        land({ phase: 'failed', failure: failureOf(error) })
+      },
+    )
+    return () => { live = false }
+  }, [note, readback])
+
+  /* The wide page, read only while this pane is actually visible: one read costs a tool command, and
+   * panes nobody is looking at need not spend it. */
+  React.useEffect(() => {
+    if (noNodes || !active || sessionId.length === 0 || scope === 'global') return undefined
+    return readInto(
+      () => port.readConfig(sessionId, workspaceRoot),
+      setLoad,
+      configLockPrefix('project', null),
+      readback.startedAt(),
+    )
+  }, [noNodes, active, sessionId, workspaceRoot, scope, port, revision, readInto, readback])
+
+  /* The picked line's page, read only while the line scope is the one in hand — the project page
+   * costs one read, and a reader who never opens a line should not pay for its chain. Kept a second
+   * effect rather than folded into the first so picking another line reads that line alone. */
+  React.useEffect(() => {
+    if (noNodes || !active || sessionId.length === 0 || scope !== 'line' || line === null) return undefined
+    return readInto(
+      () => port.readLineConfig(sessionId, workspaceRoot, line),
+      (next) => setLineLoad({ line, load: next }),
+      configLockPrefix('line', line),
+      readback.startedAt(),
+    )
+  }, [noNodes, active, sessionId, workspaceRoot, port, scope, line, revision, readInto, readback])
+
+  /* One write: the tool's word is final, then read again — what controls show always follows the
+     re-read copy. No key filtering: unregistered keys are passed through as well, and when the
+     tool does not recognize one, its refusal lands on the note line. The loop is the shell's own
+     (`writeToNote`); what is this page's is who owns the note and that a re-read follows either
+     way. The two doors share the one note loop: the project rows write the project layer, the line
+     rows write the picked line's layer — a `null` value meaning "take the entry off", a door both
+     layers have. */
+  const afterWrite = React.useCallback((left: Note | null): void => {
+    /* A silent success takes the page's own last word back — and only while the line still
+     * holds it, the same compare the read retraction makes. A word that arrived in the meantime
+     * is someone else's; this write has nothing to say over it. */
+    if (left === null) {
+      const held = said.current
+      said.current = null
+      if (held !== null) note((onLine) => (onLine === held.note ? null : onLine))
+      return
+    }
+    said.current = left.kind === 'failure' ? { who: 'write', note: left } : null
+    note(left)
+  }, [note])
+
+  /**
+   * One locked write. The lock is taken before the call goes out; a successful answer waits for the
+   * post-write read-back, a failure releases at once, and a timeout reports through the same note
+   * line without cancelling the write. A late success still bumps the revision so its reading lands.
+   */
+  const send = React.useCallback((write: () => Promise<Outcome>, lockKeys: readonly string[], target: WriteTarget): void => {
+    let token: number | null = null
+    token = locks.start(lockKeys, () => {
+      if (token !== null) readback.forget(token)
+      afterWrite({ kind: 'failure', failure: { code: 'config-write-failed' } })
+    })
+    if (token === null) return
+    void writeToNote(write, {
+      note: afterWrite,
+      after: (landed) => {
+        if (landed) readback.arm(token, configLockPrefix(target.scope, target.line))
+        else locks.release(token)
+        setRevision((round) => round + 1)
+      },
+    })
+  }, [afterWrite, locks.active, locks.release, locks.start, readback])
+
+  const writeProject = React.useCallback<Write>((key, next, host): void => {
+    send(
+      () => next === null
+        ? port.unsetConfig(sessionId, workspaceRoot, key, host ?? '')
+        : port.setConfig(sessionId, workspaceRoot, key, next),
+      [configLockKey('project', null, key)],
+      { scope: 'project', line: null },
+    )
+  }, [port, sessionId, workspaceRoot, send])
+
+  const writeLine = React.useCallback<Write>((key, value, host): void => {
+    if (line === null) return
+    send(
+      () => value === null
+        ? port.unsetLineConfig(sessionId, workspaceRoot, line, key, host ?? '')
+        : port.setLineConfig(sessionId, workspaceRoot, line, key, value),
+      [configLockKey('line', line, key)],
+      { scope: 'line', line },
+    )
+  }, [port, sessionId, workspaceRoot, line, send])
+
+  return { load, lineLoad, revision, pendingKeys, send, writeProject, writeLine }
 }
 
 function ConfigTokenRow(props: {
@@ -559,12 +591,11 @@ function ConfigGrip(props: {
   )
 }
 
-/** One named run of rows: its head, then the two-column grid the rows stand in. */
-function Section(props: {
-  /** Which block this is, as the page's own name for it: tests and probes read it, and the sheet keys nothing off it. */
-  readonly block: string
-  readonly title: string
-  readonly rows: readonly ConfigRow[]
+/**
+ * What every row of one page's run shares: the reading, its marker, and the write road. The row
+ * drawings take the bundle whole, so no call site restates the twelve props apiece.
+ */
+interface RowWiring {
   readonly entries: Readonly<Record<string, ConfigEntry>>
   readonly globalEntries?: Readonly<Record<string, ConfigEntry>> | undefined
   readonly routes: readonly ModelRoute[]
@@ -573,6 +604,45 @@ function Section(props: {
   readonly scope: ConfigScope
   readonly pendingKeys: ReadonlySet<string>
   readonly write: Write
+}
+
+/** One run of rows over the page's shared wiring: every drawing of rows funnels through this one. */
+function Rows(props: {
+  readonly rows: readonly ConfigRow[]
+  readonly wiring: RowWiring
+  /** A row drawn dimmed under the page's own rule; the wiring carries no such rule. */
+  readonly dimmedOf?: (row: ConfigRow) => boolean
+}): React.ReactElement {
+  return (
+    <React.Fragment>
+      {props.rows.map((row) => (
+        <Row
+          key={row.key}
+          row={row}
+          entry={props.wiring.entries[row.key]}
+          entries={props.wiring.entries}
+          globalEntry={props.wiring.globalEntries?.[row.key]}
+          routes={props.wiring.routes}
+          host={props.wiring.host}
+          revision={props.wiring.revision}
+          idPrefix="cfg-note"
+          scope={props.wiring.scope}
+          dimmed={props.dimmedOf?.(row)}
+          pending={props.wiring.pendingKeys.has(row.key)}
+          write={props.wiring.write}
+        />
+      ))}
+    </React.Fragment>
+  )
+}
+
+/** One named run of rows: its head, then the two-column grid the rows stand in. */
+function Section(props: {
+  /** Which block this is, as the page's own name for it: tests and probes read it, and the sheet keys nothing off it. */
+  readonly block: string
+  readonly title: string
+  readonly rows: readonly ConfigRow[]
+  readonly wiring: RowWiring
 }): React.ReactElement {
   return (
     <section className="superworker-cfgsec" data-block={props.block}>
@@ -581,22 +651,7 @@ function Section(props: {
         <span className="superworker-cfgserule" aria-hidden="true" />
       </header>
       <div className="superworker-cfgrows">
-        {props.rows.map((row) => (
-          <Row
-            key={row.key}
-            row={row}
-            entry={props.entries[row.key]}
-            entries={props.entries}
-            globalEntry={props.globalEntries?.[row.key]}
-            routes={props.routes}
-            host={props.host}
-            revision={props.revision}
-            idPrefix="cfg-note"
-            scope={props.scope}
-            pending={props.pendingKeys.has(row.key)}
-            write={props.write}
-          />
-        ))}
+        <Rows rows={props.rows} wiring={props.wiring} />
       </div>
     </section>
   )
@@ -615,14 +670,8 @@ function countOverriddenKeys(
   return count
 }
 
-function ModuleChevron(): React.ReactElement {
-  return (
-    <svg className="superworker-cfgmod-chevron" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M6 4l4 4-4 4" />
-    </svg>
-  )
-}
-
+/** One folded module card: the shared shell (`widgets.tsx`) wears this page's classes and hands the
+ * head's contents and the body back to the caller. */
 function ModuleCard(props: {
   readonly block: string
   readonly title: string
@@ -633,37 +682,25 @@ function ModuleCard(props: {
   readonly children?: React.ReactNode
 }): React.ReactElement {
   const t = useT()
-  const [expanded, setExpanded] = React.useState(false)
-  const bodyId = React.useId()
-  const isOpen = expanded && props.canExpand
-
-  const onHeadClick = (event: React.MouseEvent<HTMLDivElement>): void => {
-    if (!props.canExpand) return
-    const target = event.target as HTMLElement | null
-    if (target !== null && target.closest('button, input, select, a, label') !== null) return
-    setExpanded((open) => !open)
-  }
-
   return (
-    <div className={`superworker-cfgmod${isOpen ? ' is-open' : ''}${!props.canExpand ? ' is-collapsed-locked' : ''}`} data-block={props.block}>
-      <div className={`superworker-cfgmod-head${props.canExpand ? ' is-clickable' : ''}`} onClick={onHeadClick}>
-        <button
-          type="button"
-          className="superworker-cfgmod-chevbtn"
-          aria-expanded={props.canExpand ? isOpen : undefined}
-          aria-controls={props.canExpand ? bodyId : undefined}
-          aria-label={props.title}
-          disabled={!props.canExpand}
-          onClick={() => {
-            if (props.canExpand) setExpanded((open) => !open)
-          }}
-        >
-          <ModuleChevron />
-        </button>
+    <CollapseCard
+      cardClass="superworker-cfgmod"
+      headClass="superworker-cfgmod-head"
+      chevronClass="superworker-cfgmod-chevbtn"
+      bodyClass="superworker-cfgmod-body"
+      chevronFace={() => <ChevronMark className="superworker-cfgmod-chevron" />}
+      chevronLabel={props.title}
+      canExpand={props.canExpand}
+      hasBody={props.children !== undefined}
+      lockedClass=" is-collapsed-locked"
+      cardData={{ 'data-block': props.block }}
+      title={(
         <div className="superworker-cfgmod-title">
           <span className="superworker-cfgadvname">{props.title}</span>
           <span className="superworker-cfgadvcaption">{props.desc}</span>
         </div>
+      )}
+      right={(
         <div className="superworker-cfgmod-end">
           {props.overrideCount !== undefined && props.overrideCount > 0 ? (
             <span className="superworker-cfgmod-override-pill">
@@ -672,60 +709,26 @@ function ModuleCard(props: {
           ) : null}
           {props.rightControl}
         </div>
-      </div>
-      {isOpen && props.children !== undefined ? (
-        <div className="superworker-cfgmod-body" id={bodyId}>
-          {props.children}
-        </div>
-      ) : null}
-    </div>
+      )}
+    >
+      {props.children}
+    </CollapseCard>
   )
 }
 
 function PluginPairRows(props: {
   readonly pair: ConfigPluginPair
-  readonly entries: Readonly<Record<string, ConfigEntry>>
-  readonly globalEntries?: Readonly<Record<string, ConfigEntry>> | undefined
-  readonly routes: readonly ModelRoute[]
-  readonly host: PanelHost
-  readonly revision: number
-  readonly scope: ConfigScope
-  readonly pendingKeys: ReadonlySet<string>
-  readonly write: Write
+  readonly wiring: RowWiring
 }): React.ReactElement {
   const { switchRow, limitRow } = props.pair
-  const switchEntry = props.entries[switchRow.key]
+  const switchEntry = props.wiring.entries[switchRow.key]
   const showInlineLimit = limitRow !== null && switchEntry?.value === 'on'
   return (
     <div className="superworker-cfgmod-pair">
-      <Row
-        row={switchRow}
-        entry={switchEntry}
-        entries={props.entries}
-        globalEntry={props.globalEntries?.[switchRow.key]}
-        routes={props.routes}
-        host={props.host}
-        revision={props.revision}
-        idPrefix="cfg-note"
-        scope={props.scope}
-        pending={props.pendingKeys.has(switchRow.key)}
-        write={props.write}
-      />
+      <Rows rows={[switchRow]} wiring={props.wiring} />
       {showInlineLimit ? (
         <div className="superworker-cfgmod-inline-sub">
-          <Row
-            row={limitRow}
-            entry={props.entries[limitRow.key]}
-            entries={props.entries}
-            globalEntry={props.globalEntries?.[limitRow.key]}
-            routes={props.routes}
-            host={props.host}
-            revision={props.revision}
-            idPrefix="cfg-note"
-            scope={props.scope}
-            pending={props.pendingKeys.has(limitRow.key)}
-            write={props.write}
-          />
+          <Rows rows={[limitRow]} wiring={props.wiring} />
         </div>
       ) : null}
     </div>
@@ -734,26 +737,20 @@ function PluginPairRows(props: {
 
 function ModulesSection(props: {
   readonly page: ConfigPage
-  readonly entries: Readonly<Record<string, ConfigEntry>>
-  readonly globalEntries?: Readonly<Record<string, ConfigEntry>> | undefined
-  readonly routes: readonly ModelRoute[]
-  readonly host: PanelHost
-  readonly revision: number
-  readonly scope: ConfigScope
-  readonly pendingKeys: ReadonlySet<string>
-  readonly write: Write
+  readonly wiring: RowWiring
 }): React.ReactElement | null {
   const t = useT()
   const { modules } = props.page
+  const { entries, scope, globalEntries, pendingKeys, write } = props.wiring
   const hasKit = modules.kitSwitch !== null || modules.kitKnobs.length > 0 || modules.kitPlugins.length > 0
   const hasReview = modules.reviewRows.length > 0 || modules.acceptance !== null
   const hasGeneral = modules.generalRows.length > 0
   if (!hasKit && !hasReview && !hasGeneral) return null
 
   const kitSwitch = modules.kitSwitch
-  const kitEntry = kitSwitch === null ? undefined : props.entries[kitSwitch.key]
+  const kitEntry = kitSwitch === null ? undefined : entries[kitSwitch.key]
   const kitOn = kitEntry === undefined || kitEntry.value === 'on'
-  const kitOverridden = kitSwitch !== null && overriddenOn(kitEntry, props.scope, props.globalEntries?.[kitSwitch.key])
+  const kitOverridden = kitSwitch !== null && overriddenOn(kitEntry, scope, globalEntries?.[kitSwitch.key])
   const kitBodyCount = modules.kitKnobs.length + modules.kitPlugins.length
 
   const kitKeys = [
@@ -761,8 +758,8 @@ function ModulesSection(props: {
     ...modules.kitKnobs.map((row) => row.key),
     ...modules.kitPlugins.flatMap((pair) => (pair.limitRow ? [pair.switchRow.key, pair.limitRow.key] : [pair.switchRow.key])),
   ]
-  const kitOverrideCount = props.scope === 'line'
-    ? countOverriddenKeys(kitKeys, props.entries, props.scope, props.globalEntries)
+  const kitOverrideCount = scope === 'line'
+    ? countOverriddenKeys(kitKeys, entries, scope, globalEntries)
     : 0
 
   const reviewKeys = [
@@ -771,16 +768,16 @@ function ModulesSection(props: {
       ? (modules.acceptance.limitRow ? [modules.acceptance.switchRow.key, modules.acceptance.limitRow.key] : [modules.acceptance.switchRow.key])
       : []),
   ]
-  const reviewOverrideCount = props.scope === 'line'
-    ? countOverriddenKeys(reviewKeys, props.entries, props.scope, props.globalEntries)
+  const reviewOverrideCount = scope === 'line'
+    ? countOverriddenKeys(reviewKeys, entries, scope, globalEntries)
     : 0
-  const roundsZero = props.entries['node_review_rounds']?.value === '0'
+  const roundsZero = entries['node_review_rounds']?.value === '0'
 
   return (
     <section className="superworker-cfgsec" data-block="modules">
       <header className="superworker-cfgsechead">
         <h2 className="superworker-cfgsecname">
-          {t(props.scope === 'line' ? 'config.section.line.modules' : 'config.section.modules')}
+          {t(scope === 'line' ? 'config.section.line.modules' : 'config.section.modules')}
         </h2>
         <span className="superworker-cfgserule" aria-hidden="true" />
       </header>
@@ -798,55 +795,33 @@ function ModulesSection(props: {
                   <button
                     type="button"
                     className="superworker-cfgreset"
-                    aria-disabled={props.pendingKeys.has(kitSwitch.key) ? true : undefined}
-                    aria-busy={props.pendingKeys.has(kitSwitch.key) ? true : undefined}
-                    onClick={() => props.write(kitSwitch.key, null)}
+                    aria-disabled={pendingKeys.has(kitSwitch.key) ? true : undefined}
+                    aria-busy={pendingKeys.has(kitSwitch.key) ? true : undefined}
+                    onClick={() => write(kitSwitch.key, null)}
                   >
-                    {t(props.scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
+                    {t(scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
                   </button>
                 ) : null}
                 <Toggle
                   row={kitSwitch}
                   entry={kitEntry}
                   noteId={`cfg-note-${kitSwitch.key}`}
-                  pending={props.pendingKeys.has(kitSwitch.key)}
-                  write={props.write}
+                  pending={pendingKeys.has(kitSwitch.key)}
+                  write={write}
                 />
               </div>
             )}
           >
             {modules.kitKnobs.length > 0 ? (
               <div className="superworker-cfgrows">
-                {modules.kitKnobs.map((row) => (
-                  <Row
-                    key={row.key}
-                    row={row}
-                    entry={props.entries[row.key]}
-                    entries={props.entries}
-                    globalEntry={props.globalEntries?.[row.key]}
-                    routes={props.routes}
-                    host={props.host}
-                    revision={props.revision}
-                    idPrefix="cfg-note"
-                    scope={props.scope}
-                    pending={props.pendingKeys.has(row.key)}
-                    write={props.write}
-                  />
-                ))}
+                <Rows rows={modules.kitKnobs} wiring={props.wiring} />
               </div>
             ) : null}
             {modules.kitPlugins.map((pair) => (
               <PluginPairRows
                 key={pair.switchRow.key}
                 pair={pair}
-                entries={props.entries}
-                globalEntries={props.globalEntries}
-                routes={props.routes}
-                host={props.host}
-                revision={props.revision}
-                scope={props.scope}
-                pendingKeys={props.pendingKeys}
-                write={props.write}
+                wiring={props.wiring}
               />
             ))}
           </ModuleCard>
@@ -862,37 +837,15 @@ function ModulesSection(props: {
           >
             {modules.reviewRows.length > 0 ? (
               <div className="superworker-cfgrows">
-                {modules.reviewRows.map((row) => (
-                  <Row
-                    key={row.key}
-                    row={row}
-                    entry={props.entries[row.key]}
-                    entries={props.entries}
-                    globalEntry={props.globalEntries?.[row.key]}
-                    routes={props.routes}
-                    host={props.host}
-                    revision={props.revision}
-                    idPrefix="cfg-note"
-                    scope={props.scope}
-                    dimmed={row.key === 'on_review_limit' && roundsZero}
-                    pending={props.pendingKeys.has(row.key)}
-                    write={props.write}
-                  />
-                ))}
+                <Rows
+                  rows={modules.reviewRows}
+                  wiring={props.wiring}
+                  dimmedOf={(row) => row.key === 'on_review_limit' && roundsZero}
+                />
               </div>
             ) : null}
             {modules.acceptance === null ? null : (
-              <PluginPairRows
-                pair={modules.acceptance}
-                entries={props.entries}
-                globalEntries={props.globalEntries}
-                routes={props.routes}
-                host={props.host}
-                revision={props.revision}
-                scope={props.scope}
-                pendingKeys={props.pendingKeys}
-                write={props.write}
-              />
+              <PluginPairRows pair={modules.acceptance} wiring={props.wiring} />
             )}
           </ModuleCard>
         ) : null}
@@ -905,22 +858,7 @@ function ModulesSection(props: {
             canExpand
           >
             <div className="superworker-cfgrows">
-              {modules.generalRows.map((row) => (
-                <Row
-                  key={row.key}
-                  row={row}
-                  entry={props.entries[row.key]}
-                  entries={props.entries}
-                  globalEntry={props.globalEntries?.[row.key]}
-                  routes={props.routes}
-                  host={props.host}
-                  revision={props.revision}
-                  idPrefix="cfg-note"
-                  scope={props.scope}
-                  pending={props.pendingKeys.has(row.key)}
-                  write={props.write}
-                />
-              ))}
+              <Rows rows={modules.generalRows} wiring={props.wiring} />
             </div>
           </ModuleCard>
         ) : null}
@@ -1277,20 +1215,19 @@ function NumberBox(props: {
       pending={props.pending}
       onCommit={(typed) => {
         if (props.pending) return true
-        if (typed.length === 0) {
-          /* The empty box is the way off whichever layer this is; nothing stands on this layer to
-           * take off, so nothing is written. */
-          if (!props.overridden) return false
-          props.write(props.row.key, null)
-          return true
-        }
-        if (!/^\d+$/u.test(typed)) return false
-        const whole = Number(typed)
-        if (!Number.isSafeInteger(whole) || whole < floor) return false
-        const value = String(whole)
-        if (value === held) return true
-        props.write(props.row.key, value)
-        return true
+        return wholeCountCommit({
+          typed,
+          held,
+          floor,
+          empty: () => {
+            /* The empty box is the way off whichever layer this is; nothing stands on this layer to
+             * take off, so nothing is written. */
+            if (!props.overridden) return false
+            props.write(props.row.key, null)
+            return true
+          },
+          write: (value) => props.write(props.row.key, value),
+        })
       }}
     />
   )

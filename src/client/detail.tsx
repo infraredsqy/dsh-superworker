@@ -24,11 +24,11 @@ import type { DetailGroupKey, NodeBucket, NodeReading, ProjectReading, RelayFaul
 import { bucketOf, dispatchCycleOf, ownersOf } from '../model/index.ts'
 import { useT } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
-import { gateWord, NODE_WORDS, relayFaultLabel, relayFaultTitle, rowTitle, sourceWord, stampOf, timeOf, unit } from './words.ts'
+import { gateWord, NODE_WORDS, rowTitle, stampOf, timeOf, unit } from './words.ts'
 import { lineName, nodeName, nodeHover } from './nodes.ts'
 import { detailGroupsOf, type DetailGroup } from './detail-groups.ts'
 import { CellRow, FoldSection, useRowPress } from './widgets.tsx'
-import { DepsChip, StateMark } from './marks.tsx'
+import { DepsChip, FaultChip, GateChip, OwnerTag, SourceChip, StateMark } from './marks.tsx'
 import type { NodeGo } from './map.tsx'
 
 /**
@@ -198,10 +198,6 @@ function Row(props: {
   const cycle = dispatchCycleOf(node)
   const owners = ownersOf(node)
   const moment = node.stampAt
-  /* The cell's source, when a plugin laid it down: one quiet word at the row's right end. A node the
-   * plan itself named has no source, and no word stands where none is — nothing is drawn for what
-   * the record does not have. */
-  const inserted = node.insertedBy === undefined ? null : sourceWord(t, node.insertedBy)
   /* A gate the row's own mark already says (the pause is the wait's own word) adds no second one;
    * the row reads its gate's kind off the mark's own bucket, and a manual or checkpoint gate — a
    * word the mark does not carry — stands here. A checkpoint the line has not reached yet stands
@@ -237,12 +233,14 @@ function Row(props: {
       {/* The time reading is the one the card's foot prints: how long ago, and which transition
           (`stampOf` in `words.ts`), from the model's own pair — never a second judgment here. */}
       {moment === null ? null : <span className="superworker-rowtime superworker-num">{stampOf(t, node, at)}</span>}
-      {inserted === null ? null : <span className="superworker-mtag">{inserted}</span>}
+      {/* The cell's source chip, its owners, its gate word and its relay fault are the shared marks
+          (`marks.tsx`) — one face for the row, the map's card and the delivered row. */}
+      <SourceChip node={node} />
       {/* The lines the cell belongs to: every row of the ledger wears its own, no scope narrowing
           this list. */}
-      {owners.length === 0 ? null : <span className="superworker-mtag">{owners.join('·')}</span>}
-      {gate === null ? null : <span className={`superworker-gate${gate.quiet ? ' is-quiet' : ''}`}>{gate.word}</span>}
-      {fault === undefined ? null : <span className="superworker-mtag is-fault" title={relayFaultTitle(t, fault, at)}>{relayFaultLabel(t, fault)}</span>}
+      <OwnerTag owners={owners} />
+      {gate === null ? null : <GateChip word={gate.word} quiet={gate.quiet} />}
+      <FaultChip fault={fault} at={at} />
       {/* The dependency answer is the reading's own (`readDeps`): ready rows say the ready word,
           rows that still owe a prerequisite say how many, and finished, held and parked rows owe no
           answer at all and draw nothing. One section holds rows in several states, so the answer

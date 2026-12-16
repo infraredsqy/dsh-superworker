@@ -35,10 +35,10 @@ import {
   type Size,
   type View,
 } from './map-layout.ts'
-import { runningTitle, StrandedMark } from './marks.tsx'
+import { FaultChip, GateChip, OwnerTag, runningTitle, SourceChip, StrandedMark } from './marks.tsx'
 import { lineHover, lineName, nodeHover, nodeName } from './nodes.ts'
 import type { JumpTarget } from './spark-jump.ts'
-import { gateWord, momentTitle, relayFaultLabel, relayFaultTitle, sourceWord, stampOf } from './words.ts'
+import { gateWord, momentTitle, stampOf } from './words.ts'
 import { LensControl } from './widgets.tsx'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
@@ -819,48 +819,41 @@ function Card(props: {
         {/* The mark leads the row: a round in hand wears the ring, and one whose session is gone
             wears the stranded × in its place — the same slot, the same reading. The lines' ids
             follow in the model's order (`ownersOf`); a card no line owns renders no id at all. The
-            tag is the pointer's hand: resting on it holds the spotlight on the line it names, and a
-            press on it picks that line — the same answer the lens list's row gives. The keyboard's
-            hand is the card itself (a button may hold no focusable descendant), but only its travel
-            holds the spotlight: a pointer's press lands a focus on the card just the same, and
-            reading that as the keyboard's would lock the drawing into a line's spotlight on every
-            click. The travel is told by `:focus-visible` where the engine can say it, else by the
-            field's own mark; a press still hands the pointing back. The source word beside it is a
-            reading, not a control. Under one scope the tag would be the same word on every card,
-            and is left off. */}
+            source word beside them is a reading, not a control. */}
         {node.running
           ? (dead
             ? <StrandedMark cycleId={props.dead} nodeId={node.id} />
             : <span className="superworker-state is-run" title={runningTitle(t, node)} />)
           : null}
+        {/* The owners tag carries the pointer's hand here: resting on it holds the spotlight on the
+            line it names, a press on it picks that line — the same answer the lens list's row gives.
+            The keyboard's hand is the card itself (a button may hold no focusable descendant), but
+            only its travel holds the spotlight: a pointer's press lands a focus on the card just the
+            same, and reading that as the keyboard's would lock the drawing into a line's spotlight
+            on every click. The travel is told by `:focus-visible` where the engine can say it, else
+            by the field's own mark; a press still hands the pointing back. Under one scope the tag
+            would be the same word on every card, and is left off. */}
         {hand ? (
-          <span
-            className="superworker-mtag"
-            onMouseEnter={() => props.onSpotCycle(owners[0] ?? null)}
-            onMouseLeave={() => props.onSpotCycle(null)}
-            onClick={(event) => {
-              /* The press is taken whole — the tag picks the line, and the card's own press (come
-               * look at this cell, then go to its session) does not fire under it. */
-              event.stopPropagation()
-              props.onPickCycle(owners[0] ?? null)
-            }}
-          >
-            {owners.join('·')}
-          </span>
+          <OwnerTag
+            owners={owners}
+            onSpot={(cycle) => props.onSpotCycle(cycle)}
+            onPick={(cycle) => props.onPickCycle(cycle)}
+          />
         ) : null}
-        {/* The cell's source, when a plugin laid it down: the same quiet word the list's row wears,
-            in the same slot's family. The meta row is the full tier's reading — the dot and mid
-            tiers hide the whole row, so the tag rides their existing rules and no card grows. */}
-        {node.insertedBy === undefined ? null : <span className="superworker-mtag">{sourceWord(t, node.insertedBy)}</span>}
-        {props.fault === undefined ? null : <span className="superworker-mtag is-fault" title={relayFaultTitle(t, props.fault, props.at)}>{relayFaultLabel(t, props.fault)}</span>}
+        {/* The cell's source, its relay fault and its gate word are the shared chips (`marks.tsx`):
+            the same quiet word the list's row wears, in the same slot's family. The meta row is the
+            full tier's reading — the dot and mid tiers hide the whole row, so the tags ride their
+            existing rules and no card grows. */}
+        <SourceChip node={node} />
+        <FaultChip fault={props.fault} at={props.at} />
         {/* The gate's word sits loud where the gate stands. A checkpoint the line has not reached
             yet (`checkpointAhead`: the model's judgment, not re-made here) says its one word in the
             same slot, quiet — a promise, not a wait. The time reading is how long ago the moment
             this card speaks of happened, and which transition it was: the model's own pair, said by
             `stampOf` — the same answer the list's rows print, verbatim. */}
         {node.gate !== null
-          ? <span className="superworker-gate">{gateWord(t, node.gate)}</span>
-          : node.checkpointAhead ? <span className="superworker-gate is-quiet">{t('gate.checkpoint')}</span> : null}
+          ? <GateChip word={gateWord(t, node.gate)} />
+          : node.checkpointAhead ? <GateChip word={t('gate.checkpoint')} quiet /> : null}
         <span className="superworker-mtime superworker-num">{moment === null ? '' : stampOf(t, node, props.at)}</span>
       </span>
     </button>

@@ -22,7 +22,7 @@ import type { Translate } from './locale.ts'
 import { useT } from './locale.ts'
 import { lineName } from './nodes.ts'
 import { dayLabel, instructionScopeWord, timeOf } from './words.ts'
-import { PaneFrame, Pill, useCornerForm } from './widgets.tsx'
+import { LeanFullBand, PaneFrame, useCornerForm } from './widgets.tsx'
 
 /** The global entry's own scope value: first on the scope table, and where the picker starts. */
 const GLOBAL_VALUE = 'global'
@@ -81,35 +81,24 @@ export function NotesPane(props: {
            * sentences are all in force, the lean/full pair would draw a choice the page does not
            * offer — the same rule the spark page's band follows. */}
           {archived === 0 ? null : (
-            <section className="superworker-band">
-              <div className="superworker-seg" role="group" aria-label={t('notes.detail-level.aria')}>
-                <button
-                  type="button"
-                  className="superworker-segbtn"
-                  aria-pressed={!props.showArchived}
-                  title={t('notes.count.tip', { state: t('notes.state.live'), count: live })}
-                  onClick={() => props.onShowArchived(false)}
-                >
-                  {t('pool.lean')}
-                </button>
-                <button
-                  type="button"
-                  className="superworker-segbtn"
-                  aria-pressed={props.showArchived}
-                  title={t('notes.count.tip', { state: t('notes.archived-mark'), count: archived })}
-                  onClick={() => props.onShowArchived(true)}
-                >
-                  {t('pool.full')}
-                </button>
-              </div>
-              {/* The two readings the band counts are the two buckets the filter separates, so they
+            <LeanFullBand
+              ariaLabel={t('notes.detail-level.aria')}
+              leanTip={t('notes.count.tip', { state: t('notes.state.live'), count: live })}
+              fullTip={t('notes.count.tip', { state: t('notes.archived-mark'), count: archived })}
+              full={props.showArchived}
+              onFull={props.onShowArchived}
+              /* The two readings the band counts are the two buckets the filter separates, so they
                * read the same whether the history is on the page or held back — what the pressed
-               * segment says is which of them the column is holding. */}
-              <div className="superworker-count">
-                {live === 0 ? null : <Pill cls="is-open" n={live} label={t('notes.state.live')} />}
-                <Pill cls="" n={archived} label={t('notes.archived-mark')} />
-              </div>
-            </section>
+               * segment says is which of them the column is holding. */
+              leanPills={[
+                { cls: 'is-open', n: live, label: t('notes.state.live') },
+                { cls: '', n: archived, label: t('notes.archived-mark') },
+              ]}
+              fullPills={[
+                { cls: 'is-open', n: live, label: t('notes.state.live') },
+                { cls: '', n: archived, label: t('notes.archived-mark') },
+              ]}
+            />
           )}
           <div className="superworker-scroll" id="notes-scroll" role="region" aria-label={t('notes.scroll.aria')} tabIndex={0}>
             <InstructionBook

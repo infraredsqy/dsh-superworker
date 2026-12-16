@@ -35,7 +35,7 @@ import { useT } from './locale.ts'
 import { closedSparksWord, dayLabel, sparkWord } from './words.ts'
 import { hasClosedSparks, hiddenSparkCount, visibleSparkRows } from './spark-rows.ts'
 import { sparkTargetOf, type JumpTarget } from './spark-jump.ts'
-import { Pill, useCornerForm } from './widgets.tsx'
+import { LeanFullBand, useCornerForm } from './widgets.tsx'
 
 /**
  * The park-one form, unfolded out of the corner's own disc: the idea's sentence, the optional note
@@ -204,50 +204,26 @@ export function SparkPool(props: {
   return (
     <div className="superworker-spark">
       {hasClosedSparks(pool) ? (
-        <section className="superworker-band is-spark">
-          {/* The same two-level control the issues pane names its own with: parked ideas are what
-           * the page opens for, the closed history is what "full" puts back. */}
-          <div className="superworker-seg" role="group" aria-label={t('spark.detail-level.aria')}>
-            <button
-              type="button"
-              className="superworker-segbtn"
-              aria-pressed={!props.showClosed}
-              title={t('spark.lean.tip', { state: sparkWord(t, 'open'), count: pool.census.open })}
-              onClick={() => props.onShowClosed(false)}
-            >
-              {t('pool.lean')}
-            </button>
-            <button
-              type="button"
-              className="superworker-segbtn"
-              aria-pressed={props.showClosed}
-              title={closedSparksWord(t, pool.census)}
-              onClick={() => props.onShowClosed(true)}
-            >
-              {t('pool.full')}
-            </button>
-          </div>
-          <div className="superworker-count">
-            {pool.census.open > 0
-              ? <Pill cls="is-open" n={pool.census.open} label={sparkWord(t, 'open')} />
-              : null}
-            {props.showClosed
-              ? (
-                <React.Fragment>
-                  {pool.census.promoted > 0
-                    ? <Pill cls="is-promoted" n={pool.census.promoted} label={sparkWord(t, 'promoted')} />
-                    : null}
-                  {pool.census.done > 0
-                    ? <Pill cls="is-done" n={pool.census.done} label={sparkWord(t, 'done')} />
-                    : null}
-                  {pool.census.dropped > 0
-                    ? <Pill cls="is-dropped" n={pool.census.dropped} label={sparkWord(t, 'dropped')} />
-                    : null}
-                </React.Fragment>
-              )
-              : (hidden > 0 ? <Pill cls="" n={hidden} label={closedSparksWord(t, pool.census)} /> : null)}
-          </div>
-        </section>
+        <LeanFullBand
+          className="is-spark"
+          ariaLabel={t('spark.detail-level.aria')}
+          leanTip={t('spark.lean.tip', { state: sparkWord(t, 'open'), count: pool.census.open })}
+          fullTip={closedSparksWord(t, pool.census)}
+          full={props.showClosed}
+          onFull={props.onShowClosed}
+          /* The same two-level control the issues pane names its own with: parked ideas are what
+           * the page opens for, the closed history is what "full" puts back. */
+          leanPills={[
+            { cls: 'is-open', n: pool.census.open, label: sparkWord(t, 'open') },
+            { cls: '', n: hidden, label: closedSparksWord(t, pool.census) },
+          ]}
+          fullPills={[
+            { cls: 'is-open', n: pool.census.open, label: sparkWord(t, 'open') },
+            { cls: 'is-promoted', n: pool.census.promoted, label: sparkWord(t, 'promoted') },
+            { cls: 'is-done', n: pool.census.done, label: sparkWord(t, 'done') },
+            { cls: 'is-dropped', n: pool.census.dropped, label: sparkWord(t, 'dropped') },
+          ]}
+        />
       ) : null}
       <div className="superworker-scroll">
         <div
