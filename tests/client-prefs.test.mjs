@@ -99,6 +99,7 @@ test('a fully written settings document reads as those panel values', () => {
     requireExplicitModel: false,
     checkUpdates: false,
     updateChannel: 'alpha',
+    updateDismissedVersion: '0.2.0-alpha.3',
   })
   assert.deepEqual(prefs, {
     pinned: ['nodes', 'overview', 'issue', 'spark'],
@@ -110,7 +111,12 @@ test('a fully written settings document reads as those panel values', () => {
     requireExplicitModel: false,
     checkUpdates: false,
     updateChannel: 'alpha',
+    updateDismissedVersion: '0.2.0-alpha.3',
   })
+  /* The dismissal is memory, not a gate: an empty string or a non-string reads as "nothing dismissed",
+   * so a word this build cannot understand never suppresses an update notice. */
+  assert.equal(prefsFromSection({ updateDismissedVersion: '' }).updateDismissedVersion, null)
+  assert.equal(prefsFromSection({ updateDismissedVersion: 7 }).updateDismissedVersion, null)
 })
 
 test('sections that cannot be read fall back to the factory ones, the rest read through', () => {

@@ -9,11 +9,9 @@
 import type { UpdateChannel } from '../host/settings-fields.ts'
 import { injectAt, report } from './context.ts'
 import { serviceAt } from './data.ts'
-import { safeStorage } from './storage.ts'
 import { createStore } from './store.ts'
 
 export const PLUGIN_PACKAGE_NAME = 'dsh-superworker'
-const DISMISSED_STORAGE_KEY = 'dsh-superworker.update.dismissed'
 const CHECK_CACHE_TTL_MS = 5 * 60 * 1000
 
 export interface PluginVersionEntry {
@@ -124,27 +122,6 @@ export function formatRequirementSummary(requirements: Readonly<Record<string, s
   const entries = Object.entries(requirements)
   if (entries.length === 0) return ''
   return entries.map(([name, range]) => `${name} ${range}`).join(', ')
-}
-
-export function readDismissedUpdateVersion(): string | null {
-  try {
-    const storage = safeStorage('localStorage')
-    if (storage === null) return null
-    const value = storage.getItem(DISMISSED_STORAGE_KEY)
-    return value !== null && value.length > 0 ? value : null
-  } catch {
-    return null
-  }
-}
-
-export function writeDismissedUpdateVersion(version: string): void {
-  try {
-    const storage = safeStorage('localStorage')
-    if (storage === null) return
-    storage.setItem(DISMISSED_STORAGE_KEY, version)
-  } catch {
-    /* Storage unavailable in restricted frames; dismissal stays in memory for this session. */
-  }
 }
 
 interface RemotePluginManager {

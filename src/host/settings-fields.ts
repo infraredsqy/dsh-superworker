@@ -125,6 +125,7 @@ export const PANEL_PREF_FIELDS = {
   antigravityApprovalHandling: 'antigravityApprovalHandling',
   checkUpdates: 'checkUpdates',
   updateChannel: 'updateChannel',
+  updateDismissedVersion: 'updateDismissedVersion',
 } as const
 
 /**
@@ -287,4 +288,8 @@ export const PANEL_PREF_DEFAULTS = {
   /* Follow the installed version's stability tier by default so RC installs track RC and stable
    * without surfacing alpha builds unless opted in. */
   updateChannel: 'follow' as UpdateChannel,
+  /* The update version the reader dismissed, remembered in the settings document like the update
+   * switches themselves. Empty spells "nothing dismissed"; the dismissal travels with the document
+   * instead of a browser-local store, so it survives a new tab and a fresh mount. */
+  updateDismissedVersion: '',
 } as const

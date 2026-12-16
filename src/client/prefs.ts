@@ -50,6 +50,7 @@ export type PrefField =
   | typeof PANEL_PREF_FIELDS.requireExplicitModel
   | typeof PANEL_PREF_FIELDS.checkUpdates
   | typeof PANEL_PREF_FIELDS.updateChannel
+  | typeof PANEL_PREF_FIELDS.updateDismissedVersion
 
 /**
  * The settings column's width, read into its bounds: the one clamp both the browser-tab memory and
@@ -90,6 +91,8 @@ export interface PanelPrefs {
   readonly checkUpdates: boolean
   /** Which stability tier the update indicator tracks. */
   readonly updateChannel: UpdateChannel
+  /** The update version the reader dismissed, or `null` when nothing is dismissed. */
+  readonly updateDismissedVersion: string | null
 }
 
 export const DEFAULT_PREFS: PanelPrefs = {
@@ -102,6 +105,7 @@ export const DEFAULT_PREFS: PanelPrefs = {
   requireExplicitModel: PANEL_PREF_DEFAULTS.requireExplicitModel,
   checkUpdates: PANEL_PREF_DEFAULTS.checkUpdates,
   updateChannel: PANEL_PREF_DEFAULTS.updateChannel,
+  updateDismissedVersion: null,
 }
 
 function parseGuideVersions(raw: unknown): Readonly<Record<string, number>> {
@@ -167,6 +171,12 @@ export function prefsFromSection(section: unknown): PanelPrefs {
     updateChannel: UPDATE_CHANNELS.includes(held[PANEL_PREF_FIELDS.updateChannel] as UpdateChannel)
       ? (held[PANEL_PREF_FIELDS.updateChannel] as UpdateChannel)
       : DEFAULT_PREFS.updateChannel,
+    /* An empty string or any non-string reads as "nothing dismissed": the field is memory, and a
+     * word this build cannot understand must not suppress an update notice. */
+    updateDismissedVersion: typeof held[PANEL_PREF_FIELDS.updateDismissedVersion] === 'string'
+      && (held[PANEL_PREF_FIELDS.updateDismissedVersion] as string).length > 0
+      ? (held[PANEL_PREF_FIELDS.updateDismissedVersion] as string)
+      : DEFAULT_PREFS.updateDismissedVersion,
   }
 }
 

@@ -48,9 +48,7 @@ import { DeleteConfirm } from './delete-confirm.tsx'
 import { GuideDoor, clearLegacyGuideSeen, readLegacyGuideSeen } from './guide.tsx'
 import { NoticeDoor, UsageNoticeDialog, type PanelHost } from './notice.tsx'
 import {
-  readDismissedUpdateVersion,
   selectUpdateCandidate,
-  writeDismissedUpdateVersion,
   type PluginUpdateNotice,
   type PluginUpdateSnapshot,
   type PluginUpdateSource,
@@ -322,7 +320,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
   const guideDoor = openDoor === 'guide'
   const noticeOpen = openDoor === 'notice'
   const updateOpen = openDoor === 'update'
-  const [dismissedVersion, setDismissedVersion] = React.useState<string | null>(() => readDismissedUpdateVersion())
+  /* The dismissed update version, on the same two hands as the quick start's memory: the settings
+   * document leads once it answers, and the reader's press leads from that spot until the write
+   * lands — a just-dismissed notice must not flash back inside that window. */
+  const [dismissedVersion, setDismissedVersion] = usePreference<string | null>(stored.updateDismissedVersion)
   const updateSource = props.pluginUpdate ?? NO_PLUGIN_UPDATE
   const updateSnapshot = React.useSyncExternalStore(
     updateSource.subscribe,
@@ -1002,8 +1003,13 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             onToggle={() => pressDoor('update')}
             onClose={() => setOpenDoor(null)}
             onDismiss={(version) => {
-              writeDismissedUpdateVersion(version)
               setDismissedVersion(version)
+              /* Only a writable settings document remembers the dismissal; on any other seat the
+               * mirror above keeps it for this session, the same accepted degradation as the quick
+               * start's memory. */
+              if (preferences.status === 'ready' && preferences.writable) {
+                keep(PANEL_PREF_FIELDS.updateDismissedVersion, version)
+              }
             }}
             onOpenPlugins={() => updateSource.openPlugins()}
           />

@@ -145,6 +145,12 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     [PANEL_PREF_FIELDS.updateChannel]: live(
       z.union([...UPDATE_CHANNELS]).default(PANEL_PREF_DEFAULTS.updateChannel),
     ),
+    /* The update version the reader dismissed; an empty string spells "nothing dismissed". A loose
+     * string on purpose: it is memory the panel reads back, and a hand-edited document naming any
+     * word must still load. */
+    [PANEL_PREF_FIELDS.updateDismissedVersion]: live(
+      z.string().default(PANEL_PREF_DEFAULTS.updateDismissedVersion),
+    ),
   })
 }
 
