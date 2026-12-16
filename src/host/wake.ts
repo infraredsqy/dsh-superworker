@@ -61,15 +61,35 @@ export function armAgent(agent: object): void {
  * invocation. A user's `/sw-route` arrives as an ordinary `user` message carrying that text; the
  * message that names the skill in its `source` is the body the plugin injects afterwards, inside
  * the step proposal — too late to speak for the step that carries it.
+ *
+ * This mirror is forced, not chosen. The wake has to decide when `agent/inbox/claimed` fires, and
+ * that point is earlier than `ToolStep.capture`; the host's tool-skill plugin only turns the
+ * gesture into a skill invocation later, in `agent/pre-step`, so no non-invasive seam exposes its
+ * parse this early. If DSH ever changes the gesture grammar, this copy silently stops matching: the
+ * `/sw-*` trigger fails with no error and no log, and the tool no longer reaches that agent until
+ * another trigger speaks for it.
  */
 const SKILL_GESTURE = /(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/gu
 
+/**
+ * The `source.kind === 'skill-invocation'` payload shape the host's tool-skill plugin writes.
+ * Checked here for the same timing reason as {@link SKILL_GESTURE}: a host that delivers the skill
+ * body directly rather than as a raw `/name` message must not be missed. If that payload shape
+ * changes, this predicate answers false silently and the trigger goes quiet the same way.
+ */
 function isPipelineSkillSource(source: unknown): boolean {
   if (source === null || typeof source !== 'object') return false
   const held = source as { kind?: unknown; name?: unknown }
   return held.kind === 'skill-invocation' && typeof held.name === 'string' && held.name.startsWith(SKILL_NAME_PREFIX)
 }
 
+/**
+ * Whether a user message itself carries a `/name` gesture naming a pipeline skill. Kept local for
+ * the same timing reason as {@link SKILL_GESTURE}: at `agent/inbox/claimed` the host's tool plugin
+ * has not run yet, so the wake must read the raw user text here. A change to the host's message
+ * shape (the text-block layout or the `user` source kind) would make this answer false while the
+ * host still recognizes the gesture — the `/sw-*` trigger would silently lose that agent.
+ */
 function userAskedForPipelineSkill(message: unknown): boolean {
   if (message === null || typeof message !== 'object') return false
   const held = message as { source?: { kind?: unknown }; content?: unknown }
