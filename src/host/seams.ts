@@ -430,6 +430,11 @@ export function nonEmpty(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
+/** A string that survives trimming; anything else (not a string, an all-space value) names none. The loose readers that treat "all spaces" as "not configured" ask this one question of the value they hold. */
+function nonEmptyTrimmed(value: unknown): string | undefined {
+  return typeof value === 'string' ? nonEmpty(value.trim()) : undefined
+}
+
 /**
  * The verdict one root argument earns once, at the wire's boundary — before any resolver, and before
  * any door asks the seam's "is this a name" question.
@@ -1082,6 +1087,20 @@ export function dispatchHostOf(config: unknown): DispatchHost {
 }
 
 /**
+ * The host one dispatch targets: the route the dispatch itself named when it names one, else the
+ * line's routing knob ({@link dispatchHostOf}). The named half keeps the relay's own guard —
+ * `undefined` is unnamed and any other value answers `.length` — so a `null` past the executor
+ * contract still refuses the dispatch with its own TypeError, exactly as the relay's inline always
+ * did: converging it on {@link nonEmpty} would turn that refusal into a silent fallback, an
+ * observable change this spelling declines to make. The named route travels verbatim (the cast
+ * states what the old inline already did: an unknown word is this answer's business, and the
+ * relay's word check below is what refuses it).
+ */
+export function dispatchTargetHostOf(host: string | undefined, config: unknown): DispatchHost {
+  return host !== undefined && host.length > 0 ? (host as DispatchHost) : dispatchHostOf(config)
+}
+
+/**
  * Whether the inbound local door is wanted, read loosely off the line's resolved settings the way
  * {@link dispatchHostOf} reads its knob. The switch is a boolean and the factory is open, so an
  * explicit `false` closes the listener while a missing or unreadable field falls back to the
@@ -1124,9 +1143,7 @@ export function profileNameOf(ctx: Context): string {
   } catch {
     return DEFAULT_PROFILE_NAME
   }
-  const name = (held as { name?: unknown } | undefined)?.name
-  const spelled = typeof name === 'string' ? name.trim() : ''
-  return spelled.length > 0 ? spelled : DEFAULT_PROFILE_NAME
+  return nonEmptyTrimmed((held as { name?: unknown } | undefined)?.name) ?? DEFAULT_PROFILE_NAME
 }
 
 /**
@@ -1138,10 +1155,7 @@ export function profileNameOf(ctx: Context): string {
  * spread can leave the option out whole.
  */
 export function antigravityLaunchCommandOf(config: unknown): string | undefined {
-  const value = volatileFieldOf(config, PANEL_PREF_FIELDS.antigravityLaunchCommand)
-  if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  return trimmed.length > 0 ? trimmed : undefined
+  return nonEmptyTrimmed(volatileFieldOf(config, PANEL_PREF_FIELDS.antigravityLaunchCommand))
 }
 
 /**

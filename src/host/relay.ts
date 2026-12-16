@@ -65,6 +65,7 @@ import {
   antigravityLaunchCommandOf,
   busOf,
   dispatchHostOf,
+  dispatchTargetHostOf,
   disabledPluginsOf,
   logLineOf,
   messageOf,
@@ -160,7 +161,7 @@ export function trackedExecutorOf(ctx: Context, sessionId: SessionId, workspaceR
   const dshOf = () => (dshAdapter ??= dshAdapterOf(ctx, sessionId, workspaceRoot, (session, cycle) => remember(session, workspaceRoot, cycle)))
   return {
     dispatch: async (request) => {
-      const targetHost = request.host !== undefined && request.host.length > 0 ? request.host : dispatchHostOf(config)
+      const targetHost = dispatchTargetHostOf(request.host, config)
       if (targetHost === 'antigravity') {
         return agOf().open(request)
       }
