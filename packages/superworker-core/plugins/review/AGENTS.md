@@ -4,4 +4,5 @@
 
 - `plugin.json` — 声明：开关 `review_auto`、上限 `max_review_rounds`、时机与动作（排空时插入）。唯一权威，先读它
 - `impl.mjs` — 实现入口：判刚结束的一步是不是已通过的验收轮、算轮次与上限、验 Fork 根据地（宿主能力 + 路由锚点），再交一枚 `mode: auto` 的验收节点
+- `tools/` — 轮次与前轮推导的唯一一份（`round.mjs`）：插件排空计数与宿主 Fork 锚点都从它取；改轮次/前轮规则时看
 - `skills/` — 随插件装与卸的技能，zh / en 各一套：sw-review，验收人怎么判、怎么出报告、判决规则

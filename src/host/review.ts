@@ -31,9 +31,12 @@
  * the standing preset over the inherited route, so the pipeline's own choice rides in as a durable
  * selection, not as a hope.
  *
- * Which round a review node walks, which session it forks from and whether the host compacts first
- * are derived here from the records alone ({@link reviewForkPlan}): they are the opener's own plan
- * and no panel reading, so they live where they are used rather than in the model layer.
+ * Which round a review node walks and which earlier round it follows are the review plugin's own
+ * arithmetic (`plugins/review/tools/round.mjs`): the plugin names that same previous round when it
+ * writes the node's copy, so the host reads the derivation rather than re-deriving it and the two
+ * cannot name different rounds. The host adds only what is its own dispatch choice — whether to
+ * compact the forked child first ({@link reviewForkPlan}) — and this is no panel reading, so it
+ * lives where it is used rather than in the model layer.
  *
  * Every other step is the ordinary open's: the launch prompt read out of the record store, the
  * session noted on the node, the watch point armed before the first instruction — the dispatch
@@ -49,6 +52,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RECORD_ROUTES, RECORD_SESSIONS, RECORD_SOURCES, HOST_CAPABILITY_FILE } from './contract.ts'
 import { NEVER_ABORT, isAbsent, launchPromptOf, readCollection, readWholeFile, type SuperworkerScope } from './records.ts'
 import { agentsOf, canonicalRootOf, compactionSeamOf, fullRouteOf, logLineOf, messageOf, sessionControllerOf } from './seams.ts'
+import { declarationOf } from './plugin-declarations.ts'
 import { noteOpenedSession } from './session-note.ts'
 import type { SuperworkerCycle, SuperworkerNode } from '../model/records.ts'
 
@@ -65,8 +69,36 @@ export interface ReviewForkPlan {
   readonly compact: boolean
 }
 
-/** The two fields of a node record this plan reads: the identity it was laid down by, and when that round closed. */
-type ReviewForkNode = Pick<SuperworkerNode, 'inserted_by' | 'completed_at'>
+/** The node record field this plan gates on: the identity it was laid down by. */
+type ReviewForkNode = Pick<SuperworkerNode, 'inserted_by'>
+
+/** The review plugin's own round derivation: which round, and which earlier review round it follows. */
+interface DerivedReviewRound {
+  readonly round: number
+  readonly previous: string | null
+}
+
+/** The signature of the derivation module's export, as the host calls it. */
+type ReviewRoundDeriver = (
+  subgraph: readonly unknown[],
+  nodes: Readonly<Record<string, unknown>>,
+  identity: string,
+  ownId?: string | null,
+) => unknown
+
+/** The review plugin's own module — the one home of round counting and previous-round selection. */
+const reviewRoundOf = declarationOf<ReviewRoundDeriver>(
+  'review',
+  (declared) => (typeof declared.reviewRoundOf === 'function' ? (declared.reviewRoundOf as ReviewRoundDeriver) : null),
+  join('tools', 'round.mjs'),
+)
+
+function isDerivedReviewRound(value: unknown): value is DerivedReviewRound {
+  if (value === null || typeof value !== 'object') return false
+  const { round, previous } = value as { round?: unknown; previous?: unknown }
+  return typeof round === 'number' && Number.isInteger(round) && round >= 1 &&
+    (previous === null || typeof previous === 'string')
+}
 
 function namesIdentity(node: ReviewForkNode | undefined, identity: string): boolean {
   return node !== undefined && node.inserted_by === identity
@@ -76,46 +108,40 @@ function namesIdentity(node: ReviewForkNode | undefined, identity: string): bool
  * The dispatch plan of one review node, `null` when the node in hand does not carry the identity —
  * the opener's one gate before any record is parsed further.
  *
- * The round reading: at the drain the plugin counts the review nodes already in the line's subgraph
- * and adds one; by dispatch time that count includes the node in hand, so the round is the count
- * itself. The fork source for round 1 is the line's route-session anchor; from round 2 on it is the
- * previous round's review session — the one whose completion moment is the latest, which is the
- * round that just closed. The plugin's own round counting at the drain is the same arithmetic seen
- * from one step earlier.
+ * The round reading: the plugin derives both the round and the previous round in its own module
+ * (`tools/round.mjs`) — the same derivation its drain judgement inserts from, so the plugin's node
+ * copy and this fork anchor name the same round. The node in hand is already colored into the line
+ * at dispatch time and is passed as `ownId` so its own round is not counted twice. The fork source
+ * for round 1 is the line's route-session anchor; from round 2 on it is the previous round's review
+ * session. The host's own addition is `compact`: the second round on is compacted before the task.
  *
  * @param cycle - The line's record, as the cycles table carries it.
  * @param nodes - The node table, as the ideas record carries it.
  * @param nodeId - The node being dispatched.
  * @param identity - The plugin identity the node must carry (`inserted_by`).
  */
-export function reviewForkPlan(
+export async function reviewForkPlan(
   cycle: SuperworkerCycle,
   nodes: Readonly<Record<string, ReviewForkNode>>,
   nodeId: string,
   identity: string,
-): ReviewForkPlan | null {
+): Promise<ReviewForkPlan | null> {
   if (!namesIdentity(nodes[nodeId], identity)) return null
-  const subgraph = Array.isArray(cycle.nodes)
-    ? cycle.nodes.filter((id): id is string => typeof id === 'string' && id !== '')
-    : []
-  const rounds = subgraph.filter((id) => id !== nodeId && namesIdentity(nodes[id], identity))
-  // Round 1 when nothing review-shaped preceded this node on the line (an uncolored or hand-copied
-  // review node dispatches as the first round): the anchor decides, not the count.
-  const round = rounds.length + 1
-  // The previous round: the latest completion moment among the earlier rounds. The microsecond
-  // spelling sorts as text; a node that never completed (rewritten, or completed_at cleared) sorts
-  // lowest, and the subgraph's own order breaks what ties are left.
-  let previous: string | null = null
-  let at = ''
-  for (const id of rounds) {
-    const moment = nodes[id]?.completed_at
-    const key = typeof moment === 'string' ? moment : ''
-    if (previous === null || key >= at) {
-      previous = id
-      at = key
-    }
+  const derive = await reviewRoundOf.read()
+  if (derive === null) {
+    throw new Error(
+      `the review plugin's round derivation is not readable (${reviewRoundOf.pathOf() ?? 'review/tools/round.mjs'})`,
+    )
   }
-  return { round, previous: round === 1 ? null : previous, compact: round >= 2 }
+  const derived = derive(Array.isArray(cycle.nodes) ? cycle.nodes : [], nodes, identity, nodeId)
+  if (!isDerivedReviewRound(derived)) {
+    throw new Error('the review plugin\'s round derivation answered no usable round and previous pair')
+  }
+  return {
+    round: derived.round,
+    previous: derived.round === 1 ? null : derived.previous,
+    compact: derived.round >= 2,
+  }
 }
 
 /** What one open brought back — the same shape the ordinary open answers with. */
@@ -234,7 +260,12 @@ export async function openReviewSession(
     if (isAbsent(error)) return { ok: false, code: 'prompt-missing', detail: `${cycle}/${node} (no records to plan from)` }
     return { ok: false, code: 'open-failed', detail: messageOf(error) }
   }
-  const plan = reviewForkPlan(cycleRecord, nodes, node, REVIEW_INSERTED_BY)
+  let plan: ReviewForkPlan | null
+  try {
+    plan = await reviewForkPlan(cycleRecord, nodes, node, REVIEW_INSERTED_BY)
+  } catch (error) {
+    return { ok: false, code: 'open-failed', detail: messageOf(error) }
+  }
   if (plan === null) {
     return { ok: false, code: 'open-failed', detail: `node ${node} carries no ${REVIEW_INSERTED_BY} identity` }
   }

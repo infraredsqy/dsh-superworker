@@ -143,27 +143,27 @@ function noteOnDisk(root, node) {
   return JSON.parse(readFileSync(join(root, '.superworker', 'meta', 'sessions', `${node}.json`), 'utf8'))
 }
 
-test('plan: a node without the identity is not a review round', () => {
-  const plan = reviewForkPlan({ nodes: ['n1'] }, { n1: { title: 'plain work' } }, 'n1', REVIEW_INSERTED_BY)
+test('plan: a node without the identity is not a review round', async () => {
+  const plan = await reviewForkPlan({ nodes: ['n1'] }, { n1: { title: 'plain work' } }, 'n1', REVIEW_INSERTED_BY)
   assert.equal(plan, null)
 })
 
-test('plan: round 1 forks from the route anchor and carries no compact', () => {
-  const plan = reviewForkPlan({ nodes: ['n-work', 'n1'] }, { 'n-work': {}, n1: reviewNode(1) }, 'n1', REVIEW_INSERTED_BY)
+test('plan: round 1 forks from the route anchor and carries no compact', async () => {
+  const plan = await reviewForkPlan({ nodes: ['n-work', 'n1'] }, { 'n-work': {}, n1: reviewNode(1) }, 'n1', REVIEW_INSERTED_BY)
   assert.deepEqual(plan, { round: 1, previous: null, compact: false })
 })
 
-test('plan: a later round follows the latest completed review and compacts first', () => {
+test('plan: a later round follows the latest completed review and compacts first', async () => {
   const cycle = { nodes: ['n-work', 'n-review-1', 'n-review-2', 'n1'] }
   const nodes = { 'n-work': {}, n1: reviewNode(9), 'n-review-1': reviewNode(1), 'n-review-2': reviewNode(2) }
-  const plan = reviewForkPlan(cycle, nodes, 'n1', REVIEW_INSERTED_BY)
+  const plan = await reviewForkPlan(cycle, nodes, 'n1', REVIEW_INSERTED_BY)
   assert.deepEqual(plan, { round: 3, previous: 'n-review-2', compact: true })
 })
 
-test('plan: a later completion wins the previous slot over subgraph order', () => {
+test('plan: a later completion wins the previous slot over subgraph order', async () => {
   const cycle = { nodes: ['n-review-2', 'n-review-1', 'n1'] }
   const nodes = { n1: reviewNode(9), 'n-review-1': reviewNode(5), 'n-review-2': reviewNode(2) }
-  const plan = reviewForkPlan(cycle, nodes, 'n1', REVIEW_INSERTED_BY)
+  const plan = await reviewForkPlan(cycle, nodes, 'n1', REVIEW_INSERTED_BY)
   assert.equal(plan.previous, 'n-review-1')
 })
 

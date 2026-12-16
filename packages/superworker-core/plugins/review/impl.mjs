@@ -3,9 +3,9 @@
  * round, the ceiling, the fork grounds, the body verbatim).
  *
  * The core loads this file **by path**, so it is a module of its own: it and the `plugin.json`
- * beside it (this plugin's declaration) are the two things in one folder, and beyond that it imports
- * nothing from this repository — everything it can touch is in the `ctx` handed to it
- * (`PluginContext`):
+ * beside it (this plugin's declaration) are the two things in one folder, and beyond its own
+ * `tools/` module it imports nothing from this repository — everything else it can touch is in the
+ * `ctx` handed to it (`PluginContext`):
  *
  *     await ctx.knob(name)      the effective value of one knob down the whole chain
  *     ctx.nodesInsertedBy(id)   the ids of nodes still open (todo) that one dedupe identity inserted
@@ -42,6 +42,8 @@
  *
  * `offer_preview` is the same function: the whole judgement reads, and never writes.
  */
+
+import { reviewRoundOf } from './tools/round.mjs';
 
 // ── The one guard this judgement takes on its own line id ────────────────────
 // The route-session anchor of a line is one file inside the record tree, so the id the seam is asked
@@ -99,12 +101,11 @@ export async function offer(ctx) {
 
   // The rounds this line has already had: every review node colored into its subgraph, open ones
   // included (the open check below is the belt to the suspenders — a drain cannot fire while one
-  // is open).
+  // is open). The round and the previous round come from the one derivation the host opener reads
+  // as well (`tools/round.mjs`), so the node's copy and the host's fork anchor cannot name
+  // different rounds.
   const subgraph = Array.isArray(ctx.cycle.nodes) ? ctx.cycle.nodes : [];
-  const rounds = subgraph.filter((id) => {
-    const node = ctx.dag.nodes[id];
-    return node !== null && typeof node === 'object' && node.inserted_by === identity;
-  });
+  const { round, previous } = reviewRoundOf(subgraph, ctx.dag.nodes, identity, null);
   if (ctx.nodesInsertedBy(identity).length > 0) return null;
 
   // The ceiling (`max_review_rounds`, a count): `unlimited` = none; the declaration reads 1 and up.
@@ -114,7 +115,7 @@ export async function offer(ctx) {
   const cap = await ctx.knob('max_review_rounds');
   if (cap !== 'unlimited' && !(typeof cap === 'number' && Number.isInteger(cap) && cap >= 1)) return null;
   const ceiling = cap === 'unlimited' ? null : cap;
-  if (ceiling !== null && rounds.length + 1 > ceiling) return null;
+  if (ceiling !== null && round > ceiling) return null;
 
   // The fork grounds: without them the line archives, and the skip says so out loud (the raise is
   // the plugin door's one user-visible WARNING channel).
@@ -128,9 +129,7 @@ export async function offer(ctx) {
     );
   }
 
-  const round = rounds.length + 1;
   const atCap = ceiling !== null && round >= ceiling;
-  const previous = rounds[rounds.length - 1] ?? null;
   const hit = { round, atCap, capped: ceiling !== null, previous, cycleId };
   hit.title = title(hit, ctx.cycle);
   // What comes back is a function: the node's uuid decides where its body lands, and the uuid only

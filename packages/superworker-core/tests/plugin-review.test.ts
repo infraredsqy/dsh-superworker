@@ -210,6 +210,26 @@ describe('the drain inserts an acceptance round', () => {
     }
   });
 
+  it('names the latest-completed previous round over subgraph order, the same rule the host fork plan reads', async () => {
+    const { lab, work, reviewIds } = await seeded('sw-review-prev-order-', { rounds: 2, projectKnobs: { max_review_rounds: 'unlimited' } });
+    try {
+      // The earlier subgraph position gets the later completion moment: both sides must pick it.
+      const ideasPath = join(lab.root, '.superworker', 'ideas.json');
+      const ideas = JSON.parse(readFileSync(ideasPath, 'utf8'));
+      ideas.nodes[reviewIds[0]!].completed_at = '2026-01-03T00:00:00.000000Z';
+      ideas.nodes[reviewIds[1]!].completed_at = '2026-01-02T00:00:00.000000Z';
+      writeFileSync(ideasPath, JSON.stringify(ideas, null, 2), 'utf8');
+      await closer(lab).close({ cycle: 'c1', node: work });
+      const rows = await insertedRows(lab, reviewIds);
+      expect(rows).toHaveLength(1);
+      const body = specOf(lab, rows[0]!.id);
+      expect(body).toContain(`node ${reviewIds[0]}`);
+      expect(body).not.toContain(`node ${reviewIds[1]}`);
+    } finally {
+      lab.cleanup();
+    }
+  });
+
   it('round 2 and on compact before the task: the spec says the fork chains from the previous round', async () => {
     const { lab, work, reviewIds } = await seeded('sw-review-compact-', { rounds: 2, projectKnobs: { max_review_rounds: 'unlimited' } });
     try {
