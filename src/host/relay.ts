@@ -48,17 +48,19 @@ import { dshAdapterOf, type SessionOpenOutcome } from './dsh-adapter.ts'
 import { HOST_REFUSAL_PREFIXES, type HostRefusalCode, type RecordRefusalCode } from './failure.ts'
 import { listenerBook } from './listener.ts'
 import {
-  antigravityApprovalHandlingOf,
-  antigravityLaunchCommandOf,
   busOf,
-  dispatchHostOf,
-  dispatchTargetHostOf,
-  disabledPluginsOf,
   logLineOf,
   messageOf,
   nonEmpty,
   workspaceRootOf,
 } from './seams.ts'
+import {
+  antigravityApprovalHandlingOf,
+  antigravityLaunchCommandOf,
+  dispatchHostOf,
+  dispatchTargetHostOf,
+  disabledPluginsOf,
+} from './settings-readers.ts'
 import { shippedPluginsDir } from './skill-paths.ts'
 
 /** The engine handle one dispatch-side call reads: `open`'s own answer, read off the open itself so this file carries no second name for it. */

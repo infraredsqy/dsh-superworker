@@ -48,15 +48,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import { PLUGIN_SKILL_FILE, loadPlugins, open, skillFolders } from 'superworker-core'
 import type { PluginFolder } from 'superworker-core'
 import {
-  disabledPluginsOf,
   loggerOf,
   logLineOf,
   messageOf as messageText,
   recordRootOf,
   skillProviderRegistryOf,
-  subscribeVolatile,
   type LogFace,
 } from '../seams.ts'
+import { disabledPluginsOf, subscribeVolatile } from '../settings-readers.ts'
 import { PANEL_PREF_FIELDS } from '../settings-fields.ts'
 import { DEFAULT_LANGUAGE, shippedPluginsDir } from '../skill-paths.ts'
 import { configWriteTouchesCode } from '../write.ts'

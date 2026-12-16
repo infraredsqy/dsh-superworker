@@ -79,7 +79,8 @@ import { BoundedMap, PER_ROOT_STATE_CAP } from './bounded-map.ts'
 import { listenerBook } from './listener.ts'
 import { answerHandleOf } from './write.ts'
 import { recordPresentAt } from './records.ts'
-import { agentIdOf, busOf, disabledPluginsOf, promptContextPortOf, recordRootOf, workspaceRootOf } from './seams.ts'
+import { agentIdOf, busOf, promptContextPortOf, recordRootOf, workspaceRootOf } from './seams.ts'
+import { disabledPluginsOf } from './settings-readers.ts'
 
 /** The contribution's name: unique among the runtime contexts this host assembles. */
 export const INSTRUCTION_CONTEXT_NAME = 'superworker:instructions'

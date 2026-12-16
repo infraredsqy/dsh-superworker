@@ -28,7 +28,7 @@ import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs, loadPlugin
 import type { ConfigValue, PluginFolder, StarterPresetName, StarterPresetStanding } from 'superworker-core'
 import { shippedPluginsDir } from './skill-paths.ts'
 import type { RecordRefusal } from './failure.ts'
-import type { ModelRoute } from './seams.ts'
+import type { ModelRoute } from './model-catalog.ts'
 
 /**
  * Which layer a value actually lives on: the engine's own layer words, at the engine's own spelling.

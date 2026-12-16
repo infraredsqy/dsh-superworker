@@ -24,7 +24,7 @@
  */
 import type { ConfigValue } from 'superworker-core'
 import type { ConfigEntry, ConfigLayer } from '../host/project-config.ts'
-import type { ModelRoute } from '../host/seams.ts'
+import type { ModelRoute } from '../host/model-catalog.ts'
 import type { Translate } from './locale.ts'
 import type { WordKey } from './locales/index.ts'
 import type { PanelHost } from './notice.tsx'

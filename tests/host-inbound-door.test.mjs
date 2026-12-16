@@ -28,10 +28,9 @@ import {
 } from '../src/host/inbound-door.ts'
 import {
   DEFAULT_PROFILE_NAME,
-  inboundDoorEnabledOf,
   profileNameOf,
-  requireExplicitModelOf,
 } from '../src/host/seams.ts'
+import { inboundDoorEnabledOf, requireExplicitModelOf } from '../src/host/settings-readers.ts'
 import { PANEL_PREF_FIELDS } from '../src/host/settings-fields.ts'
 import { RECORD_DIR_NAME } from 'superworker-core'
 import { fakeAgents } from './helpers/agents-registry.mjs'

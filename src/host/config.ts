@@ -106,32 +106,32 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     ),
     /* Where the dispatch relay opens a cell: this host, or the external Antigravity harness the
      * adapter opens on. A hand-edited document naming a word this build does not spell still loads —
-     * the reading side (`dispatchHostOf` in `src/host/seams.ts`) answers the factory for it. */
+     * the reading side (`dispatchHostOf` in `src/host/settings-readers.ts`) answers the factory for it. */
     [PANEL_PREF_FIELDS.dispatchHost]: live(
       z.union([...DISPATCH_HOSTS]).default(PANEL_PREF_DEFAULTS.dispatchHost),
     ),
     /* The inbound local door, armed by one boolean and re-read live: the loose reader
-     * (`inboundDoorEnabledOf` in `src/host/seams.ts`) answers closed for anything but `true`, so a
+     * (`inboundDoorEnabledOf` in `src/host/settings-readers.ts`) answers closed for anything but `true`, so a
      * hand-edited document this build cannot read never opens a listener on its own. */
     [PANEL_PREF_FIELDS.inboundDoor]: live(
       z.boolean().default(PANEL_PREF_DEFAULTS.inboundDoor),
     ),
     /* The inbound door's explicit-model requirement, re-read on every open: the loose reader
-     * (`requireExplicitModelOf` in `src/host/seams.ts`) answers the factory for anything but a
+     * (`requireExplicitModelOf` in `src/host/settings-readers.ts`) answers the factory for anything but a
      * boolean, so a hand-edited document cannot change the standing by accident. */
     [PANEL_PREF_FIELDS.requireExplicitModel]: live(
       z.boolean().default(PANEL_PREF_DEFAULTS.requireExplicitModel),
     ),
     /* The command that may pull the Antigravity app back up when no alive hub is found. A
      * hand-edited document naming anything but a string still loads: the reading side
-     * (`antigravityLaunchCommandOf` in `src/host/seams.ts`) answers "not configured" for it, and
+     * (`antigravityLaunchCommandOf` in `src/host/settings-readers.ts`) answers "not configured" for it, and
      * launching a desktop app on a word nobody wrote is the one thing the schema must not cause. */
     [PANEL_PREF_FIELDS.antigravityLaunchCommand]: live(
       z.string().default(PANEL_PREF_DEFAULTS.antigravityLaunchCommand),
     ),
     /* What a dispatch does when the Antigravity preflight reads a commandExecutionPolicy that
      * needs a manual approval. A hand-edited document naming a word this build does not spell
-     * still loads: the reading side (`antigravityApprovalHandlingOf` in `src/host/seams.ts`)
+     * still loads: the reading side (`antigravityApprovalHandlingOf` in `src/host/settings-readers.ts`)
      * answers the factory `warn` for it — a broken word must never choose the strict refusal on
      * the reader's behalf. */
     [PANEL_PREF_FIELDS.antigravityApprovalHandling]: live(

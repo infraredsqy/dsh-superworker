@@ -37,7 +37,7 @@
  */
 import * as React from 'react'
 import type { ConfigEntry, SuperworkerConfigReading } from '../host/project-config.ts'
-import type { ModelRoute } from '../host/seams.ts'
+import type { ModelRoute } from '../host/model-catalog.ts'
 import { CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../host/settings-fields.ts'
 import type { CycleState } from '../model/contract.ts'
 import {

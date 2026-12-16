@@ -30,7 +30,7 @@ import {
   UNATTENDED_COMMAND_POLICIES,
 } from '../src/host/antigravity-adapter/preflight.ts'
 import { projectIdForRoot } from '../src/host/antigravity-adapter/project.ts'
-import { antigravityApprovalHandlingOf, antigravityLaunchCommandOf } from '../src/host/seams.ts'
+import { antigravityApprovalHandlingOf, antigravityLaunchCommandOf } from '../src/host/settings-readers.ts'
 
 /** One hub discovery file's content: pid doubles as the port number, so stubs stay readable. */
 const hubBody = (port, overrides = {}) => ({

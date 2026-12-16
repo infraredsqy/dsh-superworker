@@ -45,17 +45,15 @@ import { chainOf } from './chain.ts'
 import { startedAtNow } from './started-at.ts'
 import {
   canonicalRootOf,
-  inboundDoorEnabledOf,
   logLineOf,
   messageOf,
-  modelCatalogOf,
   modelSelectionOf,
   profileNameOf,
-  requireExplicitModelOf,
   routeIdOf,
-  subscribeVolatile,
   nonEmpty,
 } from './seams.ts'
+import { modelCatalogOf } from './model-catalog.ts'
+import { inboundDoorEnabledOf, requireExplicitModelOf, subscribeVolatile } from './settings-readers.ts'
 import { dshHomeOf } from './skill-paths.ts'
 import { openDispatchSession } from './dsh-adapter.ts'
 import { PANEL_PREF_FIELDS } from './settings-fields.ts'
