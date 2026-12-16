@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { sheetSource } from './lib/sheet-source.mjs'
 import { SHEETS } from './lib/sheets.mjs'
 import { palettesOf, inkOnGround, parseRules, resolveVars, varNames, winningDeclaration, inheritedDeclaration, colorOf } from './lib/palette.mjs'
 
@@ -51,10 +52,12 @@ const fail = (section, detail) => failures.push(`${section}: ${detail}`)
 const read = (path) => readFileSync(path, 'utf8')
 /* The sheet set and its cascade order are the artifact's, not this checker's invention: both
  * come from the shared manifest (tools/lib/sheets.mjs), the same list build-client joins into
- * the bundle. Last-wins readings therefore fall to whichever sheet ships last — the cascade's
- * own winner. The directory itself is scanned only to catch the opposite mistake out loud: a
- * .css sitting in styles/ but not on the manifest ships nowhere, and a manifest sheet missing
- * from disk means the artifact would be built short a sheet. Either one refuses the check. */
+ * the bundle, and each sheet's text is assembled the same way through sheet-source (the shared
+ * control fragments expanded as the build expands them). Last-wins readings therefore fall to
+ * whichever sheet ships last — the cascade's own winner. The directory itself is scanned only to
+ * catch the opposite mistake out loud: a .css sitting in styles/ but not on the manifest ships
+ * nowhere, and a manifest sheet missing from disk means the artifact would be built short a sheet.
+ * Either one refuses the check. */
 const stylesDir = STYLES
 const manifestSheets = SHEETS.map(({ sheet }) => join(stylesDir, sheet))
 const absent = manifestSheets.filter((p) => !existsSync(p))
@@ -72,7 +75,10 @@ if (!existsSync(THEME_SHEET)) throw new Error(`no theme sheet at ${THEME_SHEET}`
 
 const rel = (p) => relative(ROOT, p).split(sep).join('/')
 const themeRules = parseRules(read(THEME_SHEET))
-const panelFiles = panelSheets.map(path => ({ path, rules: parseRules(read(path)) }))
+const panelFiles = SHEETS.map(({ sheet }) => ({
+  path: join(stylesDir, sheet),
+  rules: parseRules(sheetSource(ROOT, sheet)),
+}))
 
 /* Both palettes, built by the shared walker in the cascade's own order: the theme's `:root` and
  * `body`, the dark block, then every shipped sheet's own declarations, last wins. */

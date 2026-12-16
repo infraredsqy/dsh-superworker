@@ -78,37 +78,7 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* The switch: a track the size of DSH's own, with the thumb riding inside it. The checked track is
- * the theme's link ink, the one colour this panel uses for "in play". */
-.superworker-settings-page .superworker-settings-switch {
-  flex: none;
-  display: inline-flex;
-  width: 36px;
-  height: 20px;
-  padding: 2px;
-  border: 0;
-  border-radius: 999px;
-  corner-shape: round;
-  background: var(--dsw-alias-border-l3);
-  cursor: pointer;
-}
-
-.superworker-settings-page .superworker-settings-switch[aria-checked='true'] {
-  background: var(--dsw-alias-link);
-}
-
-.superworker-settings-page .superworker-settings-swthumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--dsw-alias-label-primary);
-  transition: transform 120ms ease;
-}
-
-.superworker-settings-page .superworker-settings-switch[aria-checked='true'] .superworker-settings-swthumb {
-  transform: translateX(16px);
-}
+/* @controls switch root=.superworker-settings-page switch=superworker-settings-switch thumb=superworker-settings-swthumb */
 
 /* A line of the section's own words under the row: the refusal, the unavailable namespace, the
  * sentence standing where no session is bridged. It is a reading, not a control. */
@@ -119,175 +89,11 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* The machine-layer picker: the panel's own select, drawn here because this page stands outside the
- * page root that states it — same fill, same hairline, same caret, so the control reads as the one
- * the panel's own rows wear. */
-.superworker-settings-page .superworker-settings-pick {
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-}
+/* @controls pick root=.superworker-settings-page pick=superworker-settings-pick hover=var(--dsw-alias-interactive-bg-hover) */
 
-.superworker-settings-page .superworker-settings-pick::after {
-  content: '\25BE';
-  position: absolute;
-  right: 9px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 9px;
-  line-height: 1;
-  color: var(--dsw-alias-label-caption);
-  pointer-events: none;
-}
+/* @controls numin root=.superworker-settings-page numin=superworker-settings-numin width=96px */
 
-.superworker-settings-page .superworker-settings-pick select {
-  appearance: none;
-  -webkit-appearance: none;
-  margin: 0;
-  padding: 5px 26px 5px 10px;
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-secondary);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-xs);
-  font: var(--dsw-font-xxs-12);
-  cursor: pointer;
-}
-
-.superworker-settings-page .superworker-settings-pick select:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.superworker-settings-page .superworker-settings-pick select option {
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-primary);
-}
-
-/* The machine layer's number box: the panel's own count box, drawn here because this page stands
- * outside the page root that states it — the same face, fill, hairline and corner the panel's rows
- * wear, digits through the code face with tabular figures so values align down the drawer. The
- * class is this page's own word (the shared box's class states the panel page's sheet, and one
- * name carries one meaning), and the row context gives it the settings rows' width — the shared
- * count box cuts a placeholder word short, the way the panel's own settings page widens its boxes
- * beside their rows. */
-.superworker-settings-page .superworker-settings-numin {
-  flex: none;
-  width: 96px;
-  height: 34px;
-  padding: 0 12px;
-  font-family: var(--ds-font-family-code);
-  font-size: 14px;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-3);
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-md);
-}
-
-/* The line never wrote this number: the box says so, and carries no digits — so it does not wear
- * the code face either, the same unset tier the panel's own box drops to. */
-.superworker-settings-page .superworker-settings-numin.is-unset {
-  font-family: var(--dsw-font-family);
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-/* The stepped count box: the panel's own group with hands, drawn here because this page stands
- * outside the page root that states it — the same face, hairline joints and corner, the pick's own
- * height (28px) so the stepped box and the picker beside it are one size. The word inside takes its
- * lane and nothing else: the group owns the face, so the lane only needs to hold the four-character
- * inherit word the unset state wears. The plain box above stays for the two rows that draw no hands
- * (the seconds threshold, the split line count). */
-.superworker-settings-page .superworker-numstep {
-  flex: none;
-  display: inline-flex;
-  align-items: stretch;
-  height: 28px;
-  background: var(--dsw-alias-bg-layer-2);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-xs);
-  overflow: hidden;
-}
-
-.superworker-settings-page .superworker-numstep:hover {
-  background: var(--dsw-alias-bg-layer-3);
-}
-
-.superworker-settings-page .superworker-numstep > button {
-  flex: none;
-  width: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
-}
-
-.superworker-settings-page .superworker-numstep > button:first-child {
-  border-right: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-.superworker-settings-page .superworker-numstep > button:last-child {
-  border-left: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-.superworker-settings-page .superworker-numstep > button:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
-}
-
-.superworker-settings-page .superworker-numstep > button:active {
-  background: var(--dsw-alias-interactive-bg-active);
-}
-
-.superworker-settings-page .superworker-numstep > button:disabled {
-  cursor: not-allowed;
-}
-
-/* The word inside takes its lane and nothing else: the group owns the face, so the word states the
- * count's own type itself — this page stands outside the sheet that dresses the shared box, so the
- * lane restates the plain box's face here: the code face with tabular figures, and the unset tier.
- * The native spinner stays hidden under it, the same word the panel's own sheet says: the hands are
- * the group's, and a second pair at the word's edge would be two answers to one press. */
-.superworker-settings-page .superworker-numword {
-  width: 52px;
-  height: auto;
-  padding: 0;
-  font-family: var(--ds-font-family-code);
-  font-size: 14px;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  color: var(--dsw-alias-label-primary);
-  background: none;
-  border: 0;
-  border-radius: 0;
-  appearance: none;
-  -webkit-appearance: none;
-}
-
-.superworker-settings-page .superworker-numword::-webkit-inner-spin-button,
-.superworker-settings-page .superworker-numword::-webkit-outer-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-
-.superworker-settings-page .superworker-numword.is-unset {
-  font-family: var(--dsw-font-family);
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.superworker-settings-page .superworker-settings-switch:disabled {
-  cursor: not-allowed;
-}
+/* @controls countbox root=.superworker-settings-page */
 
 .superworker-settings-page .superworker-settings-adv-group {
   padding: 16px 0 6px 0;
@@ -789,23 +595,4 @@
   margin: 0;
 }
 
-/* 状态下拉与步进计数在本页是同一个控件：下拉 wear 本页自己的 select 面，死态壳摘掉
- * fieldset 自带的框线，并按闸门行的口径减淡。 */
-.superworker-settings-page .superworker-countmode {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.superworker-settings-page .superworker-countmode-num {
-  display: inline-flex;
-  align-items: center;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-
-.superworker-settings-page .superworker-countmode-num[disabled] {
-  opacity: 0.48;
-}
+/* @controls countmode root=.superworker-settings-page */

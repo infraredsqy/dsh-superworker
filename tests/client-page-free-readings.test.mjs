@@ -15,6 +15,7 @@ import { createPanelPort } from '../src/client/data.ts'
 import { byDelivery, readProject } from '../src/model/index.ts'
 import { sparkTargetOf } from '../src/client/spark-jump.ts'
 import { palettesOf, inkOnGround, parseRules, winningDeclaration } from '../tools/lib/palette.mjs'
+import { sheetSource } from '../tools/lib/sheet-source.mjs'
 import { SHEETS } from '../tools/lib/sheets.mjs'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -22,7 +23,7 @@ import { fileURLToPath } from 'node:url'
 import { cycle, node, record } from './helpers/record-fixtures.mjs'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
-const sheetText = (name) => readFileSync(join(repoRoot, 'src', 'client', 'styles', name), 'utf8')
+const sheetText = (name) => sheetSource(repoRoot, name)
 
 /* ---- the data seam: which endpoint each write reaches, arguments as laid out ----------------- */
 

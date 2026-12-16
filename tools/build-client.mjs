@@ -20,12 +20,11 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rolldown } from 'rolldown'
 import { assertScopedProduct, cssBlocks } from './lib/cssrules.mjs'
+import { sheetSource } from './lib/sheet-source.mjs'
 import { LAYER_CLASSES, SHEETS } from './lib/sheets.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-
-const STYLES = join(root, 'src', 'client', 'styles')
 
 /* A sheet the manifest marks `standalone` is one a slot of its own mounts (the panel's settings
  * section, drawn outside the panel's page root). It is **not** joined into the product: the slot
@@ -36,7 +35,7 @@ const STYLES = join(root, 'src', 'client', 'styles')
  * the sheet's name. */
 const joined = SHEETS.filter(({ standalone: alone }) => alone !== true)
 const standalone = SHEETS.filter(({ standalone: alone }) => alone === true)
-const sheetBody = (sheet) => readFileSync(join(STYLES, sheet), 'utf8')
+const sheetBody = (sheet) => sheetSource(root, sheet)
 const standaloneIdOf = (sheet) => `virtual:superworker-${sheet.replace(/\.css$/u, '')}`
 const standaloneBodies = new Map(standalone.map(({ sheet }) => [standaloneIdOf(sheet), sheetBody(sheet)]))
 

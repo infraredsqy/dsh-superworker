@@ -23,15 +23,15 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rolldown } from 'rolldown'
 import { assertScopedProduct } from './lib/cssrules.mjs'
+import { sheetSource } from './lib/sheet-source.mjs'
 import { LAYER_CLASSES, SHEETS } from './lib/sheets.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
-const STYLES = join(root, 'src', 'client', 'styles')
 const OUT = join(root, 'lib', 'standalone-ui')
 const JS_NAME = 'superworker-ui.js'
 const CSS_NAME = 'superworker-ui.css'
 
-const bodyOf = (sheet) => readFileSync(join(STYLES, sheet), 'utf8')
+const bodyOf = (sheet) => sheetSource(root, sheet)
 const css = SHEETS.filter(({ standalone: alone }) => alone !== true)
   .map(({ sheet }) => bodyOf(sheet))
   .filter((part) => part.trim().length > 0)

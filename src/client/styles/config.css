@@ -321,43 +321,7 @@
   opacity: 0.62;
 }
 
-/* The on / off control: a switch in DSH's own shape — the same track and thumb the settings
- * section's rows wear, stated here because that page stands outside the page root this sheet
- * covers (the same reason its pick and count box are drawn there twice). The checked track is the
- * theme's link ink, the one colour this panel uses for "in play". */
-.superworker-page .superworker-cfgswitch {
-  flex: none;
-  display: inline-flex;
-  width: 36px;
-  height: 20px;
-  padding: 2px;
-  border: 0;
-  border-radius: 999px;
-  corner-shape: round;
-  background: var(--dsw-alias-border-l3);
-  cursor: pointer;
-}
-
-.superworker-page .superworker-cfgswitch[aria-checked='true'] {
-  background: var(--dsw-alias-link);
-}
-
-.superworker-page .superworker-cfgswthumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--dsw-alias-label-primary);
-  transition: transform 120ms ease;
-}
-
-.superworker-page .superworker-cfgswitch[aria-checked='true'] .superworker-cfgswthumb {
-  transform: translateX(16px);
-}
-
-.superworker-page .superworker-cfgswitch:disabled {
-  cursor: not-allowed;
-}
+/* @controls switch root=.superworker-page switch=superworker-cfgswitch thumb=superworker-cfgswthumb */
 
 /* The starter-preset standing's line, above the project page's rows: one quiet reading of the
  * record, with — where the project states no explicit kit setting — the one press that fills the
