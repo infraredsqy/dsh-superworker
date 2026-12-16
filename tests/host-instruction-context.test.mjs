@@ -329,7 +329,8 @@ test('a session working in a linked worktree carries its main tree\'s listing, n
   /* `fork` mode runs a node's work sessions in their own worktrees, and such a checkout carries the
    * record only as of the fork — the account stays in the main tree. The worktree here is made by git
    * itself, so the `.git` pointer the resolution reads is the one git really writes. */
-  const { main, holder, worktree } = await makeWorktreeRig('superworker-instruction-', 'wt')
+  const rig = await makeWorktreeRig('superworker-instruction-')
+  const { main, worktree } = rig
   try {
     await open(main).ledger.init()
     await say({ root: main }, 'a constraint that has to reach the worktree session')
@@ -350,8 +351,7 @@ test('a session working in a linked worktree carries its main tree\'s listing, n
       off()
     }
   } finally {
-    rmSync(holder, { recursive: true, force: true })
-    rmSync(main, { recursive: true, force: true })
+    rig.cleanup()
   }
 })
 

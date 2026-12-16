@@ -326,7 +326,8 @@ test('A linked worktree checkout: the record-reading doors land on the main tree
    * home or a short (8.3) name puts in front of this half, and it is the only way on this machine to
    * tell "the opener canonicalises" from "the opener took the letters it was handed". */
   const checkoutAlias = join(tmpdir(), `superworker-parity-checkout-alias-${process.pid}-${Math.random().toString(16).slice(2)}`)
-  const { main, holder, worktree } = await makeWorktreeRig('superworker-parity-')
+  const rig = await makeWorktreeRig('superworker-parity-')
+  const { main, worktree } = rig
   try {
     await open(main).ledger.init()
     const said = await answer(['instruction', 'add', '--scope', 'global', '--text', 'a constraint a worktree session must carry'], {
@@ -406,13 +407,11 @@ test('A linked worktree checkout: the record-reading doors land on the main tree
       assert.ok(aliasAgents.created[0].options.meta.cwd !== checkoutAlias, 'this reading needs the two spellings to differ')
     } finally {
       rmSync(checkoutAlias, { recursive: true, force: true })
-      rmSync(holder, { recursive: true, force: true })
-      rmSync(main, { recursive: true, force: true })
+      rig.cleanup()
     }
   } finally {
     rmSync(checkoutAlias, { recursive: true, force: true })
-    rmSync(holder, { recursive: true, force: true })
-    rmSync(main, { recursive: true, force: true })
+    rig.cleanup()
   }
 })
 
@@ -427,7 +426,8 @@ test('A linked worktree checkout: the record-reading doors land on the main tree
  * alone.
  */
 test('The panel reads the record the injection reads: one linked worktree session, two doors, one root', async () => {
-  const { main, holder, worktree } = await makeWorktreeRig('superworker-parity-panel-')
+  const rig = await makeWorktreeRig('superworker-parity-panel-')
+  const { main, worktree } = rig
   try {
     await open(main).ledger.init()
     const said = await answer(['instruction', 'add', '--scope', 'global', '--text', 'a constraint only the main tree holds'], {
@@ -455,8 +455,7 @@ test('The panel reads the record the injection reads: one linked worktree sessio
     )
     assert.ok(!existsSync(join(worktree, '.superworker')), 'the worktree grew a record of its own, so the parity above proves nothing')
   } finally {
-    rmSync(holder, { recursive: true, force: true })
-    rmSync(main, { recursive: true, force: true })
+    rig.cleanup()
   }
 })
 
@@ -469,7 +468,8 @@ test('The panel reads the record the injection reads: one linked worktree sessio
  * else would show a dispatched cell as re-dispatchable and a working session as gone.
  */
 test('The frame\'s session side reads the checkout, its records the main tree: one linked worktree, two trees', async () => {
-  const { main, holder, worktree } = await makeWorktreeRig('superworker-parity-sess-')
+  const rig = await makeWorktreeRig('superworker-parity-sess-')
+  const { main, worktree } = rig
   try {
     await open(main).ledger.init()
     /* An instruction account on the main tree: the records half's cell needs a source that is
@@ -539,8 +539,7 @@ test('The frame\'s session side reads the checkout, its records the main tree: o
     assert.ok(!seen.some((line) => line.startsWith(`${recordRoot} :: .superworker/signals`)), 'the session side\'s tickets were read off the main tree')
     assert.ok(!seen.some((line) => line.startsWith(`${worktree} :: .superworker/instructions.json`)), 'the records half was read off the checkout')
   } finally {
-    rmSync(holder, { recursive: true, force: true })
-    rmSync(main, { recursive: true, force: true })
+    rig.cleanup()
   }
 })
 

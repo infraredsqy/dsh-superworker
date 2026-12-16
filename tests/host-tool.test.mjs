@@ -236,7 +236,8 @@ test('A session working in a linked worktree reads the record where it is: the m
    * itself, so the `.git` pointer the resolution reads is the one git really writes. The gate has to
    * resolve that pointer before looking, exactly as the assembly layer's record gate does; asked of
    * the raw session root it answered "no" for every worktree session, and the tool never woke. */
-  const { main, holder, worktree } = await makeWorktreeRig('superworker-tool-', 'wt')
+  const rig = await makeWorktreeRig('superworker-tool-')
+  const { main, worktree } = rig
   try {
     assert.equal(existsSync(join(worktree, '.superworker')), false, 'the checkout carries no record of its own')
     assert.equal(statSync(join(worktree, '.git')).isFile(), true, 'git made this a linked worktree')
@@ -258,8 +259,7 @@ test('A session working in a linked worktree reads the record where it is: the m
     claimMessage(events, agent, { kind: 'user' }, 'carry on')
     assert.deepEqual(stepToolsOf(ctx, agent), [TOOL_NAME], 'so the worktree session gets the tool the main tree earns')
   } finally {
-    rmSync(holder, { recursive: true, force: true })
-    rmSync(main, { recursive: true, force: true })
+    rig.cleanup()
   }
 })
 
