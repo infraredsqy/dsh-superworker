@@ -176,14 +176,20 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 0 26px;
 }
 
-/* Embedded global settings fills the resizable column so its right edge aligns with the scope band. */
+/* Embedded global settings fills the resizable column so its right edge aligns with the scope band,
+ * with 6px inline padding so `.superworker-settings-mod-head`'s `margin: 0 -6px` does not overflow. */
 .superworker-page .superworker-cfgpage > * {
   max-width: none;
+}
+
+.superworker-page .superworker-cfgpage > .superworker-settings-page {
+  padding: 8px 6px;
 }
 
 /* ---- section heads -------------------------------------------------------------------------
