@@ -11,7 +11,7 @@ lands by review, and an answer may take a while.
 - **The package face.** The manifest's `files`, `exports`, `bin` and `engines`, together with the
   `prepack` chain that builds the engine product the command carries, are what the install route
   depends on; `tests/package-surface.test.mjs` holds them, and the browser half's built artifact is
-  held by `tests/client-render.slow.test.mjs`.
+  held by `tests/client-*.slow.test.mjs`.
 - **A new behaviour needs a case, not a pin on the copy.** The wording and the layout move too often
   to hold in a test; the readings that need a real `.superworker/` are walked by hand on the list in
   [docs/publish.md](docs/publish.md).
