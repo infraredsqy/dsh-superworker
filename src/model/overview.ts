@@ -73,7 +73,9 @@
  * judgement packet (`overview/judgement.ts`) each stand in their own module
  * under `overview/`, and what they export for each other stays off this entry's
  * surface: the exports below are exactly the ones the drawing and the shell
- * have always read.
+ * have always read. The two bundles this reading passes down — the window
+ * builder's stock (`WindowContext`) and the verdict chain's own reading
+ * (`VerdictContext`) — are each assembled once here.
  */
 import { text } from './fields.ts'
 import type { OverviewInput, OverviewReading } from './overview/types.ts'
@@ -81,6 +83,7 @@ import { atOf, childLinksOf, derivedAll, derivedIn, foldsOnce, listedIds, rowIds
 import { cellOf, owedSessions, readJudgement, sessionsWhere } from './overview/judgement.ts'
 import { childSeatsOf, legIdsOf, legsOf, seatKindsOf, standingOf } from './overview/seats.ts'
 import { debtOf, factsOf, leftOf, movingOf, ownMovingOf, yieldingOf } from './overview/state.ts'
+import type { VerdictContext, VerdictSets } from './overview/state.ts'
 import type { WindowContext } from './overview/window.ts'
 import { windowFor } from './overview/window.ts'
 import { dispatchAnchorsOf } from './overview-fold.ts'
@@ -181,8 +184,9 @@ export function readOverview(input: OverviewInput): OverviewReading {
   const derived = derivedAll(input.events)
   const folded = foldsOnce(input.events)
   /* The snapshot's parent links, scanned once: the seats, the rail's order, the yield test and the
-     watch list all read this index instead of the rows' `parentId` again. */
+      watch list all read this index instead of the rows' `parentId` again. */
   const links = childLinksOf(rows)
+  const rowIds = rowIdsOf(order, links)
   const stock: WindowContext = {
     rows,
     links,
@@ -194,20 +198,32 @@ export function readOverview(input: OverviewInput): OverviewReading {
     derived,
     folded,
   }
+  /* The record's admissions for this reading, read once off the packet and packed one
+     structure: every set a verdict asks for comes from here, so no call site can hand one
+     reading's set to another's question. */
+  const sets: VerdictSets = {
+    held,
+    waiting,
+    delivered,
+    undelivered: new Set(owedSessions(judgement)),
+  }
+  /* The verdict chain's bundle, assembled once off this reading's own indexes:
+      the chain's helpers take it plus their own inputs, the way the window
+      builder takes its stock — and no call site can hand one window's reading
+      to another's question. */
+  const verdict: VerdictContext = { rows, links, rowIds, named, judgement, derived, sets }
   /* The leaving test is {@link leftOf}'s; the choice asks it of this reading's own sets. */
-  const left = (id: string): boolean => leftOf(id, delivered, waiting, rows)
-  const choice = mainIdOf(input, rows, order, held, left)
+  const left = (id: string): boolean => leftOf(id, verdict)
+  const choice = mainIdOf(input, rows, order, sets.held, left)
   const mainId = choice?.id
   const main = mainId === undefined ? undefined : rows[mainId]
-  const undelivered = new Set(owedSessions(judgement))
-  const rowIds = rowIdsOf(order, links)
-  const mainWindowDebt = mainId === undefined ? false : debtOf(mainId, held, judgement)
-  const { kids, movingLegs, ghosts } = seatKindsOf(mainId, rowIds, rows, links, named, undelivered, mainWindowDebt, judgement, derived)
-  const moving = movingOf(movingLegs, kids, named, order, rows)
+  const mainWindowDebt = mainId === undefined ? false : debtOf(mainId, verdict)
+  const { kids, movingLegs, ghosts } = seatKindsOf(mainId, verdict, mainWindowDebt)
+  const moving = movingOf(movingLegs, kids, verdict, order)
   const ownMoving = ownMovingOf(kids)
-  const standing = standingOf(ghosts, mainId, order, named, links, derived, moving)
+  const standing = standingOf(ghosts, mainId, order, verdict, moving)
   const self = text(input.ownSession)
-  const legIds = legIdsOf(rowIds, undelivered, named, judgement, rows, waiting, mainId, self)
+  const legIds = legIdsOf(verdict, mainId, self)
   const mainWindow = main === undefined || mainId === undefined
     ? null
     : {
@@ -215,17 +231,17 @@ export function readOverview(input: OverviewInput): OverviewReading {
       ...factsOf({
         cell: cellOf(judgement, mainId),
         settled: main.running !== true,
-        delivered: delivered.has(mainId),
+        delivered: verdict.sets.delivered.has(mainId),
         owed: mainWindowDebt,
         moving: ownMoving,
-        yielding: yieldingOf(mainId, rowIds, rows, links, named, derived),
+        yielding: yieldingOf(mainId, verdict),
         ending: derivedIn(derived, mainId).ending,
       }),
     }
   const anchors = dispatchAnchorsOf(mainId === undefined ? undefined : input.events?.[mainId])
-  const seats = childSeatsOf(kids, standing, named, rowIds, stock)
+  const seats = childSeatsOf(kids, standing, stock, verdict)
   const drawn = seats.slice(-WINDOW_CAP)
-  const legs = legsOf(legIds, named, rowIds, delivered, undelivered, stock)
+  const legs = legsOf(legIds, stock, verdict)
   /* The main's parented children, untruncated: the set the panel holds event windows open
       for. It is the raw admission universe — running seats, dead seats, ended children no seat
       keeps — deliberately wider than the drawn `children` (the five the cap kept), because each

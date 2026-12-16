@@ -15,6 +15,49 @@ import type { ChildLinks, SessionDerived } from './per-session.ts'
 import { derivedIn } from './per-session.ts'
 import type { OverviewEnding, OverviewSessionRow, OverviewWindow } from './types.ts'
 
+/**
+ * What the verdict chain reads, bundled once where the reading opens: the
+ * list's rows, the parent links, the rows the list knows, the sessions the
+ * record names, the record's packet with its per-reading admissions packed
+ * beside it ({@link VerdictSets}), and the per-session event index. Each of
+ * the chain's helpers takes this plus its own specific inputs — the same
+ * bundle-and-pass shape the window builder's `WindowContext` gives — so the
+ * same readables are never threaded one position at a time, where a call site
+ * can hand one window's reading to another's question.
+ */
+export interface VerdictContext {
+  readonly rows: Readonly<Record<string, OverviewSessionRow>>
+  /** The snapshot's parent links, scanned once by the reading and never re-read by a verdict. */
+  readonly links: ChildLinks
+  /** The rows the list knows, in the list's own order plus the parent-linked ones. */
+  readonly rowIds: readonly string[]
+  /** The sessions the record names as steps of the line; `undefined` when the caller says nothing about the pipeline. */
+  readonly named: ReadonlySet<string> | undefined
+  readonly judgement: OverviewJudgement | undefined
+  readonly derived: Readonly<Record<string, SessionDerived>>
+  /** The record's admissions for this reading, read once off the packet and packed. */
+  readonly sets: VerdictSets
+}
+
+/**
+ * The record's admissions for one reading, read once off the judgement packet:
+ * which conversations hold a cell (a line is on them), which wait at a person's
+ * gate, whose work the record calls handed in (the pipeline's own hand-in
+ * included), and whose work the record still owes. Packed one structure and
+ * carried on {@link VerdictContext}, so no helper re-derives a set and no call
+ * site can thread one reading's set where another's was asked.
+ */
+export interface VerdictSets {
+  /** A session holding a cell of the record's: a line is on that conversation. */
+  readonly held: ReadonlySet<string>
+  /** A session the packet calls waiting: a person is owed a word at its cell. */
+  readonly waiting: ReadonlySet<string>
+  /** A session whose work the record calls handed in, the pipeline's own hand-in included. */
+  readonly delivered: ReadonlySet<string>
+  /** A session whose work the record still owes. */
+  readonly undelivered: ReadonlySet<string>
+}
+
 /** Whether a conversation was cut off rather than closing its own turn: a readable ending that is not `completed`. */
 export function cutShortOf(ending: OverviewEnding | undefined): boolean {
   return ending !== undefined && ending.kind !== 'completed'
@@ -138,16 +181,16 @@ export function factsOf(input: {
 
 /* Whether this session owes work somebody was on: the record holding its cell, or the record's
    judgment that the claim outlived the session. */
-export function debtOf(id: string, held: ReadonlySet<string>, judgement: OverviewJudgement | undefined): boolean {
-  return held.has(id) || strandedOf(judgement, id)
+export function debtOf(id: string, ctx: VerdictContext): boolean {
+  return ctx.sets.held.has(id) || strandedOf(ctx.judgement, id)
 }
 
 /* Whether a session is a step of the line rather than a subagent of one: the record
     names it for a node. A step of the line is a **leg** — the rail's entries — and
     never a child of the window that happened to dispatch it, which is what keeps a
     pipeline's parallel nodes from standing beside each other on one stage. */
-export function isLegOf(id: string, named: ReadonlySet<string> | undefined): boolean {
-  return named !== undefined && named.has(id)
+export function isLegOf(id: string, ctx: VerdictContext): boolean {
+  return ctx.named !== undefined && ctx.named.has(id)
 }
 
 /**
@@ -155,8 +198,8 @@ export function isLegOf(id: string, named: ReadonlySet<string> | undefined): boo
  * conversation is not running — a gate is a stop, and a window still running is
  * being worked.
  */
-export function atGateOf(id: string, waiting: ReadonlySet<string>, rows: Readonly<Record<string, OverviewSessionRow>>): boolean {
-  return waiting.has(id) && rows[id]?.running !== true
+export function atGateOf(id: string, ctx: VerdictContext): boolean {
+  return ctx.sets.waiting.has(id) && ctx.rows[id]?.running !== true
 }
 
 /* Whether this step has **left the line**: the record delivered its work and no gate stands
@@ -164,13 +207,8 @@ export function atGateOf(id: string, waiting: ReadonlySet<string>, rows: Readonl
    somewhere else to be, that is not the stage's subject any more — the page the reader was
    reading is a finished step while the line it belongs to goes on. It is also the one
    replacement the drawing hands over rather than swaps (`overview.tsx`). */
-export function leftOf(
-  id: string,
-  delivered: ReadonlySet<string>,
-  waiting: ReadonlySet<string>,
-  rows: Readonly<Record<string, OverviewSessionRow>>,
-): boolean {
-  return delivered.has(id) && !atGateOf(id, waiting, rows)
+export function leftOf(id: string, ctx: VerdictContext): boolean {
+  return ctx.sets.delivered.has(id) && !atGateOf(id, ctx)
 }
 
 /* Whether this conversation is waiting on work of its own: a session it dispatched is still
@@ -183,19 +221,15 @@ export function leftOf(
     log cannot place it in that order is not read as owed an answer either. */
 export function yieldingOf(
   id: string,
-  rowIds: readonly string[],
-  rows: Readonly<Record<string, OverviewSessionRow>>,
-  links: ChildLinks,
-  named: ReadonlySet<string> | undefined,
-  derived: Readonly<Record<string, SessionDerived>>,
+  ctx: VerdictContext,
 ): boolean {
-  const spoken = derivedIn(derived, id).turnedAt
-  const mine = links.of.get(id)
+  const spoken = derivedIn(ctx.derived, id).turnedAt
+  const mine = ctx.links.of.get(id)
   if (mine === undefined) return false
-  for (const child of rowIds) {
-    if (child === id || isLegOf(child, named) || !mine.has(child)) continue
-    if (rows[child]?.running === true) return true
-    const ended = derivedIn(derived, child).turnedAt
+  for (const child of ctx.rowIds) {
+    if (child === id || isLegOf(child, ctx) || !mine.has(child)) continue
+    if (ctx.rows[child]?.running === true) return true
+    const ended = derivedIn(ctx.derived, child).turnedAt
     if (ended !== null && (spoken === null || ended >= spoken)) return true
   }
   return false
@@ -224,26 +258,23 @@ function ofThisLineOf(
   id: string,
   mainId: string | undefined,
   order: readonly string[],
-  named: ReadonlySet<string> | undefined,
-  links: ChildLinks,
+  ctx: VerdictContext,
 ): boolean {
-  const ofMain = mainId !== undefined && links.of.get(mainId)?.has(id) === true
-  return ofMain || (named === undefined ? order.includes(id) : named.has(id))
+  const ofMain = mainId !== undefined && ctx.links.of.get(mainId)?.has(id) === true
+  return ofMain || (ctx.named === undefined ? order.includes(id) : ctx.named.has(id))
 }
 
 export function supersededByOf(
   id: string,
   mainId: string | undefined,
   order: readonly string[],
-  named: ReadonlySet<string> | undefined,
-  links: ChildLinks,
-  derived: Readonly<Record<string, SessionDerived>>,
+  ctx: VerdictContext,
 ): boolean {
-  const end = derivedIn(derived, id).endedAt
+  const end = derivedIn(ctx.derived, id).endedAt
   if (end === null) return false
   for (const other of order) {
-    if (other === id || other === mainId || !ofThisLineOf(other, mainId, order, named, links)) continue
-    const start = derivedIn(derived, other).startedAt
+    if (other === id || other === mainId || !ofThisLineOf(other, mainId, order, ctx)) continue
+    const start = derivedIn(ctx.derived, other).startedAt
     if (start !== null && start.getTime() > end.getTime()) return true
   }
   return false
@@ -255,12 +286,11 @@ export function supersededByOf(
 export function movingOf(
   movingLegs: readonly string[],
   kids: readonly string[],
-  named: ReadonlySet<string> | undefined,
+  ctx: VerdictContext,
   order: readonly string[],
-  rows: Readonly<Record<string, OverviewSessionRow>>,
 ): boolean {
   return movingLegs.length > 0 || kids.length > 0
-    || (named === undefined ? order : [...named]).some((id) => rows[id]?.running === true)
+    || (ctx.named === undefined ? order : [...ctx.named]).some((id) => ctx.rows[id]?.running === true)
 }
 
 /* Whether **this** conversation has work of its own still running: the children it dispatched. That
@@ -282,12 +312,9 @@ export function ownMovingOf(kids: readonly string[]): boolean {
  */
 export function owesOf(
   id: string,
-  judgement: OverviewJudgement | undefined,
-  undelivered: ReadonlySet<string>,
-  rows: Readonly<Record<string, OverviewSessionRow>>,
-  waiting: ReadonlySet<string>,
+  ctx: VerdictContext,
 ): boolean {
-  return judgement === undefined
-    ? rows[id]?.running === true
-    : undelivered.has(id) || rows[id]?.running === true || atGateOf(id, waiting, rows)
+  return ctx.judgement === undefined
+    ? ctx.rows[id]?.running === true
+    : ctx.sets.undelivered.has(id) || ctx.rows[id]?.running === true || atGateOf(id, ctx)
 }

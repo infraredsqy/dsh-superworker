@@ -8,10 +8,9 @@
  * judgment (`state.ts`), so a conversation can never occupy the stage and the rail
  * at once, or wear two words on one page.
  */
-import type { OverviewJudgement } from './judgement.ts'
 import { cellOf, nodeIdOf } from './judgement.ts'
-import type { ChildLinks, SessionDerived } from './per-session.ts'
 import { derivedIn } from './per-session.ts'
+import type { VerdictContext } from './state.ts'
 import { barWordsOf, cutShortOf, factsOf, isLegOf, owesOf, supersededByOf, verdictOf, yieldingOf } from './state.ts'
 import type { OverviewLeg, OverviewSessionRow, OverviewWindow } from './types.ts'
 import type { WindowContext } from './window.ts'
@@ -33,15 +32,10 @@ import { windowFor } from './window.ts'
  */
 export function seatKindsOf(
   mainId: string | undefined,
-  rowIds: readonly string[],
-  rows: Readonly<Record<string, OverviewSessionRow>>,
-  links: ChildLinks,
-  named: ReadonlySet<string> | undefined,
-  undelivered: ReadonlySet<string>,
+  ctx: VerdictContext,
   mainWindowDebt: boolean,
-  judgement: OverviewJudgement | undefined,
-  derived: Readonly<Record<string, SessionDerived>>,
 ): { readonly kids: string[]; readonly movingLegs: string[]; readonly ghosts: string[] } {
+  const { rows, links, judgement, derived, rowIds, sets } = ctx
   const kids: string[] = []
   const movingLegs: string[] = []
   const ghosts: string[] = []
@@ -55,11 +49,11 @@ export function seatKindsOf(
       /* A ghost needs no parent link and no running bit — that is exactly what the dead leg lost — only
          the record's own word that the node is still on the table. */
       if (row.running !== true) {
-        if (undelivered.has(id)) ghosts.push(id)
+        if (sets.undelivered.has(id)) ghosts.push(id)
         else if (parentedByMain && mainWindowDebt && cutShortOf(derivedIn(derived, id).ending)) ghosts.push(id)
         continue
       }
-      if (isLegOf(id, named)) {
+      if (isLegOf(id, ctx)) {
         movingLegs.push(id)
         continue
       }
@@ -70,7 +64,7 @@ export function seatKindsOf(
       or disposed without ever reaching the roster. Its node's own title is enough to stand the seat, and
       the window has no rows because there are none to draw: the debt is the whole of what is known. A
       leg that went quiet while its conversation stayed on the list is the case above, not this one. */
-  for (const id of undelivered) {
+  for (const id of sets.undelivered) {
     if (id === mainId || rows[id] !== undefined) continue
     if (nodeIdOf(judgement, id) === undefined) continue
     ghosts.push(id)
@@ -86,13 +80,11 @@ export function standingOf(
   ghosts: readonly string[],
   mainId: string | undefined,
   order: readonly string[],
-  named: ReadonlySet<string> | undefined,
-  links: ChildLinks,
-  derived: Readonly<Record<string, SessionDerived>>,
+  ctx: VerdictContext,
   moving: boolean,
 ): readonly string[] {
   return ghosts.filter((id) =>
-    !supersededByOf(id, mainId, order, named, links, derived) && (isLegOf(id, named) || !moving)
+    !supersededByOf(id, mainId, order, ctx) && (isLegOf(id, ctx) || !moving)
   )
 }
 
@@ -116,16 +108,12 @@ export function standingOf(
  */
 function aStepOf(
   id: string,
-  named: ReadonlySet<string> | undefined,
-  judgement: OverviewJudgement | undefined,
-  undelivered: ReadonlySet<string>,
-  rows: Readonly<Record<string, OverviewSessionRow>>,
-  waiting: ReadonlySet<string>,
+  ctx: VerdictContext,
   mainId: string | undefined,
   self: string | undefined,
 ): boolean {
-  return isLegOf(id, named)
-    && (owesOf(id, judgement, undelivered, rows, waiting) || id === mainId || id === self)
+  return isLegOf(id, ctx)
+    && (owesOf(id, ctx) || id === mainId || id === self)
 }
 
 /**
@@ -136,24 +124,19 @@ function aStepOf(
  * about would be an answer to a question nobody asked.
  */
 export function legIdsOf(
-  rowIds: readonly string[],
-  undelivered: ReadonlySet<string>,
-  named: ReadonlySet<string> | undefined,
-  judgement: OverviewJudgement | undefined,
-  rows: Readonly<Record<string, OverviewSessionRow>>,
-  waiting: ReadonlySet<string>,
+  ctx: VerdictContext,
   mainId: string | undefined,
   self: string | undefined,
 ): readonly string[] {
   const legIds: string[] = []
-  for (const id of rowIds) {
-    if (!aStepOf(id, named, judgement, undelivered, rows, waiting, mainId, self) || legIds.includes(id)) continue
+  for (const id of ctx.rowIds) {
+    if (!aStepOf(id, ctx, mainId, self) || legIds.includes(id)) continue
     legIds.push(id)
   }
   /* A step the list has let go of altogether keeps its bar while the record owes the work: the debt is
       the whole of what is known about it, and the bar is the only place that debt can be read. */
-  for (const id of undelivered) {
-    if (legIds.includes(id) || !isLegOf(id, named)) continue
+  for (const id of ctx.sets.undelivered) {
+    if (legIds.includes(id) || !isLegOf(id, ctx)) continue
     legIds.push(id)
   }
   return legIds
@@ -165,18 +148,18 @@ export function legIdsOf(
 export function childSeatsOf(
   kids: readonly string[],
   standing: readonly string[],
-  named: ReadonlySet<string> | undefined,
-  rowIds: readonly string[],
   stock: WindowContext,
+  ctx: VerdictContext,
 ): OverviewWindow[] {
   const seats: OverviewWindow[] = []
+  /* The chain's reads go through the verdict context; the stock is the window builder's. */
   for (const id of kids) {
     const window = windowFor(id, stock)
     if (window.title === null && window.rows.length === 0) continue
     /* A seat that is still moving carries no state of its own: the gate, the delivery and the debt are
        verdicts about work at rest, and the main window is where those are read. The ending rides along
        all the same — it is a fact about the conversation, not about the work. */
-    const ending = derivedIn(stock.derived, id).ending
+    const ending = derivedIn(ctx.derived, id).ending
     seats.push(ending === undefined ? window : { ...window, ending })
   }
   /* The dead children stand after the moving seats. What one says is the thing the reader has to act
@@ -188,19 +171,19 @@ export function childSeatsOf(
       rounds keeps its window quietly, which is the truth about it; a **subagent** that closed its own
       turn is a hand-back, never a break (see the judgment's own words). */
   for (const id of standing) {
-    if (isLegOf(id, named)) continue
+    if (isLegOf(id, ctx)) continue
     const window = windowFor(id, stock)
     if (window.title === null && window.rows.length === 0) continue
     seats.push({
       ...window,
       ...factsOf({
-        cell: cellOf(stock.judgement, id),
+        cell: cellOf(ctx.judgement, id),
         settled: true,
         delivered: false,
         owed: true,
         moving: false,
-        yielding: yieldingOf(id, rowIds, stock.rows, stock.links, named, stock.derived),
-        ending: derivedIn(stock.derived, id).ending,
+        yielding: yieldingOf(id, ctx),
+        ending: derivedIn(ctx.derived, id).ending,
       }),
     })
   }
@@ -209,11 +192,8 @@ export function childSeatsOf(
 
 export function legsOf(
   legIds: readonly string[],
-  named: ReadonlySet<string> | undefined,
-  rowIds: readonly string[],
-  delivered: ReadonlySet<string>,
-  undelivered: ReadonlySet<string>,
   stock: WindowContext,
+  ctx: VerdictContext,
 ): OverviewLeg[] {
   return legIds.map((id): OverviewLeg => {
     const window = windowFor(id, stock)
@@ -224,7 +204,7 @@ export function legsOf(
       id,
       title: window.title,
       rows: window.rows.length,
-      readable: stock.rows[id] !== undefined,
+      readable: ctx.rows[id] !== undefined,
     }
     /* A bar says the two words a step can stand in and nothing else: a person's gate in the warn ink,
         a debt nobody is working in the break's. Both are the one judgment the window's own frame reads
@@ -234,17 +214,17 @@ export function legsOf(
         children are doing. That last input is read off the link index for this leg, the way the main
         window's is read off its own: a subagent another step dispatched is that step's business
         (what a debt's own motion means is `ownMovingOf`'s). */
-    const mine = stock.links.of.get(id)
+    const mine = ctx.links.of.get(id)
     const moving = mine !== undefined
-      && [...mine].some((child) => !isLegOf(child, named) && stock.rows[child]?.running === true)
+      && [...mine].some((child) => !isLegOf(child, ctx) && ctx.rows[child]?.running === true)
     const verdict = verdictOf({
-      cell: cellOf(stock.judgement, id),
-      settled: stock.rows[id]?.running !== true,
-      delivered: delivered.has(id),
-      owed: undelivered.has(id),
+      cell: cellOf(ctx.judgement, id),
+      settled: ctx.rows[id]?.running !== true,
+      delivered: ctx.sets.delivered.has(id),
+      owed: ctx.sets.undelivered.has(id),
       moving,
-      yielding: yieldingOf(id, rowIds, stock.rows, stock.links, named, stock.derived),
-      ending: derivedIn(stock.derived, id).ending,
+      yielding: yieldingOf(id, ctx),
+      ending: derivedIn(ctx.derived, id).ending,
     })
     return { ...leg, ...barWordsOf(verdict) }
   })
