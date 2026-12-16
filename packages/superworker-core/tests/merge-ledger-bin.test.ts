@@ -30,7 +30,12 @@ import { SLOW } from './helpers/slow';
  * process's streams is the other half of the same contract, and it needs a reader of its own.
  */
 
-vi.mock('../src/ledgermerge/driver', () => ({ runMergeDriver: vi.fn() }));
+// The driver itself is mocked so the assertion is about the shell, not about a merge; the usage
+// sentence is the shell's own output now, so the real constant is carried through untouched.
+vi.mock('../src/ledgermerge/driver', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/ledgermerge/driver')>();
+  return { ...actual, runMergeDriver: vi.fn() };
+});
 
 /** Thrown by the intercepted `process.exit`: the shell must never reach it. */
 class ExitCalled extends Error {

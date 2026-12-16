@@ -43,7 +43,7 @@ if (base === undefined || ours === undefined || theirs === undefined) {
   // The one line this shell writes itself: the driver's own default output stream is the process's,
   // and a usage refusal never reaches the driver at all. The arguments' naming is the merge
   // driver's one usage sentence (`USAGE_SENTENCE`), shared with the word face.
-  process.stderr.write(`sw-merge-ledger: git hands a merge driver four arguments${USAGE_SENTENCE}\n`);
+  process.stderr.write(`sw-merge-ledger: git hands a merge driver four arguments ${USAGE_SENTENCE}\n`);
   procWithExitCode.exitCode = 2;
 } else {
   procWithExitCode.exitCode = await runMergeDriver({

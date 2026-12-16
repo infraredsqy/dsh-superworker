@@ -1681,7 +1681,7 @@ export const mergeLedgerVerb = run("merge-ledger", async (call) => {
   const [base, ours, theirs, path] = (call.positionals ?? []).flatMap((words) => [...words]);
   if (base === undefined || ours === undefined || theirs === undefined) {
     return refuse(
-      `the merge driver takes four paths${USAGE_SENTENCE}`,
+      `the merge driver takes four paths ${USAGE_SENTENCE}`,
       EXIT.refused,
     );
   }
