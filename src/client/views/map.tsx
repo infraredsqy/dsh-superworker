@@ -26,16 +26,17 @@ import {
   place,
   rankedOf,
   rubberView,
+  wireStateOf,
   wirePathThrough,
   zoomAt,
   type Size,
   type View,
 } from './map-layout.ts'
 import { behindOf, lensNodesOf, lensRowsOf, type LensBase } from '../../model/index.ts'
-import { FaultChip, GateChip, OwnerTag, runningTitle, SourceChip, StrandedMark } from '../shared/marks.tsx'
+import { FaultChip, GateChip, OwnerTag, SourceChip, StateMark } from '../shared/marks.tsx'
 import { lineHover, lineName, nodeHover, nodeName } from '../shared/nodes.ts'
 import type { JumpTarget } from './spark-jump.ts'
-import { gateWord, momentTitle, stampOf } from '../shared/words.ts'
+import { cardStatusWord, momentTitle, stampOf } from '../shared/words.ts'
 import { LensControl } from '../shared/widgets.tsx'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
@@ -48,12 +49,13 @@ const SETTLE_MS = 240
 const PAN_SLOP = 4
 
 /**
- * The layers the drawing hosts for the reader's own use: the tool rail, the lens control, and an
- * open lens list whose rows are a list to scroll. A wheel, a press or a finger landing on one of
- * them belongs to that layer, not to the page under it — the list scrolls its rows and the camera
- * stays where it was.
+ * The layers the drawing hosts for the reader's own use: the tool rail, the lens control, an open
+ * lens list whose rows are a list to scroll, and the focused card's full-title readout, a plate of
+ * text the reader may select and scroll. A wheel, a press or a finger landing on one of them
+ * belongs to that layer, not to the page under it — the list scrolls its rows and the camera stays
+ * where it was.
  */
-const OWN_LAYER = '.superworker-tools, .superworker-lens'
+const OWN_LAYER = '.superworker-tools, .superworker-lens, .superworker-readout'
 
 function onOwnLayer(target: EventTarget | null): boolean {
   const element = target as Element | null
@@ -161,6 +163,9 @@ export function MapBody(props: {
     () => (props.project === null ? [] : lensNodesOf(props.project, props.lens, scope)),
     [props.project, props.lens, scope],
   )
+  /* The drawn cells by id, so a wire can ask its far end's reading: whether the work it feeds is
+   * in hand or not taken up yet is that cell's own fact. */
+  const readingById = React.useMemo(() => new Map(drawn.map((node) => [node.id, node])), [drawn])
   const edges = props.project?.graph.edges ?? []
   const head = React.useMemo(() => rankedOf(drawn)[0]?.id ?? null, [drawn])
   const lensRows = React.useMemo(() => (props.project === null ? [] : lensRowsOf(props.project)), [props.project])
@@ -560,6 +565,26 @@ export function MapBody(props: {
   }
 
   const lod = lodOf(camera.s)
+  /* The focused card's whole title, read as page content while the camera stands close enough to
+   * read at all: the dot tier is the drawing with every word gone, and a plate of text would bring
+   * one back. No focused card, no plate. */
+  const focusNode = focusId === null || props.project === null ? null : (props.project.nodeById[focusId] ?? null)
+  const readoutShown = focusNode !== null && lod !== 'dot'
+  /* The drawn wires, each saying what its far end is doing: a running target in the running ink,
+   * an unstarted one in the promised dash, and — by the classifier's own order — never both. */
+  const wires = edges
+    .filter((edge) => placement.pos[edge.from] !== undefined && placement.pos[edge.to] !== undefined)
+    .map((edge) => {
+      const target = readingById.get(edge.to)
+      const state = target === undefined ? null : wireStateOf(target, props.relayFaults?.[edge.to] !== undefined)
+      return {
+        key: `${edge.from}:${edge.to}`,
+        className: `superworker-mwire${emphasis.lit.has(edge.from) && emphasis.lit.has(edge.to) ? ' is-lit' : ''}${state === 'live' ? ' is-live' : ''}${state === 'pending' ? ' is-pending' : ''}`,
+        from: edge.from,
+        to: edge.to,
+        d: wirePathThrough(placement.pos[edge.from] as { x: number; y: number }, placement.pos[edge.to] as { x: number; y: number }, placement.routes[`${edge.from}>${edge.to}`] ?? []),
+      }
+    })
   const canvasStyle: React.CSSProperties = {
     width: `${String(placement.width)}px`,
     height: `${String(placement.height)}px`,
@@ -579,7 +604,9 @@ export function MapBody(props: {
         role="region"
         aria-label={t('map.region.aria')}
         onPointerDown={(event) => {
-          pointerDown.current = true
+          /* The press claims the pointing only where it landed on the drawing: a press on one of
+           * the field's own layers is that layer's, not the page's. */
+          if (!onOwnLayer(event.target)) pointerDown.current = true
           onPointerDown(event)
         }}
         onKeyDown={(event) => { if (event.key === 'Tab') pointerDown.current = false }}
@@ -591,17 +618,15 @@ export function MapBody(props: {
         <div className="superworker-canvas" style={canvasStyle}>
           <svg className="superworker-wires" width={placement.width} height={placement.height} aria-hidden="true">
             <g>
-              {edges
-                .filter((edge) => placement.pos[edge.from] !== undefined && placement.pos[edge.to] !== undefined)
-                .map((edge) => (
-                  <path
-                    key={`${edge.from}:${edge.to}`}
-                    className={`superworker-mwire${emphasis.lit.has(edge.from) && emphasis.lit.has(edge.to) ? ' is-lit' : ''}`}
-                    data-from={edge.from}
-                    data-to={edge.to}
-                    d={wirePathThrough(placement.pos[edge.from] as { x: number; y: number }, placement.pos[edge.to] as { x: number; y: number }, placement.routes[`${edge.from}>${edge.to}`] ?? [])}
-                  />
-                ))}
+              {wires.map((wire) => (
+                <path
+                  key={wire.key}
+                  className={wire.className}
+                  data-from={wire.from}
+                  data-to={wire.to}
+                  d={wire.d}
+                />
+              ))}
             </g>
           </svg>
           <div className="superworker-mnodes">
@@ -712,6 +737,17 @@ export function MapBody(props: {
             </svg>
           </button>
         </div>
+
+        <div className="superworker-readout" hidden={!readoutShown} aria-live="polite">
+          {readoutShown && focusNode !== null ? (
+            <>
+              <span className="superworker-readout-label">{t('map.readout.label')}</span>
+              {/* The card's own text, once more at reading size — the same string the card prints,
+                  not a second copy of it anywhere. */}
+              <p className="superworker-readout-title">{nodeName(focusNode)}</p>
+            </>
+          ) : null}
+        </div>
       </div>
     </div>
   )
@@ -731,8 +767,10 @@ function keyboardFocused(element: Element): boolean {
 }
 
 /**
- * One card: its title, then the row that says which lines it belongs to and when, with the running
- * ring leading that row on the one card that is in hand.
+ * One card: the state mark in its own column, then the title, then the row that says which lines
+ * it belongs to, what it is waiting on and when — the mark's column spans title and foot, so
+ * every state has its place on the left and the foot says it in words, once, in the order the
+ * record's readings rank them.
  *
  * A card carries two readings at once and they must not borrow each other's paint: the frame says
  * what state the cell is in, the ground and the title's ink say whether this is the card the reader
@@ -785,6 +823,11 @@ function Card(props: {
   /* The record's past, said one step down — but never for a stranded claim: a round that is out with
    * nothing moving it is the one thing on this page that wants a person more than the day does. */
   const behind = props.behind && !dead
+  /* The foot's one status word, picked once from the readings by the rank the page states: a
+   * person's gate, then a relay fault, then the stranded claim, then a checkpoint the line has not
+   * reached yet, and only then what an unstarted cell is to the lines around it. The mark's column
+   * carries the shapes beside it, so the word the foot says never has to say everything. */
+  const status = cardStatusWord(t, node, props.fault, props.dead)
   return (
     <button
       type="button"
@@ -811,17 +854,14 @@ function Card(props: {
       } : undefined}
       onBlur={hand ? () => props.onSpotCycle(null) : undefined}
     >
+      {/* The state's own column: the real drawing for whatever this cell is — the ring in hand,
+          the stranded claim's failed ring, the pause at a gate, the dashed circle not started, the
+          delivered check — the same shared mark every view wears. */}
+      <span className="superworker-mmark">
+        <StateMark node={node} at={props.at} dead={props.dead} />
+      </span>
       <span className="superworker-mtitle">{nodeName(node)}</span>
       <span className="superworker-mmeta">
-        {/* The mark leads the row: a round in hand wears the ring, and one whose session is gone
-            wears the stranded × in its place — the same slot, the same reading. The lines' ids
-            follow in the model's order (`ownersOf`); a card no line owns renders no id at all. The
-            source word beside them is a reading, not a control. */}
-        {node.running
-          ? (dead
-            ? <StrandedMark cycleId={props.dead} nodeId={node.id} />
-            : <span className="superworker-state is-run" title={runningTitle(t, node)} />)
-          : null}
         {/* The owners tag carries the pointer's hand here: resting on it holds the spotlight on the
             line it names, a press on it picks that line — the same answer the lens list's row gives.
             The keyboard's hand is the card itself (a button may hold no focusable descendant), but
@@ -837,20 +877,18 @@ function Card(props: {
             onPick={(cycle) => props.onPickCycle(cycle)}
           />
         ) : null}
-        {/* The cell's source, its relay fault and its gate word are the shared chips (`marks.tsx`):
-            the same quiet word the list's row wears, in the same slot's family. The meta row is the
-            full tier's reading — the dot and mid tiers hide the whole row, so the tags ride their
-            existing rules and no card grows. */}
-        <SourceChip node={node} />
-        <FaultChip fault={props.fault} at={props.at} />
-        {/* The gate's word sits loud where the gate stands. A checkpoint the line has not reached
-            yet (`checkpointAhead`: the model's judgment, not re-made here) says its one word in the
-            same slot, quiet — a promise, not a wait. The time reading is how long ago the moment
-            this card speaks of happened, and which transition it was: the model's own pair, said by
+        {/* The cell's source, then the one status word, then the moment against the right edge:
+            the shared chips (`marks.tsx`) — the same quiet word the list's row wears — and the
+            status slot's own kinds beside them. The time reading is how long ago the moment this
+            card speaks of happened, and which transition it was: the model's own pair, said by
             `stampOf` — the same answer the list's rows print, verbatim. */}
-        {node.gate !== null
-          ? <GateChip word={gateWord(t, node.gate)} />
-          : node.checkpointAhead ? <GateChip word={t('gate.checkpoint')} quiet /> : null}
+        <SourceChip node={node} />
+        {status === null ? null
+          : status.kind === 'gate' ? <GateChip word={status.word} />
+            : status.kind === 'checkpoint' ? <GateChip word={status.word} quiet />
+              : status.kind === 'stranded' ? <span className="superworker-mtag is-fault">{status.word}</span>
+                : status.kind === 'readiness' ? <span className="superworker-mstateword">{status.word}</span>
+                  : props.fault !== undefined ? <FaultChip fault={props.fault} at={props.at} /> : null}
         <span className="superworker-mtime superworker-num">{moment === null ? '' : stampOf(t, node, props.at)}</span>
       </span>
     </button>

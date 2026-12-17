@@ -86,20 +86,38 @@
   overflow: visible;
 }
 
-/* One wire: 1px on screen, always (it narrows with the scale inside the canvas and `vector-effect`
- * pins it back to one pixel). A wire is a relation the reader resolves between two cards, so it
- * stands on the l3 step: the l2 hairline is where a relation stops reading on the light palette,
- * whose ground is white and whose every layer is white again. */
+/* One wire: 1.4px on screen, always (it narrows with the scale inside the canvas and `vector-effect`
+ * pins it back). A wire is a relation the reader resolves between two cards, so it stands on the l3
+ * step: the l2 hairline is where a relation stops reading on the light palette, whose ground is white
+ * and whose every layer is white again. */
 .superworker-page .superworker-mwire {
   fill: none;
   stroke: var(--dsw-alias-border-l3);
-  stroke-width: 1;
+  stroke-width: 1.4;
   vector-effect: non-scaling-stroke;
 }
 
-/* Both ends lit: this wire belongs to the chain being read, so it takes ink. */
+/* Both ends lit: this wire belongs to the chain being read, so it takes ink, and the reading's
+ * chain is drawn a step heavier than the drawing's base relation. */
 .superworker-page .superworker-mwire.is-lit {
   stroke: var(--dsw-alias-border-l4);
+  stroke-width: 1.9;
+  opacity: 1;
+}
+
+/* The wire into a cell in hand: the running ink, carried at a quiet opacity so a page of running
+ * work does not out-shout the card it leads to. The classifier (map-layout) lets a target wear
+ * `live` or `pending`, never both. */
+.superworker-page .superworker-mwire.is-live {
+  stroke: var(--superworker-state-run);
+  opacity: 0.72;
+}
+
+/* The wire into a cell nothing has taken up yet: the relation is real but the work is not, so the
+ * line promises rather than delivers — the dash, at its own quiet step. */
+.superworker-page .superworker-mwire.is-pending {
+  stroke-dasharray: 4 6;
+  opacity: 0.68;
 }
 
 /* ---- One card ------------------------------------------------------------
@@ -111,19 +129,31 @@
  * hand wears the link colour whoever is reading the page.
  *
  * The one state the frame cannot say is motion: the card in hand leads its foot row with the running
- * ring, the same drawing a detail row wears.
- *
- * The frame scales with the drawing (1.6px in canvas pixels) but never falls below 0.9px on screen:
- * at the overview it becomes a hairline that still circles every card, and zoomed in it does not grow
- * until it swallows half the box. */
+ * ring in the state column the grid gives every state — gate, stranded, not-started, delivered —
+ * so no state has to borrow the foot row to be seen. */
 .superworker-page .superworker-mnode {
+  /* The card's own design, stated once: the state column's width, the two gaps, the paddings, and
+     the type tiers of the title, the foot and the moment. */
+  --map-mark: 20px;
+  --map-gap-x: 11px;
+  --map-gap-y: 6px;
+  --map-pad-y: 14px;
+  --map-pad-x: 16px;
+  --map-title-size: 16px;
+  --map-title-line: 23px;
+  --map-foot-size: 13px;
+  --map-foot-line: 18px;
+  --map-time-size: 12px;
+
   position: absolute;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  display: grid;
+  grid-template-columns: var(--map-mark) minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  column-gap: var(--map-gap-x);
+  row-gap: var(--map-gap-y);
   width: var(--card-w);
   height: var(--card-h);
-  padding: 13px 17px;
+  padding: var(--map-pad-y) var(--map-pad-x);
   overflow: hidden;
   font-family: var(--dsw-font-family);
   text-align: left;
@@ -132,10 +162,8 @@
      default is the hairline itself (a cell no state has claimed yet). */
   --state-edge: var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
-  border-style: solid;
-  border-width: clamp(calc(0.9px / var(--s, 1)), 1.6px, calc(2.4px / var(--s, 1)));
-  border-color: var(--state-edge);
-  border-radius: var(--dsw-radius-md);
+  border: 1px solid var(--state-edge);
+  border-radius: var(--superworker-map-card-radius);
   /* The anchor is the centre: when the scale changes, this card's centre does not move. */
   transform: translate(-50%, -50%);
   cursor: pointer;
@@ -201,6 +229,18 @@
   box-shadow: var(--dsw-elevation-panel);
 }
 
+/* A lit card stands a step above its neighbours, and the card the reader pressed above those —
+ * the press's outline rides the frame's own corner, never the card's box. */
+.superworker-page .superworker-mnode.is-lit {
+  z-index: 1;
+}
+
+.superworker-page .superworker-mnode.is-focused {
+  outline: 1.5px solid color-mix(in srgb, var(--superworker-ink-1) 55%, transparent);
+  outline-offset: 3px;
+  z-index: 3;
+}
+
 .superworker-page .superworker-mnode.is-gate.is-lit {
   background: var(--superworker-gate-ground);
 }
@@ -232,50 +272,107 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* Two lines: the title, and the row of the line's id, the mark and the moment. The title leads —
- * every card's first line is its title, so a card that belongs to no line is not a line shorter than
- * its neighbours, and the row under it sits at the card's foot whatever the title's length.
+/* Three rows of one reading: the state's column on the left, the title over the foot on the right.
  *
  * The title is the reading ink at every rank. A card stands on this page because someone is being
  * asked about it, and a page that prints its subjects in the caption's grey has said nothing; the one
- * step down belongs to the record's past, and to the future under a picked line. */
+ * step down belongs to the record's past, and to the future under a picked line. Two lines, then the
+ * ellipsis — the whole text stays on the card's hover and its accessible name, and on the focused
+ * card's readout below. */
+.superworker-page .superworker-mmark {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  align-self: start;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--map-mark);
+  height: var(--map-mark);
+  margin-top: 1px;
+}
+
+/* The shared state drawing (tokens.css) rides the column's box, so the card's states are the same
+ * drawing one size up — the ring, the pause, the dashed circle and the check scale with the box;
+ * their glyphs keep the drawing's own measure. */
+.superworker-page .superworker-mmark .superworker-state {
+  width: var(--map-mark);
+  height: var(--map-mark);
+}
+
 .superworker-page .superworker-mtitle {
-  flex: none;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  font-size: 18px;
+  font-size: var(--map-title-size);
   font-weight: 500;
-  line-height: 26px;
+  line-height: var(--map-title-line);
   color: var(--dsw-alias-label-primary);
   text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .superworker-page .superworker-mnode.is-behind:not(.is-lit) .superworker-mtitle {
   color: var(--dsw-alias-label-secondary);
 }
 
-/* The card's foot: the running ring first when this card is in hand, then the line's id when there
- * is one, then whatever the cell is waiting for, and the moment against the right edge. The ring
- * takes a column of its own, so the one card that is running carries its id one step right of its
- * neighbours'. `margin-top: auto` pins the row to the foot of the box. */
+/* The card's foot: the lines' ids when there are any, then the source, then the one status word,
+ * and the moment against the right edge. `margin-*: auto` are the grid's — the foot takes the row
+ * the title leaves, pinned to the card's own foot whatever the title did above it. */
 .superworker-page .superworker-mmeta {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: end;
   display: flex;
-  flex: none;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   overflow: hidden;
-  margin-top: auto;
-  font-size: 11px;
-  line-height: 15px;
+  font-size: var(--map-foot-size);
+  line-height: var(--map-foot-line);
+  color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
 }
 
-/* The moment stays the quietest reading on the card, but at the tertiary step rather than the
- * caption's: the caption alias is 2.1:1 on the light palette and falls to about the same on the dark
- * one, which is a 10px word drawn rather than read. */
+/* The foot's shared chips (tokens.css) take the foot's own tier, and the ids the lines own are the
+ * one item allowed to shrink: a card many lines color in yields its ids before it yields the status
+ * or the moment, which keep their places against the right edge. */
+.superworker-page .superworker-mmeta .superworker-mtag {
+  font-size: var(--map-foot-size);
+  line-height: var(--map-foot-line);
+}
+
+.superworker-page .superworker-mmeta .superworker-mowner {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.superworker-page .superworker-mmeta .superworker-gate,
+.superworker-page .superworker-mmeta .superworker-mtag.is-fault {
+  flex: none;
+}
+
+/* The one status word the foot says for an unstarted cell: ready, or what it still owes. */
+.superworker-page .superworker-mstateword {
+  flex: none;
+  font-size: var(--map-foot-size);
+  line-height: var(--map-foot-line);
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+/* The moment stays the quietest reading on the card, at the tertiary step, at its own smaller tier —
+ * a clock, read as a clock. */
 .superworker-page .superworker-mtime {
+  flex: none;
   margin-left: auto;
-  font-size: 10px;
+  font-size: var(--map-time-size);
+  line-height: var(--map-foot-line);
   color: var(--dsw-alias-label-tertiary);
 }
 
@@ -285,22 +382,37 @@
  * frames are still there, only the words leave. Scaled below the size at which a title reads, what
  * remains is the frame and the ground — and the ground is the state itself.
  *
- * The middle tier keeps the title alone, centred in the box: a single line pinned to the top of the
- * box reads as the top of something that was cut off. */
+ * The middle tier keeps the whole card's shape — the state column, the title, the foot — and gives
+ * up only the moment: from here the card reads as the card it is, just further away. */
 
-.superworker-page .superworker-field.is-lod-dot .superworker-mtag,
+.superworker-page .superworker-field.is-lod-dot .superworker-mmark,
 .superworker-page .superworker-field.is-lod-dot .superworker-mtitle,
 .superworker-page .superworker-field.is-lod-dot .superworker-mmeta {
   display: none;
 }
 
-.superworker-page .superworker-field.is-lod-mid .superworker-mnode {
-  justify-content: center;
+.superworker-page .superworker-field.is-lod-dot .superworker-mnode::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--state-edge);
+  opacity: 0.16;
+  pointer-events: none;
 }
 
-.superworker-page .superworker-field.is-lod-mid .superworker-mtag,
-.superworker-page .superworker-field.is-lod-mid .superworker-mmeta {
+.superworker-page .superworker-field.is-lod-mid .superworker-mtime {
   display: none;
+}
+
+/* The foot's words take a step up on this tier, so they hold their own against the title at the
+ * scales between a reading and a dot; the moment is gone, and the chips ride with the foot. */
+.superworker-page .superworker-field.is-lod-mid .superworker-mmeta {
+  font-size: 15px;
+}
+
+.superworker-page .superworker-field.is-lod-mid .superworker-mmeta .superworker-mtag {
+  font-size: 14px;
 }
 
 /* ---- The lens control, at the field's own top-left corner -----------------
@@ -360,4 +472,55 @@
   stroke-width: 1.4;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* ---- The focused card's whole title ---------------------------------------
+ *
+ * A card's two lines shorten a long title, and a reader who wants all of it should not have to
+ * guess the rest: the focused card's whole title is read again, at reading size, on a plate at the
+ * field's own foot-right corner — page content, selectable and copyable, not a hover and not a
+ * dialog. It asks for no focus of its own, and it is the drawing's own layer: a wheel, a press or
+ * a finger landing on it belongs to the plate, so dragging or rolling on it never moves the map
+ * (the map body's own gesture gate reads the same class it wears).
+ *
+ * The plate is the theme's soft material standing over the drawing — the elevation carries its
+ * hairline — and it caps itself at the viewport's own measures, so a long title scrolls inside the
+ * plate and a narrow field still keeps the plate clear of the lens at the top-left and the tools at
+ * the top-right. The dot tier is the drawing with every word gone; no plate there, and none without
+ * a focused card either. */
+.superworker-page .superworker-readout {
+  position: absolute;
+  right: var(--superworker-corner);
+  bottom: var(--superworker-corner);
+  z-index: 4;
+  max-width: min(560px, 62%);
+  max-height: 40%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 9px 11px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: var(--dsw-elevation-panel);
+  color: var(--dsw-alias-label-primary);
+  cursor: text;
+  user-select: text;
+}
+
+/* The label is the plate's caption: the one word that says what the text under it is. */
+.superworker-page .superworker-readout-label {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 10px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The title itself, at the foot's reading tier, wrapping anywhere a long unbroken string needs. */
+.superworker-page .superworker-readout-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }

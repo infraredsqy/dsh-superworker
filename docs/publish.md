@@ -209,7 +209,7 @@ frequently; run a quick visual smoke pass against a live `.superworker/` workspa
 
 - **Themes, contrast & layout**: light and dark themes render cleanly with readable contrast, no clipped nameplates or overflowing row titles, and intact responsive layout.
 - **Navigation & localization**: header workspace selector, tab row, `More` overflow menu (pin/unpin/reorder survives reload), Settings gear toggle, and `zh`/`en` locale switching all work without console errors.
-- **Overview & Board drawings**: Overview switches between Full and Compact (persisted across reload) with smooth row animations; Board switches cleanly between Map (pan/zoom, lens switching, line spotlight & scoping), Achievements, and Detail list.
+- **Overview & Board drawings**: Overview switches between Full and Compact (persisted across reload) with smooth row animations; Board switches cleanly between Map (pan/zoom, lens switching, line spotlight & scoping, and the focused card's full-title readout, whose dragging and scrolling must not move the map), Achievements, and Detail list.
 - **Interactive writes & disk persistence**: Spark Pool (park, mark done, set aside, lean/full toggle), Instructions (add, archive/delete, lean/full toggle), Settings (project/line scopes, plugin toggles, threshold overrides, starter-preset backfill), and the unassigned-cells consult action all persist to disk and survive reload.
 - **Record edge states**: verify clean fallback notices for a no-record workspace, an unreadable `.superworker/` directory, and a partial workspace (issues only or pipeline only).
 

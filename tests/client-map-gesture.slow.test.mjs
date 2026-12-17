@@ -140,14 +140,16 @@ test('a pinch pivots on the fingers wherever the field stands on the page', { sk
     const before = cameraOf(canvas)
     assert.ok(before.s > 0, 'the pane opened with no camera')
     /* The fingers' midpoint, and the ground of the drawing that stands under it, both in the page's
-     * coordinates — the one frame in which "under the fingers" means anything. */
-    const mid = { x: 494, y: 372 }
+     * coordinates — the one frame in which "under the fingers" means anything. The midpoint stands
+     * where the doubled camera's rest is inside the pan bounds: past it the pinch is exact but the
+     * rest is clamped, and this case reads the pivot, not the clamp. */
+    const mid = { x: 554, y: 372 }
     const under = (mid.x - fieldBox.left - before.tx) / before.s
 
     await mounted.act(async () => {
-      field.dispatchEvent(touchAt(mounted.window, 'touchstart', [[3, [394, 372]], [4, [594, 372]]]))
-      field.dispatchEvent(touchAt(mounted.window, 'touchmove', [[3, [294, 372]], [4, [694, 372]]]))
-      field.dispatchEvent(touchAt(mounted.window, 'touchend', [[3, [294, 372]], [4, [694, 372]]]))
+      field.dispatchEvent(touchAt(mounted.window, 'touchstart', [[3, [454, 372]], [4, [654, 372]]]))
+      field.dispatchEvent(touchAt(mounted.window, 'touchmove', [[3, [354, 372]], [4, [754, 372]]]))
+      field.dispatchEvent(touchAt(mounted.window, 'touchend', [[3, [354, 372]], [4, [754, 372]]]))
     })
     const after = cameraOf(canvas)
     assert.ok(after.s > before.s, `the spread did not zoom in: ${String(before.s)} → ${String(after.s)}`)

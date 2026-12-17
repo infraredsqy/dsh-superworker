@@ -469,6 +469,46 @@ export function relayFaultTitle(t: Translate, fault: RelayFaultReading, at: Date
     : t('relay.fault.title.bare', { label, count: fault.count })
 }
 
+/* ---- the map card's one status word --------------------------------------- */
+
+/**
+ * The word a map card's foot says about what the cell is waiting on, and which kind of reading it
+ * is — the view draws the kinds differently (the gate chip, the fault chips, a plain word), so the
+ * kind rides along with the word.
+ *
+ * One slot, one word, picked by the rank the facts themselves impose: a person's gate is the thing
+ * a reader must act on, a relay fault is the machine's break, a stranded claim is the session that
+ * vanished, a checkpoint the line has not reached yet is a promise rather than a wait, and an
+ * unstarted cell says which of the two kinds of "not yet" it is — ready for a line, or still owed
+ * its prerequisites. A cell in hand or delivered asks nobody to read its foot: the frame and the
+ * mark already say it, so the word is not drawn at all.
+ *
+ * Every word is a real reading's: the gate's kind, the fault's label, the stranded claim, the
+ * checkpoint, the readiness — judged by the model, spelled here once.
+ */
+export type CardStatusWord =
+  | { readonly kind: 'gate'; readonly word: string }
+  | { readonly kind: 'checkpoint'; readonly word: string }
+  | { readonly kind: 'stranded'; readonly word: string }
+  | { readonly kind: 'readiness'; readonly word: string }
+  | { readonly kind: 'fault' }
+
+export function cardStatusWord(
+  t: Translate,
+  node: NodeReading,
+  fault: RelayFaultReading | undefined,
+  dead: string | null,
+): CardStatusWord | null {
+  if (node.gate !== null) return { kind: 'gate', word: gateWord(t, node.gate) }
+  if (fault !== undefined) return { kind: 'fault' }
+  if (dead !== null && dead.length > 0) return { kind: 'stranded', word: t('state.stranded') }
+  if (node.checkpointAhead) return { kind: 'checkpoint', word: t('gate.checkpoint') }
+  if (node.state === 'todo' && !node.running) {
+    return { kind: 'readiness', word: t(node.ready ? 'state.ready' : 'state.next') }
+  }
+  return null
+}
+
 /* ---- The config page's own vocabulary ------------------------------------- */
 
 /**

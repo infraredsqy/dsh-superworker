@@ -49,6 +49,9 @@ export const en: Readonly<Record<WordKey, string>> = {
   'state.shelved': 'Waiting',
   'state.ready': 'Ready',
   'state.next': 'Entering next',
+  /* The stranded dispatch's one short word, for the slot where only a word fits — the whole
+   * remedy sentence stays at `cell.stranded`, where there is room to read it. */
+  'state.stranded': 'Stranded',
 
   /* ── The human gate ───────────────────────────────────────────────────────────────────────── */
   'gate.manual': 'Manual step',
@@ -222,6 +225,9 @@ export const en: Readonly<Record<WordKey, string>> = {
   'map.refresh.aria': 'Read the record again',
   'map.card.aria': 'Session for {node}',
   'map.card.go': 'press again to go to this session',
+  /* The focused card's full-title readout: a label on the plate of text that shows the whole
+   * title the card's own two lines may have shortened. */
+  'map.readout.label': 'Full title',
   /* The lens control at the field's top-left corner: the pill names the lens the page stands on
    * (recent / all / a line's own name), and opens into the two base lenses over the list of lines —
    * the live ones first, the delivered ones after, each with its cell count on the right. With a

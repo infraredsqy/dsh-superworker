@@ -18,8 +18,8 @@ import type { LensBase, NodeReading } from '../../model/index.ts'
 import { belongsTo, depthsOf, ownersOf, rankOf } from '../../model/index.ts'
 
 /** One card's box, in canvas pixels. */
-export const CARD_W = 380
-export const CARD_H = 96
+export const CARD_W = 360
+export const CARD_H = 104
 
 /** The space between two columns, and between two cards of one column. */
 export const COL_GAP = 110
@@ -50,14 +50,14 @@ export const CAP = 1000
  * is legible; above the second, the caption row is too. Below them the card keeps its box and its
  * frame, and the words leave — the same drawing, read from further away.
  */
-export const TITLE_AT = 0.62
-export const FULL_AT = 0.92
+export const TITLE_AT = 0.32
+export const FULL_AT = 0.69
 
 export const SCALE_MIN = 0.1
 export const SCALE_MAX = 2.4
 
-/** How close the camera stands to the focus: a card's title lands around 24px on screen. */
-export const FOCUS_SCALE = 1.2
+/** How close the camera stands to the focus: the card itself, at its own size. */
+export const FOCUS_SCALE = 1
 
 /** The margin kept around the focused card when the viewport is too small for it at {@link FOCUS_SCALE}. */
 const FOCUS_MARGIN = 48
@@ -708,6 +708,21 @@ export function emphasisOf(placement: Placement, focus: string | null, scope: st
   }
   if (focus !== null && placement.pos[focus] !== undefined) lit.add(focus)
   return { lit, ahead }
+}
+
+/**
+ * What a wire says about the work it feeds, from the target's own reading: a cell in hand is a
+ * running target, a cell nothing has taken up yet is an unstarted one, and anything else — a
+ * person's gate, a delivered cell, a relay fault — is neither, its wire staying the plain
+ * relation. The running question is asked first, so a target can never wear both readings at
+ * once: one wire, one word about its far end.
+ */
+export type WireState = 'live' | 'pending'
+
+export function wireStateOf(target: NodeReading, fault: boolean): WireState | null {
+  if (target.running) return 'live'
+  if (target.state === 'todo' && target.gate === null && !fault) return 'pending'
+  return null
 }
 
 /**

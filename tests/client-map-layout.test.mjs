@@ -14,6 +14,7 @@ import {
   CARD_H,
   CARD_W,
   COL_GAP,
+  FULL_AT,
   FOCUS_SCALE,
   ISLAND_GAP,
   PAD,
@@ -29,6 +30,7 @@ import {
   place,
   rankedOf,
   rubberView,
+  wireStateOf,
   wirePath,
   wirePathThrough,
   zoomAt,
@@ -575,7 +577,9 @@ test('focus view: the camera centers the cell itself, while the ring\'s middle s
     },
   })
   const placement = place({ nodes: reading.nodes, edges: reading.graph.edges })
-  const size = { w: 900, h: 980 }
+  /* A frame that would hold the whole drawing stands it whole (the branch above), so this case
+   * reads a frame the drawing cannot fit whole — the situation where the focus has to lead. */
+  const size = { w: 430, h: 980 }
   const view = focusView(size, placement, 'root')
   const at = placement.pos['root'].x * view.s + view.tx
   /* The ring is root and the three cards it feeds: its middle stands a whole column to the right. */
@@ -649,6 +653,36 @@ test('focus view: a viewport a hair wider than the drawing still stands the draw
 
 test('level of detail: a card at the title scale reads its words, so the tier maps by the named constant', () => {
   assert.equal(lodOf(TITLE_AT), 'mid')
+})
+
+test('the card\'s box and the semantic zoom\'s thresholds are the redesign\'s own parameters', () => {
+  assert.equal(CARD_W, 360, 'the card is 360 wide')
+  assert.equal(CARD_H, 104, 'and 104 high')
+  assert.equal(TITLE_AT, 0.32, 'titles appear past a third of the way in')
+  assert.equal(FULL_AT, 0.69, 'and the whole card past about seven tenths')
+  assert.equal(FOCUS_SCALE, 1, 'the focus stands at the card\'s own size')
+})
+
+/* ---- Wire states: what a wire says about the work it feeds ---------------- */
+
+test('wire states: a running target is live, an unstarted one is pending, never both', () => {
+  const reading = readingOf({
+    nodes: {
+      held: node(),
+      owed: node({ dependencies: ['held'] }),
+      gated: node({ mode: 'manual', status: 'todo' }),
+      delivered: node({ status: 'completed', completed_at: '2026-03-10T09:00:00.000Z' }),
+    },
+    cycles: [{ id: 'w', holding: [{ id: 'held', since: '2026-03-10T08:00:00.000Z' }] }],
+  })
+  const byId = new Map(reading.nodes.map((item) => [item.id, item]))
+
+  assert.equal(byId.get('held')?.running, true, 'the fixture holds one cell in hand')
+  assert.equal(wireStateOf(byId.get('held'), false), 'live', 'a cell in hand is a live target, its state notwithstanding')
+  assert.equal(wireStateOf(byId.get('owed'), false), 'pending', 'a cell nothing has taken up yet is a pending target')
+  assert.equal(wireStateOf(byId.get('gated'), false), null, 'a person\'s gate is neither: its wire keeps the plain relation')
+  assert.equal(wireStateOf(byId.get('delivered'), false), null, 'a delivered cell is neither')
+  assert.equal(wireStateOf(byId.get('owed'), true), null, 'a relay fault on the target takes the promise off its wire')
 })
 
 /* ---- The spotlight: a line pointed at, not picked ------------------------ */

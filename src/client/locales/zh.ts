@@ -60,6 +60,9 @@ export const zh = {
   'state.shelved': '等待处理',
   'state.ready': '可开工',
   'state.next': '即将进线',
+  /* The stranded dispatch's one short word, for the slot where only a word fits — the whole
+   * remedy sentence stays at `cell.stranded`, where there is room to read it. */
+  'state.stranded': '失联',
 
   /* ── The human gate ───────────────────────────────────────────────────────────────────────── */
   /* A gate's own kind says which of these it is; the shelved gate reads as the shelved state, so
@@ -262,6 +265,9 @@ export const zh = {
   'map.refresh.aria': '重新读一遍',
   'map.card.aria': '{node} 的会话',
   'map.card.go': '再按一下去这条会话',
+  /* The focused card's full-title readout: a label on the plate of text that shows the whole
+   * title the card's own two lines may have shortened. */
+  'map.readout.label': '完整标题',
   /* The lens overlay at the canvas's top-left corner: the pill says which lens the drawing stands
    * on (recent / all / a pipeline's name — the first two are the `map.lens.recent` and
    * `map.lens.all` strings below); opened, its upper half is the two base lenses and its lower

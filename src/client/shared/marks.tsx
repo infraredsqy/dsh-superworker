@@ -169,7 +169,9 @@ export function OwnerTag(props: {
   if (props.owners.length === 0) return null
   return (
     <span
-      className="superworker-mtag"
+      /* The `mowner` face is the map card's own hand: its foot lets the ids yield before the
+       * status and the moment, and no other view reads the class. */
+      className="superworker-mtag superworker-mowner"
       onMouseEnter={props.onSpot === undefined ? undefined : () => props.onSpot?.(props.owners[0] ?? null)}
       onMouseLeave={props.onSpot === undefined ? undefined : () => props.onSpot?.(null)}
       onClick={props.onPick === undefined
