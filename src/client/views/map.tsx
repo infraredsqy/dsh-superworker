@@ -10,7 +10,7 @@
  */
 import * as React from 'react'
 import type { NodeReading, ProjectReading, RelayFaultReading } from '../../model/index.ts'
-import { bucketOf, isAdrift, ownersOf } from '../../model/index.ts'
+import { bucketOf, deliveryOf, isAdrift, ownersOf } from '../../model/index.ts'
 import { useT } from '../seams/locale.ts'
 import type { Translate } from '../seams/locale.ts'
 import {
@@ -235,6 +235,15 @@ export function MapBody(props: {
     () => (props.project === null ? new Set<string>() : behindOf(props.project, scope)),
     [props.project, scope],
   )
+  /* The record's own ending, read once per reading off the record whole — never off the page the
+   * lens stands on: a camera that shows a part cannot end the record, so the judgment is the
+   * model's and this page only wears it. Dressing the drawing is all it does: no camera, no
+   * focus, no lens reading and no session entry is asked anything by it. */
+  const delivery = React.useMemo(
+    () => (props.project === null ? null : deliveryOf(props.project)),
+    [props.project],
+  )
+  const delivered = delivery?.whole === true
   /* The drawn cells' order, so every flowing delay is read off one stable rank: the same drawing
    * gives the same card and the same wire the same phase, however often it re-renders. */
   const nodeOrder = React.useMemo(() => new Map(drawn.map((node, index) => [node.id, index])), [drawn])
@@ -588,9 +597,12 @@ export function MapBody(props: {
     .map((edge) => {
       const target = readingById.get(edge.to)
       const state = target === undefined ? null : wireStateOf(target, props.relayFaults?.[edge.to] !== undefined)
+      /* A wire into a join: said in the delivered end state alone, where the roads' meeting point
+       * is one of the things the ending shows. */
+      const join = delivered && (delivery?.joins.has(edge.to) ?? false)
       return {
         key: `${edge.from}:${edge.to}`,
-        className: `superworker-mwire${emphasis.lit.has(edge.from) && emphasis.lit.has(edge.to) ? ' is-lit' : ''}${state === 'live' ? ' is-live' : ''}${state === 'pending' ? ' is-pending' : ''}`,
+        className: `superworker-mwire${emphasis.lit.has(edge.from) && emphasis.lit.has(edge.to) ? ' is-lit' : ''}${state === 'live' ? ' is-live' : ''}${state === 'pending' ? ' is-pending' : ''}${join ? ' to-join' : ''}`,
         from: edge.from,
         to: edge.to,
         live: state === 'live',
@@ -627,7 +639,7 @@ export function MapBody(props: {
 
   return (
     <div
-      className={`superworker-map${flow ? ' is-flow' : ' is-plain'}`}
+      className={`superworker-map${flow ? ' is-flow' : ' is-plain'}${delivered ? ' is-delivered' : ''}`}
       hidden={props.hidden}
       style={{ ['--card-w' as string]: `${String(CARD_W)}px`, ['--card-h' as string]: `${String(CARD_H)}px` }}
     >
@@ -713,6 +725,8 @@ export function MapBody(props: {
                     lit={emphasis.lit.has(node.id)}
                   ahead={emphasis.ahead.has(node.id)}
                   behind={behind.has(node.id)}
+                  latest={delivered && delivery?.latestId === node.id}
+                  join={delivered && delivery?.latestId !== node.id && (delivery?.joins.has(node.id) ?? false)}
                   focused={node.id === focusId}
                   go={props.go}
                   at={project.at}
@@ -855,6 +869,10 @@ function Card(props: {
   readonly ahead: boolean
   /** The record's past rather than its day: drawn, and not the page's subject. */
   readonly behind: boolean
+  /** The record's newest delivery, when the record whole is delivered: the one final anchor. */
+  readonly latest: boolean
+  /** Several prerequisites flow into this cell; said as a class only in the delivered end state, so the ordinary map reads no extra layer. */
+  readonly join: boolean
   readonly focused: boolean
   readonly go: NodeGo | null
   /** The moment the reading was taken: every stamp on this page is read against it. */
@@ -901,7 +919,7 @@ function Card(props: {
   return (
     <button
       type="button"
-      className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}`}
+      className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}${props.latest ? ' is-latest' : ''}${props.join ? ' is-join' : ''}`}
       data-id={node.id}
       style={{
         left: `${String(props.point.x)}px`,

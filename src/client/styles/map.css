@@ -430,6 +430,110 @@
   font-size: 14px;
 }
 
+/* ---- The delivered end state ----------------------------------------------
+ *
+ * When the record as a whole has come to rest — at least one cell, every cell completed with no
+ * person's gate standing on it — the drawing reads as what it now is: finished work and its one
+ * final anchor. The facts are the model's (`deliveryOf`); this sheet only dresses them, and the
+ * root wears them as `is-delivered`:
+ *
+ *   - a delivered card's frame quiets to the wire's own ink mixed into the card's ground, so a
+ *     page of green frames becomes one field of quiet edges, and the state marks still say
+ *     "delivered";
+ *   - a join — two distinct prerequisites flowing into one cell — takes the wire ink whole and
+ *     the tint of a hairline, so the roads' meeting point stands out of that field;
+ *   - the last actual delivery is the anchor: the delivered hue whole on its frame, a wash of it
+ *     on the ground, and the check seated on a disc of that hue — the prototype's
+ *     delivered-snapshot rules, where the anchor inherits the done card's own ink;
+ *   - a wire being read takes the delivered ink, and under the flow skin the ending speaks in its
+ *     own two inks: the joins in the merge, the last delivery in the finish.
+ *
+ * The emphasis rides the frame and the wash channels, so the day's own rules compose with it: a
+ * card behind the day keeps its quiet ground and title while the delivered frame and tint stand
+ * over them, and the wire-into-a-join reading changes no state a wire already carries (a
+ * delivered record has no live or pending target left). A card wearing a stranded claim keeps
+ * its red through all of it — a round out with nothing moving it wants a person more than the
+ * day's ending says. The end state is presentation only: it moves no camera, no focus, no lens,
+ * no gate reading and no session entry.
+ */
+
+.superworker-page .superworker-map.is-delivered .superworker-mnode.is-done:not(.is-dead) {
+  --state-edge: color-mix(in srgb, var(--dsw-alias-border-l3) 60%, var(--dsw-alias-bg-layer-1));
+}
+
+.superworker-page .superworker-map.is-delivered .superworker-mnode.is-join:not(.is-dead) {
+  --state-edge: var(--dsw-alias-border-l3);
+  --map-wash: var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-map.is-delivered .superworker-mnode.is-latest:not(.is-dead) {
+  /* The prototype's chain, kept: a delivered card's ink is the delivered hue, so the anchor's
+   * frame, wash and mark all read green — the map palette's own delivered token, whose light
+   * step is the palette's 3:1-corrected green. */
+  --state-edge: var(--superworker-map-state-done);
+  --map-wash: color-mix(in srgb, var(--superworker-map-state-done) 9%, transparent);
+}
+
+/* The check seated on its ink: cut out of the card's own ground and a step louder, so the anchor
+ * reads first even where the words have left — at the dot tier the frames and this disc are the
+ * whole hierarchy, and they hold it. */
+.superworker-page .superworker-map.is-delivered .superworker-mnode.is-latest:not(.is-dead) .superworker-mmark {
+  background: var(--superworker-map-state-done);
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.superworker-page .superworker-map.is-delivered .superworker-mnode.is-latest:not(.is-dead) .superworker-state.is-done {
+  color: var(--dsw-alias-bg-layer-1);
+}
+
+.superworker-page .superworker-map.is-delivered .superworker-mnode.is-latest:not(.is-dead) .superworker-mmark svg path {
+  stroke-width: 2.6;
+}
+
+.superworker-page .superworker-map.is-delivered .superworker-mwire.is-lit {
+  stroke: var(--superworker-map-state-done);
+}
+
+/* The flow skin speaks the ending in the token layer's own two words for exactly these roles. */
+.superworker-page .superworker-map.is-flow.is-delivered .superworker-mnode.is-done:not(.is-dead) {
+  --state-edge: color-mix(in srgb, var(--superworker-map-wire) 60%, var(--dsw-alias-bg-layer-1));
+}
+
+.superworker-page .superworker-map.is-flow.is-delivered .superworker-mnode.is-join:not(.is-dead) {
+  --state-edge: color-mix(in srgb, var(--superworker-map-merge) 65%, var(--superworker-map-wire));
+  --map-wash: color-mix(in srgb, var(--superworker-map-merge) 16%, transparent);
+}
+
+.superworker-page .superworker-map.is-flow.is-delivered .superworker-mnode.is-latest:not(.is-dead) {
+  --state-edge: var(--superworker-map-finish);
+  --map-wash: color-mix(in srgb, var(--superworker-map-finish) 19%, transparent);
+  background-image: linear-gradient(112deg, color-mix(in srgb, var(--superworker-map-finish) 19%, transparent), transparent 68%, color-mix(in srgb, var(--superworker-map-merge) 12%, transparent));
+  box-shadow: 0 0 32px color-mix(in srgb, var(--superworker-map-finish) 14%, transparent);
+}
+
+/* The anchor in the reader's hand keeps its elevation beside the halo, the way the running card
+ * already composes the two. */
+.superworker-page .superworker-map.is-flow.is-delivered .superworker-mnode.is-latest.is-lit {
+  box-shadow: var(--dsw-elevation-panel), 0 0 32px color-mix(in srgb, var(--superworker-map-finish) 14%, transparent);
+}
+
+.superworker-page .superworker-map.is-flow.is-delivered .superworker-mnode.is-latest:not(.is-dead) .superworker-mmark {
+  background: var(--superworker-map-finish);
+}
+
+.superworker-page .superworker-map.is-flow.is-delivered .superworker-mnode.is-latest:not(.is-dead) .superworker-msource {
+  color: var(--superworker-map-finish);
+}
+
+.superworker-page .superworker-map.is-flow.is-delivered .superworker-mwire.is-lit {
+  stroke: var(--superworker-map-finish);
+}
+
+.superworker-page .superworker-map.is-flow.is-delivered .superworker-mwire.to-join:not(.is-lit) {
+  stroke: color-mix(in srgb, var(--superworker-map-merge) 45%, var(--superworker-map-wire));
+}
+
 /* ---- The lens control, at the field's own top-left corner -----------------
  *
  * The shared control's face is `tokens.css`'s; this page owns only where it stands — the field's

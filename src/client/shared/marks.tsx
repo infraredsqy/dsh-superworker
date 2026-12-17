@@ -132,7 +132,7 @@ export function DepsChip(props: { readonly node: NodeReading }): React.ReactElem
 export function SourceChip(props: { readonly node: NodeReading }): React.ReactElement | null {
   const t = useT()
   if (props.node.insertedBy === undefined) return null
-  return <span className="superworker-mtag">{sourceWord(t, props.node.insertedBy)}</span>
+  return <span className="superworker-mtag superworker-msource">{sourceWord(t, props.node.insertedBy)}</span>
 }
 
 /**
