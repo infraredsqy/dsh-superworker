@@ -2,11 +2,12 @@
  * the gesture; two fingers pinch — the camera scales around the midpoint and rides its travel.
  *
  * Rendered from the built panel, then the map pane is opened and the field and the canvas are read
- * off it: this is the map's touch road, and it is judged by two readings only — the move is
+ * off it: this is the map's touch road, and it is judged by small readings only — the move is
  * prevented (an unprevented move is the browser handing the finger to its own scroll or page zoom,
- * which is how a pan dies mid-drag on iPad Safari), and the camera actually moved. A tap sends no
- * touchmove, so pressing a card stays a press; that road is walked by hand on a real touch screen.
- * What the drawing says is `map-layout`'s business, not this file's.
+ * which is how a pan dies mid-drag on iPad Safari), the camera actually moved, and the dotted ground
+ * rides that same translation so a drag carries it with the drawing. A tap sends no touchmove, so
+ * pressing a card stays a press; that road is walked by hand on a real touch screen. What the
+ * drawing says is `map-layout`'s business, not this file's.
  *
  * Needs `lib/client.js`; `npm test` builds it first. Run `node --test tests/` without that build and
  * this file skips itself, saying so.
@@ -84,6 +85,7 @@ test('a one-finger drag: the drawing follows and the move is prevented', { skip:
   try {
     const { field, canvas } = await fieldAndCanvas(mounted)
     const cameraBefore = canvas.style.transform
+    const dotsBefore = field.style.getPropertyValue('--map-dot-shift')
 
     /* A drag carries the drawing and holds the gesture: the touchmove is prevented, which is what
      * keeps iPad Safari from handing the same finger to its own scroll and cancelling the pan a few
@@ -96,6 +98,9 @@ test('a one-finger drag: the drawing follows and the move is prevented', { skip:
     })
     assert.equal(gestureHeld, false, 'touchmove was not prevented (preventDefault not called): the browser gesture takes the finger mid-drag')
     assert.notEqual(canvas.style.transform, cameraBefore, 'a touch drag happened but the canvas did not move')
+    const camera = cameraOf(canvas)
+    assert.notEqual(field.style.getPropertyValue('--map-dot-shift'), dotsBefore, 'the dot ground stayed put while the drawing was dragged')
+    assert.equal(field.style.getPropertyValue('--map-dot-shift'), `${String(camera.tx)}px ${String(camera.ty)}px`, 'the dot ground must ride the camera translation, so a drag carries it with the drawing')
   } finally {
     await mounted.unmount()
   }

@@ -646,6 +646,7 @@ export function MapBody(props: {
       <div
         className={`superworker-field is-lod-${lod}${grabbing ? ' is-panning' : ''}${scope === null ? '' : ' is-scoped'}`}
         ref={field}
+        style={{ ['--map-dot-shift' as string]: `${String(camera.tx)}px ${String(camera.ty)}px` }}
         role="region"
         aria-label={t('map.region.aria')}
         onPointerDown={(event) => {

@@ -718,10 +718,15 @@
 }
 
 /* The field stands on the map's own ground, and the dot grid — 22px cells, the design's own
- * measure — is texture of the ground, not a mark on it: no pointer, no hit area, no words. */
+ * measure — is texture of the ground, not a mark on it: no pointer, no hit area, no words. The
+ * grid's phase is read off the canvas origin (`map.tsx` writes the shift), while its cell is stated
+ * in screen pixels: a drag carries the dots with the drawing, and a zoom leaves the spacing alone. */
 .superworker-page .superworker-map.is-flow .superworker-field {
   --map-field-ground: var(--superworker-map-ground);
-  background: radial-gradient(circle, var(--superworker-map-dots) 0.8px, transparent 1px) center / 22px 22px var(--map-field-ground);
+  background-color: var(--map-field-ground);
+  background-image: radial-gradient(circle, var(--superworker-map-dots) 0.8px, transparent 1px);
+  background-position: var(--map-dot-shift, 0 0);
+  background-size: 22px 22px;
 }
 
 /* A card in hand takes the tint and the halo of its own state's ink, mixed at the token layer's
