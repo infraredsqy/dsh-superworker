@@ -229,7 +229,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'map.overview.aria': 'Overview / back to the focus',
   'map.refresh.aria': 'Read the record again',
   'map.card.aria': 'Session for {node}',
-  'map.card.go': 'press again to go to this session',
+  'map.card.go': 'double-press or hold to go to this session',
   /* The focused card's full-title readout: a label on the plate of text that shows the whole
    * title the card's own two lines may have shortened. */
   'map.readout.label': 'Full title',

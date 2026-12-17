@@ -269,7 +269,7 @@ export const zh = {
   'map.overview.aria': '全览 / 回到焦点',
   'map.refresh.aria': '重新读一遍',
   'map.card.aria': '{node} 的会话',
-  'map.card.go': '再按一下去这条会话',
+  'map.card.go': '双击或长按进入这条会话',
   /* The focused card's full-title readout: a label on the plate of text that shows the whole
    * title the card's own two lines may have shortened. */
   'map.readout.label': '完整标题',

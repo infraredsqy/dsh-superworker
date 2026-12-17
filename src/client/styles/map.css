@@ -278,6 +278,65 @@
   z-index: 3;
 }
 
+/* A held card's ring is the press's own outline: the focus mark steps aside so the press reads as
+ * one frame turning, not two frames one over the other. */
+.superworker-page .superworker-mnode.is-focused.is-held {
+  outline: none;
+}
+
+/* ---- The hold that opens a session ---------------------------------------
+ *
+ * A press that stays on a card is asking for its session, and the ring is that ask being answered:
+ * one turn of the card's own corner, drawn from nothing to a whole frame in exactly the span the
+ * press has to be held. The gesture has no words anywhere on the page, and the ring says all of what
+ * it does — where the press is, that it is being counted, and that it has counted.
+ *
+ * The ring rides outside the card's frame the way the focus outline does, so it costs the drawing no
+ * layout and steals no colour: a card already framed by its state keeps that frame, and what closes
+ * over it is a head of reading ink with nothing behind it. The layer paints only inside its own
+ * padding (`mask-composite: exclude`), so the card's ground shows through untouched.
+ *
+ * `--map-hold` is written by the script from the one constant the hold's timer runs on, so the ring
+ * and the session cannot disagree about when the press has counted. The turn waits a beat before it
+ * starts, so a press that is only a press leaves no ring behind: the wait comes off the same span and
+ * the ring still closes on the hold's own clock. Letting go early takes the whole ring away at once:
+ * a ring unwinding would read as the question being taken back rather than the press simply having
+ * ended. */
+@property --superworker-hold-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes superworker-map-hold-turn {
+  to {
+    --superworker-hold-angle: 360deg;
+  }
+}
+
+.superworker-page .superworker-mnode.is-held::before {
+  /* The beat the turn waits, and the only number the sheet adds to the hold's span. */
+  --map-hold-start: 140ms;
+
+  content: '';
+  position: absolute;
+  inset: -4px;
+  z-index: 2;
+  padding: 2px;
+  border-radius: calc(var(--superworker-map-card-radius) + 3px);
+  /* The arc runs from the top of the frame clockwise and is ink from its start to its head: the
+   * turn's length is its own clock, and the card's ground is what stands in its place until then. */
+  background: conic-gradient(
+    from -90deg,
+    var(--superworker-ink-1) 0deg,
+    var(--superworker-ink-1) var(--superworker-hold-angle),
+    transparent var(--superworker-hold-angle));
+  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  mask-composite: exclude;
+  animation: superworker-map-hold-turn calc(var(--map-hold) - var(--map-hold-start)) linear var(--map-hold-start) forwards;
+  pointer-events: none;
+}
+
 .superworker-page .superworker-mnode.is-gate.is-lit {
   background: var(--superworker-gate-ground);
 }
@@ -432,7 +491,7 @@
   display: none;
 }
 
-.superworker-page .superworker-field.is-lod-dot .superworker-mnode::before {
+.superworker-page .superworker-field.is-lod-dot .superworker-mnode:not(.is-held)::before {
   content: '';
   position: absolute;
   inset: 0;

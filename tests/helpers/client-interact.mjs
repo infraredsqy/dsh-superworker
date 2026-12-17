@@ -25,9 +25,25 @@ export const type = async (mounted, field, words) => {
   })
 }
 
-/** Press a control and let every read the press started land before the judge. */
-export const press = async (mounted, control) => {
-  await mounted.act(async () => { control.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+/**
+ * Press a control the way a pointer does, and let every read the press started land before the judge.
+ *
+ * The down and the up are part of the press, not decoration: a control that reads a press as a
+ * gesture (the map's cards count a held press) has to see the whole thing, and the click alone is
+ * what a keyboard's activation looks like — a different hand answering a different question. `at`
+ * is the point on the page the pointer stood at; a control that tells two presses apart by where
+ * they landed (the map's cards read their double press from the pointer's point) needs it.
+ */
+export const press = async (mounted, control, at = null) => {
+  const init = at === null ? { bubbles: true } : { bubbles: true, clientX: at.x, clientY: at.y }
+  await mounted.act(async () => {
+    control.dispatchEvent(new mounted.window.MouseEvent('pointerdown', init))
+    control.dispatchEvent(new mounted.window.MouseEvent('pointerup', init))
+    /* `detail` is the press count the engine itself reports on a pointer's click, and it is how a
+     * control tells a pointer's press from a keyboard's activation — which arrives as the same click
+     * with none behind it. */
+    control.dispatchEvent(new mounted.window.MouseEvent('click', { ...init, detail: 1 }))
+  })
   await mounted.settle()
 }
 

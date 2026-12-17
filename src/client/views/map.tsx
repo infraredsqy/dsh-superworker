@@ -5,8 +5,9 @@
  * the page stands on, which card is in focus, and where the camera stands. Which cells are in scope
  * is decided once by the lens (the model layer's lens readings), the same answer the lens control
  * prints, and the placement and camera arithmetic live in `map-layout.ts`. What stands here is the
- * interaction: a wheel — or two fingers pinched — zooms, a drag pans, a press on a card moves the
- * focus, and a press on the card already in focus goes to that card's session.
+ * interaction: a wheel — or two fingers pinched — zooms, a drag pans, a press on a card selects it, a
+ * press on the ground lets it go, and a double press or a press held until the card's ring closes
+ * goes to that card's session.
  */
 import * as React from 'react'
 import type { NodeReading, ProjectReading, RelayFaultReading } from '../../model/index.ts'
@@ -48,6 +49,35 @@ const SETTLE_MS = 240
 
 /** How far a press may wander before it reads as a drag: under this it is still a press. */
 const PAN_SLOP = 4
+
+/**
+ * How long a press is held on a card before its session is taken.
+ *
+ * The hold is the second way in beside the pair: a finger that stays put has a road of its own, and
+ * the desk gets the same act for a reader who would rather hold than press twice. The ring a held
+ * card draws is this same span, handed to the sheet as `--map-hold`, so the session answers the ring
+ * closing exactly rather than a second clock that could drift away from it.
+ */
+const HOLD_MS = 520
+
+/** How far a held finger may wander and still be the same hold: past this it is a drag. */
+const HOLD_SLOP = 8
+
+/**
+ * How close together two presses on one card land to read as one double press.
+ *
+ * The pair is timed here rather than left to the engine's `dblclick`: selecting a card re-aims the
+ * camera, so the second press of a pair may land on the ground where the card used to stand, and a
+ * `dblclick` needs both halves on the same element. Timing the pair also gives the touch side the
+ * same gesture — a double tap — without a rule of its own.
+ */
+const PRESS_MS = 400
+
+/**
+ * How far the second press of a double press may stand from the first: the camera has re-aimed
+ * between the two halves, so the point the pointer stands on is what still finds the same gesture.
+ */
+const PAIR_SLOP = 8
 
 /**
  * The layers the drawing hosts for the reader's own use: the tool rail, the lens control, an open
@@ -154,11 +184,32 @@ export function MapBody(props: {
   /* Whether a drag is in flight: only the cursor changes, so the reader knows the page is moving
    * under the pointer rather than the drawing having jumped. */
   const [grabbing, setGrabbing] = React.useState(false)
+  /* The card the reader is on, and whether they put one down on purpose: the page opens on the
+   * triage's head, and a card that leaves the drawing hands the reading to the next one — but the
+   * ground a reader pressed is a deliberate "nobody", and nothing takes it back on their behalf. */
   const [focusId, setFocusId] = React.useState<string | null>(null)
+  const [setDown, setSetDown] = React.useState(false)
   /* Whether the lens control's list stands open. One at a time and never remembered: it is a pick,
    * not a place — the reader opens it, answers, and it is gone. */
   const [lensOpen, setLensOpen] = React.useState(false)
-
+  /* The card a press is resting on, and the hold that press runs: a press that stays put for
+   * {@link HOLD_MS} takes that card's session. The hold lives here rather than on the card because a
+   * finger's press is handed to the field's own pan and pinch road, and one gesture must not be read
+   * by two owners. */
+  const holding = React.useRef<{ id: string; x: number; y: number; timer: number } | null>(null)
+  /* The card whose ring is closing, as the drawing prints it: the sheet runs the ring off `--map-hold`
+   * and this is only which card wears it. */
+  const [holdId, setHoldId] = React.useState<string | null>(null)
+  /* Whether the gesture in flight already answered for its click: a hold that landed, or the pair's
+   * second half. The up still sends one click, and it belongs to that answer rather than to a press
+   * of its own. */
+  const answered = React.useRef(false)
+  /* The last press on a card: which card, when, and where the pointer stood. The pair is read off
+   * this, and the point is what finds the same gesture after the camera has moved the card. */
+  const lastPress = React.useRef<{ id: string; at: number; x: number; y: number } | null>(null)
+  /* The card a double press's second half is for, when the press that starts it landed inside the
+   * pair's window. Armed at the down, answered at the click, given up when the down turns into a pan. */
+  const pairing = React.useRef<string | null>(null)
   const scope = props.scope
   /* The drawn cells: the lens answers once, in the model's lens readings — a picked line's own
    * cells, the record whole, or the recent work — so the drawing and the lens control's rows are
@@ -192,13 +243,17 @@ export function MapBody(props: {
     const moved = drawnScope.current !== scope
     drawnScope.current = scope
     if (moved) {
+      setSetDown(false)
       setFocusId(head)
       setMode('focus')
       return
     }
+    /* The reader put the page down: the drawing keeps their answer, and only a card of their own
+     * choosing takes the focus back. */
+    if (setDown) return
     if (focusId !== null && drawn.some((node) => node.id === focusId)) return
     setFocusId(head)
-  }, [scope, drawn, focusId, head])
+  }, [scope, drawn, focusId, head, setDown])
 
   /* The jump's cell ask: the same hand a press on a card is — the camera stands on that cell and
    * its ring is owed. Declared after the scope hand above, so when one press moves both (a cell
@@ -211,6 +266,7 @@ export function MapBody(props: {
   React.useLayoutEffect(() => {
     const asked = props.focusJump
     if (asked === null || asked.kind !== 'node') return
+    setSetDown(false)
     setFocusId(asked.id)
     setMode('focus')
     if (drawn.some((node) => node.id === asked.id)) return
@@ -319,6 +375,9 @@ export function MapBody(props: {
       stopSettle()
       commit(fitView(size, placement))
     } else if (mode === 'focus') {
+      /* No card in hand: the reader put the page down, and letting go of a card never moves the
+       * camera — the drawing stays exactly where they left it. */
+      if (focusId === null) return
       stopSettle()
       commit(focusView(size, placement, focusId))
     } else if (panning.current === null && pinch.current === null && settling.current === null) commit(panView(view.current, size, placement))
@@ -359,7 +418,11 @@ export function MapBody(props: {
     if (held === null) return
     const dx = x - held.x
     const dy = y - held.y
-    if (!held.moved && Math.abs(dx) + Math.abs(dy) < PAN_SLOP) return
+    /* A finger resting on a card is being counted for its hold, so it gets the hold's own tolerance
+     * before the page takes the gesture: a little jitter on a card is not a pan, and a pan that
+     * does start has already put the hold down. */
+    if (!held.moved && Math.abs(dx) + Math.abs(dy) < (holding.current === null ? PAN_SLOP : HOLD_SLOP)) return
+    if (!held.moved) pairing.current = null
     held.moved = true
     dragged.current = true
     setGrabbing(true)
@@ -376,6 +439,90 @@ export function MapBody(props: {
     const rest = panView(view.current, size, placement)
     if (rest !== view.current) springBack(rest)
   }, [size, placement, springBack])
+
+  /** Take the reader into a card's session, when the record has one to take them to. */
+  const enter = React.useCallback((node: NodeReading): void => {
+    const target = props.go?.targetOf(node) ?? null
+    if (target !== null) props.go?.open(target)
+  }, [props.go])
+
+  /** Put the hold down: the ring comes off the card and the press behind it answers nothing. */
+  const endHold = React.useCallback((): void => {
+    const held = holding.current
+    if (held === null) return
+    window.clearTimeout(held.timer)
+    holding.current = null
+    setHoldId(null)
+  }, [])
+
+  React.useEffect(() => endHold, [endHold])
+
+  /**
+   * The card a press landed on, or `null` when it landed on the drawing itself.
+   *
+   * The line tag is the pointer's own hand — a press on it picks that line — so a press there is not
+   * a press on the cell, exactly as its own click is taken whole by the tag.
+   */
+  const cardUnder = React.useCallback((target: EventTarget | null): NodeReading | null => {
+    const element = target as Element | null
+    if (element === null || typeof element.closest !== 'function') return null
+    if (element.closest('.superworker-mowner') !== null) return null
+    const card = element.closest('.superworker-mnode')
+    if (card === null) return null
+    const id = card.getAttribute('data-id')
+    return id === null ? null : (props.project?.nodeById[id] ?? null)
+  }, [props.project])
+
+  /**
+   * A press has come down: does it stand inside the pair window of the last card press?
+   *
+   * A press that lands on the card the last one closed on is the same gesture wherever it fell,
+   * because the camera moved the card between the two halves. Anywhere else the point is what says
+   * "the same press again" — the card's old place may now be the ground, another card, or one of the
+   * field's own layers. A press on a different card at a different point is its own press, and that
+   * card takes the selection.
+   */
+  const armPair = React.useCallback((target: EventTarget | null, x: number, y: number): void => {
+    pairing.current = null
+    const before = lastPress.current
+    if (before === null) return
+    if (performance.now() - before.at > PRESS_MS) return
+    const onCard = cardUnder(target)
+    const samePoint = Math.abs(x - before.x) + Math.abs(y - before.y) <= PAIR_SLOP
+    if (onCard?.id !== before.id && !samePoint) return
+    pairing.current = before.id
+  }, [cardUnder])
+
+  /**
+   * A press has come down on a card: the hold it may grow into begins here.
+   *
+   * The hold is the second way into a session beside the double press, and the one a finger that
+   * stays put has. A press that wanders past {@link HOLD_SLOP} with its page, or that is let go of
+   * early, is only a press: the ring leaves and nothing else happens. A card the record has no
+   * session for grows no ring at all, so the drawing never promises a way that is not there.
+   */
+  const beginHold = React.useCallback((node: NodeReading, x: number, y: number): void => {
+    endHold()
+    if (props.go?.targetOf(node) == null) return
+    const timer = window.setTimeout(() => {
+      const held = holding.current
+      if (held === null || held.id !== node.id) return
+      holding.current = null
+      setHoldId(null)
+      answered.current = true
+      enter(node)
+    }, HOLD_MS)
+    holding.current = { id: node.id, x, y, timer }
+    setHoldId(node.id)
+  }, [endHold, enter, props.go])
+
+  /** The press has moved: a hold that has wandered off its card is a drag, and gives the ring up. */
+  const moveHold = React.useCallback((x: number, y: number): void => {
+    const held = holding.current
+    if (held === null) return
+    if (Math.abs(x - held.x) + Math.abs(y - held.y) < HOLD_SLOP) return
+    endHold()
+  }, [endHold])
 
   /* The touch half of the pan and the whole pinch, on listeners of their own. A finger also drives
    * pointer events, but on iPad Safari that road ends a few moves in: the browser hands the moving
@@ -427,6 +574,7 @@ export function MapBody(props: {
         moved: false,
       }
       panning.current = null
+      pairing.current = null
     }
     const pinchEnd = (): void => {
       pinch.current = null
@@ -435,6 +583,8 @@ export function MapBody(props: {
     }
     const onTouchStart = (event: TouchEvent): void => {
       if (pinch.current !== null) return
+      const first = event.changedTouches[0]
+      if (first === undefined) return
       if (panning.current !== null) {
         /* A second finger joins a pan in flight: the pan hands the camera over to a pinch, wherever
          * the joining finger landed — the field already owns this gesture. */
@@ -446,17 +596,23 @@ export function MapBody(props: {
         if (a !== null && joined !== null) pinchFrom(a, joined)
         return
       }
+      answered.current = false
+      armPair(event.target, first.clientX, first.clientY)
       if (onOwnLayer(event.target)) return
-      const first = event.changedTouches[0]
-      if (first === undefined) return
       touchId.current = first.identifier
+      /* A finger that stays put is the touch side's hold: it begins here and the timer decides. */
+      const card = cardUnder(event.target)
+      if (card !== null) beginHold(card, first.clientX, first.clientY)
       beginPan(first.clientX, first.clientY)
       /* Two fingers landing on one beat start a pinch straight away rather than a pan. */
       let second: Touch | null = null
       for (const touch of event.changedTouches) {
         if (touch.identifier !== first.identifier) { second = touch; break }
       }
-      if (second !== null) pinchFrom(first, second)
+      if (second !== null) {
+        endHold()
+        pinchFrom(first, second)
+      }
     }
     const onTouchMove = (event: TouchEvent): void => {
       const origin = pinch.current
@@ -480,6 +636,7 @@ export function MapBody(props: {
         if (!origin.moved) {
           origin.moved = true
           dragged.current = true
+          pairing.current = null
           setMode('free')
         }
         return
@@ -487,6 +644,7 @@ export function MapBody(props: {
       const touch = owned(event)
       if (touch === null) return
       event.preventDefault()
+      moveHold(touch.clientX, touch.clientY)
       dragPan(touch.clientX, touch.clientY)
     }
     const onTouchEnd = (event: TouchEvent): void => {
@@ -502,6 +660,7 @@ export function MapBody(props: {
       }
       if (lifted(event) === null) return
       touchId.current = null
+      endHold()
       endPan()
     }
     /* Safari announces a page pinch as its own gesture before the touches say a word: refusing it
@@ -520,23 +679,31 @@ export function MapBody(props: {
       held.removeEventListener('touchcancel', onTouchEnd)
       held.removeEventListener('gesturestart', onPagePinch)
     }
-  }, [beginPan, dragPan, endPan, commit, size, placement, stopSettle])
+  }, [beginPan, dragPan, endPan, commit, size, placement, stopSettle, cardUnder, armPair, beginHold, moveHold, endHold])
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
     /* A touch presses by the touch listeners' road as well: its pointer twin must not re-anchor the
      * pan (a second finger landing would move the anchor out from under the first). */
     if (event.pointerType === 'touch') return
+    answered.current = false
+    armPair(event.target, event.clientX, event.clientY)
     if (onOwnLayer(event.target)) return
+    const card = cardUnder(event.target)
+    if (card !== null) beginHold(card, event.clientX, event.clientY)
     beginPan(event.clientX, event.clientY)
   }
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
     if (event.pointerType === 'touch') return
+    moveHold(event.clientX, event.clientY)
     const held = panning.current
     if (held === null) return
     const dx = event.clientX - held.x
     const dy = event.clientY - held.y
-    if (!held.moved && Math.abs(dx) + Math.abs(dy) < PAN_SLOP) return
+    /* The same tolerance {@link dragPan} uses: while a card's hold is being counted, a press on it
+     * is not a drag until it has wandered the hold's own distance — and only then is the pointer
+     * taken, so a tap that merely jittered still lands its click on the card. */
+    if (!held.moved && Math.abs(dx) + Math.abs(dy) < (holding.current === null ? PAN_SLOP : HOLD_SLOP)) return
     if (!held.moved && !held.captured && typeof event.currentTarget.setPointerCapture === 'function') {
       /* The pointer is taken only once this is a drag: a plain press on a card stays a press, and a
        * drag that runs past the field's edge — a quick throw, or a slide over the rail — keeps moving
@@ -557,6 +724,7 @@ export function MapBody(props: {
      * out of the field, the up after the touch already ended — must not cut a pan the touch
      * listeners are still carrying, or that the browser has already cancelled. */
     if (event.pointerType === 'touch') return
+    endHold()
     if (panning.current !== null && panning.current.captured) {
       try {
         event.currentTarget.releasePointerCapture(event.pointerId)
@@ -567,21 +735,97 @@ export function MapBody(props: {
     endPan()
   }
 
-  /** One press on a card: the first comes close to it, and the press after that goes to its session. */
-  const press = (node: NodeReading): void => {
+  /**
+   * A press that came down on the ground and was let go of there: the reader is putting the page
+   * down, so the card they were on steps off and the drawing goes back to saying nothing about who
+   * the reader is reading.
+   *
+   * The camera stays exactly where it stands: deselecting is letting go of the card, not asking for
+   * the overview. A press that moved the page is a drag, and a drag that happens to end on the ground
+   * claims its own press — neither puts the card down.
+   */
+  const pressGround = (target: EventTarget | null): void => {
     if (dragged.current) {
       dragged.current = false
       return
     }
-    /* A card already in focus while the page stands on the overview: the press is still "come look
-     * at this one", so it takes the camera there rather than doing nothing. */
-    if (focusId !== node.id || mode !== 'focus') {
-      setFocusId(node.id)
-      setMode('focus')
+    if (cardUnder(target) !== null || onOwnLayer(target)) return
+    lastPress.current = null
+    setSetDown(true)
+    setFocusId(null)
+  }
+
+  /**
+   * The click that closes a gesture already answered for: a hold that landed, or the pair's second
+   * half. It is taken before any card or the ground sees it, because the camera re-aimed between the
+   * two halves of the pair — the click may land on the ground, another card or one of the field's own
+   * layers, and it is still the same press.
+   *
+   * A keyboard's activation carries no presses (`detail` is zero) and is never part of a pair.
+   */
+  const captureClick = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (event.detail === 0) return
+    if (answered.current) {
+      answered.current = false
+      pairing.current = null
+      event.stopPropagation()
       return
     }
-    const target = props.go?.targetOf(node) ?? null
-    if (target !== null) props.go?.open(target)
+    const pair = pairing.current
+    pairing.current = null
+    if (pair === null) {
+      /* A press on one of the field's own layers is not a press on the drawing: it ends the pair
+       * rather than leaving a card's press waiting for a second half that will never come. */
+      if (onOwnLayer(event.target)) lastPress.current = null
+      return
+    }
+    const before = lastPress.current
+    lastPress.current = null
+    if (before === null || before.id !== pair) return
+    /* The press may have been held long enough to leave the window before its click arrived: a
+     * press that did not count still does not count. */
+    if (performance.now() - before.at > PRESS_MS) return
+    const node = props.project?.nodeById[pair]
+    if (node === undefined) return
+    event.stopPropagation()
+    enter(node)
+  }
+
+  /**
+   * A press has landed on a card: it selects the card, and that is all a lone press does.
+   *
+   * The selection is the card the reader is reading: it takes the frame's ink and the readout's
+   * title, and pressing it again is the question it already answers. A different card takes the
+   * selection and the camera with it. Two presses inside {@link PRESS_MS} are the pair, read at
+   * {@link armPair}, and a press held for {@link HOLD_MS} is the ring; both are the way into the
+   * session.
+   */
+  const press = (node: NodeReading, x: number, y: number): void => {
+    if (dragged.current) {
+      dragged.current = false
+      return
+    }
+    lastPress.current = { id: node.id, at: performance.now(), x, y }
+    if (focusId === node.id) return
+    setSetDown(false)
+    setFocusId(node.id)
+    setMode('focus')
+  }
+
+  /**
+   * A card asked for by the keyboard: the travel key has already taken the reader to the card, so the
+   * press is the second half of a question the keyboard cannot split in two — there is no pair and no
+   * hold to give it. One answer, then: a card the page is already reading goes to its session, and
+   * any other closes on the card first, exactly as a lone press does.
+   */
+  const pressByKey = (node: NodeReading): void => {
+    if (focusId === node.id) {
+      enter(node)
+      return
+    }
+    setSetDown(false)
+    setFocusId(node.id)
+    setMode('focus')
   }
 
   const lod = lodOf(camera.s)
@@ -656,6 +900,8 @@ export function MapBody(props: {
           onPointerDown(event)
         }}
         onKeyDown={(event) => { if (event.key === 'Tab') pointerDown.current = false }}
+        onClickCapture={captureClick}
+        onClick={(event) => { pressGround(event.target) }}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}
@@ -729,6 +975,7 @@ export function MapBody(props: {
                   latest={delivered && delivery?.latestId === node.id}
                   join={delivered && delivery?.latestId !== node.id && (delivery?.joins.has(node.id) ?? false)}
                   focused={node.id === focusId}
+                  held={node.id === holdId}
                   go={props.go}
                   at={project.at}
                   t={t}
@@ -741,7 +988,8 @@ export function MapBody(props: {
                   pointerDown={pointerDown}
                   dead={props.stranded[node.id] ?? null}
                   fault={props.relayFaults?.[node.id]}
-                  onPress={() => press(node)}
+                  onPress={(x, y) => press(node, x, y)}
+                  onPressByKey={() => pressByKey(node)}
                 />
               )
             })}
@@ -875,6 +1123,8 @@ function Card(props: {
   /** Several prerequisites flow into this cell; said as a class only in the delivered end state, so the ordinary map reads no extra layer. */
   readonly join: boolean
   readonly focused: boolean
+  /** The press resting on this card: its ring runs for {@link HOLD_MS} and the session answers it. */
+  readonly held: boolean
   readonly go: NodeGo | null
   /** The moment the reading was taken: every stamp on this page is read against it. */
   readonly at: Date
@@ -891,7 +1141,12 @@ function Card(props: {
   /** The line this card's stranded claim belongs to, when the round is out with nothing moving it. */
   readonly dead: string | null
   readonly fault?: RelayFaultReading | undefined
-  readonly onPress: () => void
+  /** The pointer's press: where the pointer stood, so the pair can be found again if the camera
+   * moves the card between the two halves. */
+  readonly onPress: (x: number, y: number) => void
+  /** The keyboard's press: no pair and no hold is given it, so the card already in hand answers with
+   * its session. */
+  readonly onPressByKey: () => void
 }): React.ReactElement {
   const { node, t } = props
   const target = props.go === null ? null : props.go.targetOf(node)
@@ -920,14 +1175,15 @@ function Card(props: {
   return (
     <button
       type="button"
-      className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}${props.latest ? ' is-latest' : ''}${props.join ? ' is-join' : ''}`}
+      className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}${props.latest ? ' is-latest' : ''}${props.join ? ' is-join' : ''}${props.focused ? ' is-focused' : ''}${props.held ? ' is-held' : ''}`}
       data-id={node.id}
       style={{
         left: `${String(props.point.x)}px`,
         top: `${String(props.point.y)}px`,
         ['--map-phase' as string]: props.phase,
+        ['--map-hold' as string]: `${String(HOLD_MS)}ms`,
       }}
-      title={props.focused && canGo ? `${hover} · ${t('map.card.go')}` : hover}
+      title={canGo ? `${hover} · ${t('map.card.go')}` : hover}
       aria-label={t('map.card.aria', { node: name })}
       onClick={(event) => {
         /* A press answers with the focus reading, never with a pointing hand left out: the
@@ -937,7 +1193,12 @@ function Card(props: {
           props.onSpotCycle(null)
           props.pointerDown.current = false
         }
-        props.onPress()
+        /* A click with no pointer behind it is the keyboard's activation: `detail` counts the
+         * presses a pointer made, and an Enter or a space on a button is the engine's own click with
+         * none. The two hands answer different questions — the pointer's pair and hold are gestures
+         * the keyboard has nothing like — so they are told apart here rather than at the field. */
+        if (event.detail === 0) props.onPressByKey()
+        else props.onPress(event.clientX, event.clientY)
       }}
       onMouseDown={() => { props.pointerDown.current = true }}
       onFocus={hand ? (event) => {
