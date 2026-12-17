@@ -385,6 +385,16 @@ export function paletteMapOf(themeRules, panelFiles, palette) {
   for (const file of panelFiles) collect(file.rules, s => s === 'body')
   for (const file of panelFiles) collect(file.rules, s => s === ':root')
   for (const file of panelFiles) collect(file.rules, s => /^\.superworker-/.test(s) && s.includes('['))
+  /* The palette layer's dark scope: a panel rule scoped with the theme's own dark
+   * attribute speaks for the dark palette, the same way the theme's dark block does.
+   * A negated scope (`:not([data-ds-dark-theme])`) is a light statement, so it never
+   * feeds this map. Collected last, so a dark statement wins the dark palette's
+   * last-wins race against the sheet's own light declarations. */
+  if (palette === 'dark') {
+    for (const file of panelFiles) {
+      collect(file.rules, s => s.includes('data-ds-dark-theme') && !/:not\([^)]*data-ds-dark-theme/u.test(s))
+    }
+  }
   return map
 }
 

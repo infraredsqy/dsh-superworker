@@ -1,6 +1,7 @@
 /* dsh-superworker — the panel's common ground: what more than one view says, on top
- * of `theme.css`. No colour is named here (every ink is an alias, or a percentage of
- * one); the two contrast floors at the top are the panel's own numbers. */
+ * of `theme.css`. No colour is named here but the map's own palette at the bottom —
+ * every other ink is an alias, or a percentage of one — and the two contrast floors
+ * at the top are the panel's own numbers. */
 
 /* Box sizing, the page's own height and its reading ink. The theme keeps the
  * canvas, the palette, the focus ring and the scrollbar; a panel that re-states
@@ -1184,4 +1185,74 @@
   transform: none;
   transition: opacity 0.18s ease, transform 0.18s ease;
   pointer-events: auto;
+}
+
+/* ---- the map's palette -----------------------------------------------------
+ * The panel's second token layer: the semantic colours the map's flow skin and its
+ * delivered state speak in, read off the approved design prototype. Where the
+ * theme's own aliases already carry a role, the token reads the alias; the rest are
+ * stated here, once per palette — a literal is theme-blind, so a token that states
+ * one states it in both blocks, light on the page root and dark under the theme's
+ * own dark scope. Nothing consumes this layer yet; the map work that draws with it
+ * reads these through var() and re-states none of them.
+ *
+ * The flowing rim's shared clock and reach live here too, so a card and a wire
+ * cannot grow apart: the cycle, the wash strength the running state mixes its own
+ * ink at, and the distance its halo reaches. The card corner is the one radius this
+ * panel states of its own — the user-set 14px — as a token, so no sheet writes the
+ * number a second time. */
+.superworker-page {
+  /* The field the map stands on, its dot grid, and the line between two nodes. */
+  --superworker-map-ground: #f6f8fc;
+  --superworker-map-dots: #dce2ec;
+  --superworker-map-wire: #a4b3c7;
+  /* The card's four word inks: the title, whose line it belongs to, where it came
+   * from, and the moment it speaks of. */
+  --superworker-map-title: #1d2636;
+  --superworker-map-owner: #586578;
+  --superworker-map-source: #586578;
+  --superworker-map-time: #586578;
+  /* The five states. The dark block reads run and delivered off the theme's own
+   * hues; the light block states them, because the theme's light steps are not the
+   * ones the prototype's flow skin spoke in. */
+  --superworker-map-state-idle: #abb6c7;
+  --superworker-map-state-run: #245ec7;
+  --superworker-map-state-done: #15815e;
+  --superworker-map-state-gate: #985900;
+  --superworker-map-state-fail: #bd393f;
+  /* The delivered state's two completion inks — the running and delivered hues at
+   * rest, not hues of their own: the line a branch merges along, and the line the
+   * day's last card closes with. */
+  --superworker-map-merge: #4876ac;
+  --superworker-map-finish: #148375;
+  /* The flowing rim's sweep colour, laid over running cards and travelling glints
+   * alike. */
+  --superworker-map-flow-shine: #ffffff75;
+  /* The wash strength the running state mixes its own ink at, and how far its halo
+   * reaches from the card. */
+  --superworker-map-flow-wash: 9%;
+  --superworker-map-flow-halo: 23px;
+  /* The flowing rim's clock: one cycle for the card sweep and the wire glint both. */
+  --superworker-map-flow-cycle: 7s;
+  /* The card's corner. */
+  --superworker-map-card-radius: 14px;
+}
+
+body[data-ds-dark-theme] .superworker-page {
+  --superworker-map-ground: var(--dsw-alias-bg-base);
+  --superworker-map-dots: #ffffff0c;
+  --superworker-map-wire: #53565e;
+  --superworker-map-title: #f9fafb;
+  --superworker-map-owner: #adb2b8;
+  --superworker-map-source: #bbc0c9;
+  --superworker-map-time: #abb1bc;
+  --superworker-map-state-idle: #61666b;
+  --superworker-map-state-run: var(--dsw-alias-link);
+  --superworker-map-state-done: var(--dsw-alias-state-success-primary);
+  --superworker-map-state-gate: #f3c474;
+  --superworker-map-state-fail: #ff8989;
+  --superworker-map-merge: #86b7eb;
+  --superworker-map-finish: #61d6b8;
+  --superworker-map-flow-shine: #ffffff75;
+  --superworker-map-flow-wash: 17%;
 }

@@ -100,7 +100,27 @@ const LITERAL = /(#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\()/i
  * business or a raw palette step. */
 const ALIAS_FAMILIES = /^--(?:dsw-alias-|dsw-elevation|dsw-menu-|dsw-mask-|dsw-radius-|dsw-font-|dsw-focus-|dsw-corner-shape|dsw-specific-|ds-font-|ds-ease-|ds-transition-|superworker-)/
 
+/* The panel token declaration layer: the one sheet allowed to state panel colour
+ * literals, and the one place a theme selector may stand — and only in declarations
+ * that define panel tokens on the page root (as the palette folds it, `body`) or the
+ * theme's own dark scope of it. A component rule inside the same sheet, and every
+ * declaration in every other sheet, are still checked the usual way: the exception is
+ * the palette's own definitions, never the file they live in. */
+const TOKEN_LAYER = rel(join(STYLES, 'tokens.css'))
+const DARK_SCOPE = /data-ds-dark-theme/
+const isTokenLayer = (file) => rel(file.path) === TOKEN_LAYER
+/* A palette rule: every selector it speaks through is the page root or the dark scope,
+ * and every declaration it makes defines a panel token. The dark side is the theme's
+ * positive dark scope and nothing else — a negated scope would be exempt from the theme
+ * ban below while feeding no palette, so it is not palette speech. Anything else in the
+ * layer is component CSS and keeps the component rules. */
+const isPaletteRule = (rule) =>
+  rule.declarations.length > 0
+  && rule.declarations.every(([property]) => property.startsWith('--superworker-'))
+  && rule.selectors.every((s) => s === 'body' || /^body\[data-ds-dark-theme\]$/.test(s))
+
 let literalCount = 0
+let paletteLiteralCount = 0
 let rawStepCount = 0
 /* Every custom property the sheets declare themselves: a component may own one for
  * its own layout contract, and reading it back is what makes that a contract. */
@@ -178,10 +198,13 @@ const scriptWritten = new Set([
 ])
 for (const file of panelFiles) {
   for (const rule of file.rules) {
+    const paletteDefined = isTokenLayer(file) && isPaletteRule(rule)
     for (const [property, value] of rule.declarations) {
-      if (LITERAL.test(value)) {
+      if (LITERAL.test(value) && !paletteDefined) {
         literalCount += 1
         fail('literal colour', `${rel(file.path)} ${rule.selectors.join(', ')} { ${property}: ${value} }`)
+      } else if (LITERAL.test(value)) {
+        paletteLiteralCount += 1
       }
       for (const name of varNames(value)) {
         if (name.startsWith('--dsw-static-')) {
@@ -200,12 +223,17 @@ const THEME_SELECTOR = /(data-ds-dark-theme|data-theme|prefers-color-scheme|\.da
 let themeSelectorCount = 0
 for (const file of panelFiles) {
   for (const rule of file.rules) {
+    /* The palette layer may speak per theme through the theme's own dark scope on its
+     * selector — the only shape allowed. An at-rule theme selector (`@media`
+     * `prefers-color-scheme`) stays banned everywhere: DSH's theme switches on the body
+     * attribute, and a second mechanism beside it would be a second theme. */
+    const paletteDefined = isTokenLayer(file) && isPaletteRule(rule)
     if (rule.at && THEME_SELECTOR.test(rule.at) && !/prefers-reduced-motion/.test(rule.at)) {
       themeSelectorCount += 1
       fail('theme selector', `${rel(file.path)} ${rule.at}`)
     }
     for (const selector of rule.selectors) {
-      if (THEME_SELECTOR.test(selector)) {
+      if (THEME_SELECTOR.test(selector) && !paletteDefined) {
         themeSelectorCount += 1
         fail('theme selector', `${rel(file.path)} ${selector}`)
       }
@@ -248,6 +276,47 @@ for (const name of [...panelTokens].sort()) {
   }
 }
 
+/* ------------------------------------- panel palette, both themes */
+
+/* The palette layer's own two-theme rule, on top of the resolution the palettes above
+ * already give it. A token that states a colour literal is theme-blind — left alone it
+ * would paint its light value into the dark palette too — so a token that states one
+ * must be stated twice: light on the page root, dark under the theme's dark scope —
+ * the dark statement may read an alias, but it has to be there. A token that only
+ * reads the theme's aliases inherits the theme's own two-theme resolution and is not
+ * asked again. What this watches is the shape of the layer, not the values; the
+ * values are the design's to move. */
+let paletteThemeMisses = 0
+let paletteUnresolved = 0
+const paletteRules = panelFiles.filter(isTokenLayer).flatMap(({ rules }) => rules).filter(isPaletteRule)
+const lightDeclared = new Set()
+const darkDeclared = new Set()
+const literalTokens = new Set()
+for (const rule of paletteRules) {
+  const dark = rule.selectors.some((s) => DARK_SCOPE.test(s))
+  for (const [property, value] of rule.declarations) {
+    ;(dark ? darkDeclared : lightDeclared).add(property)
+    if (LITERAL.test(value)) literalTokens.add(property)
+  }
+}
+for (const name of [...literalTokens].sort()) {
+  if (lightDeclared.has(name) && darkDeclared.has(name)) continue
+  paletteThemeMisses += 1
+  fail('panel colour token missing a palette', `${name} — light ${lightDeclared.has(name) ? 'stated' : 'missing'}, dark ${darkDeclared.has(name) ? 'stated' : 'missing'}`)
+}
+/* And each of them has to resolve to a colour in both palettes: a dark value reading a
+ * token the dark palette lacks paints nothing, which is a different failure from being
+ * too pale. The dark map reads the dark-scoped declarations last, so what resolves here
+ * is what the page would paint. */
+for (const name of [...literalTokens].sort()) {
+  for (const palette of ['light', 'dark']) {
+    const stated = PALETTES[palette].get(name)
+    if (stated !== undefined && colorOf(resolveVars(stated, PALETTES[palette])) !== undefined) continue
+    paletteUnresolved += 1
+    fail('panel colour token unresolvable', `${name} (${palette})`)
+  }
+}
+
 /* --------------------------------------------- radius scale, full-round pair */
 
 /* The scale is the theme's, and so is the token vocabulary a radius may spend. The tokens are read
@@ -257,6 +326,21 @@ for (const name of [...panelTokens].sort()) {
  * alias families never see: a `6px` hidden inside an invented token's own declaration would
  * otherwise ride a radius property past the px bounds below unseen. */
 const themeTokens = new Set([...THEME_PALETTES.light.keys()])
+/* The panel's own radius tier: the token layer may state a radius of its own — the map
+ * card's user-set 14px — as a `*-radius` token holding a bare px length, and a radius
+ * property may spend it through var(). The exemption is the declared token, not the
+ * scale: a bare px radius and an undeclared token in any sheet still fail below, and a
+ * panel token that is not a stated radius buys nothing here. */
+const panelRadiusTokens = new Set()
+for (const file of panelFiles) {
+  if (!isTokenLayer(file)) continue
+  for (const rule of file.rules) {
+    if (!isPaletteRule(rule)) continue
+    for (const [property, value] of rule.declarations) {
+      if (/-radius$/.test(property) && /^-?\d+(?:\.\d+)?px$/.test(value.trim())) panelRadiusTokens.add(property)
+    }
+  }
+}
 let radiusOffScale = 0
 let fullRoundUnpaired = 0
 const RADIUS_PROPERTY = /^(?:border(?:-[a-z]+)*?-radius|--dsl-[\w-]*radius)$/
@@ -266,7 +350,7 @@ for (const file of [...panelFiles, { path: THEME_SHEET, rules: themeRules }]) {
     for (const [property, value] of declarations) {
       if (!RADIUS_PROPERTY.test(property)) continue
       const offScale = [...value.matchAll(/\b(\d+(?:\.\d+)?)px\b/g)].some(([, n]) => Number(n) > 4 && Number(n) < 99)
-      const missingToken = varNames(value).some(n => !themeTokens.has(n))
+      const missingToken = varNames(value).some(n => !themeTokens.has(n) && !panelRadiusTokens.has(n))
       if (offScale || missingToken) {
         radiusOffScale += 1
         fail('radius off the shared scale', `${rel(file.path)} ${rule.selectors.join(', ')} { ${property}: ${value} }`)
@@ -921,6 +1005,7 @@ line(`5  menus           menu-role containers ${menuRoleContainers}, native sele
 line(`6  links           anchors ${anchors}`)
 line(`7  theme aliases   read ${panelTokens.size}, undefined ${undefinedTokens}`)
 line(`7b panel tokens    read ${panelTokens.size}, undeclared ${undeclaredPanelTokens}`)
+line(`7c palette layer   literals ${paletteLiteralCount}, missing a palette ${paletteThemeMisses}, unresolvable ${paletteUnresolved}`)
 line(`8  marks           rows ${readings.length}, under floor ${markFailures}, out of rank ${rankFailures}, worse on a new ground ${groundFailures}`)
 line(`9  class names     one selector two meanings ${collisions.size}`)
 line(`10 page links      hrefs checked ${linked.size}, broken ${brokenHref}`)

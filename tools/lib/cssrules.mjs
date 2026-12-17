@@ -101,7 +101,10 @@ export function hasScopeClass(part, className) {
 
 /**
  * The layer ruler over one joined sheet body: every selector that ships must lead with one of the
- * layer classes — the first segment of a selector must genuinely carry it.
+ * layer classes — the first segment of a selector must genuinely carry it. The one ancestor allowed
+ * to stand before the layer class is the theme's own dark scope (`body[data-ds-dark-theme]`, the
+ * exact spelling the theme switches on): a palette that speaks per theme has to qualify the page
+ * root with it, and nothing else may stand there.
  *
  * A wrong prefix, or a segment the split fails to recognize (classes like `.superworker-pagewrap`
  * that embed the panel root's name), escapes it. Rules that miss their layer fail silently on the
@@ -116,13 +119,14 @@ export function hasScopeClass(part, className) {
  */
 export function assertScopedProduct(css, roots) {
   const classes = roots.map((root) => root.replace(/^\./u, ''))
+  const DARK_PREFIX = /^body\[data-ds-dark-theme\]\s+/u
   const leaked = []
   /* The walk is the shared one above, containers descended into and @keyframes carried whole —
    * the same rules the artifact carries are the rules checked. */
   for (const block of cssBlocks(css)) {
     if (block.kind !== 'rule') continue
     for (const part of block.prelude.split(',').map((one) => one.trim()).filter((one) => one.length > 0)) {
-      const head = part.split(/[\s>+~]+/u)[0]
+      const head = part.replace(DARK_PREFIX, '').split(/[\s>+~]+/u)[0]
       if (!classes.some((className) => hasScopeClass(head, className))) leaked.push(part)
     }
   }

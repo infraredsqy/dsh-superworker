@@ -41,9 +41,12 @@ nothing — omit it rather than print it.
 
 ## 2. Visual Ground & Restraint
 
-- **Use DSH's design tokens exclusively.** Never invent standalone colors or ad-hoc font sizes. Keep
-  the semantic color budget strictly bounded (reusing a small fixed palette across semantic roles) —
-  to introduce a new semantic hue, retire an existing one first.
+- **The panel owns a semantic token layer beside DSH's theme.** DSH's theme keeps providing ground,
+  materials, default controls and theme variables; looks DSH has no voice for get panel-owned
+  palette, type-scale, radius and motion tokens, each resolving explicitly in light and dark.
+  Component CSS consumes tokens, never scattered literal colours or one-off sizes. Keep the semantic
+  color budget strictly bounded (reusing a small fixed palette across semantic roles) — to introduce
+  a new semantic hue, retire an existing one first.
 - **Share visual primitives across views.** When two views express the same concept, they must render
   through the same shared token and primitive rather than duplicating style values per view.
 - **Typography follows role.** Use DSH's display role only for top-level landmarks, system sans for
