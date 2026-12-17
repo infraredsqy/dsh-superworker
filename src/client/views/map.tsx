@@ -60,6 +60,37 @@ const PAN_SLOP = 4
  */
 const HOLD_MS = 520
 
+/**
+ * The hold ring's geometry outside the card's outer border box (`CARD_W` × `CARD_H`, corner
+ * `--superworker-map-card-radius`). Both halves start at top-center and meet at bottom-center, so
+ * SVG `pathLength` advances strictly uniformly by arc length along every edge and corner.
+ */
+const CARD_RADIUS = 14
+const HOLD_OUT = 3.5
+const HOLD_PAD = 12
+const HOLD_RING = (() => {
+  const r = CARD_RADIUS + HOLD_OUT
+  const xL = -HOLD_OUT
+  const xR = CARD_W + HOLD_OUT
+  const yT = -HOLD_OUT
+  const yB = CARD_H + HOLD_OUT
+  const xC = CARD_W / 2
+  const xTL = xL + r
+  const xTR = xR - r
+  const yTL = yT + r
+  const yBL = yB - r
+  return {
+    viewBox: `${String(-HOLD_PAD)} ${String(-HOLD_PAD)} ${String(CARD_W + HOLD_PAD * 2)} ${String(CARD_H + HOLD_PAD * 2)}`,
+    left: `${String(-(HOLD_PAD + 1))}px`,
+    top: `${String(-(HOLD_PAD + 1))}px`,
+    width: `${String(CARD_W + HOLD_PAD * 2)}px`,
+    height: `${String(CARD_H + HOLD_PAD * 2)}px`,
+    track: `M ${xC} ${yT} H ${xTR} A ${r} ${r} 0 0 1 ${xR} ${yTL} V ${yBL} A ${r} ${r} 0 0 1 ${xTR} ${yB} H ${xTL} A ${r} ${r} 0 0 1 ${xL} ${yBL} V ${yTL} A ${r} ${r} 0 0 1 ${xTL} ${yT} Z`,
+    right: `M ${xC} ${yT} H ${xTR} A ${r} ${r} 0 0 1 ${xR} ${yTL} V ${yBL} A ${r} ${r} 0 0 1 ${xTR} ${yB} H ${xC}`,
+    leftPath: `M ${xC} ${yT} H ${xTL} A ${r} ${r} 0 0 0 ${xL} ${yTL} V ${yBL} A ${r} ${r} 0 0 0 ${xTL} ${yB} H ${xC}`,
+  }
+})()
+
 /** How far a held finger may wander and still be the same hold: past this it is a drag. */
 const HOLD_SLOP = 8
 
@@ -200,6 +231,9 @@ export function MapBody(props: {
   /* The card whose ring is closing, as the drawing prints it: the sheet runs the ring off `--map-hold`
    * and this is only which card wears it. */
   const [holdId, setHoldId] = React.useState<string | null>(null)
+  /* The card whose hold just completed: wears a brief launch pulse as its session opens. */
+  const [launchId, setLaunchId] = React.useState<string | null>(null)
+  const launchTimer = React.useRef<number | null>(null)
   /* Whether the gesture in flight already answered for its click: a hold that landed, or the pair's
    * second half. The up still sends one click, and it belongs to that answer rather than to a press
    * of its own. */
@@ -456,6 +490,9 @@ export function MapBody(props: {
   }, [])
 
   React.useEffect(() => endHold, [endHold])
+  React.useEffect(() => () => {
+    if (launchTimer.current !== null) window.clearTimeout(launchTimer.current)
+  }, [])
 
   /**
    * The card a press landed on, or `null` when it landed on the drawing itself.
@@ -510,6 +547,12 @@ export function MapBody(props: {
       holding.current = null
       setHoldId(null)
       answered.current = true
+      if (launchTimer.current !== null) window.clearTimeout(launchTimer.current)
+      setLaunchId(node.id)
+      launchTimer.current = window.setTimeout(() => {
+        launchTimer.current = null
+        setLaunchId((cur) => (cur === node.id ? null : cur))
+      }, 280)
       enter(node)
     }, HOLD_MS)
     holding.current = { id: node.id, x, y, timer }
@@ -976,6 +1019,7 @@ export function MapBody(props: {
                   join={delivered && delivery?.latestId !== node.id && (delivery?.joins.has(node.id) ?? false)}
                   focused={node.id === focusId}
                   held={node.id === holdId}
+                  launched={node.id === launchId}
                   go={props.go}
                   at={project.at}
                   t={t}
@@ -1125,6 +1169,8 @@ function Card(props: {
   readonly focused: boolean
   /** The press resting on this card: its ring runs for {@link HOLD_MS} and the session answers it. */
   readonly held: boolean
+  /** The hold just closed on this card: a brief completion pulse rides out as the session opens. */
+  readonly launched: boolean
   readonly go: NodeGo | null
   /** The moment the reading was taken: every stamp on this page is read against it. */
   readonly at: Date
@@ -1175,7 +1221,7 @@ function Card(props: {
   return (
     <button
       type="button"
-      className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}${props.latest ? ' is-latest' : ''}${props.join ? ' is-join' : ''}${props.focused ? ' is-focused' : ''}${props.held ? ' is-held' : ''}`}
+      className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}${props.latest ? ' is-latest' : ''}${props.join ? ' is-join' : ''}${props.focused ? ' is-focused' : ''}${props.held ? ' is-held' : ''}${props.launched ? ' is-launched' : ''}`}
       data-id={node.id}
       style={{
         left: `${String(props.point.x)}px`,
@@ -1245,6 +1291,56 @@ function Card(props: {
                   : props.fault !== undefined ? <FaultChip fault={props.fault} at={props.at} /> : null}
         <span className="superworker-mtime superworker-num">{moment === null ? '' : stampOf(t, node, props.at)}</span>
       </span>
+      {props.held ? (
+        <svg
+          className="superworker-mhold"
+          viewBox={HOLD_RING.viewBox}
+          style={{
+            left: HOLD_RING.left,
+            top: HOLD_RING.top,
+            width: HOLD_RING.width,
+            height: HOLD_RING.height,
+          }}
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="superworker-map-hold-wash-ink" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" className="superworker-mhold-wash-top" />
+              <stop offset="1" stopColor="transparent" />
+            </linearGradient>
+            <radialGradient id="superworker-map-hold-head-ink">
+              <stop offset="0" className="superworker-mhold-head-core" />
+              <stop offset="0.45" className="superworker-mhold-head-mid" />
+              <stop offset="1" stopColor="transparent" />
+            </radialGradient>
+          </defs>
+          <rect
+            className="superworker-mhold-wash"
+            x="0.5"
+            y="0.5"
+            width={CARD_W - 1}
+            height={CARD_H - 1}
+            rx={CARD_RADIUS - 0.5}
+            fill="url(#superworker-map-hold-wash-ink)"
+          />
+          <path className="superworker-mhold-track" d={HOLD_RING.track} />
+          <path className="superworker-mhold-glow" d={HOLD_RING.track} pathLength={200} />
+          <path className="superworker-mhold-beam" d={HOLD_RING.track} pathLength={200} />
+          <circle
+            className="superworker-mhold-head"
+            r={6.5}
+            fill="url(#superworker-map-hold-head-ink)"
+            style={{ offsetPath: `path('${HOLD_RING.right}')` }}
+          />
+          <circle
+            className="superworker-mhold-head"
+            r={6.5}
+            fill="url(#superworker-map-hold-head-ink)"
+            style={{ offsetPath: `path('${HOLD_RING.leftPath}')` }}
+          />
+        </svg>
+      ) : null}
+      {props.launched ? <span className="superworker-mlaunch" aria-hidden="true" /> : null}
     </button>
   )
 }

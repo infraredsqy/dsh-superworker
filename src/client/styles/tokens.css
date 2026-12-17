@@ -1236,6 +1236,9 @@
   --superworker-map-flow-cycle: 7s;
   /* The card's corner. */
   --superworker-map-card-radius: 14px;
+  /* The hold beam's specular tip: bright light in both palettes so the glint reads as light
+   * rather than ink on the light ground. */
+  --superworker-map-hold-tip: #f2f7ff;
 }
 
 body[data-ds-dark-theme] .superworker-page {
@@ -1256,4 +1259,5 @@ body[data-ds-dark-theme] .superworker-page {
   --superworker-map-finish: #61d6b8;
   --superworker-map-flow-shine: #ffffff75;
   --superworker-map-flow-wash: 17%;
+  --superworker-map-hold-tip: #f2f7ff;
 }
