@@ -32,7 +32,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  // A `git` child the case just started may still hold a handle: retry the standoff rather than
+  // reporting it as `EPERM` (the same convention `migrate` and the global teardown use).
+  rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   root = undefined!;
 });
 

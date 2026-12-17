@@ -45,8 +45,10 @@ afterEach(() => {
     if (saved[name] === undefined) delete process.env[name];
     else process.env[name] = saved[name];
   }
-  for (const dir of extraRoots.splice(0)) rmSync(dir, { recursive: true, force: true });
-  rmSync(root, { recursive: true, force: true });
+  // A child `git` the case just started may still hold a handle: retry the standoff rather than
+  // reporting it as `EPERM` (the same convention `migrate` and the global teardown use).
+  for (const dir of extraRoots.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   root = undefined!;
 });
 

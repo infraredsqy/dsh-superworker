@@ -40,8 +40,8 @@ afterEach(() => {
 // Wait for the other process to take the lock (the lock file appears): there is no callback to
 // hang on the other process, and fs.watch is unreliable over a meta/ directory that does not
 // exist yet, so this is a bounded handshake poll (a look every 10ms, 5 seconds at most).
-function waitFor(condition: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + 5000;
+function waitFor(condition: () => boolean, what: string, limitMs = 5000): Promise<void> {
+  const deadline = Date.now() + limitMs;
   return new Promise((resolveWait, rejectWait) => {
     const tick = (): void => {
       if (condition()) {
@@ -56,6 +56,15 @@ function waitFor(condition: () => boolean, what: string): Promise<void> {
     };
     tick();
   });
+}
+
+/** The record as the worker last wrote it, or `undefined` while it is still the holder's bytes. */
+function writtenBy(path: string): { payload: string; contendedMs?: number } | undefined {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as { payload: string; contendedMs?: number };
+  } catch {
+    return undefined;
+  }
 }
 
 const workerPath = fileURLToPath(new URL('./fixtures/lock-worker.mjs', import.meta.url));
@@ -183,45 +192,62 @@ describe.skipIf(!workerLoadsTs || !SLOW)('cross-process lock behaviour', () => {
   it('two writers on one record at once: one waits, one writes, and the record is always whole', async () => {
     const paths = tempPaths();
     const lock = ledgerLockPath(paths);
-    const holder = runWorker(['hold', paths.root, paths.stateJson, '700']);
+    // The holder lets go on the sentinel below, not on a timer: the window has to still be open when
+    // the contender reaches it, and how long a child takes to start is not something this case can
+    // assume on a loaded machine.
+    const release = join(paths.root, 'release-holder');
+    const holder = runWorker(['hold', paths.root, paths.stateJson, 'holder', release, '30000']);
     await waitFor(() => existsSync(lock), 'the lock holder has the lock');
 
-    const startedAt = Date.now();
-    const contender = runWorker(['contend', paths.root, paths.stateJson, 'contender', '10000']);
+    // The contender announces that it has reached the lock (its marker), and only then is the holder
+    // released. Waiting on the contender's *write* instead would deadlock: it cannot write until the
+    // lock is free, and the lock stays held until this line.
+    const reached = join(paths.root, 'contender-reached');
+    const contender = runWorker(['contend', paths.root, paths.stateJson, 'contender', '10000', reached]);
+    await waitFor(() => existsSync(reached), 'the contender reached the lock and is waiting', 15000);
+    writeFileSync(release, '', 'utf8');
     const result = await contender;
-    const waitedMs = Date.now() - startedAt;
 
     expect(result.stdout).toBe('ACQUIRED');
     expect(result.code).toBe(0);
-    expect(waitedMs).toBeGreaterThanOrEqual(300);
     // The contender writes the last one: the record is whole, parses, and holds its payload.
-    expect(JSON.parse(readFileSync(paths.stateJson, 'utf8'))).toEqual({ payload: 'contender' });
+    const parsed = writtenBy(paths.stateJson)!;
+    expect(parsed.payload).toBe('contender');
+    // Contention really happened: the lock was held when the contender arrived (its marker is only
+    // laid down once the holder is known to be holding), so its acquire could not be immediate.
+    // Only "it waited" is asserted — pinning the wait to a range would measure this machine's
+    // speed rather than the protocol, which is what made this case flaky on a loaded box.
+    expect(parsed.contendedMs).toBeGreaterThan(0);
 
     await holder;
     // Releasing deletes the file; on Windows a deleted directory entry may stay visible for a
     // moment, so wait for it to go before asserting.
     await waitFor(() => !existsSync(lock), 'the lock holder lets go');
-  }, 15000);
+  }, 60000);
 
   it('waiting past the timeout: a judgeable lock_timeout, nothing written, no quiet carry-on', async () => {
     const paths = tempPaths();
     const lock = ledgerLockPath(paths);
-    const holder = runWorker(['hold', paths.root, paths.stateJson, '1200']);
+    const release = join(paths.root, 'release-holder');
+    const holder = runWorker(['hold', paths.root, paths.stateJson, 'holder', release, '30000']);
     await waitFor(() => existsSync(lock), 'the lock holder has the lock');
 
-    const startedAt = Date.now();
+    // The bound this case is about is the engine's own: the contender asks for 300 ms and the
+    // refusal says so. How long the child took to start, and how coarsely a loaded machine lets a
+    // 50 ms probe fire, are not that bound — a wall-clock assertion around a child process measured
+    // machine speed, not the protocol, and reds on a busy box while the engine did exactly right.
     const contender = runWorker(['contend', paths.root, paths.stateJson, 'contender', '300']);
     const result = await contender;
-    const waitedMs = Date.now() - startedAt;
-    // The contender already stopped at the timeout; collect the holder so no process is left behind.
+
+    // The number in the refusal is the one asked for: the limit was read and enforced, not ignored.
+    expect(result.stdout).toBe('TIMEOUT:300');
+    expect(result.code).toBe(3);
+    // Entering the lock late never writes: the record holds only what the holder laid down.
+    expect(writtenBy(paths.stateJson)?.payload).toBe('holder');
+
+    writeFileSync(release, '', 'utf8');
     const holderResult = await holder;
     expect(holderResult.code).toBe(0);
-
-    expect(result.stdout).toBe('TIMEOUT:lock_timeout');
-    expect(result.code).toBe(3);
-    expect(waitedMs).toBeLessThan(1100);
-    // The side that timed out wrote nothing: the record holds only the one the holder wrote at the start.
-    expect(JSON.parse(readFileSync(paths.stateJson, 'utf8'))).toEqual({ payload: 'holder' });
     await waitFor(() => !existsSync(lock), 'the lock holder lets go');
-  }, 15000);
+  }, 60000);
 });

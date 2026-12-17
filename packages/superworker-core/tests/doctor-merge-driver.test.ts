@@ -38,7 +38,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+  // `maxRetries` is the same convention `migrate` and the suite's global teardown already use: a
+  // child `git` the case just started may still be holding a handle, and a bare `rmSync` reports
+  // that standoff as `EPERM` — a misleading sentence on a case that is otherwise fine.
+  rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   root = undefined!;
 });
 
