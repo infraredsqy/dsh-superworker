@@ -58,7 +58,7 @@ const PAN_SLOP = 4
  * card draws is this same span, handed to the sheet as `--map-hold`, so the session answers the ring
  * closing exactly rather than a second clock that could drift away from it.
  */
-const HOLD_MS = 520
+const HOLD_MS = 780
 
 /**
  * The hold ring's geometry outside the card's outer border box (`CARD_W` × `CARD_H`, corner
