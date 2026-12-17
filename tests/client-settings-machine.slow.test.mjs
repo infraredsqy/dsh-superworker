@@ -156,9 +156,45 @@ const moduleOf = (holder, id) => holder.querySelector(`.superworker-settings-mod
 const moduleByName = (holder, name) => [...holder.querySelectorAll('.superworker-settings-mod')]
   .find((mod) => mod.querySelector('.superworker-settings-label')?.textContent === name)
 
+const groupButtonOf = (holder, id) => holder.querySelector(`.superworker-settings-group[data-group="${id}"] .superworker-settings-adv-group`)
+
+async function expandGroups(holder, act, settle, ids = ['appearance', 'interop', 'general', 'code']) {
+  for (const id of ids) {
+    const btn = groupButtonOf(holder, id)
+    if (btn && btn.getAttribute('aria-expanded') !== 'true') {
+      await act(async () => { btn.click() })
+    }
+  }
+  await settle()
+}
+
+test('the four module groups start collapsed, open on click, and hide all rows again when collapsed', { skip: bundleSkip }, async () => {
+  const mounted = await openSection()
+  try {
+    for (const id of ['appearance', 'interop', 'general', 'code']) {
+      const btn = groupButtonOf(mounted.holder, id)
+      assert.notEqual(btn, null, `${id} group button renders`)
+      assert.equal(btn.getAttribute('aria-expanded'), 'false', `${id} group starts collapsed`)
+    }
+    assert.equal(mounted.holder.querySelectorAll('.superworker-settings-mod').length, 0, 'all module rows are hidden on initial entry')
+
+    await expandGroups(mounted.holder, mounted.act, mounted.settle, ['code'])
+    assert.equal(groupButtonOf(mounted.holder, 'code')?.getAttribute('aria-expanded'), 'true')
+    assert.notEqual(moduleOf(mounted.holder, 'code'), null, 'expanding code reveals the code kit and its plugins')
+
+    await mounted.act(async () => { groupButtonOf(mounted.holder, 'code')?.click() })
+    await mounted.settle()
+    assert.equal(groupButtonOf(mounted.holder, 'code')?.getAttribute('aria-expanded'), 'false')
+    assert.equal(moduleOf(mounted.holder, 'code'), null, 'collapsing code hides everything inside it')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
 test('no injectInstructions toggle is rendered on the global settings page', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
+    await expandGroups(mounted.holder, mounted.act, mounted.settle)
     /* Read by field identity, not by wording: a row states its key as its controls' aria-label and
      * its sub-label, and this legacy pref's identity is the raw key itself (no locale entry carries
      * it), so a row bound to it would name that key somewhere on the page. */
@@ -300,6 +336,7 @@ test('the preset cards wait for the landed read: the first frame draws no card, 
 test('core module expands by whole-row click, states node_review_rounds by pick, and unsets worktree_mode on auto', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
+    await expandGroups(mounted.holder, mounted.act, mounted.settle, ['general'])
     const core = moduleByName(mounted.holder, t('settings.core.name'))
     assert.notEqual(core, undefined)
     await mounted.act(async () => { core.querySelector('.superworker-settings-mod-head').click() })
@@ -349,6 +386,7 @@ test('core module expands by whole-row click, states node_review_rounds by pick,
 test('code off grays dependent modules while keeping chevrons expandable; toggling code on writes code=on', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
+    await expandGroups(mounted.holder, mounted.act, mounted.settle, ['general', 'code'])
     for (const id of ['issue', 'file-split', 'test-audit']) {
       const mod = moduleOf(mounted.holder, id)
       assert.notEqual(mod, null)
@@ -380,6 +418,7 @@ test('code off grays dependent modules while keeping chevrons expandable; toggli
 test('toggling an install switch refreshes the machine layer, and factory reset confirms before resetting', { skip: bundleSkip }, async () => {
   const mounted = await openSection()
   try {
+    await expandGroups(mounted.holder, mounted.act, mounted.settle, ['general'])
     const first = mounted.reads()
     const inst = moduleOf(mounted.holder, 'instruction')
     await mounted.act(async () => { inst.querySelector('.superworker-settings-switch').click() })
@@ -508,6 +547,7 @@ test('settings renders sticky token bar when connected and shows experimental/up
     assert.equal(bar.dataset.level, '3')
     assert.equal(bar.querySelector('.superworker-settings-token-level')?.textContent, t('settings.token.level.3'))
 
+    await expandGroups(mounted.holder, mounted.act, mounted.settle, ['interop', 'code'])
     const tagOf = (id) => mounted.holder.querySelector(`.superworker-settings-mod[data-module="${id}"] .superworker-settings-plugin-tag`)
     assert.equal(tagOf('review'), null)
     assert.equal(tagOf('file-split'), null)
@@ -543,6 +583,8 @@ test('settings renders cross-host interop module (default on, experimental, expa
     const groups = [...mounted.holder.querySelectorAll('.superworker-settings-adv-group')].map((el) => el.textContent)
     assert.ok(groups.indexOf(t('settings.advanced.group.interop')) >= 0)
     assert.ok(groups.indexOf(t('settings.advanced.group.general')) > groups.indexOf(t('settings.advanced.group.interop')))
+    assert.equal(mounted.holder.querySelector('.superworker-settings-mod[data-module="interop"]'), null, 'interop group starts collapsed')
+    await expandGroups(mounted.holder, mounted.act, mounted.settle, ['interop'])
     const interop = mounted.holder.querySelector('.superworker-settings-mod[data-module="interop"]')
     assert.notEqual(interop, null)
     assert.equal(interop.querySelector('.superworker-settings-plugin-tag')?.textContent, t('settings.plugin.experimental'))

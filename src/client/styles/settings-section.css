@@ -95,13 +95,59 @@
 
 /* @controls countbox root=.superworker-settings-page */
 
+.superworker-settings-page .superworker-settings-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.superworker-settings-page .superworker-settings-group.is-open + .superworker-settings-group {
+  margin-top: 6px;
+}
+
 .superworker-settings-page .superworker-settings-adv-group {
-  padding: 16px 0 6px 0;
-  font-size: 11.5px;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 8px 6px;
+  border: 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs) var(--dsw-radius-xs) 0 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
   line-height: 16px;
   font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.superworker-settings-page .superworker-settings-adv-group:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-settings-page .superworker-settings-group.is-open .superworker-settings-adv-group {
+  color: var(--dsw-alias-label-primary);
+}
+
+.superworker-settings-page .superworker-settings-group-chevron {
+  flex: none;
   color: var(--dsw-alias-label-tertiary);
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  transition: transform 140ms ease;
+}
+
+.superworker-settings-page .superworker-settings-group.is-open .superworker-settings-group-chevron {
+  transform: rotate(90deg);
+}
+
+.superworker-settings-page .superworker-settings-group-body {
+  display: flex;
+  flex-direction: column;
 }
 
 .superworker-settings-page .superworker-settings-plugin-meta {
@@ -237,7 +283,6 @@
 .superworker-settings-page .superworker-settings-adv-footer {
   margin-top: 6px;
   padding-top: 10px;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -416,6 +461,10 @@
 
 .superworker-settings-page .superworker-settings-mod.is-gated .superworker-settings-mod-head {
   opacity: 0.48;
+}
+
+.superworker-settings-page .superworker-settings-mod.is-pending .superworker-settings-mod-head {
+  opacity: 0.62;
 }
 
 .superworker-settings-page .superworker-settings-mod-head {

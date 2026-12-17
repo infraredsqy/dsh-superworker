@@ -141,7 +141,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'settings.advanced.group.interop': 'Cross-host interop',
   'settings.advanced.group.appearance': 'Appearance',
   'settings.mapstyle.name': 'Map style',
-  'settings.mapstyle.desc': 'Glow keeps the running cards’ sweep, halo and wire glints; plain drops those effects. A change applies in place, moving no camera or focus.',
+  'settings.mapstyle.desc': 'Glow enables running-card glints and halos; Plain keeps only the base drawing.',
   'settings.mapstyle.glow': 'Glow',
   'settings.mapstyle.plain': 'Plain',
   'settings.interop.inbound.name': 'Local cross-host interop',

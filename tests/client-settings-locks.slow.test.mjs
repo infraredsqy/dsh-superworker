@@ -81,11 +81,22 @@ const moduleOf = (holder, id) => holder.querySelector(`.superworker-settings-mod
 const switchOf = (holder, id) => moduleOf(holder, id)?.querySelector('.superworker-settings-switch')
 const pluginIds = ['instruction', 'spark', 'review', 'issue', 'test-audit', 'file-split']
 
+async function expandGroups(holder, act, settle, ids = ['interop', 'general', 'code']) {
+  for (const id of ids) {
+    const btn = holder.querySelector(`.superworker-settings-group[data-group="${id}"] .superworker-settings-adv-group`)
+    if (btn && btn.getAttribute('aria-expanded') !== 'true') {
+      await act(async () => { btn.click() })
+    }
+  }
+  await settle()
+}
+
 test('a list-valued field locks its whole tree, another field stays independent, and focus stays put', { skip: bundleSkip }, async () => {
   const deferred = deferredSource()
   const mounted = await mountSettings({ source: deferred.source })
   try {
     const { holder, act, window } = mounted
+    await expandGroups(holder, act, mounted.settle)
     const instruction = switchOf(holder, 'instruction')
     const inbound = switchOf(holder, 'interop')
     assert.notEqual(instruction, null)
@@ -157,6 +168,7 @@ test('requireExplicitModel carries its own pending lock and stays visible but di
   const mounted = await mountSettings({ source: deferred.source })
   try {
     const { holder, act } = mounted
+    await expandGroups(holder, act, mounted.settle, ['interop'])
     const head = () => moduleOf(holder, 'interop').querySelector('.superworker-settings-mod-head')
     await act(async () => { head().click() })
     await mounted.settle()
@@ -246,6 +258,7 @@ test('a machine key unlocks only after the read-back, not when the write resolve
   await settle()
   try {
     assert.equal(readCalls, 1, 'the first reading is in hand')
+    await expandGroups(holder, act, settle, ['code'])
     const code = switchOf(holder, 'code')
     assert.notEqual(code, null)
 
@@ -288,6 +301,7 @@ test('a write that does not settle releases after five seconds, and a late confi
   const deferred = deferredSource()
   const mounted = await mountSettings({ source: deferred.source })
   const { holder, act, window } = mounted
+  await expandGroups(holder, act, mounted.settle, ['interop'])
   const sw = switchOf(holder, 'interop')
   sw.focus()
   try {
@@ -355,6 +369,7 @@ test('a refused machine write releases at once and keeps the old confirmed value
   }
   const mounted = await mountSettings({ source: deferredSource().source, port })
   try {
+    await expandGroups(mounted.holder, mounted.act, mounted.settle, ['code'])
     const sw = switchOf(mounted.holder, 'code')
     assert.notEqual(sw, null)
     await mounted.act(async () => { sw.click() })

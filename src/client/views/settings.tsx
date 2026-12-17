@@ -535,6 +535,7 @@ function CollapsibleModule(props: {
   readonly notice?: WordKey | undefined
   readonly tag?: 'experimental' | 'updated' | undefined
   readonly gated?: boolean | undefined
+  readonly pending?: boolean | undefined
   readonly canExpand: boolean
   readonly rightControl?: React.ReactNode
   readonly children?: React.ReactNode
@@ -543,6 +544,7 @@ function CollapsibleModule(props: {
   const hasCap = props.capability !== undefined
     && (props.capability.tab !== undefined || (props.capability.skills !== undefined && props.capability.skills.length > 0))
   const hasBody = hasCap || props.notice !== undefined || props.children !== undefined
+  const cardState = `${props.gated === true ? ' is-gated' : ''}${props.pending === true ? ' is-pending' : ''}`
 
   return (
     <CollapseCard
@@ -555,7 +557,7 @@ function CollapsibleModule(props: {
         : <span className="superworker-settings-mod-chev-spacer" />}
       canExpand={props.canExpand}
       hasBody={hasBody}
-      cardState={props.gated === true ? ' is-gated' : ''}
+      cardState={cardState}
       bodyId={`superworker-settings-mod-${props.id}`}
       cardData={{ 'data-module': props.id }}
       chevronLabel={props.title}
@@ -601,6 +603,37 @@ function CollapsibleModule(props: {
       ) : null}
       {props.children}
     </CollapseCard>
+  )
+}
+
+function CollapsibleGroup(props: {
+  readonly id: string
+  readonly title: string
+  readonly children: React.ReactNode
+}): React.ReactElement {
+  const [open, setOpen] = React.useState(false)
+  const bodyId = `superworker-settings-group-${props.id}`
+  return (
+    <section
+      className={`superworker-settings-group${open ? ' is-open' : ''}`}
+      data-group={props.id}
+    >
+      <button
+        type="button"
+        className="superworker-settings-adv-group"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <span className="superworker-settings-group-title">{props.title}</span>
+        <ChevronMark className="superworker-settings-group-chevron" />
+      </button>
+      {open ? (
+        <div className="superworker-settings-group-body" id={bodyId}>
+          {props.children}
+        </div>
+      ) : null}
+    </section>
   )
 }
 
@@ -746,183 +779,190 @@ function ModulesTree(props: {
 
   return (
     <div className="superworker-settings-modules">
-      <div className="superworker-settings-adv-group">{t('settings.advanced.group.appearance')}</div>
-      {/* The map's one control, on the row shape every preference row wears: the document's own
-          answer leads, the write goes out through the shared hand, and the pending reading greys
-          the row while the confirming read is still on its way. */}
-      <div className={`superworker-settings-sub-row${props.mapStylePending ? ' is-pending' : ''}`}>
-        <div className="superworker-settings-text">
-          <span className="superworker-settings-sub-label">{t('settings.mapstyle.name')}</span>
-          <span className="superworker-settings-desc">{t('settings.mapstyle.desc')}</span>
-        </div>
-        <span className="superworker-settings-pick">
-          <select
-            aria-label={t('settings.mapstyle.name')}
-            aria-disabled={props.mapStylePending ? true : undefined}
-            aria-busy={props.mapStylePending ? true : undefined}
-            disabled={props.mapStylePending}
-            value={props.mapStyle}
-            onChange={(event) => {
-              if (props.mapStylePending) return
-              props.write(PANEL_PREF_FIELDS.mapStyle, event.target.value)
-            }}
-          >
-            {MAP_STYLE_MODES.map((style) => (
-              <option key={style} value={style}>{t(`settings.mapstyle.${style}` as const)}</option>
-            ))}
-          </select>
-        </span>
-      </div>
-
-      <div className="superworker-settings-adv-group">{t('settings.advanced.group.interop')}</div>
-      <CollapsibleModule
-        id="interop"
-        title={t('settings.interop.inbound.name')}
-        desc={t('settings.interop.inbound.desc')}
-        tag="experimental"
-        canExpand
-        rightControl={(
-          <SwitchButton
-            checked={props.inboundDoor}
-            label={t('settings.interop.inbound.name')}
-            pending={props.inboundDoorPending}
-            onClick={() => props.write(PANEL_PREF_FIELDS.inboundDoor, !props.inboundDoor)}
-          />
-        )}
-      >
-        <div className={`superworker-settings-sub-row${props.inboundDoor ? '' : ' is-disabled'}${props.requireExplicitModelPending ? ' is-pending' : ''}`}>
-          <div className="superworker-settings-text">
-            <span className="superworker-settings-sub-label">{t('settings.interop.requireModel.name')}</span>
-            <span className="superworker-settings-desc">{t('settings.interop.requireModel.desc')}</span>
-          </div>
-          <SwitchButton
-            checked={props.requireExplicitModel}
-            label={t('settings.interop.requireModel.name')}
-            disabled={!props.inboundDoor}
-            pending={props.requireExplicitModelPending}
-            onClick={() => props.write(PANEL_PREF_FIELDS.requireExplicitModel, !props.requireExplicitModel)}
-          />
-        </div>
-      </CollapsibleModule>
-
-      {props.includeUpdateSettings ? (
+      <CollapsibleGroup id="appearance" title={t('settings.advanced.group.appearance')}>
+        {/* The map's one control sits on the same module row shape as the switches below, using
+            the locked chevron spacer so its label and dropdown align vertically and horizontally
+            with every expandable row. */}
         <CollapsibleModule
-          id="updates"
-          title={t('settings.updates.title')}
-          desc={t('settings.updates.enabledDesc')}
-          canExpand
+          id="map-style"
+          title={t('settings.mapstyle.name')}
+          desc={t('settings.mapstyle.desc')}
+          canExpand={false}
+          pending={props.mapStylePending}
           rightControl={(
-            <SwitchButton
-              checked={props.checkUpdates}
-              label={t('settings.updates.enabled')}
-              pending={props.checkUpdatesPending}
-              onClick={() => props.write(PANEL_PREF_FIELDS.checkUpdates, !props.checkUpdates)}
-            />
-          )}
-        >
-          <div className={`superworker-settings-sub-row${props.checkUpdates ? '' : ' is-disabled'}${props.updateChannelPending ? ' is-pending' : ''}`}>
-            <div className="superworker-settings-text">
-              <span className="superworker-settings-sub-label">{t('settings.updates.channel')}</span>
-              <span className="superworker-settings-desc">{t('settings.updates.channelDesc')}</span>
-            </div>
             <span className="superworker-settings-pick">
               <select
-                aria-label={t('settings.updates.channel')}
-                disabled={!props.checkUpdates || props.updateChannelPending}
-                value={props.updateChannel}
-                onChange={(event) => props.write(PANEL_PREF_FIELDS.updateChannel, event.target.value)}
+                aria-label={t('settings.mapstyle.name')}
+                aria-disabled={props.mapStylePending ? true : undefined}
+                aria-busy={props.mapStylePending ? true : undefined}
+                disabled={props.mapStylePending}
+                value={props.mapStyle}
+                onChange={(event) => {
+                  if (props.mapStylePending) return
+                  props.write(PANEL_PREF_FIELDS.mapStyle, event.target.value)
+                }}
               >
-                {UPDATE_CHANNELS.map((channel) => (
-                  <option key={channel} value={channel}>
-                    {t(`settings.updates.channel.${channel}` as const)}
-                  </option>
+                {MAP_STYLE_MODES.map((style) => (
+                  <option key={style} value={style}>{t(`settings.mapstyle.${style}` as const)}</option>
                 ))}
               </select>
             </span>
-          </div>
-        </CollapsibleModule>
-      ) : null}
+          )}
+        />
+      </CollapsibleGroup>
 
-      <div className="superworker-settings-adv-group">{t('settings.advanced.group.general')}</div>
-      <CollapsibleModule
-        id="core"
-        title={t('settings.core.name')}
-        desc={t('settings.core.desc')}
-        capability={{ skills: [ROUTE_SKILL, CONDUCT_SKILL] }}
-        canExpand
-        rightControl={<span className="superworker-settings-tag">{t('settings.core.badge')}</span>}
-      >
-        {CORE_KNOB_ROWS.map((spec) => (
-          <React.Fragment key={spec.key}>
-            {knobRowOf(spec, spec.waitsForNonZero !== undefined && configText(entries[spec.waitsForNonZero]) === '0')}
-          </React.Fragment>
-        ))}
-      </CollapsibleModule>
-
-      <CollapsibleModule
-        id="instruction"
-        title={t('settings.plugin.instruction.name')}
-        desc={t('settings.plugin.instruction.desc')}
-        capability={{ tab: 'view.notes', skills: ['/sw-instruct'] }}
-        notice={disabledSet.has('instruction') ? 'settings.cap.disabled' : undefined}
-        canExpand
-        rightControl={(
-          <SwitchButton
-            checked={!disabledSet.has('instruction')}
-            label={t('settings.plugin.instruction.name')}
-            pending={props.disabledPluginsPending}
-            onClick={() => togglePlugin('instruction')}
-          />
-        )}
-      />
-
-      <CollapsibleModule
-        id="spark"
-        title={t('settings.plugin.spark.name')}
-        desc={t('settings.plugin.spark.desc')}
-        capability={{ tab: 'view.spark' }}
-        notice={disabledSet.has('spark') ? 'settings.cap.disabled' : undefined}
-        canExpand
-        rightControl={(
-          <SwitchButton
-            checked={!disabledSet.has('spark')}
-            label={t('settings.plugin.spark.name')}
-            pending={props.disabledPluginsPending}
-            onClick={() => togglePlugin('spark')}
-          />
-        )}
-      />
-
-      {standalonePlugins.map((plugin) => (
-        <React.Fragment key={plugin.id}>{pluginCardOf(plugin)}</React.Fragment>
-      ))}
-
-      <div className="superworker-settings-adv-group">{t('settings.advanced.group.code')}</div>
-      {kitEntry !== undefined ? (
+      <CollapsibleGroup id="interop" title={t('settings.advanced.group.interop')}>
         <CollapsibleModule
-          id="code"
-          title={t('settings.plugin.code.name')}
-          desc={t('settings.plugin.code.desc')}
-          notice={!kitOn ? 'settings.cap.disabled' : undefined}
+          id="interop"
+          title={t('settings.interop.inbound.name')}
+          desc={t('settings.interop.inbound.desc')}
+          tag="experimental"
           canExpand
           rightControl={(
             <SwitchButton
-              checked={kitOn}
-              label={t('settings.plugin.code.name')}
-              pending={props.machine.pending.has('g:code')}
-              onClick={() => props.machine.write('code', kitOn ? 'off' : 'on')}
+              checked={props.inboundDoor}
+              label={t('settings.interop.inbound.name')}
+              pending={props.inboundDoorPending}
+              onClick={() => props.write(PANEL_PREF_FIELDS.inboundDoor, !props.inboundDoor)}
             />
           )}
         >
-          {KIT_KNOB_ROWS.map((spec) => (
-            <React.Fragment key={spec.key}>{knobRowOf(spec, !kitOn)}</React.Fragment>
+          <div className={`superworker-settings-sub-row${props.inboundDoor ? '' : ' is-disabled'}${props.requireExplicitModelPending ? ' is-pending' : ''}`}>
+            <div className="superworker-settings-text">
+              <span className="superworker-settings-sub-label">{t('settings.interop.requireModel.name')}</span>
+              <span className="superworker-settings-desc">{t('settings.interop.requireModel.desc')}</span>
+            </div>
+            <SwitchButton
+              checked={props.requireExplicitModel}
+              label={t('settings.interop.requireModel.name')}
+              disabled={!props.inboundDoor}
+              pending={props.requireExplicitModelPending}
+              onClick={() => props.write(PANEL_PREF_FIELDS.requireExplicitModel, !props.requireExplicitModel)}
+            />
+          </div>
+        </CollapsibleModule>
+
+        {props.includeUpdateSettings ? (
+          <CollapsibleModule
+            id="updates"
+            title={t('settings.updates.title')}
+            desc={t('settings.updates.enabledDesc')}
+            canExpand
+            rightControl={(
+              <SwitchButton
+                checked={props.checkUpdates}
+                label={t('settings.updates.enabled')}
+                pending={props.checkUpdatesPending}
+                onClick={() => props.write(PANEL_PREF_FIELDS.checkUpdates, !props.checkUpdates)}
+              />
+            )}
+          >
+            <div className={`superworker-settings-sub-row${props.checkUpdates ? '' : ' is-disabled'}${props.updateChannelPending ? ' is-pending' : ''}`}>
+              <div className="superworker-settings-text">
+                <span className="superworker-settings-sub-label">{t('settings.updates.channel')}</span>
+                <span className="superworker-settings-desc">{t('settings.updates.channelDesc')}</span>
+              </div>
+              <span className="superworker-settings-pick">
+                <select
+                  aria-label={t('settings.updates.channel')}
+                  disabled={!props.checkUpdates || props.updateChannelPending}
+                  value={props.updateChannel}
+                  onChange={(event) => props.write(PANEL_PREF_FIELDS.updateChannel, event.target.value)}
+                >
+                  {UPDATE_CHANNELS.map((channel) => (
+                    <option key={channel} value={channel}>
+                      {t(`settings.updates.channel.${channel}` as const)}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            </div>
+          </CollapsibleModule>
+        ) : null}
+      </CollapsibleGroup>
+
+      <CollapsibleGroup id="general" title={t('settings.advanced.group.general')}>
+        <CollapsibleModule
+          id="core"
+          title={t('settings.core.name')}
+          desc={t('settings.core.desc')}
+          capability={{ skills: [ROUTE_SKILL, CONDUCT_SKILL] }}
+          canExpand
+          rightControl={<span className="superworker-settings-tag">{t('settings.core.badge')}</span>}
+        >
+          {CORE_KNOB_ROWS.map((spec) => (
+            <React.Fragment key={spec.key}>
+              {knobRowOf(spec, spec.waitsForNonZero !== undefined && configText(entries[spec.waitsForNonZero]) === '0')}
+            </React.Fragment>
           ))}
         </CollapsibleModule>
-      ) : null}
 
-      {kitPlugins.map((plugin) => (
-        <React.Fragment key={plugin.id}>{pluginCardOf(plugin)}</React.Fragment>
-      ))}
+        <CollapsibleModule
+          id="instruction"
+          title={t('settings.plugin.instruction.name')}
+          desc={t('settings.plugin.instruction.desc')}
+          capability={{ tab: 'view.notes', skills: ['/sw-instruct'] }}
+          notice={disabledSet.has('instruction') ? 'settings.cap.disabled' : undefined}
+          canExpand
+          rightControl={(
+            <SwitchButton
+              checked={!disabledSet.has('instruction')}
+              label={t('settings.plugin.instruction.name')}
+              pending={props.disabledPluginsPending}
+              onClick={() => togglePlugin('instruction')}
+            />
+          )}
+        />
+
+        <CollapsibleModule
+          id="spark"
+          title={t('settings.plugin.spark.name')}
+          desc={t('settings.plugin.spark.desc')}
+          capability={{ tab: 'view.spark' }}
+          notice={disabledSet.has('spark') ? 'settings.cap.disabled' : undefined}
+          canExpand
+          rightControl={(
+            <SwitchButton
+              checked={!disabledSet.has('spark')}
+              label={t('settings.plugin.spark.name')}
+              pending={props.disabledPluginsPending}
+              onClick={() => togglePlugin('spark')}
+            />
+          )}
+        />
+
+        {standalonePlugins.map((plugin) => (
+          <React.Fragment key={plugin.id}>{pluginCardOf(plugin)}</React.Fragment>
+        ))}
+      </CollapsibleGroup>
+
+      <CollapsibleGroup id="code" title={t('settings.advanced.group.code')}>
+        {kitEntry !== undefined ? (
+          <CollapsibleModule
+            id="code"
+            title={t('settings.plugin.code.name')}
+            desc={t('settings.plugin.code.desc')}
+            notice={!kitOn ? 'settings.cap.disabled' : undefined}
+            canExpand
+            rightControl={(
+              <SwitchButton
+                checked={kitOn}
+                label={t('settings.plugin.code.name')}
+                pending={props.machine.pending.has('g:code')}
+                onClick={() => props.machine.write('code', kitOn ? 'off' : 'on')}
+              />
+            )}
+          >
+            {KIT_KNOB_ROWS.map((spec) => (
+              <React.Fragment key={spec.key}>{knobRowOf(spec, !kitOn)}</React.Fragment>
+            ))}
+          </CollapsibleModule>
+        ) : null}
+
+        {kitPlugins.map((plugin) => (
+          <React.Fragment key={plugin.id}>{pluginCardOf(plugin)}</React.Fragment>
+        ))}
+      </CollapsibleGroup>
 
       {props.machine.failure === null ? null : (
         <p className="superworker-settings-msg" role="status">

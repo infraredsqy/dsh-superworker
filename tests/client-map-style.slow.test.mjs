@@ -186,9 +186,18 @@ test('the settings page holds the one control in the appearance group, and its w
   })
   for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
   try {
-    const groups = [...holder.querySelectorAll('.superworker-settings-adv-group')].map((el) => el.textContent)
-    assert.equal(groups[0], zh['settings.advanced.group.appearance'], 'the appearance area stands first on the page')
-    assert.equal(groups.filter((one) => one === zh['settings.advanced.group.appearance']).length, 1, 'one appearance area, not two')
+    const groups = [...holder.querySelectorAll('.superworker-settings-adv-group')]
+    assert.equal(groups.map((el) => el.textContent)[0], zh['settings.advanced.group.appearance'], 'the appearance area stands first on the page')
+    assert.equal(groups.filter((el) => el.textContent === zh['settings.advanced.group.appearance']).length, 1, 'one appearance area, not two')
+    assert.equal(groups[0].getAttribute('aria-expanded'), 'false', 'the appearance group starts collapsed')
+    assert.equal(holder.querySelector(`select[aria-label="${zh['settings.mapstyle.name']}"]`), null, 'collapsed group hides its controls')
+
+    await act(async () => { groups[0].click() })
+    for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
+    assert.equal(groups[0].getAttribute('aria-expanded'), 'true', 'clicking opens the appearance group')
+    const mapMod = holder.querySelector('.superworker-settings-mod[data-module="map-style"]')
+    assert.notEqual(mapMod, null, 'the map-style row sits on the standard module row shell')
+    assert.equal(mapMod.querySelector('.superworker-settings-mod-chevbtn')?.disabled, true, 'the map-style row itself is not expandable')
 
     const picks = [...holder.querySelectorAll('select')].filter((el) => el.getAttribute('aria-label') === zh['settings.mapstyle.name'])
     assert.equal(picks.length, 1, 'exactly one map-style control on the page')

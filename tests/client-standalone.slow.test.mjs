@@ -228,7 +228,7 @@ test('the artifact mounts the panel on a plain page from a mock port, switches v
     assert.deepEqual(scopeButtons, [word('config.scope.global'), word('config.scope.project'), word('config.scope.line')])
     const globalBtn = container.querySelectorAll('#pane-config .superworker-segbtn')[0]
     globalBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-    await until(() => container.querySelector('#pane-config .superworker-settings-mod[data-module="interop"]') !== null, 'global settings section did not render inside config pane')
+    await until(() => container.querySelector('#pane-config .superworker-settings-group[data-group="interop"]') !== null, 'global settings section did not render inside config pane')
 
     /* Unmount is the handle's move, and it takes the whole panel off the page. */
     handle.unmount()
