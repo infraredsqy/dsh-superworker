@@ -11,6 +11,7 @@ import {
   DISPATCH_HOSTS,
   LEGACY_LAST_TABS,
   MAP_LENS_BASES,
+  MAP_STYLE_MODES,
   NODE_MODES,
   OVERVIEW_MODES,
   PANEL_PREF_DEFAULTS,
@@ -70,6 +71,12 @@ export function buildConfig(z: Schemastery): Schema<Record<string, unknown>> {
     ),
     [PANEL_PREF_FIELDS.mapLens]: live(
       z.union(MAP_LENS_BASES).default(PANEL_PREF_DEFAULTS.mapLens),
+    ),
+    /* The map's two looks, the reader's own choice: a hand-edited document naming a word this
+     * build does not spell still loads, and the reading side (`prefsFromSection` in
+     * `src/client/seams/prefs.ts`) answers the factory flow skin for it. */
+    [PANEL_PREF_FIELDS.mapStyle]: live(
+      z.union(MAP_STYLE_MODES).default(PANEL_PREF_DEFAULTS.mapStyle),
     ),
     [PANEL_PREF_FIELDS.overviewMode]: live(
       z.union(OVERVIEW_MODES).default(PANEL_PREF_DEFAULTS.overviewMode),

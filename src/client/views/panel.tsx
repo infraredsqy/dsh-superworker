@@ -625,6 +625,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             project={project}
             mode={nodeMode}
             onMode={pickNodeMode}
+            mapStyle={stored.mapStyle}
             lens={mapLens}
             onLens={pickMapLens}
             go={cellGo}

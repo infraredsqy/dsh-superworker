@@ -38,6 +38,7 @@ import { lineHover, lineName, nodeHover, nodeName } from '../shared/nodes.ts'
 import type { JumpTarget } from './spark-jump.ts'
 import { cardStatusWord, momentTitle, stampOf } from '../shared/words.ts'
 import { LensControl } from '../shared/widgets.tsx'
+import type { MapStyle } from '../seams/prefs.ts'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
 const FALLBACK: Size = { w: 1280, h: 720 }
@@ -89,6 +90,9 @@ export function MapBody(props: {
   /** Mounted but not the drawing in front: it keeps its camera, and draws nothing. */
   readonly hidden: boolean
   readonly project: ProjectReading | null
+  /** Which look the drawing wears: the flow skin, or the plain one without it. A change re-dresses
+   * the drawing in place — the camera, the focus and the gestures are none of its business. */
+  readonly mapStyle: MapStyle
   readonly go: NodeGo | null
   /** The stranded dispatches, by node id: the line each cell's claim belongs to. */
   readonly stranded: Readonly<Record<string, string>>
@@ -172,6 +176,10 @@ export function MapBody(props: {
   const focusLine = scope === null || props.project === null
     ? null
     : (props.project.cycles.find((cycle) => cycle.id === scope) ?? null)
+  /* The flow skin: the only reader of the map-style preference on this page. Plain draws none of
+   * the layer — no glints are even rendered — so the plain answer is not a suppressed animation
+   * but an absent one. */
+  const flow = props.mapStyle === 'glow'
   const lensWord = props.lens === 'recent' ? t('map.lens.recent') : t('map.lens.all')
   const lensLabel = focusLine === null ? lensWord : lineName(focusLine.title, focusLine.id)
 
@@ -227,6 +235,9 @@ export function MapBody(props: {
     () => (props.project === null ? new Set<string>() : behindOf(props.project, scope)),
     [props.project, scope],
   )
+  /* The drawn cells' order, so every flowing delay is read off one stable rank: the same drawing
+   * gives the same card and the same wire the same phase, however often it re-renders. */
+  const nodeOrder = React.useMemo(() => new Map(drawn.map((node, index) => [node.id, index])), [drawn])
 
   const commit = React.useCallback((next: View): void => {
     view.current = next
@@ -582,9 +593,31 @@ export function MapBody(props: {
         className: `superworker-mwire${emphasis.lit.has(edge.from) && emphasis.lit.has(edge.to) ? ' is-lit' : ''}${state === 'live' ? ' is-live' : ''}${state === 'pending' ? ' is-pending' : ''}`,
         from: edge.from,
         to: edge.to,
+        live: state === 'live',
         d: wirePathThrough(placement.pos[edge.from] as { x: number; y: number }, placement.pos[edge.to] as { x: number; y: number }, placement.routes[`${edge.from}>${edge.to}`] ?? []),
       }
     })
+  /* The travelling glints: one per wire whose far end is in hand, drawn only under the flow skin.
+   * The light rides the wire's own real path (`offset-path` over the layout's curve), clipped to
+   * the line by a mask of that same path, so nothing glows off the road. The phase is the target
+   * cell's rank, and the reach is the span the two ends hold — the original reference's own two
+   * constructions, read off the real placement instead of a prototype's fixed coordinates. */
+  const glints = flow
+    ? wires
+        .filter((wire) => wire.live)
+        .map((wire) => {
+          const from = placement.pos[wire.from]
+          const to = placement.pos[wire.to]
+          const span = from === undefined || to === undefined ? 0 : Math.hypot(to.x - from.x, to.y - from.y)
+          return {
+            key: `glow:${wire.key}`,
+            track: `superworker-map-track-${wire.key.replace(/[^a-zA-Z0-9-]/g, '-')}`,
+            d: wire.d,
+            radius: Math.max(10, Math.min(36, span * 0.23)),
+            phase: -((nodeOrder.get(wire.to) ?? 0) * 1.3 + 0.7),
+          }
+        })
+    : []
   const canvasStyle: React.CSSProperties = {
     width: `${String(placement.width)}px`,
     height: `${String(placement.height)}px`,
@@ -594,7 +627,7 @@ export function MapBody(props: {
 
   return (
     <div
-      className="superworker-map"
+      className={`superworker-map${flow ? ' is-flow' : ' is-plain'}`}
       hidden={props.hidden}
       style={{ ['--card-w' as string]: `${String(CARD_W)}px`, ['--card-h' as string]: `${String(CARD_H)}px` }}
     >
@@ -617,6 +650,27 @@ export function MapBody(props: {
       >
         <div className="superworker-canvas" style={canvasStyle}>
           <svg className="superworker-wires" width={placement.width} height={placement.height} aria-hidden="true">
+            {glints.length > 0 ? (
+              <defs>
+                <radialGradient id="superworker-map-glint-ink">
+                  <stop className="superworker-mglint-stop" />
+                  <stop offset="1" stopColor="transparent" />
+                </radialGradient>
+                {glints.map((glint) => (
+                  <mask
+                    key={glint.key}
+                    id={glint.track}
+                    maskUnits="userSpaceOnUse"
+                    x="0"
+                    y="0"
+                    width={placement.width}
+                    height={placement.height}
+                  >
+                    <path d={glint.d} stroke="white" strokeWidth="1.5" fill="none" />
+                  </mask>
+                ))}
+              </defs>
+            ) : null}
             <g>
               {wires.map((wire) => (
                 <path
@@ -628,21 +682,35 @@ export function MapBody(props: {
                 />
               ))}
             </g>
+            {glints.map((glint) => (
+              <g key={glint.key} mask={`url(#${glint.track})`}>
+                <circle
+                  className="superworker-mflow"
+                  r={glint.radius}
+                  fill="url(#superworker-map-glint-ink)"
+                  style={{
+                    offsetPath: `path('${glint.d}')`,
+                    ['--map-phase' as string]: `${String(glint.phase)}s`,
+                  }}
+                />
+              </g>
+            ))}
           </svg>
           <div className="superworker-mnodes">
-            {placement.drawn.map((node) => {
+            {placement.drawn.map((node, index) => {
               const at = placement.pos[node.id]
               /* A placed card is a card the record placed: `drawn` is empty when no record is
                * under the pane, so the reading's own moment is always in hand here — the render's
                * own clock is never a stand-in for it. */
               const project = props.project
               if (at === undefined || project === null) return null
-              return (
-                <Card
-                  key={node.id}
-                  node={node}
-                  point={at}
-                  lit={emphasis.lit.has(node.id)}
+                return (
+                  <Card
+                    key={node.id}
+                    node={node}
+                    point={at}
+                    phase={`${String(-(index * 1.3))}s`}
+                    lit={emphasis.lit.has(node.id)}
                   ahead={emphasis.ahead.has(node.id)}
                   behind={behind.has(node.id)}
                   focused={node.id === focusId}
@@ -780,6 +848,8 @@ function keyboardFocused(element: Element): boolean {
 function Card(props: {
   readonly node: NodeReading
   readonly point: { readonly x: number; readonly y: number }
+  /** The flowing layer's phase for this card: a stable negative delay read off the card's rank. */
+  readonly phase: string
   readonly lit: boolean
   /** A card in the picked line's future: one step below lit, and never framed. */
   readonly ahead: boolean
@@ -833,7 +903,11 @@ function Card(props: {
       type="button"
       className={`superworker-mnode ${edgeOf(node)}${dead ? ' is-dead' : ''}${props.lit ? ' is-lit' : ''}${!props.lit && props.ahead ? ' is-ahead' : ''}${behind ? ' is-behind' : ''}${unassigned ? ' is-unassigned' : ''}`}
       data-id={node.id}
-      style={{ left: `${String(props.point.x)}px`, top: `${String(props.point.y)}px` }}
+      style={{
+        left: `${String(props.point.x)}px`,
+        top: `${String(props.point.y)}px`,
+        ['--map-phase' as string]: props.phase,
+      }}
       title={props.focused && canGo ? `${hover} · ${t('map.card.go')}` : hover}
       aria-label={t('map.card.aria', { node: name })}
       onClick={(event) => {

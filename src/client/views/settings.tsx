@@ -8,8 +8,8 @@
 import * as React from 'react'
 import settingsSheet from 'virtual:superworker-settings-section'
 import { CONDUCT_SKILL, ROUTE_SKILL } from '../shared/constants.ts'
-import { DEFAULT_SOURCE, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS } from '../seams/prefs.ts'
-import type { PanelPrefs, PluggablePluginId, PrefField, PrefsForm, PrefsSource, PrefsStore, UpdateChannel } from '../seams/prefs.ts'
+import { DEFAULT_SOURCE, MAP_STYLE_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS } from '../seams/prefs.ts'
+import type { MapStyle, PanelPrefs, PluggablePluginId, PrefField, PrefsForm, PrefsSource, PrefsStore, UpdateChannel } from '../seams/prefs.ts'
 import { sameList } from '../shared/store.ts'
 import type { PanelPort } from '../seams/data.ts'
 import { currentSessionOf } from '../shared/sessions-view.ts'
@@ -71,6 +71,8 @@ export function SettingsSection(props: SettingsSectionProps): React.ReactElement
 /** Whether the settings document now states the value a pending preference write asked for. */
 function prefMatches(prefs: PanelPrefs, field: PrefField, value: unknown): boolean {
   switch (field) {
+    case PANEL_PREF_FIELDS.mapStyle:
+      return MAP_STYLE_MODES.includes(value as MapStyle) && prefs.mapStyle === value
     case PANEL_PREF_FIELDS.disabledPlugins:
       return Array.isArray(value) && sameList(prefs.disabledPlugins, value as readonly PluggablePluginId[])
     case PANEL_PREF_FIELDS.inboundDoor:
@@ -137,6 +139,7 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
   const machineEntries = machine.load?.phase === 'ok' && machine.load.reading.ok
     ? machine.load.reading.entries
     : {}
+  const mapStylePending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.mapStyle}`)
   const disabledPluginsPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.disabledPlugins}`)
   const inboundDoorPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.inboundDoor}`)
   const requireExplicitModelPending = prefLocks.has(`pref:${PANEL_PREF_FIELDS.requireExplicitModel}`)
@@ -166,6 +169,8 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         )
         : null}
       <ModulesTree
+        mapStyle={prefs.mapStyle}
+        mapStylePending={mapStylePending}
         disabledPlugins={prefs.disabledPlugins}
         inboundDoor={prefs.inboundDoor}
         requireExplicitModel={prefs.requireExplicitModel}
@@ -600,6 +605,8 @@ function CollapsibleModule(props: {
 }
 
 function ModulesTree(props: {
+  readonly mapStyle: MapStyle
+  readonly mapStylePending: boolean
   readonly disabledPlugins: readonly PluggablePluginId[]
   readonly inboundDoor: boolean
   readonly requireExplicitModel: boolean
@@ -642,6 +649,7 @@ function ModulesTree(props: {
   const pluginsAtFactory = factory.length === disabledSet.size && factory.every((id) => disabledSet.has(id))
   const anyGlobalEntry = Object.values(entries).some((entry) => entry.layer === 'global')
   const atFactory = pluginsAtFactory
+    && props.mapStyle === PANEL_PREF_DEFAULTS.mapStyle
     && props.inboundDoor === PANEL_PREF_DEFAULTS.inboundDoor
     && props.requireExplicitModel === PANEL_PREF_DEFAULTS.requireExplicitModel
     && !anyGlobalEntry
@@ -738,6 +746,34 @@ function ModulesTree(props: {
 
   return (
     <div className="superworker-settings-modules">
+      <div className="superworker-settings-adv-group">{t('settings.advanced.group.appearance')}</div>
+      {/* The map's one control, on the row shape every preference row wears: the document's own
+          answer leads, the write goes out through the shared hand, and the pending reading greys
+          the row while the confirming read is still on its way. */}
+      <div className={`superworker-settings-sub-row${props.mapStylePending ? ' is-pending' : ''}`}>
+        <div className="superworker-settings-text">
+          <span className="superworker-settings-sub-label">{t('settings.mapstyle.name')}</span>
+          <span className="superworker-settings-desc">{t('settings.mapstyle.desc')}</span>
+        </div>
+        <span className="superworker-settings-pick">
+          <select
+            aria-label={t('settings.mapstyle.name')}
+            aria-disabled={props.mapStylePending ? true : undefined}
+            aria-busy={props.mapStylePending ? true : undefined}
+            disabled={props.mapStylePending}
+            value={props.mapStyle}
+            onChange={(event) => {
+              if (props.mapStylePending) return
+              props.write(PANEL_PREF_FIELDS.mapStyle, event.target.value)
+            }}
+          >
+            {MAP_STYLE_MODES.map((style) => (
+              <option key={style} value={style}>{t(`settings.mapstyle.${style}` as const)}</option>
+            ))}
+          </select>
+        </span>
+      </div>
+
       <div className="superworker-settings-adv-group">{t('settings.advanced.group.interop')}</div>
       <CollapsibleModule
         id="interop"
@@ -933,6 +969,7 @@ function ModulesTree(props: {
                 if (props.resetPending) return
                 setResetStarted(true)
                 props.write(PANEL_PREF_FIELDS.disabledPlugins, [...factory])
+                props.write(PANEL_PREF_FIELDS.mapStyle, PANEL_PREF_DEFAULTS.mapStyle)
                 props.write(PANEL_PREF_FIELDS.inboundDoor, PANEL_PREF_DEFAULTS.inboundDoor)
                 props.write(PANEL_PREF_FIELDS.requireExplicitModel, PANEL_PREF_DEFAULTS.requireExplicitModel)
                 props.machine.resetAll()

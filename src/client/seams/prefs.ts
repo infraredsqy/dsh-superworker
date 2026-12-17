@@ -17,6 +17,7 @@ import {
   CONFIG_WIDTH_MIN,
   CORE_GUIDE_ID,
   CORE_GUIDE_VERSION,
+  MAP_STYLE_MODES,
   NODE_MODES,
   OVERVIEW_MODES,
   PANEL_PREF_DEFAULTS,
@@ -26,7 +27,7 @@ import {
   VIEW_IDS,
   disabledViewsOf,
 } from '../../host/settings-fields.ts'
-import type { NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId } from '../../host/settings-fields.ts'
+import type { MapStyle, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId } from '../../host/settings-fields.ts'
 
 /**
  * The map's base lens, under the name the drawing half reads it by: the model layer's own
@@ -34,8 +35,8 @@ import type { NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId }
  * never drift apart without the compiler noticing.
  */
 export type { LensBase } from '../../model/index.ts'
-export type { NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId }
-export { CORE_GUIDE_ID, CORE_GUIDE_VERSION, NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS, VIEW_IDS, disabledViewsOf }
+export type { MapStyle, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId }
+export { CORE_GUIDE_ID, CORE_GUIDE_VERSION, MAP_STYLE_MODES, NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS, VIEW_IDS, disabledViewsOf }
 export { AUX_VIEW_IDS, TAB_VIEW_IDS, CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../../host/settings-fields.ts'
 /**
  * Which settings-document field the panel writes back to; the names are the document's keys.
@@ -46,6 +47,7 @@ export type PrefField =
   | typeof PANEL_PREF_FIELDS.pinnedTabs
   | typeof PANEL_PREF_FIELDS.disabledPlugins
   | typeof PANEL_PREF_FIELDS.guideVersions
+  | typeof PANEL_PREF_FIELDS.mapStyle
   | typeof PANEL_PREF_FIELDS.inboundDoor
   | typeof PANEL_PREF_FIELDS.requireExplicitModel
   | typeof PANEL_PREF_FIELDS.checkUpdates
@@ -75,6 +77,8 @@ export const VIEW_WORDS: Readonly<Record<ViewId, WordKey>> = {
 export interface PanelPrefs {
   /** The views standing in the tab row, in the reader's own order; the three anchors are always among them. */
   readonly pinned: readonly ViewId[]
+  /** Which look the map's drawing wears: the flow skin, or the plain one without it. */
+  readonly mapStyle: MapStyle
   /** Whether the host carries the constraints in force into every session step as runtime context. */
   readonly injectInstructions: boolean
   /** Pluggable superworker plugins disabled by the user. */
@@ -97,6 +101,7 @@ export interface PanelPrefs {
 
 export const DEFAULT_PREFS: PanelPrefs = {
   pinned: PANEL_PREF_DEFAULTS.pinnedTabs,
+  mapStyle: PANEL_PREF_DEFAULTS.mapStyle,
   injectInstructions: PANEL_PREF_DEFAULTS.injectInstructions,
   disabledPlugins: PANEL_PREF_DEFAULTS.disabledPlugins,
   guideSeen: PANEL_PREF_DEFAULTS.guideSeen,
@@ -153,6 +158,11 @@ export function prefsFromSection(section: unknown): PanelPrefs {
   const disabledPlugins = PLUGGABLE_PLUGIN_IDS.filter((id) => disabledSet.has(id))
   return {
     pinned: pinnedOrder(held[PANEL_PREF_FIELDS.pinnedTabs]),
+    /* The map's look: a document that names nothing yet, or names a word this build cannot spell,
+     * draws the factory flow skin — the look the design drew is the one a reader meets first. */
+    mapStyle: MAP_STYLE_MODES.includes(held[PANEL_PREF_FIELDS.mapStyle] as MapStyle)
+      ? (held[PANEL_PREF_FIELDS.mapStyle] as MapStyle)
+      : DEFAULT_PREFS.mapStyle,
     /* The one field whose default is "on": a workspace that holds standing constraints carries them
      * without anyone visiting this page first, so an unreadable value reads as on. */
     injectInstructions: typeof inject === 'boolean' ? inject : DEFAULT_PREFS.injectInstructions,

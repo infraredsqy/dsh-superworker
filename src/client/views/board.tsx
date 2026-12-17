@@ -27,7 +27,7 @@ import type { LensBase, ProjectReading, RelayFaultReading } from '../../model/in
 import { nodesOf, ownersOf } from '../../model/index.ts'
 import { useT } from '../seams/locale.ts'
 import type { WordKey } from '../locales/index.ts'
-import { NODE_MODES, type NodeMode } from '../seams/prefs.ts'
+import { NODE_MODES, type MapStyle, type NodeMode } from '../seams/prefs.ts'
 import type { JumpTarget } from './spark-jump.ts'
 import { PaneFrame } from '../shared/widgets.tsx'
 import { MapBody, type NodeGo } from './map.tsx'
@@ -51,6 +51,8 @@ export function BoardPane(props: {
   /** Which drawing stands in front. */
   readonly mode: NodeMode
   readonly onMode: (mode: NodeMode) => void
+  /** Which look the map's drawing wears: the settings document's own answer, read by the shell. */
+  readonly mapStyle: MapStyle
   /** The map's base lens with no line picked; the browser tab remembers it, the lens control moves it. */
   readonly lens: LensBase
   /** Set the base lens: the shell persists it, this page takes any picked line off with it. */
@@ -188,6 +190,7 @@ export function BoardPane(props: {
       <MapBody
         active={props.active && props.mode === 'map'}
         hidden={props.mode !== 'map'}
+        mapStyle={props.mapStyle}
         project={project}
         go={props.go}
         stranded={props.stranded}

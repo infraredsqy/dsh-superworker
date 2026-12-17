@@ -84,6 +84,20 @@ export type MapLens = 'recent' | 'all'
 export const MAP_LENS_BASES: readonly MapLens[] = ['recent', 'all']
 
 /**
+ * The two looks the map's drawing can wear: `glow` keeps the flowing layer on — the field's dot
+ * grid, the running card's wash, halo and sweeping rim, and the travelling glints on the wires
+ * into running cells — and `plain` draws none of it, states and structure only.
+ *
+ * A real settings-document field (the reader's choice travels with the document, across tabs and
+ * workspaces), read by the panel and drawn by the map; the settings page's one control writes it
+ * back. The names are the design prototype's own skin words.
+ */
+export type MapStyle = 'glow' | 'plain'
+
+/** The two looks, ordered as the settings row stands them. */
+export const MAP_STYLE_MODES: readonly MapStyle[] = ['glow', 'plain']
+
+/**
  * The settings column's three widths: where a fresh column starts, the floor and the ceiling the
  * drag stops at. Both sides read this file, so the schema's bounds and the browser's clamp are the
  * same three numbers written once. The remembered width itself is browser-tab memory now.
@@ -109,6 +123,7 @@ export const PANEL_PREF_FIELDS = {
   pinnedTabs: 'pinnedTabs',
   nodeMode: 'nodeMode',
   mapLens: 'mapLens',
+  mapStyle: 'mapStyle',
   overviewMode: 'overviewMode',
   showArchived: 'showArchived',
   showOtherStates: 'showOtherStates',
@@ -227,6 +242,10 @@ export const PANEL_PREF_DEFAULTS = {
    * reader asks for after finding the recent one too narrow — never the drawing they are given
    * first. */
   mapLens: 'recent',
+  /* The flow skin: the map opens on the look the design drew — the dot field, the running cards'
+   * sweep and halo, the glints on running wires — and the plain look is the reader's own ask,
+   * remembered here like the rest of the panel's preferences. */
+  mapStyle: 'glow',
   /* The feed whole: the stage opens on what actually happened, and the concise drawing is the one a
    * reader asks for after finding the full one too much — never the drawing they are given first. */
   overviewMode: 'full',

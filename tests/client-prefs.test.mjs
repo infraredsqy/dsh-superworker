@@ -15,6 +15,7 @@ import {
   ANCHOR_VIEW_IDS,
   LEGACY_LAST_TABS,
   MAP_LENS_BASES,
+  MAP_STYLE_MODES,
   NODE_MODES,
   PANEL_PREF_DEFAULTS,
   PANEL_PREF_FIELDS,
@@ -89,6 +90,7 @@ test('a fully written settings document reads as those panel values', () => {
     pinnedTabs: ['nodes', 'overview', 'issue', 'spark'],
     nodeMode: 'detail',
     mapLens: 'all',
+    mapStyle: 'plain',
     overviewMode: 'brief',
     showArchived: true,
     showOtherStates: true,
@@ -103,6 +105,7 @@ test('a fully written settings document reads as those panel values', () => {
   })
   assert.deepEqual(prefs, {
     pinned: ['nodes', 'overview', 'issue', 'spark'],
+    mapStyle: 'plain',
     injectInstructions: false,
     disabledPlugins: DEFAULT_PREFS.disabledPlugins,
     guideSeen: true,
@@ -117,6 +120,14 @@ test('a fully written settings document reads as those panel values', () => {
    * so a word this build cannot understand never suppresses an update notice. */
   assert.equal(prefsFromSection({ updateDismissedVersion: '' }).updateDismissedVersion, null)
   assert.equal(prefsFromSection({ updateDismissedVersion: 7 }).updateDismissedVersion, null)
+  /* The map's look: both known words read back verbatim; a word this build cannot spell, and a
+   * missing one, draw the factory flow skin. */
+  assert.equal(prefsFromSection({ mapStyle: 'glow' }).mapStyle, 'glow')
+  assert.equal(prefsFromSection({ mapStyle: 'plain' }).mapStyle, 'plain')
+  assert.equal(prefsFromSection({ mapStyle: 'neon' }).mapStyle, PANEL_PREF_DEFAULTS.mapStyle)
+  assert.equal(prefsFromSection({ mapStyle: 7 }).mapStyle, PANEL_PREF_DEFAULTS.mapStyle)
+  assert.equal(prefsFromSection({}).mapStyle, PANEL_PREF_DEFAULTS.mapStyle)
+  assert.equal(PANEL_PREF_DEFAULTS.mapStyle, 'glow')
 })
 
 test('sections that cannot be read fall back to the factory ones, the rest read through', () => {
@@ -457,6 +468,13 @@ test('the host schema: kinds, factory defaults and bounds are the field table\'s
     kind: 'union',
     defaults: [PANEL_PREF_DEFAULTS.mapLens],
     extra: { values: [...MAP_LENS_BASES] },
+  })
+  /* The map's two looks: the same union shape over the field table's own list, the flow skin the
+   * factory word. */
+  assert.deepEqual(read(PANEL_PREF_FIELDS.mapStyle), {
+    kind: 'union',
+    defaults: [PANEL_PREF_DEFAULTS.mapStyle],
+    extra: { values: [...MAP_STYLE_MODES] },
   })
   assert.deepEqual(read(PANEL_PREF_FIELDS.showArchived), {
     kind: 'boolean',
