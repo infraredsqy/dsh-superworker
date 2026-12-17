@@ -1193,8 +1193,8 @@
  * theme's own aliases already carry a role, the token reads the alias; the rest are
  * stated here, once per palette — a literal is theme-blind, so a token that states
  * one states it in both blocks, light on the page root and dark under the theme's
- * own dark scope. Nothing consumes this layer yet; the map work that draws with it
- * reads these through var() and re-states none of them.
+ * own dark scope. The map sheet reads these through var() and re-states none of
+ * them, so the literals live nowhere but inside these palette declarations.
  *
  * The flowing rim's shared clock and reach live here too, so a card and a wire
  * cannot grow apart: the cycle, the wash strength the running state mixes its own
