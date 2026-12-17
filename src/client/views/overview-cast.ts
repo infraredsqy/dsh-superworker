@@ -8,6 +8,7 @@ import * as React from 'react'
 import type { BriefRow, OverviewReading, OverviewWindow } from '../../model/index.ts'
 import { briefRowsOf } from '../../model/index.ts'
 import {
+  READING_CAPACITY,
   layoutOverview,
   layoutSpill,
   type OverviewBox,
@@ -70,8 +71,10 @@ export function useOverviewCast(options: {
   readonly mode: OverviewMode
   readonly stage: StageSize
   readonly marks: TimedMarks
+  readonly currentIds: ReadonlySet<string>
+  readonly provisional: ReadonlySet<string>
 }): OverviewCast {
-  const { reading, mode, stage, marks } = options
+  const { reading, mode, stage, marks, currentIds, provisional } = options
   /* The concise drawing's lines, per window, off the very rows the full drawing draws: folded once
    * per beat, and the switch picks which list is counted. `running` is the window's own liveness — a
    * conversation that stopped has no open step, so its last line says what it did rather than what it
@@ -94,10 +97,14 @@ export function useOverviewCast(options: {
     const out = new Map<string, number>()
     for (const one of [reading.main, ...reading.children]) {
       if (one === null) continue
-      out.set(one.id, mode === 'brief' ? (brief.get(one.id)?.length ?? one.rows.length) : one.rows.length)
+      if (provisional.has(one.id) && one.rows.length === 0) {
+        out.set(one.id, READING_CAPACITY)
+      } else {
+        out.set(one.id, mode === 'brief' ? (brief.get(one.id)?.length ?? one.rows.length) : one.rows.length)
+      }
     }
     return out
-  }, [reading, brief, mode])
+  }, [reading, brief, mode, provisional])
 
   /** The lines one window is drawn with, or null when it is drawn whole. A window the reading has
    *  dropped is folded here: it is still on the stage for its fold's span, and a pane that changed
@@ -108,11 +115,6 @@ export function useOverviewCast(options: {
   }, [mode, brief])
 
   const mainRows = reading.main === null ? 0 : (drawn.get(reading.main.id) ?? reading.main.rows.length)
-
-  const currentIds = React.useMemo(
-    () => new Set([reading.main?.id, ...reading.children.map((one) => one.id)].filter((one): one is string => one !== undefined)),
-    [reading],
-  )
 
   /* The conversation this pane is about. A different one on a later beat is not a set that lost a
    * window: the whole cast is another one, every pane stands for something else now. Nothing is held

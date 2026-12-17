@@ -682,6 +682,31 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+@keyframes superworker-oskel-pulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+.superworker-page .superworker-orow.is-placeholder {
+  animation: superworker-oskel-pulse 1.6s ease-in-out infinite;
+}
+.superworker-page .superworker-orow-skel-mark {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 1px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--superworker-ink-4);
+}
+.superworker-page .superworker-orow-skel-bar {
+  flex: none;
+  height: 8px;
+  border-radius: var(--dsw-radius-xs);
+  background: var(--superworker-ink-4);
+}
 
 /* ---- The concise drawing -------------------------------------------------- */
 /* One line per step, one line per answer, and nothing else. The two are told apart by three things at

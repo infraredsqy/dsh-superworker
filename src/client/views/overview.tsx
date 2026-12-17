@@ -132,7 +132,19 @@ export function OverviewPane(props: {
   /* The pane assembles the motion stations and their drawing: each fact owns its own hook and its
    * own mark, and this function only hands the previous beat's values from one to the next. */
   const stage = useOverviewStage()
-  const cast = useOverviewCast({ reading, mode: props.mode, stage: stage.stage, marks: stage.marks })
+  const currentIds = React.useMemo(
+    () => new Set([reading.main?.id, ...reading.children.map((one) => one.id)].filter((one): one is string => one !== undefined)),
+    [reading],
+  )
+  const openings = useOverviewOpenings({ reading, currentIds })
+  const cast = useOverviewCast({
+    reading,
+    mode: props.mode,
+    stage: stage.stage,
+    marks: stage.marks,
+    currentIds,
+    provisional: openings.provisional,
+  })
   const handover = useOverviewHandover({
     reading,
     marks: stage.marks,
@@ -156,7 +168,6 @@ export function OverviewPane(props: {
     currentIds: cast.currentIds,
     arrivedNow: cast.arrivedNow,
   })
-  const openings = useOverviewOpenings({ reading, currentIds: cast.currentIds })
   const fresh = useOverviewFresh({ reading })
   useOverviewCastCommit({
     reading,
@@ -208,6 +219,7 @@ export function OverviewPane(props: {
              * already here. Its own appearance scales up where it stands; it never travels. */
             born={undefined}
             grow={openings.opening.has(reading.main.id)}
+            provisional={openings.provisional.has(reading.main.id)}
             brief={cast.linesOf(reading.main)}
             now={props.now}
             go={props.go}
@@ -233,6 +245,7 @@ export function OverviewPane(props: {
                * appearance, so the two never put two transforms on one box. */
               born={flights.flying.get(one.id)}
               grow={openings.opening.has(one.id)}
+              provisional={openings.provisional.has(one.id)}
               brief={cast.linesOf(one)}
               now={props.now}
               go={props.go}

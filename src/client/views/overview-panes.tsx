@@ -147,6 +147,8 @@ function Feed(props: {
   readonly brief: readonly BriefRow[] | null
   /** How many rows the box has room for; past it the top row fades out. */
   readonly room: number
+  /** Whether this window is still waiting for its initial rows: draw placeholder shapes instead of collapsing flat. */
+  readonly provisional: boolean
   /** Whether this window's newest row arrived on this beat. */
   readonly fresh: boolean
   /** Whether the conversation is over and its frame says nothing: the rows stay where they stand, said dimmer. */
@@ -156,15 +158,36 @@ function Feed(props: {
 }): React.ReactElement {
   const brief = props.brief
   const count = brief === null ? props.window.rows.length : brief.length
+  const placeholder = props.provisional && count === 0 && props.room > 0
   return (
     <div
       className={`superworker-ofeed${count > props.room ? ' is-fade' : ''}${props.veiled ? ' is-veiled' : ''}`}
       style={{ left: FEED_LEFT, right: FEED_RIGHT, top: props.head, bottom: props.foot }}
     >
-      {brief === null
-        ? <FullRows window={props.window} fresh={props.fresh} />
-        : <BriefRows rows={brief} fresh={props.fresh} />}
+      {placeholder
+        ? <PlaceholderRows count={props.room} />
+        : brief === null
+          ? <FullRows window={props.window} fresh={props.fresh} />
+          : <BriefRows rows={brief} fresh={props.fresh} />}
     </div>
+  )
+}
+
+const PLACEHOLDER_WIDTHS = [68, 52, 84, 60, 76, 46, 80, 64, 56, 72] as const
+
+function PlaceholderRows(props: { readonly count: number }): React.ReactElement {
+  return (
+    <>
+      {Array.from({ length: props.count }, (_, index) => (
+        <div key={index} className="superworker-orow is-placeholder" aria-hidden="true">
+          <span className="superworker-orow-skel-mark" />
+          <span
+            className="superworker-orow-skel-bar"
+            style={{ width: `${PLACEHOLDER_WIDTHS[index % PLACEHOLDER_WIDTHS.length]}%` }}
+          />
+        </div>
+      ))}
+    </>
   )
 }
 
@@ -274,9 +297,11 @@ export function WindowPane(props: {
   /** The flight this window is flying — shift, size, and where it is aimed — or nothing when it did
    *  not just join; the start frame is read once, on the joining beat, and never re-read. */
   readonly born: { readonly dx: number; readonly dy: number; readonly s: number } | undefined
-  /** Whether this window is still reaching its real box: its first box is measured over no rows, so
-   *  the growth out of it is spent on the way rather than snapped. */
+  /** Whether this window is still reaching its real box: its opening box stands open with placeholders
+   *  and shrinks or settles once the real rows arrive. */
   readonly grow: boolean
+  /** Whether this window is still waiting for its first rows inside the opening window. */
+  readonly provisional?: boolean
   /** The lines the concise drawing draws this window with, or null when it is drawn whole. */
   readonly brief: readonly BriefRow[] | null
   /** Whether this window states the record's verdict (the check, the break, the gate). A page the
@@ -438,6 +463,7 @@ export function WindowPane(props: {
         window={pane}
         brief={props.brief}
         room={box.rowsRoom}
+        provisional={props.provisional === true}
         fresh={props.fresh}
         veiled={veiled}
         head={head}
