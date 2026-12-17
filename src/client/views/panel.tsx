@@ -539,8 +539,14 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     return () => watcher.disconnect()
   }, [])
 
+  /* The map's dotted ground is the page's own surface while the map drawing is the one in front: the
+   * page root wears this state so the stylesheet can let the field take the page's whole footprint to
+   * its edges, the header and the band keeping their own inset (`map.css`). The other views and the
+   * board's other two drawings keep the padded footprint. */
+  const mapPage = nothing === null && legacy === null && effectiveTab === 'nodes' && nodeMode === 'map' && !noNodes
+
   return (
-    <div className="superworker-page" ref={pageBox}>
+    <div className={`superworker-page${mapPage ? ' is-map' : ''}`} ref={pageBox}>
       <header className="superworker-head">
         <div className="superworker-head-left">
           <div className="superworker-head-top">

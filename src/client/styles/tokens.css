@@ -1240,7 +1240,8 @@
 
 body[data-ds-dark-theme] .superworker-page {
   --superworker-map-ground: var(--dsw-alias-bg-base);
-  --superworker-map-dots: #ffffff0c;
+  /* A step stronger than the light dots: the same alpha reads faint on the dark ground. */
+  --superworker-map-dots: #ffffff24;
   --superworker-map-wire: #53565e;
   --superworker-map-title: #f9fafb;
   --superworker-map-owner: #adb2b8;

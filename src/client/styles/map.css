@@ -69,6 +69,32 @@
   background: linear-gradient(to left, var(--map-field-ground), transparent);
 }
 
+/* ---- The map page's footprint ---------------------------------------------
+ * The field's dotted ground is the page's own surface, not a picture hung inside the page's padding:
+ * while the map drawing is the one in front, the page root wears `is-map` (`panel.tsx`) and gives
+ * the field its whole footprint — the header and the band keep their own inset on their own. The
+ * other views and the board's other two drawings keep the padded footprint. */
+.superworker-page.is-map {
+  padding-right: 0;
+  padding-bottom: 0;
+  padding-left: 0;
+}
+
+.superworker-page.is-map .superworker-head {
+  margin-right: var(--superworker-pad);
+  margin-left: var(--superworker-pad);
+}
+
+.superworker-page.is-map .superworker-stage {
+  padding-bottom: 0;
+}
+
+.superworker-page.is-map .superworker-board .superworker-band,
+.superworker-page.is-map .superworker-board .superworker-unassigned {
+  margin-right: var(--superworker-pad);
+  margin-left: var(--superworker-pad);
+}
+
 /* The canvas is one absolutely positioned plane: everything is placed in canvas coordinates and
  * transformed in one go. Zooming changes no layout, so there is no reflow and no scrollbar — the
  * wheel is the zoom itself. */
