@@ -174,7 +174,7 @@ export const zh = {
   'settings.advanced.group.interop': '跨宿主协同',
   'settings.advanced.group.appearance': '外观',
   'settings.mapstyle.name': '地图样式',
-  'settings.mapstyle.desc': '流光开启运行态扫光与连线光点；简洁仅保留基础绘制。',
+  'settings.mapstyle.desc': '切换运行态扫光、光晕与连线光点等地图视觉效果。',
   'settings.mapstyle.glow': '流光',
   'settings.mapstyle.plain': '简洁',
   'settings.interop.inbound.name': '本机跨宿主协同',
