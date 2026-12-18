@@ -120,8 +120,8 @@ export interface ConfigPaneProps {
   readonly sessionId: string
   /** Which workspace to read and write: the root picked at the top of the panel; an empty string means this session's own. */
   readonly workspaceRoot: string
-  /** This workspace has no node record yet: the pane collapses to one sentence and the read command is not even started. */
-  readonly noNodes: boolean
+  /** This workspace has a current `.superworker/` record directory, so its project settings can be read and written. */
+  readonly initialized: boolean
   /** Whether this pane is visible right now: the read happens only on the pass it becomes visible. */
   readonly active: boolean
   /** The record's lines: candidates for the line picker, running > waiting > newest winning the default. A line's title rides along — the picker names the line the reader's way. */
@@ -148,12 +148,12 @@ export interface ConfigPaneProps {
 }
 
 export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
-  const { port, sessionId, workspaceRoot, noNodes, active, cycles, disabledPlugins = [], width, onWidth, onWidthCommit, includeGlobal = false } = props
+  const { port, sessionId, workspaceRoot, initialized, active, cycles, disabledPlugins = [], width, onWidth, onWidthCommit, includeGlobal = false } = props
   const panelHost: PanelHost = props.host ?? LOCAL_HOST
   /* Every word this pane prints comes from here; the translator reads the active language at call
    * time, so a redraw after a language switch says the new one. */
   const t = useT()
-  const [scope, setScope] = React.useState<ConfigPaneScope>(includeGlobal && noNodes ? 'global' : 'project')
+  const [scope, setScope] = React.useState<ConfigPaneScope>(includeGlobal && !initialized ? 'global' : 'project')
   /* The line the line page reads: the reader's own pick. Derived beside the reading, not stored as
    * truth: the in-service line wins until the reader picks, and a line the record no longer has
    * falls back to the reading's own order instead of a stale id squatting in the state. */
@@ -166,11 +166,14 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
       ?? cycles[cycles.length - 1]
     )?.id ?? null
   /* The scope in force: a record with no lines has no line page to offer, and a workspace with
-   * no .superworker/ record cannot edit project/line settings. When `includeGlobal` is active,
-   * all three scope buttons remain visible (with unavailable ones disabled) so the user can see
-   * that project and line scopes exist even before initializing the workspace. */
+   * no .superworker/ record cannot edit project/line settings. Zero nodes is not that state: an
+   * initialized workspace can still edit its project settings before the graph has its first
+   * cell. When `includeGlobal` is active, all three scope buttons remain visible (with
+   * unavailable ones disabled) so the user can see that project and line scopes exist. */
   const enabledScopes: readonly ConfigPaneScope[] = includeGlobal
-    ? (noNodes ? ['global'] : cycles.length > 0 ? ['global', ...PROJECT_SCOPES] : ['global', 'project'])
+    ? (initialized
+      ? (cycles.length > 0 ? ['global', ...PROJECT_SCOPES] : ['global', 'project'])
+      : ['global'])
     : (cycles.length > 0 ? PROJECT_SCOPES : ['project'])
   const displayedScopes: readonly ConfigPaneScope[] = includeGlobal
     ? ['global', ...PROJECT_SCOPES]
@@ -184,7 +187,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     port,
     sessionId,
     workspaceRoot,
-    noNodes,
+    initialized,
     active,
     scope: scopeNow,
     line,
@@ -239,7 +242,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const showStage = scopeNow === 'global' || reading !== null
 
   return (
-    <PaneFrame id="config" active={active} noNodes={includeGlobal ? false : noNodes} fill ariaLabel={t('common.settings')}>
+    <PaneFrame id="config" active={active} noNodes={!includeGlobal && !initialized} fill ariaLabel={t('common.settings')}>
       {!showStage ? null : (
         <div className="superworker-cfgstage">
           <ConfigGrip side="left" width={width} onWidth={onWidth} onWidthCommit={onWidthCommit} />
@@ -254,7 +257,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                         const isEnabled = enabledScopes.includes(one)
                         const disabledReason = isEnabled
                           ? undefined
-                          : noNodes
+                          : !initialized
                             ? t('config.scope.disabled.no-nodes')
                             : t('config.scope.disabled.no-lines')
                         return (
@@ -358,8 +361,8 @@ export function useConfigLoadsWithWrite(options: {
   readonly port: PanelPort
   readonly sessionId: string
   readonly workspaceRoot: string
-  /** No record yet: no read starts at all. */
-  readonly noNodes: boolean
+  /** No current record directory yet: no read starts at all. */
+  readonly initialized: boolean
   /** The pane off stage reads nothing: one read costs a tool command. */
   readonly active: boolean
   /** The scope in force; `global` reads neither page here. */
@@ -369,7 +372,7 @@ export function useConfigLoadsWithWrite(options: {
   /** The note line this pane speaks on. */
   readonly onNote: React.Dispatch<React.SetStateAction<Note | null>>
 }): ConfigLoadsAndWrite {
-  const { port, sessionId, workspaceRoot, noNodes, active, scope, line } = options
+  const { port, sessionId, workspaceRoot, initialized, active, scope, line } = options
   const locks = useWriteLocks()
   /* The write → read-back → release protocol is the shared one (`write-locks.ts`): this page's
    * scope keys are the project/line lock prefixes. */
@@ -438,27 +441,27 @@ export function useConfigLoadsWithWrite(options: {
   /* The wide page, read only while this pane is actually visible: one read costs a tool command, and
    * panes nobody is looking at need not spend it. */
   React.useEffect(() => {
-    if (noNodes || !active || sessionId.length === 0 || scope === 'global') return undefined
+    if (!initialized || !active || sessionId.length === 0 || scope === 'global') return undefined
     return readInto(
       () => port.readConfig(sessionId, workspaceRoot),
       setLoad,
       configLockPrefix('project', null),
       readback.startedAt(),
     )
-  }, [noNodes, active, sessionId, workspaceRoot, scope, port, revision, readInto, readback])
+  }, [initialized, active, sessionId, workspaceRoot, scope, port, revision, readInto, readback])
 
   /* The picked line's page, read only while the line scope is the one in hand — the project page
    * costs one read, and a reader who never opens a line should not pay for its chain. Kept a second
    * effect rather than folded into the first so picking another line reads that line alone. */
   React.useEffect(() => {
-    if (noNodes || !active || sessionId.length === 0 || scope !== 'line' || line === null) return undefined
+    if (!initialized || !active || sessionId.length === 0 || scope !== 'line' || line === null) return undefined
     return readInto(
       () => port.readLineConfig(sessionId, workspaceRoot, line),
       (next) => setLineLoad({ line, load: next }),
       configLockPrefix('line', line),
       readback.startedAt(),
     )
-  }, [noNodes, active, sessionId, workspaceRoot, port, scope, line, revision, readInto, readback])
+  }, [initialized, active, sessionId, workspaceRoot, port, scope, line, revision, readInto, readback])
 
   /* One write: the tool's word is final, then read again — what controls show always follows the
      re-read copy. No key filtering: unregistered keys are passed through as well, and when the

@@ -269,6 +269,10 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * that says nothing. The invariant "the five sources are disjoint and together the whole" holds in
    * one place, the model layer; it is not re-derived here by summing column lengths. */
   const noNodes = project !== null && project.nodes.length === 0
+  /* Whether the workspace carries the current record directory. A workspace is initialized at
+   * `init`, before any node or line exists, so this is the gate for project settings — not
+   * `noNodes`, which only says the graph is still empty. */
+  const initialized = reading !== null && reading.state === 'records'
 
   const emptySaid = stage.empty === null ? null : overviewEmptySaid(t, stage.empty, stage.idleInHand)
 
@@ -469,7 +473,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
    * stands, and that sentence is each of their whole content, so the row stays and every view says
    * it. The rest are states of this screen itself, not of the record, and they still take the tabs
    * away with the body. */
-  const noRecord = reading !== null && everySourceIs(reading, 'missing')
+  const noRecord = reading !== null && reading.state === 'uninitialized'
   const nothing = pickedNone
     ? t('panel.ungrouped-empty')
     : load.phase === 'no-session'
@@ -500,7 +504,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       port={port}
       sessionId={sessionId ?? ''}
       workspaceRoot={workspaceRoot}
-      noNodes={configAlone || noNodes}
+      initialized={initialized}
       active={configAlone || effectiveTab === 'config'}
       cycles={configAlone ? [] : project?.cycles ?? []}
       disabledPlugins={stored.disabledPlugins}

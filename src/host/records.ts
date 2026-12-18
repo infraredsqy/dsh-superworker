@@ -359,16 +359,18 @@ export async function readReading(
     sparks,
   })
 
-  // List the records' directory layer once first: a listing means the workspace has records; no
-  // listing means either "no records at all" or a workspace whose records sit in the older layer
-  // this reader does not open. The second fact is recognised, never read — the panel's whole job
-  // in such a workspace is saying so, and it can only say it if the reading names the state.
+  // List the records' directory layer once first: a listing means the workspace is initialized;
+  // no listing means either "no record directory at all" or a workspace whose records sit in the
+  // older layer this reader does not open. The last fact is recognised, never read — the panel's
+  // whole job in such a workspace is saying so, and it can only say it if the reading names the
+  // state. An initialized directory with no source files yet stays `records`: the workspace can
+  // still carry project settings even before its first node exists.
   if ((await listDir(RECORD_DIR)) === undefined) {
     if (isRecognizableLegacyRecord(scope.workspaceRoot)) {
       for (const key of Object.keys(sources) as (keyof typeof RECORD_SOURCES)[]) sources[key] = 'legacy'
       return finish('legacy')
     }
-    return finish('records')
+    return finish('uninitialized')
   }
 
   for (const key of Object.keys(RECORD_SOURCES) as (keyof typeof RECORD_SOURCES)[]) {

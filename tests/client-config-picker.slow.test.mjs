@@ -217,6 +217,31 @@ test('the page opens on the project scope with the band, the frequent rows, the 
   }
 })
 
+test('an initialized workspace with no nodes yet still opens its project settings', { skip: bundleSkip }, async () => {
+  /* `init` lands the layout files before any node exists. That workspace is initialized, so the
+   * settings page must read the project layer instead of being replaced by the no-record state. */
+  const initializedEmpty = {
+    '.superworker/.gitignore': '# init\n',
+    '.superworker/.gitattributes': '** -text\n',
+    '.superworker/AGENTS.md': '# init\n',
+    '.superworker/config.json': '{}',
+  }
+  const { mounted } = await openSettings({ record: initializedEmpty })
+  try {
+    assert.equal(mounted.container.querySelector('.superworker-none'), null,
+      'an initialized workspace with no nodes is not the no-record empty state')
+    const band = pane(mounted).querySelector('.superworker-cfgband')
+    assert.notEqual(band, null, 'the settings page did not open for an initialized workspace')
+    assert.equal(band.querySelector('.superworker-cfgband-path').textContent, '.superworker/config.json',
+      'the project settings file is the one this workspace can edit')
+    assert.ok(countOf(pane(mounted), '.superworker-cfgrow') > 0,
+      'the project settings rows were not read')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
 /* ── The kit's gate: the parent off grays its rows, with the dependency word beside the name ── */
 
 test('the kit off locks the kit card collapsed and keeps the kit switch alive in its header', { skip: bundleSkip }, async () => {

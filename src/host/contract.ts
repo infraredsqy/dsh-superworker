@@ -144,11 +144,15 @@ export interface SuperworkerFrame {
 
 /**
  * The service the host exposes to the browser half: given a session id and a
- * workspace root, it reads that workspace's records into a reading. Missing
- * records yield an empty reading (all five sources `missing`, all collections
- * empty). A workspace whose records sit only in the older layer yields the
- * `legacy` reading instead — all five sources `legacy`, all collections empty,
- * and no old file read to produce them.
+ * workspace root, it reads that workspace's records into a reading. A
+ * workspace with no `.superworker/` directory yields the `uninitialized`
+ * reading (all five sources `missing`, all collections empty). An initialized
+ * directory whose source files have not been written yet also has all five
+ * sources `missing`, but stays the `records` reading, so project settings
+ * remain available before the first node exists. A workspace whose records sit
+ * only in the older layer yields the `legacy` reading instead — all five
+ * sources `legacy`, all collections empty, and no old file read to produce
+ * them.
  *
  * The workspace root is named by the caller, selecting which workspace to
  * read; an empty string means "not named", in which case it is resolved from

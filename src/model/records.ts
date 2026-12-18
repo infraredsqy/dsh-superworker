@@ -40,15 +40,18 @@ export type SuperworkerSourceState =
   | 'legacy'
 
 /**
- * Which record layer one fetch answered for. `records` is the layer this
- * reader reads — present and read, or simply absent, which is the ordinary
- * empty reading. `legacy` says the workspace's records sit only in the older
- * layer, and it is a state of its own rather than an empty reading because the
- * two mean different things on the screen: "nothing happened here" and "this
- * workspace needs a migration before anything can be shown" are not one
- * answer, and the panel draws the second one's notice from this state alone.
+ * Which record layer one fetch answered for. `records` is the current layer:
+ * the workspace has a `.superworker/` directory (it was initialized), though
+ * any of the five sources below may still be missing. `uninitialized` says no
+ * `.superworker/` directory exists at all, so the workspace has no record and
+ * no current-layer settings to edit. `legacy` says the workspace's records sit
+ * only in the older layer, and it is a state of its own rather than an empty
+ * reading because the two mean different things on the screen: "nothing
+ * happened here" and "this workspace needs a migration before anything can be
+ * shown" are not one answer, and the panel draws the second one's notice from
+ * this state alone.
  */
-export type SuperworkerReadingState = 'records' | 'legacy'
+export type SuperworkerReadingState = 'records' | 'legacy' | 'uninitialized'
 
 /** A node in the records: fields copied from the record, value types as written by whichever spelling actually appears in the record. */
 export interface SuperworkerNode {

@@ -150,16 +150,33 @@ test('A record spanning several pages still comes back whole', async () => {
   assert.ok(calls.filter(([kind]) => kind === 'read').length > 3, 'this one takes several pages to read')
 })
 
-test('No record in the workspace: an empty reading comes back without a sound', async () => {
+test('No record directory in the workspace: an uninitialized reading comes back without a sound', async () => {
   const { port } = fakeWorkspace({})
   const reading = await readReading(port, scope, signal, null, null)
 
+  assert.equal(reading.state, 'uninitialized')
   assert.deepEqual(reading.sources, { nodes: 'missing', cycles: 'missing', instructions: 'missing', issues: 'missing', sparks: 'missing' })
   assert.deepEqual(own(reading.nodes), {})
   assert.deepEqual(reading.cycles, [])
   assert.deepEqual(reading.instructions, [])
   assert.deepEqual(own(reading.issues), {})
   assert.deepEqual(own(reading.sparks), {})
+})
+
+test('Initialized with no sources yet: a records reading, with every source missing', async () => {
+  const files = {
+    '.superworker/.gitignore': '# layout file lands at init\n',
+    '.superworker/.gitattributes': '** -text\n',
+    '.superworker/AGENTS.md': '# layout file lands at init\n',
+    '.superworker/config.json': '{}',
+  }
+  const { port } = fakeWorkspace(files)
+  const reading = await readReading(port, scope, signal, null, null)
+
+  assert.equal(reading.state, 'records', 'the record directory itself is the initialized state')
+  assert.deepEqual(reading.sources, { nodes: 'missing', cycles: 'missing', instructions: 'missing', issues: 'missing', sparks: 'missing' })
+  assert.deepEqual(own(reading.nodes), {})
+  assert.deepEqual(reading.cycles, [])
 })
 
 test('Record present, one file short: only that one reports missing, the rest still read', async () => {
