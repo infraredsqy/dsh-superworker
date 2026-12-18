@@ -135,7 +135,6 @@ disable-model-invocation: true
 
 - `report.md` 等执行回执保持简洁（几十行）：做了什么、改了哪、核验读数，一行一条；一个节点只留一份 `report.md`。
 - 只写读者手上没有的信息；过期读数直接覆盖或删除，不留旧指针。
-- 面向用户的汇报（收尾、停手、checkpoint）遵守 [`shared/superworker/talking.md`](shared/superworker/talking.md)。
 
 ## 收尾
 
@@ -155,6 +154,7 @@ disable-model-invocation: true
 
 - **进入第 6 步前，读 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)**，获取 `handoff -o` 读数口径、`checkpoint` / 维护节点 / `failed` & `stopped` 及 `advance` 动作处理。
 - **手动触发（无 `[pipeline]`）**：跳过第 6、9 步，完成提交推送并向用户汇报产物位置即可。
+- **面向用户的停点沟通**：仅在需要人类介入或等待用户拍板时（`manual` 模式对话、`checkpoint` 停点、`auto` 遇到卡死或需求冲突上报）读取并遵守 [`shared/superworker/talking.md`](shared/superworker/talking.md)。`auto` 模式下派发 subagent 等唤醒、以及正常跑完收尾，无需读取 `talking.md`。
 
 ## 参照与反模式
 

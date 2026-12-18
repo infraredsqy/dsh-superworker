@@ -32,37 +32,42 @@ Write in a crisp, professional specification register rather than prose. Choose 
 
 ## Flow
 
+First classify the user's request and follow only the matching branch, loading only the modules that branch needs:
+
+| Scenario | Path |
+|---|---|
+| **Pure query** | Jump directly to **Query Mode** below; skip config checks, alignment, and node-writing docs |
+| **Graph edit** (update attributes, edges, split/merge, status) | Inspect the graph and upstream/downstream impact (check `config describe` as needed), confirm, apply under "Modifying the graph," and report topology |
+| **Converged graph build** (prior discussion already aligned, or user gives an explicit breakdown to land) | **Skip Step 2**; run Step 1 → Step 3 → Step 4 → Step 5 |
+| **Unconverged / exploratory** | Run Step 1 → Step 2 (read [`docs/align.md`](docs/align.md)) → Step 3 → Step 4 → Step 5 |
+
 ### Step 1: Read Context
 
-1. Read `shared/superworker/philosophy.md`; communicate with the user following `shared/superworker/talking.md` (one question at a time, all four elements, terminology matched to `config get answer`).
-2. Read the project's `docs/` and relevant specifications.
-3. **Cold-start initialization**: if the current workspace does not have a `.superworker/` record yet, run `init` first (confirm the target workspace root with the user first if the request points to a subfolder) before reading or writing the graph.
-4. **When creating or modifying the graph** (skip for pure queries):
-   - Run `config describe --verbose` (add `--all` to also inspect inactive knobs) to inspect every active knob's legal values, current value, source layer, description, and `guides:` absolute paths in one shot—use `--verbose` during graph design to judge whether workspace settings fit the project. When checking only specific values, call `config get <key…>` instead.
-   - **When routing across hosts or models**: first run `hosts` to probe online local hosts and their `modelFormat`. Once a target host is chosen, run `hosts --models <host>` on demand to fetch that host's live model list (never fan out `--models` to all hosts, and never guess model IDs), then bind them via `config set host <host> --node <id>` and `config set model <model> --host <host> --node <id>` (or `--cycle`). `model` is a map keyed by host: a line that runs on two harnesses states two entries, and each entry belongs to that host alone — never write a word into a host's key that the host does not resolve. The map is laid on **host by host**: a narrow layer that states one host leaves every other host on the wider layer's entry, so writing one host's line never wipes the default a project set for another. Only a host no layer mentions opens on that host's own default, which is how "each side keeps its own default" is spelled; a cross-host open still has to name its model when the receiving host requires an explicit model (the factory default), or the open is refused with `model_required`. `config get model --host <host>` reads the merged route one host would really open on.
-   - **On first entry to a workspace for graph design**, compare directory traits (e.g., code repository and build setup vs. writing, research, or general office workspace) against the current readings from `config describe`. If clearly mismatched, propose an adjustment to the user and write via `config set` only after they confirm.
-   - If a setting not yet pinned on the project needs adjustment (for example, switching verification depth for a demo or prototype), consult the legal values and guide returned by `config describe`, ask once with a clear recommendation, and write the user's decision into `.superworker/config.json` via `config set`. **Never write settings into root `AGENTS.md` or `CLAUDE.md`**.
-5. Read the DAG and cycles: run `dag --help` to confirm commands, then `dag list` for the skeleton—one line per node under a status heading, the unfinished nodes only (`--all` or `--status completed` adds the `completed` history back when that history is what you are reading), or `dag search` with a merged regex like `a|b|c` for a specific feature. For matching nodes, inspect `dag info` and direct dependencies, and read `spec.md` by path if needed. Run `cycle list` and `cycle current` to see the lines in flight; a `dag list` row marked `unassigned` names work no line owns yet, and one marked `in flight` is already in a line's hand.
-6. Before planning, read the spark pool: `spark list` shows the ideas still parked outside the graph as `open` (`spark list --status promoted` reads back what was already turned into work). Bring the ones this pass relates to into the conversation instead of minting the same node twice.
+1. Read the project's `docs/` and relevant specifications.
+2. **Cold-start initialization**: if the current workspace does not have a `.superworker/` record yet, run `init` first (confirm the target workspace root with the user first if the request points to a subfolder) before reading or writing the graph.
+3. **Verify configuration fit for this task**:
+   - Run `config describe --verbose` (add `--all` to also inspect inactive knobs) to inspect every active knob's legal values, current value, source layer, description, and `guides:` absolute paths in one shot. When checking only specific values, call `config get <key…>` instead.
+   - **Check task-to-config fit on every graph build or new cycle/node** (not only on first workspace entry): even in a code repository, if this batch of nodes or cycle is non-code work (such as pure doc cleanup or non-engineering asset generation) while `code`, `test_tier`, `doc_sync`, or review rounds remain at engineering defaults, **surface the mismatch explicitly in Step 3 with a `--cycle` / `--node` override proposal and apply via `config set` only after the user confirms**—never inherit mismatched settings silently.
+   - If an unpinned workspace knob needs adjustment, consult the legal values and guide returned by `config describe`, ask once with a clear recommendation, and write the user's decision into `.superworker/config.json` via `config set`. **Never write settings into root `AGENTS.md` or `CLAUDE.md`**.
+   - **When routing across hosts or models**: read [`docs/cross-host.md`](docs/cross-host.md) first before probing hosts and binding models.
+4. Read the DAG and cycles: run `dag --help` to confirm commands, then `dag list` for the skeleton—one line per node under a status heading, the unfinished nodes only (`--all` or `--status completed` adds the `completed` history back when that history is what you are reading), or `dag search` with a merged regex like `a|b|c` for a specific feature. For matching nodes, inspect `dag info` and direct dependencies, and read `spec.md` by path if needed. Run `cycle list` and `cycle current` to see the lines in flight; a `dag list` row marked `unassigned` names work no line owns yet, and one marked `in flight` is already in a line's hand.
+5. Before planning, read the spark pool: `spark list` shows the ideas still parked outside the graph as `open` (`spark list --status promoted` reads back what was already turned into work). Bring the ones this pass relates to into the conversation instead of minting the same node twice.
 
 Active global/cycle constraints are already injected into context; follow them directly rather than guessing.
 
-### Step 2: Step Back and Align
+### Step 2: Align Requirements (Only When Unconverged)
 
-The user's first message is raw input—often a proposed solution ("add multi-window" might actually mean comparing two documents side by side). Step back to the underlying goal first, then work backward to what must be done.
+If prior discussion has already aligned on the goal, boundaries, and approach, **skip this step and go directly to Step 3**.
 
-Present three things together for confirmation:
-- **Target outcome**: synthesized from the user's request, project goal docs, existing DAG nodes, and current state
-- **Decisions to settle now**: scope, trade-offs, boundaries, and relationship to existing nodes
-- **Explicit non-goals**: what this pass intentionally excludes (unstated exclusions look like omissions)
-
-**Do not write nodes until alignment is reached**, especially on the first turn. Leave unsettled details open rather than guessing.
-
-If an **unformed idea not ready to scope now** comes up, you may suggest parking it, and run `spark add <one-line title> --note <why it is worth keeping>` only when the user asks or confirms (a light record—never enters the graph or buys scheduling). Scoped exclusions belong under "Explicit non-goals," not the spark pool.
+If requirements are still unconverged or ambiguous, read [`docs/align.md`](docs/align.md) and follow [`shared/superworker/talking.md`](shared/superworker/talking.md) (synthesize before presenting, one question at a time, all four elements, terminology matched to `config get answer`) to settle the target outcome, key decisions, and explicit non-goals before moving to Step 3.
 
 ### Step 3: Split Work, Pick Paths, and Assign a Cycle
 
-Once aligned, break the request into concrete items and present the full proposal—along with the pre-write compression results—for one-shot confirmation (value, merges/splits, dependencies, execution path, cycle assignment, `mode`, and `weight`). **When routing across hosts, include a "node/cycle → target host → model name & ID" allocation table, and note that platform quotas are independent: a route written under one host's key belongs to that host alone, and a host with no entry uses its own default only when the receiving host permits an unnamed open; with the receiving host's explicit-model gate on (the factory default), a cross-host open that names no model is refused with `model_required`, so write every host's model into the table and state the expensive ones explicitly.** Offer explicit options (e.g., Draft A/B) rather than stating them as fait accompli. If the user interrupts, treat the discussion as still open and re-confirm.
+Once aligned, break the request into concrete items and present the full proposal—along with the pre-write compression results—for one-shot confirmation (value, merges/splits, dependencies, execution path, cycle assignment, `mode`, and `weight`). Offer explicit options (e.g., Draft A/B) rather than stating them as fait accompli. If the user interrupts, treat the discussion as still open and re-confirm.
+
+**Two mandatory confirmation gates:**
+- **Explicit confirmation on config mismatch**: if Step 1 found a mismatch between the task's actual nature and `config describe` effective settings (e.g., non-code tasks inheriting `code = on`, or deliverables unsuitable for current review/test tiers), list the proposed `--cycle` / `--node` overrides explicitly for user sign-off before landing.
+- **Explicit approval for off-host execution**: whenever any node or cycle is routed to a **host other than the current host**, follow [`docs/cross-host.md`](docs/cross-host.md) to present a "node / cycle → target host → model name & ID" allocation table and note independent platform quotas and billing; **obtain the user's explicit approval before writing configuration or creating nodes**—never dispatch off-host without explicit consent.
 
 Check four things while splitting:
 - **Value**: whether the item is necessary and delivers the target experience.

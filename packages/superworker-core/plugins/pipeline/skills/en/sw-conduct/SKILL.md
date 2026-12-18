@@ -135,7 +135,6 @@ Store reports directly in `.superworker/nodes/<node uuid>/` (no stage subdirecto
 
 - Execution receipts like `report.md` stay concise (~dozens of lines): what changed, where, verification readings; one `report.md` per node.
 - Omit what the reader already has; overwrite or delete stale readings rather than appending pointers.
-- User-facing updates (close, stop, checkpoint) follow [`shared/superworker/talking.md`](shared/superworker/talking.md).
 
 ## Close Out
 
@@ -155,6 +154,7 @@ Execute these 9 steps in order (only Steps 1 and 2 run in parallel):
 
 - **Before Step 6, read [`docs/close-and-handoff.md`](docs/close-and-handoff.md)** for `handoff -o` readings, `checkpoint`, maintenance nodes, `failed`/`stopped`, and `advance` handling.
 - **Manual invocation (no `[pipeline]`)**: skip Steps 6 and 9; commit/push as applicable and report deliverable locations to the user.
+- **User-facing stop communication**: read and follow [`shared/superworker/talking.md`](shared/superworker/talking.md) **only when human input or decision is required** (`manual` mode dialogue, `checkpoint` pause, or `auto` escalation on stuck loops/conflicting requirements). In `auto` mode, waiting for dispatched subagents or completing a normal close-out does not require reading `talking.md`.
 
 ## References & Anti-patterns
 
