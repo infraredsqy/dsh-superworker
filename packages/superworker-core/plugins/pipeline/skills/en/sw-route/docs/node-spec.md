@@ -24,7 +24,7 @@ Separating goals/principles from point-in-time criteria prevents agents from col
 ### Writing `spec.md`
 
 - Specify the landing point (in project vocabulary; **folders and file names are allowed, while function names, call order, and implementation steps are forbidden**), read-only reference baselines, scope boundaries, and completion criteria matched to how the work is actually judged.
-- **Point to references instead of paraphrasing**: when the repo already holds a reference artifact (mock page, design, sample, external spec), name its path directly and state what is excluded (e.g., dummy data or demo code)—**do not compress a rich reference into a few abstract bullets**. A project rule saying "application code must not import/reference directory X" governs runtime code, not `spec.md` pointing to X as a read-only reference.
+- **Point to references instead of paraphrasing**: when the repo already holds a reference artifact (mock page, design, sample, external spec), name its path directly and state what is excluded (e.g., dummy data or demo code)—**do not compress a rich reference into a few abstract bullets**. Completion criteria must include **side-by-side comparison of the real output against the reference under matching conditions**, forbidding mechanical proxy checks (font size, no overflow, element presence) in place of structural or visual fidelity; for non-engineering tasks, specify output paths, quantity bands, and format/structure standards (when `code = on` and `test_tier = minimal`, use the project's defined checks). A project rule saying "application code must not import/reference directory X" governs runtime code, not `spec.md` pointing to X as a read-only reference.
 - **State replace vs. preserve explicitly**: if an old skeleton, stylesheet, or structure should be replaced wholesale, say so directly rather than writing vague "keep as-is" clauses that trap the new work inside the old shell. When an upstream node establishes a shared contract (such as shared visual tokens or a protocol), downstream nodes must explicitly require consuming it and retiring old private definitions.
 - `spec.md` inevitably captures point-in-time snapshots (module counts, file lists, section structure, current readings). Whenever writing numbers, lists, or enumerations, phrase them so downstream can tell whether they have gone stale.
 - **Do not pin volatile quantities to exact point values**: for quantities that naturally fluctuate with normal edits—such as word counts, page counts, line counts, test counts, or durations—ask **does the user care about this value?** before putting it in criteria:
@@ -50,6 +50,14 @@ When a node clears a batch of tracked debt, **do not hand-write debt-clearing st
 3. Color the node into the owning cycle's subgraph (`dag add <title> --cycle <cycle>` or `cycle add <cycle> <node>`) so that line can pick it; an uncolored node reads `unassigned` and no line will schedule it.
 4. State the scope (one metric or one batch of same-domain debt) and completion criterion (reading back under threshold, or all entries in the batch reaching a terminal state).
 5. If `doctor` lists no plugin covering this debt (or the plugin is not installed), write a normal node—**never invent a method name**. Plain nodes carry no `method:` line.
+
+## Node Landing Rules (Titles, Creation & Edges)
+
+- **Self-describing titles**: clear without external context; avoid internal numbering like "Direction X" or "Part X."
+- **Unique scope**: every landing point named in `spec.md` must have exactly one referent in the project; resolve ambiguity before writing.
+- **Attributes and cycle coloring**: include confirmed `mode` and `weight`; when an entire batch belongs to one line, run `dag add --from-file <subgraph.json> --cycle <line>` so graph creation and coloring land atomically under one lock (an unknown line rejects the batch with zero bytes written).
+- **Connect both sides**: put intra-batch edges in `depends_on` via `ref`; add edges involving existing nodes via `dag depend <node> --on a,b,c`, checking both upstream prerequisites and downstream dependents to avoid unintended orphans.
+- **Batch write files**: once `dag add --from-file` returns node IDs and paths, write `intention.md` and `spec.md` directly (do not read nonexistent files first; batch independent writes). Origin session (`sessions.discussion` / `session show <node>`) is recorded automatically; never write it manually.
 
 ## Pre-Write Checklist
 
