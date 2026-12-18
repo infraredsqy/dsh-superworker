@@ -205,7 +205,6 @@
   transform: translate(-50%, -50%);
   transition:
     transform 140ms var(--ds-ease-in-out),
-    outline-color 120ms var(--ds-ease-in-out),
     box-shadow 200ms var(--ds-ease-in-out);
   cursor: pointer;
 }
@@ -282,8 +281,8 @@
   z-index: 3;
 }
 
-/* A held card's ring is the press's own outline: the focus mark fades cleanly aside into the
- * hold track rather than snapping blank, while the card gives a subtle tactile depress. */
+/* A held card gives a subtle tactile depress while its ring closes over the frame. The focus mark
+ * stays put beside it rather than fading out and back on every press. */
 .superworker-page .superworker-mnode.is-held {
   transform: translate(-50%, -50%) scale(0.985);
   box-shadow: 0 0 22px color-mix(in srgb, var(--superworker-state-business) 22%, transparent);
@@ -291,10 +290,6 @@
 
 .superworker-page .superworker-mnode.is-lit.is-held {
   box-shadow: var(--dsw-elevation-panel), 0 0 22px color-mix(in srgb, var(--superworker-state-business) 22%, transparent);
-}
-
-.superworker-page .superworker-mnode.is-focused.is-held {
-  outline-color: transparent;
 }
 
 /* ---- The hold that opens a session ---------------------------------------
