@@ -28,7 +28,6 @@
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  cursor: grab;
   /* The ground the drawing stands on, and the ground its edge fades say: the plain skin stands on
    * the page's own base, the flow skin stands the field on the map's own ground (the token layer's),
    * and both fades read this one word so a fade can never disagree with what is under it. */
@@ -41,6 +40,9 @@
 }
 
 .superworker-page .superworker-field.is-panning {
+  /* The field at rest keeps the pointer's own cursor — a grab hand would announce a drag the
+   * reader has not started — and the drag in flight is the one thing the cursor answers, so the
+   * reader sees the page take the hand rather than the drawing having jumped. */
   cursor: grabbing;
 }
 
