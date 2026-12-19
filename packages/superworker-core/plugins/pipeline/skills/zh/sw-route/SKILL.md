@@ -45,7 +45,7 @@ disable-model-invocation: true
 
 若前序对话已就目标、边界与方案达成一致，**跳过本步直接进第三步**。
 
-否则读 [`docs/align.md`](docs/align.md) 并遵守 [`shared/superworker/talking.md`](shared/superworker/talking.md)，把目标、必须敲定的决策与明确不做什么对齐后再进第三步。
+否则读 [`docs/align.md`](docs/align.md) 并遵守 [`../../../shared/zh/talking.md`](../../../shared/zh/talking.md)，把目标、必须敲定的决策与明确不做什么对齐后再进第三步。
 
 ### 第三步：拆活、选路与归线
 
@@ -95,7 +95,7 @@ disable-model-invocation: true
 
 管线命令统一经 `superworker` 工具调用（传 `word`、`args`，查手册传 `help: true`）；互不依赖的调用可同消息批量发出，参数以 `dag --help` 为准。
 
-- **执行「现在就做」**：按 [`shared/superworker/subagents.md`](shared/superworker/subagents.md) 检查并发上限后派 subagent 执行（**subagent 只改文件，不提交**）。常见类型：文档追平现状（`code = on && doc_sync = on` 时按 `guides:` 中 `code.md` 同目录 `doc-sync.md` 执行）、零行为小改、一次性探针、盘点复现、仓库卫生、`config set`、记录债、选型对比回填 spec。
+- **执行「现在就做」**：按 [`../../../shared/zh/subagents.md`](../../../shared/zh/subagents.md) 检查并发上限后派 subagent 执行（**subagent 只改文件，不提交**）。常见类型：文档追平现状（`code = on && doc_sync = on` 时按 `guides:` 中 `code.md` 同目录 `doc-sync.md` 执行）、零行为小改、一次性探针、盘点复现、仓库卫生、`config set`、记录债、选型对比回填 spec。
 - **新增节点**：**落笔前先读 [`docs/node-spec.md`](docs/node-spec.md)**（含 `intention.md` / `spec.md`、`method:` 清债节点、标题/建点/连边规范）→ 执行 `dag add --from-file` 并写入节点文件 → 向用户汇报新节点及其上下游拓扑。
 - **修改图**：标题、`mode`、`weight` 均可改。连边、去边、删节点前先查上下游并告知用户受影响连接，改完复核拓扑。删节点会连带删除 spec，存在下游依赖时工具会拒绝，仅用户明确要求「连边一起断」才绕过。节点自身状态仅 `todo` / `shelved` / `completed`，禁止替 `sw-conduct` 手动标 `completed`。
 

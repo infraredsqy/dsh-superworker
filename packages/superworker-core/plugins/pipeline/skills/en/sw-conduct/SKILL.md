@@ -49,7 +49,7 @@ When `spec.md` contains `method: <skill name>`, locate that skill's `SKILL.md` f
 
 1. **Graph dependency edges**: determine which nodes **can** run in parallel.
 2. **Cycle `parallel`**: limits how many nodes the cycle **holds** concurrently.
-3. **`max_agents`** (read via `config get max_agents`): outermost hard cap on **in-flight** subagents in this session (check [`shared/superworker/subagents.md`](shared/superworker/subagents.md) before every dispatch).
+3. **`max_agents`** (read via `config get max_agents`): outermost hard cap on **in-flight** subagents in this session (check [`../../../shared/en/subagents.md`](../../../shared/en/subagents.md) before every dispatch).
 
 ## Entry Routing
 
@@ -113,7 +113,7 @@ Unrelated pre-existing issues encountered during work: dispatch one subagent to 
 
 ## Execution Loop
 
-After dispatching subagents, **do not poll**—the runtime wakes you when they finish. Batch independent dispatches in one message, checking [`shared/superworker/subagents.md`](shared/superworker/subagents.md) before every dispatch.
+After dispatching subagents, **do not poll**—the runtime wakes you when they finish. Batch independent dispatches in one message, checking [`../../../shared/en/subagents.md`](../../../shared/en/subagents.md) before every dispatch.
 
 ### Execute
 
@@ -154,7 +154,7 @@ Execute these 9 steps in order (only Steps 1 and 2 run in parallel):
 
 - **Before Step 6, read [`docs/close-and-handoff.md`](docs/close-and-handoff.md)** for `handoff -o` readings, `checkpoint`, maintenance nodes, `failed`/`stopped`, and `advance` handling.
 - **Manual invocation (no `[pipeline]`)**: skip Steps 6 and 9; commit/push as applicable and report deliverable locations to the user.
-- **User-facing stop communication**: read and follow [`shared/superworker/talking.md`](shared/superworker/talking.md) **only when human input or decision is required** (`manual` mode dialogue, `checkpoint` pause, or `auto` escalation on stuck loops/conflicting requirements). In `auto` mode, waiting for dispatched subagents or completing a normal close-out does not require reading `talking.md`.
+- **User-facing stop communication**: read and follow [`../../../shared/en/talking.md`](../../../shared/en/talking.md) **only when human input or decision is required** (`manual` mode dialogue, `checkpoint` pause, or `auto` escalation on stuck loops/conflicting requirements). In `auto` mode, waiting for dispatched subagents or completing a normal close-out does not require reading `talking.md`.
 
 ## References & Anti-patterns
 

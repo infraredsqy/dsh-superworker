@@ -49,7 +49,7 @@ disable-model-invocation: true
 
 1. **图依赖边**：决定哪些节点**可以**并行。
 2. **cycle 的 `parallel`**：决定该线同时**持有**几个节点。
-3. **`max_agents`**（通过 `config get max_agents` 读取）：最外层硬顶，限制本会话同时**运行中**的 subagent 数（每次派发前按 [`shared/superworker/subagents.md`](shared/superworker/subagents.md) 计数）。
+3. **`max_agents`**（通过 `config get max_agents` 读取）：最外层硬顶，限制本会话同时**运行中**的 subagent 数（每次派发前按 [`../../../shared/zh/subagents.md`](../../../shared/zh/subagents.md) 计数）。
 
 ## 开局入口
 
@@ -113,7 +113,7 @@ disable-model-invocation: true
 
 ## 执行循环
 
-派发 subagent 后**不要轮询等待**，运行时会在完成后唤醒你；同批互不依赖的 subagent 放同一条消息。每次派发前按 [`shared/superworker/subagents.md`](shared/superworker/subagents.md) 检查并发上限。
+派发 subagent 后**不要轮询等待**，运行时会在完成后唤醒你；同批互不依赖的 subagent 放同一条消息。每次派发前按 [`../../../shared/zh/subagents.md`](../../../shared/zh/subagents.md) 检查并发上限。
 
 ### Execute
 
@@ -154,7 +154,7 @@ disable-model-invocation: true
 
 - **进入第 6 步前，读 [`docs/close-and-handoff.md`](docs/close-and-handoff.md)**，获取 `handoff -o` 读数口径、`checkpoint` / 维护节点 / `failed` & `stopped` 及 `advance` 动作处理。
 - **手动触发（无 `[pipeline]`）**：跳过第 6、9 步，完成提交推送并向用户汇报产物位置即可。
-- **面向用户的停点沟通**：仅在需要人类介入或等待用户拍板时（`manual` 模式对话、`checkpoint` 停点、`auto` 遇到卡死或需求冲突上报）读取并遵守 [`shared/superworker/talking.md`](shared/superworker/talking.md)。`auto` 模式下派发 subagent 等唤醒、以及正常跑完收尾，无需读取 `talking.md`。
+- **面向用户的停点沟通**：仅在需要人类介入或等待用户拍板时（`manual` 模式对话、`checkpoint` 停点、`auto` 遇到卡死或需求冲突上报）读取并遵守 [`../../../shared/zh/talking.md`](../../../shared/zh/talking.md)。`auto` 模式下派发 subagent 等唤醒、以及正常跑完收尾，无需读取 `talking.md`。
 
 ## 参照与反模式
 

@@ -35,7 +35,7 @@ Review entries marked `decision=external`: if an entry's `suggestion` is already
 
 More than 4 decisions per batch degrades decision quality; defer the rest to the next batch.
 
-- **Presentation**: follow [`./shared/superworker/talking.md`](./shared/superworker/talking.md)—one trade-off at a time, all four lines present, terminology calibrated to `config get answer`. Keep function names, variable names, line numbers, and call chains inside the issue entry for the implementer rather than dumping them on the user.
+- **Presentation**: follow [`../../../../pipeline/shared/en/talking.md`](../../../../pipeline/shared/en/talking.md)—one trade-off at a time, covering the fork, impact, options, and recommendation, with language calibrated to `config get answer`. Keep internal coordinates (function names, variable names, line numbers, call chains) inside the issue entry for the implementer rather than dumping them on the user.
 - **Recording decisions**: settle entries once decided. Entries sharing one reason can be updated in one `update <id…>` / `reject <id…>` call; entries with distinct reasons go through `update --from-file`:
   - **Simple fix** (single helper extraction, constant replacement, ~5 lines) → `update <id> --decision autofix --status open --reason "<settled decision>"`
   - **Complex fix** (multi-file change, new interface design) → write the design to `.superworker/issues/specs/<id>.md`, then run `update <id> --decision autofix --status open --plan-path <path> --reason "<settled decision>"`

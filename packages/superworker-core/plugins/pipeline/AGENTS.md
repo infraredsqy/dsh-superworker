@@ -4,4 +4,5 @@
 
 - `plugin.json` — 声明：名字、摘要与引擎要求的那一格时机（`timing` / `action`）。唯一权威，先读它
 - `impl.mjs` — 实现入口：这格时机是为过声明校验而占的（引擎的声明语法没有「只有技能」的形状），收尾那道门上永远答「没有要插的东西」；用处全在 `skills/` 里
-- `skills/` — 随插件装与卸的技能，zh / en 各一套：conduct 带一个节点跑到收尾、route 改图；每份自带它引用的 `shared/superworker/` 单页（设计文档只在 sw-conduct 存一份，sw-route 用相对链接指回）。改这两份指令或加一份时看
+- `shared/` — 跨技能共用的中英单页正本（`talking.md`、`subagents.md`），各技能以相对路径单向引用，不另存副本
+- `skills/` — 随插件装与卸的技能，zh / en 各一套：conduct 带一个节点跑到收尾、route 改图；共用单页引自 `shared/`（设计文档只在 sw-conduct 存一份，sw-route 用相对链接指回）。改这两份指令或加一份时看

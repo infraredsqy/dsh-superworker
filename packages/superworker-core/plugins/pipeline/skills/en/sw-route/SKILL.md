@@ -45,7 +45,7 @@ First classify the user's request and follow only the matching branch, loading o
 
 If prior discussion has already aligned on the goal, boundaries, and approach, **skip this step and go directly to Step 3**.
 
-Otherwise read [`docs/align.md`](docs/align.md) and follow [`shared/superworker/talking.md`](shared/superworker/talking.md) to settle the target outcome, key decisions, and explicit non-goals before moving to Step 3.
+Otherwise read [`docs/align.md`](docs/align.md) and follow [`../../../shared/en/talking.md`](../../../shared/en/talking.md) to settle the target outcome, key decisions, and explicit non-goals before moving to Step 3.
 
 ### Step 3: Split Work, Pick Paths, and Assign a Cycle
 
@@ -95,7 +95,7 @@ Tasks whose deliverable is the artifact itself run normally with acceptance "the
 
 All pipeline commands go through `superworker` (`word`, `args`, `help: true` for docs); batch independent calls in one message, and follow `dag --help` for flags.
 
-- **For "do it now" items**: check the concurrency cap in [`shared/superworker/subagents.md`](shared/superworker/subagents.md) before dispatching (**subagents edit files only and never commit**). Common tasks: syncing docs to ground truth (when `code = on && doc_sync = on`, using the sibling `doc-sync.md` card beside `code.md` in `guides:`), zero-impact small edits, one-off probes, inventories/repros, repo hygiene, `config set`, recording debt, or tech comparisons fed back into specs.
+- **For "do it now" items**: check the concurrency cap in [`../../../shared/en/subagents.md`](../../../shared/en/subagents.md) before dispatching (**subagents edit files only and never commit**). Common tasks: syncing docs to ground truth (when `code = on && doc_sync = on`, using the sibling `doc-sync.md` card beside `code.md` in `guides:`), zero-impact small edits, one-off probes, inventories/repros, repo hygiene, `config set`, recording debt, or tech comparisons fed back into specs.
 - **Adding nodes**: **read [`docs/node-spec.md`](docs/node-spec.md) first** (covers `intention.md` / `spec.md`, `method:` debt nodes, titles, batch creation, `--cycle`, and edges) → run `dag add --from-file` and write node files → report new nodes and upstream/downstream topology to the user.
 - **Modifying the graph**: title, `mode`, and `weight` are editable. Before editing edges or deleting nodes, inspect upstream/downstream, show affected links to the user, and re-verify topology afterward. Deleting a node removes its spec and is refused if dependents exist unless the user explicitly approves breaking those edges. Node status is only `todo` / `shelved` / `completed`; never manually mark `completed` for `sw-conduct`.
 

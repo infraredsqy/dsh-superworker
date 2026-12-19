@@ -628,29 +628,38 @@ test('The session-view diagnostic with no skills service: no-skill-registry, nam
   install.dispose()
 })
 
-test('The copies of a shared sheet are byte-identical: subagents.md and talking.md each kept in both sw-conduct and sw-route, zh and en each paired', () => {
-  /* The "each skill carries the sheets it references" rule keeps these pages duplicated on purpose —
-   * the guard here is that the copies never drift. A link cannot replace the second copy: the sheet
-   * has to travel inside the method's own folder, which is what the served entry's resource base
-   * resolves against. */
+test('Shared sheets live once per language under pipeline/shared, with no duplicates and valid relative links', () => {
+  /* talking.md and subagents.md live in one canonical place per language outside skills/ (so
+   * skillFolders() never mistakes shared/ for a broken skill folder), and every consuming skill
+   * points to them via relative links with no per-skill copies. */
   const plugins = shippedPluginsDir()
   for (const lang of ['zh', 'en']) {
     for (const sheet of ['subagents.md', 'talking.md']) {
-      const pages = ['sw-conduct', 'sw-route'].map(
-        (method) => join(plugins, 'pipeline', 'skills', lang, method, 'shared', 'superworker', sheet),
-      )
-      for (const page of pages) assert.ok(existsSync(page), `${lang}: ${page} is not on disk`)
-      assert.deepEqual(readFileSync(pages[0]), readFileSync(pages[1]), `${lang}: the two ${sheet} copies drifted apart byte-wise`)
+      const canonical = join(plugins, 'pipeline', 'shared', lang, sheet)
+      assert.ok(existsSync(canonical), `${lang}: canonical ${canonical} is missing`)
+      for (const stale of [
+        join(plugins, 'pipeline', 'skills', lang, 'sw-conduct', 'shared', 'superworker', sheet),
+        join(plugins, 'pipeline', 'skills', lang, 'sw-route', 'shared', 'superworker', sheet),
+        join(plugins, 'issue', 'skills', lang, 'sw-issue-discuss', 'shared', 'superworker', sheet),
+      ]) {
+        assert.equal(existsSync(stale), false, `${lang}: duplicate ${stale} should not exist`)
+      }
     }
-    /* The issue plugin's discuss sheet carries the same page: its reader is a person too, and the
-     * issue plugin is installed on its own, so the page travels inside its own folder as well. */
-    const discuss = join(plugins, 'issue', 'skills', lang, 'sw-issue-discuss', 'shared', 'superworker', 'talking.md')
-    assert.ok(existsSync(discuss), `${lang}: ${discuss} is not on disk`)
-    assert.deepEqual(
-      readFileSync(discuss),
-      readFileSync(join(plugins, 'pipeline', 'skills', lang, 'sw-conduct', 'shared', 'superworker', 'talking.md')),
-      `${lang}: sw-issue-discuss's talking.md drifted from the copy sw-conduct carries`,
-    )
+    const expectedLinks = [
+      [join(plugins, 'pipeline', 'skills', lang, 'sw-route', 'SKILL.md'), `../../../shared/${lang}/talking.md`, 'talking.md'],
+      [join(plugins, 'pipeline', 'skills', lang, 'sw-route', 'SKILL.md'), `../../../shared/${lang}/subagents.md`, 'subagents.md'],
+      [join(plugins, 'pipeline', 'skills', lang, 'sw-route', 'docs', 'align.md'), `../../../../shared/${lang}/talking.md`, 'talking.md'],
+      [join(plugins, 'pipeline', 'skills', lang, 'sw-conduct', 'SKILL.md'), `../../../shared/${lang}/talking.md`, 'talking.md'],
+      [join(plugins, 'pipeline', 'skills', lang, 'sw-conduct', 'SKILL.md'), `../../../shared/${lang}/subagents.md`, 'subagents.md'],
+      [join(plugins, 'issue', 'skills', lang, 'sw-issue-discuss', 'SKILL.md'), `../../../../pipeline/shared/${lang}/talking.md`, 'talking.md'],
+    ]
+    for (const [doc, rel, sheet] of expectedLinks) {
+      const text = readFileSync(doc, 'utf8')
+      assert.ok(text.includes(`](${rel})`), `${lang}: ${doc} must link to ${rel}`)
+      const target = join(doc, '..', rel)
+      assert.ok(existsSync(target), `${lang}: link ${rel} from ${doc} does not resolve on disk`)
+      assert.deepEqual(readFileSync(target), readFileSync(join(plugins, 'pipeline', 'shared', lang, sheet)), `${lang}: ${doc} link does not resolve to canonical ${sheet}`)
+    }
   }
 })
 
