@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Markdown links inside the bundled plugins' skills. A skill's pages may only point at files the
- * skill tree itself carries: a plugin installs and removes by folder, so when only one plugin is
- * installed its skills sit alone on a bare skills root and nothing outside the tree is there to
- * read. Both shapes are pinned here — the repo tree, and the same tree copied to a bare root.
+ * Markdown links inside the bundled plugins' tree. A plugin folder ships whole — shared sheets
+ * live beside skills/ inside the plugin, and the plugins travel together under one root — so every
+ * relative link must resolve inside the tree itself. Both shapes are pinned here — the repo tree,
+ * and the same tree copied to a bare root.
  */
 
 const pluginsRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../plugins');
@@ -46,15 +46,11 @@ describe('bundled plugins carry every file their skills link to', () => {
     expect(brokenRelativeLinks(pluginsRoot)).toEqual([]);
   });
 
-  it('the skills trees keep resolving when moved to a bare skills root, the shape they install as', () => {
+  it('the plugins tree keeps resolving when moved to a bare root, the shape it installs as', () => {
     const bare = mkdtempSync(join(tmpdir(), 'sw-skill-links-'));
     try {
-      for (const plugin of readdirSync(pluginsRoot)) {
-        const skills = join(pluginsRoot, plugin, 'skills');
-        if (!statSync(skills, { throwIfNoEntry: false })?.isDirectory()) continue;
-        cpSync(skills, join(bare, plugin, 'skills'), { recursive: true });
-      }
-      expect(brokenRelativeLinks(bare)).toEqual([]);
+      cpSync(pluginsRoot, join(bare, 'plugins'), { recursive: true });
+      expect(brokenRelativeLinks(join(bare, 'plugins'))).toEqual([]);
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }
