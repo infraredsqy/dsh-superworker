@@ -11,6 +11,13 @@
  * bytes, every threshold is a number. Whether a big file is *worth* splitting is the sw-split
  * node's own judgement, made with the veto exit in hand.
  *
+ * **The named exports are this plugin's public face — an export is a contract.** The suite
+ * (`tests/plugin-file-split.test.ts`) pins the pure decisions and the memory's record IO through
+ * them (`pickCandidates`, `regrown`, `readVetos` / `writeVetos`, `fineValues`, `touchedSince`,
+ * `worktreeOf`, `targetOf`, `excluded`, `countLines`, `binaryFile`, and the factory defaults),
+ * so reshaping or removing one is a red test, not a silent drift; the gate itself (`offer`)
+ * composes exactly these pieces and is pinned through the close it serves.
+ *
  * The knobs `file_split` / `split_line_threshold` are declared in `plugin.json`; the fine-grained
  * values are deliberately not declared — see `fineValues`. This file spawns `git` (never a shell,
  * `windowsHide`) because the changed-file facts live in the working tree, not in the records, and

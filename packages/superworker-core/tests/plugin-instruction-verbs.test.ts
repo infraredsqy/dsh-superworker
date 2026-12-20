@@ -11,6 +11,7 @@ import { open } from '../src/open';
 import { projectRootOf } from '../src/words/out';
 import { makeWorktreeRig } from './helpers/git-runner';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
+import { makeTempRoots } from './helpers/temp-roots';
 import { SLOW, SLOW_IT_TIMEOUT, SLOW_IT_TIMEOUT_LONG } from './helpers/slow';
 
 /**
@@ -52,6 +53,9 @@ const SECONDS_SHAPE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 /** One init-ed empty project, laid down once for the whole file; every case copies it in (`makePristineRig`). */
 let pristine: PristineRig;
 
+/** The extra temp trees the file lays outside a case's own root (the visibility matrix's scene tree); one cleanup, the file's `afterAll`. */
+const extras = makeTempRoots();
+
 beforeAll(async () => {
   pristine = await makePristineRig('superworker-ins-pristine-');
 });
@@ -70,6 +74,7 @@ afterEach(() => {
 });
 
 afterAll(() => {
+  extras.cleanup();
   pristine.cleanup();
 });
 
@@ -298,10 +303,6 @@ describe('the visibility matrix: scope x binding state x position', () => {
   let sceneIds: Record<string, string> | undefined;
   let sceneNodes: { a: string; b: string } | undefined;
 
-  afterAll(() => {
-    if (sceneTree !== undefined) rmSync(sceneTree, { recursive: true, force: true });
-  });
-
   async function plantScenario(): Promise<{ ids: Record<string, string>; nodeA: string; nodeB: string }> {
     if (sceneTree !== undefined && sceneIds !== undefined && sceneNodes !== undefined) {
       rmSync(join(root, '.superworker'), { recursive: true, force: true });
@@ -351,7 +352,9 @@ describe('the visibility matrix: scope x binding state x position', () => {
     await add('constraint taken away');
     ids.g2 = entries()[entries().length - 1]!.id;
     await out(['rm', ids.g2!]);
-    sceneTree = join(mkdtempSync(join(tmpdir(), 'superworker-ins-matrix-')), 'record');
+    // The holder is registered with the file's temp roots, so the scene tree goes away with the
+    // file's own cleanup instead of leaking its holder directory into the machine's temp.
+    sceneTree = join(extras.make('superworker-ins-matrix-'), 'record');
     cpSync(join(root, '.superworker'), sceneTree, { recursive: true });
     sceneIds = { ...ids };
     sceneNodes = { a: nodeA, b: nodeB };

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
 import { expectDoctorChecks } from './helpers/doctor';
+import { legacyCycle, stageCycleRecord } from './helpers/plugin-lab';
 
 /**
  * The two starter-preset migration cells of doctor: a line record still carrying the retired `kind`
@@ -88,18 +89,7 @@ describe('the config-code cell: only an init-ed project whose config lacks an ex
 describe('the cycle-kind cell: only a line record still carrying the retired key gets one', () => {
   it('a kind key on a line record earns the fixed hint, green, and the record still reads', async () => {
     await open(root).ledger.init({ homeDir: home });
-    const state = join(root, '.superworker', 'state.json');
-    writeFileSync(state, JSON.stringify({
-      cycles: [{
-        id: 'old-line',
-        title: 'a line from before the retirement',
-        kind: 'code',
-        holding: [],
-        path: [],
-        created_at: '2020-01-01T00:00:00Z',
-        updated_at: '2020-01-01T00:00:00Z',
-      }],
-    }, null, 2), 'utf8');
+    stageCycleRecord(root, legacyCycle('old-line', { kind: 'code' }));
     const report = await open(root, { homeDir: home }).conductor.doctor();
     const check = report.checks.find((entry) => entry.name === 'cycle-kind')!;
     expect(check.ok).toBe(true);
@@ -120,17 +110,7 @@ describe('the cycle-kind cell: only a line record still carrying the retired key
   it('both states together: the two hints sit in order, between the record cells and the migration cells', async () => {
     await open(root).ledger.init({ homeDir: home });
     writeFileSync(join(root, '.superworker', 'config.json'), '{}', 'utf8');
-    writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({
-      cycles: [{
-        id: 'old-line',
-        title: 'a line from before the retirement',
-        kind: 'general',
-        holding: [],
-        path: [],
-        created_at: '2020-01-01T00:00:00Z',
-        updated_at: '2020-01-01T00:00:00Z',
-      }],
-    }, null, 2), 'utf8');
+    stageCycleRecord(root, legacyCycle('old-line', { kind: 'general' }));
     const report = await open(root, { homeDir: home }).conductor.doctor();
     expectDoctorChecks(report, 'cycle-kind', 'config-code');
     expect(report.checks.find((entry) => entry.name === 'cycle-kind')!.detail).toBe(LEGACY_KIND_HINT);

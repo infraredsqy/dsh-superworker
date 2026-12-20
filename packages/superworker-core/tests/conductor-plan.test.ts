@@ -9,7 +9,7 @@ import { pluginBase } from '../src/plugins/base';
 import { projectRootOf } from '../src/words/out';
 import { replayCase } from './helpers/corpus';
 import { hashDirectory } from './helpers/hash-dir.ts';
-import { putSignal } from './helpers/plugin-lab';
+import { legacyCycle, putSignal, stageCycle, stageCycleRecord } from './helpers/plugin-lab';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { makeTempRoots } from './helpers/temp-roots';
 
@@ -87,19 +87,9 @@ describe('planning: readiness criterion and picking', () => {
     // says c2 holds the node while c1's subgraph still colors it in. Exclusivity is enforced at the
     // coloring gate, so this shape only arises on records written around it — the reading stays
     // safe: the plan never offers a node somebody else holds, and the reason names that cycle.
-    const statePath = join(root, '.superworker', 'state.json');
-    const state = JSON.parse(readFileSync(statePath, 'utf8')) as {
-      cycles: Array<Record<string, unknown>>;
-    };
-    state.cycles.push({
-      id: 'c2',
-      title: 'the other line',
-      holding: [{ id: busy.id, since: null }],
-      path: [],
-      created_at: '2020-01-01T00:00:00Z',
-      updated_at: '2020-01-01T00:00:00Z',
-    });
-    writeFileSync(statePath, JSON.stringify(state, null, 2));
+    // The claim without the coloring: a `nodes`-less record — exactly the shape a claim written
+    // around the coloring gate leaves behind.
+    stageCycle(root, 'c2', [busy.id], { nodes: [] });
     const plan = await open(root).conductor.next({ cycle: 'c1' });
     expect(actionOf(plan)).toBe('stop_pipeline');
     if (plan.action !== 'stop_pipeline') return;
@@ -277,7 +267,11 @@ describe('planning: when to stop', () => {
     const body =
       `this cycle's subgraph still has 2 unfinished node(s) waiting on their dependencies: ` +
       `${blocker.id.slice(0, 8)}, ${waiting.id.slice(0, 8)}.`;
-    expect(planned.reason).toBe(`${body} Deliver the blockers (on this line or another) and it picks again.`);
+    // The wording rule: the data-bearing body as a substring, the tail by the handles a reader
+    // acts on — never the whole sentence.
+    expect(planned.reason).toContain(body);
+    expect(planned.reason).toContain('Deliver the blockers');
+    expect(planned.reason).toContain('picks again');
 
     // The same blocked subgraph read from a close: the node in hand is delivered, nothing is ready
     // behind it, and nothing else is held — the closing answer is the same body, with no tail of its own.
@@ -287,7 +281,9 @@ describe('planning: when to stop', () => {
     const settled = await open(root).conductor.next({ after: closed.id });
     expect(actionOf(settled)).toBe('stop_pipeline');
     if (settled.action !== 'stop_pipeline') return;
-    expect(settled.reason).toBe(body);
+    expect(settled.reason).toContain(body);
+    // The closing answer is the body alone: no tail of unblocking advice.
+    expect(settled.reason).not.toContain('Deliver the blockers');
   });
 
   it('the stop point reads the node mode: checkpoint stops at its close, manual closes and opens the next one', async () => {
@@ -468,17 +464,9 @@ describe('planning: read only', () => {
 
     // Legacy cycle: no `nodes` key, non-empty `path` with an unfinished step (so it is not archived).
     const unfinished = await superworker.ledger.dag.add({ title: 'unfinished legacy step' });
-    const statePath = join(root, '.superworker', 'state.json');
-    const state = JSON.parse(readFileSync(statePath, 'utf8')) as { cycles: Array<Record<string, unknown>> };
-    state.cycles.push({
-      id: 'legacy-half',
-      title: 'legacy half',
-      holding: [],
+    stageCycleRecord(root, legacyCycle('legacy-half', {
       path: [{ node: unfinished.id, outcome: 'failed', at: '2026-01-01T00:00:00Z' }],
-      created_at: '2026-01-01T00:00:00Z',
-      updated_at: '2026-01-01T00:00:00Z',
-    });
-    writeFileSync(statePath, JSON.stringify(state, null, 2));
+    }));
     const legacyPlan = await open(root).conductor.next({ cycle: 'legacy-half' });
     expect(actionOf(legacyPlan)).toBe('stop_pipeline');
     if (legacyPlan.action === 'stop_pipeline') {

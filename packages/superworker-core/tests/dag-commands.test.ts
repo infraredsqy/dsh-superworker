@@ -346,13 +346,26 @@ describe('get / specPath: single-node reads', () => {
   it('a unique prefix matches, and an ambiguous prefix is rejected', async () => {
     const node = await superworker.ledger.dag.add({ title: 'findable' });
     expect((await superworker.ledger.dag.get(node.id.slice(0, 8)))!.title).toBe('findable');
-    const other = await superworker.ledger.dag.add({ title: 'another' });
-    // Two ids sharing a prefix is very unlikely; if it happens this case turns red on its own
-    // and gets another node.
-    const prefix = commonPrefix(node.id, other.id);
-    if (prefix.length > 0) {
-      await expect(superworker.ledger.dag.get(prefix)).rejects.toThrow('matches multiple nodes');
+    // The ambiguous spelling is planted, not hoped for: two nodes sharing an id prefix (the shape
+    // a truncated hand merge lands), so the rejection branch runs on every run.
+    const shared = 'dddddddd-4444-4ddd-8ddd-';
+    const twins = [`${shared}dddddddddd`, `${shared}ddddddddde`];
+    const ideasJson = join(root, '.superworker', 'ideas.json');
+    const ideas = JSON.parse(readFileSync(ideasJson, 'utf8')) as { nodes: Record<string, unknown> };
+    for (const id of twins) {
+      ideas.nodes[id] = {
+        title: 'a twin of the findable one',
+        status: 'todo',
+        mode: 'auto',
+        dependencies: [],
+        created_at: '2026-01-01T00:00:00.000000Z',
+        updated_at: '2026-01-01T00:00:00.000000Z',
+      };
     }
+    const { atomicWriteJson, jsonOptionsForRecord } = await import('../src/jsonio');
+    await atomicWriteJson(ideasJson, ideas, jsonOptionsForRecord('ideas'));
+    await expect(superworker.ledger.dag.get('dddddddd')).rejects.toThrow('matches multiple nodes');
+    // The full spelling still answers, next to its planted twins.
     expect((await superworker.ledger.dag.get(node.id))!.title).toBe('findable');
   });
 });
@@ -413,9 +426,3 @@ describe('whole-file read-modify-write of ideas.json: other top-level keys stay 
     expect(Object.keys(after.nodes)).toHaveLength(1);
   });
 });
-
-function commonPrefix(a: string, b: string): string {
-  let end = 0;
-  while (end < a.length && end < b.length && a[end] === b[end]) end += 1;
-  return a.slice(0, end);
-}

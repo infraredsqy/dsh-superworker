@@ -6,7 +6,16 @@ import { createContext } from '../src/plugins/context';
 import { implOf, loadPlugins } from '../src/plugins/registry';
 import type { PluginContext } from '../src/plugins/types';
 import { CORE_COMMAND_WORDS } from '../src/words/core-words';
-import { closer, installShippedPlugin, makeLab, putSignal, SCENE_SINCE, stageCycle, type PluginLab } from './helpers/plugin-lab';
+import {
+  closer,
+  editInstalledDecl,
+  installShippedPlugin,
+  makeLab,
+  putSignal,
+  SCENE_SINCE,
+  stageCycle,
+  type PluginLab,
+} from './helpers/plugin-lab';
 
 /**
  * End to end for the test-audit plugin: what is installed into the plugin dir is the very copy under
@@ -145,10 +154,9 @@ describe('insertion at close: only over the line, one live node per cycle', () =
     try {
       /* The shipped declaration states a number, so "unstated" is staged by taking that cell out
        * of the copied folder: the judged-against number has its one home there. */
-      const path = join(lab.root, 'plugins', 'test-audit', 'plugin.json');
-      const decl = JSON.parse(readFileSync(path, 'utf8')) as { knobs: Record<string, { default: unknown }> };
-      decl.knobs.test_seconds_limit.default = null;
-      writeFileSync(path, JSON.stringify(decl, null, 2), 'utf8');
+      editInstalledDecl(join(lab.root, 'plugins', 'test-audit'), (decl) => {
+        (decl.knobs as Record<string, { default: unknown }>).test_seconds_limit!.default = null;
+      });
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toEqual([]);
     } finally {
@@ -219,12 +227,9 @@ describe('switch and missing reading: the whole thing steps aside, and a missing
 /** Install this repo's copy and take `source` out of the reading's declaration cell. */
 function installWithoutSource(lab: PluginLab): string {
   const folder = installShippedPlugin(lab.root, 'test-audit');
-  const path = join(folder, 'plugin.json');
-  const decl = JSON.parse(readFileSync(path, 'utf8')) as {
-    readings: { test_seconds: { source?: string } };
-  };
-  delete decl.readings.test_seconds.source;
-  writeFileSync(path, JSON.stringify(decl, null, 2), 'utf8');
+  editInstalledDecl(folder, (decl) => {
+    delete (decl.readings as Record<string, { source?: string }>).test_seconds!.source;
+  });
   return folder;
 }
 

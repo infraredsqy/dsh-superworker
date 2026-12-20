@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
+import { stageCycle } from './helpers/plugin-lab';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
 import { expectRefused } from './helpers/rejection';
 
@@ -356,7 +357,10 @@ describe('retry: a retry only clears the ticket', () => {
     const ticket = JSON.parse(readFileSync(signalPath, 'utf8')) as Record<string, unknown>;
     expect(Object.keys(ticket)).toEqual(['cycle', 'node', 'status', 'summary', 'outputs', 'timestamp']);
     expect(ticket.status).toBe('pending');
-    expect(ticket.summary).toBe('Node restarted (previous signal cleared)');
+    // The fixed note by its handles, not its whole sentence: it says the node was restarted and
+    // the previous signal cleared.
+    expect(ticket.summary).toContain('restarted');
+    expect(ticket.summary).toContain('cleared');
     expect(ticket.timestamp).toMatch(SECONDS_SHAPE);
   });
 
@@ -373,10 +377,10 @@ describe('retry: a retry only clears the ticket', () => {
     // The fixed note is what a retry without a sentence leaves, and an empty string reads the same way.
     await superworker.ledger.cycles.retry('main', node.id);
     expect((JSON.parse(readFileSync(signalPath, 'utf8')) as Record<string, unknown>).summary)
-      .toBe('Node restarted (previous signal cleared)');
+      .toContain('restarted');
     await superworker.ledger.cycles.retry('main', node.id, { summary: '' });
     expect((JSON.parse(readFileSync(signalPath, 'utf8')) as Record<string, unknown>).summary)
-      .toBe('Node restarted (previous signal cleared)');
+      .toContain('cleared');
   });
 
   it('node defaults to the one in hand; empty-handed and with nothing walked, there is nothing to retry', async () => {
@@ -591,21 +595,7 @@ describe('one id spelling: blanks around an id read the same everywhere', () => 
     expect(ideas.nodes[dependent.id]!.dependencies).toEqual([base.id]);
     // And the read side of a line's subgraph, which a hand-written or older record may carry padded:
     // the same normalization, so `show` cites the id the graph holds, once.
-    writeFileSync(
-      join(root, '.superworker', 'state.json'),
-      JSON.stringify({
-        cycles: [{
-          id: 'padded',
-          title: 'a line with a padded subgraph',
-          nodes: [` ${base.id} `, `  ${base.id}  `],
-          holding: [],
-          path: [],
-          created_at: '2020-01-01T00:00:00Z',
-          updated_at: '2020-01-01T00:00:00Z',
-        }],
-      }, null, 2),
-      'utf8',
-    );
+    stageCycle(root, 'padded', [], { nodes: [` ${base.id} `, `  ${base.id}  `] });
     const shown = await superworker.ledger.cycles.show('padded');
     expect(shown.nodes).toEqual([base.id]);
     const info = await superworker.ledger.dag.info(dependent.id);

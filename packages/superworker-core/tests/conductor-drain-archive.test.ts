@@ -1,10 +1,9 @@
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
-import { makeLab, stageTicketedLine } from './helpers/plugin-lab';
+import { makeLab, stageCycle, stageTicketedLine } from './helpers/plugin-lab';
 import { expectRefused } from './helpers/rejection';
 import { makeTempRoots } from './helpers/temp-roots';
 
@@ -350,17 +349,10 @@ describe('the old ledger reads smooth: no nodes key, legacy status and tags', ()
     // The old line really finished its work: the delivery is on the graph too.
     await superworker.ledger.dag.setStatus(node, 'completed');
     // The legacy shape: status / tags cells on the record, no `nodes` key, holding empty, path done.
-    const record = {
-      id: 'old',
-      title: 'an old line',
-      status: 'active',
+    stageCycle(root, 'old', [], {
       tags: ['coding'],
-      holding: [],
       path: [{ node, started_at: '2020-01-01T00:00:00Z', ended_at: '2020-01-01T00:00:01Z', result: 'completed' }],
-      created_at: '2020-01-01T00:00:00Z',
-      updated_at: '2020-01-01T00:00:01Z',
-    };
-    writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
+    });
     // The retired cells are read as nothing; the line reads as archived.
     const shown = await superworker.ledger.cycles.show('old');
     expect('status' in shown).toBe(true); // carried as data, never read as a state word
@@ -385,15 +377,9 @@ describe('the old ledger reads smooth: no nodes key, legacy status and tags', ()
     await superworker.ledger.init();
     const node = (await superworker.ledger.dag.add({ title: 'the one walked node' })).id;
     await superworker.ledger.dag.setStatus(node, 'completed');
-    const record = {
-      id: 'walked',
-      title: 'an old line with one step',
-      holding: [],
+    stageCycle(root, 'walked', [], {
       path: [{ node, started_at: '2020-01-01T00:00:00Z', ended_at: '2020-01-01T00:00:01Z', result: 'completed' }],
-      created_at: '2020-01-01T00:00:00Z',
-      updated_at: '2020-01-01T00:00:01Z',
-    };
-    writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
+    });
     const archived = await superworker.conductor.next({ cycle: 'walked' });
     expect(archived.action).toBe('stop_pipeline');
     if (archived.action === 'stop_pipeline') expect(archived.reason).toContain('archived');
@@ -413,29 +399,10 @@ describe('the old ledger reads smooth: no nodes key, legacy status and tags', ()
     const superworker = open(root);
     await superworker.ledger.init();
     const node = (await superworker.ledger.dag.add({ title: 'unfinished work' })).id;
-    const record = {
-      id: 'mid',
-      title: 'a mid line',
-      status: 'active',
-      holding: [],
+    stageCycle(root, 'mid', [], {
       path: [{ node, started_at: '2020-01-01T00:00:00Z', ended_at: '2020-01-01T00:00:01Z', result: 'failed' }],
-      created_at: '2020-01-01T00:00:00Z',
-      updated_at: '2020-01-01T00:00:01Z',
-    };
-    const fresh = {
-      id: 'brand-new',
-      title: 'a fresh line',
-      status: 'active',
-      holding: [],
-      path: [],
-      created_at: '2026-01-01T00:00:00Z',
-      updated_at: '2026-01-01T00:00:00Z',
-    };
-    writeFileSync(
-      join(root, '.superworker', 'state.json'),
-      JSON.stringify({ cycles: [record, fresh] }, null, 2),
-      'utf8',
-    );
+    });
+    stageCycle(root, 'brand-new', []);
     // The failed walk is not a delivery: the line is not archived (it is parked on its shelved
     // stop), and the fresh line with nothing colored and nothing walked is idle, not archived.
     const planMid = await superworker.conductor.next({ cycle: 'mid' });

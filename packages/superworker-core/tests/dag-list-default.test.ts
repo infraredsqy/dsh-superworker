@@ -263,7 +263,9 @@ describe('the escape hatches: --all, -a, and an explicit --status', () => {
     expect(refused.code).toBe(2);
     expect(refused.stdout).toBe('');
     expect(refused.stderr).toContain('usage:');
-    expect(refused.stderr).toContain("argument --status: invalid choice: 'bogus' (choose from 'todo', 'shelved', 'completed')");
+    // The refusal's handles: the offending word and the choice vocabulary — not the sentence around them.
+    expect(refused.stderr).toContain("invalid choice: 'bogus'");
+    expect(['todo', 'shelved', 'completed'].every((word) => refused.stderr.includes(`'${word}'`))).toBe(true);
 
     const parkedOnly = await listing(['dag', 'list', '--status=shelved']);
     expect(parkedOnly.ids).toEqual([nodes.parked]);
@@ -314,7 +316,7 @@ describe('the page', () => {
     expect(page.stdout).toContain('unfinished graph');
     expect(page.stdout).toContain('--all');
     expect(page.stdout).toContain('-a');
-    expect(page.stdout).not.toContain('Includes `completed` nodes at the end by default');
+    expect(page.stdout).not.toContain('Includes `completed`');
     expect(page.stdout).toMatch(/usage: dag list[\s\S]*?\[--all\]/u);
   });
 });

@@ -93,6 +93,21 @@ export function installShippedPlugin(projectRoot: string, name: string): string 
   return folder;
 }
 
+/**
+ * Change the declaration of an installed plugin copy in place — the folder the host loads by path,
+ * so a scene that needs a declaration the shipped bytes do not state (a knob with no factory
+ * number, a reading with no source) edits the copy's `plugin.json`; the next load reads the edit.
+ */
+export function editInstalledDecl(
+  folder: string,
+  change: (decl: Record<string, unknown>) => void,
+): void {
+  const path = join(folder, 'plugin.json');
+  const decl = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+  change(decl);
+  writeFileSync(path, JSON.stringify(decl, null, 2), 'utf8');
+}
+
 /** The impl source of the routed-insert test plugin the two routing suites install. */
 export const ROUTED_INSERT_IMPL = [
   'export function offer() {',
@@ -165,6 +180,22 @@ export function cycleRecordSkeleton(id: string, holding: unknown): Record<string
 }
 
 /**
+ * A line record in an extreme old shape the staged writer cannot spell: the staged skeleton with
+ * whole cells overridden as spelled — a retired key put back (`kind`), a cell taken off the record
+ * (pass `null`: a `status`-less record), a path step in a spelling the walker no longer writes.
+ * The factory only builds the record; `stageCycleRecord` plants it. One spelling in one place, so
+ * a suite never re-hand-writes the field table a staged record already answers for.
+ */
+export function legacyCycle(id: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const record: Record<string, unknown> = cycleRecordSkeleton(id, []);
+  for (const [cell, value] of Object.entries(overrides)) {
+    if (value === null) delete record[cell];
+    else record[cell] = value;
+  }
+  return record;
+}
+
+/**
  * Lay one line record down in state.json: a record with the same id is replaced, the rest of the
  * table stays, so a scene can stage several lines one after another.
  */
@@ -180,11 +211,19 @@ export function stageCycle(
   if (colored.length > 0) record.nodes = [...colored];
   if (options.tags !== undefined) record.tags = [...options.tags];
   if (options.policies !== undefined) record.policies = options.policies;
+  stageCycleRecord(root, record);
+}
+
+/**
+ * Lay one already-built line record down in state.json — the staged write for a record a factory
+ * (or the suite) built whole: same id replaced, the rest of the table kept.
+ */
+export function stageCycleRecord(root: string, record: Record<string, unknown>): void {
   const path = join(root, '.superworker', 'state.json');
   const data = existsSync(path)
     ? (JSON.parse(readFileSync(path, 'utf8')) as { cycles: unknown[] })
     : { cycles: [] };
-  const rest = data.cycles.filter((entry) => (entry as { id?: unknown } | null)?.id !== id);
+  const rest = data.cycles.filter((entry) => (entry as { id?: unknown } | null)?.id !== record.id);
   writeFileSync(path, JSON.stringify({ cycles: [...rest, record] }, null, 2), 'utf8');
 }
 
@@ -323,6 +362,34 @@ export function closeInsertDecl(overrides: Record<string, unknown> = {}): Record
     knobs: {
       plugin_on: { kind: 'switch', default: 'on', summary: 'whether the plugin acts' },
     },
+    ...overrides,
+  };
+}
+
+/**
+ * One hand-laid issue-pool record: the full field table a pool record carries, the cells a scene
+ * states merged over it — `id` first, the way every reader names a record. The suites that stage a
+ * pool by hand (the command surface, the close-time insert, the migration fixtures) build their rows
+ * through this one factory, so a cell the pool grows lands once here, not once per suite.
+ */
+export function issueRow(id: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id,
+    severity: 'P3',
+    module: '',
+    title: id,
+    decision: 'unknown',
+    source: 'scan',
+    status: 'open',
+    discovered: '2026-01-01T00:00:00.000001Z',
+    updated_at: '2026-01-01T00:00:00.000001Z',
+    check_count: 1,
+    files: [],
+    functions: [],
+    description: '',
+    suggestion: '',
+    reason: null,
+    plan_path: null,
     ...overrides,
   };
 }

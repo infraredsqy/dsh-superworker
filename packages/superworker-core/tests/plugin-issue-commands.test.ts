@@ -8,6 +8,7 @@ import { CELL_FALLBACK, main as issue, poolWeight } from '../plugins/issue/tools
 import { pool_weight } from '../plugins/issue/impl.mjs';
 import { pluginBase, type PluginBase } from '../src/plugins/base';
 import { EOL, jsonBytes } from '../src/jsonio';
+import { issueRow } from './helpers/plugin-lab';
 
 /**
  * The command surface of the issue pool: a sample of verb behaviour, pinning invariants (the
@@ -40,29 +41,6 @@ function seed(entries: Record<string, Record<string, unknown>>): void {
 function seedMore(entries: Record<string, Record<string, unknown>>): void {
   const data = poolData();
   seed({ ...data.issues, ...entries });
-}
-
-/** One hand-laid record: only the cells this verb surface really reads. */
-function row(overrides: Record<string, unknown>): Record<string, unknown> {
-  return {
-    id: 'x',
-    severity: 'P3',
-    module: '',
-    title: 'x',
-    decision: 'unknown',
-    source: 'scan',
-    status: 'open',
-    discovered: '2026-01-01T00:00:00.000001Z',
-    updated_at: '2026-01-01T00:00:00.000001Z',
-    check_count: 1,
-    files: [],
-    functions: [],
-    description: '',
-    suggestion: '',
-    reason: null,
-    plan_path: null,
-    ...overrides,
-  };
 }
 
 async function out(argv: string[]): Promise<string> {
@@ -180,7 +158,7 @@ describe('add: identity and defaults', () => {
 
 describe('status moves: update / resolve / reject / acknowledge / remove / open-plan', () => {
   it('update reports only the cells that really changed and pushes updated_at along; changing no cell answers No changes specified', async () => {
-    seed({ a: row({ id: 'a', severity: 'P3', status: 'open', files: ['f.py'] }) });
+    seed({ a: issueRow('a', { severity: 'P3', status: 'open', files: ['f.py'] }) });
     const text = await out(['update', 'a', '--severity', 'P1', '--files', 'f.py']);
     expect(text).toContain('Issue updated: a');
     expect(text).toContain('~ severity');
@@ -192,7 +170,7 @@ describe('status moves: update / resolve / reject / acknowledge / remove / open-
   });
 
   it('resolve / acknowledge keep the existing reason when --reason is absent; reject insists on one; remove takes the record out', async () => {
-    seed({ a: row({ id: 'a', reason: 'why-not' }) });
+    seed({ a: issueRow('a', { reason: 'why-not' }) });
     expect((await out(['resolve', 'a'])).trim()).toBe('Issue resolved: a');
     expect(poolData().issues.a.status).toBe('resolved');
     expect(poolData().issues.a.reason).toBe('why-not');
@@ -207,16 +185,16 @@ describe('status moves: update / resolve / reject / acknowledge / remove / open-
   });
 
   it('open-plan prints the absolute path of the record plan_path; with none configured it stops', async () => {
-    seed({ a: row({ id: 'a', plan_path: 'plan/a.md' }) });
+    seed({ a: issueRow('a', { plan_path: 'plan/a.md' }) });
     expect(await out(['open-plan', 'a'])).toBe(join(root, 'plan', 'a.md') + EOL);
-    seed({ b: row({ id: 'b', plan_path: null }) });
+    seed({ b: issueRow('b', { plan_path: null }) });
     expect(await err(['open-plan', 'b'])).toContain('has no plan_path set');
   });
 });
 
 describe('the batch shapes: many ids on one line, and update --from-file', () => {
   it('resolve takes many ids: one line per id in argument order, both resolved under one stamp', async () => {
-    seed({ a: row({ id: 'a' }), b: row({ id: 'b' }) });
+    seed({ a: issueRow('a'), b: issueRow('b') });
     const text = await out(['resolve', 'b', 'a']);
     expect(text.trim().split(/\r?\n/)).toEqual(['Issue resolved: b', 'Issue resolved: a']);
     const stored = poolData().issues;
@@ -227,14 +205,14 @@ describe('the batch shapes: many ids on one line, and update --from-file', () =>
   });
 
   it('a repeated id names one record: the line answers it once, the way hold treats a repeated id', async () => {
-    seed({ a: row({ id: 'a' }) });
+    seed({ a: issueRow('a') });
     expect((await out(['resolve', 'a', 'a'])).trim()).toBe('Issue resolved: a');
     expect((await out(['update', 'a', 'a', '--severity', 'P1'])).trim().split(/\r?\n/))
       .toEqual(['Issue updated: a', '  ~ severity']);
   });
 
   it('reject / acknowledge / remove share one reason and one line per id, while a ghost id stops the whole batch unwritten', async () => {
-    seed({ a: row({ id: 'a' }), b: row({ id: 'b' }) });
+    seed({ a: issueRow('a'), b: issueRow('b') });
     expect((await out(['reject', 'a', 'b', '--reason', 'wontfix'])).trim().split(/\r?\n/))
       .toEqual(['Issue rejected: a', 'Issue rejected: b']);
     expect(poolData().issues.a.reason).toBe('wontfix');
@@ -245,7 +223,7 @@ describe('the batch shapes: many ids on one line, and update --from-file', () =>
       .toEqual(['Issue removed: a', 'Issue removed: b']);
     expect(poolData().issues).toEqual({});
 
-    seed({ a: row({ id: 'a' }) });
+    seed({ a: issueRow('a') });
     const before = readFileSync(POOL(), 'utf8');
     expect(await err(['resolve', 'a', 'ghost'])).toContain('issue "ghost" not found');
     expect(readFileSync(POOL(), 'utf8')).toBe(before);
@@ -254,9 +232,9 @@ describe('the batch shapes: many ids on one line, and update --from-file', () =>
 
   it('update applies one shared patch to every id, stamps the batch once, and names an unchanged id', async () => {
     seed({
-      a: row({ id: 'a' }),
-      b: row({ id: 'b', decision: 'autofix' }),
-      c: row({ id: 'c', decision: 'external', reason: 'x' }),
+      a: issueRow('a'),
+      b: issueRow('b', { decision: 'autofix' }),
+      c: issueRow('c', { decision: 'external', reason: 'x' }),
     });
     const lines = (await out(['update', 'a', 'b', 'c', '--decision', 'external', '--reason', 'x']))
       .trim().split(/\r?\n/);
@@ -272,12 +250,12 @@ describe('the batch shapes: many ids on one line, and update --from-file', () =>
   });
 
   it('a batch update where nothing changed still answers No changes specified', async () => {
-    seed({ a: row({ id: 'a', decision: 'external' }), b: row({ id: 'b', decision: 'external' }) });
+    seed({ a: issueRow('a', { decision: 'external' }), b: issueRow('b', { decision: 'external' }) });
     expect((await out(['update', 'a', 'b', '--decision', 'external'])).trim()).toBe('No changes specified');
   });
 
   it('update --from-file gives each row its own patch and appends one summary line', async () => {
-    seed({ a: row({ id: 'a' }), b: row({ id: 'b' }) });
+    seed({ a: issueRow('a'), b: issueRow('b') });
     const rows = join(root, 'rows.json');
     writeFileSync(rows, JSON.stringify([
       { id: 'a', severity: 'P1', reason: 'first' },
@@ -298,7 +276,7 @@ describe('the batch shapes: many ids on one line, and update --from-file', () =>
   });
 
   it('a rows file naming an id outside the pool, an unknown field, or an invalid value refuses the whole file', async () => {
-    seed({ a: row({ id: 'a' }) });
+    seed({ a: issueRow('a') });
     const rows = join(root, 'rows.json');
     const before = readFileSync(POOL(), 'utf8');
 
@@ -325,12 +303,12 @@ describe('the batch shapes: many ids on one line, and update --from-file', () =>
 describe('weight: the formula for how heavy the pool is', () => {
   it('counts only open/acknowledged/resolving, never external or settled issues; the bare run prints the number, -v breaks it down', async () => {
     seed({
-      p0: row({ id: 'p0', severity: 'P0' }),
-      p1: row({ id: 'p1', severity: 'P1', status: 'acknowledged' }),
-      p2: row({ id: 'p2', severity: 'P2', status: 'resolving' }),
-      ext: row({ id: 'ext', severity: 'P0', decision: 'external' }),
-      done: row({ id: 'done', severity: 'P0', status: 'resolved' }),
-      gone: row({ id: 'gone', severity: 'P0', status: 'rejected' }),
+      p0: issueRow('p0', { severity: 'P0' }),
+      p1: issueRow('p1', { severity: 'P1', status: 'acknowledged' }),
+      p2: issueRow('p2', { severity: 'P2', status: 'resolving' }),
+      ext: issueRow('ext', { severity: 'P0', decision: 'external' }),
+      done: issueRow('done', { severity: 'P0', status: 'resolved' }),
+      gone: issueRow('gone', { severity: 'P0', status: 'rejected' }),
     });
     // Each counted tier contributes its own SEVERITY_WEIGHTS share, so the three above add up to 14;
     // external and settled issues contribute nothing.
@@ -347,11 +325,11 @@ describe('weight: the formula for how heavy the pool is', () => {
 describe('list / status / top / by_module / stale: the invariants of the read side', () => {
   beforeEach(() => {
     seed({
-      freshP0: row({ id: 'freshP0', severity: 'P0', discovered: '2026-01-02T00:00:00.000000Z' }),
-      oldP0: row({ id: 'oldP0', severity: 'P0', discovered: '2026-01-01T00:00:00.000000Z' }),
-      ackP1: row({ id: 'ackP1', severity: 'P1', status: 'acknowledged' }),
-      doneP0: row({ id: 'doneP0', severity: 'P0', status: 'resolved', discovered: '2025-12-31T00:00:00.000000Z' }),
-      other: row({ id: 'other', severity: 'P2', module: 'ops' }),
+      freshP0: issueRow('freshP0', { severity: 'P0', discovered: '2026-01-02T00:00:00.000000Z' }),
+      oldP0: issueRow('oldP0', { severity: 'P0', discovered: '2026-01-01T00:00:00.000000Z' }),
+      ackP1: issueRow('ackP1', { severity: 'P1', status: 'acknowledged' }),
+      doneP0: issueRow('doneP0', { severity: 'P0', status: 'resolved', discovered: '2025-12-31T00:00:00.000000Z' }),
+      other: issueRow('other', { severity: 'P2', module: 'ops' }),
     });
   });
 
@@ -391,7 +369,7 @@ describe('list / status / top / by_module / stale: the invariants of the read si
   });
 
   it('status counts only unsettled issues by default (resolved/rejected stay out of the buckets) and -v adds total; stale counts pickable issues whose check_count reached 3', async () => {
-    seedMore({ stale1: row({ id: 'stale1', check_count: 3 }), stale2: row({ id: 'stale2', check_count: 4 }) });
+    seedMore({ stale1: issueRow('stale1', { check_count: 3 }), stale2: issueRow('stale2', { check_count: 4 }) });
     const plain = JSON.parse(await out(['status']));
     expect(plain.by_status).toEqual({ acknowledged: 1, open: 5 });
     expect(plain.total).toBeUndefined();
@@ -411,8 +389,8 @@ describe('list / status / top / by_module / stale: the invariants of the read si
 
   it('by_module answers a count and a payable weight per module, heaviest first; only a record with no module key lands in unknown', async () => {
     seedMore({
-      noModuleKey: { ...row({ id: 'noModuleKey' }), module: undefined },
-      emptyModule: row({ id: 'emptyModule', module: '' }),
+      noModuleKey: { ...issueRow('noModuleKey'), module: undefined },
+      emptyModule: issueRow('emptyModule', { module: '' }),
     });
     const grouped = JSON.parse(await out(['by_module']));
     // The owed rows of the seeded pool, per module: the two P0s, the acknowledged P1 and the
@@ -433,8 +411,8 @@ describe('list / status / top / by_module / stale: the invariants of the read si
     // One criterion for "came in through a scan": an absent or null source cell is scan — the
     // historical pools carry such records, and list / search / status must not read it two ways.
     seedMore({
-      nullSource: row({ id: 'nullSource', source: null }),
-      noSourceKey: row({ id: 'noSourceKey', source: undefined }),
+      nullSource: issueRow('nullSource', { source: null }),
+      noSourceKey: issueRow('noSourceKey', { source: undefined }),
     });
     const status = JSON.parse(await out(['status', '-v']));
     expect(status.by_source).toEqual({ scan: 7 });
@@ -447,9 +425,9 @@ describe('list / status / top / by_module / stale: the invariants of the read si
 
   it('stale defaults to check_count>=3, -t overrides it, sorted by check_count descending', async () => {
     seedMore({
-      a: row({ id: 'a', check_count: 5 }),
-      b: row({ id: 'b', check_count: 3 }),
-      c: row({ id: 'c', check_count: 2 }),
+      a: issueRow('a', { check_count: 5 }),
+      b: issueRow('b', { check_count: 3 }),
+      c: issueRow('c', { check_count: 2 }),
     });
     expect(JSON.parse(await out(['stale'])).map((r: { id: string }) => r.id)).toEqual(['a', 'b']);
     expect(JSON.parse(await out(['stale', '-t', '4'])).map((r: { id: string }) => r.id)).toEqual(['a']);
@@ -463,7 +441,7 @@ describe('list / status / top / by_module / stale: the invariants of the read si
     }
     // Another short flag carrying a value gets the same treatment; attaching letters to -v, which
     // carries no value, still counts as an argument nobody recognizes.
-    seedMore({ s1: row({ id: 's1', check_count: 3 }), s2: row({ id: 's2', check_count: 4 }) });
+    seedMore({ s1: issueRow('s1', { check_count: 3 }), s2: issueRow('s2', { check_count: 4 }) });
     expect(JSON.parse(await out(['stale', '-t2']))).toHaveLength(2);
     expect(JSON.parse(await out(['stale', '-t=2']))).toHaveLength(2);
     expect(await err(['list', '-v2'])).toContain('unrecognized argument: -v2');
@@ -473,9 +451,9 @@ describe('list / status / top / by_module / stale: the invariants of the read si
 describe('mark / search / export_plan: the three helpers for closing out', () => {
   it('mark adds 1 to check_count of known issues, names unknown ids as they are, and candidates are the unmarked open issues sorted by id', async () => {
     seed({
-      b: row({ id: 'b' }),
-      a: row({ id: 'a', status: 'acknowledged' }),
-      zz: row({ id: 'zz', status: 'resolved' }),
+      b: issueRow('b'),
+      a: issueRow('a', { status: 'acknowledged' }),
+      zz: issueRow('zz', { status: 'resolved' }),
     });
     const result = JSON.parse(await out(['mark', 'b', 'ghost']));
     expect(result.marked).toEqual(['b']);
@@ -490,11 +468,11 @@ describe('mark / search / export_plan: the three helpers for closing out', () =>
 
   it('search: an id/title hit is the first tier (match says which), a description hit comes with a snippet, a module hit carries the value, and filters apply', async () => {
     seed({
-      snarfId: row({ id: 'snarf-id', title: 'unrelated' }),
-      hitTitle: row({ id: 'other', title: ' discusses the Snarf boundary ' }),
-      hitDesc: row({ id: 'quiet', title: 'quiet', description: 'a very long description mentioning snarf in the middle of it all' }),
-      hitModule: row({ id: 'mod', title: 'mod', module: 'snarf' }),
-      closed: row({ id: 'closed-snarf', title: 'snarf', status: 'resolved' }),
+      snarfId: issueRow('snarf-id', { title: 'unrelated' }),
+      hitTitle: issueRow('other', { title: ' discusses the Snarf boundary ' }),
+      hitDesc: issueRow('quiet', { title: 'quiet', description: 'a very long description mentioning snarf in the middle of it all' }),
+      hitModule: issueRow('mod', { title: 'mod', module: 'snarf' }),
+      closed: issueRow('closed-snarf', { title: 'snarf', status: 'resolved' }),
     });
     const found = JSON.parse(await out(['search', 'snarf']));
     const byId = new Map(found.map((r: { id: string }) => [r.id, r]));
@@ -517,8 +495,8 @@ describe('mark / search / export_plan: the three helpers for closing out', () =>
     mkdirSync(join(root, 'plans'), { recursive: true });
     writeFileSync(planFile, '# Plan A\nstep one\n', 'utf8');
     seed({
-      loP1: row({ id: 'loP1', severity: 'P1', module: 'ops' }),
-      hiP0: row({ id: 'hiP0', severity: 'P0', functions: ['f'], files: ['g.py'], plan_path: 'plans/a.md' }),
+      loP1: issueRow('loP1', { severity: 'P1', module: 'ops' }),
+      hiP0: issueRow('hiP0', { severity: 'P0', functions: ['f'], files: ['g.py'], plan_path: 'plans/a.md' }),
     });
     const text = await out(['export_plan', 'loP1', 'hiP0']);
     expect(text.indexOf('hiP0')).toBeLessThan(text.indexOf('loP1'));
@@ -538,8 +516,8 @@ describe('mark / search / export_plan: the three helpers for closing out', () =>
     // readings apart — so the probe moves the registry's value and the printed row has to follow it
     // (a call site that still hand-defaults keeps printing `unknown`).
     seed({
-      noModule: row({ id: 'noModule', module: undefined }),
-      emptyModule: row({ id: 'emptyModule', module: '' }),
+      noModule: issueRow('noModule', { module: undefined }),
+      emptyModule: issueRow('emptyModule', { module: '' }),
     });
     const keep = CELL_FALLBACK.module;
     CELL_FALLBACK.module = 'mod-absent';
@@ -564,7 +542,7 @@ describe('record cells: the registry is the one place an unstated cell gets its 
     CELL_FALLBACK.severity = 'unrated';
     CELL_FALLBACK.status = 'unsettled';
     try {
-      seed({ bare: row({ id: 'bare', title: 'needle', severity: undefined, status: undefined }) });
+      seed({ bare: issueRow('bare', { title: 'needle', severity: undefined, status: undefined }) });
       const found = JSON.parse(await out(['search', 'needle']));
       expect(found).toHaveLength(1);
       expect(found[0].severity).toBe('unrated');
@@ -604,7 +582,7 @@ describe('the gates of the command surface', () => {
     const page = await out(['help']);
     // Mid-line with a real token after it: the parser sees the token it does not know and refuses.
     expect(await err(['status', '--help', '--verbose'])).toContain('unrecognized argument: --help');
-    seed({ a: row({ id: 'a' }) });
+    seed({ a: issueRow('a') });
     // The trailing rule's accepted edge: a value-taking flag followed by `--help` in the last cell
     // reads as help, so the verb did not run. The spelling that carries such a value attaches it,
     // and the attached cell is not the help flag.
@@ -626,10 +604,10 @@ describe('the gates of the command surface', () => {
 describe("the weight is a function of the pool, not a line of printed text", () => {
   it("poolWeight answers the number `weight` prints, and the plugin's reading is that function: reading it runs no command", async () => {
     seed({
-      p0: row({ id: 'p0', severity: 'P0' }),
-      p1: row({ id: 'p1', severity: 'P1' }),
-      ext: row({ id: 'ext', severity: 'P0', decision: 'external' }),
-      done: row({ id: 'done', severity: 'P0', status: 'resolved' }),
+      p0: issueRow('p0', { severity: 'P0' }),
+      p1: issueRow('p1', { severity: 'P1' }),
+      ext: issueRow('ext', { severity: 'P0', decision: 'external' }),
+      done: issueRow('done', { severity: 'P0', status: 'resolved' }),
     });
     // Each counted tier contributes its own SEVERITY_WEIGHTS share, so the two above add up to 12;
     // the external one and the settled one count for nothing.
@@ -650,7 +628,7 @@ describe("the weight is a function of the pool, not a line of printed text", () 
 
 describe('the command words are hyphenated, and the old underscore spellings still route', () => {
   it('by-module / export-plan are the spellings the page prints; by_module / export_plan answer the same runner', async () => {
-    seed({ a: row({ id: 'a', module: 'm', severity: 'P1' }), b: row({ id: 'b', module: 'ops' }) });
+    seed({ a: issueRow('a', { module: 'm', severity: 'P1' }), b: issueRow('b', { module: 'ops' }) });
     expect(await out(['by-module'])).toBe(await out(['by_module']));
     expect(await out(['export-plan', 'a'])).toBe(await out(['export_plan', 'a']));
     expect(JSON.parse(await out(['by-module']))).toHaveProperty('m');
@@ -680,7 +658,7 @@ describe('one pool table, one reading: filter, order and count are shared by the
     // The printed row: the cells the thin line carries, each through the same fallback.
     expect(await out(['list'])).toContain('bare  ?  bare');
     // The stale ceiling is one number: `status`'s count and `stale`'s default agree at 3.
-    seedMore({ stale: { ...row({ id: 'stale' }), check_count: 3 } });
+    seedMore({ stale: { ...issueRow('stale'), check_count: 3 } });
     expect(JSON.parse(await out(['status'])).stale).toBe(1);
     expect(JSON.parse(await out(['stale'])).map((r: { id: string }) => r.id)).toEqual(['stale']);
   });

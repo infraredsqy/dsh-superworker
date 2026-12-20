@@ -6,7 +6,15 @@ import { warningsOf } from '../src/conductor';
 import { open, type Superworker } from '../src/open';
 import { recordPaths } from '../src/paths';
 import { offer } from '../plugins/issue/impl.mjs';
-import { fakeContext, installShippedPlugin, putSignal, SCENE_SINCE, stageCycle } from './helpers/plugin-lab';
+import {
+  editInstalledDecl,
+  fakeContext,
+  installShippedPlugin,
+  issueRow,
+  putSignal,
+  SCENE_SINCE,
+  stageCycle,
+} from './helpers/plugin-lab';
 
 /**
  * The issue-pool plugin's close-time insert: it inserts only past the line, and right on the line
@@ -54,28 +62,6 @@ function breakPool(): void {
   writeFileSync(poolPath(), '{ this is not json', 'utf8');
 }
 
-function row(id: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    id,
-    severity: 'P3',
-    module: 'plugins',
-    title: id,
-    decision: 'autofix',
-    source: 'scan',
-    status: 'open',
-    discovered: '2026-01-01T00:00:00.000001Z',
-    updated_at: '2026-01-01T00:00:00.000001Z',
-    check_count: 1,
-    files: [],
-    functions: [],
-    description: '',
-    suggestion: '',
-    reason: null,
-    plan_path: null,
-    ...overrides,
-  };
-}
-
 function setConfig(values: Record<string, unknown>): void {
   writeFileSync(join(root, '.superworker', 'config.json'), JSON.stringify({ code: 'on', ...values }, null, 2), 'utf8');
 }
@@ -87,10 +73,9 @@ function setConfig(values: Record<string, unknown>): void {
  * cached, so the next close reads the edited folder.
  */
 function unstateLine(key: string): void {
-  const path = join(root, 'plugins', 'issue', 'plugin.json');
-  const decl = JSON.parse(readFileSync(path, 'utf8')) as { knobs: Record<string, { default: unknown }> };
-  decl.knobs[key].default = null;
-  writeFileSync(path, JSON.stringify(decl, null, 2), 'utf8');
+  editInstalledDecl(join(root, 'plugins', 'issue'), (decl) => {
+    (decl.knobs as Record<string, { default: unknown }>)[key]!.default = null;
+  });
 }
 
 async function addHeldNode(title: string): Promise<string> {
@@ -108,7 +93,7 @@ describe("the issue pool's close-time insert", () => {
     const closed = await addHeldNode('the closed node');
     stageCycle(root, 'c1', [closed], { since: SCENE_SINCE });
     putSignal(root, 'c1', closed);
-    seedPool({ p1: row('p1', { severity: 'P1' }), p2: row('p2', { severity: 'P2' }) });
+    seedPool({ p1: issueRow('p1', { severity: 'P1' }), p2: issueRow('p2', { severity: 'P2' }) });
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
 
     const returned = await superworker.conductor.close({ cycle: 'c1', node: closed });
@@ -138,7 +123,7 @@ describe("the issue pool's close-time insert", () => {
     const closed = await addHeldNode('the closed node');
     stageCycle(root, 'c1', [closed], { since: SCENE_SINCE });
     putSignal(root, 'c1', closed);
-    seedPool({ a: row('a', { severity: 'P2' }), b: row('b', { severity: 'P2' }) });
+    seedPool({ a: issueRow('a', { severity: 'P2' }), b: issueRow('b', { severity: 'P2' }) });
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
 
     await superworker.conductor.close({ cycle: 'c1', node: closed });
@@ -150,7 +135,7 @@ describe("the issue pool's close-time insert", () => {
     const below = await addHeldNode('below the line');
     stageCycle(root, 'c1', [below], { since: SCENE_SINCE });
     putSignal(root, 'c1', below);
-    seedPool({ p2: row('p2', { severity: 'P2' }) });
+    seedPool({ p2: issueRow('p2', { severity: 'P2' }) });
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
     const returnedBelow = await superworker.conductor.close({ cycle: 'c1', node: below });
     expect((await graph()).some((rowNode) => String(rowNode.title).startsWith('Maintenance:'))).toBe(false);
@@ -184,7 +169,7 @@ describe("the issue pool's close-time insert", () => {
     stageCycle(root, 'c2', [second], { since: SCENE_SINCE });
     putSignal(root, 'c1', first);
     putSignal(root, 'c2', second);
-    seedPool({ p1: row('p1', { severity: 'P1' }), p2: row('p2', { severity: 'P2' }) });
+    seedPool({ p1: issueRow('p1', { severity: 'P1' }), p2: issueRow('p2', { severity: 'P2' }) });
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
 
     await superworker.conductor.close({ cycle: 'c1', node: first });

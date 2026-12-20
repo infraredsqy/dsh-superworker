@@ -22,6 +22,7 @@ import { RECORD_DIR_NAME, globalConfigPath } from '../src/paths';
 import { pluginBase } from '../src/plugins/base';
 import { repointPlanPaths } from '../plugins/issue/tools/storage.mjs';
 import { git, gitRunner as realGit } from './helpers/git-runner';
+import { issueRow } from './helpers/plugin-lab';
 import { SLOW, SLOW_IT_TIMEOUT } from './helpers/slow';
 
 /**
@@ -60,10 +61,6 @@ interface Staged {
   home?: string;
 }
 
-function row(overrides: Record<string, unknown>): Record<string, unknown> {
-  return { id: 'x', title: 'a ticket', severity: 'P3', status: 'open', plan_path: null, ...overrides };
-}
-
 /**
  * A workspace as 0.1.x left it: init-ed through the engine and renamed to the old directory name,
  * exclude line with the old name, stale `.gitattributes` bytes, and a pool with two plan paths
@@ -93,10 +90,10 @@ async function stageGeneration010(options: { prefix?: string; home?: boolean } =
     JSON.stringify({
       version: 1,
       issues: {
-        moved_root: row({ plan_path: `${LEGACY_DIR_NAME}/plan/a.md` }),
-        moved_nested: row({ plan_path: `docs/${LEGACY_DIR_NAME}/plan/b.md` }),
-        kept_prefix: row({ plan_path: `${LEGACY_DIR_NAME}notes/keep.md` }),
-        free_text: row({
+        moved_root: issueRow('x', { plan_path: `${LEGACY_DIR_NAME}/plan/a.md` }),
+        moved_nested: issueRow('x', { plan_path: `docs/${LEGACY_DIR_NAME}/plan/b.md` }),
+        kept_prefix: issueRow('x', { plan_path: `${LEGACY_DIR_NAME}notes/keep.md` }),
+        free_text: issueRow('x', {
           title: `the old directory ${LEGACY_DIR_NAME}/ is named in prose`,
           description: `${LEGACY_DIR_NAME}/ everywhere`,
         }),
@@ -250,7 +247,7 @@ describe('the six steps, end to end on a real checkout', () => {
     renameSync(join(root, RECORD_DIR_NAME), legacyRecordDir(root));
     const poolDir = join(legacyRecordDir(root), 'issues');
     mkdirSync(poolDir, { recursive: true });
-    const staged = JSON.stringify({ version: 1, issues: { one: row({ plan_path: `${LEGACY_DIR_NAME}/plan/a.md` }) } }, null, 2);
+    const staged = JSON.stringify({ version: 1, issues: { one: issueRow('x', { plan_path: `${LEGACY_DIR_NAME}/plan/a.md` }) } }, null, 2);
     writeFileSync(join(poolDir, 'issues.json'), staged, 'utf8');
 
     const report = await open(root).ledger.migrate('0.1.0', { homeDir: home });
@@ -428,9 +425,9 @@ describe('the word surface finds the pool writer through the plugin door', () =>
       {
         version: 1,
         issues: {
-          moved_root: row({ plan_path: `${LEGACY_DIR_NAME}/plan/a.md` }),
-          moved_nested: row({ plan_path: `docs/${LEGACY_DIR_NAME}/plan/b.md` }),
-          kept_prefix: row({ plan_path: `${LEGACY_DIR_NAME}notes/keep.md` }),
+          moved_root: issueRow('x', { plan_path: `${LEGACY_DIR_NAME}/plan/a.md` }),
+          moved_nested: issueRow('x', { plan_path: `docs/${LEGACY_DIR_NAME}/plan/b.md` }),
+          kept_prefix: issueRow('x', { plan_path: `${LEGACY_DIR_NAME}notes/keep.md` }),
         },
       },
       null,

@@ -3,7 +3,9 @@
  * `parse`) and a plugin command surface (`plugins/verb-surface.ts` `parseArgs`) collect a repeatable
  * option's following words through the same flag test (`looksLikeFlag`), so a line like
  * `--files -3` lands in the list in both — neither one truncates a negative number into a
- * positional word.
+ * positional word — and a `--` met inside a collection is a value like any word, not the end of
+ * the flag zone: `--` ends the flags only where it is read as its own token, outside any
+ * collection.
  */
 import { describe, expect, it } from 'vitest';
 import { parse } from '../src/words/argparse';
@@ -50,5 +52,27 @@ describe('one token reading across both parsers', () => {
     const plugin = surface.parseArgs(['--files', 'a', 'b', 'rest'], tables.specs.take);
     expect(plugin.options.files).toEqual(['a', 'b', 'rest']);
     expect(plugin.positional).toEqual([]);
+  });
+
+  it("`--` inside a repeatable option's collection is a value, in both parsers alike: the flag zone does not end mid-collection", () => {
+    const core = parse(coreSpec, ['--files', 'a', '--', 'b']);
+    expect(core.error).toBeUndefined();
+    expect(core.values?.files).toEqual(['a', '--', 'b']);
+    expect(core.positionals).toEqual([[]]);
+
+    const plugin = surface.parseArgs(['--files', 'a', '--', 'b'], tables.specs.take);
+    expect(plugin.options.files).toEqual(['a', '--', 'b']);
+    expect(plugin.positional).toEqual([]);
+  });
+
+  it('`--` read as its own token outside a collection ends the flag zone in both: what follows is positional, even a flag spelling', () => {
+    const core = parse(coreSpec, ['a', '--', '--files', 'b']);
+    expect(core.error).toBeUndefined();
+    expect(core.values?.files).toBeUndefined();
+    expect(core.positionals).toEqual([['a', '--files', 'b']]);
+
+    const plugin = surface.parseArgs(['a', '--', '--files', 'b'], tables.specs.take);
+    expect(plugin.options.files).toBeUndefined();
+    expect(plugin.positional).toEqual(['a', '--files', 'b']);
   });
 });
