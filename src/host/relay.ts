@@ -70,9 +70,14 @@ type EngineHandle = ReturnType<typeof open>
 export type DispatchRefusalCode = RecordRefusalCode | 'dispatch-refused'
 
 /**
- * Map adapter/engine error prefixes to structured refusal codes while keeping detail verbatim.
- * The prefixes are the shared table's (`failure.ts`), so the words and the prefixes that classify
- * to them have one home; the table's order is the judgement order.
+ * Map adapter/engine error prefixes to structured refusal codes. The prefixes are the shared
+ * table's (`failure.ts`), so the words and the prefixes that classify to them have one home; the
+ * table's order is the judgement order.
+ *
+ * The detail that rides out is not verbatim, though: it lands in the core writer's one shape first
+ * ({@link flattenFaultDetail}), so what a panel cell shows and what a relay-fault slot holds are one
+ * account — single-line, and never longer than the writer's own ceiling. The classification reads
+ * the detail's *leading* word, which flattening cannot move.
  */
 export function classifyDispatchFailure(detail: string): {
   readonly ok: false
@@ -82,8 +87,30 @@ export function classifyDispatchFailure(detail: string): {
   const named = (Object.keys(HOST_REFUSAL_PREFIXES) as HostRefusalCode[]).find((word) =>
     HOST_REFUSAL_PREFIXES[word].test(detail),
   )
-  if (named !== undefined) return { ok: false, code: named, detail }
-  return { ok: false, code: 'dispatch-refused', detail }
+  const cleaned = flattenFaultDetail(detail)
+  if (named !== undefined) return { ok: false, code: named, detail: cleaned }
+  return { ok: false, code: 'dispatch-refused', detail: cleaned }
+}
+
+/**
+ * The core writer's detail ceiling, spelled here because the engine keeps the number inside its
+ * writer (not on the package surface, and this half edits no core): the flattening below is that
+ * writer's own rule, and the relay suite holds the two to one shape by comparing this answer against
+ * what `recordRelayFault` really lands for the same input — a ceiling the engine moves turns that
+ * cross-check red before any drift can ship.
+ */
+const RELAY_FAULT_DETAIL_LIMIT = 240
+
+/**
+ * The one shape a fault detail lands in outside the core's own writer: flattened to a single line —
+ * every newline, control character or whitespace run collapsed to one space — then hard-truncated to
+ * the writer's own ceiling. The engine's `flattenDetail` is not on the package surface, so this is
+ * the host half's spelling of the same rule.
+ */
+function flattenFaultDetail(detail: string): string {
+  const flat = detail.replace(/[\p{C}\s]+/gu, ' ').trim()
+  const chars = Array.from(flat)
+  return chars.length > RELAY_FAULT_DETAIL_LIMIT ? chars.slice(0, RELAY_FAULT_DETAIL_LIMIT).join('') : flat
 }
 
 /** What one dispatch answers: the session it opened, or why it refused. */
@@ -262,6 +289,13 @@ const chained = chainOf()
  * Persist one relay fault on the record: the detail classified through the shared failure table,
  * with the routed host when the config names one. A record that cannot be written is a warn line,
  * never a throw into the trigger.
+ *
+ * The one write left here is the relay's own: an advance **call** that threw — the plan read, the
+ * line resolution, a hold — happens before the engine's writer ran, so no slot exists yet and this
+ * is the only account the failure gets. The per-cell failures of a wave that returned are the
+ * engine's (`conductor` `noteDispatchFault`, source `advance`, written inside `advance` itself);
+ * this layer used to re-write those as source `relay`, which double-counted the slot's counter and
+ * overwrote the source word — the one duplicated write path, removed.
  */
 async function persistRelayFault(
   ctx: Context,
@@ -299,11 +333,9 @@ async function carryLine(
     const receipt = await dispatchHandleOf(ctx, sessionId, root).conductor.advance({ cycle })
     for (const cell of receipt.dispatches) rememberReceipt(cell.receipt, root, cycle)
     if (receipt.failures !== undefined && receipt.failures.length > 0) {
-      if (persistFault) {
-        for (const failure of receipt.failures) {
-          await persistRelayFault(ctx, root, cycle, failure.node_id, failure.error, 'relay')
-        }
-      }
+      /* No fault is written here: a failure in the receipt rode a wave that returned, and the
+         engine's own writer already landed each one in its node's slot (source `advance`). The
+         panel reads that slot; a re-write from this side would only double the count. */
       if (receipt.dispatches.length === 0) {
         return classifyDispatchFailure(receipt.failures[0]!.error)
       }

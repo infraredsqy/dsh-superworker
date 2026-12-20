@@ -16,7 +16,16 @@ import type {} from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { bindTypertRemote, Remote } from '@deepseek-ai/dsh-typert-protocol'
 import type { TypertGatewayBinding } from '@deepseek-ai/dsh-typert-protocol'
-import { effectiveGlobalStarterFields, STARTER_PRESETS, starterPresetStanding } from 'superworker-core'
+/* The plugin-events primitives arrive aliased: the doors below carry the same names, and an aliased
+ * import keeps the module's one spelling from shadowing itself at the call sites. */
+import {
+  dismissPluginEvent as dismissPluginEventOf,
+  effectiveGlobalStarterFields,
+  readPluginEvents as readPluginEventsOf,
+  STARTER_PRESETS,
+  starterPresetStanding,
+} from 'superworker-core'
+import type { PluginEventRecord } from 'superworker-core'
 import {
   instructionAddLine,
   instructionArchiveLine,
@@ -69,12 +78,17 @@ const REMOTE_METHODS: readonly string[] = [
   'readLineConfig',
   'setLineConfig',
   'unsetLineConfig',
+  'readNodeConfig',
+  'setNodeConfig',
+  'unsetNodeConfig',
   'readGlobalConfig',
   'setGlobalConfig',
   'unsetGlobalConfig',
   'applyGlobalPreset',
   'resetGlobalConfig',
   'backfillProjectPreset',
+  'readPluginEvents',
+  'dismissPluginEvent',
   'readSessions',
   'openNodeSession',
   'consultMigration',
@@ -613,6 +627,48 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
   }
 
   /**
+   * Read what one node can see: the chain named at that node (`config list --node`), so the
+   * reading carries the node's own overrides and every plugin knob a node may set, each with the
+   * layer its value in force came from. Which keys those are is the declaration's call and rides on
+   * the entries (`layers`); this side spells none of them — the same reading {@link readLineConfig}
+   * takes, one layer narrower.
+   *
+   * The node itself is the engine's to judge: an id that is not on the record's graph comes back as
+   * the tool's refusal, on the same reading shape as a failed read here.
+   *
+   * The root is narrowed once at the boundary ({@link rootArgumentOf}); the read lands where
+   * {@link readConfig} lands.
+   * @param workspaceRoot - The workspace root to read; an empty string means this session's own root.
+   * @param node - Which node to read, by node id.
+   */
+  async readNodeConfig(sessionId: SessionId, workspaceRoot: string, node: string): Promise<SuperworkerConfigReading> {
+    return this.#configReadingOf(await this.#rootOf(sessionId, workspaceRoot, 'throw'), ['config', 'list', '--node', node])
+  }
+
+  /**
+   * Write one setting onto one node's layer (`config set --node`): the node's own overrides and the
+   * plugin knobs a node may set share this one door, and the words layer judges key, value and node.
+   * The write stays at the root the caller resolved, the way {@link setConfig} does.
+   * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
+   * @param node - Which node to write, by node id.
+   */
+  async setNodeConfig(sessionId: SessionId, workspaceRoot: string, node: string, key: string, value: string): Promise<RecordOutcome> {
+    return this.#superworker(sessionId, workspaceRoot, ['config', 'set', key, value, '--node', node], (root) => root)
+  }
+
+  /**
+   * Take one setting off one node's layer (`config unset --node`): the entry is dropped, the next
+   * layer of the chain shows through. The one way off for a number / integer / word, and the way to
+   * clear a node's own statement — the same reading {@link unsetLineConfig} takes.
+   * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
+   * @param node - Which node to clear, by node id.
+   */
+  async unsetNodeConfig(sessionId: SessionId, workspaceRoot: string, node: string, key: string, host: string): Promise<RecordOutcome> {
+    const args = host === undefined || host === null || host === '' ? [] : ['--host', host]
+    return this.#superworker(sessionId, workspaceRoot, ['config', 'unset', key, '--node', node, ...args], (root) => root)
+  }
+
+  /**
    * Read the machine layer alone (`config list --global`): the person's own
    * defaults, before any project states anything. This is what the settings
    * page that lives outside any workspace draws — the row for a knob that
@@ -834,6 +890,44 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     if (landing.refused.length > 0) return this.#landingRefused(root, landing.landed, landing.refused)
     this.#pump.stir(root)
     return { ok: true, text: landing.said }
+  }
+
+  /**
+   * Read every plugin degradation event this workspace holds: the per-(cycle, plugin) slots the
+   * engine lands when an inserted node's routed host answered no preflight, read verbatim off the
+   * engine's own primitive — the store's shape, its sorting and its skipping of unreadable slots are
+   * that layer's answers, and this door wraps none of them. The read lands on the record-bearing
+   * tree, the same tree the five records read.
+   *
+   * The root is narrowed once at the boundary ({@link rootArgumentOf}); a refused one answers the
+   * reads' channel (a thrown error), the way every read here answers an unusable read.
+   * @param workspaceRoot - The workspace root to read; an empty string means this session's own root.
+   */
+  async readPluginEvents(sessionId: SessionId, workspaceRoot: string): Promise<readonly PluginEventRecord[]> {
+    return readPluginEventsOf(recordRootOf(await this.#rootOf(sessionId, workspaceRoot, 'throw')))
+  }
+
+  /**
+   * Wash out one (cycle, plugin) degradation slot: the explicit dismiss the engine's own primitive
+   * takes, idempotent by its own reading — a slot that is not there is already the answer, and the
+   * call lands nothing. The write stays at the record-bearing tree ({@link recordRootOf}), where the
+   * slots live, and a landed one stirs the pump so the panel watching sees the wash now.
+   *
+   * The slot's name is the pair of ids it sits under, so a blank one names nothing and is refused
+   * before any root is resolved, the way the spark verbs refuse a blank id.
+   * @param workspaceRoot - The workspace root to write; an empty string means this session's own root.
+   * @param cycle - Which line's slot, by cycle id.
+   * @param plugin - Which plugin's slot, by plugin folder name.
+   */
+  async dismissPluginEvent(sessionId: SessionId, workspaceRoot: string, cycle: string, plugin: string): Promise<RecordOutcome> {
+    if (typeof cycle !== 'string' || cycle.length === 0) return { ok: false, code: 'arg-not-allowed', detail: 'cycle' }
+    if (typeof plugin !== 'string' || plugin.length === 0) return { ok: false, code: 'arg-not-allowed', detail: 'plugin' }
+    const root = await this.#rootOf(sessionId, workspaceRoot, 'code')
+    if (typeof root !== 'string') return root
+    const tree = recordRootOf(root)
+    await dismissPluginEventOf(tree, cycle, plugin)
+    this.#pump.stir(tree)
+    return { ok: true, text: '' }
   }
 
   /**

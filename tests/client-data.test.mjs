@@ -18,7 +18,7 @@ import { createPanelPort } from '../src/client/seams/data.ts'
 function fakeNamespace(answer = { ok: true, value: { workspaceRoot: 'C:\\ws' } }) {
   const calls = []
   const namespace = {}
-  for (const method of ['watch', 'read', 'readSessions', 'addInstruction', 'archiveInstruction', 'reviveInstruction', 'removeInstruction', 'readConfig', 'setConfig', 'openNodeSession', 'consultMigration', 'consultRoute', 'consultConduct', 'consultUnassigned']) {
+  for (const method of ['watch', 'read', 'readSessions', 'addInstruction', 'archiveInstruction', 'reviveInstruction', 'removeInstruction', 'readConfig', 'setConfig', 'readNodeConfig', 'setNodeConfig', 'unsetNodeConfig', 'readPluginEvents', 'dismissPluginEvent', 'openNodeSession', 'consultMigration', 'consultRoute', 'consultConduct', 'consultUnassigned']) {
     namespace[method] = async (...values) => {
       calls.push({ method, values })
       return answer
@@ -238,6 +238,50 @@ test('namespace not installed: falls back to the carrier layer, endpoints and ar
   assert.deepEqual(calls[5].payload, {
     args: { sessionId: 's1', workspaceRoot: 'C:\\picked', text: 'read the record first, then act', scope: 'cycle', cycle: 'panel-to-plugin' },
   })
+})
+
+test('the node-config and plugin-event seams: endpoints and positional order over both roads', async () => {
+  const { calls, namespace } = fakeNamespace({ ok: true, value: { workspaceRoot: 'C:\\ws', ok: true, text: '', entries: {} } })
+  const port = createPanelPort({ get: (name) => (name === 'remote.superworker' ? namespace : undefined) })
+
+  await port.readNodeConfig('s1', 'C:\\picked', 'n-1')
+  await port.setNodeConfig('s1', 'C:\\picked', 'n-1', 'host', 'antigravity')
+  await port.unsetNodeConfig('s1', 'C:\\picked', 'n-1', 'host', 'dsh')
+  await port.readPluginEvents('s1', 'C:\\picked')
+  await port.dismissPluginEvent('s1', 'C:\\picked', 'c-1', 'issue')
+
+  assert.deepEqual(calls.map((call) => call.method), [
+    'readNodeConfig',
+    'setNodeConfig',
+    'unsetNodeConfig',
+    'readPluginEvents',
+    'dismissPluginEvent',
+  ])
+  assert.deepEqual(calls[0].values, ['s1', 'C:\\picked', 'n-1'], 'the node slot sits right after the workspace root')
+  assert.deepEqual(calls[1].values, ['s1', 'C:\\picked', 'n-1', 'host', 'antigravity'])
+  assert.deepEqual(calls[2].values, ['s1', 'C:\\picked', 'n-1', 'host', 'dsh'])
+  assert.deepEqual(calls[3].values, ['s1', 'C:\\picked'])
+  assert.deepEqual(calls[4].values, ['s1', 'C:\\picked', 'c-1', 'issue'], 'the slot is named by its cycle then its plugin')
+
+  /* The carrier road assembles the same calls itself: the endpoint names and the wire argument
+   * names have to match, or the host judges the whole endpoint unreadable. */
+  const carrierRig = fakeCarrier({ ok: true, value: { workspaceRoot: 'C:\\ws', ok: true, text: '', entries: {} } })
+  const overCarrier = createPanelPort({ get: (name) => (name === 'connection' ? carrierRig.carrier : undefined) })
+  await overCarrier.readNodeConfig('s1', '', 'n-1')
+  await overCarrier.setNodeConfig('s1', '', 'n-1', 'host', 'antigravity')
+  await overCarrier.unsetNodeConfig('s1', '', 'n-1', 'host', '')
+  await overCarrier.readPluginEvents('s1', '')
+  await overCarrier.dismissPluginEvent('s1', '', 'c-1', 'issue')
+  assert.deepEqual(
+    carrierRig.calls.map((call) => [call.endpoint, { ...call.payload.args }]),
+    [
+      ['superworker/readNodeConfig', { sessionId: 's1', workspaceRoot: '', node: 'n-1' }],
+      ['superworker/setNodeConfig', { sessionId: 's1', workspaceRoot: '', node: 'n-1', key: 'host', value: 'antigravity' }],
+      ['superworker/unsetNodeConfig', { sessionId: 's1', workspaceRoot: '', node: 'n-1', key: 'host', host: '' }],
+      ['superworker/readPluginEvents', { sessionId: 's1', workspaceRoot: '' }],
+      ['superworker/dismissPluginEvent', { sessionId: 's1', workspaceRoot: '', cycle: 'c-1', plugin: 'issue' }],
+    ],
+  )
 })
 
 test('neither road connected: the seam tells the truth, a read that cannot read says so', async () => {

@@ -12,7 +12,7 @@
  */
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs, loadPlugins } from 'superworker-core'
@@ -415,6 +415,52 @@ test('A line the record does not have is the engine\'s refusal, on the same read
   assert.equal(reading.ok, false)
   assert.ok((reading.refusal?.detail ?? '').length > 0, 'the engine said why')
   assert.deepEqual(reading.entries, {})
+})
+
+/** A node laid on the graph, the target of the node door's reads and writes. */
+function seedNode(root, nodeId) {
+  const path = join(root, '.superworker', 'ideas.json')
+  const held = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
+  held.nodes = { ...(held.nodes ?? {}), [nodeId]: { status: 'todo', title: `cell ${nodeId}`, mode: 'auto', dependencies: [] } }
+  writeFileSync(path, JSON.stringify(held), 'utf8')
+}
+
+test('The node door reads what one node sees, and the write lands in that node\'s own slot', async () => {
+  const stage = await project()
+  try {
+    seedNode(stage.root, 'n-1')
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+
+    const write = await gateway.setNodeConfig('s1', '', 'n-1', 'host', 'antigravity')
+    assert.equal(write.ok, true, write.detail)
+    const reading = await gateway.readNodeConfig('s1', '', 'n-1')
+    assert.equal(reading.ok, true, reading.refusal?.detail)
+    assert.equal(reading.entries['host']?.layer, 'node', 'the node layer speaks')
+
+    // The node's own config.json is the landing spot: the same one dispatch routing folds.
+    const ownPath = join(stage.root, '.superworker', 'nodes', 'n-1', 'config.json')
+    assert.deepEqual(JSON.parse(readFileSync(ownPath, 'utf8')), { host: 'antigravity' })
+
+    const clear = await gateway.unsetNodeConfig('s1', '', 'n-1', 'host')
+    assert.equal(clear.ok, true, clear.detail)
+    const cleared = await gateway.readNodeConfig('s1', '', 'n-1')
+    assert.equal(cleared.entries['host']?.layer, 'builtin', 'the factory cell shows through again')
+    assert.equal('host' in JSON.parse(readFileSync(ownPath, 'utf8')), false, 'the entry is gone from the node file, not set to a word')
+  } finally {
+    stage.done()
+  }
+})
+
+test('A node the graph does not have is the engine\'s refusal, and no node layer is minted for it', async () => {
+  const stage = await sharedReadProject()
+  const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+  const reading = await gateway.readNodeConfig('s1', '', 'nope')
+  assert.equal(reading.ok, false)
+  assert.ok((reading.refusal?.detail ?? '').length > 0, 'the engine said why')
+  assert.deepEqual(reading.entries, {})
+  const write = await gateway.setNodeConfig('s1', '', 'nope', 'host', 'antigravity')
+  assert.equal(write.ok, false, 'the write refuses too')
+  assert.equal(existsSync(join(stage.root, '.superworker', 'nodes', 'nope')), false, 'no directory for a stranger')
 })
 
 test('The global door reads the machine layer alone, and the write lands in the home copy', async () => {

@@ -10,7 +10,7 @@
  * a failed write answers with one, and the panel turns it into words (`src/client/shared/words.ts`),
  * because the panel is the only place that knows the reader's language.
  */
-import type { SuperworkerFrame, SuperworkerReading } from '../../host/contract.ts'
+import type { PluginEventRecord, SuperworkerFrame, SuperworkerReading } from '../../host/contract.ts'
 import type { SuperworkerConfigReading } from '../../host/project-config.ts'
 import type { SuperworkerSessionsReading } from '../../host/sessions.ts'
 import type { InstructionScope } from '../../host/gateway.ts'
@@ -82,6 +82,12 @@ export interface PanelPort {
   setLineConfig(sessionId: string, workspaceRoot: string, cycle: string, key: string, value: string): Promise<Outcome>
   /** Take one setting off one line's layer, letting the next layer show through. */
   unsetLineConfig(sessionId: string, workspaceRoot: string, cycle: string, key: string, host: string): Promise<Outcome>
+  /** What one node can see: the chain named at that node, its own overrides included. */
+  readNodeConfig(sessionId: string, workspaceRoot: string, node: string): Promise<SuperworkerConfigReading>
+  /** Write one setting onto one node's layer. */
+  setNodeConfig(sessionId: string, workspaceRoot: string, node: string, key: string, value: string): Promise<Outcome>
+  /** Take one setting off one node's layer, letting the next layer show through. */
+  unsetNodeConfig(sessionId: string, workspaceRoot: string, node: string, key: string, host: string): Promise<Outcome>
   /** The machine layer alone: the person's own defaults, before any project states anything. */
   readGlobalConfig(sessionId: string, workspaceRoot: string): Promise<SuperworkerConfigReading>
   /** Write one setting onto the machine layer. */
@@ -98,6 +104,10 @@ export interface PanelPort {
    * machine has not installed, which the per-key `setConfig` road would refuse mid-run.
    */
   backfillProjectPreset(sessionId: string, workspaceRoot: string, preset: string): Promise<Outcome>
+  /** Every plugin degradation event the workspace holds, verbatim off the engine's own store. */
+  readPluginEvents(sessionId: string, workspaceRoot: string): Promise<readonly PluginEventRecord[]>
+  /** Wash out one (cycle, plugin) degradation slot; a slot that is not there is already washed. */
+  dismissPluginEvent(sessionId: string, workspaceRoot: string, cycle: string, plugin: string): Promise<Outcome>
   /** Open, on the host, the session that works one node of one line: the plan's prompt goes in as the first instruction. */
   openNodeSession(sessionId: string, workspaceRoot: string, cycle: string, node: string): Promise<Outcome>
   /** Hand a legacy record directory's migration to an agent: the host opens the session that does it. */
@@ -282,12 +292,17 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   readLineConfig: ['sessionId', 'workspaceRoot', 'cycle'],
   setLineConfig: ['sessionId', 'workspaceRoot', 'cycle', 'key', 'value'],
   unsetLineConfig: ['sessionId', 'workspaceRoot', 'cycle', 'key', 'host'],
+  readNodeConfig: ['sessionId', 'workspaceRoot', 'node'],
+  setNodeConfig: ['sessionId', 'workspaceRoot', 'node', 'key', 'value'],
+  unsetNodeConfig: ['sessionId', 'workspaceRoot', 'node', 'key', 'host'],
   readGlobalConfig: ['sessionId', 'workspaceRoot'],
   setGlobalConfig: ['sessionId', 'workspaceRoot', 'key', 'value'],
   unsetGlobalConfig: ['sessionId', 'workspaceRoot', 'key'],
   applyGlobalPreset: ['sessionId', 'workspaceRoot', 'preset'],
   resetGlobalConfig: ['sessionId', 'workspaceRoot'],
   backfillProjectPreset: ['sessionId', 'workspaceRoot', 'preset'],
+  readPluginEvents: ['sessionId', 'workspaceRoot'],
+  dismissPluginEvent: ['sessionId', 'workspaceRoot', 'cycle', 'plugin'],
   openNodeSession: ['sessionId', 'workspaceRoot', 'cycle', 'node'],
   consultMigration: ['sessionId', 'workspaceRoot'],
   consultRoute: ['sessionId', 'workspaceRoot'],
@@ -457,6 +472,21 @@ const PANEL_FACE = {
     unfold: 'refuse',
     args: (sessionId: string, workspaceRoot: string, cycle: string, key: string, host: string) => ({ sessionId, workspaceRoot, cycle, key, host }),
   },
+  readNodeConfig: {
+    endpoint: 'readNodeConfig',
+    unfold: 'reject',
+    args: (sessionId: string, workspaceRoot: string, node: string) => ({ sessionId, workspaceRoot, node }),
+  },
+  setNodeConfig: {
+    endpoint: 'setNodeConfig',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, node: string, key: string, value: string) => ({ sessionId, workspaceRoot, node, key, value }),
+  },
+  unsetNodeConfig: {
+    endpoint: 'unsetNodeConfig',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, node: string, key: string, host: string) => ({ sessionId, workspaceRoot, node, key, host }),
+  },
   readGlobalConfig: {
     endpoint: 'readGlobalConfig',
     unfold: 'reject',
@@ -489,6 +519,16 @@ const PANEL_FACE = {
      * per-key setConfig loop cannot finish it on a machine whose factory list keeps plugins
      * uninstalled, so this endpoint is the only write the bar's press spends. */
     args: (sessionId: string, workspaceRoot: string, preset: string) => ({ sessionId, workspaceRoot, preset }),
+  },
+  readPluginEvents: {
+    endpoint: 'readPluginEvents',
+    unfold: 'reject',
+    args: (sessionId: string, workspaceRoot: string) => ({ sessionId, workspaceRoot }),
+  },
+  dismissPluginEvent: {
+    endpoint: 'dismissPluginEvent',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, cycle: string, plugin: string) => ({ sessionId, workspaceRoot, cycle, plugin }),
   },
   openNodeSession: {
     endpoint: 'openNodeSession',

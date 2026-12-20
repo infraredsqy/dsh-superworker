@@ -548,6 +548,49 @@ test('A cell dispatch that fails: the refusal carries the engine\'s words, no cl
   assert.ok(!existsSync(claimPath(root, 'c-1', 'n-2')), 'no session, no claim')
 })
 
+/** The fault slot a failed background handoff leaves, as it is on disk. */
+const faultPath = (root, node) => join(root, '.superworker', 'meta', 'relay-faults', `${node}.json`)
+
+test('A carried leg whose dispatch fails: the engine\'s fault lands once, source advance, single line — no relay re-write beside it', async () => {
+  const root = rigRecordRoot(['n-1', 'n-bad'])
+  const agents = fakeAgents()
+  const { ctx, events, warnings } = context({ root, agents })
+  const installOff = installRelay(ctx)
+  try {
+    /* The doomed cell routes to a host no adapter serves: the engine's wave catches the failed
+     * open, lists it in the receipt's failures, and writes the node's fault slot itself. */
+    const engine = open(root, { pluginsDir: shippedPluginsDir() })
+    await engine.config.set('host', 'codex', { node: 'n-bad' })
+
+    const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
+    assert.equal(first.ok, true, JSON.stringify(first))
+    await settleClose(root, 'n-1', 'n-bad')
+    events.emit('session/event', { id: first.session }, { type: 'turn/end' })
+    await until(
+      () => existsSync(faultPath(root, 'n-bad')),
+      'the engine\'s fault slot for the leg it could not open',
+      warnings,
+    )
+    await drain()
+
+    /* One failure, one write: the slot names the engine's own source word, its count says the
+       relay added no second write on top, and the account it holds is a single line. A relay that
+       re-wrote the receipt's failures would flip the source to `relay` and the count to 2. */
+    const fault = JSON.parse(await readFile(faultPath(root, 'n-bad'), 'utf8'))
+    assert.equal(fault.node, 'n-bad')
+    assert.equal(fault.cycle, 'c-1')
+    assert.equal(fault.source, 'advance', 'the one write is the engine\'s own')
+    assert.equal(fault.count, 1, 'one failure, one count — the slot is not double-counted')
+    assert.equal(fault.host, 'dsh', 'the driving host rides')
+    assert.ok(!String(fault.detail ?? '').includes('\n'), 'the detail is a single line, not a stack')
+    assert.ok(String(fault.detail ?? '').includes('unsupported dispatch host'), 'the engine\'s own words ride as the account')
+    assert.equal(agents.created.length, 1, 'the failed leg opened no session')
+  } finally {
+    installOff()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 /* This reading is held up by two canonicalisations together: the relay entry, and the opener (which takes
  * the real path again inside `openNodeSession`). Pull only the relay one and the case stays green — it has
  * no independent reading of that relay line (known untested); pull both and it goes red. The case name says

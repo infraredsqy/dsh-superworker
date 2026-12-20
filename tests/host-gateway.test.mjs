@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { RecordsPump } from '../src/host/pump.ts'
 import { declaredKnobs } from '../src/host/project-config.ts'
-import { starterPresetStanding } from 'superworker-core'
+import { recordPluginEvent, starterPresetStanding } from 'superworker-core'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { layRecordTree } from './helpers/record-layout.mjs'
@@ -984,6 +984,58 @@ test('The machine reading carries the engine\'s preset answer: general, code, an
       )
       assert.equal(reading.presetMode, expected === 'custom' ? null : expected, 'the fixture really stands in the shape it names')
     }
+  } finally {
+    stage.done()
+  }
+})
+
+test('The plugin-events door reads the engine\'s degradation slots verbatim: sorted, shaped as the engine wrote them', async () => {
+  const stage = await project()
+  try {
+    /* The slots are laid by the engine's own writer, not by hand: the door's reading is judged
+     * against the store as the engine really lands it. */
+    await recordPluginEvent(stage.root, { kind: 'skipped', cycle: 'c-2', plugin: 'issue', targetHost: 'antigravity', node: 'n-1' })
+    await recordPluginEvent(stage.root, { kind: 'fallback', cycle: 'c-1', plugin: 'issue', targetHost: 'antigravity', actualHost: 'dsh', node: 'n-1' })
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+
+    const events = await gateway.readPluginEvents('s1', '')
+    assert.deepEqual(
+      events.map((event) => [event.cycle, event.plugin, event.kind]),
+      [['c-1', 'issue', 'fallback'], ['c-2', 'issue', 'skipped']],
+      'sorted by cycle then plugin, every slot the store holds',
+    )
+    assert.equal(events[0].targetHost, 'antigravity')
+    assert.equal(events[0].actualHost, 'dsh', 'a fallback names where the node really opens')
+    assert.equal(events[0].reason, 'host_offline')
+    assert.equal(events[0].node, 'n-1')
+
+    /* The slot is one per (cycle, plugin): a repeated event grows the count the writer keeps. */
+    await recordPluginEvent(stage.root, { kind: 'skipped', cycle: 'c-2', plugin: 'issue', targetHost: 'antigravity', node: 'n-1' })
+    const again = await gateway.readPluginEvents('s1', '')
+    assert.equal(again.find((event) => event.cycle === 'c-2')?.count, 2, 'one slot per pair, overwritten with the count grown')
+  } finally {
+    stage.done()
+  }
+})
+
+test('The dismiss door washes one (cycle, plugin) slot, leaves the rest alone, and answers ok when the slot is not there', async () => {
+  const stage = await project()
+  try {
+    await recordPluginEvent(stage.root, { kind: 'skipped', cycle: 'c-1', plugin: 'issue', targetHost: 'antigravity', node: 'n-1' })
+    await recordPluginEvent(stage.root, { kind: 'skipped', cycle: 'c-1', plugin: 'file-split', targetHost: 'antigravity', node: 'n-1' })
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+
+    assert.deepEqual(await gateway.dismissPluginEvent('s1', '', 'c-1', 'issue'), { ok: true, text: '' })
+    const left = await gateway.readPluginEvents('s1', '')
+    assert.deepEqual(left.map((event) => event.plugin), ['file-split'], 'only the named slot went')
+
+    assert.deepEqual(
+      await gateway.dismissPluginEvent('s1', '', 'c-1', 'issue'),
+      { ok: true, text: '' },
+      'an absent slot is already the answer — the wash is idempotent',
+    )
+    assert.deepEqual(await gateway.dismissPluginEvent('s1', '', '', 'issue'), { ok: false, code: 'arg-not-allowed', detail: 'cycle' })
+    assert.deepEqual(await gateway.dismissPluginEvent('s1', '', 'c-1', ''), { ok: false, code: 'arg-not-allowed', detail: 'plugin' })
   } finally {
     stage.done()
   }

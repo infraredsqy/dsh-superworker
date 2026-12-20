@@ -30,6 +30,13 @@ export type {
 } from '../model/records.ts'
 
 /**
+ * The plugin degradation-event record is the engine's own shape (`superworker-core`), re-exported
+ * here so the browser half reads it through this contract the way it reads every other record shape
+ * — the core's cell stays the one definition, and the client spells no copy of it.
+ */
+export type { PluginEventRecord } from 'superworker-core'
+
+/**
  * The directory layer holding the records, workspace-relative.
  *
  * The name comes from the engine, never respelled here: the engine is the side
