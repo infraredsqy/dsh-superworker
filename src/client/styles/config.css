@@ -286,6 +286,20 @@
   color: var(--dsw-alias-label-caption);
 }
 
+.superworker-page .superworker-cfgrowhint {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 2px;
+  font: var(--dsw-font-xxxs-11);
+  color: var(--superworker-state-gate);
+}
+
+.superworker-page .superworker-cfgrowhint svg {
+  flex: none;
+  margin-top: 2px;
+}
+
 /* The gated row: the browser's own disabled semantics carry it — one fieldset wraps the control and
  * its one-press fill, its chrome reset here, and the row asks nothing of any control inside it. The
  * dimming sits on the value cell alone, so the name and its dependency word keep their reading ink. */

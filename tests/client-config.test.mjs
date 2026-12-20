@@ -39,6 +39,7 @@ import {
   routeStatedOn,
   routeState,
   routesOfferableFor,
+  rowCapabilityNote,
   rowWords,
   UNLIMITED_VALUE,
 } from '../src/client/shared/config-rows.ts'
@@ -613,4 +614,14 @@ test('node scope filters to node-layer keys, tracks node overrides, and resolves
   assert.equal(routeStatedOn(entries.split_model, 'node', 'remote-a', undefined, 'dsh'), false)
   assert.equal(modelHostOf(entries, 'node', 'dsh', 'model'), 'antigravity')
   assert.equal(modelHostOf(entries, 'node', 'dsh', 'split_model'), 'remote-a')
+})
+
+test('rowCapabilityNote surfaces the antigravity fork notice on review_auto only and stays silent on dsh', () => {
+  const noteKey = rowCapabilityNote('review_auto', 'antigravity')
+  assert.equal(noteKey, 'config.row.review_auto.host-notice.antigravity')
+  assert.equal(rowCapabilityNote('review_auto', 'dsh'), undefined)
+  assert.equal(rowCapabilityNote('max_review_rounds', 'antigravity'), undefined)
+  assert.equal(rowCapabilityNote('code', 'antigravity'), undefined)
+  assert.ok(t(noteKey).includes('Antigravity'))
+  assert.ok(createLocalePort('en').getSnapshot().t(noteKey).includes('Antigravity'))
 })

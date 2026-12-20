@@ -1256,6 +1256,14 @@ const MODEL_ANTIGRAVITY_CAPTIONS: Readonly<Partial<Record<WordKey, WordKey>>> = 
   'config.line.row.model.caption': 'config.line.row.model.caption.antigravity',
 }
 
+const ROW_ANTIGRAVITY_NOTICES: Readonly<Partial<Record<string, WordKey>>> = {
+  review_auto: 'config.row.review_auto.host-notice.antigravity',
+}
+
+export function rowCapabilityNote(key: string, host: PanelHost = LOCAL_HOST): WordKey | undefined {
+  return host === 'antigravity' ? ROW_ANTIGRAVITY_NOTICES[key] : undefined
+}
+
 export function rowWords(t: Translate, row: ConfigRow, host: PanelHost = LOCAL_HOST): { readonly name: string; readonly caption: string } {
   const captionKey = host === 'antigravity' ? (MODEL_ANTIGRAVITY_CAPTIONS[row.caption] ?? row.caption) : row.caption
   return { name: row.name === null ? row.key : t(row.name), caption: t(captionKey) }

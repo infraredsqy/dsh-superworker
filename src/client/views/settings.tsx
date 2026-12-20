@@ -15,8 +15,10 @@ import type { PanelPort } from '../seams/data.ts'
 import { currentSessionOf } from '../shared/sessions-view.ts'
 import { bridgedSessions, subscribeBridgedSessions } from '../seams/session-bridge.ts'
 import type { ConfigEntry, SuperworkerConfigReading } from '../../host/project-config.ts'
-import { CONFIG_PLUGINS, CORE_KNOB_ROWS, configText, KNOWN_CONFIG_ROWS, KIT_DEPENDENT_IDS, KIT_KNOB_ROWS, localizedConfigOption, PLAIN_NUM_KEYS } from '../shared/config-rows.ts'
+import { CONFIG_PLUGINS, CORE_KNOB_ROWS, configText, KNOWN_CONFIG_ROWS, KIT_DEPENDENT_IDS, KIT_KNOB_ROWS, LOCAL_HOST, localizedConfigOption, PLAIN_NUM_KEYS, rowCapabilityNote } from '../shared/config-rows.ts'
 import type { ConfigPlugin, SettingsKnobRow } from '../shared/config-rows.ts'
+import type { PanelHost } from './notice.tsx'
+import { FaultGlyph } from '../shared/marks.tsx'
 import { failureOf } from '../shared/failure.ts'
 import type { Failure } from '../shared/failure.ts'
 import type { Load as LoadOf } from '../shared/outcome.ts'
@@ -51,6 +53,7 @@ export interface SettingsSectionProps {
   readonly source?: PrefsSource | undefined
   readonly locale?: LocaleSource | undefined
   readonly port?: PanelPort | undefined
+  readonly host?: PanelHost | undefined
   /** DSH host only: render the plugin update notice settings. */
   readonly includeUpdateSettings?: boolean | undefined
 }
@@ -63,6 +66,7 @@ export function SettingsSection(props: SettingsSectionProps): React.ReactElement
     React.createElement(SettingsPage, {
       source: props.source,
       port: props.port,
+      host: props.host,
       includeUpdateSettings: props.includeUpdateSettings,
     }),
   )
@@ -169,6 +173,7 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         )
         : null}
       <ModulesTree
+        host={props.host}
         mapStyle={prefs.mapStyle}
         mapStylePending={mapStylePending}
         disabledPlugins={prefs.disabledPlugins}
@@ -497,6 +502,7 @@ function SubSwitchRow(props: {
   readonly desc: WordKey
   readonly entry: ConfigEntry | undefined
   readonly machine: MachineLayer
+  readonly host?: PanelHost | undefined
   readonly disabled?: boolean | undefined
 }): React.ReactElement | null {
   const t = useT()
@@ -505,11 +511,18 @@ function SubSwitchRow(props: {
   const on = configText(entry) === 'on'
   const label = t(props.label)
   const pending = props.machine.pending.has(`g:${props.knob}`)
+  const capabilityNote = rowCapabilityNote(props.knob, props.host ?? LOCAL_HOST)
   return (
     <div className={`superworker-settings-sub-row${props.disabled ? ' is-disabled' : ''}${pending ? ' is-pending' : ''}`}>
       <div className="superworker-settings-text">
         <span className="superworker-settings-sub-label">{label}</span>
         <span className="superworker-settings-desc">{t(props.desc)}</span>
+        {capabilityNote === undefined ? null : (
+          <span className="superworker-settings-row-hint" data-capability-note={props.knob}>
+            <FaultGlyph stroke={1.3} size={12} />
+            <span>{t(capabilityNote)}</span>
+          </span>
+        )}
       </div>
       <SwitchButton
         checked={on}
@@ -638,6 +651,7 @@ function CollapsibleGroup(props: {
 }
 
 function ModulesTree(props: {
+  readonly host?: PanelHost | undefined
   readonly mapStyle: MapStyle
   readonly mapStylePending: boolean
   readonly disabledPlugins: readonly PluggablePluginId[]
@@ -758,6 +772,7 @@ function ModulesTree(props: {
           desc={plugin.face.act.desc}
           entry={switchKey === undefined ? undefined : entries[switchKey]}
           machine={props.machine}
+          host={props.host}
           disabled={rowDisabled}
         />
         {limitRowOf(plugin.limit, limitDisabled)}

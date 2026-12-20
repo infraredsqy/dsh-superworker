@@ -84,9 +84,18 @@ function mockPort() {
     },
     read: async () => { throw new Error('the mock port answers frames, not reads') },
     readSessions: async () => SESSIONS,
-    readConfig: async () => ({ workspaceRoot: ROOT, ok: true, text: '', refusal: null, entries: {} }),
+    readConfig: async () => ({
+      workspaceRoot: ROOT,
+      ok: true,
+      text: '',
+      refusal: null,
+      entries: {
+        review_auto: { value: 'on', layer: 'project', layers: ['cycle', 'project', 'global'] },
+      },
+    }),
     readLineConfig: async () => ({ workspaceRoot: ROOT, ok: true, text: '', refusal: null, entries: {} }),
     readGlobalConfig: async () => ({ workspaceRoot: ROOT, ok: true, text: '', refusal: null, presetMode: 'general', entries: {} }),
+    readPluginEvents: async () => [],
   }
 }
 
@@ -232,6 +241,22 @@ test('the artifact mounts the panel on a plain page from a mock port, switches v
     const globalBtn = container.querySelectorAll('#pane-config .superworker-segbtn')[0]
     globalBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     await until(() => container.querySelector('#pane-config .superworker-settings-group[data-group="interop"]') !== null, 'global settings section did not render inside config pane')
+
+    /* Under antigravity, project scope's review_auto row renders the inline fork-capability hint
+     * with an exclamation glyph while keeping the switch editable. */
+    const projectBtn = container.querySelectorAll('#pane-config .superworker-segbtn')[1]
+    projectBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await until(() => container.querySelector('#pane-config .superworker-cfgmod[data-block="review"]') !== null, 'project scope did not render review module')
+    container.querySelector('#pane-config .superworker-cfgmod[data-block="review"] .superworker-cfgmod-head')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await until(() => container.querySelector('#pane-config .superworker-cfgrow[data-key="review_auto"]') !== null, 'review_auto row did not appear')
+    const reviewRow = container.querySelector('#pane-config .superworker-cfgrow[data-key="review_auto"]')
+    const capabilityHint = reviewRow.querySelector('[data-capability-note="review_auto"]')
+    assert.notEqual(capabilityHint, null, 'antigravity renders the capability hint under review_auto')
+    assert.ok(capabilityHint.textContent.includes(word('config.row.review_auto.host-notice.antigravity')))
+    assert.notEqual(capabilityHint.querySelector('svg'), null, 'the hint carries an exclamation glyph')
+    const reviewToggle = reviewRow.querySelector('button[role="switch"]')
+    assert.notEqual(reviewToggle, null)
+    assert.equal(reviewToggle.disabled, false, 'the review_auto toggle stays enabled on antigravity')
 
     /* Unmount is the handle's move, and it takes the whole panel off the page. */
     handle.unmount()

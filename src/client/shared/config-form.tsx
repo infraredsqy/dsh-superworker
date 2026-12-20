@@ -22,6 +22,7 @@ import {
   routeStatedOn,
   routeState,
   routesOfferableFor,
+  rowCapabilityNote,
   rowWords,
   withRouteOfHost,
   type ConfigPage,
@@ -31,6 +32,7 @@ import {
 } from './config-rows.ts'
 import { useT } from '../seams/locale.ts'
 import type { PanelHost } from '../views/notice.tsx'
+import { FaultGlyph } from './marks.tsx'
 import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, wholeCountCommit } from './widgets.tsx'
 
 /**
@@ -421,6 +423,7 @@ function Row(props: {
   const localHost = props.host
   const noteId = `${props.idPrefix}-${row.key}`
   const words = rowWords(t, row, localHost)
+  const capabilityNote = rowCapabilityNote(row.key, localHost)
   const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope, localHost, row.key) : localHost
   const overridden = row.kind === 'model'
     ? routeStatedOn(entry, scope, modelHost, props.globalEntry, localHost)
@@ -459,6 +462,12 @@ function Row(props: {
           {gate === undefined ? null : <span className="superworker-cfgrownote">{t('config.dep.hint', { knob: gate.knob })}</span>}
         </span>
         <span className="superworker-setcaption" id={noteId}>{words.caption}</span>
+        {capabilityNote === undefined ? null : (
+          <span className="superworker-cfgrowhint" data-capability-note={row.key}>
+            <FaultGlyph stroke={1.3} size={12} />
+            <span>{t(capabilityNote)}</span>
+          </span>
+        )}
       </div>
       <div className="superworker-cfgrowvalue">
         {overridden && !readOnly ? (

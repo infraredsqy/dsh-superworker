@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
@@ -147,5 +148,63 @@ describe('cycle preflight', () => {
     expect(warnRes.stdout).toContain('PREFLIGHT: mix [ok]');
     expect(warnRes.stdout).toContain('host dsh (1 unfinished node(s))');
     expect(warnRes.stdout).toContain('host antigravity (1 unfinished node(s))');
+  });
+
+  it('warns when review_auto is on without fork capability, clears when cycle review_auto is off, and passes when fork is supported', async () => {
+    const root = tempRoot('sw-preflight-review-');
+    const homeDir = tempRoot('sw-home-preflight-review-');
+    const pluginsDir = fileURLToPath(new URL('../plugins', import.meta.url));
+    const setup = open(root, { homeDir, pluginsDir });
+    await setup.ledger.init();
+
+    const n1 = await setup.ledger.dag.add({ title: 'Pending work' });
+    await setup.ledger.cycles.start({ id: 'rev-warn', title: 'Review preflight', nodes: [n1.id] });
+    await setup.config.set('review_auto', 'on', { project: true });
+
+    const agWarn = await answer(['cycle', 'preflight', 'rev-warn', '--json'], {
+      root,
+      homeDir,
+      pluginsDir,
+      drivingHost: 'antigravity',
+      preflightHost: async ({ host }) => [{ check: `${host}-ok`, severity: 'ok', summary: `${host} ready` }],
+    });
+    expect(agWarn.code).toBe(0);
+    const agReport = JSON.parse(agWarn.stdout);
+    expect(agReport.ok).toBe(true);
+    expect(agReport.status).toBe('warn');
+    const agCheck = agReport.hosts
+      .flatMap((h: any) => h.checks)
+      .find((c: any) => c.check === 'review-auto-fork-unavailable');
+    expect(agCheck).toBeDefined();
+    expect(agCheck.severity).toBe('warn');
+    expect(agCheck.summary).toContain('review_auto');
+    expect(agCheck.summary).toContain('node_review_rounds');
+    expect(agCheck.remediation).toContain('review_auto');
+    expect(agCheck.remediation).toContain('off');
+
+    const dshOk = await answer(['cycle', 'preflight', 'rev-warn', '--json'], {
+      root,
+      homeDir,
+      pluginsDir,
+      drivingHost: 'dsh',
+      preflightHost: async ({ host }) => [{ check: `${host}-ok`, severity: 'ok', summary: `${host} ready` }],
+    });
+    expect(dshOk.code).toBe(0);
+    const dshReport = JSON.parse(dshOk.stdout);
+    expect(dshReport.status).toBe('ok');
+    expect(dshReport.hosts.flatMap((h: any) => h.checks).some((c: any) => c.check === 'review-auto-fork-unavailable')).toBe(false);
+
+    await setup.config.set('review_auto', 'off', { cycle: 'rev-warn' });
+    const cleared = await answer(['cycle', 'preflight', 'rev-warn', '--json'], {
+      root,
+      homeDir,
+      pluginsDir,
+      drivingHost: 'antigravity',
+      preflightHost: async ({ host }) => [{ check: `${host}-ok`, severity: 'ok', summary: `${host} ready` }],
+    });
+    expect(cleared.code).toBe(0);
+    const clearedReport = JSON.parse(cleared.stdout);
+    expect(clearedReport.status).toBe('ok');
+    expect(clearedReport.hosts.flatMap((h: any) => h.checks).some((c: any) => c.check === 'review-auto-fork-unavailable')).toBe(false);
   });
 });

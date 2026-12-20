@@ -503,6 +503,7 @@ export const zh = {
   'config.row.test_audit_on_offline.caption': '目标宿主离线时的处理方式',
   'config.row.review_auto.name': '自动验收',
   'config.row.review_auto.caption': '管线排空时自动插入验收节点，对照规划意图做自动验收后归档',
+  'config.row.review_auto.host-notice.antigravity': 'Antigravity 暂不支持会话 fork，开启后整线收尾时将跳过自动验收并记警告；单节点复审不受影响。',
   'config.row.max_review_rounds.name': '自动验收轮数上限',
   'config.row.max_review_rounds.caption': '自动验收最多进行的轮数，最后一轮只判不再插入节点；选不限制则不设上限（单节点复审的轮数是另一项设置）',
   'config.row.file_split.name': '大文件自动拆分',

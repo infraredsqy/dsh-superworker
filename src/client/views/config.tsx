@@ -356,7 +356,7 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
             >
               {scopeNow === 'global' ? (
                 <div className="superworker-cfg-global">
-                  <SettingsSection source={props.prefs} port={port} />
+                  <SettingsSection source={props.prefs} port={port} host={panelHost} />
                 </div>
               ) : page === null ? null : (
               <React.Fragment>

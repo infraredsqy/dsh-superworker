@@ -444,6 +444,7 @@ export const en: Readonly<Record<WordKey, string>> = {
   'config.row.test_audit_on_offline.caption': 'Action when the target host is offline',
   'config.row.review_auto.name': 'Auto acceptance',
   'config.row.review_auto.caption': 'Insert an acceptance-review node when a pipeline drains, judging the delivered work against the routing intent',
+  'config.row.review_auto.host-notice.antigravity': 'Antigravity does not support session fork yet, so cycle-drain auto acceptance is skipped with a warning when enabled. Single-node review rounds are unaffected.',
   'config.row.max_review_rounds.name': 'Auto acceptance round cap',
   'config.row.max_review_rounds.caption': 'Maximum auto acceptance rounds; the last round judges only and inserts no nodes; pick the unlimited word for no ceiling (separate from per-node review rounds)',
   'config.row.file_split.name': 'Auto-split large files',

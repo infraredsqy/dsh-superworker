@@ -1014,3 +1014,15 @@ test('the token footprint bar lives in the scope band and updates between projec
     await mounted.unmount()
   }
 })
+
+test('dsh host omits the antigravity capability hint under review_auto', { skip: bundleSkip }, async () => {
+  const dsh = await openSettings()
+  try {
+    await unfold(dsh.mounted, 'review')
+    const reviewRow = rowOf(dsh.mounted, 'review_auto')
+    assert.notEqual(reviewRow, null)
+    assert.equal(reviewRow.querySelector('[data-capability-note="review_auto"]'), null, 'dsh does not show the antigravity capability hint')
+  } finally {
+    await dsh.mounted.unmount()
+  }
+})
