@@ -46,14 +46,43 @@ interface LlmRegistryPort {
  * (a missing credential, an endpoint that is down) contributes no routes and does not take the others
  * with it — the panel draws a shortlist rather than nothing.
  *
+ * The read runs under the same total timeout a `/models` query takes ({@link MODELS_TOTAL_TIMEOUT_MS}):
+ * a provider whose list never comes back answers at the deadline with whatever the others reported
+ * already, instead of holding every settings door that carries routes open forever — the same bound
+ * {@link modelCatalogOf} takes, and the same one the roster's own model fetch spells.
+ *
  * Fetched structurally by name like every service here. A host without a registry answers an empty
  * list, which the panel draws as "no candidates": the row still shows the route in force and still
  * takes a typed one, so nothing becomes unreachable.
  */
-export async function modelRoutesOf(ctx: unknown): Promise<readonly ModelRoute[]> {
+export async function modelRoutesOf(ctx: unknown, options: { readonly timeoutMs?: number } = {}): Promise<readonly ModelRoute[]> {
+  const timeoutMs = options.timeoutMs ?? MODELS_TOTAL_TIMEOUT_MS
+  return (await scanUnderDeadline(ctx, timeoutMs)).routes
+}
+
+/**
+ * One registry scan raced against its deadline: whatever the providers reported by then is the
+ * answer, and a deadline that fired (or a provider that refused) marks the answer incomplete. The
+ * scan itself is never cancelled — its slots keep filling for anyone still holding it — so a slow
+ * answer is late rather than lost, while every caller of this helper is bounded now.
+ */
+async function scanUnderDeadline(ctx: unknown, timeoutMs: number): Promise<{ routes: readonly ModelRoute[]; complete: boolean }> {
   const scan = startRouteScan(ctx)
-  await scan.done
-  return scan.routes()
+  let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    scan.done,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true
+        resolve()
+      }, Math.max(0, timeoutMs))
+      const handle = timer as unknown as { unref?: () => void }
+      if (typeof handle.unref === 'function') handle.unref()
+    }),
+  ])
+  if (timer !== undefined) clearTimeout(timer)
+  return { routes: scan.routes(), complete: scan.complete() && !timedOut }
 }
 
 /** One scan of DSH's LLM registry: the routes collected so far, whether every provider answered, and the settled promise. */
@@ -146,23 +175,9 @@ export async function modelCatalogOf(
   ctx: Context,
   options: { readonly timeoutMs?: number } = {},
 ): Promise<ModelCatalog> {
-  const scan = startRouteScan(ctx)
-  let timedOut = false
-  let timer: ReturnType<typeof setTimeout> | undefined
   const timeoutMs = options.timeoutMs ?? MODELS_TOTAL_TIMEOUT_MS
-  await Promise.race([
-    scan.done,
-    new Promise<void>((resolve) => {
-      timer = setTimeout(() => {
-        timedOut = true
-        resolve()
-      }, Math.max(0, timeoutMs))
-      const handle = timer as unknown as { unref?: () => void }
-      if (typeof handle.unref === 'function') handle.unref()
-    }),
-  ])
-  if (timer !== undefined) clearTimeout(timer)
-  const models: ModelCatalogEntry[] = scan.routes().map((route) => ({
+  const { routes, complete } = await scanUnderDeadline(ctx, timeoutMs)
+  const models: ModelCatalogEntry[] = routes.map((route) => ({
     id: `${route.provider}/${route.model}`,
     label: route.name,
     group: route.providerName,
@@ -170,5 +185,5 @@ export async function modelCatalogOf(
   const selected = modelSelectionOf(ctx)
   const id = routeIdOf(selected?.provider, selected?.model)
   const defaultModel = id === undefined ? null : { id, label: models.find((model) => model.id === id)?.label ?? id }
-  return { defaultModel, models, complete: scan.complete() && !timedOut }
+  return { defaultModel, models, complete }
 }

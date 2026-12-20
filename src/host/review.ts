@@ -200,14 +200,23 @@ async function routeAnchorOf(ctx: Context, scope: SuperworkerScope, signal: Abor
   }
 }
 
-/** One node's first noted run session, `null` when the note says nothing usable. */
+/**
+ * One node's newest noted run session, `null` when the note says nothing usable.
+ *
+ * The **newest**, not the first: the note's `run` list is appended in dispatch order (the engine's
+ * `sessions.note` pushes under the project's ledger lock and carries older entries forward), so the
+ * array's last entry names the session this node's work runs in now. A node reopened for another
+ * round carries the earlier rounds' sessions ahead of the current one — taking the first entry would
+ * anchor the fork on a session that has already stopped, and every round after that would inherit
+ * from the wrong chain.
+ */
 async function notedSessionOf(ctx: Context, scope: SuperworkerScope, signal: AbortSignal, node: string): Promise<string | null> {
   try {
     const raw = await readWholeFile(ctx.workspaceFiles, scope, `${RECORD_SESSIONS}/${node}.json`, signal)
     const parsed: unknown = JSON.parse(raw)
     const run = (parsed as { run?: unknown } | null)?.run
-    if (!Array.isArray(run)) return null
-    const session = (run[0] as { session?: unknown } | null)?.session
+    if (!Array.isArray(run) || run.length === 0) return null
+    const session = (run[run.length - 1] as { session?: unknown } | null)?.session
     return typeof session === 'string' && session !== '' ? session : null
   } catch (error) {
     if (!isAbsent(error)) throw error

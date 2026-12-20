@@ -12,7 +12,7 @@
  */
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs, loadPlugins } from 'superworker-core'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
@@ -571,5 +571,48 @@ test('The one-click backfill lands the preset\'s fields on the project layer, ke
     assert.equal(reading.preset?.missingCode, false, 'the explicit code setting is in')
     assert.equal(reading.preset?.projectPreset, 'general', 'the project states the backfilled preset whole')
     assert.equal(reading.preset?.differsFromGlobal, true, 'the backfilled project keeps its own choice — it does not chase the machine layer')
+  })
+})
+
+/* ---- the machine reset: cleared whole, or refused whole ---- */
+
+test('The reset clears the whole machine layer unfiltered: a disabled plugin\'s historical global key goes with the rest', async () => {
+  await withStage(await project(), async (stage) => {
+    /* The panel's switch has the review plugin off, yet its `review_auto` key sits on the machine
+     * layer anyway — history predating the switch. The reset's sweep names no disable list on
+     * purpose: a filtered words layer would not know the key and would refuse it as unknown, and
+     * the key would survive every reset the panel ever runs. */
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx, 'superworker', { disabledPlugins: ['review'] })
+    mkdirSync(join(pinned.home, '.superworker'), { recursive: true })
+    writeFileSync(join(pinned.home, '.superworker', 'config.json'), JSON.stringify({ starter_preset: 'code', review_auto: 'on' }), 'utf8')
+
+    const outcome = await gateway.resetGlobalConfig('s1', '')
+    assert.equal(outcome.ok, true, outcome.detail)
+    assert.deepEqual(
+      JSON.parse(readFileSync(join(pinned.home, '.superworker', 'config.json'), 'utf8')),
+      {},
+      'the disabled plugin\'s key was cleared with the rest, not left behind',
+    )
+  })
+})
+
+test('A machine layer that cannot be enumerated refuses the reset whole: a partial reset is not disguised as success', async () => {
+  await withStage(await project(), async (stage) => {
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
+    mkdirSync(join(pinned.home, '.superworker'), { recursive: true })
+    const machineConfig = join(pinned.home, '.superworker', 'config.json')
+
+    /* The global file holds a JSON document that is not an object: the engine refuses the
+     * enumeration, so the reset has no key set to clear — answering ok here would clear
+     * `starter_preset` alone (the layer's write rewrites the broken document wholesale) and call
+     * that a successful reset. */
+    writeFileSync(machineConfig, '[1, 2]', 'utf8')
+    const outcome = await gateway.resetGlobalConfig('s1', '')
+    assert.equal(outcome.ok, false, 'a reset whose enumeration failed must not answer ok')
+    assert.equal(outcome.code, 'tool-refused')
+    assert.match(String(outcome.detail ?? ''), /enumerated/, 'the refusal names the failed enumeration')
+
+    /* Nothing was cleared: the refusal came before the first unset, and the file is as it was. */
+    assert.equal(readFileSync(machineConfig, 'utf8'), '[1, 2]', 'the refused reset cleared nothing')
   })
 })

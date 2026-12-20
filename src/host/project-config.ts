@@ -211,9 +211,35 @@ export function parseConfigList(text: string): Record<string, ConfigEntry> {
  * parents its declaration names — the plugin a key belongs to being the folder the merge itself
  * folds for it (`knobOwnersOf`, below), so the cells describe the declaration the value in force
  * came from.
+ *
+ * **The read is cached, not repeated.** Every settings door pays for this table on its way through,
+ * and the scan it folds (the shipped plugins folder, the merge, the per-folder ownership walk) is
+ * disk work each time — so the whole read is keyed by the two things that decide it, the plugins
+ * folder and the disabled list, and its promise is kept once per key, the way
+ * `plugin-declarations.ts` keeps a per-folder promise: two callers asking at once open the folder
+ * once, and a list of settings doors in one frame share the one answer. The bound is the load scope,
+ * not a watch: a frozen declaration cannot change under a running process, and a read that fails is
+ * dropped from the cache so a caller can ask again.
  */
 export async function declaredKnobs(disabledPlugins?: readonly string[]): Promise<Record<string, DeclaredKnob>> {
-  const scan = await loadPlugins(shippedPluginsDir(), disabledPlugins)
+  const folder = shippedPluginsDir()
+  const key = JSON.stringify([folder, disabledPlugins ?? null])
+  const known = declaredKnobsCache.get(key)
+  if (known !== undefined) return known
+  const reading = readDeclaredKnobs(folder, disabledPlugins)
+  declaredKnobsCache.set(key, reading)
+  /* A failed read is no answer: drop it so the next caller asks again instead of
+     inheriting a rejection forever. */
+  reading.catch(() => { declaredKnobsCache.delete(key) })
+  return reading
+}
+
+/** The per-(plugins folder, disabled list) promises already obtained; the promise is cached, not the value, so two frames asking at once scan once. */
+const declaredKnobsCache = new Map<string, Promise<Record<string, DeclaredKnob>>>()
+
+/** The uncached read: one plugin-folder scan, one merge, one ownership walk, folded into the cells the reading carries. */
+async function readDeclaredKnobs(pluginsFolder: string, disabledPlugins?: readonly string[]): Promise<Record<string, DeclaredKnob>> {
+  const scan = await loadPlugins(pluginsFolder, disabledPlugins)
   const specs = knobSpecs(declaredKnobSpecs(scan.folders))
   const owners = knobOwnersOf(scan.folders)
   const out: Record<string, DeclaredKnob> = {}

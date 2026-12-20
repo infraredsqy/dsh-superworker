@@ -196,6 +196,29 @@ test('a later round forks from the previous round and compacts before the task g
   assert.deepEqual(scene.warnings, [])
 })
 
+test('the fork anchor is the note\'s newest run entry: a reopened round\'s stopped first session does not win', async () => {
+  const scene = rig({ rounds: 2 })
+  /* The previous round's node was reopened since its first session stopped: its note now carries
+   * that stopped session ahead of the live one — the engine's note is appended in dispatch order,
+   * oldest first, and carries the earlier entries forward. The first entry is exactly the anchor a
+   * first-wins reading would take, and the fork would inherit from a session that is long gone. */
+  scene.dict['.superworker/meta/sessions/n-review-2.json'] = JSON.stringify({
+    v: 1,
+    discussion: [],
+    run: [
+      { session: 'session-stale', host: 'dsh', at: '2026-01-01T00:00:00Z' },
+      { session: 'session-round-2', host: 'dsh', at: '2026-01-02T00:00:00Z' },
+    ],
+  })
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  assert.equal(outcome.ok, true)
+  assert.deepEqual(
+    scene.calls.fork,
+    [{ sessionId: 'session-round-2' }],
+    'the fork followed the note\'s last run entry — the session this node runs in now',
+  )
+})
+
 test('the pipeline model route lands on the forked child before the task goes in', async () => {
   const scene = rig({ rounds: 1 })
   const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1', { model: 'deepseek/deepseek-chat' })
