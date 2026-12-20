@@ -55,6 +55,9 @@ const NO_CLAIMS: Readonly<Record<string, string>> = Object.freeze({})
  */
 const NO_TICKETS: Readonly<Record<string, string>> = Object.freeze({})
 
+/** The node ids carrying a non-empty `config.json` override when none have been read. */
+const NO_NODE_CONFIGS: ReadonlySet<string> = new Set<string>()
+
 export interface FrameChannel {
   readonly load: FrameLoad
   readonly reading: SuperworkerReading | null
@@ -64,6 +67,7 @@ export interface FrameChannel {
   readonly stage: StageReading
   readonly stranded: Record<string, string>
   readonly relayFaults: ReturnType<typeof readRelayFaultsMap>
+  readonly nodeConfigs: ReadonlySet<string>
   readonly notes: Readonly<Record<string, string>>
   readonly birthplaces: Readonly<Record<string, string>>
   readonly setPickedLeg: React.Dispatch<React.SetStateAction<string | null>>
@@ -100,6 +104,8 @@ export function useFrameChannel(options: {
   const [tickets, setTickets] = React.useState<Readonly<Record<string, string>>>(NO_TICKETS)
   /* The per-node background relay faults read off the session side, verbatim keyed by file name. */
   const [relayFaultsRaw, setRelayFaultsRaw] = React.useState<Readonly<Record<string, string>> | undefined>(undefined)
+  /* Node ids carrying a non-empty `.superworker/nodes/<id>/config.json` override file. */
+  const [nodeConfigs, setNodeConfigs] = React.useState<ReadonlySet<string>>(NO_NODE_CONFIGS)
   const [alive, setAlive] = React.useState<ReadonlySet<string> | null>(null)
   /* Whether the record's session side has answered on this pass. An empty set of notes is only "the
      record names no session" once it has: before that it means "not read yet", and the overview's
@@ -157,6 +163,7 @@ export function useFrameChannel(options: {
         setClaims(NO_CLAIMS)
         setTickets(NO_TICKETS)
         setRelayFaultsRaw(undefined)
+        setNodeConfigs(NO_NODE_CONFIGS)
         setAlive(null)
         setSessionsRead(false)
         return
@@ -166,6 +173,11 @@ export function useFrameChannel(options: {
       setClaims(frame.sessions.claims)
       setTickets(frame.sessions.tickets ?? NO_TICKETS)
       setRelayFaultsRaw(frame.sessions.relayFaults ?? {})
+      setNodeConfigs(
+        frame.sessions.nodeConfigs === undefined || frame.sessions.nodeConfigs.length === 0
+          ? NO_NODE_CONFIGS
+          : new Set(frame.sessions.nodeConfigs),
+      )
       setAlive(frame.sessions.alive === null ? null : new Set(frame.sessions.alive))
       setSessionsRead(true)
     })
@@ -367,7 +379,7 @@ export function useFrameChannel(options: {
   }, [])
 
   return {
-    load, reading, pageSpace, project, overview, stage, stranded, relayFaults,
+    load, reading, pageSpace, project, overview, stage, stranded, relayFaults, nodeConfigs,
     notes, birthplaces, setPickedLeg, now, refresh,
   }
 }

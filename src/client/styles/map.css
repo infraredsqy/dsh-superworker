@@ -823,6 +823,122 @@
   overflow-wrap: anywhere;
 }
 
+/* ---- Light override badge on cards with real config.json overrides ------- */
+.superworker-page .superworker-mnode-override {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--superworker-state-run);
+  pointer-events: none;
+}
+
+/* ---- Right collapsible node inspector anchored below map tools ----------- */
+.superworker-page .superworker-inspector {
+  position: absolute;
+  top: calc(var(--superworker-corner) + 36px);
+  right: var(--superworker-corner);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  max-width: min(440px, calc(100% - var(--superworker-corner) * 2));
+  max-height: calc(100% - var(--superworker-corner) * 2 - 36px);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 94%, transparent);
+  border-radius: var(--dsw-radius-sm);
+  box-shadow: var(--dsw-elevation-panel);
+  overflow: hidden;
+  user-select: text;
+}
+
+.superworker-page .superworker-inspector.is-open {
+  width: min(440px, calc(100% - var(--superworker-corner) * 2));
+}
+
+.superworker-page .superworker-inspector-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.superworker-page .superworker-inspector-toggle {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-inspector-toggle:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-inspector-toggle .superworker-mnode-override {
+  position: static;
+  flex: none;
+}
+
+.superworker-page .superworker-inspector-chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--dsw-alias-label-secondary);
+  transform: rotate(0deg);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.superworker-page .superworker-inspector.is-open .superworker-inspector-chevron {
+  transform: rotate(90deg);
+}
+
+.superworker-page .superworker-inspector-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-inspector-ro {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  corner-shape: round;
+  font: var(--dsw-font-xxxs-11);
+  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.superworker-page .superworker-inspector-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.superworker-page .superworker-inspector-body .superworker-cfgrows {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.superworker-page .superworker-inspector-body .superworker-cfgmod-body {
+  padding-left: 12px;
+}
+
 /* ---- The flow skin --------------------------------------------------------
  *
  * The map's second look, the reader's own choice (`mapStyle`, a settings-document field): the

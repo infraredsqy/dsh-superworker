@@ -6,7 +6,7 @@
  * count as notes and which to show are the model layer's reading judgments.
  * When the directory layer cannot be fetched, an empty reading is returned.
  */
-import { RECORD_LAUNCH, RECORD_RELAY_FAULTS, RECORD_SESSIONS, RECORD_SIGNALS } from './contract.ts'
+import { RECORD_LAUNCH, RECORD_NODES, RECORD_RELAY_FAULTS, RECORD_SESSIONS, RECORD_SIGNALS } from './contract.ts'
 import { isAbsent, readWholeFile, type SuperworkerScope, type WorkspaceDirectoryEntry, type WorkspaceFilesPort } from './records.ts'
 
 /** What the panel gets when it fetches session notes. */
@@ -49,6 +49,11 @@ export interface SuperworkerSessionsReading {
    * Absent when no background relay fault is recorded.
    */
   readonly relayFaults?: Readonly<Record<string, string>>
+  /**
+   * Node ids that currently carry a non-empty `.superworker/nodes/<id>/config.json` override file.
+   * Absent or empty when no node declares its own override layer.
+   */
+  readonly nodeConfigs?: readonly string[]
 }
 
 /**
@@ -209,19 +214,69 @@ export async function readRelayFaultsRaw(
   return out
 }
 
+/**
+ * Discover which node directories hold a non-empty `config.json` override file.
+ * Absent `.superworker/nodes` directory returns an empty list; unreadable or empty/non-object
+ * `config.json` files are ignored so badges only mark real overrides.
+ */
+export async function readNodeConfigs(
+  port: WorkspaceFilesPort,
+  scope: SuperworkerScope,
+  signal: AbortSignal,
+): Promise<string[]> {
+  let entries: readonly WorkspaceDirectoryEntry[]
+  try {
+    entries = (await port.list(scope, RECORD_NODES, signal)).entries
+  } catch (error) {
+    if (!isAbsent(error)) throw error
+    return []
+  }
+  const found: string[] = []
+  await Promise.all(entries.map(async (entry) => {
+    if (entry.type !== 'directory') return
+    let children: readonly WorkspaceDirectoryEntry[]
+    try {
+      children = (await port.list(scope, `${RECORD_NODES}/${entry.name}`, signal)).entries
+    } catch {
+      return
+    }
+    if (!children.some((child) => child.type === 'file' && child.name === 'config.json')) return
+    let raw: string
+    try {
+      raw = await readWholeFile(port, scope, `${RECORD_NODES}/${entry.name}/config.json`, signal)
+    } catch {
+      return
+    }
+    if (hasJsonOverride(raw)) found.push(entry.name)
+  }))
+  found.sort()
+  return found
+}
+
+function hasJsonOverride(raw: string): boolean {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return false
+  }
+  return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) && Object.keys(parsed).length > 0
+}
+
 export async function readSessionSide(
   port: WorkspaceFilesPort,
   scope: SuperworkerScope,
   signal: AbortSignal,
   alive: () => readonly string[] | null,
 ): Promise<SuperworkerSessionsReading> {
-  const [notes, claims, tickets, relayFaults] = await Promise.all([
+  const [notes, claims, tickets, relayFaults, nodeConfigs] = await Promise.all([
     readSessionNotes(port, scope, signal),
     readClaims(port, scope, signal),
     readTickets(port, scope, signal),
     readRelayFaultsRaw(port, scope, signal),
+    readNodeConfigs(port, scope, signal),
   ])
-  return { ...notes, claims, tickets, relayFaults, alive: alive() }
+  return { ...notes, claims, tickets, relayFaults, nodeConfigs, alive: alive() }
 }
 
 /**

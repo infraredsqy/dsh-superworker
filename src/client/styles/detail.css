@@ -119,3 +119,26 @@
 .superworker-page .superworker-board .superworker-rowhead-bar .superworker-rowhead {
   margin-bottom: 0;
 }
+
+.superworker-page .superworker-detail-override {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--superworker-state-run);
+  cursor: pointer;
+}
+
+.superworker-page .superworker-detail-inspect {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.superworker-page .superworker-row:hover .superworker-detail-inspect,
+.superworker-page .superworker-row:focus-within .superworker-detail-inspect {
+  opacity: 1;
+}

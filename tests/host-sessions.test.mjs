@@ -11,7 +11,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { absentError, fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
-import { readClaims, readRelayFaultsRaw, readSessionNotes, readTickets } from '../src/host/sessions.ts'
+import { readClaims, readNodeConfigs, readRelayFaultsRaw, readSessionNotes, readTickets } from '../src/host/sessions.ts'
 
 /** This file's own cases on top of the shared stand-in: the whole layer absent from the workspace,
  * and files listed but unreadable (plus a directory entry nothing should try to carry over). */
@@ -155,4 +155,18 @@ test('The relay-faults layer: per-node JSON comes back verbatim; absent yields e
   assert.deepEqual(await readRelayFaultsRaw(port, scope, signal), { 'n-1.json': fault })
   assert.deepEqual(await readRelayFaultsRaw(fakePort({}, { absent: true }), scope, signal), {})
   await assert.rejects(() => readRelayFaultsRaw(fakePort({}, { refuse: true }), scope, signal), { message: /refused/u })
+})
+
+test('readNodeConfigs returns only sorted node ids with non-empty JSON object config.json', async () => {
+  const port = fakePort({
+    '.superworker/nodes/n-b/config.json': JSON.stringify({ file_split: 'off' }),
+    '.superworker/nodes/n-a/config.json': JSON.stringify({ host: 'antigravity' }),
+    '.superworker/nodes/n-empty/config.json': '{}',
+    '.superworker/nodes/n-array/config.json': '[]',
+    '.superworker/nodes/n-bad/config.json': '{not-json',
+    '.superworker/nodes/n-spec/spec.md': '# spec only',
+  })
+  assert.deepEqual(await readNodeConfigs(port, scope, signal), ['n-a', 'n-b'])
+  assert.deepEqual(await readNodeConfigs(fakePort({}, { absent: true }), scope, signal), [])
+  await assert.rejects(() => readNodeConfigs(fakePort({}, { refuse: true }), scope, signal), { message: /refused/u })
 })

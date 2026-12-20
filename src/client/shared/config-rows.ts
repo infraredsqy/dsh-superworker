@@ -49,12 +49,13 @@ export type ControlKind = 'pick' | 'num' | 'toggle' | 'text' | 'model'
  * an empty commit means — the project page's knob always has a layer below it, the line page's does
  * not, so only the line page can take an entry off by clearing its control.
  */
-export type ConfigScope = 'project' | 'line'
+export type ConfigScope = 'project' | 'line' | 'node'
 
 /** Each scope's own word, as a dictionary key. */
 export const SCOPE_WORDS: Readonly<Record<ConfigScope, WordKey>> = {
   project: 'config.scope.project',
   line: 'config.scope.line',
+  node: 'config.scope.node',
 }
 
 /** The word a numeric box takes for "no bound": the engine's own spelling, carried as data and never translated. */
@@ -743,6 +744,11 @@ function takesLineLayer(entry: ConfigEntry | undefined): boolean {
   return entry?.layers?.includes('cycle') ?? false
 }
 
+/** Whether this key's declaration lets a node carry it: the reading hands the layers the engine declared. */
+function takesNodeLayer(entry: ConfigEntry | undefined): boolean {
+  return entry?.layers?.includes('node') ?? false
+}
+
 /** Whether this key's declaration lets the project layer carry it; an unreadable declaration keeps the row so nothing is dropped. */
 function takesProjectLayer(entry: ConfigEntry | undefined): boolean {
   return entry?.layers === undefined || entry.layers.includes('project')
@@ -809,6 +815,7 @@ export function overriddenOn(
   globalEntry?: ConfigEntry | undefined,
 ): boolean {
   if (entry === undefined) return false
+  if (scope === 'node') return entry.layer === 'node'
   if (scope === 'line') return entry.layer === 'cycle'
   if (entry.layer !== 'project') return false
   /* The project page's own rule: an entry identical to the machine layer's is the machine's word
@@ -879,14 +886,14 @@ function withGate(row: ConfigRow, entry: ConfigEntry | undefined, entries: Reado
 /** The kit switch row: the plugin's name and sentence, one name under both scopes. */
 function pluginSwitchRowOf(reading: PluginReading, scope: ConfigScope): ConfigRow {
   const base = KNOWN_CONFIG_ROWS[reading.switchKey] ?? unregisteredRow(reading.switchKey)
-  const caption = scope === 'line' ? KNOWN_LINE_CAPTIONS[reading.switchKey] ?? base.caption : base.caption
+  const caption = scope !== 'project' ? KNOWN_LINE_CAPTIONS[reading.switchKey] ?? base.caption : base.caption
   return rowFor({ ...base, caption, plug: reading.plug }, reading.switchEntry)
 }
 
 /** The plugin's limit row: the numeric knob it fires on, with the line-flavored sentence on the line page. */
 function pluginLimitRowOf(reading: PluginReading, scope: ConfigScope): ConfigRow {
   const base = KNOWN_CONFIG_ROWS[reading.limitKey] ?? unregisteredRow(reading.limitKey)
-  const caption = scope === 'line' ? KNOWN_LINE_CAPTIONS[reading.limitKey] ?? base.caption : base.caption
+  const caption = scope !== 'project' ? KNOWN_LINE_CAPTIONS[reading.limitKey] ?? base.caption : base.caption
   return rowFor({ ...base, caption, plug: reading.plug }, reading.limitEntry)
 }
 
@@ -912,7 +919,7 @@ function kitRowsOf(entries: Readonly<Record<string, ConfigEntry>>, scope: Config
   const knobs = rowsOfKeys(KIT_KNOB_KEYS, entries, (key) => {
     const known = KNOWN_CONFIG_ROWS[key]
     if (known === undefined) return undefined
-    const caption = scope === 'line' ? KNOWN_LINE_CAPTIONS[key] ?? known.caption : known.caption
+    const caption = scope !== 'project' ? KNOWN_LINE_CAPTIONS[key] ?? known.caption : known.caption
     return { ...known, caption }
   }).map((row) => withGate(row, entries[row.key], entries))
   const switches: ConfigRow[] = []
@@ -931,7 +938,7 @@ function reviewRowsOf(entries: Readonly<Record<string, ConfigEntry>>, scope: Con
   return rowsOfKeys(PROJECT_REVIEW_KEYS, entries, (key) => {
     const known = KNOWN_CONFIG_ROWS[key]
     if (known === undefined) return undefined
-    const caption = scope === 'line' ? KNOWN_LINE_CAPTIONS[key] ?? known.caption : known.caption
+    const caption = scope !== 'project' ? KNOWN_LINE_CAPTIONS[key] ?? known.caption : known.caption
     return { ...known, caption }
   }).map((row) => withGate(row, entries[row.key], entries))
 }
@@ -942,7 +949,7 @@ function reviewRowsOf(entries: Readonly<Record<string, ConfigEntry>>, scope: Con
  * so nothing a reading printed is dropped.
  */
 function leftoverRowOf(key: string, entry: ConfigEntry, scope: ConfigScope): ConfigRow {
-  if (scope === 'line') {
+  if (scope !== 'project') {
     const line = KNOWN_LINE_ROWS[key]
     if (line !== undefined) return rowFor(line, entry)
     const lineCaption = KNOWN_LINE_CAPTIONS[key]
@@ -1085,15 +1092,19 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
  * and drawing it would offer a write the tool refuses.
  * @param entries - The key to "value + layer (+ candidates, layers)" table read out of `config list --cycle`.
  */
-export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): ConfigPage {
-  const scope: ConfigScope = 'line'
+function narrowPageOf(
+  scope: 'line' | 'node',
+  entries: Readonly<Record<string, ConfigEntry>>,
+  takesLayer: (entry: ConfigEntry | undefined) => boolean,
+): ConfigPage {
   const placed = new Set<string>(LINE_COMMON_KEYS)
   const common = rowsOfKeys(LINE_COMMON_KEYS, entries, (key) => KNOWN_LINE_ROWS[key])
+    .filter((row) => scope === 'line' || takesLayer(entries[row.key]))
   /* The kit and the per-node review rows lead the fold, each under its own subhead; a key that takes
-   * the line layer but is not drawn there is a leftover, whatever block it sits under on the wide
+   * the narrow layer but is not drawn there is a leftover, whatever block it sits under on the wide
    * page. */
-  const kit = kitRowsOf(entries, scope).filter((row) => takesLineLayer(entries[row.key]))
-  const review = reviewRowsOf(entries, scope).filter((row) => takesLineLayer(entries[row.key]))
+  const kit = kitRowsOf(entries, scope).filter((row) => takesLayer(entries[row.key]))
+  const review = reviewRowsOf(entries, scope).filter((row) => takesLayer(entries[row.key]))
   for (const row of [...kit, ...review]) placed.add(row.key)
   const rows: ConfigRow[] = []
   const thresholds: ConfigRow[] = []
@@ -1110,7 +1121,7 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
         ...(reading.plug.gated ? { gate: { knob: plugin.parent } } : {}),
       }
       let limitRow: ConfigRow | null = null
-      if (!reading.plug.on || reading.limitEntry === undefined || !takesLineLayer(reading.limitEntry)) {
+      if (!reading.plug.on || reading.limitEntry === undefined || !takesLayer(reading.limitEntry)) {
         placed.add(reading.limitKey)
       } else {
         placed.add(reading.limitKey)
@@ -1122,7 +1133,7 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
       for (const extraKey of plugin.extras ?? []) {
         placed.add(extraKey)
         const extraEntry = entries[extraKey]
-        if (reading.plug.on && extraEntry !== undefined && takesLineLayer(extraEntry)) {
+        if (reading.plug.on && extraEntry !== undefined && takesLayer(extraEntry)) {
           const rawExtra = leftoverRowOf(extraKey, extraEntry, scope)
           const extraRow = reading.plug.gated ? { ...rawExtra, gate: { knob: plugin.parent } } : rawExtra
           extraRows.push(extraRow)
@@ -1138,7 +1149,7 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
         if (reading.plug.on) {
           for (const routeKey of routeKeys) {
             const routeEntry = entries[routeKey]
-            if (routeEntry === undefined || !takesLineLayer(routeEntry)) continue
+            if (routeEntry === undefined || !takesLayer(routeEntry)) continue
             const rawRoute = leftoverRowOf(routeKey, routeEntry, scope)
             const routeRow = reading.plug.gated ? { ...rawRoute, gate: { knob: plugin.parent } } : rawRoute
             extraRows.push(routeRow)
@@ -1146,13 +1157,13 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
           }
         }
       }
-      if (takesLineLayer(entries[switchKey])) {
+      if (takesLayer(entries[switchKey])) {
         kitPlugins.push({ pluginId: plugin.id, switchRow, limitRow, ...(extraRows.length > 0 ? { extraRows } : {}) })
       }
       continue
     }
     const switchKey = switchKeyOf(plugin, entries)
-    if (switchKey === null || !takesLineLayer(entries[switchKey])) continue
+    if (switchKey === null || !takesLayer(entries[switchKey])) continue
     const reading = pluginReadingOf(plugin, entries)
     if (reading === null) continue
     placed.add(reading.switchKey)
@@ -1160,7 +1171,7 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
     rows.push(switchRow)
     placed.add(reading.limitKey)
     let limitRow: ConfigRow | null = null
-    if (reading.plug.on && reading.limitEntry !== undefined && takesLineLayer(reading.limitEntry)) {
+    if (reading.plug.on && reading.limitEntry !== undefined && takesLayer(reading.limitEntry)) {
       limitRow = pluginLimitRowOf(reading, scope)
       thresholds.push(limitRow)
     }
@@ -1170,7 +1181,7 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
   }
   const leftovers: ConfigRow[] = []
   for (const [key, entry] of Object.entries(entries)) {
-    if (placed.has(key) || !takesLineLayer(entry)) continue
+    if (placed.has(key) || !takesLayer(entry)) continue
     placed.add(key)
     const row = leftoverRowOf(key, entry, scope)
     rows.push(row)
@@ -1187,7 +1198,13 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
     advanced: {
       rows,
       thresholds,
-      touched: anyOverridden([...kit, ...review, ...rows, ...thresholds], entries, scope),
+      touched: anyOverridden(
+        scope === 'line'
+          ? [...kit, ...review, ...rows, ...thresholds]
+          : [...common, ...kit, ...review, ...rows, ...thresholds],
+        entries,
+        scope,
+      ),
     },
     modules: {
       kitSwitch,
@@ -1200,13 +1217,27 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
   }
 }
 
+export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): ConfigPage {
+  return narrowPageOf('line', entries, takesLineLayer)
+}
+
 /**
- * The page in the scope handed in. One call so a caller that draws both scopes reads one signature.
- * @param scope - Which page: this project's defaults, or the chain one line sees.
- * @param entries - The table read out of `config list` (or `config list --cycle`).
+ * This node's page: only keys whose declaration accepts the `node` layer, laid out through the
+ * same module cards and plugin routing pairs as the line page.
+ */
+export function nodePageOf(entries: Readonly<Record<string, ConfigEntry>>): ConfigPage {
+  return narrowPageOf('node', entries, takesNodeLayer)
+}
+
+/**
+ * The page in the scope handed in. One call so a caller that draws all scopes reads one signature.
+ * @param scope - Which page: this project's defaults, one line's chain, or one node's chain.
+ * @param entries - The table read out of `config list` (or `--cycle` / `--node`).
  */
 export function configPageOf(scope: ConfigScope, entries: Readonly<Record<string, ConfigEntry>>): ConfigPage {
-  return scope === 'line' ? linePageOf(entries) : projectPageOf(entries)
+  if (scope === 'line') return linePageOf(entries)
+  if (scope === 'node') return nodePageOf(entries)
+  return projectPageOf(entries)
 }
 
 /**
@@ -1340,7 +1371,7 @@ export function modelHostOf(
   localHost: string = LOCAL_HOST,
   modelKey: string = 'model',
 ): string {
-  if (modelKey === 'model' && scope !== 'line') return localHost
+  if (modelKey === 'model' && scope === 'project') return localHost
   const held = configText(entries[hostKeyOfModelKey(modelKey)])
   return held.length === 0 || unstated(held) ? localHost : held
 }
@@ -1397,7 +1428,8 @@ export function routeStatedOn(
    * a layer that spoke about a different host — the layer tag is the narrowest layer that said
    * anything, not the layer that said *this*. */
   const stated = sourceOfHost(entry, host)
-  if (scope === 'line' ? stated !== 'cycle' : stated !== 'project') return false
+  const expected = scope === 'node' ? 'node' : scope === 'line' ? 'cycle' : 'project'
+  if (stated !== expected) return false
   const held = routeOfHost(entry, host, localHost)
   if (held.length === 0) return false
   /* The project page's own global rule (`overriddenOn`): an entry identical to the machine layer's is

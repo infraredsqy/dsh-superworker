@@ -36,6 +36,7 @@ import {
   projectPageOf,
   routeGroupsOf,
   routeMapOf,
+  routeStatedOn,
   routeState,
   routesOfferableFor,
   rowWords,
@@ -586,4 +587,30 @@ test('pluginEventsFor scopes events by plugin and cycle and locale tables stay s
   assert.deepEqual(pluginEventsFor(events, 'file-split', 'line', 'c1').map((e) => e.node), ['n1'])
   assert.deepEqual(pluginEventsFor(events, 'test-audit', 'project', null), [])
   assert.deepEqual(Object.keys(enWords).sort(), Object.keys(zhWords).sort())
+})
+
+test('node scope filters to node-layer keys, tracks node overrides, and resolves paired hosts', () => {
+  const entries = {
+    worktree_mode: entry('fork', 'project', { options: ['off', 'fork', 'reuse'], layers: ['project', 'global'] }),
+    model: entry({ dsh: 'zai/glm-5.4' }, 'node', { layers: ['node', 'cycle', 'project'], sources: { dsh: 'node' } }),
+    host: entry('antigravity', 'node', { layers: ['node', 'cycle', 'project'] }),
+    file_split: entry('on', 'cycle', { layers: ['node', 'cycle', 'project', 'global'] }),
+    split_host: entry('remote-a', 'node', { layers: ['node', 'cycle', 'project', 'global'] }),
+    split_model: entry({ 'remote-a': 'm1' }, 'cycle', { layers: ['node', 'cycle', 'project', 'global'], sources: { 'remote-a': 'cycle' } }),
+    split_on_offline: entry('skip', 'builtin', { options: ['skip', 'fallback', 'wait'], layers: ['node', 'cycle', 'project', 'global'] }),
+  }
+  const page = configPageOf('node', entries)
+  assert.equal(page.scope, 'node')
+  assert.deepEqual(page.common.map((row) => row.key), ['model', 'host'])
+  assert.equal(page.modules.generalRows.some((row) => row.key === 'worktree_mode'), false)
+  assert.deepEqual(
+    page.modules.kitPlugins.find((pair) => pair.pluginId === 'file-split')?.extraRows?.map((row) => row.key),
+    ['split_host', 'split_model', 'split_on_offline'],
+  )
+  assert.equal(overriddenOn(entries.split_host, 'node'), true)
+  assert.equal(overriddenOn(entries.file_split, 'node'), false)
+  assert.equal(routeStatedOn(entries.model, 'node', 'dsh', undefined, 'dsh'), true)
+  assert.equal(routeStatedOn(entries.split_model, 'node', 'remote-a', undefined, 'dsh'), false)
+  assert.equal(modelHostOf(entries, 'node', 'dsh', 'model'), 'antigravity')
+  assert.equal(modelHostOf(entries, 'node', 'dsh', 'split_model'), 'remote-a')
 })

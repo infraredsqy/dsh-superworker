@@ -67,6 +67,10 @@ export function DetailBody(props: {
   readonly onOpenNode: (nodeId: string, cycle: string) => void
   /** Read one line's own topology on the map: the line's own id. */
   readonly onTopology: (cycleId: string) => void
+  /** Nodes carrying a non-empty `.superworker/nodes/<id>/config.json` override file. */
+  readonly nodeConfigs?: ReadonlySet<string> | undefined
+  /** Jump to the map, select this node, and open its right-side Inspector. */
+  readonly onInspectNode?: ((nodeId: string) => void) | undefined
 }): React.ReactElement {
   const t = useT()
   const { project } = props
@@ -90,6 +94,8 @@ export function DetailBody(props: {
           openingNode={props.openingNode}
           onOpenNode={props.onOpenNode}
           onTopology={props.onTopology}
+          nodeConfigs={props.nodeConfigs}
+          onInspectNode={props.onInspectNode}
         />
       ))}
     </div>
@@ -112,6 +118,8 @@ function DetailSection(props: {
   readonly openingNode: string | null
   readonly onOpenNode: (nodeId: string, cycle: string) => void
   readonly onTopology: (cycleId: string) => void
+  readonly nodeConfigs?: ReadonlySet<string> | undefined
+  readonly onInspectNode?: ((nodeId: string) => void) | undefined
 }): React.ReactElement {
   const t = useT()
   const { group } = props
@@ -165,6 +173,8 @@ function DetailSection(props: {
           relayFaults={props.relayFaults}
           openingNode={props.openingNode}
           onOpenNode={props.onOpenNode}
+          hasOverride={props.nodeConfigs?.has(node.id) ?? false}
+          onInspectNode={props.onInspectNode}
         />
       ))}
     </FoldSection>
@@ -189,6 +199,8 @@ function Row(props: {
   readonly relayFaults?: Readonly<Record<string, RelayFaultReading>> | undefined
   readonly openingNode: string | null
   readonly onOpenNode: (nodeId: string, cycle: string) => void
+  readonly hasOverride: boolean
+  readonly onInspectNode?: ((nodeId: string) => void) | undefined
 }): React.ReactElement {
   const t = useT()
   const { node, at } = props
@@ -246,6 +258,31 @@ function Row(props: {
           answer at all and draw nothing. One section holds rows in several states, so the answer
           lives on the row rather than on a section head. */}
       <DepsChip node={node} />
+      {props.hasOverride ? (
+        <button
+          type="button"
+          className="superworker-detail-override"
+          title={t('config.node.override.badge')}
+          aria-label={t('config.node.override.badge')}
+          onClick={(event) => {
+            event.stopPropagation()
+            props.onInspectNode?.(node.id)
+          }}
+        />
+      ) : props.onInspectNode !== undefined ? (
+        <button
+          type="button"
+          className="superworker-mini superworker-detail-inspect"
+          aria-label={`${t('config.node.inspector.open')} ${nodeName(node)}`}
+          title={t('config.node.inspector.open')}
+          onClick={(event) => {
+            event.stopPropagation()
+            props.onInspectNode?.(node.id)
+          }}
+        >
+          {t('config.node.inspector.title')}
+        </button>
+      ) : null}
       {/* The one cell a session can be opened for is a ready one: the other rows say their own
           states and carry no action. While this cell's own open is in flight the action stands
           disabled until the write settles (settling takes the model minutes, and a second click

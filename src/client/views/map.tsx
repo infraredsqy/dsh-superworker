@@ -40,6 +40,10 @@ import type { JumpTarget } from './spark-jump.ts'
 import { cardStatusWord, momentTitle, stampOf } from '../shared/words.ts'
 import { LensControl } from '../shared/widgets.tsx'
 import type { MapStyle } from '../seams/prefs.ts'
+import type { PanelPort } from '../seams/data.ts'
+import type { Note } from '../shared/outcome.ts'
+import type { PanelHost } from './notice.tsx'
+import { NodeInspector } from './node-inspector.tsx'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
 const FALLBACK: Size = { w: 1280, h: 720 }
@@ -117,7 +121,7 @@ const PAIR_SLOP = 8
  * belongs to that layer, not to the page under it — the list scrolls its rows and the camera stays
  * where it was.
  */
-const OWN_LAYER = '.superworker-tools, .superworker-lens, .superworker-readout'
+const OWN_LAYER = '.superworker-tools, .superworker-lens, .superworker-readout, .superworker-inspector'
 
 function onOwnLayer(target: EventTarget | null): boolean {
   const element = target as Element | null
@@ -178,6 +182,12 @@ export function MapBody(props: {
    * ask lands through the scope alone.
    */
   readonly focusJump: JumpTarget | null
+  readonly nodeConfigs?: ReadonlySet<string> | undefined
+  readonly port?: PanelPort | undefined
+  readonly sessionId?: string | undefined
+  readonly workspaceRoot?: string | undefined
+  readonly host?: PanelHost | undefined
+  readonly onNote?: React.Dispatch<React.SetStateAction<Note | null>> | undefined
 }): React.ReactElement {
   const t = useT()
   const field = React.useRef<HTMLDivElement | null>(null)
@@ -220,6 +230,7 @@ export function MapBody(props: {
    * ground a reader pressed is a deliberate "nobody", and nothing takes it back on their behalf. */
   const [focusId, setFocusId] = React.useState<string | null>(null)
   const [setDown, setSetDown] = React.useState(false)
+  const [inspectorOpen, setInspectorOpen] = React.useState(false)
   /* Whether the lens control's list stands open. One at a time and never remembered: it is a pick,
    * not a place — the reader opens it, answers, and it is gone. */
   const [lensOpen, setLensOpen] = React.useState(false)
@@ -303,6 +314,7 @@ export function MapBody(props: {
     setSetDown(false)
     setFocusId(asked.id)
     setMode('focus')
+    if (asked.inspect === true) setInspectorOpen(true)
     if (drawn.some((node) => node.id === asked.id)) return
     /* A cell gone from the record draws nowhere at any lens: the flip is for a real cell the lens
      * filtered away, not for a stale id. */
@@ -876,7 +888,9 @@ export function MapBody(props: {
    * read at all: the dot tier is the drawing with every word gone, and a plate of text would bring
    * one back. No focused card, no plate. */
   const focusNode = focusId === null || props.project === null ? null : (props.project.nodeById[focusId] ?? null)
-  const readoutShown = focusNode !== null && lod !== 'dot'
+  const canInspect = focusNode !== null && props.port !== undefined && props.sessionId !== undefined && props.sessionId.length > 0 && props.onNote !== undefined
+  const inspectorShown = canInspect && inspectorOpen
+  const readoutShown = focusNode !== null && lod !== 'dot' && !inspectorShown
   /* The drawn wires, each saying what its far end is doing: a running target in the running ink,
    * an unstarted one in the promised dash, and — by the classifier's own order — never both. */
   const wires = edges
@@ -1020,6 +1034,7 @@ export function MapBody(props: {
                   focused={node.id === focusId}
                   held={node.id === holdId}
                   launched={node.id === launchId}
+                  hasOverride={props.nodeConfigs?.has(node.id) ?? false}
                   go={props.go}
                   at={project.at}
                   t={t}
@@ -1113,6 +1128,21 @@ export function MapBody(props: {
           </button>
         </div>
 
+        {canInspect && focusNode !== null ? (
+          <NodeInspector
+            port={props.port!}
+            sessionId={props.sessionId!}
+            workspaceRoot={props.workspaceRoot ?? ''}
+            host={props.host}
+            node={focusNode}
+            hasOverride={props.nodeConfigs?.has(focusNode.id) ?? false}
+            open={inspectorOpen}
+            onToggle={() => setInspectorOpen((value) => !value)}
+            onRefresh={props.onRefresh}
+            onNote={props.onNote!}
+          />
+        ) : null}
+
         <div className="superworker-readout" hidden={!readoutShown} aria-live="polite">
           {readoutShown && focusNode !== null ? (
             <>
@@ -1171,6 +1201,8 @@ function Card(props: {
   readonly held: boolean
   /** The hold just closed on this card: a brief completion pulse rides out as the session opens. */
   readonly launched: boolean
+  /** True only when `.superworker/nodes/<id>/config.json` holds a real non-empty override. */
+  readonly hasOverride: boolean
   readonly go: NodeGo | null
   /** The moment the reading was taken: every stamp on this page is read against it. */
   readonly at: Date
@@ -1261,6 +1293,13 @@ function Card(props: {
         <StateMark node={node} at={props.at} dead={props.dead} />
       </span>
       <span className="superworker-mtitle">{nodeName(node)}</span>
+      {props.hasOverride ? (
+        <span
+          className="superworker-mnode-override"
+          title={t('config.node.override.badge')}
+          aria-label={t('config.node.override.badge')}
+        />
+      ) : null}
       <span className="superworker-mmeta">
         {/* The owners tag carries the pointer's hand here: resting on it holds the spotlight on the
             line it names, a press on it picks that line — the same answer the lens list's row gives.

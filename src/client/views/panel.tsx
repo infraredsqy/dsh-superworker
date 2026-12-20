@@ -21,7 +21,7 @@
  */
 import * as React from 'react'
 import type { InstructionReading } from '../../model/index.ts'
-import { everySourceIs } from '../../model/index.ts'
+import { everySourceIs, ownersOf } from '../../model/index.ts'
 import type { PrefField, PrefsSource, ViewId } from '../seams/prefs.ts'
 import { DEFAULT_SOURCE, PANEL_PREF_FIELDS, disabledViewsOf } from '../seams/prefs.ts'
 import { VIEW_MEMORY_DEFAULTS, readViewMemory, rememberView } from '../seams/view-memory.ts'
@@ -191,7 +191,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     tab,
   })
   const {
-    load, reading, pageSpace, project, overview, stage, stranded, relayFaults,
+    load, reading, pageSpace, project, overview, stage, stranded, relayFaults, nodeConfigs,
     notes, birthplaces, setPickedLeg, now, refresh,
   } = frame
 
@@ -465,6 +465,15 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     openOnMap({ kind: 'cycle', id: cycleId })
   }, [openOnMap])
 
+  const openInspectorNode = React.useCallback((nodeId: string): void => {
+    openOnMap({ kind: 'node', id: nodeId, inspect: true })
+  }, [openOnMap])
+
+  const configNodes = React.useMemo(
+    () => (project === null ? [] : project.nodes.map((node) => ({ id: node.id, ...(node.title !== undefined ? { title: node.title } : {}), owners: ownersOf(node) }))),
+    [project],
+  )
+
   /* Whether this screen has anything to say. Picking "ungrouped" while this session has a home
    * means that pane has no record under it; none of the five sources listed means this workspace
    * has no such record; listed but none parseable means unreadable. Each is one sentence in place
@@ -515,6 +524,9 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
       includeGlobal={props.includeGlobalSettings === true}
       prefs={props.prefs}
       host={host}
+      nodeConfigs={configAlone ? undefined : nodeConfigs}
+      nodes={configAlone ? [] : configNodes}
+      onInspectNode={openInspectorNode}
     />
   )
 
@@ -652,6 +664,13 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             onConsultUnassigned={consultUnassigned}
             onTopology={openTopology}
             jump={jump}
+            nodeConfigs={nodeConfigs}
+            onInspectNode={openInspectorNode}
+            port={port}
+            sessionId={sessionId ?? ''}
+            workspaceRoot={workspaceRoot}
+            host={host}
+            onNote={setNote}
           />
 
           <NotesPane

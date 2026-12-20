@@ -17,9 +17,9 @@
  */
 import type { ProjectReading } from '../../model/index.ts'
 
-/** What a press asks the overview to read: one cell, or one line. */
+/** What a press asks the overview to read: one cell (optionally opening its Inspector), or one line. */
 export type JumpTarget =
-  | { readonly kind: 'node'; readonly id: string }
+  | { readonly kind: 'node'; readonly id: string; readonly inspect?: true }
   | { readonly kind: 'cycle'; readonly id: string }
 
 /** Which of the two the association names in this record; `null` when it names neither. */
