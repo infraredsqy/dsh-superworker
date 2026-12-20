@@ -249,7 +249,12 @@ describe('planning: when to stop', () => {
     await superworker.ledger.cycles.attach('c1', [slips.id, next.id]);
     await superworker.ledger.cycles.hold('c1', slips.id);
     await superworker.config.set('when_shelved', 'continue', { project: true });
-    putSignal(root, 'c1', slips.id, 'failed', 'it broke');
+    putSignal(root, 'c1', slips.id, { status: 'failed', summary: 'it broke', outputs: {} });
+    /* The dropped ticket read back: the miss the inherited continue answers really is a failed close. */
+    const ticket = JSON.parse(
+      readFileSync(join(root, '.superworker', 'signals', 'c1', `${slips.id}.json`), 'utf8'),
+    ) as { status: string };
+    expect(ticket.status).toBe('failed');
     const plan = await open(root).conductor.next({ after: slips.id });
     expect(actionOf(plan)).toBe('open_node');
     if (plan.action !== 'open_node') return;
@@ -318,12 +323,16 @@ describe('planning: when to stop', () => {
      * judged. A cell that owed nothing to this close would sit ready anyway. */
     const round = await superworker.ledger.dag.add({ title: 'the gate', mode: 'checkpoint' });
     const sibling = await superworker.ledger.dag.add({ title: 'the sibling' });
-    await superworker.ledger.dag.add({ title: 'behind the gate', dependencies: [round.id] });
+    const behind = await superworker.ledger.dag.add({ title: 'behind the gate', depends_on: [round.id] });
     await superworker.ledger.cycles.create({ id: 'c1' });
     await superworker.ledger.cycles.setPolicy('c1', 'parallel', 2);
     /* The gate and one other cell in hand: one slot sits open while the gate closes. */
     await superworker.ledger.cycles.hold('c1', round.id);
     await superworker.ledger.cycles.hold('c1', sibling.id);
+    /* The wiring the scene stands on, read back where it is laid: the edge behind the gate is real,
+     * and the dependent sits out of the ready set while the gate is still in hand. */
+    expect((await superworker.ledger.dag.info(behind.id)).depends_on.map((edge) => edge.id)).toEqual([round.id]);
+    expect((await superworker.ledger.dag.list({ ready: true })).map((row) => row.id)).not.toContain(behind.id);
     putSignal(root, 'c1', round.id, { summary: 'done', outputs: {} });
     const stopped = await open(root).conductor.next({ after: round.id });
     expect(actionOf(stopped)).toBe('stop_pipeline');
