@@ -1226,8 +1226,10 @@
   --superworker-map-merge: #4876ac;
   --superworker-map-finish: #148375;
   /* The flowing rim's sweep colour, laid over running cards and travelling glints
-   * alike. */
-  --superworker-map-flow-shine: #ffffff75;
+   * alike. The light palette wears the running hue itself: a white sheen is
+   * invisible on the pale field, so the sweep takes the hue of the state it marks;
+   * the dark field is dark enough for white to read as light. */
+  --superworker-map-flow-shine: #245ec799;
   /* The wash strength the running state mixes its own ink at, and how far its halo
    * reaches from the card. */
   --superworker-map-flow-wash: 9%;

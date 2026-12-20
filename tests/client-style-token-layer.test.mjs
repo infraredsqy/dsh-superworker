@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { colorOf, inkOnGround, palettesOf, parseRules, resolveVars } from '../tools/lib/palette.mjs'
 import { sheetSource } from '../tools/lib/sheet-source.mjs'
 import { SHEETS } from '../tools/lib/sheets.mjs'
+import { TOKEN_LEVEL_CUTOFFS } from '../src/client/shared/token-weights.ts'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const sheetText = (name) => sheetSource(repoRoot, name)
@@ -112,4 +113,19 @@ test('the shared flow parameters have one source in the layer, and the wash spea
 test('the card corner is the one radius the panel states of its own, at the user-set size', () => {
   const stated = paletteRules.flatMap((rule) => rule.declarations).filter(([property]) => property === '--superworker-map-card-radius')
   assert.deepEqual(stated.map(([, value]) => value), ['14px'], 'the radius is stated once, on the light side, at 14px')
+})
+
+test('the token bar\'s level ticks sit at the weight table\'s cutoffs, in both sheets', () => {
+  /* The cutoffs live in the weight table (`shared/token-weights.ts`); the tick positions the two
+   * token bars draw come from the shared control fragment. Either side moving alone is the drift
+   * this tie refuses: a changed cut must reach the sheets or the test goes red. */
+  const cuts = TOKEN_LEVEL_CUTOFFS.map(({ maxPct }) => `${maxPct}%`)
+  for (const name of ['config.css', 'settings-section.css']) {
+    const text = sheetText(name)
+    cuts.forEach((left, i) => {
+      const ticks = [...text.matchAll(new RegExp(`\\.is-t${i + 1}\\s*\\{\\s*left:\\s*${left}\\s*;`, 'gu'))]
+      assert.equal(ticks.length, 1, `${name} draws the level-${i + 1} tick exactly once, at ${left}`)
+    })
+    assert.ok(!/\.is-t5\s*\{/u.test(text), `${name} draws no tick past the table's last cutoff`)
+  }
 })

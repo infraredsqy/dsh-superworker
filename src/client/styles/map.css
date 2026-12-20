@@ -795,6 +795,9 @@
   max-height: 40%;
   overflow: auto;
   overscroll-behavior: contain;
+  /* The field holds touch for the drawing, but this plate is a scroller of its own: it keeps the
+   * vertical pan, the same answer the lens list wears. */
+  touch-action: pan-y;
   padding: 9px 11px;
   border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-2);
@@ -927,6 +930,9 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  /* A scroller standing inside the field's touch hold keeps its own vertical pan, like the
+   * readout plate beside it. */
+  touch-action: pan-y;
   padding: 8px 12px 12px;
   border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
