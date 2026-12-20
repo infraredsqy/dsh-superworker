@@ -1,12 +1,26 @@
+import { readFile } from 'node:fs/promises';
 import { nowSeconds } from '../clock.ts';
 import { envModel } from '../env.ts';
-import { RecordError, isRecordError } from '../errors.ts';
+import { RecordError } from '../errors.ts';
 import { discardNodeArtifacts } from '../dag.ts';
 import type { Executor, OpenedSession } from '../executor.ts';
-import { isExistingPath, isFileThere, messageOf, tryUnlinkWithRetry } from '../fs-helpers.ts';
+import {
+  errorCodeOf,
+  isExistingPath,
+  isFileThere,
+  messageOf,
+  tryUnlinkWithRetry,
+  unlinkWithRetry,
+} from '../fs-helpers.ts';
 import { readGraphSnapshot, readNodeTable, resolveNodeKey } from '../graph.ts';
 import { assertLedgerInitialized } from '../initledger.ts';
-import { atomicWriteBytes, exclusiveCreateBytes, recordTransaction, textBytes } from '../jsonio.ts';
+import {
+  atomicWriteBytes,
+  exclusiveCreateBytes,
+  recordTransaction,
+  textBytes,
+  utf8Text,
+} from '../jsonio.ts';
 import { withLedgerLock } from '../ledgerlock.ts';
 import { dispatchingMarkerPath, signalPath, startedMarkerPath } from '../paths.ts';
 import type { RecordPaths } from '../paths.ts';
@@ -14,19 +28,8 @@ import { materialOf, pinSlots, planNext, settleClose, settleGate, short } from '
 import type { CellMaterial } from '../planner.ts';
 import type { ConductorTarget } from '../plan-types.ts';
 import type { PrepareOptions } from '../prepare.ts';
-import { createContext, warnLine } from '../plugins/context.ts';
+import { createContext } from '../plugins/context.ts';
 import { collectOffers } from '../plugins/host.ts';
-import { applyInsertion } from '../plugins/insertion.ts';
-import { declaredKnobSpecs } from '../plugins/tables.ts';
-import { dismissPluginEvent, recordPluginEvent } from '../plugin-events.ts';
-import type { PluginEventInput } from '../plugin-events.ts';
-import { recordRelayFault } from '../relay-faults.ts';
-import {
-  offlineFallbackLine,
-  offlineSkipLine,
-  resolveInsertRoute,
-  type InsertRouteOverrides,
-} from '../plugins/routing.ts';
 import { pluginAssemblyOf, type PluginAssembly } from '../plugins/assembly.ts';
 import type {
   NormalizedOffer,
@@ -57,6 +60,41 @@ import type {
 } from '../conductor.ts';
 import type { DagNamespace, CyclesNamespace } from '../ledger.ts';
 import { setWarnings } from './warnings.ts';
+import { createSeamLanding } from './seam.ts';
+import { createFaultObserver } from './observe.ts';
+
+/**
+ * Whether a pid names a process this machine still has: signal 0 asks existence, not permission —
+ * a process that answers at all (even one this one may not signal) keeps its claim.
+ */
+function holderAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return errorCodeOf(error) !== 'ESRCH';
+  }
+}
+
+/**
+ * Whether a `dispatching` placeholder names a holder still able to finish its claim. The first
+ * word of the content is the holder's pid (`claimDispatch`'s own landing): a pid this machine no
+ * longer finds is a dispatcher that died between winning the placeholder and landing its claim,
+ * and content without a readable pid has no one a liveness probe could clear — both read as a
+ * leftover a person would have had to delete by hand. A read failure decides the same way: a
+ * placeholder nobody can read cannot prove a holder either.
+ */
+async function placeholderHolderGone(file: string): Promise<boolean> {
+  let text: string;
+  try {
+    text = utf8Text(await readFile(file));
+  } catch {
+    return true;
+  }
+  const pid = Number.parseInt(text.trim().split(/\s+/u)[0] ?? '', 10);
+  if (!Number.isInteger(pid) || pid <= 0) return true;
+  return !holderAlive(pid);
+}
 
 /**
  * The scene one plugin context is built on: the line and the node it stands on (both absent for a
@@ -170,6 +208,9 @@ export interface ConductorContext {
    *
    * `onInserted` is the caller's count: it is called the moment `dag.add` lands the node, because a node on
    * the graph is an insertion even when the rest of that landing fails, so the drain gate must see it.
+   *
+   * The landing itself is the seam module's one reading (`conductor/seam.ts`, with the degradation-event
+   * writes beside it); the context only wires it into the settle's orchestration.
    */
   landOffers(
     cycleId: string,
@@ -266,6 +307,11 @@ export function createConductorContext(
   cycles: CyclesNamespace,
 ): ConductorContext {
   const chainOptions = { homeDir: options.homeDir };
+  // The two families the orchestration calls into: the seam landing (offers become graph work)
+  // and the observability writes (advance failures become machine-local slots). Their homes are
+  // `conductor/seam.ts` and `conductor/observe.ts`; the context only wires them.
+  const { landOffers } = createSeamLanding({ root, dag, cycles, options });
+  const { noteDispatchFault } = createFaultObserver(root, options.drivingHost);
 
   async function resolveCycle(targetCycle: string | undefined): Promise<CycleRecord> {
     const ledger = await readStateLedger(paths);
@@ -338,7 +384,17 @@ export function createConductorContext(
       // read outside the lock said. Nothing else writes these two names, so inside the lock the
       // exclusive creation below cannot lose a race; the EEXIST reading stays for the disk's own
       // verdict all the same.
-      if (isFileThere(marker) || isFileThere(placeholder)) return false;
+      if (isFileThere(marker)) return false;
+      if (isFileThere(placeholder)) {
+        // A placeholder whose holder died before its claim landed is not an occupied cell: the
+        // file names the pid that wrote it, and a pid this machine no longer finds is a dead
+        // holder — the placeholder is taken back here, so the cell returns to dispatchable
+        // without a hand-deleted file. A holder that answers is a dispatch opening right now:
+        // `already_open`, as ever. (The ledger lock itself has no such liveness read; this
+        // liveness check is the placeholder's own.)
+        if (!(await placeholderHolderGone(placeholder))) return false;
+        await unlinkWithRetry(placeholder);
+      }
       try {
         await exclusiveCreateBytes(placeholder, textBytes(`${process.pid} dispatching ${nowSeconds()}\n`));
       } catch (error) {
@@ -435,153 +491,6 @@ export function createConductorContext(
       ...(assembly === undefined ? {} : { assembly }),
       ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
     };
-  }
-
-  async function landOffers(
-    cycleId: string,
-    offers: readonly NormalizedOffer[],
-    anchors: { readonly closed: string | readonly string[] | null; readonly target: string | null },
-    ctx: PluginContext,
-    folders: readonly PluginFolder[],
-    warnings: string[],
-    onInserted: () => void,
-  ): Promise<void> {
-    // One merged knob table and one folder map for the whole landing: each offer's route question is
-    // answered off the same picture, and a plugin that states no routing trio lands as it always has.
-    const declaredKnobs = declaredKnobSpecs(folders);
-    const byName = new Map(folders.map((folder) => [folder.name, folder] as const));
-    for (const offer of offers) {
-      const landed: string[] = [];
-      try {
-        // The route question first, the landing second: a skip answers before anything touches the
-        // graph, a fallback rewrites the route, and both leave one recognizable line on the round's
-        // warnings — the observation is data on the returned record, never a fault of the plugin.
-        const folder = byName.get(offer.plugin);
-        let route: InsertRouteOverrides | undefined;
-        // Whether this round degraded (a skip answered, or a fallback rewrote the route): a
-        // degraded round wrote its event slot and must not wash it; a clean trigger washes the
-        // slot instead, so a slot says "the last trigger degraded" and lives until the same
-        // plugin lands cleanly in this cycle again.
-        let degraded = false;
-        if (folder !== undefined) {
-          const verdict = await resolveInsertRoute({
-            root,
-            cycleId,
-            folder,
-            ctx,
-            declaredKnobs,
-            homeDir: options.homeDir,
-            ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
-            ...(options.preflightHost === undefined ? {} : { probe: options.preflightHost }),
-            warnings,
-          });
-          if (verdict.kind === 'skip') {
-            warnings.push(offlineSkipLine(offer.plugin, verdict));
-            await notePluginEvent({
-              kind: 'skipped',
-              cycle: cycleId,
-              plugin: offer.plugin,
-              targetHost: verdict.target,
-              node: eventNodeOf(anchors),
-            });
-            continue;
-          }
-          if (verdict.kind === 'fallback') {
-            warnings.push(offlineFallbackLine(offer.plugin, verdict));
-            degraded = true;
-            await notePluginEvent({
-              kind: 'fallback',
-              cycle: cycleId,
-              plugin: offer.plugin,
-              targetHost: verdict.target,
-              ...(verdict.route.host === undefined ? {} : { actualHost: verdict.route.host }),
-              node: eventNodeOf(anchors),
-            });
-          }
-          if (verdict.kind === 'apply' || verdict.kind === 'fallback') route = verdict.route;
-        }
-        const applied = await applyInsertion(root, dag, offer, anchors.closed, anchors.target, {
-          onAdded: (id) => {
-            onInserted();
-            landed.push(id);
-          },
-          ...(route === undefined ? {} : { route }),
-        });
-        await cycles.attach(cycleId, applied.nodeId);
-        if (!degraded) await washPluginEvent(cycleId, offer.plugin);
-      } catch (error) {
-        // The aftermath of a half-landed insertion: the node is on the graph but uncolored, so the catch
-        // colors it in anyway — a landed node belongs to the line, never to nobody (uncolored, the
-        // subgraph would read finished and the same round would read the milestone over work nobody owns).
-        // The plugin's failure itself still folds to a WARNING line. The recovery coloring is
-        // tolerance too: each attach fails into its own WARNING line and never replaces the plugin
-        // error this round is already reporting — a recovery that threw over it would abort the
-        // whole settle round the plugin's failure was folded into.
-        for (const id of landed) {
-          try {
-            await cycles.attach(cycleId, id);
-          } catch (attachError) {
-            warnings.push(
-              `WARNING: coloring landed node ${short(id)} into cycle "${cycleId}" failed: ${messageOf(attachError)}`,
-            );
-          }
-        }
-        warnings.push(warnLine(offer.plugin, 'failed', error));
-      }
-    }
-  }
-
-  /**
-   * The degradation-event write as the landing rides it: a refusal of the machine-local slot is
-   * never the settle's own error — the recognizable WARNING line is the round's account, and the
-   * slot is bounded observability beside it.
-   */
-  async function notePluginEvent(input: PluginEventInput): Promise<void> {
-    try {
-      await recordPluginEvent(root, input);
-    } catch {
-      // The slot is bounded, machine-local observability; a write refusal here must not abort
-      // the settle round it merely observes.
-    }
-  }
-
-  /** The slot wash a clean trigger rides, under the same never-throwing reading. */
-  async function washPluginEvent(cycleId: string, plugin: string): Promise<void> {
-    try {
-      await dismissPluginEvent(root, cycleId, plugin);
-    } catch {
-      // A slot that cannot be washed now is washed by the next clean trigger or a consumer's dismiss.
-    }
-  }
-
-  /**
-   * The node whose close asked one offer, as the event's `node` cell names it: the close seam's
-   * single closed node, or — the drain seam hangs its insertions behind every sink — the first
-   * sink in the reading's order.
-   */
-  function eventNodeOf(anchors: { readonly closed: string | readonly string[] | null }): string {
-    if (typeof anchors.closed === 'string') return anchors.closed;
-    return anchors.closed?.[0] ?? '';
-  }
-
-  /**
-   * The core's own relay-fault write on an advance dispatch failure: whichever host drives this
-   * process, the failure of one cell's opening lands in that node's slot with the core's one
-   * source word, and the writer flattens and truncates the detail before it lands.
-   */
-  async function noteDispatchFault(cycleId: string, nodeId: string, error: unknown): Promise<void> {
-    try {
-      await recordRelayFault(root, {
-        node: nodeId,
-        cycle: cycleId,
-        code: isRecordError(error) ? error.code : 'dispatch-failed',
-        detail: messageOf(error),
-        source: 'advance',
-        ...(options.drivingHost === undefined ? {} : { host: options.drivingHost }),
-      });
-    } catch {
-      // Machine-local observability beside the receipt's own failures list; never a throw into the wave.
-    }
   }
 
   const settleNode = async (

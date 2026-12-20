@@ -841,9 +841,12 @@ export async function specsFor(
  * Validate a map of node-layer config entries against the merged knob registry (`specs`) and return
  * the normalized values ready to write to `.superworker/nodes/<id>/config.json`. Throws `RecordError`
  * (`unknown_key`, `layer_not_allowed`, `invalid_value`) on any invalid entry, matching `config.set`.
+ * `location` is the file the refusal names — the caller says where these entries are bound (the node
+ * config a batch row would land, or the project layer a verb writes), so an error never points at a
+ * file the entries have nothing to do with.
  */
 export function validateNodeConfigEntries(
-  configJsonPath: string,
+  location: string,
   raw: Readonly<Record<string, unknown>>,
   specs: Readonly<Record<string, KnobSpec>>,
   rowAt?: number,
@@ -852,17 +855,17 @@ export function validateNodeConfigEntries(
   for (const [key, value] of Object.entries(raw)) {
     const spec = knobOf(specs, key);
     if (spec === undefined) {
-      const err = unknownKeyRefusal(configJsonPath, key, specs);
+      const err = unknownKeyRefusal(location, key, specs);
       throw rowAt === undefined ? err : new RecordError(err.code, err.path, `row ${rowAt}: ${err.message}`);
     }
     if (!acceptedLayers(spec).includes('node')) {
-      const err = layerNotAllowedRefusal(configJsonPath, key, spec, 'node', 'nothing was written');
+      const err = layerNotAllowedRefusal(location, key, spec, 'node', 'nothing was written');
       throw rowAt === undefined ? err : new RecordError(err.code, err.path, `row ${rowAt}: ${err.message}`);
     }
     const stored = parseKnobValue(spec, value);
     if (stored === null) {
       const msg = refuseMessage(key, spec, value);
-      throw new RecordError('invalid_value', configJsonPath, rowAt === undefined ? msg : `row ${rowAt}: ${msg}`);
+      throw new RecordError('invalid_value', location, rowAt === undefined ? msg : `row ${rowAt}: ${msg}`);
     }
     out[key] = stored;
   }

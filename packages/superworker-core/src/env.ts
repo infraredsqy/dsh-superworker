@@ -18,7 +18,8 @@ import { join } from 'node:path';
  * - `SUPERWORKER_PLUGINS_DIR` — the folder one plugin per sub-folder is read from; whitespace is cut off,
  *   a value opening with `~` is expanded to this machine's home (`~` alone is the home itself),
  *   and an empty value means the default `<root>/plugins`.
- * - `DSH_CONDUCT_SPAWN_DRY_RUN` — the drill switch: anything but `''`, `0`, `false`, `False` is on.
+ * - `DSH_CONDUCT_SPAWN_DRY_RUN` — the drill switch: read like every other switch (trimmed first, a
+ *   blank value is no value at all), then anything but `0`, `false`, `False` is on.
  * - `DSH_CONDUCT_MODEL` — the model route this machine hands the sessions it opens (`provider/model`);
  *   a per-call name wins over it, and a line's own `model` policy wins over both.
  * - `DSH_SESSION_ID` — the session id of this process itself: a node registered here notes the
@@ -105,8 +106,11 @@ export function envPluginsDir(): string | undefined {
 
 /** `DSH_CONDUCT_SPAWN_DRY_RUN`: whether this dispatch is a drill (the switch's own truthiness rule). */
 export function envSpawnDryRun(): boolean {
-  const raw = process.env[DSH_CONDUCT_SPAWN_DRY_RUN];
-  return raw !== undefined && !DRY_RUN_OFF.includes(raw);
+  // The same reading every switch takes (`switched` — trimmed, a blank value is no value at all),
+  // then the off words: an outer script injecting the switch with surrounding whitespace no longer
+  // turns a plain run into a drill.
+  const stated = switched(DSH_CONDUCT_SPAWN_DRY_RUN);
+  return stated !== undefined && !DRY_RUN_OFF.includes(stated);
 }
 
 /**

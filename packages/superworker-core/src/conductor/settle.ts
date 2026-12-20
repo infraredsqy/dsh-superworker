@@ -1,28 +1,12 @@
 import { planNext } from '../planner.ts';
 import { settleClose } from '../planner.ts';
 import { collectOffers } from '../plugins/host.ts';
-import { clearRelayFault } from '../relay-faults.ts';
-import { messageOf } from '../fs-helpers.ts';
-import { short } from '../graph.ts';
+import { washRelayFault } from '../relay-faults.ts';
 import type { ConductorNamespace } from '../conductor.ts';
 import type { ConductorContext } from './context.ts';
 import { setWarnings, warningsOf } from './warnings.ts';
 
 type SettleVerbs = Pick<ConductorNamespace, 'settle' | 'settlePreview' | 'close'>;
-
-/**
- * The relay-fault wash a settled node rides, never throwing over a settle that already landed: the
- * slot is machine-local observability beside the returned record, so a wash the disk refuses (a
- * brief Windows standoff past the retry cadence) stays put — one WARNING line on the record the
- * caller reads, and the next clean trigger of the same node washes it.
- */
-async function washRelayFault(root: string, nodeId: string, warnings: string[]): Promise<void> {
-  try {
-    await clearRelayFault(root, nodeId);
-  } catch (error) {
-    warnings.push(`WARNING: relay fault clear for ${short(nodeId)} failed: ${messageOf(error)}`);
-  }
-}
 
 /** The settlement verbs: `settle` (one node's end), `settlePreview` (its rehearsal) and `close` (settle then the applier's steps with no session). */
 export function conductorSettleVerbs(ctx: ConductorContext): SettleVerbs {

@@ -1,10 +1,10 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { nowSeconds } from './clock';
-import { isFileThere, isJsonObject, unlinkWithRetry } from './fs-helpers';
-import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
-import { withLedgerLock } from './ledgerlock';
+import { isJsonObject } from './fs-helpers';
 import { pluginEventPath, recordPaths } from './paths';
+import { clearSlot, readSlotDir, recordSlot } from './slot-store';
+import type { SlotRecord } from './slot-store';
 import type { SecondsTimestamp } from './types';
 
 /**
@@ -12,7 +12,9 @@ import type { SecondsTimestamp } from './types';
  * `<record>/meta/plugin-events/<cycle>/<plugin>.json` that records the last time a plugin's
  * insert was skipped or fell back because its routed host answered no preflight. One slot per
  * pair, overwritten in place — never appended to — so repeated events only grow `count` and
- * refresh `at`, and the store stays bounded no matter how often a line closes.
+ * refresh `at`, and the store stays bounded no matter how often a line closes. This module keeps
+ * the record's shape and its parse; the disk protocol — lock, read → count+1 → atomic write,
+ * fast-path clear, skip-corrupted enumeration — is the slot store's one reading (`slot-store.ts`).
  *
  * A degradation is not a dispatch fault: it never enters `meta/relay-faults/`. It rides its own
  * store so a notification consumer later has a clean data plane, and the fields are closed —
@@ -87,23 +89,22 @@ function parseEvent(raw: unknown): PluginEventRecord | null {
   };
 }
 
+/** The slot record view the shared write primitive grows: the event's own counter. */
+type EventSlot = PluginEventRecord & SlotRecord;
+
 /**
  * Overwrite the (cycle, plugin) slot with the latest degradation, incrementing `count` and
- * refreshing `at`; the kind may change between events, the slot is the same one either way.
+ * refreshing `at`; the kind may change between events, the slot is the same one either way. The
+ * ledger lock, the counter read and the atomic landing are the slot store's one protocol.
  */
 export async function recordPluginEvent(projectRoot: string, input: PluginEventInput): Promise<PluginEventRecord> {
   const paths = recordPaths(projectRoot);
   const file = pluginEventPath(paths, input.cycle, input.plugin);
-  return withLedgerLock(paths, async () => {
-    let prevCount = 0;
-    try {
-      const read = await readJsonFile(file);
-      const existing = read.kind === 'present' ? parseEvent(read.value) : null;
-      if (existing !== null) prevCount = existing.count;
-    } catch {
-      // Unreadable or missing previous event resets the counter cleanly.
-    }
-    const next: PluginEventRecord = {
+  return recordSlot<EventSlot>(
+    paths,
+    file,
+    parseEvent,
+    (previousCount) => ({
       v: EVENT_VERSION,
       kind: input.kind,
       cycle: input.cycle,
@@ -114,32 +115,28 @@ export async function recordPluginEvent(projectRoot: string, input: PluginEventI
         : {}),
       reason: 'host_offline',
       node: input.node,
-      count: prevCount + 1,
+      count: previousCount + 1,
       at: nowSeconds(),
-    };
-    await atomicWriteJson(file, next, jsonOptionsForRecord(file));
-    return next;
-  });
+    }),
+  );
 }
 
 /**
  * Wash out one (cycle, plugin) slot — the auto-clear a clean trigger rides and the explicit
- * dismiss primitive a consumer calls. Fast-paths when no slot exists so a clean round takes no
- * ledger lock. The removal is the foundation's own (`unlinkWithRetry`): a brief Windows standoff
- * (EPERM/EBUSY) backs off and retries instead of throwing over a slot that is gone a moment later.
+ * dismiss primitive a consumer calls. The fast path and the locked removal are the slot store's
+ * clear (`clearSlot`): a clean round takes no ledger lock, and the removal is the foundation's
+ * own retry protocol.
  */
 export async function dismissPluginEvent(projectRoot: string, cycleId: string, plugin: string): Promise<void> {
   const paths = recordPaths(projectRoot);
-  const file = pluginEventPath(paths, cycleId, plugin);
-  if (!isFileThere(file)) return;
-  await withLedgerLock(paths, async () => {
-    await unlinkWithRetry(file);
-  });
+  await clearSlot(paths, pluginEventPath(paths, cycleId, plugin));
 }
 
 /**
  * Read every valid degradation-event slot under `<record>/meta/plugin-events/`, sorted by cycle
- * then plugin. Missing directories or corrupted individual files are skipped silently.
+ * then plugin. Missing directories or corrupted individual files are skipped silently. The
+ * per-cycle directory reading is the slot store's enumeration; this loop is only the store's
+ * second axis (one directory of slots per cycle).
  */
 export async function readPluginEvents(projectRoot: string): Promise<PluginEventRecord[]> {
   const paths = recordPaths(projectRoot);
@@ -151,25 +148,9 @@ export async function readPluginEvents(projectRoot: string): Promise<PluginEvent
   }
   const out: PluginEventRecord[] = [];
   for (const cycle of cycles) {
-    let plugins: string[];
-    try {
-      plugins = (await readdir(join(paths.pluginEventsDir, cycle))).sort();
-    } catch {
-      // One unreadable cycle directory never breaks the reading of the rest.
-      continue;
-    }
-    for (const name of plugins) {
-      if (!name.endsWith(EVENT_SUFFIX)) continue;
-      const plugin = name.slice(0, -EVENT_SUFFIX.length);
-      if (plugin === '') continue;
-      try {
-        const read = await readJsonFile(pluginEventPath(paths, cycle, plugin));
-        const parsed = read.kind === 'present' ? parseEvent(read.value) : null;
-        if (parsed !== null) out.push(parsed);
-      } catch {
-        // One corrupted event file never breaks the reading of the rest.
-      }
-    }
+    // One unreadable cycle directory reads as empty (`readSlotDir`), never breaks the rest.
+    const events = await readSlotDir(join(paths.pluginEventsDir, cycle), EVENT_SUFFIX, parseEvent);
+    out.push(...events);
   }
   return out;
 }

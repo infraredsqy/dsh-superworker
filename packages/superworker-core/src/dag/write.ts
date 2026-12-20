@@ -15,14 +15,7 @@ import type {
 import { nodeDir, sessionNotePath } from '../paths.ts';
 import type { MicroTimestamp, NodeRecord, NodeStatus } from '../types.ts';
 import type { DagCore } from './core.ts';
-import {
-  DEFAULT_MODE,
-  VALID_STATUSES,
-  discardNodeArtifacts,
-  newNodeRecord,
-  noteSessionBestEffort,
-  tryAddDependency,
-} from './shared.ts';
+import { DEFAULT_MODE, VALID_STATUSES, newNodeRecord, noteSessionBestEffort, tryAddDependency } from './shared.ts';
 
 type WriteVerbs = Pick<
   DagNamespace,
@@ -49,28 +42,26 @@ export function dagWriteVerbs(core: DagCore): WriteVerbs {
         }
         nodes[uid] = node;
 
-        // The node directory is set up by add; spec.md is left for the one who writes the requirements, so a
-        // missing file says "nothing written yet" and an empty one never has to stand in for it.
-        mkdirSync(nodeDir(paths, uid), { recursive: true });
-
+        // Every dependency is resolved before anything touches the disk: a spelling the graph does
+        // not hold (or an edge that would close a cycle — impossible here, the new node has no
+        // dependents yet, but the check is kept all the same) refuses here, while the record this
+        // write would land is still only in memory. The rollback that rewrote an ideas.json this
+        // call had never written — a restore of identical bytes that would swallow this very
+        // refusal if it failed — and the orphan directory a crash mid-write could leave behind
+        // are both gone with that ordering: not one byte moves before the last dependency is known.
         for (const dep of normalizeWordList(input.depends_on ?? [])) {
-          if (!ownsKey(nodes, dep)) {
-            // The dependency does not exist: the node just set up is withdrawn as a whole — wiped from the record
-            // (write back atomically) and its artifacts taken away (the one discard every write
-            // point shares, `discardNodeArtifacts`; the note file cannot exist yet on a fresh id).
-            delete nodes[uid];
-            await core.writeIdeas(ledger);
-            await discardNodeArtifacts(paths, uid);
-            throw new Error(`dependency ${dep} not found`);
-          }
-          // A cycle is impossible here (the new node has no dependents yet), and the check is kept as it is all the same.
+          if (!ownsKey(nodes, dep)) throw new Error(`dependency ${dep} not found`);
           tryAddDependency(nodes, uid, dep);
         }
 
+        // Only now does anything land: the node directory first (add sets it up; spec.md is left
+        // for the one who writes the requirements, so a missing file says "nothing written yet"
+        // and an empty one never has to stand in for it), then the record.
+        mkdirSync(nodeDir(paths, uid), { recursive: true });
         await core.writeIdeas(ledger);
-        // The session this node was born in is noted here, after the graph write: a dependency check
-        // that rolled the node back leaves no note behind. Best effort, as every note write is
-        // (`noteSessionBestEffort`).
+        // The session this node was born in is noted here, after the graph write: a call the
+        // dependency check refused never reaches it, so a refused add leaves no note behind.
+        // Best effort, as every note write is (`noteSessionBestEffort`).
         await noteSessionBestEffort(core.root, [uid]);
         // The on-disk record does not carry an id (it is the key of the node table); the one handed back does, so the caller can go on with it.
         return { ...node, id: uid };

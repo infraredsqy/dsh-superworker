@@ -1,15 +1,14 @@
 import { envSpawnDryRun } from '../env.ts';
 import { RecordError } from '../errors.ts';
 import type { DispatchRequest, OpenedSession } from '../executor.ts';
-import { isFileThere, messageOf } from '../fs-helpers.ts';
-import { short } from '../graph.ts';
+import { isFileThere } from '../fs-helpers.ts';
 import { assertLedgerInitialized } from '../initledger.ts';
 import { launchPromptPath, startedMarkerPath } from '../paths.ts';
 import type { NextPlan } from '../plan-types.ts';
 import { planNext, promptTextOf } from '../planner.ts';
 import { prepareDispatch } from '../prepare.ts';
 import { collectGates } from '../plugins/host.ts';
-import { clearRelayFault, readRelayFaults } from '../relay-faults.ts';
+import { readRelayFaults, washRelayFault } from '../relay-faults.ts';
 import type { ConductorNamespace, DispatchReceipt } from '../conductor.ts';
 import { cycleHoldingIds } from '../cycles.ts';
 import type { ConductorContext } from './context.ts';
@@ -167,12 +166,9 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
         // The wash rides a dispatch that has succeeded by now: a slot the disk briefly refuses to
         // clear folds into one WARNING line on the receipt instead of turning the claimed success
         // into a failure — the next clean trigger of the same node washes it, and `next` reads the
-        // leftover as the stale fault it is.
-        try {
-          await clearRelayFault(root, nodeId);
-        } catch (error) {
-          warnings.push(`WARNING: relay fault clear for ${short(nodeId)} failed: ${messageOf(error)}`);
-        }
+        // leftover as the stale fault it is. The wash and its WARNING line are the relay-faults
+        // module's one construction (`washRelayFault`), shared with the settle's wash.
+        await washRelayFault(root, nodeId, warnings);
       }
       const receipt: DispatchReceipt = {
         action: 'opened',

@@ -63,7 +63,10 @@ async function validateBatchConfigs(
   const specs = await specsFor(root, knobSource);
   for (const row of prepared) {
     if (row.config === undefined) continue;
-    const normalized = validateNodeConfigEntries(paths.configJson, row.config, specs, row.at);
+    // The location a refusal names is the file the entries are bound for — this row's own node
+    // config — never the project layer's `config.json`, which has nothing to do with a batch row
+    // whose `config` object holds a typo.
+    const normalized = validateNodeConfigEntries(nodeConfigPath(paths, row.uid), row.config, specs, row.at);
     if (Object.keys(normalized).length > 0) out.set(row.uid, normalized);
   }
   return out;

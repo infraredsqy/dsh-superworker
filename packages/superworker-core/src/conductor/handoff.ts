@@ -42,11 +42,16 @@ export function conductorHandoffVerbs(ctx: ConductorContext): HandoffVerbs {
       // claim list — a ticket vouching for work nobody ran is worse than no ticket. The refusal is the one
       // not_holding error (`notHoldingError`).
       const cycle = await ctx.resolveCycle(cycleId);
-      if (!cycleHoldingIds(cycle).includes(nodeId)) {
+      // The caller's spelling becomes the graph's own id before any gate or write reads it — the same
+      // unique-prefix reading a dispatch or a settle takes (`heldNodeId`, `resolveNodeKey`), so an
+      // eight-character citation hands in and the ticket lands under the full id. A spelling that
+      // names nothing falls through as it came, and the holding gate refuses it by its own word.
+      const resolvedNodeId = await ctx.heldNodeId(cycle, nodeId);
+      if (!cycleHoldingIds(cycle).includes(resolvedNodeId)) {
         throw notHoldingError(
           paths,
           cycle,
-          nodeId,
+          resolvedNodeId,
           '; nothing was written. A node this line already closed out is the usual reason: ' +
             'put it back in play and pin the line on it again.',
         );
@@ -57,11 +62,11 @@ export function conductorHandoffVerbs(ctx: ConductorContext): HandoffVerbs {
       // have a ticket written over the gap: whichever call holds the lock sees the one disk.
       return withLedgerLock(paths, async () => {
         const line = await ctx.resolveCycle(cycleId);
-        if (!cycleHoldingIds(line).includes(nodeId)) {
+        if (!cycleHoldingIds(line).includes(resolvedNodeId)) {
           throw notHoldingError(
             paths,
             line,
-            nodeId,
+            resolvedNodeId,
             '; nothing was written. A node this line already closed out is the usual reason: ' +
               'put it back in play and pin the line on it again.',
           );
@@ -70,7 +75,7 @@ export function conductorHandoffVerbs(ctx: ConductorContext): HandoffVerbs {
         // construction and landing a ticket has, shared with the re-run's pending mark); the write is
         // atomic, and a second ticket for the same node is legitimate (a session changing its own
         // answer overwrites it just the same).
-        return writeHandoffTicket(paths, cycleId, nodeId, {
+        return writeHandoffTicket(paths, cycleId, resolvedNodeId, {
           status,
           summary,
           outputs: outputs as Record<string, unknown>,

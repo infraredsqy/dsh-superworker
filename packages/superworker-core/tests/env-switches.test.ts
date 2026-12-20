@@ -238,6 +238,26 @@ describe('DSH_CONDUCT_SPAWN_DRY_RUN: the drill switch', () => {
     expect(existsSync(claim)).toBe(false);
     expect((await superworker.conductor.next({ cycle: 'main' })).action).toBe('dispatch');
   });
+
+  it('reads like every other switch: surrounding whitespace is cut first, so a padded injection is no drill and a padded on-word stays on', async () => {
+    // A padded off-word (or a blank value) is the switch saying nothing — the reading every other
+    // switch takes; before the shared trim this read as a drill.
+    for (const off of ['   ', ' false ', '\t0\n']) {
+      process.env.DSH_CONDUCT_SPAWN_DRY_RUN = off;
+      const { root: dir } = await station();
+      const sim = new SimulatedExecutor();
+      await open(dir, { executor: sim }).conductor.dispatch({ cycle: 'main' });
+      expect('dryRun' in sim.dispatched[0]!).toBe(false);
+    }
+    // An on-word with whitespace around it is still that word.
+    for (const on of ['  1  ', '\ttrue']) {
+      process.env.DSH_CONDUCT_SPAWN_DRY_RUN = on;
+      const { root: dir } = await station();
+      const sim = new SimulatedExecutor();
+      await open(dir, { executor: sim }).conductor.dispatch({ cycle: 'main' });
+      expect(sim.dispatched[0]).toEqual(expect.objectContaining({ dryRun: true }));
+    }
+  });
 });
 
 describe('DSH_SESSION_ID: the session this process runs in', () => {

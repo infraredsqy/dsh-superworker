@@ -1,15 +1,17 @@
-import { readdir } from 'node:fs/promises';
 import { nowSeconds } from './clock';
-import { isFileThere, isJsonObject, unlinkWithRetry } from './fs-helpers';
-import { atomicWriteJson, jsonOptionsForRecord, readJsonFile } from './jsonio';
-import { withLedgerLock } from './ledgerlock';
+import { isJsonObject, messageOf } from './fs-helpers';
+import { short } from './graph';
 import { recordPaths, relayFaultPath } from './paths';
+import { clearSlot, readSlotDir, recordSlot } from './slot-store';
+import type { SlotRecord } from './slot-store';
 import type { SecondsTimestamp } from './types';
 
 /**
  * Per-node latest background relay fault: one ephemeral machine-local file under
  * `<record>/meta/relay-faults/<node>.json` that records why the last automated handoff or recovery
- * failed, without appending history or bloating `ideas.json` / `state.json`.
+ * failed, without appending history or bloating `ideas.json` / `state.json`. This module keeps the
+ * record's shape and its parse; the disk protocol — lock, read → count+1 → atomic write, fast-path
+ * clear, skip-corrupted enumeration — is the slot store's one reading (`slot-store.ts`).
  */
 export interface RelayFaultRecord {
   readonly v: 1;
@@ -82,23 +84,22 @@ function parseFault(raw: unknown, expectedNode?: string): RelayFaultRecord | nul
   };
 }
 
+/** The slot record view the shared write primitive grows: the fault's own counter. */
+type FaultSlot = RelayFaultRecord & SlotRecord;
+
 /**
  * Overwrite the node's single relay-fault slot with the latest failure, incrementing `count`.
+ * The ledger lock, the counter read and the atomic landing are the slot store's one protocol.
  */
 export async function recordRelayFault(projectRoot: string, input: RelayFaultInput): Promise<RelayFaultRecord> {
   const paths = recordPaths(projectRoot);
   const file = relayFaultPath(paths, input.node);
   const detail = input.detail === undefined ? undefined : flattenRelayFaultDetail(input.detail);
-  return withLedgerLock(paths, async () => {
-    let prevCount = 0;
-    try {
-      const read = await readJsonFile(file);
-      const existing = read.kind === 'present' ? parseFault(read.value, input.node) : null;
-      if (existing !== null) prevCount = existing.count;
-    } catch {
-      // Unreadable or missing previous fault resets the counter cleanly.
-    }
-    const next: RelayFaultRecord = {
+  return recordSlot<FaultSlot>(
+    paths,
+    file,
+    (raw) => parseFault(raw, input.node),
+    (previousCount) => ({
       v: FAULT_VERSION,
       node: input.node,
       cycle: input.cycle,
@@ -106,27 +107,36 @@ export async function recordRelayFault(projectRoot: string, input: RelayFaultInp
       ...(detail === undefined || detail === '' ? {} : { detail }),
       source: input.source,
       ...(input.host !== undefined && input.host !== '' ? { host: input.host } : {}),
-      count: prevCount + 1,
+      count: previousCount + 1,
       at: nowSeconds(),
-    };
-    await atomicWriteJson(file, next, jsonOptionsForRecord(file));
-    return next;
-  });
+    }),
+  );
 }
 
 /**
- * Wash out the node's relay-fault slot once a dispatch succeeds or the node settles.
- * Fast-paths when no fault file exists so normal dispatches take no ledger lock. The removal is
- * the foundation's own (`unlinkWithRetry`): a brief Windows standoff (EPERM/EBUSY) backs off and
- * retries instead of throwing over a slot that is gone a moment later.
+ * Wash out the node's relay-fault slot once a dispatch succeeds or the node settles. Fast-paths
+ * when no fault file exists so normal dispatches take no ledger lock; the removal is the slot
+ * store's clear (the foundation's `unlinkWithRetry` under the ledger lock).
  */
 export async function clearRelayFault(projectRoot: string, nodeId: string): Promise<void> {
   const paths = recordPaths(projectRoot);
-  const file = relayFaultPath(paths, nodeId);
-  if (!isFileThere(file)) return;
-  await withLedgerLock(paths, async () => {
-    await unlinkWithRetry(file);
-  });
+  await clearSlot(paths, relayFaultPath(paths, nodeId));
+}
+
+/**
+ * The wash a success rides, in its never-failing spelling: a clear the disk refuses (a brief
+ * Windows standoff past the retry cadence) folds into one WARNING line on the warnings the caller
+ * is already carrying — the slot is machine-local observability beside the receipt or the settled
+ * record, never a failure of the call that succeeded, and the next clean trigger of the same node
+ * washes it. The one construction behind the dispatch's wash and the settle's, so a wording change
+ * lands once.
+ */
+export async function washRelayFault(root: string, nodeId: string, warnings: string[]): Promise<void> {
+  try {
+    await clearRelayFault(root, nodeId);
+  } catch (error) {
+    warnings.push(`WARNING: relay fault clear for ${short(nodeId)} failed: ${messageOf(error)}`);
+  }
 }
 
 /**
@@ -135,24 +145,8 @@ export async function clearRelayFault(projectRoot: string, nodeId: string): Prom
  */
 export async function readRelayFaults(projectRoot: string): Promise<Record<string, RelayFaultRecord>> {
   const paths = recordPaths(projectRoot);
-  let entries: string[];
-  try {
-    entries = await readdir(paths.relayFaultsDir);
-  } catch {
-    return {};
-  }
+  const faults = await readSlotDir(paths.relayFaultsDir, FAULT_SUFFIX, parseFault);
   const out: Record<string, RelayFaultRecord> = {};
-  for (const name of entries.sort()) {
-    if (!name.endsWith(FAULT_SUFFIX)) continue;
-    const nodeId = name.slice(0, -FAULT_SUFFIX.length);
-    if (nodeId === '') continue;
-    try {
-      const read = await readJsonFile(relayFaultPath(paths, nodeId));
-      const parsed = read.kind === 'present' ? parseFault(read.value, nodeId) : null;
-      if (parsed !== null) out[nodeId] = parsed;
-    } catch {
-      // One corrupted fault file never breaks the reading of the rest.
-    }
-  }
+  for (const fault of faults) out[fault.node] = fault;
   return out;
 }

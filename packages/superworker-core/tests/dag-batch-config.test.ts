@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { isRecordError } from '../src/errors';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
@@ -261,6 +262,25 @@ describe('dag add --from-file with config', () => {
     expect(dirsBefore).toEqual([existing.id]);
     // Smoke-check `io` still works cleanly after rollback.
     expect(await call(io, ['dag', 'list'])).toContain('existing');
+  });
+
+  it('a bad row config names that row\'s own node config in the refusal location, never the project layer file', async () => {
+    const { root, io } = makeProject();
+    await call(io, ['init']);
+    const superworker = open(root);
+    let caught: unknown;
+    try {
+      await superworker.ledger.dag.addMany([{ title: 'bad config row', config: { no_such_knob: 1 } }]);
+    } catch (error) {
+      caught = error;
+    }
+    expect(isRecordError(caught, 'unknown_key')).toBe(true);
+    // The sentence still names the row; the location is the file the entries are bound for —
+    // this row's node config — and never the project layer's config.json.
+    expect((caught as Error).message).toContain('row 1: unknown key "no_such_knob"');
+    expect((caught as { path: string }).path).not.toBe(join(root, '.superworker', 'config.json'));
+    expect((caught as { path: string }).path).toContain(join('.superworker', 'nodes'));
+    expect((caught as { path: string }).path.endsWith('config.json')).toBe(true);
   });
 });
 

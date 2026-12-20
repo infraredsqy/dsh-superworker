@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -78,13 +78,17 @@ describe('add: registering a node', () => {
     expect(specPath).toBe(join(dir, 'spec.md').split('\\').join('/'));
   });
 
-  it('depends_on pointing at a node that does not exist: the node is taken back, the graph keeps no trace, the directory is cleared away', async () => {
+  it('depends_on pointing at a node that does not exist: the add refuses before any byte moves — the graph keeps no trace and no node directory is ever created', async () => {
     await expect(
       superworker.ledger.dag.add({ title: 'dangling', depends_on: ['not-a-node'] }),
     ).rejects.toThrow('dependency not-a-node not found');
     const graph = await superworker.ledger.dag.list();
     expect(graph).toEqual([]);
     expect(existsSync(join(root, '.superworker', 'nodes', 'not-a-node'))).toBe(false);
+    // The dependency is resolved before the node's own directory is set up: nothing of this call
+    // was ever on the disk, so there is no orphan and no rollback either.
+    const nodesDir = join(root, '.superworker', 'nodes');
+    if (existsSync(nodesDir)) expect(readdirSync(nodesDir)).toEqual([]);
   });
 
   it('a dependency spelling that is only an inherited key (toString) is not a node: the add is refused and the graph keeps no trace', async () => {

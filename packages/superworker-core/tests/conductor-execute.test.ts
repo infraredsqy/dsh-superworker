@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -96,6 +97,15 @@ function markerOf(root: string, cycle: string, node: string): string {
 /** The in-flight placeholder of one cell: `<record>/meta/launch/<line>/<node>/dispatching`. */
 function dispatchingOf(root: string, cycle: string, node: string): string {
   return join(root, '.superworker', 'meta', 'launch', cycle, node, 'dispatching');
+}
+
+/** The pid of a process that has already exited: the stand-in for a dispatcher that died mid-flight. */
+function deadPid(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', 'process.exit(0)'], { stdio: 'ignore', windowsHide: true });
+    child.on('exit', () => resolve(child.pid!));
+    child.on('error', reject);
+  });
 }
 
 /** The prompt of one cell: `<record>/meta/launch/<line>/<node>/prompt.txt`. */
@@ -409,6 +419,25 @@ describe('the claim: one session per cell, and a claim that cannot be written ne
     expect(existsSync(markerOf(lab.root, 'c1', a))).toBe(true);
     expect(existsSync(dispatchingOf(lab.root, 'c1', a))).toBe(false);
   });
+
+  it('a placeholder whose dispatcher died mid-flight is reclaimed: the cell dispatches instead of staying already_open', async () => {
+    const lab = freshLab('superworker-execute-crash-');
+    const a = await stageOneNodeLine(lab, 'crashed mid-flight cell');
+    const sim = new SimulatedExecutor();
+    const superworker = open(lab.root, { executor: sim });
+    // The dispatcher won the placeholder and died before its claim landed: the file names a pid
+    // this machine no longer finds — the stale reading a dead holder gets under the engine's own
+    // lock recovery convention — so the next claim takes the placeholder back and opens the cell
+    // instead of leaving it to a hand-deleted file.
+    mkdirSync(join(lab.root, '.superworker', 'meta', 'launch', 'c1', a), { recursive: true });
+    writeFileSync(dispatchingOf(lab.root, 'c1', a), `${await deadPid()} dispatching 2020-01-01T00:00:00Z\n`);
+
+    const answer = await superworker.conductor.dispatch({ cycle: 'c1' });
+    expect(answer.action).toBe('opened');
+    expect(sim.dispatched).toHaveLength(1);
+    expect(existsSync(dispatchingOf(lab.root, 'c1', a))).toBe(false);
+    expect(existsSync(markerOf(lab.root, 'c1', a))).toBe(true);
+  });
 });
 
 describe('the two gates and naming', () => {
@@ -452,6 +481,22 @@ describe('the two gates and naming', () => {
     await expect(
       superworker.conductor.handoff({ cycle: 'c1', node: a, status: 'pending' as never, summary: 'x', outputs: {} }),
     ).rejects.toThrow(/status must be one of/);
+  });
+
+  it('handoff by a short id: the claim gate resolves like dispatch and settle, and the ticket lands under the full id', async () => {
+    const lab = freshLab('superworker-execute-prefix-');
+    const a = await stageOneNodeLine(lab, 'short cited');
+    const superworker = open(lab.root);
+    const ticket = await superworker.conductor.handoff({
+      cycle: 'c1',
+      node: a.slice(0, 8),
+      status: 'completed',
+      summary: 'done',
+      outputs: {},
+    });
+    expect(ticket.node).toBe(a);
+    expect(existsSync(join(lab.root, '.superworker', 'signals', 'c1', `${a}.json`))).toBe(true);
+    expect(existsSync(join(lab.root, '.superworker', 'signals', 'c1', `${a.slice(0, 8)}.json`))).toBe(false);
   });
 });
 

@@ -358,7 +358,9 @@ export function startedMarkerPath(paths: RecordPaths, cycleId: string, nodeId: s
  * wins the right to open a session and the moment the claim lands (or the attempt is given up), so
  * a second dispatch of the same cell — another process or another concurrent call, neither of
  * which can read the winner's mind — answers already_open instead of opening a second session.
- * Machine-local like the claim beside it.
+ * The content carries the holder's pid first: a holder that died before its claim landed leaves
+ * the file behind, and the next claim reads that pid, finds no process, and takes the file back
+ * (`claimDispatch`'s stale recovery). Machine-local like the claim beside it.
  */
 export function dispatchingMarkerPath(paths: RecordPaths, cycleId: string, nodeId: string): string {
   assertOneNodeId(paths, nodeId);

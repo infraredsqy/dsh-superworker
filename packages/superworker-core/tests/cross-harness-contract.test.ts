@@ -128,6 +128,18 @@ describe('cross-harness fixture samples', () => {
     expect(validate(refusal, foreignRefusal).some((line: string) => line.includes('model_optional'))).toBe(true);
   });
 
+  it('the checker compares values structurally: key order is nothing, and minItems stands on its own', () => {
+    // Equal objects spelled in different key orders are the same value — a full-text comparison
+    // would call a reordered object unequal and report a false INVALID.
+    expect(validate({ const: { a: 1, b: [1, { c: 2 }] } }, { b: [1, { c: 2 }], a: 1 })).toEqual([]);
+    expect(validate({ const: { a: 1 } }, { a: 2 })).toHaveLength(1);
+    expect(validate({ const: { a: 1 } }, { a: 1, b: 2 })).toHaveLength(1);
+    // minItems bounds the array whether or not the schema also declares `items`.
+    expect(validate({ type: 'array', minItems: 2 }, ['one'])).toHaveLength(1);
+    expect(validate({ type: 'array', minItems: 2 }, ['one', 'two'])).toEqual([]);
+    expect(validate({ type: 'array', minItems: 1 }, ['only'])).toEqual([]);
+  });
+
   it('the fixture lists every word the public table answers, and only those', () => {
     const words = readJson(join(FIXTURE_DIR, 'words.json'));
     expect(words.prog).toBe(TABLE_TOP.prog);
