@@ -47,7 +47,7 @@ export const RELAY_FAULT_DETAIL_LIMIT = 240;
  * The one shape a `detail` lands in: flattened to a single line — every newline, control
  * character or whitespace run collapsed to one space — then hard-truncated to the limit.
  */
-function flattenDetail(detail: string): string {
+export function flattenRelayFaultDetail(detail: string): string {
   const flat = detail.replace(/[\p{C}\s]+/gu, ' ').trim();
   const chars = Array.from(flat);
   return chars.length > RELAY_FAULT_DETAIL_LIMIT ? chars.slice(0, RELAY_FAULT_DETAIL_LIMIT).join('') : flat;
@@ -88,7 +88,7 @@ function parseFault(raw: unknown, expectedNode?: string): RelayFaultRecord | nul
 export async function recordRelayFault(projectRoot: string, input: RelayFaultInput): Promise<RelayFaultRecord> {
   const paths = recordPaths(projectRoot);
   const file = relayFaultPath(paths, input.node);
-  const detail = input.detail === undefined ? undefined : flattenDetail(input.detail);
+  const detail = input.detail === undefined ? undefined : flattenRelayFaultDetail(input.detail);
   return withLedgerLock(paths, async () => {
     let prevCount = 0;
     try {

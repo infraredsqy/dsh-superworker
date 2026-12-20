@@ -246,7 +246,13 @@ export {
   legacyDshDoorsDir,
   sidecarDiscoveryPaths,
 } from './paths';
-export { clearRelayFault, readRelayFaults, recordRelayFault } from './relay-faults';
+export {
+  RELAY_FAULT_DETAIL_LIMIT,
+  clearRelayFault,
+  flattenRelayFaultDetail,
+  readRelayFaults,
+  recordRelayFault,
+} from './relay-faults';
 export type { RelayFaultInput, RelayFaultRecord } from './relay-faults';
 export { dismissPluginEvent, readPluginEvents, recordPluginEvent } from './plugin-events';
 export type { PluginEventInput, PluginEventRecord } from './plugin-events';

@@ -162,7 +162,6 @@ export function configIn(home: string, dirName: string): string {
  * guard's empty-id arm answers a caller that reaches a path builder directly.
  */
 function assertOneRecordName(
-  paths: RecordPaths,
   name: string,
   what: string,
   code: RecordErrorCode,
@@ -181,12 +180,12 @@ function assertOneRecordName(
 
 /** The node-id spelling of the one name guard (`assertOneRecordName`). */
 function assertOneNodeId(paths: RecordPaths, nodeId: string): void {
-  assertOneRecordName(paths, nodeId, 'node id', 'node_not_found', paths.ideasJson);
+  assertOneRecordName(nodeId, 'node id', 'node_not_found', paths.ideasJson);
 }
 
 /** The plugin-events spelling of the one name guard: a bad cycle or plugin name is an invalid value against the events directory. */
 function assertOneEventName(paths: RecordPaths, name: string, what: string): void {
-  assertOneRecordName(paths, name, what, 'invalid_value', paths.pluginEventsDir);
+  assertOneRecordName(name, what, 'invalid_value', paths.pluginEventsDir);
 }
 
 /** The directory of one node: `<record>/nodes/<node>/`. */

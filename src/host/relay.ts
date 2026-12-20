@@ -39,7 +39,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { open, recordRelayFault, type Executor } from 'superworker-core'
+import { flattenRelayFaultDetail, open, recordRelayFault, type Executor } from 'superworker-core'
 import type { AntigravityDeps } from './antigravity-adapter/machine.ts'
 import { antigravityAdapterOf } from './antigravity-adapter/adapter.ts'
 import { chainOf } from './chain.ts'
@@ -75,7 +75,7 @@ export type DispatchRefusalCode = RecordRefusalCode | 'dispatch-refused'
  * table's order is the judgement order.
  *
  * The detail that rides out is not verbatim, though: it lands in the core writer's one shape first
- * ({@link flattenFaultDetail}), so what a panel cell shows and what a relay-fault slot holds are one
+ * (`flattenRelayFaultDetail`), so what a panel cell shows and what a relay-fault slot holds are one
  * account — single-line, and never longer than the writer's own ceiling. The classification reads
  * the detail's *leading* word, which flattening cannot move.
  */
@@ -87,30 +87,9 @@ export function classifyDispatchFailure(detail: string): {
   const named = (Object.keys(HOST_REFUSAL_PREFIXES) as HostRefusalCode[]).find((word) =>
     HOST_REFUSAL_PREFIXES[word].test(detail),
   )
-  const cleaned = flattenFaultDetail(detail)
+  const cleaned = flattenRelayFaultDetail(detail)
   if (named !== undefined) return { ok: false, code: named, detail: cleaned }
   return { ok: false, code: 'dispatch-refused', detail: cleaned }
-}
-
-/**
- * The core writer's detail ceiling, spelled here because the engine keeps the number inside its
- * writer (not on the package surface, and this half edits no core): the flattening below is that
- * writer's own rule, and the relay suite holds the two to one shape by comparing this answer against
- * what `recordRelayFault` really lands for the same input — a ceiling the engine moves turns that
- * cross-check red before any drift can ship.
- */
-const RELAY_FAULT_DETAIL_LIMIT = 240
-
-/**
- * The one shape a fault detail lands in outside the core's own writer: flattened to a single line —
- * every newline, control character or whitespace run collapsed to one space — then hard-truncated to
- * the writer's own ceiling. The engine's `flattenDetail` is not on the package surface, so this is
- * the host half's spelling of the same rule.
- */
-function flattenFaultDetail(detail: string): string {
-  const flat = detail.replace(/[\p{C}\s]+/gu, ' ').trim()
-  const chars = Array.from(flat)
-  return chars.length > RELAY_FAULT_DETAIL_LIMIT ? chars.slice(0, RELAY_FAULT_DETAIL_LIMIT).join('') : flat
 }
 
 /** What one dispatch answers: the session it opened, or why it refused. */
