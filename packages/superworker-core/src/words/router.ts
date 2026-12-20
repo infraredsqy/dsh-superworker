@@ -34,6 +34,7 @@ import type { PluginCommandEntry } from '../plugins/types';
 import { TABLE_TOP } from './table';
 import * as verbs from './verbs';
 import { hostsVerb } from './hosts';
+import { rosterListVerb, rosterPolicyVerb, rosterRmVerb, rosterSetVerb } from './roster';
 import { planVerb } from './plan';
 import { settleVerb } from './settle';
 import { advanceVerb, dispatchVerb } from './advance';
@@ -109,6 +110,10 @@ const HANDLERS: Record<string, VerbHandler> = {
   'config unset': verbs.configUnsetVerb,
   'config list': verbs.configListVerb,
   'config describe': verbs.configDescribeVerb,
+  'roster list': rosterListVerb,
+  'roster set': rosterSetVerb,
+  'roster rm': rosterRmVerb,
+  'roster policy': rosterPolicyVerb,
   'session show': verbs.sessionShowVerb,
   'session list': verbs.sessionListVerb,
 } satisfies Record<string, VerbHandler>;

@@ -16,6 +16,7 @@ import {
   type KnobSpec,
 } from '../../config';
 import { MISSING_CODE_HINT } from '../../doctor';
+import { formatRosterLines, readRoster } from '../../roster';
 import { isJsonObject } from '../../fs-helpers';
 import { starterPresetStanding } from '../../presets';
 import { pluginAssemblyOf } from '../../plugins/assembly';
@@ -525,6 +526,10 @@ export const configDescribeVerb = run("config describe", async (call) => {
     }
   }
   if (guideLines.length > 0) lines.push(...(lines.length > 0 ? [''] : []), 'guides:', ...guideLines);
+  if (named.length === 0) {
+    const rosterLines = formatRosterLines(await readRoster(io.homeDir));
+    if (rosterLines.length > 0) lines.push(...(lines.length > 0 ? [''] : []), 'roster:', ...rosterLines);
+  }
   if (at === undefined || 'project' in at) {
     const standing = await starterPresetStanding(root, { homeDir: io.homeDir });
     // The hint's applicability is the standing's own reading (`hintApplies`), the same field the

@@ -37,7 +37,7 @@ First classify the user's request and follow only the matching branch, loading o
    - Run `config describe --verbose` (`--all` for inactive knobs; `config get <key…>` for specific keys) to inspect active knobs, legal values, and `guides:` paths.
    - **Check task-to-config fit in both directions on every graph build or new cycle/node** (e.g., non-code tasks inheriting `code = on`, or code/script tasks in a non-code workspace inheriting `code = off`); surface mismatches for explicit sign-off in Step 3 rather than inheriting them silently.
    - For unpinned workspace knobs needing adjustment, consult `config describe`, ask once with a recommendation, and write via `config set` into `.superworker/config.json` (**never write settings into root `AGENTS.md` / `CLAUDE.md`**).
-   - **When routing across hosts or models**: read [`docs/cross-host.md`](docs/cross-host.md) first before probing hosts and binding models.
+   - **When routing across hosts or models**: read [`docs/cross-host.md`](docs/cross-host.md) first before probing hosts and binding models. If `config describe` includes a `roster:` block, use those saved `(host, model)` preferences when proposing routes (do not edit the roster during normal planning).
 4. **Read the DAG and cycles**: run `dag list`, `cycle list`, and `cycle current` to see unfinished nodes (`unassigned` / `in flight`) and active lines (see **Query Mode** below for flags).
 5. **Browse the spark pool**: run `spark list` (`--status promoted` for history) and pull relevant `open` ideas into this pass instead of minting duplicates.
 
@@ -53,7 +53,7 @@ Present the full proposal—along with pre-write compression results—for one-s
 
 **Two mandatory confirmation gates:**
 - **Explicit confirmation on config mismatch**: if Step 1 found a bidirectional mismatch between the task's actual nature and `config describe` effective settings, list the proposed `--cycle` / `--node` overrides explicitly for user sign-off before writing via `config set`.
-- **Explicit approval for off-host execution**: whenever any node or cycle is routed to a **host other than the current host**, follow [`docs/cross-host.md`](docs/cross-host.md) to present a "node / cycle → target host → model name & ID" allocation table and note independent platform quotas and billing; **obtain explicit user approval before writing config or creating nodes**.
+- **Explicit approval for off-host execution**: whenever any node or cycle is routed to a **host other than the current host**, follow [`docs/cross-host.md`](docs/cross-host.md) to present a "node / cycle → target host → model name & ID" allocation table and note independent platform quotas and billing (echo any matching `roster:` cost/warning note); **obtain explicit user approval before writing config or creating nodes**.
 
 Check four things while splitting:
 - **Value and deliverable size**: confirm necessity; size each node with "can be verified as a whole" as the lower bound and "one Execute pass completes the bulk, leaving minor edges for Review–Fix" as the upper bound—never slice a cohesive artifact so that nobody owns the whole.

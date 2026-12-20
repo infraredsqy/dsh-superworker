@@ -31,6 +31,7 @@ import { SETTINGS_STYLE_ID, dropStyleTag, ensureStyleTag } from '../shared/style
 import { GLOBAL_PRESET_KEYS, PresetPicker, presetSwitchHasCost } from './preset-picker.tsx'
 import { ChevronMark, CollapseCard, CommitNumberInput, CountModeInput, TokenFootprintBar, wholeCountCommit } from '../shared/widgets.tsx'
 import { useWriteLocks, useWriteReadback } from '../shared/write-locks.ts'
+import { ModelRosterCard } from './roster-card.tsx'
 export { estimateTokenFootprint, type TokenFootprint, type TokenLevel } from '../shared/token-footprint.ts'
 
 export const SECTION_SLOT = 'settings.section'
@@ -173,6 +174,7 @@ function SettingsPage(props: SettingsSectionProps): React.ReactElement {
         )
         : null}
       <ModulesTree
+        port={props.port}
         host={props.host}
         mapStyle={prefs.mapStyle}
         mapStylePending={mapStylePending}
@@ -651,6 +653,7 @@ function CollapsibleGroup(props: {
 }
 
 function ModulesTree(props: {
+  readonly port?: PanelPort | undefined
   readonly host?: PanelHost | undefined
   readonly mapStyle: MapStyle
   readonly mapStylePending: boolean
@@ -855,6 +858,19 @@ function ModulesTree(props: {
               onClick={() => props.write(PANEL_PREF_FIELDS.requireExplicitModel, !props.requireExplicitModel)}
             />
           </div>
+        </CollapsibleModule>
+
+        <CollapsibleModule
+          id="roster"
+          title={t('settings.roster.title')}
+          desc={t('settings.roster.desc')}
+          canExpand
+        >
+          <ModelRosterCard
+            port={props.port}
+            sessionId={props.machine.sessionId}
+            connected={props.machine.connected}
+          />
         </CollapsibleModule>
 
         {props.includeUpdateSettings ? (

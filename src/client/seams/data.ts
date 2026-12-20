@@ -15,6 +15,7 @@ import type { SuperworkerConfigReading } from '../../host/project-config.ts'
 import type { SuperworkerSessionsReading } from '../../host/sessions.ts'
 import type { InstructionScope } from '../../host/gateway.ts'
 import type { SessionOpenOutcome } from '../../host/executor.ts'
+import type { RosterModelsReading, RosterReading } from '../shared/roster.ts'
 import { report } from './context.ts'
 import { RefusedError, type Failure, type FailureCode, type Outcome } from '../shared/failure.ts'
 
@@ -98,6 +99,16 @@ export interface PanelPort {
   applyGlobalPreset(sessionId: string, workspaceRoot: string, preset: string): Promise<Outcome>
   /** Reset all machine-layer overrides back to factory defaults. */
   resetGlobalConfig(sessionId: string, workspaceRoot: string): Promise<Outcome>
+  /** Read the shared machine-level model routing roster and online host names. */
+  readRoster?(sessionId: string, workspaceRoot: string): Promise<RosterReading>
+  /** Fetch live models for one online host on demand. */
+  readRosterModels?(sessionId: string, workspaceRoot: string, host: string): Promise<RosterModelsReading>
+  /** Add or replace one `(host, model)` entry in the machine-level roster. */
+  setRosterEntry?(sessionId: string, workspaceRoot: string, host: string, model: string, note: string): Promise<Outcome>
+  /** Remove one `(host, model)` entry from the machine-level roster. */
+  removeRosterEntry?(sessionId: string, workspaceRoot: string, host: string, model: string): Promise<Outcome>
+  /** Replace or clear the one-line machine-level routing policy. */
+  setRosterPolicy?(sessionId: string, workspaceRoot: string, policy: string): Promise<Outcome>
   /**
    * Land one starter preset's fields onto the project layer in one call: the host's own backfill
    * road, which writes the engine's full declaration — including a field naming a plugin this
@@ -300,6 +311,11 @@ export const REMOTE_PARAM_ORDER: Readonly<Record<string, readonly string[]>> = {
   unsetGlobalConfig: ['sessionId', 'workspaceRoot', 'key'],
   applyGlobalPreset: ['sessionId', 'workspaceRoot', 'preset'],
   resetGlobalConfig: ['sessionId', 'workspaceRoot'],
+  readRoster: ['sessionId', 'workspaceRoot'],
+  readRosterModels: ['sessionId', 'workspaceRoot', 'host'],
+  setRosterEntry: ['sessionId', 'workspaceRoot', 'host', 'model', 'note'],
+  removeRosterEntry: ['sessionId', 'workspaceRoot', 'host', 'model'],
+  setRosterPolicy: ['sessionId', 'workspaceRoot', 'policy'],
   backfillProjectPreset: ['sessionId', 'workspaceRoot', 'preset'],
   readPluginEvents: ['sessionId', 'workspaceRoot'],
   dismissPluginEvent: ['sessionId', 'workspaceRoot', 'cycle', 'plugin'],
@@ -391,7 +407,7 @@ interface PanelFace {
 
 /** One row checked against the method's own signature, so an args builder that stops matching the
  * `PanelPort` face fails to compile on its own. */
-type FaceOf<M extends PanelMethod> = PanelPort[M] extends (...parts: infer P) => unknown
+type FaceOf<M extends PanelMethod> = NonNullable<PanelPort[M]> extends (...parts: infer P) => unknown
   ? {
     readonly endpoint: string | Readonly<Record<WriteVerb, string>>
     readonly unfold: Unfold
@@ -511,6 +527,31 @@ const PANEL_FACE = {
     endpoint: 'resetGlobalConfig',
     unfold: 'refuse',
     args: (sessionId: string, workspaceRoot: string) => ({ sessionId, workspaceRoot }),
+  },
+  readRoster: {
+    endpoint: 'readRoster',
+    unfold: 'reject',
+    args: (sessionId: string, workspaceRoot: string) => ({ sessionId, workspaceRoot }),
+  },
+  readRosterModels: {
+    endpoint: 'readRosterModels',
+    unfold: 'reject',
+    args: (sessionId: string, workspaceRoot: string, host: string) => ({ sessionId, workspaceRoot, host }),
+  },
+  setRosterEntry: {
+    endpoint: 'setRosterEntry',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, host: string, model: string, note: string) => ({ sessionId, workspaceRoot, host, model, note }),
+  },
+  removeRosterEntry: {
+    endpoint: 'removeRosterEntry',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, host: string, model: string) => ({ sessionId, workspaceRoot, host, model }),
+  },
+  setRosterPolicy: {
+    endpoint: 'setRosterPolicy',
+    unfold: 'refuse',
+    args: (sessionId: string, workspaceRoot: string, policy: string) => ({ sessionId, workspaceRoot, policy }),
   },
   backfillProjectPreset: {
     endpoint: 'backfillProjectPreset',

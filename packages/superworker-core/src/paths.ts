@@ -239,6 +239,11 @@ export function globalConfigPath(homeDir?: string): string {
   return configIn(globalHomeDir(homeDir), RECORD_DIR_NAME);
 }
 
+/** The location of the machine-layer model routing roster: `<home>/.superworker/roster.json`. */
+export function globalRosterPath(homeDir?: string): string {
+  return join(globalHomeDir(homeDir), RECORD_DIR_NAME, 'roster.json');
+}
+
 /**
  * The unified local host-door directory: `<home>/.superworker/doors/`. Every host writes its own
  * door file here (`<host>-<pid>.json`), so discovery scans one directory instead of knowing each

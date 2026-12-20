@@ -37,7 +37,7 @@ disable-model-invocation: true
    - 运行 `config describe --verbose`（查未激活旋钮加 `--all`，查单项用 `config get <键…>`）一次读齐生效旋钮、合法取值与 `guides:` 路径。
    - **每次建图或开新线 / 节点时，双向核对生效配置与本批任务性质是否匹配**（如非代码任务沿用 `code = on`，或非代码工作区开脚本/代码任务沿用 `code = off`），发现错配留待第三步显式确认，禁止静默沿用。
    - 需调整未在工作区落盘的旋钮时，参考 `config describe` 只问一次并给建议，由用户拍板后用 `config set` 写入 `.superworker/config.json`（**禁止写入项目根 `AGENTS.md` / `CLAUDE.md`**）。
-   - **涉及跨宿主 / 多模型路由时**：先读 [`docs/cross-host.md`](docs/cross-host.md) 再探测宿主与配置模型。
+   - **涉及跨宿主 / 多模型路由时**：先读 [`docs/cross-host.md`](docs/cross-host.md) 再探测宿主与配置模型。若 `config describe` 返回了 `roster:` 块，按其中保存的 `(host, model)` 偏好选型（常规规划期间不要顺手改写花名册）。
 4. **读图与 cycle 状态**：运行 `dag list`、`cycle list`、`cycle current` 摸清未完成节点（`unassigned` / `in flight`）与在跑的线（命令细节见下方「查询模式」）。
 5. **浏览脑洞池**：运行 `spark list`（`--status promoted` 可回看已转化项），挑出本轮相关 `open` 想法，避免重复建节点。
 
@@ -53,7 +53,7 @@ disable-model-invocation: true
 
 **两条必查确认红线：**
 - **配置错配必须显式确认**：若第一步发现本批任务性质与 `config describe` 生效配置双向错配，在确认项中明确列出建议覆写的 `--cycle` / `--node` 配置，由用户拍板后再通过 `config set` 落盘。
-- **离开当前宿主的执行必须获得明确批准**：凡将节点或 cycle 路由到**非当前宿主**执行，按 [`docs/cross-host.md`](docs/cross-host.md) 附「节点 / 线 → 目标宿主 → 模型名称与 ID」分配表并提醒各平台配额与计费独立；**取得用户明确批准后才能写入配置和创建节点**。
+- **离开当前宿主的执行必须获得明确批准**：凡将节点或 cycle 路由到**非当前宿主**执行，按 [`docs/cross-host.md`](docs/cross-host.md) 附「节点 / 线 → 目标宿主 → 模型名称与 ID」分配表并提醒各平台配额与计费独立（命中 `roster:` 条目时一并带出其中的成本或风险提醒）；**取得用户明确批准后才能写入配置和创建节点**。
 
 拆活时核对四件事：
 - **价值与交付单元尺寸**：确认必要性；节点以「能独立验收整体结果」为下界、「单次 Execute 能做完主体、留边角给 Review-Fix」为上界，不把需要整体对齐的产物切碎。

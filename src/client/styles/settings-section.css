@@ -660,3 +660,78 @@
 }
 
 /* @controls countmode root=.superworker-settings-page */
+
+.superworker-settings-page .superworker-roster-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+}
+
+.superworker-settings-page .superworker-roster-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.superworker-settings-page .superworker-roster-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.superworker-settings-page .superworker-roster-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.superworker-settings-page .superworker-roster-id {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--ds-font-family-code);
+  overflow-wrap: anywhere;
+}
+
+.superworker-settings-page .superworker-roster-counter {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-settings-page .superworker-roster-counter.is-over,
+.superworker-settings-page .superworker-roster-error {
+  color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 88%, var(--dsw-alias-label-primary));
+}
+
+.superworker-settings-page .superworker-roster-item-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.superworker-settings-page .superworker-roster-add-grid {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.superworker-settings-page .superworker-roster-input {
+  flex: 1 1 auto;
+  min-width: 140px;
+  padding: 5px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 18px;
+}

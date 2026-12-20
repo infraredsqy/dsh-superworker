@@ -243,9 +243,23 @@ export {
   SIGNALS_DIR_NAME,
   globalDoorPath,
   globalDoorsDir,
+  globalRosterPath,
   legacyDshDoorsDir,
   sidecarDiscoveryPaths,
 } from './paths';
+export {
+  EMPTY_ROSTER,
+  ROSTER_FILE_NAME,
+  ROSTER_MAX_ENTRIES,
+  ROSTER_MAX_WIDTH,
+  formatRosterLines,
+  readRoster,
+  removeRosterEntry,
+  rosterDisplayWidth,
+  setRosterEntry,
+  setRosterPolicy,
+} from './roster';
+export type { RosterDocument, RosterEntry } from './roster';
 export {
   RELAY_FAULT_DETAIL_LIMIT,
   clearRelayFault,

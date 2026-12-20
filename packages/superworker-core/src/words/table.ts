@@ -30,6 +30,7 @@ export const TOP = {
     "cycle",
     "dag",
     "config",
+    "roster",
     "session"
   ]
 };
@@ -1449,6 +1450,66 @@ const GROUPS = {
         ],
         "group": "session",
         "summary": "Every note this machine holds, keyed by node id"
+      }
+    ]
+  },
+  "roster": {
+    "word": "roster",
+    "prog": "roster",
+    "summary": "global model routing notes",
+    "description": "Manage the machine-level model routing roster (`~/.superworker/roster.json`), shared across hosts. Holds an optional one-line policy and up to 20 `(host, model) -> note` entries (each text single-line, display width <= 200 where CJK/fullwidth=2 and ASCII=1). Edit only when the user explicitly asks to save or update a preference, confirm the exact wording first, and replace whole entries instead of appending.",
+    "dest": "roster_command",
+    "commands": [
+      {
+        "word": "list",
+        "prog": "roster list",
+        "description": null,
+        "positionals": [],
+        "options": [
+          { "flags": ["--json"] }
+        ],
+        "group": "roster",
+        "summary": "Print the saved global routing policy and model notes"
+      },
+      {
+        "word": "set",
+        "prog": "roster set",
+        "description": "Add or replace one `(host, model)` entry whole (never append). Single-line note, display width <= 200 (CJK/fullwidth=2, ASCII=1), max 20 entries. Confirm the exact note with the user before writing.",
+        "positionals": [],
+        "options": [
+          { "flags": ["--host"], "metavar": "HOST", "required": true, "help": "Host id (e.g. from `hosts`)" },
+          { "flags": ["--model"], "metavar": "MODEL", "required": true, "help": "Model id (e.g. from `hosts --models <host>`)" },
+          { "flags": ["--note"], "metavar": "TEXT", "required": true, "help": "One-line note replacing any existing text for this `(host, model)`" },
+          { "flags": ["--json"] }
+        ],
+        "group": "roster",
+        "summary": "Add or replace one `(host, model)` note (whole-entry replace)"
+      },
+      {
+        "word": "rm",
+        "prog": "roster rm",
+        "description": null,
+        "positionals": [],
+        "options": [
+          { "flags": ["--host"], "metavar": "HOST", "required": true, "help": "Host id" },
+          { "flags": ["--model"], "metavar": "MODEL", "required": true, "help": "Model id" },
+          { "flags": ["--json"] }
+        ],
+        "group": "roster",
+        "summary": "Remove one `(host, model)` entry from the global roster"
+      },
+      {
+        "word": "policy",
+        "prog": "roster policy",
+        "description": "Read, replace, or clear the optional one-line global routing policy (single-line, display width <= 200). Confirm the exact wording with the user before writing.",
+        "positionals": [],
+        "options": [
+          { "flags": ["--text"], "metavar": "TEXT", "help": "One-line global routing policy (replaces existing policy)" },
+          { "flags": ["--clear"], "help": "Clear the global routing policy" },
+          { "flags": ["--json"] }
+        ],
+        "group": "roster",
+        "summary": "Read, replace, or clear the optional one-line global routing policy"
       }
     ]
   }

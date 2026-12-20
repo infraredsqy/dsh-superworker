@@ -22,10 +22,16 @@ import {
   dismissPluginEvent as dismissPluginEventOf,
   effectiveGlobalStarterFields,
   readPluginEvents as readPluginEventsOf,
+  readRoster as readRosterOf,
+  removeRosterEntry as removeRosterEntryOf,
+  ROSTER_MAX_ENTRIES,
+  ROSTER_MAX_WIDTH,
+  setRosterEntry as setRosterEntryOf,
+  setRosterPolicy as setRosterPolicyOf,
   STARTER_PRESETS,
   starterPresetStanding,
 } from 'superworker-core'
-import type { PluginEventRecord } from 'superworker-core'
+import type { HostModel, PluginEventRecord, RosterEntry } from 'superworker-core'
 import {
   instructionAddLine,
   instructionArchiveLine,
@@ -43,6 +49,7 @@ import { dispatchCell } from './relay.ts'
 import { NEVER_ABORT, readReading } from './records.ts'
 import { aliveAgentIds, recordRootOf, rootArgumentOf, weightsFolderOf, workspaceRootOf, workspaceRootOrNoneOf, type RootArgument } from './seams.ts'
 import { modelRoutesOf } from './model-catalog.ts'
+import { hostsProbe } from './hosts-probe.ts'
 import { disabledPluginsOf } from './settings-readers.ts'
 import { readSessionSide, type SuperworkerSessionsReading } from './sessions.ts'
 import { sparkAddLine, sparkDoneLine, sparkDropLine } from './spark-lines.ts'
@@ -86,6 +93,11 @@ const REMOTE_METHODS: readonly string[] = [
   'unsetGlobalConfig',
   'applyGlobalPreset',
   'resetGlobalConfig',
+  'readRoster',
+  'readRosterModels',
+  'setRosterEntry',
+  'removeRosterEntry',
+  'setRosterPolicy',
   'backfillProjectPreset',
   'readPluginEvents',
   'dismissPluginEvent',
@@ -859,6 +871,95 @@ export class SuperworkerRecordsGateway implements SuperworkerRecords {
     if (landing.refused.length > 0) return this.#landingRefused(root, landing.landed, landing.refused)
     this.#pump.stir(root)
     return { ok: true, text: landing.said }
+  }
+
+  /** Read the shared machine-level model routing roster and online host names (no `/models` fan-out). */
+  async readRoster(
+    _sessionId: SessionId,
+    _workspaceRoot: string,
+  ): Promise<{
+    readonly maxEntries: number
+    readonly maxWidth: number
+    readonly policy: string
+    readonly entries: readonly RosterEntry[]
+    readonly hosts: readonly string[]
+  }> {
+    const [roster, probed] = await Promise.all([
+      readRosterOf(),
+      hostsProbe.discover().catch(() => []),
+    ])
+    const hosts = [...new Set(probed.map((entry) => entry.capability.host))].sort()
+    return {
+      maxEntries: ROSTER_MAX_ENTRIES,
+      maxWidth: ROSTER_MAX_WIDTH,
+      policy: roster.policy,
+      entries: roster.entries,
+      hosts,
+    }
+  }
+
+  /** Fetch live models for one named online host on demand (never fans out across all hosts). */
+  async readRosterModels(
+    _sessionId: SessionId,
+    _workspaceRoot: string,
+    host: string,
+  ): Promise<{ readonly host: string; readonly supported: boolean; readonly models: readonly HostModel[] }> {
+    const wanted = typeof host === 'string' ? host.trim() : ''
+    if (wanted.length === 0) return { host: '', supported: false, models: [] }
+    const probed = await hostsProbe.discover().catch(() => [])
+    const target = probed.find((entry) => entry.capability.host === wanted)
+    if (target === undefined) return { host: wanted, supported: false, models: [] }
+    const reading = await hostsProbe.fetchModels(target).catch(() => null)
+    if (reading === null || !reading.supported) return { host: wanted, supported: false, models: [] }
+    return { host: wanted, supported: true, models: reading.models }
+  }
+
+  /** Add or replace one `(host, model)` entry in the shared machine-level roster. */
+  async setRosterEntry(
+    _sessionId: SessionId,
+    _workspaceRoot: string,
+    host: string,
+    model: string,
+    note: string,
+  ): Promise<RecordOutcome> {
+    try {
+      await setRosterEntryOf({ host, model, note })
+      return { ok: true, text: '' }
+    } catch (error) {
+      return { ok: false, code: 'tool-refused', detail: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  /** Remove one `(host, model)` entry from the shared machine-level roster. */
+  async removeRosterEntry(
+    _sessionId: SessionId,
+    _workspaceRoot: string,
+    host: string,
+    model: string,
+  ): Promise<RecordOutcome> {
+    try {
+      await removeRosterEntryOf({ host, model })
+      return { ok: true, text: '' }
+    } catch (error) {
+      return { ok: false, code: 'tool-refused', detail: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
+  /** Set, replace, or clear the optional one-line machine-level routing policy. */
+  async setRosterPolicy(
+    _sessionId: SessionId,
+    _workspaceRoot: string,
+    policy: string,
+  ): Promise<RecordOutcome> {
+    if (typeof policy !== 'string') {
+      return { ok: false, code: 'tool-refused', detail: 'roster policy must be a string' }
+    }
+    try {
+      await setRosterPolicyOf(policy)
+      return { ok: true, text: '' }
+    } catch (error) {
+      return { ok: false, code: 'tool-refused', detail: error instanceof Error ? error.message : String(error) }
+    }
   }
 
   /**
