@@ -181,7 +181,7 @@ export function declarationProblems(folder: PluginFolder): string[] {
     }
     if (!isKnownKind(kind)) {
       out.push(`plugin ${JSON.stringify(name)}: knob ${JSON.stringify(key)} has kind ` +
-        `${JSON.stringify(kind ?? null)}, which is not one of [number, integer, count, word, switch]`);
+        `${JSON.stringify(kind ?? null)}, which is not one of [number, integer, count, word, routes, switch]`);
     } else if (cell.default !== undefined && !defaultFits(kind, cell.default, wordsCell(cell.values))) {
       // The cell cannot be honoured. It is a declaration problem like a bad `kind` / `values` cell, so it
       // is not only the knob that falls away: `folderProblems` carries it into `usable`, and a plugin that

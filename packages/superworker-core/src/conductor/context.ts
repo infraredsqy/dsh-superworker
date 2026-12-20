@@ -17,6 +17,13 @@ import type { PrepareOptions } from '../prepare.ts';
 import { createContext, warnLine } from '../plugins/context.ts';
 import { collectOffers } from '../plugins/host.ts';
 import { applyInsertion } from '../plugins/insertion.ts';
+import { declaredKnobSpecs } from '../plugins/tables.ts';
+import {
+  offlineFallbackLine,
+  offlineSkipLine,
+  resolveInsertRoute,
+  type InsertRouteOverrides,
+} from '../plugins/routing.ts';
 import { pluginAssemblyOf, type PluginAssembly } from '../plugins/assembly.ts';
 import type {
   NormalizedOffer,
@@ -148,6 +155,8 @@ export interface ConductorContext {
     cycleId: string,
     offers: readonly NormalizedOffer[],
     anchors: { readonly closed: string | readonly string[] | null; readonly target: string | null },
+    ctx: PluginContext,
+    folders: readonly PluginFolder[],
     warnings: string[],
     onInserted: () => void,
   ): Promise<void>;
@@ -369,17 +378,48 @@ export function createConductorContext(
     cycleId: string,
     offers: readonly NormalizedOffer[],
     anchors: { readonly closed: string | readonly string[] | null; readonly target: string | null },
+    ctx: PluginContext,
+    folders: readonly PluginFolder[],
     warnings: string[],
     onInserted: () => void,
   ): Promise<void> {
+    // One merged knob table and one folder map for the whole landing: each offer's route question is
+    // answered off the same picture, and a plugin that states no routing trio lands as it always has.
+    const declaredKnobs = declaredKnobSpecs(folders);
+    const byName = new Map(folders.map((folder) => [folder.name, folder] as const));
     for (const offer of offers) {
       const landed: string[] = [];
       try {
+        // The route question first, the landing second: a skip answers before anything touches the
+        // graph, a fallback rewrites the route, and both leave one recognizable line on the round's
+        // warnings — the observation is data on the returned record, never a fault of the plugin.
+        const folder = byName.get(offer.plugin);
+        let route: InsertRouteOverrides | undefined;
+        if (folder !== undefined) {
+          const verdict = await resolveInsertRoute({
+            root,
+            cycleId,
+            folder,
+            ctx,
+            declaredKnobs,
+            homeDir: options.homeDir,
+            ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
+            ...(options.preflightHost === undefined ? {} : { probe: options.preflightHost }),
+            warnings,
+          });
+          if (verdict.kind === 'skip') {
+            warnings.push(offlineSkipLine(offer.plugin, verdict));
+            continue;
+          }
+          if (verdict.kind === 'fallback') warnings.push(offlineFallbackLine(offer.plugin, verdict));
+          if (verdict.kind === 'apply' || verdict.kind === 'fallback') route = verdict.route;
+        }
         const applied = await applyInsertion(root, dag, offer, anchors.closed, anchors.target, {
           onAdded: (id) => {
             onInserted();
             landed.push(id);
           },
+          ...(route === undefined ? {} : { route }),
         });
         await cycles.attach(cycleId, applied.nodeId);
       } catch (error) {
@@ -427,7 +467,7 @@ export function createConductorContext(
           {
             warnings = seam.warnings;
             const offers = await collectOffers('close', seam.ctx, seam.folders, seam.warnings, false, seam.assembly);
-            await landOffers(cycleId, offers, { closed: nodeId, target }, warnings, () => {
+            await landOffers(cycleId, offers, { closed: nodeId, target }, seam.ctx, seam.folders, warnings, () => {
               inserted += 1;
             });
           }
@@ -443,7 +483,7 @@ export function createConductorContext(
               const drain = await pluginContext({ cycle: current, nodeId: null }, seam.assembly);
               const drainOffers = await collectOffers('cycle_drain', drain.ctx, drain.folders, drain.warnings, false, drain.assembly);
               warnings = [...warnings, ...drain.warnings];
-              await landOffers(cycleId, drainOffers, { closed: sinks, target: null }, warnings, () => {
+              await landOffers(cycleId, drainOffers, { closed: sinks, target: null }, drain.ctx, drain.folders, warnings, () => {
                 inserted += 1;
               });
               current = await cycles.show(cycleId);

@@ -74,7 +74,17 @@ const CASES: readonly Case[] = [
     decl: closeInsertDecl({
       knobs: { plugin_on: { kind: 'boolean', default: 'on', summary: 's' } },
     }),
-    expect: 'which is not one of [number, integer, count, word, switch]',
+    expect: 'which is not one of [number, integer, count, word, routes, switch]',
+  },
+  {
+    name: 'the routes kind is a legal knob kind, and a default that is not a route map is not',
+    decl: closeInsertDecl({
+      knobs: {
+        plugin_host: { kind: 'word', default: null, summary: 'where the inserted node opens' },
+        plugin_model: { kind: 'routes', default: { dsh: 'zhipu/glm-5.3-flash' }, summary: 'the route map' },
+      },
+    }),
+    expect: '',
   },
   {
     name: 'a floor on a count knob is legal',
@@ -417,6 +427,49 @@ describe('closed-set declaration checks: each class turns red', () => {
       expect(usable(folder)).toBe(true);
       const specs = declaredKnobSpecs([folder]);
       expect(specs['plugin_on']?.default).toBeNull();
+    } finally {
+      lab.cleanup();
+    }
+  });
+
+  it('a declared routes knob enters the merged spec with its kind and its map default, and a broken map default keeps the whole plugin out', async () => {
+    const lab = makeLab('superworker-plugin-declare-routes-');
+    try {
+      const legal = await folderOf(
+        lab,
+        'probe',
+        closeInsertDecl({
+          knobs: {
+            plugin_on: { kind: 'switch', default: 'on', summary: 's' },
+            plugin_model: { kind: 'routes', default: { dsh: 'zhipu/glm-5.3-flash' }, summary: 'routes' },
+          },
+        }),
+        {},
+        false,
+      );
+      expect(declarationProblems(legal)).toEqual([]);
+      expect(usable(legal)).toBe(true);
+      expect(declaredKnobSpecs([legal])['plugin_model']).toMatchObject({
+        kind: 'routes',
+        default: { dsh: 'zhipu/glm-5.3-flash' },
+      });
+
+      const broken = await folderOf(
+        lab,
+        'probe2',
+        closeInsertDecl({
+          knobs: {
+            plugin_on: { kind: 'switch', default: 'on', summary: 's' },
+            plugin_model: { kind: 'routes', default: { dsh: 42 }, summary: 'not a route' },
+          },
+        }),
+        {},
+        false,
+      );
+      const sentence = declarationProblems(broken).join('\n');
+      expect(sentence).toContain('knob "plugin_model" has a default that is not a routes');
+      expect(usable(broken)).toBe(false);
+      expect(Object.hasOwn(declaredKnobSpecs([broken]), 'plugin_model')).toBe(false);
     } finally {
       lab.cleanup();
     }

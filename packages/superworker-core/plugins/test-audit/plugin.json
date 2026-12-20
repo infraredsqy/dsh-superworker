@@ -26,6 +26,25 @@
       "kind": "switch",
       "default": "on",
       "summary": "whether test-audit may split or demote slow valid tests into a slow lane when deletion and speedup cannot bring the default round-trip under the line"
+    },
+    "test_audit_host": {
+      "kind": "word",
+      "default": null,
+      "layers": ["cycle", "project", "global"],
+      "summary": "which host the inserted audit node opens on; unset follows the line and project generic host, then the driving host"
+    },
+    "test_audit_model": {
+      "kind": "routes",
+      "default": null,
+      "layers": ["cycle", "project", "global"],
+      "summary": "which model the inserted audit node opens with, per host: a map of host name to that host's own route; unset follows the line and project generic model, then the host's own default"
+    },
+    "test_audit_on_offline": {
+      "kind": "word",
+      "values": ["skip", "fallback", "wait"],
+      "default": "skip",
+      "layers": ["cycle", "project", "global"],
+      "summary": "what this close does when the routed host is offline: skip the insert and keep the main line moving, fall back to the driving host and re-resolve the model, or insert anyway and wait for the host"
     }
   },
   "readings": {

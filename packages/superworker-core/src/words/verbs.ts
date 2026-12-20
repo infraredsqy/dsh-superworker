@@ -1197,8 +1197,8 @@ function refuseHostOnScalar(key: string, kind: string | undefined, values: Recor
   if (typeof values.host !== 'string' || values.host === '') return;
   if (kind === undefined || kind === 'routes') return;
   throw new Error(
-    `config ${verb} ${key} took --host ${values.host}, but ${key} is not keyed by host: only \`model\` is. ` +
-      'A scalar setting is one value, the same for every host. Drop --host.',
+    `config ${verb} ${key} took --host ${values.host}, but ${key} is not keyed by host: only a routes cell is ` +
+      '(the model knobs, the core\'s and the plugins\' own). A scalar setting is one value, the same for every host. Drop --host.',
   );
 }
 

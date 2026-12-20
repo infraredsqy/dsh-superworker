@@ -1,7 +1,9 @@
 import type { DagNamespace } from '../ledger';
-import { recordTextBytes } from '../jsonio';
-import { nodeSpecPath, recordPaths, type RecordPaths } from '../paths';
+import { atomicWriteJson, readJsonFile, recordTextBytes } from '../jsonio';
+import { isJsonObject } from '../fs-helpers';
+import { nodeConfigPath, nodeSpecPath, recordPaths, type RecordPaths } from '../paths';
 import { pluginBase } from './base';
+import type { InsertRouteOverrides } from './routing';
 import type { NormalizedOffer } from './types';
 
 /** The record base every landing in this layer goes through: the same stateless object `ctx.base` is. */
@@ -47,6 +49,8 @@ export interface AppliedInsertion {
   readonly specPath: string;
   readonly why: string;
   readonly note: string;
+  /** The route cells this landing wrote onto the node's own layer; absent when none resolved. */
+  readonly route?: InsertRouteOverrides;
 }
 
 /** Hooks a caller counts with while one offer lands. */
@@ -60,6 +64,31 @@ export interface ApplyInsertionOptions {
    * line's subgraph — a landed node belongs to the line, never to nobody.
    */
   onAdded?(nodeId: string): void;
+  /**
+   * The route the resolution decided for this node, written onto its own layer once the node is on
+   * the graph: dispatch reads that layer first, so the decision made at insertion is the one the
+   * opening carries out. Only the cells that actually resolved are written — an absent cell is
+   * "the chain decides", never an empty pin.
+   */
+  route?: InsertRouteOverrides;
+}
+
+/**
+ * The config.json cells one route spells: the host as the plain word, the model as the one-host map
+ * it was resolved for. A cell that resolved to nothing writes nothing — this is the "only a non-empty
+ * override lands" half of the rule, kept beside the writer so the two cannot drift.
+ */
+function routeCellsOf(route: InsertRouteOverrides | undefined): Record<string, unknown> {
+  if (route === undefined) return {};
+  const cells: Record<string, unknown> = {};
+  if (route.host !== undefined && route.host !== '') cells['host'] = route.host;
+  if (
+    route.model !== undefined && route.model !== '' &&
+    route.modelHost !== undefined && route.modelHost !== ''
+  ) {
+    cells['model'] = { [route.modelHost]: route.model };
+  }
+  return cells;
 }
 
 /**
@@ -117,6 +146,20 @@ export async function applyInsertion(
   const specPath = nodeSpecPath(paths, added.id);
   await BASE.atomicWrite(specPath, recordTextBytes(text));
 
+  // The route: the non-empty overrides land on the node's own layer, in the same atomic spelling the
+  // settings chain reads back. A fresh node carries no settings file, so this is the file's birth in
+  // the ordinary case; an existing one is honored cell by cell, never rewritten whole.
+  const routeCells = routeCellsOf(options.route);
+  let landedRoute: InsertRouteOverrides | undefined;
+  if (Object.keys(routeCells).length > 0) {
+    const configPath = nodeConfigPath(paths, added.id);
+    const read = await readJsonFile(configPath);
+    const data = read.kind === 'present' && isJsonObject(read.value) ? { ...read.value } : {};
+    Object.assign(data, routeCells);
+    await atomicWriteJson(configPath, data);
+    landedRoute = options.route;
+  }
+
   return {
     plugin: offer.plugin,
     nodeId: added.id,
@@ -125,5 +168,6 @@ export async function applyInsertion(
     specPath,
     why: offer.why,
     note: offer.note,
+    ...(landedRoute === undefined ? {} : { route: landedRoute }),
   };
 }

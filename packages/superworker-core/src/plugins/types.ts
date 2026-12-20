@@ -7,11 +7,13 @@ import type { PluginBase } from './base.ts';
  * sets of declaration keys, the shape of an offer / gate / command, and the context the host hands to an
  * implementation. The closed sets and vocabularies are fixed cell by cell:
  *
- * - **five kinds and no others** (number / integer / count / word / switch): a declared kind cell may only use these
- *   five, and a sixth would be a change to the core that must not come in with a plugin. `count` is the
+ * - **six kinds and no others** (number / integer / count / word / switch / routes): a declared kind cell may only use these
+ *   six, and a seventh would be a change to the core that must not come in with a plugin. `count` is the
  *   grammar of a ceiling a plugin can lift: a whole number 0 and up (0 = "never", a value in force) or
  *   the exact word `unlimited` (no bound), with `unset` — the key off the layer — left as the way a
- *   layer says nothing and the factory default answers.
+ *   layer says nothing and the factory default answers. `routes` is the host-keyed route table: a plugin
+ *   that names a model carries one map of host to that host's own route, and a factory value of `null`
+ *   is its spelling for "no route anywhere" (the chain's hosts are the deployment's answer).
  * - **three timings** (close / dispatch / cycle_drain) and **two actions** (insert / block), the two axes making
  *   one cell: the cells the core really serves are (close, insert), (cycle_drain, insert) and (dispatch, block).
  *   A declaration outside that table is refused as a declaration problem, so every cell the vocabulary accepts
