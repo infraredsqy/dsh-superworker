@@ -284,6 +284,24 @@ test('a pick the list no longer holds is no pick: the fallback answers', () => {
   assert.deepEqual(reading.legs.map((leg) => leg.id), [conductor, fast], 'the rail lost a step it was offering')
 })
 
+test('a seat whose row the list does not hold is no seat: the fallback answers', () => {
+  /* The pick already answers this way — a leg the list dropped is no pick, and the fallback
+   * answers rather than a stale id. The seat reads the same: the panel's own conversation keeps
+   * the stage only while the list holds its row; past that, the line's own choice speaks. */
+  const mine = 'session-mine'
+  const theirs = 'session-theirs'
+  const reading = readOverview({
+    sessions: snapshot([theirs], {
+      [theirs]: pipelineRow(theirs, { running: true, updatedAt: '2026-11-15T20:00:00.000Z' }),
+    }),
+    pipelineSessions: [mine, theirs],
+    ownSession: mine,
+    events: { [theirs]: [said(1, undefined, '还在跑的那一步的行')] },
+  })
+  assert.equal(reading.main.id, theirs, `the stage is ${reading.main.id}, not a seat the list does not hold`)
+  assert.equal(reading.mainFrom, 'line', 'a fallback after an absent seat is not read as the seat')
+})
+
 /* ---- the moments ---------------------------------------------------------
  *
  * The row's and the reading's moment is the epoch-or-string convention, read one

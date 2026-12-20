@@ -12,7 +12,7 @@
  * one drawn row is ({@link OverviewEvent}, {@link OverviewRow}) are declared
  * here, beside the only code that builds them.
  */
-import { asRecord, text } from './fields.ts'
+import { asRecord, text, toEpochStrict } from './fields.ts'
 import { cutText } from './cutline.ts'
 import { activityOf } from './brief.ts'
 
@@ -460,7 +460,7 @@ export function foldRows(events: readonly OverviewEvent[] | undefined): readonly
     const type = text(event.type)
     if (type === undefined) continue
     const data = asRecord(event.data)
-    const at = typeof event.time === 'number' && Number.isFinite(event.time) ? event.time : undefined
+    const at = toEpochStrict(event.time)
     if (type === 'user/message') foldInput(data, rows, at)
     else if (type === 'assistant/message') foldAssistant(data, rows, at)
     else if (type === 'tool/call') foldCall(data, rows, runCalls, at)

@@ -362,7 +362,7 @@ export interface ColumnReadings {
   readonly blocked: readonly NodeReading[]
 }
 
-/** An edge on the dependency field: `from` is the prerequisite, `to` the node waiting on it, and `span` how many layers apart the two are (at least 1). */
+/** An edge on the dependency field: `from` is the prerequisite, `to` the node waiting on it, and `span` how many layers apart the two are — at least 1, except an edge that closes a loop, which reads 0: the loop's members share one layer, so its own edges close flat and no span runs backward. */
 export interface GraphEdge {
   readonly from: string
   readonly to: string
@@ -373,7 +373,8 @@ export interface GraphEdge {
  * The dependency field's reading at that moment: a layered graph.
  *
  * A node's layer number is its longest-path tier: it stands one layer to the
- * right of its deepest prerequisite.
+ * right of its deepest prerequisite. A loop in the data shares one tier — its
+ * members stand together on it, and only the loop's own edges read flat.
  */
 export interface GraphReading {
   /** The nodes in each layer, in record order. Empty when there are no nodes at all. */

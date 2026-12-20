@@ -6,9 +6,9 @@
  * here. Unreadable (unwritten, or not a moment) means no such moment: `null`
  * is given, no 0 left behind, no default filled in. The one other moment
  * convention this layer reads — the session list's epoch-or-string — and the
- * one unknown→object guard, the one non-array→no-list guard, and the one
- * moment-text order live here too, one copy each, so the readers that share
- * them cannot drift apart.
+ * log's one finite-number stamp guard, the one unknown→object guard, the one
+ * non-array→no-list guard, and the one moment-text order live here too, one
+ * copy each, so the readers that share them cannot drift apart.
  */
 
 /** Given when that record field really holds a string; every other spelling counts as unwritten. */
@@ -66,6 +66,16 @@ export function toEpoch(raw: unknown): number | null {
     if (!Number.isNaN(ms)) return ms
   }
   return null
+}
+
+/**
+ * An event's own stamp when it really holds a finite number: every other spelling counts as
+ * unstamped. The log's stamps are epoch milliseconds read as numbers alone — the epoch-or-string
+ * convention ({@link toEpoch}) is the session list's and the reading's, not the events' — so a
+ * stamp written as text or left unwritten is no moment here, and no reader re-decides it.
+ */
+export function toEpochStrict(raw: unknown): number | undefined {
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined
 }
 
 export function happenedAt(moment: Date | null, at: Date): boolean {

@@ -7,7 +7,7 @@
  * costs one scan per session and one fold per session, and no two readers can
  * disagree about a moment or a bond.
  */
-import { asRecord, text, toEpoch } from '../fields.ts'
+import { asRecord, text, toEpoch, toEpochStrict } from '../fields.ts'
 import type { OverviewEvent, OverviewRow } from '../overview-fold.ts'
 import { foldRows } from '../overview-fold.ts'
 import type { OverviewEnding, OverviewSessionRow, OverviewSnapshot } from './types.ts'
@@ -52,9 +52,10 @@ const NOTHING_DERIVED: SessionDerived = { startedAt: null, endedAt: null, turned
  * instead of walking the same table again, however many seats, bars and yields
  * ask.
  *
- * The log's stamps are epoch milliseconds and read as numbers alone — the
- * row's and the reading's epoch-or-string convention (`toEpoch` in fields.ts)
- * is not the events'; a stamp that is not a finite number is not a moment here.
+ * The log's stamps are epoch milliseconds and read as numbers alone —
+ * `toEpochStrict` in fields.ts is that guard's one copy; the row's and the
+ * reading's epoch-or-string convention (`toEpoch`) is not the events', and a
+ * stamp that is not a finite number is not a moment here.
  * `turnedAt` is the conversation's own last word — the moment a window that
  * yielded to work of its own is read against — and both ends of that comparison
  * are the log's own, so nothing here is a guess about a clock.
@@ -74,13 +75,13 @@ function derivedOf(events: readonly OverviewEvent[] | undefined): SessionDerived
   let turnedAt: number | null = null
   let ending: OverviewEnding | undefined
   for (const event of events ?? []) {
-    const time = event.time
-    if (typeof time === 'number' && Number.isFinite(time)) {
+    const time = toEpochStrict(event.time)
+    if (time !== undefined) {
       if (low === undefined || time < low) low = time
       if (high === undefined || time > high) high = time
     }
     if (text(event.type) !== 'turn/end') continue
-    if (typeof time === 'number' && Number.isFinite(time)) turnedAt = time
+    if (time !== undefined) turnedAt = time
     const reason = asRecord(asRecord(event.data)?.reason)
     const kind = text(reason?.kind)
     if (kind === undefined) continue

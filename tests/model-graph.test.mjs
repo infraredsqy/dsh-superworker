@@ -60,6 +60,37 @@ test('the dependency field: data looping into a cycle still yields a reading', (
   assert.equal(reading.graph.edges.length, 2, 'both edges are there, the loop does not swallow them')
 })
 
+test('the dependency field: two nodes owing each other stand together on one layer', () => {
+  const reading = readProject(record({
+    nodes: { a: node({ dependencies: ['b'] }), b: node({ dependencies: ['a'] }) },
+  }))
+
+  assert.deepEqual(layerIds(reading), [['a', 'b']], 'loop members share one layer instead of stacking into a staircase')
+  assert.deepEqual(
+    reading.graph.edges.map((edge) => `${edge.from}->${edge.to}:${String(edge.span)}`),
+    ['b->a:0', 'a->b:0'],
+    'a loop edge closes flat at 0: no negative span, no inflated depth',
+  )
+})
+
+test('the dependency field: a loop fed from outside stands one layer right of its deepest feeder', () => {
+  const reading = readProject(record({
+    nodes: {
+      e: node(),
+      c: node({ dependencies: ['e'] }),
+      b: node({ dependencies: ['a', 'c'] }),
+      a: node({ dependencies: ['b'] }),
+    },
+  }))
+
+  assert.deepEqual(layerIds(reading), [['e'], ['c'], ['b', 'a']], 'the loop reads as one row, one layer right of what feeds it')
+  assert.deepEqual(
+    reading.graph.edges.map((edge) => `${edge.from}->${edge.to}:${String(edge.span)}`),
+    ['e->c:1', 'a->b:0', 'c->b:1', 'b->a:0'],
+    'the loop\'s own edges read 0 and every edge from outside steps right: no span runs backward',
+  )
+})
+
 test('the dependency field: with no node at all, it is empty', () => {
   const reading = readProject(record())
 

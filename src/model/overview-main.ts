@@ -93,7 +93,8 @@ function latestOf(
  * 1. the leg the reader picked on the rail, while the list still holds it — a
  *    person's pick outranks every reading here;
  * 2. the conversation the panel stands in, when the seat says which one it is:
- *    the reader's own conversation, while it is still the line's to read. A seat
+ *    the reader's own conversation, while the list still holds it and it is still
+ *    the line's to read. A seat
  *    the record has delivered — and no gate stands on it — has said its last word
  *    (its check), so it keeps the stage only while no other step of the line is
  *    **being worked**; with one running, the stage follows it. That is what lets a
@@ -138,9 +139,10 @@ export function mainIdOf(
   }
   const candidates = [...named].filter((id) => rows[id] !== undefined)
   const self = text(input.ownSession)
-  if (self !== undefined && named.has(self)) {
-    if (rows[self] === undefined) return undefined
-    /* A seat that has left the line hands the stage over — but only to a step that is **being
+  if (self !== undefined && named.has(self) && rows[self] !== undefined) {
+    /* The seat, like the pick above, is read only while the list still holds it: a named session
+     * the list does not hold is no window either, so the fallback answers instead of the seat.
+     * A seat that has left the line hands the stage over — but only to a step that is **being
      * worked** right now, and only because that is the page the line has moved on to. Nothing of
      * the line running means the check is the last word the stage has to say, and it stays where
      * the reader is looking; a step that stopped owing work keeps its bar either way. */
