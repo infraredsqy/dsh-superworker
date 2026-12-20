@@ -8,5 +8,5 @@
     "outDir": "lib/types",
     "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
   },
-  "include": ["src/host/**/*.ts", "src/model/records.ts"]
+  "include": ["src/host/**/*.ts", "src/model/records.ts", "src/client/shared/view-rows.ts"]
 }

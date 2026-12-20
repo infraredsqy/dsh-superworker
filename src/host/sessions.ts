@@ -8,6 +8,7 @@
  */
 import { RECORD_LAUNCH, RECORD_NODES, RECORD_RELAY_FAULTS, RECORD_SESSIONS, RECORD_SIGNALS } from './contract.ts'
 import { isAbsent, readWholeFile, type SuperworkerScope, type WorkspaceDirectoryEntry, type WorkspaceFilesPort } from './records.ts'
+import { isJsonObject, tryParseJson } from './try-parse.ts'
 
 /** What the panel gets when it fetches session notes. */
 export interface SuperworkerSessionsReading {
@@ -254,13 +255,8 @@ export async function readNodeConfigs(
 }
 
 function hasJsonOverride(raw: string): boolean {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return false
-  }
-  return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) && Object.keys(parsed).length > 0
+  const parsed = tryParseJson(raw)
+  return isJsonObject(parsed) && Object.keys(parsed).length > 0
 }
 
 export async function readSessionSide(
@@ -285,14 +281,9 @@ export async function readSessionSide(
  * `status` answer `undefined`, which the caller reads as "no verdict here".
  */
 function verdictOf(raw: string): string | undefined {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return undefined
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined
-  const status = (parsed as { status?: unknown }).status
+  const parsed = tryParseJson(raw)
+  if (!isJsonObject(parsed)) return undefined
+  const status = parsed['status']
   if (typeof status !== 'string' || status.length === 0 || status === 'pending') return undefined
   return status
 }

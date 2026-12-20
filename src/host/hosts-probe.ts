@@ -8,6 +8,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { isJsonObject, tryParseObject } from './try-parse.ts'
 import { loopbackRequest, pidIsAlive } from './loopback.ts'
 import {
   globalDoorsDir,
@@ -24,10 +25,6 @@ const PROBE_TIMEOUT_MS = 2000
 
 /** A `/models` query may wait for the host's own bounded listing (6 s) plus its own transport; 8 s tops it. */
 const MODELS_TIMEOUT_MS = 8000
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
 
 /** One probe's loopback URL: an IPv6 literal rides in brackets, the way a URL spells it. */
 function loopbackUrlOf(address: string, port: number, path: string): string {
@@ -47,8 +44,7 @@ function loopbackAddressOf(value: unknown): string | null {
 
 async function readJsonSafe(filePath: string): Promise<Record<string, unknown> | null> {
   try {
-    const parsed = JSON.parse(await readFile(filePath, 'utf8')) as unknown
-    return isRecord(parsed) ? parsed : null
+    return tryParseObject(await readFile(filePath, 'utf8'))
   } catch {
     return null
   }
@@ -122,14 +118,23 @@ function defaultModelOf(value: unknown): { readonly id: string; readonly label: 
     const id = nonEmptyString(value)
     return id === null ? null : { id, label: id }
   }
-  if (!isRecord(value)) return null
+  if (!isJsonObject(value)) return null
   const held = value
   const id = nonEmptyString(held['id'])
   if (id === null) return null
   return { id, label: nonEmptyString(held['label']) ?? id }
 }
 
-async function probeCandidate(candidate: DoorCandidate): Promise<ProbedHost | null> {
+/**
+ * One probed host with the label its default model rode in on: `/health` may answer the
+ * default-model field as `{ id, label }`, and the degraded `/models` reading owes that label back —
+ * not the id twice. The engine's `ProbedHost` carries the id alone (it is what the words layer
+ * prints), so the label travels beside the capability, and only this half's degraded reading asks
+ * for it.
+ */
+type LabeledProbedHost = ProbedHost & { readonly defaultModelLabel?: string }
+
+async function probeCandidate(candidate: DoorCandidate): Promise<LabeledProbedHost | null> {
   if (!pidIsAlive(candidate.pid)) return null
   let health: { status: number; text: string }
   try {
@@ -143,8 +148,8 @@ async function probeCandidate(candidate: DoorCandidate): Promise<ProbedHost | nu
   if (health.status !== 200) return null
   let body: Record<string, unknown>
   try {
-    const parsed = JSON.parse(health.text) as unknown
-    if (!isRecord(parsed)) return null
+    const parsed = tryParseObject(health.text)
+    if (parsed === null) return null
     body = parsed
   } catch {
     return null
@@ -152,8 +157,9 @@ async function probeCandidate(candidate: DoorCandidate): Promise<ProbedHost | nu
   if (body['ok'] !== true || body['pid'] !== candidate.pid) return null
   const host = nonEmptyString(body['host']) ?? candidate.namedHost
   if (host === null) return null
-  // The one default-model reader (`defaultModelOf`); this probe needs the id alone.
-  const defaultModel = defaultModelOf(body['defaultModel'])?.id ?? null
+  // The one default-model reader (`defaultModelOf`): the id is what the capability carries, and
+  // the label rides beside the probed host (`LabeledProbedHost`) for the degraded /models reading.
+  const defaultModel = defaultModelOf(body['defaultModel'])
   const capabilities = Array.isArray(body['capabilities'])
     ? (body['capabilities'] as unknown[]).map(nonEmptyString).filter((word): word is string => word !== null)
     : []
@@ -165,10 +171,11 @@ async function probeCandidate(candidate: DoorCandidate): Promise<ProbedHost | nu
       pid: candidate.pid,
       port: candidate.port,
       modelFormat: nonEmptyString(body['modelFormat']),
-      defaultModel,
+      defaultModel: defaultModel?.id ?? null,
       capabilities,
       requireExplicitModel,
     },
+    ...(defaultModel === null ? {} : { defaultModelLabel: defaultModel.label }),
     token: candidate.token,
     address: candidate.address,
     startedAt: candidate.startedAt,
@@ -265,7 +272,7 @@ function modelsOf(value: unknown): HostModel[] {
   if (!Array.isArray(value)) return []
   const out: HostModel[] = []
   for (const entry of value as unknown[]) {
-    if (!isRecord(entry)) continue
+    if (!isJsonObject(entry)) continue
     const held = entry as Record<string, unknown>
     const id = nonEmptyString(held['id'])
     if (id === null) continue
@@ -286,10 +293,16 @@ function modelsOf(value: unknown): HostModel[] {
  */
 export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODELS_TIMEOUT_MS): Promise<HostModelsReading> {
   const capability = host.capability
+  /* The label the probe stored beside the id (see {@link LabeledProbedHost}): the degraded answer
+   * carries what /health said about this model, not the id twice. */
+  const label = (host as LabeledProbedHost).defaultModelLabel
   const degraded = (detail: string): HostModelsReading => ({
     host: capability.host,
     supported: false,
-    defaultModel: defaultModelOf(capability.defaultModel),
+    defaultModel:
+      capability.defaultModel === null
+        ? null
+        : { id: capability.defaultModel, label: label ?? capability.defaultModel },
     models: [],
     complete: false,
     modelFormat: capability.modelFormat,
@@ -309,9 +322,9 @@ export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODE
   if (answer.status !== 200) return degraded(`GET /models answered HTTP ${answer.status}`)
   let body: Record<string, unknown>
   try {
-    const parsed = JSON.parse(answer.text) as unknown
-    if (!isRecord(parsed)) return degraded('GET /models returned a non-object body')
-    body = parsed as Record<string, unknown>
+    const parsed = tryParseObject(answer.text)
+    if (parsed === null) return degraded('GET /models returned a non-object body')
+    body = parsed
   } catch {
     return degraded('GET /models returned invalid JSON')
   }

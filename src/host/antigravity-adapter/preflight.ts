@@ -9,6 +9,7 @@ import type { AntigravityHub } from './hub.ts'
 import type { AntigravityDeps, ChildRunAnswer } from './machine.ts'
 import { agentCliPath } from './paths.ts'
 import { bound, messageOf } from './reading.ts'
+import { tryParseJson } from '../try-parse.ts'
 /** Whether a `commandExecutionPolicy` word names an unattended policy (see {@link UNATTENDED_COMMAND_POLICIES}). */
 export function isUnattendedCommandPolicy(policy: string): boolean {
   return UNATTENDED_COMMAND_POLICIES.includes(policy.trim().toUpperCase())
@@ -27,12 +28,7 @@ export function isUnattendedCommandPolicy(policy: string): boolean {
  * `undefined`: the preflight says so and degrades, never inventing a policy word.
  */
 export function commandPolicyOf(metadataText: string): string | undefined {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(metadataText)
-  } catch {
-    return undefined
-  }
+  const parsed = tryParseJson(metadataText)
   const autoPolicy = nonEmptyPolicyByKey(parsed, AUTO_EXECUTION_POLICY_KEY, 0)
   if (autoPolicy !== undefined) return autoPolicy
   const jetskiTag = jetskiModeTagIn(parsed, 0)

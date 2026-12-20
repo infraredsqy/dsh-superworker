@@ -59,6 +59,7 @@ import {
   nonEmpty,
 } from './seams.ts'
 import { modelCatalogOf } from './model-catalog.ts'
+import { isJsonObject } from './try-parse.ts'
 import { inboundDoorEnabledOf, requireExplicitModelOf, subscribeVolatile } from './settings-readers.ts'
 import { dshHomeOf } from './skill-paths.ts'
 import { openDispatchSession } from './dsh-adapter.ts'
@@ -79,7 +80,7 @@ export const DOOR_PROTOCOL_VERSION = '1'
 /** The only address the door binds: a door that mints sessions never leaves the loopback. */
 export const DOOR_HOST = '127.0.0.1'
 
-/** One request body's cap: an open carries a prompt, not an essay (the sidecar's own bound). */
+/** One request body's cap, counted in UTF-8 bytes: an open carries a prompt, not an essay (the sidecar's own bound). */
 const BODY_CAP = 1_000_000
 
 /** One answer, as every route spells it: the HTTP status and the envelope body. */
@@ -234,13 +235,16 @@ function bearerTokenOf(headers: IncomingMessage['headers']): string | undefined 
 }
 
 /**
- * One request body, read whole: the text, and whether it blew the cap. A body past the cap is
- * drained, not cut — the socket stays open so the answer (`413`) can actually leave, the way a
- * refusal that is meant to be read must.
+ * One request body, read whole: the text, and whether it blew the cap. The cap is the body's UTF-8
+ * byte size — the wire's own measure, and the one the `413` answers for — so multi-byte text
+ * cannot slip past it by counting light. A body past the cap is drained, not cut — the socket
+ * stays open so the answer (`413`) can actually leave, the way a refusal that is meant to be read
+ * must.
  */
 function bodyOf(request: IncomingMessage, cap: number): Promise<{ readonly text: string | undefined; readonly tooLarge: boolean }> {
   return new Promise((resolve) => {
     let text = ''
+    let size = 0
     let tooLarge = false
     let settled = false
     const give = (): void => {
@@ -250,8 +254,10 @@ function bodyOf(request: IncomingMessage, cap: number): Promise<{ readonly text:
     }
     request.setEncoding('utf8')
     request.on('data', (chunk: string) => {
-      if (!tooLarge) text += chunk
-      if (text.length > cap) {
+      if (tooLarge) return
+      text += chunk
+      size += Buffer.byteLength(chunk, 'utf8')
+      if (size > cap) {
         tooLarge = true
         text = ''
       }
@@ -301,14 +307,16 @@ function fieldOf(body: Record<string, unknown>, key: string): string | undefined
 /** Parse one POST body: the object the verbs read, or the answer that refuses it. */
 function bodyParsed(text: string | undefined): { readonly ok: true; readonly body: Record<string, unknown> } | { readonly ok: false; readonly answer: Answer } {
   if (text === undefined) return { ok: false, answer: badRequest('invalid_body') }
+  /* This parse keeps its own try: a parse failure and a wrong shape are two different answers on
+   * this wire (`invalid_json` / `invalid_body`), not one "nothing usable here". */
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
     return { ok: false, answer: badRequest('invalid_json') }
   }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, answer: badRequest('invalid_body') }
-  return { ok: true, body: parsed as Record<string, unknown> }
+  if (!isJsonObject(parsed)) return { ok: false, answer: badRequest('invalid_body') }
+  return { ok: true, body: parsed }
 }
 
 /**

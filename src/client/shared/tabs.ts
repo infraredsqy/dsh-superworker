@@ -7,12 +7,11 @@
  * that spelled this field otherwise, is read through {@link pinnedOrder} and comes out obeying all
  * three.
  */
-import { ANCHOR_VIEW_IDS, TAB_VIEW_IDS } from '../../host/settings-fields.ts'
-import type { ViewId } from '../../host/settings-fields.ts'
+import { ANCHOR_VIEW_IDS, TAB_VIEW_IDS, type ViewId } from './view-rows.ts'
 
 /* The row's three sets are stated once, on the shared field table: the host schema offers the same
  * words as the row's candidates, and the two sides read one list rather than agreeing by hand. */
-export { AUX_VIEW_IDS, TAB_VIEW_IDS } from '../../host/settings-fields.ts'
+export { AUX_VIEW_IDS, TAB_VIEW_IDS } from './view-rows.ts'
 
 function isTabView(value: unknown): value is ViewId {
   return typeof value === 'string' && (TAB_VIEW_IDS as readonly string[]).includes(value)

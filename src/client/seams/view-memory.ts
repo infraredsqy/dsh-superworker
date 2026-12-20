@@ -11,12 +11,11 @@ import {
   NODE_MODES,
   OVERVIEW_MODES,
   PANEL_PREF_DEFAULTS,
-  VIEW_IDS,
   type MapLens,
   type NodeMode,
   type OverviewMode,
-  type ViewId,
 } from '../../host/settings-fields.ts'
+import { VIEW_IDS, type ViewId } from '../shared/view-rows.ts'
 import { clampConfigWidth } from './prefs.ts'
 import { safeStorage } from '../shared/storage.ts'
 

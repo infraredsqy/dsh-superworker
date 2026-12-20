@@ -409,6 +409,10 @@ test('A knock that is not one is answered for what it is, and none of them mint 
     assert.equal(missingPrompt.status, 400)
     const oversized = await knock(port, '/open', { token, method: 'POST', body: JSON.stringify({ cwd: workspace.real, prompt: 'x'.repeat(1_100_000) }) })
     assert.equal(oversized.status, 413, 'a body past the cap is refused, not cut')
+    /* The cap is the body's UTF-8 byte size: the same knock in multi-byte text blows the byte
+     * budget while staying under a character count, and the door answers 413 all the same. */
+    const oversizedCjk = await knock(port, '/open', { token, method: 'POST', body: JSON.stringify({ cwd: workspace.real, prompt: '水'.repeat(600_000) }) })
+    assert.equal(oversizedCjk.status, 413, 'the cap counts bytes: a multi-byte body past it is refused, not admitted')
     assert.equal(rig.agents.created.length, 0, 'none of these knocks opened a session')
     await disarmDoor(door, file)
   } finally {

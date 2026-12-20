@@ -24,10 +24,9 @@ import {
   PANEL_PREF_FIELDS,
   PLUGGABLE_PLUGIN_IDS,
   UPDATE_CHANNELS,
-  VIEW_IDS,
-  disabledViewsOf,
 } from '../../host/settings-fields.ts'
-import type { MapStyle, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId } from '../../host/settings-fields.ts'
+import type { MapStyle, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel } from '../../host/settings-fields.ts'
+import { VIEW_IDS, disabledViewsOf, type ViewId } from '../shared/view-rows.ts'
 
 /**
  * The map's base lens, under the name the drawing half reads it by: the model layer's own
@@ -37,7 +36,8 @@ import type { MapStyle, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel
 export type { LensBase } from '../../model/index.ts'
 export type { MapStyle, NodeMode, OverviewMode, PluggablePluginId, UpdateChannel, ViewId }
 export { CORE_GUIDE_ID, CORE_GUIDE_VERSION, MAP_STYLE_MODES, NODE_MODES, OVERVIEW_MODES, PANEL_PREF_DEFAULTS, PANEL_PREF_FIELDS, PLUGGABLE_PLUGIN_IDS, UPDATE_CHANNELS, VIEW_IDS, disabledViewsOf }
-export { AUX_VIEW_IDS, TAB_VIEW_IDS, CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../../host/settings-fields.ts'
+export { AUX_VIEW_IDS, TAB_VIEW_IDS } from '../shared/view-rows.ts'
+export { CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../../host/settings-fields.ts'
 /**
  * Which settings-document field the panel writes back to; the names are the document's keys.
  *

@@ -7,6 +7,7 @@ import { sidecarDiscoveryPaths } from 'superworker-core'
 import { DEFAULT_REQUEST_TIMEOUT_MS, type AntigravityDeps, type LoopbackResponse } from './machine.ts'
 import { POLICY_KEY } from './preflight.ts'
 import { asNumber, asText, bound, messageOf } from './reading.ts'
+import { isJsonObject, tryParseJson, tryParseObject } from '../try-parse.ts'
 import { STARTED_AT_PATTERN } from '../started-at.ts'
 /* ── The sidecar control plane: the stable discovery file and the roads it opens. ── */
 
@@ -40,15 +41,9 @@ export type SidecarDiscovery =
 
 /** Whether one `/health` body is this sidecar's health envelope: `ok` true, and the file's own pid. */
 function sidecarHealthOk(text: string, pid: number): boolean {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    return false
-  }
-  if (parsed === null || typeof parsed !== 'object') return false
-  const record = parsed as Record<string, unknown>
-  return record['ok'] === true && record['pid'] === pid
+  const parsed = tryParseJson(text)
+  if (!isJsonObject(parsed)) return false
+  return parsed['ok'] === true && parsed['pid'] === pid
 }
 
 /**
@@ -210,13 +205,7 @@ function sidecarAuthRefusal(
 
 /** One control-plane answer body, as the envelope record, or `undefined` when it is not one. */
 function envelopeOf(text: string): Record<string, unknown> | undefined {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    return undefined
-  }
-  return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined
+  return tryParseObject(text) ?? undefined
 }
 
 /** The sidecar's session states, as the frozen contract spells them. */
@@ -244,8 +233,8 @@ interface SidecarSessionRecord {
 
 /** The session record an envelope carries, when it parses to the contract's shape. */
 function sessionRecordOf(value: unknown): SidecarSessionRecord | undefined {
-  if (value === null || typeof value !== 'object') return undefined
-  const record = value as Record<string, unknown>
+  if (!isJsonObject(value)) return undefined
+  const record = value
   const id = asText(record['id'])
   const project = asText(record['project'])
   const state = asText(record['state'])

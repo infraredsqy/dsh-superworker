@@ -6,10 +6,25 @@
  * reads and writes the settings document by it), so the factory defaults are
  * written exactly once. The namespace is decided by the profile line, not
  * here.
+ *
+ * The view-row vocabulary — which views exist, which stand in the tab row,
+ * which a disabled plugin hides — is the browser half's drawing vocabulary and
+ * lives in `src/client/shared/view-rows.ts`; the schema's words come from
+ * there, re-exported below so this file stays the one import face for the
+ * section.
  */
+import {
+  ANCHOR_VIEW_IDS,
+  AUX_VIEW_IDS,
+  CONFIG_VIEW_ID,
+  PLUGIN_VIEW_MAP,
+  TAB_VIEW_IDS,
+  VIEW_IDS,
+  disabledViewsOf,
+} from '../client/shared/view-rows.ts'
 
-/** Ids of the six views; a tab element is `tab-<id>` and its pane `pane-<id>`. */
-export type ViewId = 'overview' | 'nodes' | 'notes' | 'issue' | 'spark' | 'config'
+export { ANCHOR_VIEW_IDS, AUX_VIEW_IDS, CONFIG_VIEW_ID, PLUGIN_VIEW_MAP, TAB_VIEW_IDS, VIEW_IDS, disabledViewsOf }
+export type { ViewId } from '../client/shared/view-rows.ts'
 
 /**
  * The six shipped superworker plugins that users may toggle on or off.
@@ -25,23 +40,6 @@ export const PLUGGABLE_PLUGIN_IDS = [
 ] as const
 
 export type PluggablePluginId = (typeof PLUGGABLE_PLUGIN_IDS)[number]
-
-/** Which panel view each toggleable plugin owns, when it owns one. */
-export const PLUGIN_VIEW_MAP: Readonly<Partial<Record<PluggablePluginId, ViewId>>> = {
-  issue: 'issue',
-  instruction: 'notes',
-  spark: 'spark',
-}
-
-/** Views hidden because their owning plugin is disabled. */
-export function disabledViewsOf(disabledPlugins: readonly string[]): ReadonlySet<ViewId> {
-  const hidden = new Set<ViewId>()
-  for (const id of disabledPlugins) {
-    const view = PLUGIN_VIEW_MAP[id as PluggablePluginId]
-    if (view !== undefined) hidden.add(view)
-  }
-  return hidden
-}
 
 /**
  * The three drawings of the overview: the map, the delivered past, and the list.
@@ -173,9 +171,6 @@ export const ANTIGRAVITY_APPROVAL_HANDLINGS = ['warn', 'refuse'] as const
 /** One handling word, as the schema and the loose reader both spell it. */
 export type AntigravityApprovalHandling = (typeof ANTIGRAVITY_APPROVAL_HANDLINGS)[number]
 
-/** The six views, ordered as the row of tabs. */
-export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'issue', 'notes', 'spark', 'config']
-
 /**
  * The tab words an older settings document may still name in `lastTab`, which the host schema must
  * therefore tolerate. The panel no longer reads `lastTab` at all (view memory is per browser tab),
@@ -184,37 +179,6 @@ export const VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'issue', 'notes
  * schema cleanup knows exactly which words older builds could have written.
  */
 export const LEGACY_LAST_TABS = ['map', 'detail', 'milestones'] as const
-
-/**
- * The views the tab row stands on before the reader pins anything: the working set.
- *
- * The rest of the row is whatever the reader pinned in, and a row is never without these three —
- * the panel opens on the work in hand, and a page whose anchors had gone missing would leave the
- * reader nothing to come back to.
- */
-export const ANCHOR_VIEW_IDS: readonly ViewId[] = ['overview', 'nodes', 'issue']
-
-/**
- * The view that never stands in the row: it is the gear at the header's right end.
- *
- * A configuration page is not one of the places a reader works in, so it does not compete with them
- * for the row's width — and it is not a tab a reader may pin, collapse, or drag.
- */
-export const CONFIG_VIEW_ID: ViewId = 'config'
-
-/**
- * The views the row can hold: every view but the configuration page, whose one
- * doorway is the gear at the header's right end.
- */
-export const TAB_VIEW_IDS: readonly ViewId[] = VIEW_IDS.filter((id) => id !== CONFIG_VIEW_ID)
-
-/**
- * The views a reader may pin and fold away: everything the row can hold that is not an anchor.
- *
- * The row opens on the three anchors. The rest are places a reader visits between tasks, and each of
- * them stands in the row or waits in the hidden menu — a choice that is the reader's, view by view.
- */
-export const AUX_VIEW_IDS: readonly ViewId[] = TAB_VIEW_IDS.filter((id) => !ANCHOR_VIEW_IDS.includes(id))
 
 /**
  * The shape before anything has been recorded.

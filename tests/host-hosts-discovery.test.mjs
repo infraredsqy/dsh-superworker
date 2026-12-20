@@ -335,6 +335,41 @@ test('discoverOnlineHosts honors custom env SW_DOORS_DIR and SUPERWORKER_HOME_DI
   }
 })
 
+test('the degraded /models reading carries the label the /health default model rode in on', async () => {
+  const fakeHome = join(tmpdir(), `sw-hosts-label-test-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+  const restoreEnv = pinDiscoveryEnv(fakeHome)
+  const doorsDir = globalDoorsDir(fakeHome)
+  mkdirSync(doorsDir, { recursive: true })
+
+  const token = 'label-token-1234567890abcdef'
+  const host = await startHost('labeled', {
+    token,
+    /* /health answers the default model as the { id, label } pair, and this host serves no /models:
+     * the degraded reading owes that label back, not the id twice. */
+    defaultModel: { id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash' },
+    modelFormat: '<provider>/<model>',
+    models: { status: 404 },
+  })
+
+  try {
+    writeDoor(join(doorsDir, `labeled-${process.pid}.json`), doorRecord('labeled', host.port, token))
+    const degraded = await answer(['hosts', '--models', 'labeled', '--json'], hostsIO(fakeHome))
+    assert.equal(degraded.code, 0)
+    const models = JSON.parse(degraded.stdout).models
+    assert.equal(models.supported, false)
+    assert.equal(models.complete, false)
+    assert.deepEqual(
+      models.defaultModel,
+      { id: 'zhipu/glm-5.3-flash', label: 'GLM-5.3 Flash' },
+      'the degraded answer carries the /health label, not the id twice',
+    )
+  } finally {
+    host.server.close()
+    restoreEnv()
+    rmSync(fakeHome, { recursive: true, force: true })
+  }
+})
+
 test('answerHandleOf injects the host half\'s own probe through WordsIO.hostsProbe', async () => {
   const io = answerHandleOf(join(tmpdir(), 'sw-hosts-probe-io'))
   assert.equal(io.hostsProbe, hostsProbe, 'the host half hands its own implementation into the seam')

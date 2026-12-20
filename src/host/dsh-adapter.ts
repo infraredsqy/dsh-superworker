@@ -429,8 +429,9 @@ export function dshAdapterOf(
       if (front.drill) return DRILL_OPEN
       const { cycle, node } = front
       /* Keep the capability file true wherever this host drives the pipeline: the review plugin
-       * reads it at the drain, before any round it would insert exists. One read-and-compare per
-       * dispatch, a write only when the answer changed. */
+       * reads it at the drain, before any round it would insert exists. The process remembers what
+       * it last stated per root, so the steady state costs this dispatch no disk call at all; the
+       * rare first pass (or a changed fact) is one asynchronous read and write. */
       await ensureHostCapability(ctx, workspaceRoot)
       /* A review round walks its own opener: forked from the round's anchor (the routing
        * conversation, or the previous round's session), compacted from the second round on. When

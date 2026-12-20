@@ -6,6 +6,7 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS, type AntigravityDeps, type LoopbackResponse } from './machine.ts'
 import { HUB_DIR_SEGMENTS, joinUnder } from './paths.ts'
 import { asNumber, asText, messageOf } from './reading.ts'
+import { tryParseJson, tryParseObject } from '../try-parse.ts'
 /** One hub candidate's refusal: the file and its own reason, in the order the walk met them. */
 interface HubCandidateRefusal {
   readonly file: string
@@ -219,12 +220,8 @@ export async function conversationCall(
 
 /** The conversation id out of a CreateConversation answer, tolerant of the LS's envelope spelling. */
 export function conversationIdOf(text: string): string | undefined {
-  let parsed: Record<string, unknown>
-  try {
-    parsed = JSON.parse(text) as Record<string, unknown>
-  } catch {
-    return undefined
-  }
+  const parsed = tryParseObject(text)
+  if (parsed === null) return undefined
   const conversation = parsed['conversation'] as { id?: unknown } | undefined
   return asText(conversation?.id) ?? asText(parsed['id'])
 }
@@ -236,13 +233,7 @@ export function conversationIdOf(text: string): string | undefined {
  * empty hub, a foreign shape — is an empty list, never a guess.
  */
 export function conversationIdsOfList(listText: string): readonly string[] {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(listText)
-  } catch {
-    return []
-  }
-  const conversations = (parsed as { conversations?: unknown } | null | undefined)?.conversations
+  const conversations = (tryParseJson(listText) as { conversations?: unknown } | null)?.conversations
   if (!Array.isArray(conversations)) return []
   const ids: string[] = []
   for (const entry of conversations) {

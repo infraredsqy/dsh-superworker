@@ -48,7 +48,7 @@
  * guards against.
  */
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -158,11 +158,20 @@ export type ReviewOpenOutcome =
       readonly child?: string
     }
 
+/** The capability strings this process has already stated, by file path: the dispatch's open road
+ * asks this once per open, and the answer only changes when this host's own seams change — which,
+ * in one process, is never after the first pass per root. The cache is what keeps that road off
+ * the disk in the steady state, and the write itself is asynchronous, so no dispatch blocks the
+ * event loop on the capability file. */
+const statedCapabilities = new Map<string, string>()
+
 /**
  * Keep the capability file true wherever this host drives the pipeline: whether a session fork is
- * reachable and whether the compaction seam is present, as this very context answers. Written only
- * when the file says something else — the plugin reads it at the drain, so the file must be on the
- * tree before the first review round can ever be inserted.
+ * reachable and whether the compaction seam is present, as this very context answers. The process
+ * remembers what it last stated per root — a dispatch whose answer is already the stated one costs
+ * no disk call at all, and a first pass (or a changed fact) is one asynchronous read and write.
+ * The plugin reads the file at the drain, so it must be on the tree before the first review round
+ * can ever be inserted.
  */
 export async function ensureHostCapability(ctx: Context, root: string): Promise<void> {
   const capability = JSON.stringify({
@@ -172,17 +181,25 @@ export async function ensureHostCapability(ctx: Context, root: string): Promise<
     compact: compactionSeamOf(ctx) !== undefined,
   })
   const path = join(root, HOST_CAPABILITY_FILE)
+  /* This process already stated exactly this: nothing to read, nothing to write. */
+  if (statedCapabilities.get(path) === capability) return
   try {
-    if (existsSync(path) && readFileSync(path, 'utf8') === capability) return
-    /* The directory comes off the very file path this writes (`HOST_CAPABILITY_FILE`, whose own name
-     * comes from the engine's record directory): the record directory is spelled in one place, so an
-     * engine rename moves this file with it instead of leaving the capability behind at the old
-     * path — where the plugin's drain would read "no grounds" and archive lines nobody could review. */
-    mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, capability, 'utf8')
+    /* A file that already says this — one an earlier process life wrote, or a sibling instance —
+     * is left as it stands; only a different answer is rewritten. */
+    const stated = await readFile(path, 'utf8').catch(() => undefined)
+    if (stated !== capability) {
+      /* The directory comes off the very file path this writes (`HOST_CAPABILITY_FILE`, whose own name
+       * comes from the engine's record directory): the record directory is spelled in one place, so an
+       * engine rename moves this file with it instead of leaving the capability behind at the old
+       * path — where the plugin's drain would read "no grounds" and archive lines nobody could review. */
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, capability, 'utf8')
+    }
+    statedCapabilities.set(path, capability)
   } catch (error) {
     /* The capability file is the plugin's fork ground, not this open's gate: a tree that cannot
-     * take the file reads as "no grounds" at the drain, which is the honest answer anyway. */
+     * take the file reads as "no grounds" at the drain, which is the honest answer anyway. A
+     * failed pass states nothing, so the next dispatch tries again. */
     logLineOf(ctx, 'warn', `could not state the host capability at ${root}: ${messageOf(error)}`)
   }
 }
