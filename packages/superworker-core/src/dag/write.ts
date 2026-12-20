@@ -60,7 +60,7 @@ export function dagWriteVerbs(core: DagCore): WriteVerbs {
             // point shares, `discardNodeArtifacts`; the note file cannot exist yet on a fresh id).
             delete nodes[uid];
             await core.writeIdeas(ledger);
-            discardNodeArtifacts(paths, uid);
+            await discardNodeArtifacts(paths, uid);
             throw new Error(`dependency ${dep} not found`);
           }
           // A cycle is impossible here (the new node has no dependents yet), and the check is kept as it is all the same.

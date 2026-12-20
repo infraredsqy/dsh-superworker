@@ -88,6 +88,12 @@ async function loadNodes(paths: RecordPaths): Promise<NodeMap> {
  * marker?). The dispatch gate is this pair — a prompt on disk with no `started` stamp is a dispatch
  * of its own — and the plan, the real dispatch and its rehearsal all read the cell through here, so
  * the three cannot drift apart.
+ *
+ * The pair is a reading, not a reservation: two callers can read one cell as dispatchable at the
+ * same moment. The single-writer premise lives on the write side — the real dispatch re-reads the
+ * claim under the record tree's lock and takes an in-flight placeholder before it opens a session
+ * (`conductor`'s claim), so the caller that loses that lock answers `already_open` instead of
+ * opening a second session. The plan keeps answering what it reads; it never holds the lock.
  */
 export interface CellMaterial {
   /** The prompt this cell's dispatch hands over is already at its location. */

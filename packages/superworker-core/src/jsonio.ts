@@ -305,7 +305,7 @@ export interface RecordTransactionOptions {
    * snapshots; a directory and whatever hangs beside it are not records, so the caller that knows the
    * shape of its own tree removes them.
    */
-  readonly discard?: (name: string) => void;
+  readonly discard?: (name: string) => void | Promise<void>;
 }
 
 /** The bytes of one file, or null when it is not there (nothing to put back). */
@@ -340,6 +340,13 @@ function listingOf(dir: string): Set<string> {
  * body runs, the named directories' listings are taken with them, and a body that throws puts the files
  * back by byte and hands every name the body added to `discard` — no half record is left behind.
  *
+ * The rollback is a round of its own: every snapshot's restore and every discarded name is attempted,
+ * each one on its own — a step that fails is collected and the round goes on, so one stuck file cannot
+ * leave the rest of the transaction standing half-rolled-back. When the round is done and something did
+ * fail along it, one aggregate error is thrown with the body's own error as its `cause`: the reason the
+ * transaction rolled back is the error a reader needs first, and a disk failure of the rollback must
+ * never take its place. A rollback that completes cleanly hands out the body's error as it is.
+ *
  * The rollback list is the caller's declaration, not a hand-kept list inside the round: a round that
  * grows another landing point names its files and directories in one place, and the restore covers them
  * all without a second edit.
@@ -357,12 +364,38 @@ export async function recordTransaction<T>(
   try {
     return await body();
   } catch (error) {
-    for (const snap of snapshots) await atomicWriteBytes(snap.path, snap.bytes);
-    for (const { dir, names } of listings) {
-      for (const name of listingOf(dir)) {
-        if (names.has(name)) continue;
-        options.discard?.(name);
+    const failures: string[] = [];
+    for (const snap of snapshots) {
+      try {
+        await atomicWriteBytes(snap.path, snap.bytes);
+      } catch (restoreError) {
+        failures.push(`restore ${snap.path}: ${messageOf(restoreError)}`);
       }
+    }
+    for (const { dir, names } of listings) {
+      let current: Set<string>;
+      try {
+        current = listingOf(dir);
+      } catch (listError) {
+        failures.push(`list ${dir}: ${messageOf(listError)}`);
+        continue;
+      }
+      for (const name of current) {
+        if (names.has(name)) continue;
+        try {
+          await options.discard?.(name);
+        } catch (discardError) {
+          failures.push(`discard ${join(dir, name)}: ${messageOf(discardError)}`);
+        }
+      }
+    }
+    if (failures.length > 0) {
+      throw new Error(
+        'the transaction failed, and its rollback did not finish cleanly — the original failure ' +
+          'is the cause, and these rollback steps failed too:\n' +
+          failures.map((line) => `  - ${line}`).join('\n'),
+        { cause: error },
+      );
     }
     throw error;
   }

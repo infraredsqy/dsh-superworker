@@ -1,6 +1,6 @@
 import { envSpawnDryRun } from '../env.ts';
 import { RecordError } from '../errors.ts';
-import type { DispatchRequest } from '../executor.ts';
+import type { DispatchRequest, OpenedSession } from '../executor.ts';
 import { isFileThere } from '../fs-helpers.ts';
 import { assertLedgerInitialized } from '../initledger.ts';
 import { launchPromptPath, startedMarkerPath } from '../paths.ts';
@@ -120,17 +120,49 @@ export function conductorDispatchVerbs(ctx: ConductorContext): DispatchVerbs {
         ...(host === undefined ? {} : { host }),
         ...(dryRun ? { dryRun: true } : {}),
       };
-      const session = await executor.dispatch(request);
+      // The mutual exclusion, judged under the record tree's lock after every gate and every
+      // preparation has passed: the claim and the in-flight placeholder are re-read on the disk as
+      // it stands now, and the caller that finds neither takes the placeholder by exclusive
+      // creation — the winner of that lock is the one call allowed to ask the executor. Two calls
+      // (or two processes) that raced on one unstarted cell cannot both come out of here with a
+      // session: the loser answers `already_open` instead. A drill opens no session, so it claims
+      // nothing: the cell stays dispatchable and a rehearsal never has to be unwound.
+      let claimed = false;
+      if (!dryRun) {
+        claimed = await ctx.claimDispatch(cycleId, nodeId);
+        if (!claimed) {
+          return {
+            action: 'already_open',
+            cycle: cycleId,
+            node_id: nodeId,
+            node_title: nodeTitle,
+            prompt: launchPromptPath(paths, cycleId, nodeId),
+            prompt_text: promptTextOf(nodeId),
+          };
+        }
+      }
+      let session: OpenedSession;
+      try {
+        session = await executor.dispatch(request);
+      } catch (error) {
+        // The session did not open: the placeholder goes back so the cell reads dispatchable
+        // again (the same disk this call found), and the executor's own error is handed out.
+        if (claimed) await ctx.withdrawDispatchClaim(cycleId, nodeId);
+        throw error;
+      }
       // The claim lands only after the session is out: success is never handed back without it — a missing
       // claim would let the next dispatch open a second session (a claim that cannot be written throws with
-      // the session id, instead of folding into a warning). A drill opens no session, so it claims nothing:
-      // the cell stays dispatchable and a rehearsal never has to be unwound.
+      // the session id, instead of folding into a warning). On that failure the placeholder goes back too:
+      // the disk reads exactly as it did before this call, the situation the thrown error describes.
       if (!dryRun) {
         try {
           await ctx.writeStartedMarker(cycleId, nodeId);
         } catch (error) {
+          await ctx.withdrawDispatchClaim(cycleId, nodeId);
           throw ctx.claimMissingError(nodeId, session, error);
         }
+        // The claim is on disk and speaks for the cell: the placeholder's watch is over.
+        await ctx.withdrawDispatchClaim(cycleId, nodeId);
         await clearRelayFault(root, nodeId);
       }
       const receipt: DispatchReceipt = {

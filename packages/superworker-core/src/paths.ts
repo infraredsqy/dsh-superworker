@@ -352,6 +352,19 @@ export function startedMarkerPath(paths: RecordPaths, cycleId: string, nodeId: s
   return join(launchDir(paths, cycleId), nodeId, 'started');
 }
 
+/**
+ * The in-flight placeholder of a dispatch being opened right now:
+ * `<record>/meta/launch/<line>/<node>/dispatching`. It exists only between the moment a dispatch
+ * wins the right to open a session and the moment the claim lands (or the attempt is given up), so
+ * a second dispatch of the same cell — another process or another concurrent call, neither of
+ * which can read the winner's mind — answers already_open instead of opening a second session.
+ * Machine-local like the claim beside it.
+ */
+export function dispatchingMarkerPath(paths: RecordPaths, cycleId: string, nodeId: string): string {
+  assertOneNodeId(paths, nodeId);
+  return join(launchDir(paths, cycleId), nodeId, 'dispatching');
+}
+
 export function ledgerLockPath(paths: RecordPaths): string {
   return ledgerLockIn(paths.recordDir);
 }

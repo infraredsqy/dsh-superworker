@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
 import { envSessionId } from '../env.ts';
 import { RecordError } from '../errors.ts';
-import { isJsonObject } from '../fs-helpers.ts';
+import { isJsonObject, rmDirWithRetry, unlinkWithRetry } from '../fs-helpers.ts';
 import { adjacency, canReach, ownsKey, resolveNodeKey, type NodeMap } from '../graph.ts';
 import { utf8Text } from '../jsonio.ts';
 import type { DagAddManyRow } from '../ledger.ts';
@@ -218,14 +217,17 @@ export function nodeStartedError(path: string, uid: string, title: string, why: 
 
 /**
  * The discard one transaction hands back: the node directory and the session note file of one node
- * id, both best effort (`force` reads an already-gone target as gone, not a failure). The one
- * construction is shared by every write point that can leave an orphan behind — `add`'s rollback,
- * the `recordTransaction` discard of `addMany` and `split`, and the settle's — so an artifact a node
- * carries is taken away in one place instead of one per caller.
+ * id, both through the record IO foundation's one removal protocol (`rmDirWithRetry` /
+ * `unlinkWithRetry`): an already-gone target counts as gone, and a brief standoff (a Windows
+ * process holding the directory for a moment) backs off and retries instead of throwing on the
+ * first busy reading — a throw here would interrupt a rollback round and mask the error that
+ * caused it. The one construction is shared by every write point that can leave an orphan behind
+ * — `add`'s rollback, the `recordTransaction` discard of `addMany` and `split`, and the settle's —
+ * so an artifact a node carries is taken away in one place instead of one per caller.
  */
-export function discardNodeArtifacts(paths: RecordPaths, id: string): void {
-  rmSync(nodeDir(paths, id), { recursive: true, force: true });
-  rmSync(sessionNotePath(paths, id), { force: true });
+export async function discardNodeArtifacts(paths: RecordPaths, id: string): Promise<void> {
+  await rmDirWithRetry(nodeDir(paths, id));
+  await unlinkWithRetry(sessionNotePath(paths, id));
 }
 
 /**

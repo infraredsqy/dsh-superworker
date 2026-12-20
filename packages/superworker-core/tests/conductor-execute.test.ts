@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
@@ -90,6 +90,11 @@ function treeSnapshot(root: string): Map<string, string> {
 /** The claim marker of one cell: `<record>/meta/launch/<line>/<node>/started`. */
 function markerOf(root: string, cycle: string, node: string): string {
   return join(root, '.superworker', 'meta', 'launch', cycle, node, 'started');
+}
+
+/** The in-flight placeholder of one cell: `<record>/meta/launch/<line>/<node>/dispatching`. */
+function dispatchingOf(root: string, cycle: string, node: string): string {
+  return join(root, '.superworker', 'meta', 'launch', cycle, node, 'dispatching');
 }
 
 /** The prompt of one cell: `<record>/meta/launch/<line>/<node>/prompt.txt`. */
@@ -327,6 +332,43 @@ describe('the claim: one session per cell, and a claim that cannot be written ne
     }
     // The hanging executor was never consulted: an open session is read off the claim, not off the executor.
     expect(hanging.dispatched).toEqual([]);
+  });
+
+  it('a dispatch already in flight (its placeholder on disk): the second call opens no session and answers already_open', async () => {
+    const lab = freshLab('superworker-execute-');
+    const a = await stageOneNodeLine(lab, 'mid-flight cell');
+    const sim = new SimulatedExecutor();
+    const superworker = open(lab.root, { executor: sim });
+    // Another dispatch is mid-flight: it won the claim (its placeholder under the cell's launch
+    // directory) and has not landed its `started` claim yet. On a reading alone both callers see
+    // an unstarted cell — the placeholder is what keeps the second session from opening.
+    mkdirSync(join(lab.root, '.superworker', 'meta', 'launch', 'c1', a), { recursive: true });
+    writeFileSync(dispatchingOf(lab.root, 'c1', a), `${process.pid} dispatching\n`);
+
+    const answer = await superworker.conductor.dispatch({ cycle: 'c1' });
+    expect(answer.action).toBe('already_open');
+    expect(answer.session).toBeUndefined();
+    expect(sim.dispatched).toEqual([]);
+    // The loser writes no claim of its own, and the placeholder it found is not consumed.
+    expect(existsSync(dispatchingOf(lab.root, 'c1', a))).toBe(true);
+    expect(existsSync(markerOf(lab.root, 'c1', a))).toBe(false);
+  });
+
+  it('two dispatches race on one unstarted cell: exactly one opens a session, the loser answers already_open', async () => {
+    const lab = freshLab('superworker-execute-');
+    const a = await stageOneNodeLine(lab, 'raced cell');
+    const sim = new SimulatedExecutor();
+    const superworker = open(lab.root, { executor: sim });
+    const answers = await Promise.all([
+      superworker.conductor.dispatch({ cycle: 'c1' }),
+      superworker.conductor.dispatch({ cycle: 'c1' }),
+    ]);
+    expect(answers.map((answer) => answer.action).sort()).toEqual(['already_open', 'opened']);
+    // The executor was consulted once: one session, not two.
+    expect(sim.dispatched).toHaveLength(1);
+    // The winner's claim is on disk and no in-flight placeholder is left behind.
+    expect(existsSync(markerOf(lab.root, 'c1', a))).toBe(true);
+    expect(existsSync(dispatchingOf(lab.root, 'c1', a))).toBe(false);
   });
 });
 

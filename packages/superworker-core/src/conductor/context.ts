@@ -3,12 +3,12 @@ import { envModel } from '../env.ts';
 import { RecordError, isRecordError } from '../errors.ts';
 import { discardNodeArtifacts } from '../dag.ts';
 import type { Executor, OpenedSession } from '../executor.ts';
-import { messageOf } from '../fs-helpers.ts';
+import { isExistingPath, isFileThere, messageOf, tryUnlinkWithRetry } from '../fs-helpers.ts';
 import { readGraphSnapshot } from '../graph.ts';
 import { assertLedgerInitialized } from '../initledger.ts';
-import { atomicWriteBytes, recordTransaction, textBytes } from '../jsonio.ts';
+import { atomicWriteBytes, exclusiveCreateBytes, recordTransaction, textBytes } from '../jsonio.ts';
 import { withLedgerLock } from '../ledgerlock.ts';
-import { signalPath, startedMarkerPath } from '../paths.ts';
+import { dispatchingMarkerPath, signalPath, startedMarkerPath } from '../paths.ts';
 import type { RecordPaths } from '../paths.ts';
 import { materialOf, pinSlots, planNext, settleClose, settleGate, short } from '../planner.ts';
 import type { CellMaterial } from '../planner.ts';
@@ -93,6 +93,17 @@ export interface ConductorContext {
   /** The claim of a dispatch that opened a session: this cell's `started` marker, so the plan no longer counts it as dispatchable. */
   writeStartedMarker(cycleId: string, nodeId: string): Promise<void>;
   claimMissingError(nodeId: string, session: OpenedSession, error: unknown): Error;
+  /**
+   * The dispatch's mutual exclusion, judged under the record tree's lock: the claim and the
+   * in-flight placeholder are re-read on the disk as it stands now — the same re-read a settle
+   * judges its gates by — and the caller that finds neither takes the placeholder by exclusive
+   * creation. `true` lets the caller ask the executor for a session; `false` says the cell is
+   * spoken for (a session already out, or another dispatch opening it right now), and the caller
+   * answers `already_open` without consulting the executor.
+   */
+  claimDispatch(cycleId: string, nodeId: string): Promise<boolean>;
+  /** The caller takes its in-flight placeholder back, best effort: after the claim landed, or when the session did not open. */
+  withdrawDispatchClaim(cycleId: string, nodeId: string): Promise<void>;
   /**
    * The opening of one dispatch-shaped call, shared by the dispatch, its rehearsal and the settle scene:
    * the line, the node, the node's graph record, and the cell's disk facts (`node … not found` is the one
@@ -294,6 +305,33 @@ export function createConductorContext(
         'again would open a second session. Write the claim before anything else.',
       { cause: error },
     );
+  }
+
+  async function claimDispatch(cycleId: string, nodeId: string): Promise<boolean> {
+    const marker = startedMarkerPath(paths, cycleId, nodeId);
+    const placeholder = dispatchingMarkerPath(paths, cycleId, nodeId);
+    return withLedgerLock(paths, async () => {
+      // The one re-read under the lock: a claim or a placeholder that landed while this call was
+      // preparing its material is a cell already spoken for — `already_open`, whatever the scene
+      // read outside the lock said. Nothing else writes these two names, so inside the lock the
+      // exclusive creation below cannot lose a race; the EEXIST reading stays for the disk's own
+      // verdict all the same.
+      if (isFileThere(marker) || isFileThere(placeholder)) return false;
+      try {
+        await exclusiveCreateBytes(placeholder, textBytes(`${process.pid} dispatching ${nowSeconds()}\n`));
+      } catch (error) {
+        if (isExistingPath(error)) return false;
+        throw error;
+      }
+      return true;
+    });
+  }
+
+  async function withdrawDispatchClaim(cycleId: string, nodeId: string): Promise<void> {
+    // Never-throwing (`tryUnlinkWithRetry`): a placeholder that will not clear is left in place —
+    // the cell then keeps answering `already_open`, a decidable state a person can clear by deleting
+    // that one file, and never a second error covering the one being handed out.
+    await tryUnlinkWithRetry(dispatchingMarkerPath(paths, cycleId, nodeId));
   }
 
   async function dispatchScene(input: ConductorTarget | undefined): Promise<{
@@ -659,6 +697,8 @@ export function createConductorContext(
     nothingToSettle,
     writeStartedMarker,
     claimMissingError,
+    claimDispatch,
+    withdrawDispatchClaim,
     dispatchScene,
     refuseBlockedSchedule,
     settleScene,

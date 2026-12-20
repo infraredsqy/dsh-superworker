@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { atomicWriteJson, exclusiveCreateBytes, jsonBytes } from '../src/jsonio.ts';
+import { atomicWriteJson, exclusiveCreateBytes, jsonBytes, recordTransaction } from '../src/jsonio.ts';
 import { RETRY_ATTEMPTS } from '../src/fs-helpers.ts';
 import { recordPaths } from '../src/paths.ts';
 
@@ -148,6 +148,93 @@ describe('exclusive create', () => {
     );
     expect(settled.sort()).toEqual(['EEXIST', 'ok']);
     expect(readFileSync(target, 'utf8')).toMatch(/^(first|second) wins\n$/);
+    expect(tmpFiles(root)).toEqual([]);
+  });
+});
+
+describe('record transaction rollback', () => {
+  it('a restore that fails is collected and the round goes on: the later snapshots are still restored, and the body\'s own error is the aggregate\'s cause', async () => {
+    const root = tempDir();
+    const first = join(root, 'first.json');
+    const second = join(root, 'second.json');
+    const firstBefore = jsonBytes({ first: 'before' });
+    const secondBefore = jsonBytes({ second: 'before' });
+    writeFileSync(first, Buffer.from(firstBefore));
+    writeFileSync(second, Buffer.from(secondBefore));
+    const bodyError = new Error('body failed on purpose (rollback test double)');
+    // The first restore's whole retry budget is burned: its rename never lands. The rollback must
+    // still go on and put the second snapshot back, and the body's error must stay the cause.
+    renameProbe.failRemaining = RETRY_ATTEMPTS;
+    let caught: unknown;
+    try {
+      await recordTransaction({ files: [first, second] }, async () => {
+        writeFileSync(first, Buffer.from(jsonBytes({ first: 'rewritten' })));
+        writeFileSync(second, Buffer.from(jsonBytes({ second: 'rewritten' })));
+        throw bodyError;
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).cause).toBe(bodyError);
+    expect((caught as Error).message).toContain('rollback');
+    // The round went on: the second snapshot is back by byte, the first one honestly is not.
+    expect(readFileSync(second)).toEqual(Buffer.from(secondBefore));
+    expect(readFileSync(first)).toEqual(Buffer.from(jsonBytes({ first: 'rewritten' })));
+    // The second restore was attempted after the first one gave up (more renames than one file's budget).
+    expect(renameProbe.calls).toBeGreaterThan(RETRY_ATTEMPTS);
+    expect(tmpFiles(root)).toEqual([]);
+  });
+
+  it('a discard that throws is collected and the round goes on: the other names are still discarded, and the body\'s error stays the cause', async () => {
+    const root = tempDir();
+    const file = join(root, 'ideas.json');
+    const dir = join(root, 'nodes');
+    const bodyError = new Error('the body failed on purpose');
+    let caught: unknown;
+    try {
+      await recordTransaction(
+        {
+          files: [file],
+          dirs: [dir],
+          discard: (name) => {
+            if (name === 'first') throw new Error('discard refused (test double)');
+            rmSync(join(dir, name), { recursive: true, force: true });
+          },
+        },
+        async () => {
+          writeFileSync(file, '{"rewritten": true}');
+          mkdirSync(join(dir, 'first'), { recursive: true });
+          mkdirSync(join(dir, 'second'), { recursive: true });
+          throw bodyError;
+        },
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).cause).toBe(bodyError);
+    expect((caught as Error).message).toContain('discard refused');
+    // The round went on: the name after the refusal was discarded all the same, the refused one stayed.
+    expect(existsSync(join(dir, 'second'))).toBe(false);
+    expect(existsSync(join(dir, 'first'))).toBe(true);
+  });
+
+  it('a rollback that completes cleanly hands out the body\'s error as it is, and the record is back by byte', async () => {
+    const root = tempDir();
+    const file = join(root, 'ideas.json');
+    writeFileSync(file, '{"before": true}');
+    let caught: unknown;
+    try {
+      await recordTransaction({ files: [file] }, async () => {
+        writeFileSync(file, '{"rewritten": true}');
+        throw new Error('body failed cleanly');
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect((caught as Error).message).toBe('body failed cleanly');
+    expect(readFileSync(file, 'utf8')).toBe('{"before": true}');
     expect(tmpFiles(root)).toEqual([]);
   });
 });
