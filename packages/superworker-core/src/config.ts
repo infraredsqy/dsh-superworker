@@ -172,6 +172,11 @@ export interface ConfigNamespace {
    * prints these names.
    */
   keys(at?: ConfigLayer, dir?: string): Promise<string[]>;
+  /**
+   * The names the write verbs (`set` / `unset`) accept at the named layer (project layer when
+   * omitted), sorted: every knob whose declared layers include that single target layer.
+   */
+  writableKeys(at?: ConfigLayer, dir?: string): Promise<string[]>;
 }
 
 // ── the knob list: kind, layers, default ─────────────────────────────────────
@@ -385,6 +390,34 @@ export function assertDefault(
 /** Which layers a knob accepts: what its cell declares is followed, otherwise all four are taken. */
 export function acceptedLayers(spec: KnobSpec): readonly ConfigLayerName[] {
   return spec.layers ?? CHAIN_LAYERS;
+}
+
+/**
+ * The knob names readable along the inheritance chain ending at `layer` (or the two wide layers
+ * when omitted), sorted.
+ */
+export function readableKnobNames(
+  specs: Readonly<Record<string, KnobSpec>>,
+  layer?: ConfigLayerName,
+): string[] {
+  const wanted: readonly ConfigLayerName[] = layer === undefined
+    ? ['project', 'global']
+    : CHAIN_LAYERS.slice(CHAIN_LAYERS.indexOf(layer));
+  return Object.keys(specs)
+    .filter((name) => acceptedLayers(specs[name]!).some((accepted) => wanted.includes(accepted)))
+    .sort();
+}
+
+/**
+ * The knob names writable at the single target `layer` (default: `project`), sorted.
+ */
+export function writableKnobNames(
+  specs: Readonly<Record<string, KnobSpec>>,
+  layer: ConfigLayerName = 'project',
+): string[] {
+  return Object.keys(specs)
+    .filter((name) => acceptedLayers(specs[name]!).includes(layer))
+    .sort();
 }
 
 /**
@@ -1318,12 +1351,13 @@ export function createConfigNamespace(
       // names three, and the wide read names the two the write verbs reach. This is the same
       // vocabulary `list` prints for that scope — a name `list` answers and `get` refuses would be
       // one table telling two stories.
-      const wanted: readonly ConfigLayerName[] = point === undefined
-        ? ['project', 'global']
-        : CHAIN_LAYERS.slice(CHAIN_LAYERS.indexOf(point.layer));
-      return Object.keys(specs)
-        .filter((name) => acceptedLayers(specs[name]!).some((layer) => wanted.includes(layer)))
-        .sort();
+      return readableKnobNames(specs, point?.layer);
+    },
+
+    writableKeys: async (at?: ConfigLayer, dir?: string) => {
+      const target = at ?? { project: true };
+      const { point, specs } = await scopeOf(target, dir, 'writableKeys', false);
+      return writableKnobNames(specs, point!.layer);
     },
   };
 }

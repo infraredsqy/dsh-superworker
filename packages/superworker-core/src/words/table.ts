@@ -1164,7 +1164,7 @@ const GROUPS = {
     "word": "config",
     "prog": "config",
     "summary": "this machine's and this project's settings",
-    "description": "Every setting is a knob with a kind, and one chain: this node -> this line -> this project -> this machine -> factory default. Narrower layers cover wider ones, and the same name may be stated on several layers at once: the resolution is deterministic, and `list` says which layer each value in force came from -- one layer word for a scalar, and one per host for the one host-keyed kind (`model`), because its entries can come from different layers at once; `describe <key>` says the same for one knob, and `get` prints the value alone. The table is the built-in settings plus every knob the installed plugins declare -- `list` prints it as one JSON document, and a name nobody declares is refused. Not every knob takes every layer: the engine's cells take the layers they declare -- `when_shelved` and `parallel` both take the line layer and the two wide ones (`--cycle <id>`, project, global), so a wide read answers what a line inherits and `--cycle <id>` carries the line's own on top; the line's `model` route takes the line layer and the project layer, so a wide read answers the route this line inherits and `--cycle <id>` carries the line's own on top -- and a plugin's knob takes all four by default. The two file layers are `~/.superworker/config.json` (global: travels with the person and the machine, never generated for you) and `<project>/.superworker/config.json` (travels with the project; `init` lands the starter preset's fields there); the two narrow ones ride on the cycle record and on one node's own `config.json`. `set` stores a value and `unset` drops that one layer's entry -- a switch is turned off by setting `off`, while dropping its entry is `unset`; for a number / integer / word `off` is not a value, and `unset` is the only way off. `set` / `unset` write exactly one layer: the project layer unless --global / --cycle / --node says otherwise.",
+    "description": "Every setting is a knob with a kind, and one chain: this node -> this line -> this project -> this machine -> factory default. Narrower layers cover wider ones, and the same name may be stated on several layers at once: the resolution is deterministic, and `list` says which layer each value in force came from -- one layer word for a scalar, and one per host for the one host-keyed kind (`model`), because its entries can come from different layers at once; `describe <key>` says the same for one knob, and `get` prints the value alone. The table is the built-in settings plus every knob the installed plugins declare -- `list` prints it as one JSON document, and a name nobody declares is refused. Not every knob takes every layer: `max_agents` and `worktree_mode` take the two wide layers (`project`, `global`); `starter_preset` takes `global` alone; `when_shelved` and `parallel` take `cycle`, `project`, `global`; `node_review_rounds` and `on_review_limit` take all four (`node`, `cycle`, `project`, `global`); `model` takes `node`, `cycle`, `project`; `host` takes only the two narrow layers (`--node <id>`, `--cycle <id>`). A plugin's knob takes all four by default unless its declaration narrows it. The two file layers are `~/.superworker/config.json` (global: travels with the person and the machine, never generated for you) and `<project>/.superworker/config.json` (travels with the project; `init` lands the starter preset's fields there); the two narrow ones ride on the cycle record and on one node's own `config.json`. `set` stores a value and `unset` drops that one layer's entry -- a switch is turned off by setting `off`, while dropping its entry is `unset`; for a number / integer / word `off` is not a value, and `unset` is the only way off. `set` / `unset` write exactly one layer: the project layer unless --global / --cycle / --node says otherwise.",
     "dest": "config_command",
     "commands": [
       {
@@ -1246,7 +1246,7 @@ const GROUPS = {
       {
         "word": "set",
         "prog": "config set",
-        "description": null,
+        "description": "Write one value into exactly one layer: the project layer by default, or --global / --cycle <id> / --node <id>. The `key` choices shown here reflect that target layer -- narrow-only knobs such as `host` require `--node <id>` or `--cycle <id>`, and global-only knobs such as `starter_preset` require `--global`.",
         "positionals": [
           {
             "name": "key",
@@ -1361,7 +1361,7 @@ const GROUPS = {
       {
         "word": "unset",
         "prog": "config unset",
-        "description": null,
+        "description": "Drop one override from exactly one layer: the project layer by default, or --global / --cycle <id> / --node <id>. The `key` choices shown here reflect that target layer -- narrow-only knobs such as `host` require `--node <id>` or `--cycle <id>`, and global-only knobs such as `starter_preset` require `--global`.",
         "positionals": [
           {
             "name": "key",

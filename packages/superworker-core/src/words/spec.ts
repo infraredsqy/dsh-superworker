@@ -8,7 +8,7 @@
  * at run time — from the settings table in force, or from the wide settings when no record directory
  * can be read.
  */
-import { BUILTIN_KNOBS, SETTING_LAYERS, acceptedLayers } from '../config';
+import { BUILTIN_KNOBS, readableKnobNames, writableKnobNames } from '../config';
 import { COMMAND_ROWS, GROUP_ROWS } from './table';
 import type { SpecAction, WordRow, WordSpec } from './types';
 
@@ -31,15 +31,14 @@ const COMMON_OPTIONS: Readonly<Record<string, { readonly metavar?: string; reado
   '--json': { help: 'Print raw JSON' },
 };
 /**
- * The settings a page lists when the run-time list could not be read (a folder with no record
- * directory of its own): the knobs that take only the wide layers, since the narrow ones live on a
- * line and a node such a folder does not have. Worked out from the settings table, so a new wide
- * setting shows up here without a second copy.
+ * The settings a page lists when the run-time list could not be read: built-in knobs matching
+ * the verb's default scope (project-writable for `set` / `unset`, wide inheritance chain for read
+ * verbs), worked out from `BUILTIN_KNOBS` so no second list exists.
  */
-function wideKnobNames(): readonly string[] {
-  return Object.entries(BUILTIN_KNOBS)
-    .filter(([, knob]) => acceptedLayers(knob).every((layer) => SETTING_LAYERS.includes(layer)))
-    .map(([name]) => name);
+function fallbackKnobNames(key: string): readonly string[] {
+  return key === 'config set' || key === 'config unset'
+    ? writableKnobNames(BUILTIN_KNOBS, 'project')
+    : readableKnobNames(BUILTIN_KNOBS);
 }
 
 /** One table row's options, with the help cell every word carries supplied here unless the row states its own. */
@@ -108,7 +107,7 @@ export function specOf(row: WordRow, knobs?: readonly string[]): WordSpec {
     // record directory of its own to read one from. The table's row therefore carries no copy of the
     // names, so the page cannot drift from the settings the engine really accepts.
     const settingsCell = index === 0 && CONFIG_KEY_WORDS.has(key);
-    const names = !settingsCell ? undefined : knobs !== undefined && knobs.length > 0 ? knobs : wideKnobNames();
+    const names = !settingsCell ? undefined : knobs !== undefined && knobs.length > 0 ? knobs : fallbackKnobNames(key);
     const metavar = names === undefined ? cell.metavar : `{${names.join(',')}}`;
     actions.push({
       kind: 'positional',

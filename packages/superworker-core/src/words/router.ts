@@ -18,7 +18,14 @@ import { CORE_COMMAND_WORDS, CORE_HELP_WORDS, CORE_SELF_VERBS } from './core-wor
 import { helpText, listingBlock, parse, senseColumnOf, usageError, wrap } from './argparse';
 import type { ListingGeometry } from './argparse';
 import { handleOf, messageOf, projectRootOf, refuse } from './out';
-import { acceptedLayers } from '../config';
+import {
+  knobSpecs,
+  readableKnobNames,
+  writableKnobNames,
+  type ConfigLayer,
+  type ConfigLayerName,
+  type KnobSpec,
+} from '../config';
 import type { VerbHandler } from './out';
 import { commandEntryOf } from '../plugins/commands';
 import { pluginAssemblyOf } from '../plugins/assembly';
@@ -317,50 +324,72 @@ function pluginRefusal(plugin: string, error: string, code: number | null): stri
   return code === null ? `plugin '${plugin}': main failed: ${error}` : `plugin '${plugin}': ${error}`;
 }
 
+function parseConfigScopeArgs(rest: readonly string[]): {
+  subverb: string | undefined;
+  layer: ConfigLayerName | undefined;
+  at: ConfigLayer | undefined;
+} {
+  const named = (flag: string): string | undefined => {
+    const prefix = `${flag}=`;
+    for (let i = 0; i < rest.length; i++) {
+      const token = rest[i]!;
+      if (token === '--') break;
+      if (token === flag) return rest[i + 1] ?? '';
+      if (token.startsWith(prefix)) return token.slice(prefix.length);
+    }
+    return undefined;
+  };
+  const spoken = rest.findIndex((word) => !word.startsWith('-'));
+  const subverb = spoken >= 0 ? rest[spoken] : undefined;
+  const cycle = named('--cycle');
+  if (cycle !== undefined) return { subverb, layer: 'cycle', at: { cycle } };
+  const node = named('--node');
+  if (node !== undefined) return { subverb, layer: 'node', at: { node } };
+  if (rest.includes('--global')) return { subverb, layer: 'global', at: { global: true } };
+  if (rest.includes('--project')) return { subverb, layer: 'project', at: { project: true } };
+  return { subverb, layer: undefined, at: undefined };
+}
+
 /**
  * The knob names in force for this run: read once, before any settings page is built. A `--cycle` /
- * `--node` spelling on the line widens the vocabulary to that layer's own knobs — the line's policies
- * live behind it — so the usage line, the choices and the refusals carry the names the caller is
- * really reaching for.
+ * `--node` / `--global` spelling on the line shapes the vocabulary: read verbs (`get` / `list` /
+ * `describe`) list the inheritance chain up to that layer, while write verbs (`set` / `unset`) list
+ * only the knobs writable at that single target layer (defaulting to `project`).
  */
 async function configKeysOf(io: WordsIO, rest: readonly string[]): Promise<string[]> {
-  const named = (flag: string): string | undefined => {
-    const at = rest.indexOf(flag);
-    return at >= 0 ? (rest[at + 1] ?? '') : undefined;
-  };
-  const at = rest.includes('--cycle')
-    ? { cycle: named('--cycle') ?? '' }
-    : rest.includes('--node')
-      ? { node: named('--node') ?? '' }
-      : rest.includes('--global')
-        ? { global: true }
-        : undefined;
+  const { subverb, layer, at } = parseConfigScopeArgs(rest);
+  const isWrite = subverb === 'set' || subverb === 'unset';
   try {
     const superworker = sceneOf(io).superworker;
-    const keys = await superworker.config.keys(at as Parameters<typeof superworker.config.keys>[0]);
+    if (isWrite) {
+      return await superworker.config.writableKeys(at);
+    }
+    const readAt = layer === 'project' ? undefined : at;
+    const keys = await superworker.config.keys(readAt);
     // `config describe` is the one settings word whose key vocabulary reads past the loaded table: a
     // host-disabled plugin's knobs are known-but-dormant keys there (naming one answers it marked
     // `(inactive: ...)`), so for this word the bundled declarations are read whole, the disabled
     // folders included. The other settings verbs keep the loaded table's names — a disabled plugin's
     // knob stays unknown to them, which is the engine's own reading of "not installed".
-    const spoken = rest.findIndex((word) => !word.startsWith('-'));
-    if (rest[spoken] !== 'describe' || (io.disabledPlugins?.length ?? 0) === 0) return keys;
-    // Which of the dormant names this line's scope carries, the same narrowing `keys` answers by:
-    // no layer named takes the two wide layers, a named layer takes its own.
-    const layer = at as { global?: boolean; cycle?: string; node?: string } | undefined;
-    const wanted: readonly string[] = layer === undefined
-      ? ['project', 'global']
-      : layer.global === true ? ['global'] : layer.cycle !== undefined ? ['cycle'] : ['node'];
+    if (subverb !== 'describe' || (io.disabledPlugins?.length ?? 0) === 0) return keys;
     const bundled = await pluginAssemblyOf(projectRootOf(undefined, io.root), io.pluginsDir, undefined, undefined).knobs();
-    const dormant = Object.entries(bundled)
-      .filter(([, spec]) => acceptedLayers(spec).some((name) => wanted.includes(name)))
-      .map(([name]) => name);
+    const dormant = readableKnobNames(bundled, layer === 'project' ? undefined : layer);
     return [...new Set([...keys, ...dormant])].sort();
   } catch {
-    // A folder with no `.superworker` of its own still answers its help page, and with the names that
-    // folder can really be asked for: the page falls back to the wide settings (`specOf`), so this
-    // layer keeps no second list of them.
-    return [];
+    // A folder with no `.superworker` of its own (or an unparseable layer id) still answers its
+    // help page with the full knob vocabulary for the requested scope, including bundled plugins.
+    let declared: Readonly<Record<string, KnobSpec>> = {};
+    try {
+      const disabled = !isWrite && subverb === 'describe' ? undefined : io.disabledPlugins;
+      declared = await pluginAssemblyOf(projectRootOf(undefined, io.root), io.pluginsDir, undefined, disabled).knobs();
+    } catch {
+      declared = {};
+    }
+    const specs = knobSpecs(declared);
+    if (isWrite) {
+      return writableKnobNames(specs, layer ?? 'project');
+    }
+    return readableKnobNames(specs, layer === 'project' ? undefined : layer);
   }
 }
 
