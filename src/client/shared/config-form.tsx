@@ -316,15 +316,12 @@ export function ModulesSection(props: {
             rightControl={kitSwitch === null ? undefined : (
               <div className="superworker-cfgmod-kitctrl">
                 {kitOverridden && !readOnly ? (
-                  <button
-                    type="button"
-                    className="superworker-cfgreset"
-                    aria-disabled={pendingKeys.has(kitSwitch.key) ? true : undefined}
-                    aria-busy={pendingKeys.has(kitSwitch.key) ? true : undefined}
-                    onClick={() => write(kitSwitch.key, null)}
-                  >
-                    {t(scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
-                  </button>
+                  <OverrideReset
+                    rowKey={kitSwitch.key}
+                    pending={pendingKeys.has(kitSwitch.key)}
+                    write={write}
+                    scope={scope}
+                  />
                 ) : null}
                 {readOnly ? (
                   <fieldset className="superworker-cfggate" disabled>
@@ -403,6 +400,32 @@ export function ModulesSection(props: {
   )
 }
 
+/**
+ * The one override-reset press, shared by every drawing that offers it: it stands only while the
+ * row's value lives on the page's own layer, stays busy while that row's write settles, and takes
+ * the entry off that layer — for a host-keyed `model` row, that host's entry alone.
+ */
+function OverrideReset(props: {
+  readonly rowKey: string
+  readonly modelHost?: string | undefined
+  readonly pending: boolean
+  readonly write: Write
+  readonly scope: ConfigScope
+}): React.ReactElement {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      className="superworker-cfgreset"
+      aria-disabled={props.pending ? true : undefined}
+      aria-busy={props.pending ? true : undefined}
+      onClick={() => props.write(props.rowKey, null, props.modelHost)}
+    >
+      {t(props.scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
+    </button>
+  )
+}
+
 function Row(props: {
   readonly row: ConfigRow
   readonly entry: ConfigEntry | undefined
@@ -471,15 +494,13 @@ function Row(props: {
       </div>
       <div className="superworker-cfgrowvalue">
         {overridden && !readOnly ? (
-          <button
-            type="button"
-            className="superworker-cfgreset"
-            aria-disabled={pending ? true : undefined}
-            aria-busy={pending ? true : undefined}
-            onClick={() => write(row.key, null, row.kind === 'model' ? modelHost : undefined)}
-          >
-            {t(scope === 'project' ? 'config.action.reset' : 'config.action.inherit')}
-          </button>
+          <OverrideReset
+            rowKey={row.key}
+            modelHost={row.kind === 'model' ? modelHost : undefined}
+            pending={pending}
+            write={write}
+            scope={scope}
+          />
         ) : null}
         {!disabled ? control : <fieldset className="superworker-cfggate" disabled>{control}</fieldset>}
       </div>

@@ -173,6 +173,9 @@ export function forwardLateService<F>(options: {
     joined() {
       const held = face
       if (held === undefined) return
+      /* The same road `adopt` takes: an upstream join still held comes down before the new one
+       * hangs, so a join that lands while one stands cannot leak the old unsubscribe. */
+      stopFace?.()
       stopFace = options.attach(held)
       options.sync(held)
     },

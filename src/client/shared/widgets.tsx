@@ -695,7 +695,12 @@ export function CommitNumberInput(props: {
   readonly spellCheck?: boolean
   readonly label: string
   readonly describedBy: string
-  /** The reading's marker: once it flips, the box swaps to the reading's copy. Without it the box follows `held` only. */
+  /**
+   * The reading's marker: once it flips, the box swaps to the reading's copy — unless the reader
+   * holds uncommitted words in it, which a page-wide re-read (any other row's write landing mid
+   * sentence) must not wipe. The commit ends the edit: accepted or refused, the box follows the
+   * reading again.
+   */
   readonly revision?: number
   readonly title?: string
   /** The placeholder an unset box wears, when the caller has a more precise word than `common.unset`. */
@@ -714,9 +719,15 @@ export function CommitNumberInput(props: {
    * there holding something it never drew. */
   const resting = props.unset ? '' : props.held
   const [text, setText] = React.useState(resting)
-  React.useEffect(() => { setText(resting) }, [resting, props.revision])
+  /* Words typed but not yet handed over. The state ends at the commit — the one road a reader's
+   * words take out of the box — so a re-read that lands while they stand keeps them, and one that
+   * lands after a commit brings the reading's copy back, even when that copy reads as it did
+   * before (a write the engine answers with the value the box already stood at). */
+  const [editing, setEditing] = React.useState(false)
+  React.useEffect(() => { if (!editing) setText(resting) }, [resting, props.revision])
   const commit = (): void => {
     if (props.pending === true) return
+    setEditing(false)
     if (props.onCommit(text.trim())) return
     setText(resting)
   }
@@ -739,7 +750,7 @@ export function CommitNumberInput(props: {
       placeholder={props.unset ? props.placeholder ?? t('common.unset') : ''}
       value={text}
       title={props.title}
-      onChange={(event) => setText(event.target.value)}
+      onChange={(event) => { setEditing(true); setText(event.target.value) }}
       onBlur={commit}
       onKeyDown={(event) => {
         if (event.key !== 'Enter') return
@@ -756,6 +767,7 @@ export function CommitNumberInput(props: {
     const from = typed.length > 0 && Number.isFinite(Number(typed)) ? Number(typed) : floor - 1
     const next = String(Math.max(floor, from + delta))
     setText(next)
+    setEditing(false)
     if (!props.onCommit(next)) setText(resting)
   }
   const hand = (delta: 1 | -1): React.ReactElement => (

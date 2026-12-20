@@ -13,7 +13,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createPanelPort } from '../src/client/seams/data.ts'
+import { createPanelPort, PANEL_FACE, REMOTE_PARAM_ORDER } from '../src/client/seams/data.ts'
 
 function fakeNamespace(answer = { ok: true, value: { workspaceRoot: 'C:\\ws' } }) {
   const calls = []
@@ -41,6 +41,35 @@ function fakeCarrier(answer = { ok: true, value: { workspaceRoot: 'C:\\ws' } }) 
     },
   }
 }
+
+test('the face table and the wire table agree per endpoint, key for key in order', () => {
+  /* The remote road lays the args builder's named record out positionally per the wire table, so
+   * a key renamed on one side only would hand `undefined` down the wire with nothing turning red.
+   * The two tables must name the same endpoints, and each endpoint's named keys must be exactly
+   * its wire list, in the wire order. */
+  const called = new Set()
+  for (const [method, face] of Object.entries(PANEL_FACE)) {
+    const endpoints = typeof face.endpoint === 'string' ? [face.endpoint] : Object.values(face.endpoint)
+    for (const endpoint of endpoints) {
+      called.add(endpoint)
+      const wire = REMOTE_PARAM_ORDER[endpoint]
+      assert.ok(Array.isArray(wire), `${endpoint}: the face calls it, the wire table does not name it`)
+      const parts = Array.from({ length: face.args.length }, (_, at) => `arg-${at}`)
+      assert.deepEqual(
+        Object.keys(face.args(...parts)),
+        wire,
+        `${endpoint}: the args builder's keys and the wire list must agree, key for key, in order`,
+      )
+    }
+  }
+  const wireOnly = Object.keys(REMOTE_PARAM_ORDER)
+    .filter((endpoint) => endpoint !== 'watch' && !called.has(endpoint))
+  assert.deepEqual(
+    wireOnly,
+    [],
+    'the wire table names no plain endpoint the face table does not call (watch is the stream row)',
+  )
+})
 
 /** The refusal a read rejected with: a code (plus the detail that rides with it), not a sentence. */
 function refusedWith(failure) {

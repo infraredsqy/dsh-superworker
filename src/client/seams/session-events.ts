@@ -217,7 +217,11 @@ export function sessionWindowsAt(owner: unknown): SessionWindows | undefined {
       const wanted = new Set(ids)
       for (const [id, hold] of [...holds]) {
         if (wanted.has(id)) continue
-        hold.off?.()
+        try {
+          hold.off?.()
+        } catch {
+          /* Unsubscribing is best-effort: the release below still runs. */
+        }
         try {
           hold.release?.()
         } catch {

@@ -420,9 +420,10 @@ type FaceOf<M extends PanelMethod> = NonNullable<PanelPort[M]> extends (...parts
  * answer unfolds, and how the method's arguments lay out as the endpoint's named arguments. The
  * three port implementations are generated from it (`portFromCall`, `livePortOf`'s forwarding,
  * `absentPort`), so adding an endpoint touches this table, the `PanelPort` face and
- * `REMOTE_PARAM_ORDER` — and nothing else.
+ * `REMOTE_PARAM_ORDER` — and nothing else. Exported so the test suite can pin the two tables to
+ * each other endpoint by endpoint, key for key.
  */
-const PANEL_FACE = {
+export const PANEL_FACE = {
   read: {
     endpoint: 'read',
     unfold: 'reject',

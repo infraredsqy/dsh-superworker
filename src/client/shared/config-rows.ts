@@ -739,6 +739,16 @@ const KNOWN_LINE_CAPTIONS: Readonly<Record<string, WordKey>> = {
   split_on_offline: 'config.line.row.split_on_offline.caption',
 }
 
+/**
+ * The caption one key speaks on a page: the table's own sentence on the project page, the
+ * line-flavored one under a line or node picker. Every row factory takes this one road, so the
+ * pages cannot grow a key's sentence apart.
+ */
+function captionFor(key: string, known: WordKey, scope: ConfigScope): WordKey {
+  if (scope === 'project') return known
+  return KNOWN_LINE_CAPTIONS[key] ?? known
+}
+
 /** Whether this key's declaration lets a line carry it: the reading hands the layers the engine declared. */
 function takesLineLayer(entry: ConfigEntry | undefined): boolean {
   return entry?.layers?.includes('cycle') ?? false
@@ -752,6 +762,11 @@ function takesNodeLayer(entry: ConfigEntry | undefined): boolean {
 /** Whether this key's declaration lets the project layer carry it; an unreadable declaration keeps the row so nothing is dropped. */
 function takesProjectLayer(entry: ConfigEntry | undefined): boolean {
   return entry?.layers === undefined || entry.layers.includes('project')
+}
+
+/** The project page's layer test: the layer it edits is the wide one, so every printed key is at home. */
+function takesEveryLayer(_entry: ConfigEntry | undefined): boolean {
+  return true
 }
 
 /**
@@ -886,15 +901,98 @@ function withGate(row: ConfigRow, entry: ConfigEntry | undefined, entries: Reado
 /** The kit switch row: the plugin's name and sentence, one name under both scopes. */
 function pluginSwitchRowOf(reading: PluginReading, scope: ConfigScope): ConfigRow {
   const base = KNOWN_CONFIG_ROWS[reading.switchKey] ?? unregisteredRow(reading.switchKey)
-  const caption = scope !== 'project' ? KNOWN_LINE_CAPTIONS[reading.switchKey] ?? base.caption : base.caption
+  const caption = captionFor(reading.switchKey, base.caption, scope)
   return rowFor({ ...base, caption, plug: reading.plug }, reading.switchEntry)
 }
 
 /** The plugin's limit row: the numeric knob it fires on, with the line-flavored sentence on the line page. */
 function pluginLimitRowOf(reading: PluginReading, scope: ConfigScope): ConfigRow {
   const base = KNOWN_CONFIG_ROWS[reading.limitKey] ?? unregisteredRow(reading.limitKey)
-  const caption = scope !== 'project' ? KNOWN_LINE_CAPTIONS[reading.limitKey] ?? base.caption : base.caption
+  const caption = captionFor(reading.limitKey, base.caption, scope)
   return rowFor({ ...base, caption, plug: reading.plug }, reading.limitEntry)
+}
+
+/** What one plugin's shared assembly lays out for a page: the pair, what hangs beside it, and the advanced block's half. */
+interface PluginAssembly {
+  readonly reading: PluginReading
+  /** The switch row; a parented plugin's rows wear the parent's gate while the parent is off. */
+  readonly switchRow: ConfigRow
+  /** The limit row, when the switch is on and the reading states the limit on this page's layer. */
+  readonly limitRow: ConfigRow | null
+  /** The extras and routing rows, in drawn order; `thresholdRows` carries them beside the limit. */
+  readonly extraRows: readonly ConfigRow[]
+  /** The limit followed by the extras and routing rows: what the page folds into its advanced block. */
+  readonly thresholdRows: readonly ConfigRow[]
+}
+
+/** The module card's pair for one assembled plugin: the extras ride along only when any drew. */
+function pluginPairOf(plugin: ConfigPlugin, assembly: PluginAssembly): ConfigPluginPair {
+  const { switchRow, limitRow, extraRows } = assembly
+  return { pluginId: plugin.id, switchRow, limitRow, ...(extraRows.length > 0 ? { extraRows } : {}) }
+}
+
+/**
+ * One plugin's row assembly, written once for every page: the switch and limit pair, the extras,
+ * and the routing trio, judged off the chain and filtered by the page's own layer test — the
+ * project page hands in {@link takesEveryLayer}, a narrow page its own. The keys the assembly
+ * draws or hides are claimed in `placed` either way, so a page's leftover pass never refiles
+ * them; where each row lands is the page's alone to decide.
+ */
+function pluginAssemblyOf(
+  plugin: ConfigPlugin,
+  entries: Readonly<Record<string, ConfigEntry>>,
+  scope: ConfigScope,
+  takesLayer: (entry: ConfigEntry | undefined) => boolean,
+  placed: Set<string>,
+): PluginAssembly | null {
+  const switchKey = switchKeyOf(plugin, entries)
+  if (switchKey === null) return null
+  /* A standalone inspection speaks only where its declaration hands this page's layer a row; a
+   * parented plugin's switch is the kit block's row, claimed or dropped there already. */
+  if (plugin.parent === undefined && !takesLayer(entries[switchKey])) return null
+  const reading = pluginReadingOf(plugin, entries)
+  if (reading === null) return null
+  const parentGate: ConfigGate | undefined = plugin.parent !== undefined && reading.plug.gated
+    ? { knob: plugin.parent }
+    : undefined
+  const gated = (row: ConfigRow): ConfigRow => (parentGate === undefined ? row : { ...row, gate: parentGate })
+  const switchRow = gated(pluginSwitchRowOf(reading, scope))
+  if (plugin.parent === undefined) placed.add(switchKey)
+  placed.add(reading.limitKey)
+  const thresholdRows: ConfigRow[] = []
+  let limitRow: ConfigRow | null = null
+  const limitEntry = entries[reading.limitKey]
+  if (reading.plug.on && limitEntry !== undefined && takesLayer(limitEntry)) {
+    limitRow = gated(pluginLimitRowOf(reading, scope))
+    thresholdRows.push(limitRow)
+  }
+  const extraRows: ConfigRow[] = []
+  for (const extraKey of plugin.extras ?? []) {
+    placed.add(extraKey)
+    const extraEntry = entries[extraKey]
+    if (reading.plug.on && extraEntry !== undefined && takesLayer(extraEntry)) {
+      const extraRow = gated(leftoverRowOf(extraKey, extraEntry, scope))
+      extraRows.push(extraRow)
+      thresholdRows.push(extraRow)
+    }
+  }
+  if (plugin.routing !== undefined) {
+    const { host, model, onOffline } = plugin.routing
+    placed.add(host)
+    placed.add(model)
+    placed.add(onOffline)
+    const routeKeys = hasConfiguredHost(entries, host) ? [host, model, onOffline] : [host, model]
+    if (reading.plug.on) {
+      for (const routeKey of routeKeys) {
+        const routeEntry = entries[routeKey]
+        if (routeEntry === undefined || !takesLayer(routeEntry)) continue
+        const routeRow = gated(leftoverRowOf(routeKey, routeEntry, scope))
+        extraRows.push(routeRow)
+        thresholdRows.push(routeRow)
+      }
+    }
+  }
+  return { reading, switchRow, limitRow, extraRows, thresholdRows }
 }
 
 /** The rows named by a key list, in the list's order: a key absent from the reading gets no row. */
@@ -919,8 +1017,7 @@ function kitRowsOf(entries: Readonly<Record<string, ConfigEntry>>, scope: Config
   const knobs = rowsOfKeys(KIT_KNOB_KEYS, entries, (key) => {
     const known = KNOWN_CONFIG_ROWS[key]
     if (known === undefined) return undefined
-    const caption = scope !== 'project' ? KNOWN_LINE_CAPTIONS[key] ?? known.caption : known.caption
-    return { ...known, caption }
+    return { ...known, caption: captionFor(key, known.caption, scope) }
   }).map((row) => withGate(row, entries[row.key], entries))
   const switches: ConfigRow[] = []
   for (const plugin of CONFIG_PLUGINS) {
@@ -938,8 +1035,7 @@ function reviewRowsOf(entries: Readonly<Record<string, ConfigEntry>>, scope: Con
   return rowsOfKeys(PROJECT_REVIEW_KEYS, entries, (key) => {
     const known = KNOWN_CONFIG_ROWS[key]
     if (known === undefined) return undefined
-    const caption = scope !== 'project' ? KNOWN_LINE_CAPTIONS[key] ?? known.caption : known.caption
-    return { ...known, caption }
+    return { ...known, caption: captionFor(key, known.caption, scope) }
   }).map((row) => withGate(row, entries[row.key], entries))
 }
 
@@ -952,9 +1048,8 @@ function leftoverRowOf(key: string, entry: ConfigEntry, scope: ConfigScope): Con
   if (scope !== 'project') {
     const line = KNOWN_LINE_ROWS[key]
     if (line !== undefined) return rowFor(line, entry)
-    const lineCaption = KNOWN_LINE_CAPTIONS[key]
     const known = KNOWN_CONFIG_ROWS[key]
-    if (known !== undefined) return rowFor(lineCaption === undefined ? known : { ...known, caption: lineCaption }, entry)
+    if (known !== undefined) return rowFor({ ...known, caption: captionFor(key, known.caption, scope) }, entry)
     return rowFor(unregisteredRow(key), entry)
   }
   const known = KNOWN_CONFIG_ROWS[key]
@@ -984,73 +1079,16 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
   const kitPlugins: ConfigPluginPair[] = []
   let acceptance: ConfigPluginPair | null = null
   for (const plugin of CONFIG_PLUGINS) {
+    const assembly = pluginAssemblyOf(plugin, entries, scope, takesEveryLayer, placed)
+    if (assembly === null) continue
+    thresholds.push(...assembly.thresholdRows)
     if (plugin.parent !== undefined) {
-      /* A parented plugin's switch stands in the kit's block; its limit follows the same fate as any
-       * other pair's. The switch key stays claimed here either way. */
-      const reading = pluginReadingOf(plugin, entries)
-      if (reading !== null) {
-        const switchRow = {
-          ...pluginSwitchRowOf(reading, scope),
-          ...(reading.plug.gated ? { gate: { knob: plugin.parent } } : {}),
-        }
-        let limitRow: ConfigRow | null = null
-        if (reading.plug.on && reading.limitEntry !== undefined) {
-          placed.add(reading.limitKey)
-          const rawLimit = pluginLimitRowOf(reading, scope)
-          limitRow = reading.plug.gated ? { ...rawLimit, gate: { knob: plugin.parent } } : rawLimit
-          thresholds.push(limitRow)
-        } else {
-          placed.add(reading.limitKey)
-        }
-        const extraRows: ConfigRow[] = []
-        for (const extraKey of plugin.extras ?? []) {
-          placed.add(extraKey)
-          const extraEntry = entries[extraKey]
-          if (reading.plug.on && extraEntry !== undefined) {
-            const rawExtra = leftoverRowOf(extraKey, extraEntry, scope)
-            const extraRow = reading.plug.gated ? { ...rawExtra, gate: { knob: plugin.parent } } : rawExtra
-            extraRows.push(extraRow)
-            thresholds.push(extraRow)
-          }
-        }
-        if (plugin.routing !== undefined) {
-          const { host, model, onOffline } = plugin.routing
-          placed.add(host)
-          placed.add(model)
-          placed.add(onOffline)
-          const routeKeys = hasConfiguredHost(entries, host) ? [host, model, onOffline] : [host, model]
-          if (reading.plug.on) {
-            for (const routeKey of routeKeys) {
-              const routeEntry = entries[routeKey]
-              if (routeEntry === undefined) continue
-              const rawRoute = leftoverRowOf(routeKey, routeEntry, scope)
-              const routeRow = reading.plug.gated ? { ...rawRoute, gate: { knob: plugin.parent } } : rawRoute
-              extraRows.push(routeRow)
-              thresholds.push(routeRow)
-            }
-          }
-        }
-        kitPlugins.push({ pluginId: plugin.id, switchRow, limitRow, ...(extraRows.length > 0 ? { extraRows } : {}) })
-      }
+      kitPlugins.push(pluginPairOf(plugin, assembly))
       continue
     }
-    const reading = pluginReadingOf(plugin, entries)
-    if (reading === null) continue
-    placed.add(reading.switchKey)
-    const switchRow = pluginSwitchRowOf(reading, scope)
-    plugins.push(switchRow)
-    /* A switch that is off hides its limit: nothing is asked of a plugin that will not fire. The
-     * key stays claimed either way, so an off plugin's limit is not misfiled as an unknown setting. */
-    let limitRow: ConfigRow | null = null
-    if (!reading.plug.on) {
-      placed.add(reading.limitKey)
-    } else if (reading.limitEntry !== undefined) {
-      placed.add(reading.limitKey)
-      limitRow = pluginLimitRowOf(reading, scope)
-      thresholds.push(limitRow)
-    }
-    if (reading.switchKey === 'review_auto') {
-      acceptance = { pluginId: plugin.id, switchRow, limitRow }
+    plugins.push(assembly.switchRow)
+    if (assembly.reading.switchKey === 'review_auto') {
+      acceptance = { pluginId: plugin.id, switchRow: assembly.switchRow, limitRow: assembly.limitRow }
     }
   }
   const settings = rowsOfKeys(PROJECT_SETTINGS_KEYS, entries, (key) => KNOWN_CONFIG_ROWS[key])
@@ -1111,72 +1149,18 @@ function narrowPageOf(
   const kitPlugins: ConfigPluginPair[] = []
   let acceptance: ConfigPluginPair | null = null
   for (const plugin of CONFIG_PLUGINS) {
+    const assembly = pluginAssemblyOf(plugin, entries, scope, takesLayer, placed)
+    if (assembly === null) continue
+    thresholds.push(...assembly.thresholdRows)
     if (plugin.parent !== undefined) {
-      const switchKey = switchKeyOf(plugin, entries)
-      if (switchKey === null) continue
-      const reading = pluginReadingOf(plugin, entries)
-      if (reading === null) continue
-      const switchRow = {
-        ...pluginSwitchRowOf(reading, scope),
-        ...(reading.plug.gated ? { gate: { knob: plugin.parent } } : {}),
-      }
-      let limitRow: ConfigRow | null = null
-      if (!reading.plug.on || reading.limitEntry === undefined || !takesLayer(reading.limitEntry)) {
-        placed.add(reading.limitKey)
-      } else {
-        placed.add(reading.limitKey)
-        const rawLimit = pluginLimitRowOf(reading, scope)
-        limitRow = reading.plug.gated ? { ...rawLimit, gate: { knob: plugin.parent } } : rawLimit
-        thresholds.push(limitRow)
-      }
-      const extraRows: ConfigRow[] = []
-      for (const extraKey of plugin.extras ?? []) {
-        placed.add(extraKey)
-        const extraEntry = entries[extraKey]
-        if (reading.plug.on && extraEntry !== undefined && takesLayer(extraEntry)) {
-          const rawExtra = leftoverRowOf(extraKey, extraEntry, scope)
-          const extraRow = reading.plug.gated ? { ...rawExtra, gate: { knob: plugin.parent } } : rawExtra
-          extraRows.push(extraRow)
-          thresholds.push(extraRow)
-        }
-      }
-      if (plugin.routing !== undefined) {
-        const { host, model, onOffline } = plugin.routing
-        placed.add(host)
-        placed.add(model)
-        placed.add(onOffline)
-        const routeKeys = hasConfiguredHost(entries, host) ? [host, model, onOffline] : [host, model]
-        if (reading.plug.on) {
-          for (const routeKey of routeKeys) {
-            const routeEntry = entries[routeKey]
-            if (routeEntry === undefined || !takesLayer(routeEntry)) continue
-            const rawRoute = leftoverRowOf(routeKey, routeEntry, scope)
-            const routeRow = reading.plug.gated ? { ...rawRoute, gate: { knob: plugin.parent } } : rawRoute
-            extraRows.push(routeRow)
-            thresholds.push(routeRow)
-          }
-        }
-      }
-      if (takesLayer(entries[switchKey])) {
-        kitPlugins.push({ pluginId: plugin.id, switchRow, limitRow, ...(extraRows.length > 0 ? { extraRows } : {}) })
-      }
+      /* The pair stands only where the kit block can carry the switch; the assembly claimed the
+       * plugin's keys either way, so the leftover pass does not refile them. */
+      if (takesLayer(entries[assembly.reading.switchKey])) kitPlugins.push(pluginPairOf(plugin, assembly))
       continue
     }
-    const switchKey = switchKeyOf(plugin, entries)
-    if (switchKey === null || !takesLayer(entries[switchKey])) continue
-    const reading = pluginReadingOf(plugin, entries)
-    if (reading === null) continue
-    placed.add(reading.switchKey)
-    const switchRow = pluginSwitchRowOf(reading, scope)
-    rows.push(switchRow)
-    placed.add(reading.limitKey)
-    let limitRow: ConfigRow | null = null
-    if (reading.plug.on && reading.limitEntry !== undefined && takesLayer(reading.limitEntry)) {
-      limitRow = pluginLimitRowOf(reading, scope)
-      thresholds.push(limitRow)
-    }
-    if (reading.switchKey === 'review_auto') {
-      acceptance = { pluginId: plugin.id, switchRow, limitRow }
+    rows.push(assembly.switchRow)
+    if (assembly.reading.switchKey === 'review_auto') {
+      acceptance = { pluginId: plugin.id, switchRow: assembly.switchRow, limitRow: assembly.limitRow }
     }
   }
   const leftovers: ConfigRow[] = []

@@ -30,6 +30,44 @@ test('selectUpdateCandidate: follow channel matches installed stability tier', (
   })
 })
 
+test('selectUpdateCandidate: a tier word with its build count straight on counts as its tier', () => {
+  const versions = [
+    { version: '0.2.0-rc1', prerelease: true, bundle: true },
+    { version: '0.2.0-alpha2', prerelease: true, bundle: true },
+    { version: '0.1.9', prerelease: false, bundle: true },
+  ]
+  /* Installed -rc1 is the rc tier: the rc-counted candidate is the follow, the alpha one is not. */
+  assert.deepEqual(selectUpdateCandidate('0.1.4-rc1', versions, 'follow'), {
+    kind: 'available',
+    installed: '0.1.4-rc1',
+    target: '0.2.0-rc1',
+    prerelease: true,
+  })
+  /* Installed -beta2 rides the rc tier with -rc. */
+  assert.deepEqual(selectUpdateCandidate('0.1.4-beta2', versions, 'follow'), {
+    kind: 'available',
+    installed: '0.1.4-beta2',
+    target: '0.2.0-rc1',
+    prerelease: true,
+  })
+  /* Installed -alpha2 is the alpha tier: every prerelease qualifies, first listed wins. */
+  assert.deepEqual(selectUpdateCandidate('0.1.4-alpha2', versions, 'follow'), {
+    kind: 'available',
+    installed: '0.1.4-alpha2',
+    target: '0.2.0-rc1',
+    prerelease: true,
+  })
+  /* A word that continues into another identifier is not the tier: installed -rcnext reads stable. */
+  assert.deepEqual(selectUpdateCandidate('0.1.4-rcnext', versions, 'follow'), {
+    kind: 'available',
+    installed: '0.1.4-rcnext',
+    target: '0.1.9',
+    prerelease: false,
+  })
+  assert.equal(selectUpdateCandidate('0.1.4-alphatest', versions, 'follow').target, '0.1.9')
+  assert.equal(selectUpdateCandidate('0.1.4-rc-hotfix', versions, 'follow').target, '0.1.9')
+})
+
 test('selectUpdateCandidate: explicit channels filter prereleases, deprecated, and non-bundles', () => {
   const versions = [
     { version: '0.2.0', prerelease: false, bundle: true, deprecated: 'yanked' },
