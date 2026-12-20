@@ -18,6 +18,7 @@ import * as React from 'react'
 import { useT } from '../seams/locale.ts'
 import type { WordKey } from '../locales/index.ts'
 import { OVERVIEW_MODES, type OverviewMode } from '../seams/prefs.ts'
+import { Seg } from '../shared/widgets.tsx'
 
 const DRAW_WORDS: Readonly<Record<OverviewMode, WordKey>> = {
   full: 'overview.draw.full',
@@ -33,20 +34,16 @@ export function OverviewModeControl(props: {
   return (
     <div className="superworker-omode">
       {/* The same control, in the same words, the node page's band already stands. */}
-      <div className="superworker-seg" role="group" aria-label={t('overview.draw.aria')}>
-        {OVERVIEW_MODES.map((mode) => (
-          <button
-            key={mode}
-            type="button"
-            className="superworker-segbtn"
-            id={`overview-draw-${mode}`}
-            aria-pressed={props.mode === mode}
-            onClick={() => props.onMode(mode)}
-          >
-            {t(DRAW_WORDS[mode])}
-          </button>
-        ))}
-      </div>
+      <Seg
+        ariaLabel={t('overview.draw.aria')}
+        options={OVERVIEW_MODES.map((mode) => ({
+          id: mode,
+          word: t(DRAW_WORDS[mode]),
+          buttonId: `overview-draw-${mode}`,
+        }))}
+        picked={props.mode}
+        onPick={props.onMode}
+      />
     </div>
   )
 }

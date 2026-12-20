@@ -19,6 +19,7 @@ import { useT } from '../seams/locale.ts'
 import { issueWord, otherStatesWord } from '../shared/words.ts'
 import { NOT_ENABLED_WORD } from '../shared/constants.ts'
 import { Grip, LeanFullBand } from '../shared/widgets.tsx'
+import { prose } from '../shared/prose.tsx'
 import { gaugeOf } from './pool-gauge.ts'
 
 /** How many pixels one weight unit occupies, and the gap between two units. */
@@ -299,8 +300,8 @@ function Gauge(props: { readonly pool: PoolReading; readonly line: number; reado
     }
   }
   const [filled, setFilled] = React.useState(false)
-  /* The pool fills into its own weight rather than appearing full: the stagger left by this re-read
-     says "the same pool was counted once more". */
+  /* The one-by-one fill plays once, on the gauge's first draw: the gauge does not remount when the
+     pool is read again, so a later re-read swaps the counts in place and no second stagger follows. */
   React.useEffect(() => {
     const frame = requestAnimationFrame(() => setFilled(true))
     return () => cancelAnimationFrame(frame)
@@ -399,25 +400,4 @@ function CaseSection(props: { readonly label: string; readonly body: React.React
       <p className="superworker-case-body">{props.body}</p>
     </section>
   )
-}
-
-function prose(said: string): React.ReactNode {
-  const pattern = /\*\*([^*]+)\*\*|`([^`]+)`/gu
-  const out: React.ReactNode[] = []
-  let at = 0
-  let found = pattern.exec(said)
-  while (found !== null) {
-    if (found.index > at) out.push(...proseLines(said.slice(at, found.index)))
-    out.push(found[1] === undefined
-      ? <code className="superworker-inline-code" key={`c${String(at)}`}>{found[2]}</code>
-      : <strong key={`s${String(at)}`}>{found[1]}</strong>)
-    at = found.index + found[0].length
-    found = pattern.exec(said)
-  }
-  if (at < said.length) out.push(...proseLines(said.slice(at)))
-  return out
-}
-
-function proseLines(said: string): React.ReactNode[] {
-  return said.split('\n').flatMap((line, at) => (at === 0 ? [line] : [<br key={`n${String(at)}`} />, line]))
 }

@@ -22,7 +22,7 @@ import type { Translate } from '../seams/locale.ts'
 import { useT } from '../seams/locale.ts'
 import { lineName } from '../shared/nodes.ts'
 import { dayLabel, instructionScopeWord, timeOf } from '../shared/words.ts'
-import { LeanFullBand, PaneFrame, useCornerForm } from '../shared/widgets.tsx'
+import { CornerForm, LeanFullBand, PaneFrame } from '../shared/widgets.tsx'
 
 /** The global entry's own scope value: first on the scope table, and where the picker starts. */
 const GLOBAL_VALUE = 'global'
@@ -143,51 +143,47 @@ function InstructionForm(props: {
   const choices = scopeChoices(t, props.cycles)
   /* The previously picked entry may be gone from the record; the global entry always stands first. */
   const chosen = choices.find((one) => one.value === picked) ?? choices[0] as ScopeChoice
-  React.useEffect(() => {
-    if (props.open) box.current?.focus()
-  }, [props.open])
-
-  const { busy, submit } = useCornerForm({
-    filled: text.trim().length > 0,
-    focus: () => box.current?.focus(),
-    send: () => props.onAdd(text.trim(), chosen.scope, chosen.cycle),
-    clear: () => setText(''),
-    close: props.close,
-  })
-
   return (
-    <form className="superworker-ofab-form superworker-unfold" onSubmit={(event) => { event.preventDefault(); submit() }}>
-      <span className="superworker-pick">
-        <select
-          aria-label={t('notes.scope.aria')}
-          value={chosen.value}
-          disabled={busy}
-          onChange={(event) => setPicked(event.target.value)}
-        >
-          {choices.map((one) => <option key={one.value} value={one.value}>{one.label}</option>)}
-        </select>
-      </span>
-      <textarea
-        ref={box}
-        className="superworker-textin superworker-ofab-words"
-        placeholder={t('notes.text.placeholder')}
-        aria-label={t('notes.text.aria')}
-        autoComplete="off"
-        value={text}
-        disabled={busy}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault()
-            submit()
-          }
-        }}
-      />
-      <div className="superworker-ofab-foot">
-        <button type="button" className="superworker-mini" onClick={props.close} disabled={busy}>{t('common.cancel')}</button>
-        <button type="submit" className="superworker-btn" disabled={busy}>{t('notes.add')}</button>
-      </div>
-    </form>
+    <CornerForm
+      open={props.open}
+      close={props.close}
+      fieldRef={box}
+      filled={text.trim().length > 0}
+      send={() => props.onAdd(text.trim(), chosen.scope, chosen.cycle)}
+      clear={() => setText('')}
+      submitWord={t('notes.add')}
+    >
+      {({ busy, submit }) => (
+        <React.Fragment>
+          <span className="superworker-pick">
+            <select
+              aria-label={t('notes.scope.aria')}
+              value={chosen.value}
+              disabled={busy}
+              onChange={(event) => setPicked(event.target.value)}
+            >
+              {choices.map((one) => <option key={one.value} value={one.value}>{one.label}</option>)}
+            </select>
+          </span>
+          <textarea
+            ref={box}
+            className="superworker-textin superworker-ofab-words"
+            placeholder={t('notes.text.placeholder')}
+            aria-label={t('notes.text.aria')}
+            autoComplete="off"
+            value={text}
+            disabled={busy}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                submit()
+              }
+            }}
+          />
+        </React.Fragment>
+      )}
+    </CornerForm>
   )
 }
 

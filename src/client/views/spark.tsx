@@ -35,7 +35,7 @@ import { useT } from '../seams/locale.ts'
 import { closedSparksWord, dayLabel, sparkWord } from '../shared/words.ts'
 import { hasClosedSparks, hiddenSparkCount, visibleSparkRows } from './spark-rows.ts'
 import { sparkTargetOf, type JumpTarget } from './spark-jump.ts'
-import { LeanFullBand, useCornerForm } from '../shared/widgets.tsx'
+import { CornerForm, LeanFullBand } from '../shared/widgets.tsx'
 
 /**
  * The park-one form, unfolded out of the corner's own disc: the idea's sentence, the optional note
@@ -56,47 +56,44 @@ function SparkForm(props: {
   const [title, setTitle] = React.useState('')
   const [note, setNote] = React.useState('')
   const box = React.useRef<HTMLInputElement | null>(null)
-  React.useEffect(() => {
-    if (props.open) box.current?.focus()
-  }, [props.open])
-  const { busy, submit } = useCornerForm({
-    filled: title.trim().length > 0,
-    focus: () => box.current?.focus(),
-    send: () => props.onAdd(title.trim(), note.trim()),
-    clear: () => {
-      setTitle('')
-      setNote('')
-    },
-    close: props.close,
-  })
-
   return (
-    <form className="superworker-ofab-form superworker-unfold" onSubmit={(event) => { event.preventDefault(); submit() }}>
-      <input
-        ref={box}
-        type="text"
-        className="superworker-textin"
-        placeholder={t('spark.title.placeholder')}
-        aria-label={t('spark.title.aria')}
-        autoComplete="off"
-        value={title}
-        disabled={busy}
-        onChange={(event) => setTitle(event.target.value)}
-      />
-      <textarea
-        className="superworker-textin superworker-ofab-words"
-        placeholder={t('spark.note.placeholder')}
-        aria-label={t('spark.note.aria')}
-        autoComplete="off"
-        value={note}
-        disabled={busy}
-        onChange={(event) => setNote(event.target.value)}
-      />
-      <div className="superworker-ofab-foot">
-        <button type="button" className="superworker-mini" onClick={props.close} disabled={busy}>{t('common.cancel')}</button>
-        <button type="submit" className="superworker-btn" disabled={busy}>{t('spark.add')}</button>
-      </div>
-    </form>
+    <CornerForm
+      open={props.open}
+      close={props.close}
+      fieldRef={box}
+      filled={title.trim().length > 0}
+      send={() => props.onAdd(title.trim(), note.trim())}
+      clear={() => {
+        setTitle('')
+        setNote('')
+      }}
+      submitWord={t('spark.add')}
+    >
+      {({ busy }) => (
+        <React.Fragment>
+          <input
+            ref={box}
+            type="text"
+            className="superworker-textin"
+            placeholder={t('spark.title.placeholder')}
+            aria-label={t('spark.title.aria')}
+            autoComplete="off"
+            value={title}
+            disabled={busy}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+          <textarea
+            className="superworker-textin superworker-ofab-words"
+            placeholder={t('spark.note.placeholder')}
+            aria-label={t('spark.note.aria')}
+            autoComplete="off"
+            value={note}
+            disabled={busy}
+            onChange={(event) => setNote(event.target.value)}
+          />
+        </React.Fragment>
+      )}
+    </CornerForm>
   )
 }
 

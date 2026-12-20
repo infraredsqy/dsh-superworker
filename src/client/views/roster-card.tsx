@@ -33,6 +33,32 @@ function WidthCounter(props: { readonly text: string; readonly maxWidth: number 
   )
 }
 
+/**
+ * One draft the server seeds, written once for every field of this card that edits a server-held
+ * sentence: a re-read that lands mid-edit adopts its value only while the draft still stands at
+ * the previous server value — untouched, so it follows the record; mid-sentence, so it keeps the
+ * reader's words. `land` is the write-done beat: the server now holds this value, and the draft
+ * stands down to it together, so the read-back that follows cannot undo the write it confirms.
+ */
+function useSeededDraft(serverValue: string): {
+  readonly draft: string
+  readonly setDraft: React.Dispatch<React.SetStateAction<string>>
+  readonly land: (written: string) => void
+} {
+  const [draft, setDraft] = React.useState(serverValue)
+  const serverRef = React.useRef<string | null>(null)
+  React.useEffect(() => {
+    const previous = serverRef.current
+    serverRef.current = serverValue
+    setDraft((current) => (previous === null || current.trim() === previous ? serverValue : current))
+  }, [serverValue])
+  const land = React.useCallback((written: string) => {
+    serverRef.current = written
+    setDraft(written)
+  }, [])
+  return { draft, setDraft, land }
+}
+
 function RosterEntryRow(props: {
   readonly entry: RosterEntryView
   readonly maxWidth: number
@@ -42,10 +68,7 @@ function RosterEntryRow(props: {
   readonly onRemove: (host: string, model: string) => void
 }): React.ReactElement {
   const t = useT()
-  const [draft, setDraft] = React.useState(props.entry.note)
-  React.useEffect(() => {
-    setDraft(props.entry.note)
-  }, [props.entry.note])
+  const { draft, setDraft } = useSeededDraft(props.entry.note)
 
   const trimmed = draft.trim()
   const width = rosterDisplayWidth(trimmed)
@@ -110,7 +133,7 @@ export function ModelRosterCard(props: ModelRosterCardProps): React.ReactElement
     typeof port.setRosterPolicy === 'function'
 
   const [reading, setReading] = React.useState<RosterReading | null>(null)
-  const [policyDraft, setPolicyDraft] = React.useState('')
+  const { draft: policyDraft, setDraft: setPolicyDraft, land: landPolicy } = useSeededDraft(reading?.policy ?? '')
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [tick, setTick] = React.useState(0)
@@ -124,7 +147,6 @@ export function ModelRosterCard(props: ModelRosterCardProps): React.ReactElement
   const [noteDraft, setNoteDraft] = React.useState('')
 
   const mountedRef = React.useRef(true)
-  const lastServerPolicyRef = React.useRef<string | null>(null)
   React.useEffect(() => {
     mountedRef.current = true
     return () => { mountedRef.current = false }
@@ -138,12 +160,6 @@ export function ModelRosterCard(props: ModelRosterCardProps): React.ReactElement
         if (!live) return
         setError(null)
         setReading(next)
-        setPolicyDraft((prevDraft) => {
-          const prevServer = lastServerPolicyRef.current
-          lastServerPolicyRef.current = next.policy
-          if (prevServer === null || prevDraft.trim() === prevServer) return next.policy
-          return prevDraft
-        })
         setHostChoice((prev) => {
           if (prev === CUSTOM_VALUE) return prev
           if (prev !== '' && next.hosts.includes(prev)) return prev
@@ -269,8 +285,7 @@ export function ModelRosterCard(props: ModelRosterCardProps): React.ReactElement
             onKeyDown={(event) => {
               if (event.key === 'Enter' && policyDirty && !policyInvalid && !busy && port?.setRosterPolicy !== undefined) {
                 runAction(() => port.setRosterPolicy!(sessionId, '', trimmedPolicy), () => {
-                  lastServerPolicyRef.current = trimmedPolicy
-                  setPolicyDraft(trimmedPolicy)
+                  landPolicy(trimmedPolicy)
                 })
               }
             }}
@@ -281,8 +296,7 @@ export function ModelRosterCard(props: ModelRosterCardProps): React.ReactElement
               className="superworker-settings-btn-primary"
               disabled={busy || policyInvalid}
               onClick={() => runAction(() => port!.setRosterPolicy!(sessionId, '', trimmedPolicy), () => {
-                lastServerPolicyRef.current = trimmedPolicy
-                setPolicyDraft(trimmedPolicy)
+                landPolicy(trimmedPolicy)
               })}
             >
               {t('settings.roster.save')}
@@ -294,8 +308,7 @@ export function ModelRosterCard(props: ModelRosterCardProps): React.ReactElement
               className="superworker-settings-reset"
               disabled={busy}
               onClick={() => runAction(() => port!.setRosterPolicy!(sessionId, '', ''), () => {
-                lastServerPolicyRef.current = ''
-                setPolicyDraft('')
+                landPolicy('')
               })}
             >
               {t('settings.roster.clear')}

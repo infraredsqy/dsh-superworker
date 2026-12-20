@@ -66,7 +66,7 @@ import { SettingsSection } from './settings.tsx'
 import type { PrefsSource } from '../seams/prefs.ts'
 import { clampConfigWidth, type PluggablePluginId } from '../seams/prefs.ts'
 import { ALL_SCOPE_WORDS, LINE_STATE_WORDS, presetStandingWords } from '../shared/words.ts'
-import { ChevronMark, CollapseCard, Grip, LensControl, PaneFrame, TokenFootprintBar } from '../shared/widgets.tsx'
+import { ChevronMark, CollapseCard, Grip, LensControl, PaneFrame, Seg, TokenFootprintBar } from '../shared/widgets.tsx'
 import { useConfigWriteLoop, useNoteLineNotes } from '../shared/config-write-loop.ts'
 
 /** The two project/line scopes, in the order the band offers them. */
@@ -314,31 +314,24 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
                 {displayedScopes.length <= 1
                   ? <span className="superworker-cfgscope">{t(ALL_SCOPE_WORDS[scopeNow])}</span>
                   : (
-                    <div className="superworker-seg" role="group" aria-label={t('config.scope.aria')}>
-                      {displayedScopes.map((one) => {
+                    <Seg
+                      ariaLabel={t('config.scope.aria')}
+                      options={displayedScopes.map((one) => {
                         const isEnabled = enabledScopes.includes(one)
-                        const disabledReason = isEnabled
-                          ? undefined
-                          : !initialized
-                            ? t('config.scope.disabled.no-nodes')
-                            : t('config.scope.disabled.no-lines')
-                        return (
-                          <button
-                            key={one}
-                            type="button"
-                            className="superworker-segbtn"
-                            aria-pressed={scopeNow === one}
-                            disabled={!isEnabled}
-                            title={disabledReason}
-                            onClick={() => {
-                              if (isEnabled) setScope(one)
-                            }}
-                          >
-                            {t(ALL_SCOPE_WORDS[one])}
-                          </button>
-                        )
+                        return {
+                          id: one,
+                          word: t(ALL_SCOPE_WORDS[one]),
+                          disabled: !isEnabled,
+                          title: isEnabled
+                            ? undefined
+                            : !initialized
+                              ? t('config.scope.disabled.no-nodes')
+                              : t('config.scope.disabled.no-lines'),
+                        }
                       })}
-                    </div>
+                      picked={scopeNow}
+                      onPick={setScope}
+                    />
                   )}
                 {scopeNow === 'line' && held !== null ? <LinePicker cycles={cycles} line={line} onPick={setPicked} /> : null}
                 <code className="superworker-cfgband-path">
@@ -646,7 +639,6 @@ function OverriddenNodesCard(props: {
  */
 function LinePicker(props: {
   readonly cycles: readonly { readonly id: string; readonly title?: string; readonly state: CycleState }[]
-  readonly disabledPlugins?: readonly PluggablePluginId[] | undefined
   readonly line: string | null
   readonly onPick: (id: string) => void
 }): React.ReactElement {

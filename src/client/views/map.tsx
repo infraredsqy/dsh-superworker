@@ -42,7 +42,7 @@ import { FaultChip, GateChip, OwnerTag, SourceChip, StateMark } from '../shared/
 import { lineHover, lineName, nodeHover, nodeName } from '../shared/nodes.ts'
 import type { JumpTarget } from './spark-jump.ts'
 import { cardStatusWord, momentTitle, stampOf } from '../shared/words.ts'
-import { LensControl } from '../shared/widgets.tsx'
+import { LensControl, Seg } from '../shared/widgets.tsx'
 import type { MapStyle } from '../seams/prefs.ts'
 import type { InspectorBundle } from './node-inspector.tsx'
 import { NodeInspector } from './node-inspector.tsx'
@@ -1039,22 +1039,19 @@ export function MapBody(props: {
             setLensOpen(false)
           }}
           head={
-            <div className="superworker-seg" role="group" aria-label={t('map.lens.modes.aria')}>
-              {LENS_BASES.map((base) => (
-                <button
-                  key={base}
-                  type="button"
-                  className="superworker-segbtn"
-                  aria-pressed={scope === null && props.lens === base}
-                  onClick={() => {
-                    props.onLens(base)
-                    setLensOpen(false)
-                  }}
-                >
-                  {base === 'recent' ? t('map.lens.recent') : t('map.lens.all')}
-                </button>
-              ))}
-            </div>
+            <Seg
+              ariaLabel={t('map.lens.modes.aria')}
+              options={LENS_BASES.map((base) => ({
+                id: base,
+                word: base === 'recent' ? t('map.lens.recent') : t('map.lens.all'),
+              }))}
+              /* A line picked, the lens pair is narrowed away: no segment says it is pressed. */
+              picked={scope === null ? props.lens : null}
+              onPick={(base) => {
+                props.onLens(base)
+                setLensOpen(false)
+              }}
+            />
           }
         />
 

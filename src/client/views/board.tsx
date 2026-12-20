@@ -29,7 +29,7 @@ import { useT } from '../seams/locale.ts'
 import type { WordKey } from '../locales/index.ts'
 import { NODE_MODES, type MapStyle, type NodeMode } from '../seams/prefs.ts'
 import type { JumpTarget } from './spark-jump.ts'
-import { PaneFrame } from '../shared/widgets.tsx'
+import { PaneFrame, Seg } from '../shared/widgets.tsx'
 import { MapBody, type NodeGo } from './map.tsx'
 import { HELD_GROUPS, DetailBody } from './detail.tsx'
 import { MilestonesBody } from './milestones.tsx'
@@ -161,20 +161,16 @@ export function BoardPane(props: {
         {/* The page's three drawings, as the issue page's segmented control says its own two levels:
             one of them in play, all three named. Where it stands never moves — the band's other end
             is a reading, and a reading that comes and goes is why the count holds the right edge. */}
-        <div className="superworker-seg" role="group" aria-label={t('board.mode.aria')}>
-          {NODE_MODES.map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              className="superworker-segbtn"
-              id={`node-mode-${mode}`}
-              aria-pressed={props.mode === mode}
-              onClick={() => props.onMode(mode)}
-            >
-              {t(MODE_WORDS[mode])}
-            </button>
-          ))}
-        </div>
+        <Seg
+          ariaLabel={t('board.mode.aria')}
+          options={NODE_MODES.map((mode) => ({
+            id: mode,
+            word: t(MODE_WORDS[mode]),
+            buttonId: `node-mode-${mode}`,
+          }))}
+          picked={props.mode}
+          onPick={props.onMode}
+        />
         {/* The band's right end: how much is in hand under this scope. The marks are the ones the
             rows and the cards wear — the same pause, ring and dashed circle — so the count says
             which state it is counting without a second vocabulary, and the word beside the number

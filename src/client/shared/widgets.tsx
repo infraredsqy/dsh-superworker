@@ -1,8 +1,9 @@
 /**
- * The widgets shared by the client's panes: a movable split, a foldable section, a count pill, a
- * modal shell, a commit-style input, the header door every standing door is drawn through, and the
- * pane shell every view stands in — with the crash guard (`pane-boundary.tsx`) wired into that
- * shell, so a pane's body always draws behind it.
+ * The widgets shared by the client's panes: a movable split, a foldable section, a segmented
+ * control, a count pill, a modal shell, a commit-style input, the shell the floating corner forms
+ * draw through, the header door every standing door is drawn through, and the pane shell every
+ * view stands in — with the crash guard (`pane-boundary.tsx`) wired into that shell, so a pane's
+ * body always draws behind it.
  *
  * Each exists only once: the drag measurement differs in three places, but draggable + keyboard +
  * double-click-to-default is written down in one way; the modal's overlay, Escape, and focus all
@@ -102,6 +103,52 @@ export function useCornerForm(options: {
     })
   }, [busy, options.filled, options.focus, options.send, options.clear, options.close])
   return { busy, submit }
+}
+
+/**
+ * The floating corner form's shell, written once: the open fold greets the field the caller hands
+ * in, the submit loop is the shared one ({@link useCornerForm}), and the foot — cancel beside the
+ * submit press, both held while the write is in flight — draws the same way for every corner. The
+ * caller brings its own fields through the one child slot (which reads the busy hand and the
+ * submit press), the field the fold greets, and the submit press's word; nothing about what a
+ * corner says lives here.
+ */
+export function CornerForm(props: {
+  /** Whether the fold stands: the handed-in field is waiting for the reader the moment it does. */
+  readonly open: boolean
+  /** The corner's own fold: a landed write closes its corner with it. */
+  readonly close: () => void
+  /** Whether the words in hand would write at all: a blank submit writes nothing and refocuses. */
+  readonly filled: boolean
+  /** The field the open fold greets and a blank submit calls back to. */
+  readonly fieldRef: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>
+  readonly send: () => Promise<boolean>
+  /** What a landed write clears, so the words the corner held go with it. */
+  readonly clear: () => void
+  /** The submit press's word, spelled by the caller off the dictionary. */
+  readonly submitWord: string
+  readonly children: (hands: { readonly busy: boolean; readonly submit: () => void }) => React.ReactNode
+}): React.ReactElement {
+  const t = useT()
+  React.useEffect(() => {
+    if (props.open) props.fieldRef.current?.focus()
+  }, [props.open, props.fieldRef])
+  const { busy, submit } = useCornerForm({
+    filled: props.filled,
+    focus: () => props.fieldRef.current?.focus(),
+    send: props.send,
+    clear: props.clear,
+    close: props.close,
+  })
+  return (
+    <form className="superworker-ofab-form superworker-unfold" onSubmit={(event) => { event.preventDefault(); submit() }}>
+      {props.children({ busy, submit })}
+      <div className="superworker-ofab-foot">
+        <button type="button" className="superworker-mini" onClick={props.close} disabled={busy}>{t('common.cancel')}</button>
+        <button type="submit" className="superworker-btn" disabled={busy}>{props.submitWord}</button>
+      </div>
+    </form>
+  )
 }
 
 /**
@@ -335,6 +382,61 @@ export interface BandPill {
   readonly label: string
 }
 
+/**
+ * One choice of a segmented control, as the caller spells it: which fact it names, what it prints,
+ * and — where a reading offers a choice the page cannot take yet — why it is shut off.
+ */
+export interface SegOption<T extends string> {
+  /** The choice's own handle: what a pick hands back. */
+  readonly id: T
+  /** The face the segment prints, already spelled by the caller. */
+  readonly word: string
+  /** The hover word; absent prints no hover. */
+  readonly title?: string | undefined
+  /** A choice this reading cannot take yet: named, its hover says why, and it takes no press. */
+  readonly disabled?: boolean | undefined
+  /** The page's own handle on the segment, where a test or another pane knocks on it by id. */
+  readonly buttonId?: string | undefined
+}
+
+/**
+ * The segmented control: one group of segments where exactly the picked one says it is pressed
+ * (`superworker-seg` / `superworker-segbtn`, `aria-pressed` carrying the saying), written once
+ * here so the band switches — two-way or three-way — cannot drift apart in role, wiring, or face.
+ * The callers bring only their own choices and their own words; a group whose wider reading has
+ * narrowed every choice away says so the same way (`picked: null`).
+ */
+export function Seg<T extends string>(props: {
+  /** The group's accessible name. */
+  readonly ariaLabel: string
+  readonly options: readonly SegOption<T>[]
+  /** The choice pressed now; `null` stands none. */
+  readonly picked: T | null
+  readonly onPick: (id: T) => void
+}): React.ReactElement {
+  return (
+    <div className="superworker-seg" role="group" aria-label={props.ariaLabel}>
+      {props.options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          className="superworker-segbtn"
+          id={option.buttonId}
+          aria-pressed={props.picked === option.id}
+          disabled={option.disabled === true}
+          title={option.title}
+          onClick={() => {
+            if (option.disabled === true) return
+            props.onPick(option.id)
+          }}
+        >
+          {option.word}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function LeanFullBand(props: {
   /** The view's own extra class on the band (`is-register`, `is-spark`). */
   readonly className?: string | undefined
@@ -358,26 +460,15 @@ export function LeanFullBand(props: {
   const pills = props.full ? props.fullPills : props.leanPills
   return (
     <section className={`superworker-band${props.className === undefined ? '' : ` ${props.className}`}`}>
-      <div className="superworker-seg" role="group" aria-label={props.ariaLabel}>
-        <button
-          type="button"
-          className="superworker-segbtn"
-          aria-pressed={!props.full}
-          title={props.leanTip}
-          onClick={() => props.onFull(false)}
-        >
-          {t('pool.lean')}
-        </button>
-        <button
-          type="button"
-          className="superworker-segbtn"
-          aria-pressed={props.full}
-          title={props.fullTip}
-          onClick={() => props.onFull(true)}
-        >
-          {t('pool.full')}
-        </button>
-      </div>
+      <Seg<'lean' | 'full'>
+        ariaLabel={props.ariaLabel}
+        options={[
+          { id: 'lean', word: t('pool.lean'), title: props.leanTip },
+          { id: 'full', word: t('pool.full'), title: props.fullTip },
+        ]}
+        picked={props.full ? 'full' : 'lean'}
+        onPick={(side) => props.onFull(side === 'full')}
+      />
       {props.children}
       <div className="superworker-count">
         {pills.map((pill) => (pill.n > 0 ? <Pill key={pill.label} cls={pill.cls} n={pill.n} label={pill.label} /> : null))}

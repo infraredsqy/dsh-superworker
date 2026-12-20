@@ -807,6 +807,27 @@ test('a whole-number row draws the joined hands, a press writes one whole step a
   }
 })
 
+test('a word typed into one row\'s box survives another row\'s write and the re-read that write lands', { skip: bundleSkip }, async () => {
+  const { mounted, writes } = await openSettings()
+  try {
+    const box = rowOf(mounted, 'parallel').querySelector('.superworker-numword')
+    const other = rowOf(mounted, 'max_agents').querySelector('.superworker-numstep > button:last-child')
+    assert.notEqual(other, null, 'the other row carries the joined hands')
+    box.focus()
+    await type(mounted, box, '7')
+    /* The other row's press writes at once, and its read-back lands while this word is still
+     * uncommitted — the road a page-wide re-read would take if it could wipe a mid-sentence box. */
+    await press(mounted, other)
+    await drain(mounted)
+    assert.deepEqual(writes, [['set', 'max_agents', '4']], 'the other row\'s press is the only write')
+    assert.equal(rowOf(mounted, 'parallel').querySelector('.superworker-numword').value, '7',
+      'the uncommitted word in this box is not the re-read\'s to wipe')
+    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  } finally {
+    await mounted.unmount()
+  }
+})
+
 /* ── The retired line-kind subscription ─────────────────────────────────────────────────────── */
 
 test('no row draws an applicability note any more', { skip: bundleSkip }, async () => {
