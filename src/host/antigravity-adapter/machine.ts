@@ -6,22 +6,21 @@
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { readdir as nodeReaddir, readFile as nodeReadFile, stat as nodeStat } from 'node:fs/promises'
-import http from 'node:http'
 import { homedir as nodeHomedir } from 'node:os'
 import { collectChildRun } from '../child-run.ts'
-/** One answer of the loopback HTTP seam: the status line's code, and the whole body as text. */
-export interface LoopbackResponse {
-  readonly status: number
-  readonly text: string
-}
+import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  loopbackRequest,
+  pidIsAlive,
+  type LoopbackRequestInit,
+  type LoopbackResponse,
+} from '../loopback.ts'
 
-/** What the loopback HTTP seam is told: the method, headers, a UTF-8 body, and its own timeout. */
-export interface LoopbackRequestInit {
-  readonly method?: string
-  readonly headers?: Record<string, string>
-  readonly body?: string
-  readonly timeoutMs?: number
-}
+/* The loopback transport and the pid-liveness verdict are the host half's one shared seam
+ * (`../loopback.ts`, carried together with the discovery probe's road); this module re-exports
+ * them under the names its own interface has always spelled. */
+export { DEFAULT_REQUEST_TIMEOUT_MS, loopbackRequest } from '../loopback.ts'
+export type { LoopbackRequestInit, LoopbackResponse } from '../loopback.ts'
 
 /** What one hidden child run answers: its exit code (`null` when it was killed or never spawned), and both channels as text. */
 export interface ChildRunAnswer {
@@ -72,52 +71,9 @@ export interface AntigravityDepsOptions {
   readonly timeoutMs?: number
 }
 
-/** The loopback calls are local answers, not downloads: two seconds is already generous. */
-export const DEFAULT_REQUEST_TIMEOUT_MS = 2000
-
 /** One metadata read's cap on the CLI child: the call is a loopback answer, but the CLI is a real
  * process startup (a `.bat` launcher into Node) — an order above the loopback seam's two seconds. */
 const CLI_CHILD_TIMEOUT_MS = 10_000
-
-/**
- * The default loopback HTTP seam: plain `node:http`, `agent: false`, one request one socket. This
- * is the line the proxy environment cannot cross — Node's HTTP client reads no proxy variable, so
- * a shell with `NODE_USE_ENV_PROXY=1` and an `https_proxy` pointing somewhere else still reaches
- * the loopback listener directly. `fetch` would not: its global dispatcher honors those variables.
- */
-export function loopbackRequest(url: string, init: LoopbackRequestInit = {}): Promise<LoopbackResponse> {
-  const timeoutMs = init.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
-  const payload = init.body === undefined ? undefined : Buffer.from(init.body, 'utf8')
-  return new Promise<LoopbackResponse>((resolve, reject) => {
-    const request = http.request(
-      url,
-      {
-        method: init.method ?? 'GET',
-        agent: false,
-        timeout: timeoutMs,
-        headers: {
-          ...(payload === undefined ? {} : { 'content-length': String(payload.length) }),
-          ...init.headers,
-        },
-      },
-      (response) => {
-        let text = ''
-        response.setEncoding('utf8')
-        response.on('data', (chunk: string) => {
-          text += chunk
-        })
-        response.on('end', () => resolve({ status: response.statusCode ?? 0, text }))
-        response.on('error', reject)
-      },
-    )
-    request.on('timeout', () => {
-      request.destroy(new Error(`loopback request timed out after ${timeoutMs}ms: ${url}`))
-    })
-    request.on('error', reject)
-    if (payload !== undefined) request.write(payload)
-    request.end()
-  })
-}
 
 /** One child answer of the listening-port readers: stdout as text, or nothing when the reader failed. The collection is the shared hidden-child base's; this seam's own verdict is "the text, or nothing" — the loopback timeout is the cap, and a failed read answers no ports at all. */
 function childStdout(command: string, args: readonly string[]): Promise<string> {
@@ -174,14 +130,7 @@ export function defaultAntigravityDeps(options: AntigravityDepsOptions = {}): An
     readdir: (dir) => nodeReaddir(dir),
     readText: (path) => nodeReadFile(path, 'utf8'),
     mtimeMs: async (path) => (await nodeStat(path)).mtimeMs,
-    pidIsAlive: (pid) => {
-      try {
-        process.kill(pid, 0)
-        return true
-      } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'EPERM'
-      }
-    },
+    pidIsAlive,
     listeningPorts: () => (process.platform === 'win32' ? listeningPortsByNetstat() : listeningPortsByLsof()),
     request: (url, init) => loopbackRequest(url, { ...init, timeoutMs: init?.timeoutMs ?? timeoutMs }),
     runHidden: (command, args, childOptions) => runHiddenChild(command, args, childOptions),

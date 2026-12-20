@@ -42,7 +42,10 @@
  * session noted on the node, the watch point armed before the first instruction — the dispatch
  * answers "the session is out" and nothing further. A refusal here travels as an open refusal; the
  * caller (`executorOf`) logs the warning and falls back to the ordinary open, so a review round is
- * never the cell a line wedges on.
+ * never the cell a line wedges on — except when the refusal itself left the forked child behind
+ * (the task refused after the fork): there the child rides with the refusal and no second session
+ * is opened, because the fallback would mint exactly the orphan room the fork's one-way step
+ * guards against.
  */
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -147,7 +150,13 @@ export async function reviewForkPlan(
 /** What one open brought back — the same shape the ordinary open answers with. */
 export type ReviewOpenOutcome =
   | { readonly ok: true; readonly session: string }
-  | { readonly ok: false; readonly code: 'open-failed' | 'prompt-missing'; readonly detail?: string }
+  | {
+      readonly ok: false
+      readonly code: 'open-failed' | 'prompt-missing'
+      readonly detail?: string
+      /** The forked child session this open minted and could not take back: present only when a refusal left one behind (the fork cannot be undone — this host's controller answers no dispose for a session). */
+      readonly child?: string
+    }
 
 /**
  * Keep the capability file true wherever this host drives the pipeline: whether a session fork is
@@ -373,7 +382,8 @@ export async function openReviewSession(
   }
 
   // The task goes in, with the signal the real contract requires: the controller admits the prompt
-  // against the caller's lifetime, and a refusal is this open's failure naming the room.
+  // against the caller's lifetime, and a refusal is this open's failure naming the room — with the
+  // child in it, because the fork above is the one step this open cannot take back.
   try {
     await controller.prompt(
       {
@@ -385,7 +395,16 @@ export async function openReviewSession(
       signal,
     )
   } catch (error) {
-    return { ok: false, code: 'open-failed', detail: `the round task was refused by ${child}: ${messageOf(error)}` }
+    /* The fork is the one irreversible step: the child exists and cannot be un-minted (the real
+     * session controller answers no dispose/stop for a session, and a live Agent's disposer is a
+     * capability only its creator holds). The child rides with the refusal, so the caller knows a
+     * fork is already on the cell — a fallback open would only put a second session beside it. */
+    return {
+      ok: false,
+      code: 'open-failed',
+      child,
+      detail: `the round task was refused by ${child}: ${messageOf(error)}; the forked child stays — this host answers no way to un-fork a session`,
+    }
   }
 
   // The note, the same writer the ordinary open uses: the panel reads which room this round ran in.

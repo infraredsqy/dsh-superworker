@@ -436,13 +436,26 @@ export function dshAdapterOf(
        * conversation, or the previous round's session), compacted from the second round on. When
        * that open refuses — an anchor this host cannot reach, a host with no fork — one warning
        * line says so and the ordinary open takes the cell: a review round is never the cell the
-       * line wedges on. */
+       * line wedges on. The one refusal that does not fall back is the one that left the forked
+       * child behind (the task refused after the fork): the child stands already, and a second
+       * session would be the orphan the fork's one-way step guards against. */
       if (request.inserted_by === REVIEW_INSERTED_BY) {
         const review = await openReviewSession(ctx, sessionId, workspaceRoot, cycle, node, {
           ...(request.model === undefined ? {} : { model: request.model }),
           ...(onOpened === undefined ? {} : { onOpened: (session) => onOpened(session, cycle) }),
         })
         if (!review.ok) {
+          if (review.child !== undefined) {
+            /* The refusal left the forked child behind: a fallback open would put a second session
+             * on this cell beside a taskless orphan. The child is already tracked (the fork's
+             * watch point fired), so the dispatch refuses here, naming it. */
+            logLineOf(
+              ctx,
+              'warn',
+              `review fork orphaned for ${cycle}/${node}: the forked child ${review.child} stays, taskless — no second session is opened on this cell`,
+            )
+            throw new Error(`${review.code}: ${review.detail ?? '(no detail)'}`)
+          }
           logLineOf(
             ctx,
             'warn',

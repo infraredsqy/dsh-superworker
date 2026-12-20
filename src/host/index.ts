@@ -89,7 +89,9 @@ export function apply(ctx: Context, config?: unknown): unknown {
    * back instead of leaving a second trigger behind. A stand-in context
    * without `effect` keeps the listeners unowned — they die with it. */
   const relayOff = installRelay(ctx, config)
-  /* The inbound door arms itself behind its own switch (closed by factory) and follows the same
+  /* The inbound door arms itself behind its own switch (open by factory — the settings field's
+   * default; the door binds loopback only, mints its own token, and its requireExplicitModel rule
+   * keeps an unnamed external open from spending this host's quota) and follows the same
    * lifecycle rule the relay does: the disposer rides a fiber effect, so an unload —
    * or a live switch flip — takes the listener and its discovery file back. */
   const inboundDoor = installInboundDoor(ctx, config)

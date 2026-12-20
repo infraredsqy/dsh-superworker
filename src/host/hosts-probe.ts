@@ -6,9 +6,9 @@
  * engine's one path reader.
  */
 import { readdir, readFile } from 'node:fs/promises'
-import http from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { loopbackRequest, pidIsAlive } from './loopback.ts'
 import {
   globalDoorsDir,
   legacyDshDoorsDir,
@@ -29,48 +29,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function pidIsAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return (error as { code?: string })?.code === 'EPERM'
-  }
-}
-
-function loopbackGet(
-  address: string,
-  port: number,
-  path: string,
-  token: string,
-  timeoutMs: number = PROBE_TIMEOUT_MS,
-): Promise<{ status: number; text: string }> {
-  return new Promise((resolvePromise, rejectPromise) => {
-    const req = http.request(
-      {
-        host: address,
-        port,
-        path,
-        method: 'GET',
-        agent: false,
-        headers: {
-          authorization: `Bearer ${token}`,
-        },
-        timeout: timeoutMs,
-      },
-      (res) => {
-        const chunks: string[] = []
-        res.setEncoding('utf8')
-        res.on('data', (chunk: string) => chunks.push(chunk))
-        res.on('end', () => resolvePromise({ status: res.statusCode ?? 0, text: chunks.join('') }))
-      },
-    )
-    req.on('timeout', () => {
-      req.destroy(new Error('timeout'))
-    })
-    req.on('error', rejectPromise)
-    req.end()
-  })
+/** One probe's loopback URL: an IPv6 literal rides in brackets, the way a URL spells it. */
+function loopbackUrlOf(address: string, port: number, path: string): string {
+  const host = address.includes(':') ? `[${address}]` : address
+  return `http://${host}:${port}${path}`
 }
 
 function nonEmptyString(value: unknown): string | null {
@@ -171,7 +133,10 @@ async function probeCandidate(candidate: DoorCandidate): Promise<ProbedHost | nu
   if (!pidIsAlive(candidate.pid)) return null
   let health: { status: number; text: string }
   try {
-    health = await loopbackGet(candidate.address, candidate.port, '/health', candidate.token)
+    health = await loopbackRequest(loopbackUrlOf(candidate.address, candidate.port, '/health'), {
+      token: candidate.token,
+      timeoutMs: PROBE_TIMEOUT_MS,
+    })
   } catch {
     return null
   }
@@ -333,7 +298,10 @@ export async function fetchHostModels(host: ProbedHost, timeoutMs: number = MODE
   })
   let answer: { status: number; text: string }
   try {
-    answer = await loopbackGet(host.address, capability.port, '/models', host.token, timeoutMs)
+    answer = await loopbackRequest(loopbackUrlOf(host.address, capability.port, '/models'), {
+      token: host.token,
+      timeoutMs,
+    })
   } catch (error) {
     return degraded(`GET /models did not answer: ${error instanceof Error ? error.message : String(error)}`)
   }

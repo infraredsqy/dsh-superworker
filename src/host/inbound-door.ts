@@ -12,12 +12,18 @@
  * an ephemeral port — loopback only, because a door that mints sessions is not a service the
  * local network may reach.
  *
- * The door is opt-in and hot: the line's `inboundDoor` switch (closed by factory) is re-read live,
- * so turning it on starts the listener and publishes the file without a restart, and turning it
- * off closes the listener and takes the file back — only this process's own file,
+ * The door is hot, and open is its factory state: the line's `inboundDoor` switch (open by
+ * factory — the settings field's own default, and a missing value reads open too) is re-read
+ * live, so turning it off closes the listener and takes the file back without a restart, and
+ * turning it on starts them again — only this process's own file is taken back,
  * even when the directory holds neighbors (other instances) or zombies (a crashed process's
  * residue, left for the reader's own pid liveness check). A hard exit that outruns the graceful
  * path is caught by the process exit hook, which takes the same one file back.
+ *
+ * Open by factory ships safely beside its own complement: the `requireExplicitModel` rule is on
+ * by factory too, so an open through this door that names no model is refused (`model_required`)
+ * rather than answered with this host's default — an open door is not an open invitation to
+ * spend this host's quota.
  *
  * The door carries three interfaces only — `GET /health`, `GET /models` and `POST /open` — the
  * same open/health/models set the external route keeps, with no completion callback. `/open`
@@ -317,11 +323,12 @@ async function doorOpen(handle: DoorHandle, body: Record<string, unknown>): Prom
   if (cwd === undefined || prompt === undefined || (model !== undefined && typeof model !== 'string')) {
     return badRequest('invalid_body')
   }
-  /* The shape is valid, the policy comes next and the workspace is checked last: a deployment that
-   * asked for an explicit model refuses an unnamed open by name, before any tree is read or any
-   * session is minted. The factory is off — a host serves its own models, so "use your default" is a
-   * request this host can answer — and a deployment turns it on to keep an unnamed open from spending
-   * its quota. */
+  /* The shape is valid, the policy comes next and the workspace is checked last: a host whose
+   * requireExplicitModel is on refuses an unnamed open by name, before any tree is read or any
+   * session is minted. On is the factory (`settings-fields.ts`), the same factory that opens this
+   * door — so an external open that names no model is refused rather than spending this host's
+   * quota on whichever default happens to be configured, and turning it off is a deployment's own
+   * decision to let unnamed opens through. */
   if (requireExplicitModelOf(handle.config) && (typeof model !== 'string' || model.trim().length === 0)) {
     return refusedAnswer(
       'model_required',
@@ -566,7 +573,8 @@ export interface InboundDoorDeps {
 }
 
 /**
- * Arm the door behind the line's `inboundDoor` switch: closed by factory, hot on both edges, and
+ * Arm the door behind the line's `inboundDoor` switch: open by factory (the switch's own default;
+ * an explicit `false` is what closes it), hot on both edges, and
  * owned by the context's lifecycle through the disposer the entry effects. Two installs in one
  * process share the one door (one pid, one file), so a reload that stacks installs before the old
  * one lets go cannot tear the discovery file out from under a live listener — the door closes

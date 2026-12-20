@@ -7,6 +7,10 @@
  * the node, and every missing piece — the anchor, the controller, the launch prompt, the identity —
  * answers as its own refusal or warning instead of wedging the dispatch.
  *
+ * The one refusal that cannot fall back to the ordinary open is the one that leaves the forked
+ * child behind: the child is named in the answer and in a warning line, and no second session is
+ * opened on the cell.
+ *
  * The stand-ins carry the real host's contract, not a convenient fiction: the services are reached
  * only through `get` (a property read of an un-injected name is refused, the way a real Cordis
  * context refuses it), `prompt` names its AbortSignal a required argument, and the compact entry
@@ -44,7 +48,7 @@ const reviewNode = (at) => ({ title: `Review round ${at}`, status: 'completed', 
  * completed rounds, each with its noted session; the flags say which seams the host carries, and
  * `model` says whether the forked child answers the model-selection face.
  */
-function rig({ rounds = 0, anchor = 'session-route', prompt = PROMPT, fork = true, compact = true, model = true } = {}) {
+function rig({ rounds = 0, anchor = 'session-route', prompt = PROMPT, fork = true, compact = true, model = true, promptRefuses = false } = {}) {
   mkdirSync(join(tmpdir(), 'superworker-review-'), { recursive: true })
   const root = mkdtempSync(join(tmpdir(), 'superworker-review-', 'ws-'))
   const subgraph = ['n-work']
@@ -101,6 +105,7 @@ function rig({ rounds = 0, anchor = 'session-route', prompt = PROMPT, fork = tru
       if (!(signal instanceof AbortSignal)) throw new TypeError('prompt: the required AbortSignal is missing')
       calls.prompt.push(request)
       calls.signals.push(signal)
+      if (promptRefuses) throw new Error('the round task was refused (the queue is closed)')
       return { accepted: true }
     },
   }
@@ -332,6 +337,25 @@ test('a cell with no launch prompt refuses as prompt-missing, and forks nothing'
   }
 })
 
+test('a refused round task names the forked child in the refusal — the fork cannot be taken back', async () => {
+  const scene = rig({ promptRefuses: true })
+  try {
+    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+    /* The fork succeeded, the task did not go in: the refusal carries the child, because the
+     * session it names stays on this cell — the host answers no dispose that could un-fork it. */
+    assert.equal(outcome.ok, false)
+    assert.equal(outcome.code, 'open-failed')
+    assert.equal(outcome.child, 'session-child')
+    assert.match(outcome.detail, /refused by session-child/)
+    assert.equal(scene.calls.fork.length, 1)
+    assert.equal(scene.calls.prompt.length, 1)
+    /* The child holds no task and the note is never written: the session of record stays open. */
+    assert.throws(() => noteOnDisk(scene.root, 'n1'))
+  } finally {
+    scene.cleanup()
+  }
+})
+
 test('a note that cannot be written does not unsend the round: one warning, and the open still answers ok', async () => {
   const scene = rig({})
   /* The note's own file taken by a directory: the engine's write refuses. The round was really
@@ -368,6 +392,40 @@ test('the dispatch seam falls back to the ordinary open when the fork refuses, a
   assert.equal(created.length, 1)
   assert.notEqual(created[0].sessionId, 'session-child')
   scene.cleanup()
+})
+
+test('a refused round task does not fall back to the ordinary open: the orphaned child stands alone', async () => {
+  const scene = rig({ promptRefuses: true })
+  const created = []
+  /* The agents registry gains a create spy on top of the rig's own (the child-agent lookup stays),
+   * so the case can prove the ordinary open never ran. */
+  const baseGet = scene.ctx.get
+  scene.ctx.get = (name) => {
+    if (name === 'agents') {
+      return {
+        ...baseGet('agents'),
+        async create(options) {
+          created.push(options)
+          return { agent: { id: options.sessionId, followup() {} }, dispose: async () => {} }
+        },
+      }
+    }
+    return baseGet(name)
+  }
+  try {
+    const executor = executorOf(scene.ctx, 'session-self', scene.root)
+    await assert.rejects(
+      () => executor.dispatch({ cycle: 'c1', node: 'n1', role: 'execute', inserted_by: REVIEW_INSERTED_BY, prompt: PROMPT }),
+      /session-child/,
+      'the dispatch refuses naming the forked child, instead of opening a second session',
+    )
+    /* The fork ran once; the ordinary open never did: one orphaned child on the cell, not two. */
+    assert.deepEqual(scene.calls.fork, [{ sessionId: 'session-route' }])
+    assert.equal(created.length, 0)
+    assert.ok(scene.warnings.some((line) => line.includes('orphaned') && line.includes('session-child')), 'a warning names the orphaned child')
+  } finally {
+    scene.cleanup()
+  }
 })
 
 test('the capability file states what this host can do, and a second pass rewrites nothing', async () => {
