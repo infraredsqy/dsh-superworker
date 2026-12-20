@@ -72,11 +72,15 @@ export function open(root: string, options: RecordOpenOptions = {}): Superworker
   if (typeof root !== 'string' || root.length === 0) {
     throw new TypeError('open(root, ...) needs a non-empty project root path');
   }
+  const declaredKnobsOf = (dir: string) =>
+    pluginAssemblyOf(dir, options.pluginsDir, undefined, options.disabledPlugins).knobs();
+
   const superworker: Superworker = {
     root,
     ledger: createLedgerNamespace(root, {
       ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
       ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),
+      declaredKnobsOf,
     }),
     conductor: createConductorNamespace(root, options.executor, {
       homeDir: options.homeDir,
@@ -88,8 +92,7 @@ export function open(root: string, options: RecordOpenOptions = {}): Superworker
     // Each call makes its own assembly: the folder on disk is the answer every time.
     config: createConfigNamespace(root, {
       homeDir: options.homeDir,
-      declaredKnobsOf: (dir) =>
-        pluginAssemblyOf(dir, options.pluginsDir, undefined, options.disabledPlugins).knobs(),
+      declaredKnobsOf,
     }),
     sessions: createSessionsNamespace(root, options.drivingHost),
     locations: recordLocations(root),

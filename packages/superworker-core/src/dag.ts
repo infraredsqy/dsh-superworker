@@ -1,3 +1,4 @@
+import type { DeclaredKnobSource } from './config.ts';
 import { dagBatchVerbs } from './dag/batch.ts';
 import { createDagCore } from './dag/core.ts';
 import { dagReadVerbs } from './dag/read.ts';
@@ -45,10 +46,10 @@ export { discardNodeArtifacts, noteSessionBestEffort, nodeFromTable } from './da
  */
 
 /** Build the dag namespace: one per project root. */
-export function createDagNamespace(root: string): DagNamespace {
+export function createDagNamespace(root: string, options: DeclaredKnobSource = {}): DagNamespace {
   const core = createDagCore(root);
   const write = dagWriteVerbs(core);
-  const batch = dagBatchVerbs(core);
+  const batch = dagBatchVerbs(core, options);
   const read = dagReadVerbs(core);
   return {
     add: write.add,

@@ -22,7 +22,7 @@ export const VALID_MODES: readonly NodeMode[] = ['auto', 'checkpoint', 'manual']
 /** The weights a record may carry. */
 export const VALID_WEIGHTS: readonly NodeWeight[] = ['light', 'standard'];
 /** The cells one batch row may carry; any other key is a typo the batch is refused for. */
-const BATCH_ROW_KEYS: readonly string[] = ['ref', 'title', 'mode', 'weight', 'depends_on'];
+const BATCH_ROW_KEYS: readonly string[] = ['ref', 'title', 'mode', 'weight', 'depends_on', 'config'];
 
 /** One row's string-array cell: anything but an array of strings is a bad row. */
 function stringArrayCell(value: unknown, field: string, row: number): string[] {
@@ -98,6 +98,7 @@ export interface ShapedRow {
   ref?: string;
   node: NodeRecord;
   dependsOn: string[];
+  config?: Record<string, unknown>;
 }
 
 /**
@@ -143,6 +144,13 @@ export function shapeBatchRows(
     const dependsOn = cells.depends_on === undefined
       ? []
       : stringArrayCell(cells.depends_on, 'depends_on', at);
+    let config: Record<string, unknown> | undefined;
+    if (cells.config !== undefined) {
+      if (!isJsonObject(cells.config)) {
+        throw new Error(`row ${at}: config must be a plain object (key -> value)`);
+      }
+      config = cells.config;
+    }
     const ref = cells.ref;
     if (ref !== undefined) {
       if (typeof ref !== 'string' || ref === '') {
@@ -162,7 +170,14 @@ export function shapeBatchRows(
       now,
     );
     if (ref !== undefined) byRef.set(ref, uid);
-    prepared.push({ at, uid, ...(ref === undefined ? {} : { ref }), node, dependsOn });
+    prepared.push({
+      at,
+      uid,
+      ...(ref === undefined ? {} : { ref }),
+      node,
+      dependsOn,
+      ...(config === undefined ? {} : { config }),
+    });
   }
   return { prepared, byRef };
 }

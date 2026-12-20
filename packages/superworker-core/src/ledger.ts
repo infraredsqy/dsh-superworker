@@ -1,5 +1,5 @@
 import { createCyclesNamespace } from './cycles.ts';
-import type { ConfigRouteMap } from './config.ts';
+import type { ConfigRouteMap, ConfigValue, DeclaredKnobSource } from './config.ts';
 import { createDagNamespace } from './dag.ts';
 import { initLedger, registerLedger } from './initledger.ts';
 import type { InitReport, LedgerInitOptions, LedgerRegisterOptions } from './initledger.ts';
@@ -49,6 +49,8 @@ export interface DagAddManyRow {
   weight?: NodeWeight;
   /** Dependency ids, or refs of other rows of this batch. */
   depends_on?: string[];
+  /** Node-layer configuration values to write to `.superworker/nodes/<id>/config.json`. */
+  config?: Readonly<Record<string, ConfigValue>>;
 }
 
 /**
@@ -463,14 +465,17 @@ export interface LedgerNamespace {
  */
 export function createLedgerNamespace(
   root: string,
-  options: { homeDir?: string; drivingHost?: string } = {},
+  options: { homeDir?: string; drivingHost?: string; declaredKnobsOf?: DeclaredKnobSource['declaredKnobsOf'] } = {},
 ): LedgerNamespace {
   return {
     init: (initOptions) => initLedger(root, { homeDir: options.homeDir, ...initOptions }),
     register: (registerOptions) => registerLedger(root, registerOptions),
     migrate: (generation, migrateOptions) => migrateLedger(root, generation, migrateOptions),
     cleanTemp: (cleanOptions) => cleanTemp(recordPaths(root), cleanOptions),
-    dag: createDagNamespace(root),
+    dag: createDagNamespace(
+      root,
+      options.declaredKnobsOf === undefined ? {} : { declaredKnobsOf: options.declaredKnobsOf },
+    ),
     cycles: createCyclesNamespace(root, {
       ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
       ...(options.drivingHost === undefined ? {} : { drivingHost: options.drivingHost }),

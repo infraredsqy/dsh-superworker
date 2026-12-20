@@ -828,13 +828,45 @@ export interface ConfigNamespaceOptions extends DeclaredKnobSource {
  * pointed at another project reads that project's declarations (and a handle opened where no plugin directory
  * is reads an empty list, the same way it would read no folders).
  */
-async function specsFor(
+export async function specsFor(
   root: string,
-  options: DeclaredKnobSource,
+  options: DeclaredKnobSource = {},
 ): Promise<Record<string, KnobSpec>> {
   if (options.declaredKnobs !== undefined) return knobSpecs(options.declaredKnobs);
   if (options.declaredKnobsOf !== undefined) return knobSpecs(await options.declaredKnobsOf(root));
   return knobSpecs();
+}
+
+/**
+ * Validate a map of node-layer config entries against the merged knob registry (`specs`) and return
+ * the normalized values ready to write to `.superworker/nodes/<id>/config.json`. Throws `RecordError`
+ * (`unknown_key`, `layer_not_allowed`, `invalid_value`) on any invalid entry, matching `config.set`.
+ */
+export function validateNodeConfigEntries(
+  configJsonPath: string,
+  raw: Readonly<Record<string, unknown>>,
+  specs: Readonly<Record<string, KnobSpec>>,
+  rowAt?: number,
+): Record<string, ConfigValue> {
+  const out: Record<string, ConfigValue> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const spec = knobOf(specs, key);
+    if (spec === undefined) {
+      const err = unknownKeyRefusal(configJsonPath, key, specs);
+      throw rowAt === undefined ? err : new RecordError(err.code, err.path, `row ${rowAt}: ${err.message}`);
+    }
+    if (!acceptedLayers(spec).includes('node')) {
+      const err = layerNotAllowedRefusal(configJsonPath, key, spec, 'node', 'nothing was written');
+      throw rowAt === undefined ? err : new RecordError(err.code, err.path, `row ${rowAt}: ${err.message}`);
+    }
+    const stored = parseKnobValue(spec, value);
+    if (stored === null) {
+      const msg = refuseMessage(key, spec, value);
+      throw new RecordError('invalid_value', configJsonPath, rowAt === undefined ? msg : `row ${rowAt}: ${msg}`);
+    }
+    out[key] = stored;
+  }
+  return out;
 }
 
 /**

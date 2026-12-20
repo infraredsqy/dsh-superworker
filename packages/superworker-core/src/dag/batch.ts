@@ -1,6 +1,12 @@
 import { mkdirSync } from 'node:fs';
 import { nowMicro } from '../clock.ts';
 import {
+  specsFor,
+  validateNodeConfigEntries,
+  type ConfigValue,
+  type DeclaredKnobSource,
+} from '../config.ts';
+import {
   colorNodesInto,
   cycleRecordOrRefuse,
   readStateLedger,
@@ -18,7 +24,7 @@ import {
   resolveNodeId,
   resolveNodeKey,
 } from '../graph.ts';
-import { recordTransaction } from '../jsonio.ts';
+import { atomicWriteJson, recordTransaction } from '../jsonio.ts';
 import type {
   AddedNode,
   DagAddManyOptions,
@@ -26,7 +32,7 @@ import type {
   DagNamespace,
   DagSplitReading,
 } from '../ledger.ts';
-import { nodeDir, sessionNotePath } from '../paths.ts';
+import { nodeConfigPath, nodeDir, sessionNotePath, type RecordPaths } from '../paths.ts';
 import type { NodeStatus } from '../types.ts';
 import type { DagCore } from './core.ts';
 import {
@@ -36,12 +42,35 @@ import {
   noteSessionBestEffort,
   shapeBatchRows,
   tryAddDependency,
+  type ShapedRow,
 } from './shared.ts';
 
 type BatchVerbs = Pick<DagNamespace, 'addMany' | 'split'>;
 
+/**
+ * Validate every row's optional `config` object against the merged knob registry (built-ins +
+ * currently loaded plugins) before anything touches disk. Returns a map of `uid -> normalized config`
+ * for rows with at least one config key.
+ */
+async function validateBatchConfigs(
+  root: string,
+  paths: RecordPaths,
+  prepared: readonly ShapedRow[],
+  knobSource: DeclaredKnobSource,
+): Promise<Map<string, Record<string, ConfigValue>>> {
+  const out = new Map<string, Record<string, ConfigValue>>();
+  if (!prepared.some((row) => row.config !== undefined)) return out;
+  const specs = await specsFor(root, knobSource);
+  for (const row of prepared) {
+    if (row.config === undefined) continue;
+    const normalized = validateNodeConfigEntries(paths.configJson, row.config, specs, row.at);
+    if (Object.keys(normalized).length > 0) out.set(row.uid, normalized);
+  }
+  return out;
+}
+
 /** The batch verbs: `addMany` (one graph write for a whole batch) and `split` (replace one unstarted node with a whole subgraph). */
-export function dagBatchVerbs(core: DagCore): BatchVerbs {
+export function dagBatchVerbs(core: DagCore, knobSource: DeclaredKnobSource = {}): BatchVerbs {
   const { paths } = core;
 
   return {
@@ -67,6 +96,7 @@ export function dagBatchVerbs(core: DagCore): BatchVerbs {
       return core.mutate(async (ledger) => {
         const { nodes } = ledger;
         const { prepared, byRef } = shapeBatchRows(nodes, rows, nowMicro(), 'todo');
+        const validatedConfigs = await validateBatchConfigs(core.root, paths, prepared, knobSource);
         // The line is read under this same lock and before anything lands: a batch born into a line that
         // is not on the account is refused whole, and the graph is not touched.
         const state = options.cycle === undefined ? null : await readStateLedger(paths);
@@ -94,7 +124,13 @@ export function dagBatchVerbs(core: DagCore): BatchVerbs {
             discard: (id) => discardNodeArtifacts(paths, id),
           },
           async () => {
-            for (const row of prepared) mkdirSync(nodeDir(paths, row.uid), { recursive: true });
+            for (const row of prepared) {
+              mkdirSync(nodeDir(paths, row.uid), { recursive: true });
+              const nodeConfig = validatedConfigs.get(row.uid);
+              if (nodeConfig !== undefined) {
+                await atomicWriteJson(nodeConfigPath(paths, row.uid), nodeConfig);
+              }
+            }
             await core.writeIdeas(ledger);
             // The line account's write, under this same lock and after the graph's: the batch colors
             // into the line that was resolved above, in row order.
@@ -168,6 +204,7 @@ export function dagBatchVerbs(core: DagCore): BatchVerbs {
         // call with the graph and the line account untouched.
         const status: NodeStatus = (old.status ?? 'todo') === 'shelved' ? 'shelved' : 'todo';
         const { prepared, byRef } = shapeBatchRows(nodes, rows, nowMicro(), status);
+        const validatedConfigs = await validateBatchConfigs(core.root, paths, prepared, knobSource);
         // A row may name the graph's own ids as dependencies, but not the node that is leaving: that
         // node's upstreams are the entries' inheritance, not a dependency anybody may write down.
         for (const row of prepared) {
@@ -242,7 +279,13 @@ export function dagBatchVerbs(core: DagCore): BatchVerbs {
             discard: (id) => discardNodeArtifacts(paths, id),
           },
           async () => {
-            for (const row of prepared) mkdirSync(nodeDir(paths, row.uid), { recursive: true });
+            for (const row of prepared) {
+              mkdirSync(nodeDir(paths, row.uid), { recursive: true });
+              const nodeConfig = validatedConfigs.get(row.uid);
+              if (nodeConfig !== undefined) {
+                await atomicWriteJson(nodeConfigPath(paths, row.uid), nodeConfig);
+              }
+            }
             await core.writeIdeas(ledger);
             cycles = swapColoredNode(state, uid, prepared.map((row) => row.uid));
             if (cycles.length > 0) await writeStateLedger(paths, state);
