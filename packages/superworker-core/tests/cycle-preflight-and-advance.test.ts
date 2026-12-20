@@ -1,24 +1,18 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
+import { makeTempRoots } from './helpers/temp-roots';
 
-const roots: string[] = [];
+const roots = makeTempRoots();
 
 function tempRoot(prefix: string): string {
-  const root = mkdtempSync(join(tmpdir(), prefix));
-  roots.push(root);
-  return root;
+  return roots.make(prefix);
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0)) {
-    rmSync(root, { recursive: true, force: true });
-  }
+  roots.cleanup();
 });
 
 describe('advance per-cell isolation', () => {

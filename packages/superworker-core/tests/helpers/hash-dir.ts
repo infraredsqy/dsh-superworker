@@ -19,6 +19,10 @@ import { join, relative } from 'node:path';
  *   remainder: the seed files `init` lays into a checkout (`.gitignore`, `.gitattributes`,
  *   `AGENTS.md`) and any byte that is not a known face — another cell's ordinary work cannot trip
  *   the sentinel by mistake, while a suite that lands anything new still goes red.
+ * - `whole: true` is the every-byte face with **no** area skipped: the idempotence measure for a
+ *   tree the area names do not describe (a `.git` the record repo was given, a hand-laid fixture),
+ *   where the managed-area exclusions would leave the hash blind to exactly the bytes the case is
+ *   about.
  *
  * Three kinds of directory are skipped on both faces: a top-level `worktrees/`, a top-level
  * `meta/`, and a `temp/` at any depth (per `src/paths.ts`, `temp` only appears at
@@ -30,10 +34,10 @@ import { join, relative } from 'node:path';
  * A directory that does not exist comes back as a fixed sentinel: absent before and absent after
  * means consistent; a directory appearing out of nowhere mid-run is still caught.
  */
-export function hashDirectory(dir: string, { skipLiveFaces = false } = {}): string {
+export function hashDirectory(dir: string, { skipLiveFaces = false, whole = false } = {}): string {
   if (!existsSync(dir)) return createHash('sha256').update('absent').digest('hex');
   const hash = createHash('sha256');
-  walk(dir, dir, hash, skipLiveFaces);
+  walk(dir, dir, hash, skipLiveFaces, whole);
   return hash.digest('hex');
 }
 
@@ -57,6 +61,7 @@ function walk(
   dir: string,
   hash: ReturnType<typeof createHash>,
   skipLiveFaces: boolean,
+  whole: boolean,
 ): void {
   const entries = readdirSync(dir, { withFileTypes: true });
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -64,16 +69,18 @@ function walk(
     const full = join(dir, entry.name);
     const rel = relative(rootDir, full).split('\\').join('/');
     if (entry.isDirectory()) {
-      if (TOOL_MANAGED_ANYWHERE.has(entry.name)) continue;
-      if (dir === rootDir) {
-        if (TOOL_MANAGED_AT_TOP.has(entry.name)) continue;
-        if (RECORD_REPO_AT_TOP.has(entry.name)) continue;
-        if (skipLiveFaces && LIVE_SESSION_DIRS_AT_TOP.has(entry.name)) continue;
+      if (!whole) {
+        if (TOOL_MANAGED_ANYWHERE.has(entry.name)) continue;
+        if (dir === rootDir) {
+          if (TOOL_MANAGED_AT_TOP.has(entry.name)) continue;
+          if (RECORD_REPO_AT_TOP.has(entry.name)) continue;
+          if (skipLiveFaces && LIVE_SESSION_DIRS_AT_TOP.has(entry.name)) continue;
+        }
       }
       hash.update(`dir:${rel}\n`);
-      walk(rootDir, full, hash, skipLiveFaces);
+      walk(rootDir, full, hash, skipLiveFaces, whole);
     } else if (entry.isFile()) {
-      if (skipLiveFaces && dir === rootDir && LIVE_SESSION_FILES_AT_TOP.has(entry.name)) continue;
+      if (!whole && skipLiveFaces && dir === rootDir && LIVE_SESSION_FILES_AT_TOP.has(entry.name)) continue;
       hash.update(`file:${rel}\n`);
       hash.update(readFileSync(full));
       hash.update('\n');

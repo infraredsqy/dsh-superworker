@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { isRecordError } from '../src/errors';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
+import { expectRefused } from './helpers/rejection';
 
 /**
  * The cycle command surface: creating, starting, coloring, pause/resume, claim exclusion, path and
@@ -317,14 +317,12 @@ describe('close: closing and the path', () => {
   it('a node not in hand is the coded refusal (not_holding), the same error the settle gate and the ticket gate throw', async () => {
     const node = await addNode('not in hand');
     await superworker.ledger.cycles.create({ id: 'main' });
-    const refusal = await superworker.ledger.cycles
-      .close('main', { node: node.id, result: 'completed' })
-      .catch((error: unknown) => error);
-    expect(isRecordError(refusal, 'not_holding')).toBe(true);
-    if (isRecordError(refusal, 'not_holding')) {
-      expect(refusal.message).toContain('is not holding');
-      expect(refusal.path).toContain('state.json');
-    }
+    const refusal = await expectRefused(
+      superworker.ledger.cycles.close('main', { node: node.id, result: 'completed' }),
+      'not_holding',
+    );
+    expect(refusal.message).toContain('is not holding');
+    expect(refusal.path).toContain('state.json');
     expect((await superworker.ledger.cycles.show('main')).path).toEqual([]);
   });
 
@@ -537,14 +535,8 @@ describe('list / show / current: the read side', () => {
       () => superworker.ledger.cycles.policies('ghost'),
       () => superworker.ledger.cycles.rename('ghost', 'x'),
     ]) {
-      const refusal = await call().then(
-        () => {
-          throw new Error('a call naming a line that is not there went through');
-        },
-        (error: unknown) => error as { code?: string; path?: string },
-      );
+      const refusal = await expectRefused(call(), 'cycle_not_found');
       // One absence, one decidable answer: the code a caller branches on, and the record it is about.
-      expect(refusal.code).toBe('cycle_not_found');
       expect(refusal.path).toBe(join(root, '.superworker', 'state.json'));
     }
   });

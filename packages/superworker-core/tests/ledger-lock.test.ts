@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { isRecordError, type RecordError } from '../src/errors.ts';
 import { withLedgerLock } from '../src/ledgerlock.ts';
 import { ledgerLockPath, recordPaths, type RecordPaths } from '../src/paths.ts';
+import { waitFor } from './helpers/wait-for';
 import { SLOW } from './helpers/slow';
 
 /**
@@ -36,27 +37,6 @@ afterEach(() => {
     workdir = undefined;
   }
 });
-
-// Wait for the other process to take the lock (the lock file appears): there is no callback to
-// hang on the other process, and fs.watch is unreliable over a meta/ directory that does not
-// exist yet, so this is a bounded handshake poll (a look every 10ms, 5 seconds at most).
-function waitFor(condition: () => boolean, what: string, limitMs = 5000): Promise<void> {
-  const deadline = Date.now() + limitMs;
-  return new Promise((resolveWait, rejectWait) => {
-    const tick = (): void => {
-      if (condition()) {
-        resolveWait();
-        return;
-      }
-      if (Date.now() > deadline) {
-        rejectWait(new Error(`timed out waiting for: ${what}`));
-        return;
-      }
-      setTimeout(tick, 10);
-    };
-    tick();
-  });
-}
 
 /** The record as the worker last wrote it, or `undefined` while it is still the holder's bytes. */
 function writtenBy(path: string): { payload: string; contendedMs?: number } | undefined {

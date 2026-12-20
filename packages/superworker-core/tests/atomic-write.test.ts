@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { atomicWriteJson, exclusiveCreateBytes, jsonBytes, recordTransaction } from '../src/jsonio.ts';
 import { RETRY_ATTEMPTS } from '../src/fs-helpers.ts';
 import { recordPaths } from '../src/paths.ts';
+import { tmpFiles } from './helpers/record-tree';
+import { makeTempRoots } from './helpers/temp-roots';
 
 /**
  * Atomic write: one temp file on the same volume plus a rename; a failure in the middle leaves
@@ -36,9 +37,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
-let workdir: string | undefined;
-const tmpFiles = (dir: string): string[] =>
-  readdirSync(dir).filter((name) => name.endsWith('.tmp'));
+const roots = makeTempRoots();
 
 beforeEach(() => {
   renameProbe.failRemaining = 0;
@@ -46,15 +45,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (workdir !== undefined) {
-    rmSync(workdir, { recursive: true, force: true });
-    workdir = undefined;
-  }
+  roots.cleanup();
 });
 
 function tempDir(): string {
-  workdir = mkdtempSync(join(tmpdir(), 'superworker-atomic-'));
-  return workdir;
+  return roots.make('superworker-atomic-');
 }
 
 describe('atomic write', () => {

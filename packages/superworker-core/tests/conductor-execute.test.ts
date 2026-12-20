@@ -1,15 +1,17 @@
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import type { DispatchReceipt } from '../src/conductor';
-import { isRecordError } from '../src/errors';
 import { SimulatedExecutor } from '../src/executor';
 import { open } from '../src/open';
 import { readRelayFaults, recordRelayFault } from '../src/relay-faults';
-import { makeLab, type PluginLab } from './helpers/plugin-lab';
+import { makeLab, stageTicketedLine, type PluginLab } from './helpers/plugin-lab';
+import { expectRecordUnchanged, recordBytes, walkTree } from './helpers/record-tree';
+import { expectRefused } from './helpers/rejection';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
+import { makeTempRoots } from './helpers/temp-roots';
 
 /**
  * The dispatch-and-close loop the way the engine really runs it: dispatch opens a session and comes
@@ -26,7 +28,7 @@ import { makePristineRig, type PristineRig } from './helpers/pristine';
  * starts no process and touches no network.
  */
 
-const roots: string[] = [];
+const roots = makeTempRoots();
 
 /** The pristine template, built once for the whole file; every case's lab copies it in (`makePristineRig`). */
 let pristine: PristineRig;
@@ -42,28 +44,25 @@ afterAll(() => {
 function freshLab(prefix: string): PluginLab {
   const lab = makeLab(prefix);
   pristine.copyInto(lab.root);
-  roots.push(lab.root);
+  roots.keep(lab.root);
   return lab;
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  roots.cleanup();
 });
 
 /** A line with a successor: A is depended on by B — once A is delivered B becomes ready and close refills the slot. */
 async function stageTwoNodeLine(lab: PluginLab): Promise<{ a: string; b: string }> {
-  const a = (await lab.superworker.ledger.dag.add({ title: 'first slot' })).id;
-  const b = (await lab.superworker.ledger.dag.add({ title: 'second slot', depends_on: [a] })).id;
   // Both are this line's work: a in hand, b colored in and waiting on a.
-  lab.cycle('c1', [a], [a, b]);
-  return { a, b };
+  const { ids } = await stageTicketedLine(lab, { titles: ['first slot', 'second slot'], staged: (all) => ({ nodes: all }) });
+  await lab.superworker.ledger.dag.link(ids[1]!, ids[0]!);
+  return { a: ids[0]!, b: ids[1]! };
 }
 
 /** One server-side line with a single node in hand. */
 async function stageOneNodeLine(lab: PluginLab, title = 'the only slot'): Promise<string> {
-  const id = (await lab.superworker.ledger.dag.add({ title })).id;
-  lab.cycle('c1', [id]);
-  return id;
+  return (await stageTicketedLine(lab, { titles: [title] })).ids[0]!;
 }
 
 /**
@@ -73,19 +72,10 @@ async function stageOneNodeLine(lab: PluginLab, title = 'the only slot'): Promis
  */
 function treeSnapshot(root: string): Map<string, string> {
   const out = new Map<string, string>();
-  const walk = (dir: string, prefix: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        out.set(`${rel}/`, 'dir');
-        walk(full, rel);
-      } else {
-        out.set(rel, `${statSync(full).mtimeMs}|${readFileSync(full, 'utf8')}`);
-      }
-    }
-  };
-  walk(join(root, '.superworker'), '');
+  walkTree(join(root, '.superworker'), (entry) => {
+    if (entry.directory) out.set(`${entry.rel}/`, 'dir');
+    else out.set(entry.rel, `${statSync(entry.full).mtimeMs}|${readFileSync(entry.full, 'utf8')}`);
+  });
   return out;
 }
 
@@ -230,22 +220,17 @@ describe('blockers and reruns: pending counts as a blocker, and the traces a rer
     const a = await stageOneNodeLine(lab, 'retry me');
     const superworker = open(lab.root, { executor: new SimulatedExecutor() });
     await superworker.conductor.handoff({ cycle: 'c1', node: a, status: 'failed', summary: 'first run', outputs: {} });
-    const stateBefore = readFileSync(join(lab.root, '.superworker', 'state.json'));
+    const statePath = join(lab.root, '.superworker', 'state.json');
+    const stateBefore = recordBytes(statePath);
 
     // Rerun: the old ticket is taken away and pending is written over it (the line book is untouched); pending is a blocker.
     await superworker.ledger.cycles.retry('c1', a);
-    expect(readFileSync(join(lab.root, '.superworker', 'state.json'))).toEqual(stateBefore);
+    expectRecordUnchanged(statePath, stateBefore);
     const signal = JSON.parse(readFileSync(join(lab.root, '.superworker', 'signals', 'c1', `${a}.json`), 'utf8')) as { status: string };
     expect(signal.status).toBe('pending');
 
-    let caught: unknown;
-    try {
-      await superworker.conductor.close({ cycle: 'c1' });
-    } catch (error) {
-      caught = error;
-    }
-    expect(isRecordError(caught, 'nothing_to_settle')).toBe(true);
-    expect(readFileSync(join(lab.root, '.superworker', 'state.json'))).toEqual(stateBefore);
+    await expectRefused(superworker.conductor.close({ cycle: 'c1' }), 'nothing_to_settle');
+    expectRecordUnchanged(statePath, stateBefore);
 
     const plan = await superworker.conductor.next({ cycle: 'c1' });
     expect(plan.action).toBe('wait');
@@ -447,15 +432,10 @@ describe('the two gates and naming', () => {
     const stranger = (await lab.superworker.ledger.dag.add({ title: 'not held' })).id;
     lab.cycle('c1', [a]);
     const superworker = open(lab.root);
-    const stateBefore = readFileSync(join(lab.root, '.superworker', 'state.json'));
-    let caught: unknown;
-    try {
-      await superworker.conductor.close({ cycle: 'c1', node: stranger });
-    } catch (error) {
-      caught = error;
-    }
-    expect(isRecordError(caught, 'not_holding')).toBe(true);
-    expect(readFileSync(join(lab.root, '.superworker', 'state.json'))).toEqual(stateBefore);
+    const statePath = join(lab.root, '.superworker', 'state.json');
+    const stateBefore = recordBytes(statePath);
+    await expectRefused(superworker.conductor.close({ cycle: 'c1', node: stranger }), 'not_holding');
+    expectRecordUnchanged(statePath, stateBefore);
   });
 
   it('handoff naming a node the line does not hold: not_holding, and no ticket is written', async () => {
@@ -464,13 +444,10 @@ describe('the two gates and naming', () => {
     const stranger = (await lab.superworker.ledger.dag.add({ title: 'elsewhere' })).id;
     lab.cycle('c1', [a]);
     const superworker = open(lab.root);
-    let caught: unknown;
-    try {
-      await superworker.conductor.handoff({ cycle: 'c1', node: stranger, status: 'completed', summary: 'x', outputs: {} });
-    } catch (error) {
-      caught = error;
-    }
-    expect(isRecordError(caught, 'not_holding')).toBe(true);
+    await expectRefused(
+      superworker.conductor.handoff({ cycle: 'c1', node: stranger, status: 'completed', summary: 'x', outputs: {} }),
+      'not_holding',
+    );
     expect(existsSync(join(lab.root, '.superworker', 'signals', 'c1', `${stranger}.json`))).toBe(false);
   });
 
@@ -506,11 +483,15 @@ describe('transactionality: records agree after an injected failure', () => {
     const a = await stageOneNodeLine(lab, 'doomed slot');
     const sim = new SimulatedExecutor('throw');
     const superworker = open(lab.root, { executor: sim });
-    const stateBefore = readFileSync(join(lab.root, '.superworker', 'state.json'));
-    const ideasBefore = readFileSync(join(lab.root, '.superworker', 'ideas.json'));
+    const before = [
+      recordBytes(join(lab.root, '.superworker', 'state.json')),
+      recordBytes(join(lab.root, '.superworker', 'ideas.json')),
+    ];
     await expect(superworker.conductor.dispatch({ cycle: 'c1' })).rejects.toThrow('opened no session');
-    expect(readFileSync(join(lab.root, '.superworker', 'state.json'))).toEqual(stateBefore);
-    expect(readFileSync(join(lab.root, '.superworker', 'ideas.json'))).toEqual(ideasBefore);
+    expectRecordUnchanged(
+      [join(lab.root, '.superworker', 'state.json'), join(lab.root, '.superworker', 'ideas.json')],
+      before,
+    );
     expect(existsSync(markerOf(lab.root, 'c1', a))).toBe(false);
     // The prepared material (the prompt) is already down: exactly what a person needs to dispatch the same cell again.
     expect(existsSync(promptOf(lab.root, 'c1', a))).toBe(true);
@@ -526,15 +507,19 @@ describe('transactionality: records agree after an injected failure', () => {
     const a = await stageOneNodeLine(lab, 'half-settle');
     const superworker = open(lab.root);
     await superworker.conductor.handoff({ cycle: 'c1', node: a, status: 'completed', summary: 'done', outputs: {} });
-    const stateBefore = readFileSync(join(lab.root, '.superworker', 'state.json'));
-    const ideasBefore = readFileSync(join(lab.root, '.superworker', 'ideas.json'));
+    const before = [
+      recordBytes(join(lab.root, '.superworker', 'state.json')),
+      recordBytes(join(lab.root, '.superworker', 'ideas.json')),
+    ];
     // The graph-marking step cannot write (ideas.json is read-only): the step is recorded and marking blows up — close rolls back as a whole.
     const ideasPath = join(lab.root, '.superworker', 'ideas.json');
     chmodSync(ideasPath, 0o444);
     try {
       await expect(superworker.conductor.close({ cycle: 'c1' })).rejects.toThrow();
-      expect(readFileSync(join(lab.root, '.superworker', 'state.json'))).toEqual(stateBefore);
-      expect(readFileSync(ideasPath)).toEqual(ideasBefore);
+      expectRecordUnchanged(
+        [join(lab.root, '.superworker', 'state.json'), join(lab.root, '.superworker', 'ideas.json')],
+        before,
+      );
     } finally {
       chmodSync(ideasPath, 0o666);
     }
@@ -624,13 +609,10 @@ describe('the unnamed line with two running lines: a refusal that names them, ne
     const sim = new SimulatedExecutor();
     const superworker = open(lab.root, { executor: sim });
 
-    const refusal = await superworker.conductor.dispatch({}).catch((error: unknown) => error);
-    expect(isRecordError(refusal, 'cycle_not_found')).toBe(true);
-    if (isRecordError(refusal, 'cycle_not_found')) {
-      expect(refusal.message).toContain('several running cycles');
-      expect(refusal.message).toContain('first');
-      expect(refusal.message).toContain('second');
-    }
+    const refusal = await expectRefused(superworker.conductor.dispatch({}), 'cycle_not_found');
+    expect(refusal.message).toContain('several running cycles');
+    expect(refusal.message).toContain('first');
+    expect(refusal.message).toContain('second');
     expect(sim.dispatched).toHaveLength(0);
     expect(existsSync(join(lab.root, '.superworker', 'meta', 'launch', 'first', n1, 'prompt.txt'))).toBe(false);
     expect(existsSync(markerOf(lab.root, 'first', n1))).toBe(false);

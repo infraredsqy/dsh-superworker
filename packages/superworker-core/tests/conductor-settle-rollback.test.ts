@@ -1,8 +1,9 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeLab } from './helpers/plugin-lab';
+import { makeLab, stageTicketedLine } from './helpers/plugin-lab';
+import { nodeDirs } from './helpers/record-tree';
+import { makeTempRoots } from './helpers/temp-roots';
 
 /**
  * The rollback branch of one settle: the transaction snapshots `state.json` and `ideas.json` before
@@ -39,14 +40,6 @@ vi.mock('../src/cycles', async (importOriginal) => {
   };
 });
 
-/** The node directories on disk (`nodes/<id>/`, names only). */
-function nodeDirs(root: string): string[] {
-  const dir = join(root, '.superworker', 'nodes');
-  return existsSync(dir)
-    ? readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name)
-    : [];
-}
-
 /** The session notes on disk (`meta/sessions/<id>.json`, names only). */
 function sessionNotes(root: string): string[] {
   const dir = join(root, '.superworker', 'meta', 'sessions');
@@ -55,27 +48,22 @@ function sessionNotes(root: string): string[] {
     : [];
 }
 
-let roots: string[] = [];
+const roots = makeTempRoots();
 
 afterEach(() => {
   settleProbe.failNextShow = false;
   delete process.env.DSH_SESSION_ID;
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  roots.cleanup();
 });
 
 describe("a settle's rollback: the insertion seam's directories and session notes go with it", () => {
   it('a failure after an insertion landed: the records roll back and no orphan node directory or session note is left', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'superworker-settle-rollback-'));
-    roots.push(root);
     const lab = makeLab('superworker-settle-rollback-lab-');
     // dag.add notes the session a node was born in only when the process names one: name it, so the
     // rollback has a session note to take away too.
     process.env.DSH_SESSION_ID = 'sess-rollback-check';
     try {
-      await lab.superworker.ledger.init();
-      const node = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
-      lab.cycle('c1', [node]);
-      await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done', outputs: {} });
+      const node = (await stageTicketedLine(lab, { ticket: 'done' })).ids[0]!;
 
       // A close-time plugin that inserts one node: its dag.add lands a directory (spec.md included)
       // and a session note inside the transaction, before the step below fails.
@@ -98,7 +86,7 @@ describe("a settle's rollback: the insertion seam's directories and session note
         ].join('\n'),
       });
 
-      const dirsBefore = nodeDirs(lab.root).sort();
+      const dirsBefore = nodeDirs(lab.root);
       const notesBefore = sessionNotes(lab.root).sort();
 
       settleProbe.failNextShow = true;
@@ -121,7 +109,7 @@ describe("a settle's rollback: the insertion seam's directories and session note
 
       // And the disk carries no orphan: the same node directories and session notes as before the
       // settle, the insertion's own taken away with the rollback.
-      expect(nodeDirs(lab.root).sort()).toEqual(dirsBefore);
+      expect(nodeDirs(lab.root)).toEqual(dirsBefore);
       expect(sessionNotes(lab.root).sort()).toEqual(notesBefore);
     } finally {
       lab.cleanup();

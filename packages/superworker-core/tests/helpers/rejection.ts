@@ -1,4 +1,5 @@
-import { isRecordError, type RecordError } from '../../src/errors.ts';
+import { expect } from 'vitest';
+import { isRecordError, type RecordError, type RecordErrorCode } from '../../src/errors.ts';
 
 /**
  * Catch a call that is supposed to be rejected and hand the rejection to the assertion that
@@ -31,4 +32,20 @@ export function thrownBy(run: () => unknown): RecordError {
     throw error;
   }
   throw new Error('a call expected to be refused went through');
+}
+
+/**
+ * A call refused as a coded `RecordError` with this code — `rejection()` plus the two assertions
+ * every such refusal reads: the code, and (when a fragment is handed in) the message. The error
+ * comes back for the checks beyond the two.
+ */
+export async function expectRefused(
+  attempt: Promise<unknown> | (() => unknown),
+  code: RecordErrorCode,
+  message?: string | RegExp,
+): Promise<RecordError> {
+  const caught = await rejection(attempt);
+  expect(isRecordError(caught, code), `expected the ${code} refusal, got ${String(caught)}`).toBe(true);
+  if (message !== undefined) expect(caught.message).toMatch(message);
+  return caught;
 }

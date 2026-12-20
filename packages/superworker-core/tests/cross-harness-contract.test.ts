@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,7 @@ import { pluginBase } from '../src/plugins/base';
 import { CORE_HELP_WORDS, CORE_SELF_VERBS } from '../src/words/core-words';
 import { COMMAND_ROWS, TABLE_TOP } from '../src/words/table';
 import { validate } from '../fixtures/cross-harness/check.mjs';
+import { walkTree } from './helpers/record-tree';
 
 /**
  * The cross-harness contract: the fixture under `fixtures/cross-harness/` locks the `.superworker`
@@ -24,14 +25,12 @@ import { validate } from '../fixtures/cross-harness/check.mjs';
 
 const FIXTURE_DIR = fileURLToPath(new URL('../fixtures/cross-harness/', import.meta.url));
 
-/** Every file under the fixture folder, deepest first not needed — order is stable for the messages. */
+/** Every file under the fixture folder, full paths in the walk's stable order. */
 function fixtureFiles(dir = FIXTURE_DIR): string[] {
   const out: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) out.push(...fixtureFiles(full));
-    else out.push(full);
-  }
+  walkTree(dir, (entry) => {
+    if (!entry.directory) out.push(entry.full);
+  });
   return out;
 }
 

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -6,6 +6,8 @@ import { open } from '../src/open';
 import { answer } from '../src/words/router';
 import type { DagAddManyRow } from '../src/ledger';
 import type { WordsIO } from '../src/words/types';
+import { expectRecordUnchanged, nodeDirs, recordBytes } from './helpers/record-tree';
+import { expectOkCall as call, idOn, makeWordsProject } from './helpers/words';
 
 /**
  * The batch entries — `dag.addMany` (one graph write for a whole batch, wired by `ref` or by ids
@@ -31,16 +33,8 @@ afterEach(() => {
   superworker = undefined!;
 });
 
-/** The whole document as bytes: a refusal must not rewrite it. */
-function ideasBytes(): Buffer {
-  return readFileSync(join(root, '.superworker', 'ideas.json'));
-}
-
-/** The node directories on disk, sorted: a refusal must not create one. */
-function nodeDirs(): string[] {
-  const dir = join(root, '.superworker', 'nodes');
-  return existsSync(dir) ? readdirSync(dir).sort() : [];
-}
+/** The whole document's path: a refusal must not rewrite its bytes. */
+const ideasPath = (): string => join(root, '.superworker', 'ideas.json');
 
 describe('addMany: one batch, one graph write', () => {
   it('a row may name a batch ref and a node already on the graph: three nodes, the declared edges, the refs handed back', async () => {
@@ -66,13 +60,13 @@ describe('addMany: one batch, one graph write', () => {
     expect((await superworker.ledger.dag.get(base!.id))!.dependencies).toEqual([]);
     const ids = (await superworker.ledger.dag.list()).map((row) => row.id).sort();
     expect(ids).toEqual([existing.id, base!.id, top!.id].sort());
-    expect(nodeDirs()).toEqual([existing.id, base!.id, top!.id].sort());
+    expect(nodeDirs(root)).toEqual([existing.id, base!.id, top!.id].sort());
   });
 
   it('one row with a dependency the graph does not hold refuses the whole batch: the document and the node directories stay as they were', async () => {
     const existing = await superworker.ledger.dag.add({ title: 'already there' });
-    const before = ideasBytes();
-    const dirsBefore = nodeDirs();
+    const before = recordBytes(ideasPath());
+    const dirsBefore = nodeDirs(root);
 
     await expect(
       superworker.ledger.dag.addMany([
@@ -81,15 +75,15 @@ describe('addMany: one batch, one graph write', () => {
       ]),
     ).rejects.toThrow('node no-such-node not found');
 
-    expect(ideasBytes().equals(before)).toBe(true);
-    expect(nodeDirs()).toEqual(dirsBefore);
+    expectRecordUnchanged(ideasPath(), before);
+    expect(nodeDirs(root)).toEqual(dirsBefore);
     expect(dirsBefore).toEqual([existing.id]);
   });
 
   it('a batch cycle (a depends on b, b depends on a) is refused and the graph keeps no trace of it', async () => {
     await superworker.ledger.dag.add({ title: 'outside the ring' });
-    const before = ideasBytes();
-    const dirsBefore = nodeDirs();
+    const before = recordBytes(ideasPath());
+    const dirsBefore = nodeDirs(root);
 
     await expect(
       superworker.ledger.dag.addMany([
@@ -98,14 +92,14 @@ describe('addMany: one batch, one graph write', () => {
       ]),
     ).rejects.toThrow(/cycle detected: .* → .*/);
 
-    expect(ideasBytes().equals(before)).toBe(true);
-    expect(nodeDirs()).toEqual(dirsBefore);
+    expectRecordUnchanged(ideasPath(), before);
+    expect(nodeDirs(root)).toEqual(dirsBefore);
   });
 
   it('a duplicate ref and an unknown row field are both refused with the row named', async () => {
     await superworker.ledger.dag.add({ title: 'already there' });
-    const before = ideasBytes();
-    const dirsBefore = nodeDirs();
+    const before = recordBytes(ideasPath());
+    const dirsBefore = nodeDirs(root);
 
     await expect(
       superworker.ledger.dag.addMany([
@@ -119,8 +113,8 @@ describe('addMany: one batch, one graph write', () => {
       /row 1: unknown field "priority"/,
     );
 
-    expect(ideasBytes().equals(before)).toBe(true);
-    expect(nodeDirs()).toEqual(dirsBefore);
+    expectRecordUnchanged(ideasPath(), before);
+    expect(nodeDirs(root)).toEqual(dirsBefore);
   });
 
   it('a bad title, mode, weight or dependency cell refuses the batch too', async () => {
@@ -147,19 +141,9 @@ describe('dag add / link at the words layer: one node and a batch', () => {
   });
 
   function project(): { root: string; io: WordsIO } {
-    const dir = mkdtempSync(join(tmpdir(), 'superworker-dag-add-many-words-'));
-    dirs.push(dir);
-    return { root: dir, io: { root: dir, homeDir: join(dir, '_home') } };
-  }
-
-  async function call(io: WordsIO, argv: readonly string[]): Promise<string> {
-    const result = await answer(argv, io);
-    expect(result.code, `${argv.join(' ')} answered ${result.code}: ${result.stderr}`).toBe(0);
-    return result.stdout;
-  }
-
-  function idOn(line: string): string {
-    return /^Node created: (\S+)/u.exec(line)![1]!;
+    const made = makeWordsProject('superworker-dag-add-many-words-');
+    dirs.push(made.root);
+    return made;
   }
 
   it('--from-file prints two lines per node, and one --on list wires both edges in one call', async () => {
@@ -234,8 +218,8 @@ describe('dag add / link at the words layer: one node and a batch', () => {
     await call(io, ['init']);
     const good = idOn(await call(io, ['dag', 'add', 'already on the graph']));
     const record = join(projectRoot, '.superworker', 'ideas.json');
-    const before = readFileSync(record);
-    const nodesBefore = readdirSync(join(projectRoot, '.superworker', 'nodes')).sort();
+    const before = recordBytes(record);
+    const nodesBefore = nodeDirs(projectRoot);
 
     const file = join(projectRoot, 'old-batch.json');
     writeFileSync(
@@ -249,8 +233,8 @@ describe('dag add / link at the words layer: one node and a batch', () => {
     const refused = await answer(['dag', 'add', '--from-file', file], io);
     expect(refused.code).not.toBe(0);
     expect(refused.stderr).toContain('row 2: unknown field "description"');
-    expect(readFileSync(record).equals(before)).toBe(true);
-    expect(readdirSync(join(projectRoot, '.superworker', 'nodes')).sort()).toEqual(nodesBefore);
+    expectRecordUnchanged(record, before);
+    expect(nodeDirs(projectRoot)).toEqual(nodesBefore);
     expect(nodesBefore).toEqual([good]);
   });
 
@@ -293,8 +277,8 @@ describe('dag add / link at the words layer: one node and a batch', () => {
     await call(io, ['init']);
     const existing = idOn(await call(io, ['dag', 'add', 'already on the graph']));
     const record = join(projectRoot, '.superworker', 'ideas.json');
-    const before = readFileSync(record);
-    const nodesBefore = readdirSync(join(projectRoot, '.superworker', 'nodes')).sort();
+    const before = recordBytes(record);
+    const nodesBefore = nodeDirs(projectRoot);
 
     const file = join(projectRoot, 'batch.json');
     writeFileSync(file, JSON.stringify([{ ref: 'a', title: 'first of the batch' }]));
@@ -303,8 +287,8 @@ describe('dag add / link at the words layer: one node and a batch', () => {
     expect(refused.code).toBe(2);
     expect(refused.stderr).toContain('cycle "ghost" not found');
 
-    expect(readFileSync(record).equals(before)).toBe(true);
-    expect(readdirSync(join(projectRoot, '.superworker', 'nodes')).sort()).toEqual(nodesBefore);
+    expectRecordUnchanged(record, before);
+    expect(nodeDirs(projectRoot)).toEqual(nodesBefore);
     expect(nodesBefore).toEqual([existing]);
   });
 

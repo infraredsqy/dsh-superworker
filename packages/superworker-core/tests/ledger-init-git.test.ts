@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { GitResult, GitRunner } from '../src/git';
-import { mergeDriverCommand } from '../src/initledger';
+import { LAYOUT_FILE_NAMES, mergeDriverCommand } from '../src/initledger';
 import { open } from '../src/open';
 import { git, gitRunner as realGit } from './helpers/git-runner';
+import { hashDirectory } from './helpers/hash-dir.ts';
 import { SLOW } from './helpers/slow';
 
 /**
@@ -22,8 +22,6 @@ import { SLOW } from './helpers/slow';
  * The fake runner pins the call shapes; the real one pins that git really accepts them (a checkout,
  * a project in a subdirectory, a linked worktree).
  */
-
-const LAYOUT_FILES = ['.gitignore', '.gitattributes', 'AGENTS.md', 'config.json'];
 
 let root: string;
 
@@ -78,7 +76,7 @@ describe.skipIf(!SLOW)('ledger.init in a real checkout', () => {
     await git(root, 'init', '-b', 'master');
     const report = await open(root).ledger.init({ git: realGit });
 
-    expect(report.written).toEqual(LAYOUT_FILES);
+    expect(report.written).toEqual(LAYOUT_FILE_NAMES);
     expect(report.ownRepo).toBe('created');
     expect(report.exclude).toBe('written');
     expect(report.mergeDriver).toBe('written');
@@ -136,13 +134,13 @@ describe.skipIf(!SLOW)('ledger.init in a real checkout', () => {
     await git(root, 'init', '-b', 'master');
     const superworker = open(root);
     await superworker.ledger.init({ git: realGit });
-    const before = hashTree(join(root, '.superworker'));
+    const before = hashDirectory(join(root, '.superworker'), { whole: true });
     const excludeBefore = readFileSync(join(root, '.git', 'info', 'exclude'), 'utf8');
     const configBefore = readFileSync(join(root, '.git', 'config'), 'utf8');
 
     const second = await superworker.ledger.init({ git: realGit });
     expect(second.written).toEqual([]);
-    expect(hashTree(join(root, '.superworker'))).toBe(before);
+    expect(hashDirectory(join(root, '.superworker'), { whole: true })).toBe(before);
     expect(readFileSync(join(root, '.git', 'info', 'exclude'), 'utf8')).toBe(excludeBefore);
     expect(readFileSync(join(root, '.git', 'config'), 'utf8')).toBe(configBefore);
   });
@@ -162,10 +160,10 @@ describe.skipIf(!SLOW)('ledger.init in a real checkout', () => {
     expect(asked.ownRepo).toBe('created');
     expect(statSync(join(root, '.superworker', '.git')).isDirectory()).toBe(true);
 
-    const repoHash = hashTree(join(root, '.superworker', '.git'));
+    const repoHash = hashDirectory(join(root, '.superworker', '.git'), { whole: true });
     const again = await superworker.ledger.init({ git: realGit });
     expect(again.ownRepo).toBe('present');
-    expect(hashTree(join(root, '.superworker', '.git'))).toBe(repoHash);
+    expect(hashDirectory(join(root, '.superworker', '.git'), { whole: true })).toBe(repoHash);
   });
 
   it('a project in a subdirectory: the line is anchored at the repository root, one per project', async () => {
@@ -192,7 +190,7 @@ describe.skipIf(!SLOW)('ledger.init in a real checkout', () => {
     writeFileSync(join(root, '.superworker', 'state.json'), '{"cycles":[]}', 'utf8');
     await git(root, 'add', '-f', '.superworker');
     const trackedBefore = await git(root, 'ls-files', '--', '.superworker');
-    const recordBefore = hashTree(join(root, '.superworker'));
+    const recordBefore = hashDirectory(join(root, '.superworker'), { whole: true });
     const configBefore = readFileSync(join(root, '.git', 'config'), 'utf8');
 
     let caught: unknown;
@@ -204,7 +202,7 @@ describe.skipIf(!SLOW)('ledger.init in a real checkout', () => {
     expect((caught as Error).message).toContain("tracked by this project's git");
     expect((caught as Error).message).toContain('consult an agent');
     expect((caught as Error).message).toContain('Nothing was written');
-    expect(hashTree(join(root, '.superworker'))).toBe(recordBefore);
+    expect(hashDirectory(join(root, '.superworker'), { whole: true })).toBe(recordBefore);
     expect(await git(root, 'ls-files', '--', '.superworker')).toBe(trackedBefore);
     const exclude = existsSync(join(root, '.git', 'info', 'exclude'))
       ? readFileSync(join(root, '.git', 'info', 'exclude'), 'utf8')
@@ -289,7 +287,7 @@ describe('what is asked of git, and what happens when it will not answer', () =>
     expect(report.warnings.join('\n')).toContain(excludePath);
     expect(readFileSync(excludePath).equals(bytes)).toBe(true);
     // The bottom line still lands, and the git-config attachment still writes.
-    expect(report.written).toEqual(LAYOUT_FILES);
+    expect(report.written).toEqual(LAYOUT_FILE_NAMES);
     expect(report.mergeDriver).toBe('written');
   });
 
@@ -305,7 +303,7 @@ describe('what is asked of git, and what happens when it will not answer', () =>
     expect(statSync(join(root, '.git', 'info', 'exclude')).isDirectory()).toBe(true);
     // Not one byte was laid beside it either (the write, and its temp file, never started).
     expect(readdirSync(join(root, '.git', 'info'))).toEqual(['exclude']);
-    expect(report.written).toEqual(LAYOUT_FILES);
+    expect(report.written).toEqual(LAYOUT_FILE_NAMES);
     expect(report.mergeDriver).toBe('written');
   });
 
@@ -319,7 +317,7 @@ describe('what is asked of git, and what happens when it will not answer', () =>
     expect(report.exclude).toBe('failed');
     expect(report.warnings.join('\n')).toContain('could not be written');
     expect(report.warnings.join('\n')).toContain(join(root, '.git', 'info', 'exclude'));
-    expect(report.written).toEqual(LAYOUT_FILES);
+    expect(report.written).toEqual(LAYOUT_FILE_NAMES);
     expect(report.mergeDriver).toBe('written');
   });
 
@@ -328,7 +326,7 @@ describe('what is asked of git, and what happens when it will not answer', () =>
       run: () => Promise.resolve({ code: 128, stdout: '', stderr: 'fatal: not a git repository' }),
     };
     const report = await open(root).ledger.init({ git: refused });
-    expect(report.written).toEqual(LAYOUT_FILES);
+    expect(report.written).toEqual(LAYOUT_FILE_NAMES);
     // The asked-for repository is the attachment whose own `git init` refused: skipped, and the
     // warning names what failed.
     expect(report.ownRepo).toBe('skipped');
@@ -358,20 +356,3 @@ describe('what is asked of git, and what happens when it will not answer', () =>
     expect(fake.calls.some((call) => call.args[0] === 'config' && call.args[2] !== '--get')).toBe(false);
   });
 });
-
-/** Whole-tree sha256 over relative path + content in sequence. */
-function hashTree(dir: string): string {
-  const hash = createHash('sha256');
-  const walk = (current: string, prefix: string): void => {
-    for (const name of readdirSync(current).sort()) {
-      const full = join(current, name);
-      if (statSync(full).isDirectory()) walk(full, `${prefix}${name}/`);
-      else {
-        hash.update(`${prefix}${name}\n`);
-        hash.update(readFileSync(full));
-      }
-    }
-  };
-  walk(dir, '');
-  return hash.digest('hex');
-}

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { makeLab } from './helpers/plugin-lab';
+import { makeLab, stageTicketedLine } from './helpers/plugin-lab';
 import { open } from '../src/open';
 import { SimulatedExecutor } from '../src/executor';
 
@@ -153,18 +153,8 @@ describe('ledger.cycles: the two readings the words print', () => {
 
 describe('conductor: the closing answers, the plugin words and the ticket shape', () => {
   /** One line holding one node whose ticket is already on disk. */
-  async function heldWithTicket(lab: ReturnType<typeof makeLab>) {
-    await lab.superworker.ledger.init();
-    const node = await lab.superworker.ledger.dag.add({ title: NODE_TITLE });
-    await lab.superworker.ledger.cycles.create({ id: 'c1', title: 'One' });
-    await lab.superworker.ledger.cycles.hold('c1', node.id);
-    await lab.superworker.conductor.handoff({
-      cycle: 'c1',
-      node: node.id,
-      status: 'completed',
-      summary: 'delivered it',
-    });
-    return node;
+  async function heldWithTicket(lab: ReturnType<typeof makeLab>): Promise<string> {
+    return (await stageTicketedLine(lab, { claim: 'held', title: NODE_TITLE, ticket: 'delivered it' })).ids[0]!;
   }
 
   it('settle records one end and stops nothing: the verdict lands, the hand is released', async () => {
@@ -172,12 +162,12 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
     try {
       const node = await heldWithTicket(lab);
       // The closing rehearsal (`after:`) says where the line would go; it writes nothing.
-      const before = await lab.superworker.conductor.next({ cycle: 'c1', after: node.id });
+      const before = await lab.superworker.conductor.next({ cycle: 'c1', after: node });
       expect(before.action).toBe('stop_pipeline');
-      const settled = await lab.superworker.conductor.settle({ cycle: 'c1', node: node.id });
+      const settled = await lab.superworker.conductor.settle({ cycle: 'c1', node });
       expect(settled.holding).toEqual([]);
       expect((settled.path ?? []).map((step) => step.result)).toEqual(['completed']);
-      expect((await lab.superworker.ledger.dag.get(node.id))?.status).toBe('completed');
+      expect((await lab.superworker.ledger.dag.get(node))?.status).toBe('completed');
     } finally {
       lab.cleanup();
     }
@@ -187,9 +177,9 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
     const lab = makeLab('superworker-add-close-');
     try {
       const node = await heldWithTicket(lab);
-      const closed = await lab.superworker.conductor.close({ cycle: 'c1', node: node.id });
+      const closed = await lab.superworker.conductor.close({ cycle: 'c1', node });
       expect(closed.holding).toEqual([]);
-      expect((await lab.superworker.ledger.dag.get(node.id))?.status).toBe('completed');
+      expect((await lab.superworker.ledger.dag.get(node))?.status).toBe('completed');
     } finally {
       lab.cleanup();
     }
@@ -201,7 +191,7 @@ describe('conductor: the closing answers, the plugin words and the ticket shape'
       const node = await heldWithTicket(lab);
       const sim = new SimulatedExecutor();
       const opened = open(lab.root, { executor: sim });
-      await opened.conductor.settle({ cycle: 'c1', node: node.id });
+      await opened.conductor.settle({ cycle: 'c1', node });
       expect((await opened.conductor.next({ cycle: 'c1' })).action).toBe('stop_pipeline');
       const receipt = await opened.conductor.advance({ cycle: 'c1' });
       expect(receipt.pinned).toEqual([]);
@@ -295,19 +285,17 @@ describe('conductor.prepare: one dispatch material landed, and no session opened
   it('lands the prompt and the run doc for the node in hand, and no `started` claim', async () => {
     const lab = makeLab('superworker-add-prepare-');
     try {
-      await lab.superworker.ledger.init();
-      const node = await lab.superworker.ledger.dag.add({ title: NODE_TITLE });
-      lab.cycle('c1', [node.id]);
+      const node = (await stageTicketedLine(lab, { title: NODE_TITLE })).ids[0]!;
 
       const prepared = await open(lab.root).conductor.prepare({ cycle: 'c1' });
       expect(prepared.cycle).toBe('c1');
-      expect(prepared.nodes.map((entry) => entry.node_id)).toEqual([node.id]);
+      expect(prepared.nodes.map((entry) => entry.node_id)).toEqual([node]);
 
-      const prompt = join(lab.root, '.superworker', 'meta', 'launch', 'c1', node.id, 'prompt.txt');
-      expect(readFileSync(prompt, 'utf8').replace(/\r\n/gu, '\n')).toBe(`/sw-conduct ${node.id} [pipeline]\n`);
-      expect(existsSync(join(lab.root, '.superworker', 'nodes', node.id, 'run.md'))).toBe(true);
+      const prompt = join(lab.root, '.superworker', 'meta', 'launch', 'c1', node, 'prompt.txt');
+      expect(readFileSync(prompt, 'utf8').replace(/\r\n/gu, '\n')).toBe(`/sw-conduct ${node} [pipeline]\n`);
+      expect(existsSync(join(lab.root, '.superworker', 'nodes', node, 'run.md'))).toBe(true);
       // Preparing is not dispatching: no session handed the material, so no claim laid.
-      expect(existsSync(join(lab.root, '.superworker', 'meta', 'launch', 'c1', node.id, 'started'))).toBe(false);
+      expect(existsSync(join(lab.root, '.superworker', 'meta', 'launch', 'c1', node, 'started'))).toBe(false);
     } finally {
       lab.cleanup();
     }
@@ -330,19 +318,17 @@ describe('conductor.prepare: one dispatch material landed, and no session opened
   it('a dispatch over a prompt the pinning step landed opens the session and leaves that prompt alone', async () => {
     const lab = makeLab('superworker-add-prepare-dispatch-');
     try {
-      await lab.superworker.ledger.init();
-      const node = await lab.superworker.ledger.dag.add({ title: NODE_TITLE });
-      lab.cycle('c1', [node.id]);
+      const node = (await stageTicketedLine(lab, { title: NODE_TITLE })).ids[0]!;
       // The gate is the pair of disk facts: the prompt is there, `started` is not; the ticket an
       // earlier run left behind is not this call's business.
       await lab.superworker.conductor.prepare({ cycle: 'c1' });
       await lab.superworker.conductor.handoff({
         cycle: 'c1',
-        node: node.id,
+        node,
         status: 'completed',
         summary: 'from an earlier run',
       });
-      const prompt = join(lab.root, '.superworker', 'meta', 'launch', 'c1', node.id, 'prompt.txt');
+      const prompt = join(lab.root, '.superworker', 'meta', 'launch', 'c1', node, 'prompt.txt');
       const promptBytes = readFileSync(prompt);
 
       const sim = new SimulatedExecutor();
@@ -352,7 +338,7 @@ describe('conductor.prepare: one dispatch material landed, and no session opened
       // The landed prompt is not rewritten: there was nothing left to prepare.
       expect(sim.dispatched).toHaveLength(1);
       expect(readFileSync(prompt)).toEqual(promptBytes);
-      expect(existsSync(join(lab.root, '.superworker', 'meta', 'launch', 'c1', node.id, 'started'))).toBe(true);
+      expect(existsSync(join(lab.root, '.superworker', 'meta', 'launch', 'c1', node, 'started'))).toBe(true);
     } finally {
       lab.cleanup();
     }

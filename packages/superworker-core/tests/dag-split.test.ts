@@ -1,11 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { isRecordError, type RecordErrorCode } from '../src/errors';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
+import { expectRecordUnchanged, nodeDirs, recordBytes } from './helpers/record-tree';
+import { expectRefused } from './helpers/rejection';
+import { idOn, makeWordsProject } from './helpers/words';
 
 /**
  * `dag split`: replacing one node that has not started with a whole subgraph. Only invariants are
@@ -38,21 +40,11 @@ function stateFile(): string {
   return join(root, '.superworker', 'state.json');
 }
 
-/** One record's bytes, or null when the file is absent: refusals must leave records untouched. */
-function fileBytes(file: string): Buffer | null {
-  return existsSync(file) ? readFileSync(file) : null;
-}
-
 function tableOnDisk(): Record<string, { dependencies?: string[]; status?: string; mode?: string }> {
   const document = JSON.parse(readFileSync(ideasFile(), 'utf8')) as {
     nodes?: Record<string, { dependencies?: string[]; status?: string; mode?: string }>;
   };
   return document.nodes ?? {};
-}
-
-function nodeDirs(): string[] {
-  const dir = join(root, '.superworker', 'nodes');
-  return existsSync(dir) ? readdirSync(dir).sort() : [];
 }
 
 async function addNode(title: string, dependsOn?: string): Promise<string> {
@@ -73,18 +65,6 @@ function dependentsOf(uid: string): string[] {
 
 /** The house shape of a fresh record: no weight, no completion. */
 const LEAN_KEYS = ['created_at', 'dependencies', 'mode', 'status', 'title', 'updated_at'];
-
-/** Assert a call refused as a coded `RecordError` with this code and message fragment. */
-async function expectRefused(attempt: Promise<unknown>, code: RecordErrorCode, pattern: RegExp): Promise<void> {
-  const caught = await attempt.then(
-    () => {
-      throw new Error('this call was expected to be refused');
-    },
-    (error: unknown) => error,
-  );
-  expect(isRecordError(caught, code), `expected ${code}, got ${String(caught)}`).toBe(true);
-  expect((caught as Error).message).toMatch(pattern);
-}
 
 describe('dag split: the seam', () => {
   it('pure serial: the head row inherits every upstream, the tail row takes over every downstream', async () => {
@@ -114,8 +94,8 @@ describe('dag split: the seam', () => {
     expect(table[after]!.dependencies).toEqual([second!.id]);
     expect(table[unrelated]!.dependencies).toEqual([]);
     expect(table[old]).toBeUndefined();
-    expect(nodeDirs()).not.toContain(old);
-    expect(nodeDirs()).toEqual([upstream, first!.id, second!.id, after, unrelated].sort());
+    expect(nodeDirs(root)).not.toContain(old);
+    expect(nodeDirs(root)).toEqual([upstream, first!.id, second!.id, after, unrelated].sort());
     expect(await superworker.ledger.dag.validate()).toMatchObject({ ok: true, problems: [] });
     // No line behind the split: the graph alone is written, no line account invented.
     expect(existsSync(stateFile())).toBe(false);
@@ -209,7 +189,7 @@ describe('dag split: the seam', () => {
     expect(Object.keys(tableOnDisk()[only.id]!).sort()).toEqual(LEAN_KEYS);
     expect(only.mode).toBe('auto');
     expect(only.created_at).toBe(only.updated_at);
-    expect(nodeDirs()).toEqual([upstream, only.id, after].sort());
+    expect(nodeDirs(root)).toEqual([upstream, only.id, after].sort());
     expect(await superworker.ledger.dag.validate()).toMatchObject({ ok: true, problems: [] });
   });
 
@@ -230,8 +210,8 @@ describe('dag split: only a node that has not started', () => {
   it('a delivered node is refused with node_started, and neither record moves', async () => {
     const old = await addNode('already delivered');
     await superworker.ledger.dag.setStatus(old, 'completed');
-    const ideasBefore = fileBytes(ideasFile());
-    const dirsBefore = nodeDirs();
+    const ideasBefore = recordBytes(ideasFile());
+    const dirsBefore = nodeDirs(root);
 
     await expectRefused(
       superworker.ledger.dag.split(old, [{ title: 'never lands' }]),
@@ -239,15 +219,15 @@ describe('dag split: only a node that has not started', () => {
       /already delivered/,
     );
 
-    expect(fileBytes(ideasFile())!.equals(ideasBefore!)).toBe(true);
-    expect(nodeDirs()).toEqual(dirsBefore);
+    expectRecordUnchanged(ideasFile(), ideasBefore);
+    expect(nodeDirs(root)).toEqual(dirsBefore);
   });
 
   it('a node a line holds is refused with node_started, and the line account is not written', async () => {
     const old = await addNode('in somebody hands');
     await superworker.ledger.cycles.start({ id: 'line', nodes: [old] });
-    const stateBefore = fileBytes(stateFile());
-    const ideasBefore = fileBytes(ideasFile());
+    const stateBefore = recordBytes(stateFile());
+    const ideasBefore = recordBytes(ideasFile());
 
     await expectRefused(
       superworker.ledger.dag.split(old, [{ title: 'never lands' }]),
@@ -255,8 +235,7 @@ describe('dag split: only a node that has not started', () => {
       /is held by cycle/,
     );
 
-    expect(fileBytes(stateFile())!.equals(stateBefore!)).toBe(true);
-    expect(fileBytes(ideasFile())!.equals(ideasBefore!)).toBe(true);
+    expectRecordUnchanged([stateFile(), ideasFile()], [stateBefore, ideasBefore]);
     expect(tableOnDisk()[old]).toBeDefined();
   });
 
@@ -264,8 +243,8 @@ describe('dag split: only a node that has not started', () => {
     const old = await addNode('already walked');
     await superworker.ledger.cycles.start({ id: 'line', nodes: [old] });
     await superworker.ledger.cycles.close('line', { node: old, result: 'failed' });
-    const stateBefore = fileBytes(stateFile());
-    const ideasBefore = fileBytes(ideasFile());
+    const stateBefore = recordBytes(stateFile());
+    const ideasBefore = recordBytes(ideasFile());
 
     await expectRefused(
       superworker.ledger.dag.split(old, [{ title: 'never lands' }]),
@@ -273,15 +252,14 @@ describe('dag split: only a node that has not started', () => {
       /already been walked/,
     );
 
-    expect(fileBytes(stateFile())!.equals(stateBefore!)).toBe(true);
-    expect(fileBytes(ideasFile())!.equals(ideasBefore!)).toBe(true);
+    expectRecordUnchanged([stateFile(), ideasFile()], [stateBefore, ideasBefore]);
     expect(tableOnDisk()[old]).toBeDefined();
   });
 
   it('a bad row or a bad subgraph refuses the whole call, and the graph keeps every byte it had', async () => {
     const old = await addNode('a coarse node');
-    const ideasBefore = fileBytes(ideasFile());
-    const dirsBefore = nodeDirs();
+    const ideasBefore = recordBytes(ideasFile());
+    const dirsBefore = nodeDirs(root);
 
     await expect(
       superworker.ledger.dag.split(old, [
@@ -312,18 +290,18 @@ describe('dag split: only a node that has not started', () => {
       superworker.ledger.dag.split(old, [{ ref: 'loop', title: 'one', depends_on: ['loop'] }]),
     ).rejects.toThrow('self-dependency is not allowed');
 
-    expect(fileBytes(ideasFile())!.equals(ideasBefore!)).toBe(true);
-    expect(nodeDirs()).toEqual(dirsBefore);
+    expectRecordUnchanged(ideasFile(), ideasBefore);
+    expect(nodeDirs(root)).toEqual(dirsBefore);
     expect(tableOnDisk()[old]).toBeDefined();
   });
 
   it('an id the graph does not hold is refused as an absence, and nothing is written', async () => {
     const old = await addNode('a coarse node');
-    const ideasBefore = fileBytes(ideasFile());
+    const ideasBefore = recordBytes(ideasFile());
     await expect(superworker.ledger.dag.split('no-such-node', [{ title: 'x' }])).rejects.toThrow(
       'node no-such-node not found',
     );
-    expect(fileBytes(ideasFile())!.equals(ideasBefore!)).toBe(true);
+    expectRecordUnchanged(ideasFile(), ideasBefore);
     expect(tableOnDisk()[old]).toBeDefined();
   });
 });
@@ -353,7 +331,7 @@ describe('dag split: the line account follows', () => {
     const other = lines.find((record) => record.id === 'other line')!;
     expect(other.nodes).toEqual([elsewhere]);
     expect(tableOnDisk()[old]).toBeUndefined();
-    expect(nodeDirs()).toContain(ids[0]!);
+    expect(nodeDirs(root)).toContain(ids[0]!);
     expect(await superworker.ledger.dag.validate()).toMatchObject({ ok: true });
   });
 });
@@ -366,13 +344,9 @@ describe('dag split at the words layer', () => {
   });
 
   function project(): { root: string; io: WordsIO } {
-    const dir = mkdtempSync(join(tmpdir(), 'superworker-dag-split-words-'));
-    dirs.push(dir);
-    return { root: dir, io: { root: dir, homeDir: join(dir, '_home') } };
-  }
-
-  function idOn(line: string): string {
-    return /^Node created: (\S+)/u.exec(line)![1]!;
+    const made = makeWordsProject('superworker-dag-split-words-');
+    dirs.push(made.root);
+    return made;
   }
 
   it('the word table prints and routes it: dag help lists the split verb, and its own page carries --from-file', async () => {

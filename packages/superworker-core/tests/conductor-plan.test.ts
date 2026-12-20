@@ -1,5 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -12,6 +11,7 @@ import { replayCase } from './helpers/corpus';
 import { hashDirectory } from './helpers/hash-dir.ts';
 import { putSignal } from './helpers/plugin-lab';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
+import { makeTempRoots } from './helpers/temp-roots';
 
 /**
  * `conductor.next`: a plan that can be read, explained and not executed.
@@ -24,7 +24,7 @@ import { makePristineRig, type PristineRig } from './helpers/pristine';
  */
 
 const fixturesDir = fileURLToPath(new URL('./fixtures', import.meta.url));
-const roots: string[] = [];
+const roots = makeTempRoots();
 
 /** The pristine template, built once for the whole file; every case copies it in (`makePristineRig`). */
 let pristine: PristineRig;
@@ -39,12 +39,12 @@ afterAll(() => {
 
 function freshRoot(): string {
   const root = pristine.fresh('superworker-plan-');
-  roots.push(root);
+  roots.keep(root);
   return root;
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  roots.cleanup();
 });
 
 /** The plan's action word, narrowed for the tests that read node_id / reason off the plan. */
@@ -490,22 +490,18 @@ describe('planning: read only', () => {
 
 describe('corpus mechanism self-check: a corrupted plan expectation must go red', () => {
   it('with node_title in the plan changed, the replayer points at the first difference', async () => {
-    const copy = mkdtempSync(join(tmpdir(), 'superworker-plan-selfcheck-'));
-    try {
-      cpSync(join(fixturesDir, 'plan-tie-stable-order'), join(copy, 'plan-tie-stable-order'), {
-        recursive: true,
-      });
-      const expectedPath = join(copy, 'plan-tie-stable-order', 'expected', 'return.json');
-      const original = readFileSync(expectedPath, 'utf8');
-      const marker = '"node_title": "beta"';
-      expect(original).toContain(marker);
-      writeFileSync(expectedPath, original.replace(marker, '"node_title": "BETA"'), 'utf8');
-      const result = await replayCase(join(copy, 'plan-tie-stable-order'));
-      expect(result.ok).toBe(false);
-      expect(result.problems.join('\n')).toContain('the first difference');
-      expect(result.problems.join('\n')).toContain('return.json');
-    } finally {
-      rmSync(copy, { recursive: true, force: true });
-    }
+    const copy = roots.make('superworker-plan-selfcheck-');
+    cpSync(join(fixturesDir, 'plan-tie-stable-order'), join(copy, 'plan-tie-stable-order'), {
+      recursive: true,
+    });
+    const expectedPath = join(copy, 'plan-tie-stable-order', 'expected', 'return.json');
+    const original = readFileSync(expectedPath, 'utf8');
+    const marker = '"node_title": "beta"';
+    expect(original).toContain(marker);
+    writeFileSync(expectedPath, original.replace(marker, '"node_title": "BETA"'), 'utf8');
+    const result = await replayCase(join(copy, 'plan-tie-stable-order'));
+    expect(result.ok).toBe(false);
+    expect(result.problems.join('\n')).toContain('the first difference');
+    expect(result.problems.join('\n')).toContain('return.json');
   });
 });

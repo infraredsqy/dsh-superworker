@@ -1,8 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isRecordError } from '../src/errors';
-import { makeLab } from './helpers/plugin-lab';
+import { makeLab, stageTicketedLine } from './helpers/plugin-lab';
+import { expectRecordUnchanged, recordBytes } from './helpers/record-tree';
+import { expectRefused } from './helpers/rejection';
+import { waitFor } from './helpers/wait-for';
 
 /**
  * The lock boundary of one close: the whole close-time seam — the scan, the dynamic load, every
@@ -32,32 +34,10 @@ function ticketPathOf(root: string, cycle: string, node: string): string {
   return join(root, '.superworker', 'signals', cycle, `${node}.json`);
 }
 
-/**
- * Wait for one file to appear: a plugin's question has no callback to hang on, and its first act is
- * that write, so this is a bounded readiness probe (a look every 10 ms, 5 s at most).
- */
-async function waitForFile(path: string, what: string): Promise<void> {
-  const deadline = Date.now() + 5000;
-  for (;;) {
-    if (existsSync(path)) return;
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
-/** Stage one line with one node in hand and a completed ticket on disk. */
-async function stageTicketedLine(prefix: string): Promise<{ lab: ReturnType<typeof makeLab>; node: string }> {
-  const lab = makeLab(prefix);
-  await lab.superworker.ledger.init();
-  const node = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
-  lab.cycle('c1', [node]);
-  await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done', outputs: {} });
-  return { lab, node };
-}
-
 describe('the lock boundary of a close: the seam runs inside the lock', () => {
   it('a plugin that answers late keeps another writer in this process waiting until the round is over', async () => {
-    const { lab, node } = await stageTicketedLine('superworker-close-lock-');
+    const lab = makeLab('superworker-close-lock-');
+    const node = (await stageTicketedLine(lab, { ticket: 'done' })).ids[0]!;
     try {
       const entered = join(lab.root, 'plugin-entered');
       const released = join(lab.root, 'plugin-released');
@@ -84,7 +64,9 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
       });
 
       const closing = lab.superworker.conductor.close({ cycle: 'c1', node });
-      await waitForFile(entered, "the plugin's question to be asked");
+      // A plugin's question has no callback to hang on, and its first act is that write: a bounded
+      // readiness probe for the file to appear.
+      await waitFor(() => existsSync(entered), "the plugin's question to be asked");
       // The plugin is parked in its question — inside the lock. A second writer in this process
       // waits for exactly that lock: it may not land while the drain reading can race an insertion.
       // The bound is a failure sentinel, not a poll: while the guard wins the writer has not landed.
@@ -111,7 +93,8 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
   }, 15000);
 
   it('the verdict comes from the gate: a seam plugin rewriting the ticket cannot change what this settle recorded', async () => {
-    const { lab, node } = await stageTicketedLine('superworker-close-settle-');
+    const lab = makeLab('superworker-close-settle-');
+    const node = (await stageTicketedLine(lab, { ticket: 'done' })).ids[0]!;
     try {
       // Asked after the settle, inside the lock: the plugin rewrites this cell's ticket and offers
       // nothing. By then the verdict is already in path — the rewrite says nothing about this round.
@@ -149,10 +132,7 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
   it('the scene a close plugin judges on is the settled one: the node being closed is already completed in it', async () => {
     const lab = makeLab('superworker-close-snapshot-');
     try {
-      await lab.superworker.ledger.init();
-      const node = (await lab.superworker.ledger.dag.add({ title: 'watched node' })).id;
-      lab.cycle('c1', [node]);
-      await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done', outputs: {} });
+      const node = (await stageTicketedLine(lab, { title: 'watched node', ticket: 'done' })).ids[0]!;
 
       const reading = join(lab.root, 'plugin-reading.json');
       // A gate of the shipped plugins' shape (one identity, one live node): it writes down what it
@@ -210,10 +190,7 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
     for (const spelling of ['deleted', 'pending']) {
       const lab = makeLab(`superworker-close-vanish-${spelling}-`);
       try {
-        await lab.superworker.ledger.init();
-        const node = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
-        lab.cycle('c1', [node]);
-        await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done', outputs: {} });
+        const node = (await stageTicketedLine(lab, { ticket: 'done' })).ids[0]!;
         // The ticket taken away before the call: deleted, or rewritten into the `pending` mark a
         // retry leaves.
         const ticket = ticketPathOf(lab.root, 'c1', node);
@@ -227,19 +204,11 @@ describe('the lock boundary of a close: the seam runs inside the lock', () => {
 
         const statePath = join(lab.root, '.superworker', 'state.json');
         const ideasPath = join(lab.root, '.superworker', 'ideas.json');
-        const stateBefore = readFileSync(statePath);
-        const ideasBefore = readFileSync(ideasPath);
+        const before = [recordBytes(statePath), recordBytes(ideasPath)];
 
-        let caught: unknown;
-        try {
-          await lab.superworker.conductor.close({ cycle: 'c1', node });
-        } catch (error) {
-          caught = error;
-        }
         // The gates run before the record snapshot is taken, so no byte of the records moves.
-        expect(isRecordError(caught, 'nothing_to_settle')).toBe(true);
-        expect(readFileSync(statePath)).toEqual(stateBefore);
-        expect(readFileSync(ideasPath)).toEqual(ideasBefore);
+        await expectRefused(lab.superworker.conductor.close({ cycle: 'c1', node }), 'nothing_to_settle');
+        expectRecordUnchanged([statePath, ideasPath], before);
         expect((await lab.superworker.ledger.dag.get(node))!.status).toBe('todo');
         const line = await lab.superworker.ledger.cycles.show('c1');
         expect(line.holding.map((item) => item.id)).toEqual([node]);

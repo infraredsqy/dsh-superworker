@@ -1,11 +1,18 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { warningsOf } from '../src/conductor';
 import { SimulatedExecutor } from '../src/executor';
-import { isRecordError } from '../src/errors';
 import { open } from '../src/open';
-import { makeLab } from './helpers/plugin-lab';
+import { makeLab, stageTicketedLine } from './helpers/plugin-lab';
+import { expectRefused } from './helpers/rejection';
+import { makeTempRoots } from './helpers/temp-roots';
+
+const roots = makeTempRoots();
+
+afterEach(() => {
+  roots.cleanup();
+});
 
 /**
  * The four-step settle timing and the derived states it feeds: the close seam under the lock, the
@@ -26,12 +33,9 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   it('a close insert re-opens the subgraph: the drain seam is not asked this round, and the line is not archived', async () => {
     const lab = makeLab('superworker-drain-');
     try {
-      await lab.superworker.ledger.init();
-      const node = (await lab.superworker.ledger.dag.add({ title: 'the only work' })).id;
+      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', title: 'the only work' })).ids[0]!;
       // A new-shape line: the subgraph is explicit.
-      const line = await lab.superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
-      expect(line.nodes).toEqual([node]);
-      await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done' });
+      expect((await lab.superworker.ledger.cycles.show('c1')).nodes).toEqual([node]);
       // The close seam inserts (and colors into the line); the drain seam must never be asked.
       lab.plugin('inserts', {
         name: 'inserts',
@@ -71,10 +75,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   it('an insertion that lands on the graph and fails right after still ends the round: the drain seam is not asked', async () => {
     const lab = makeLab('superworker-half-insert-');
     try {
-      await lab.superworker.ledger.init();
-      const node = (await lab.superworker.ledger.dag.add({ title: 'the only work' })).id;
-      await lab.superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
-      await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done' });
+      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', title: 'the only work' })).ids[0]!;
       // The close seam's `spec_of` explodes on its second call — after `dag.add` has landed the
       // node, before the spec text is written: a half-landed insertion (on the graph, no spec, no
       // edges). The failure folds to a WARNING, but the node is on the graph all the same, so the
@@ -129,10 +130,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   it('a drain insertion that lands on the graph and fails right after still colors into the line: the line keeps the work and does not read archived', async () => {
     const lab = makeLab('superworker-drain-half-');
     try {
-      await lab.superworker.ledger.init();
-      const node = (await lab.superworker.ledger.dag.add({ title: 'the last work' })).id;
-      await lab.superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
-      await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done' });
+      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', title: 'the last work' })).ids[0]!;
       // The drain seam's `spec_of` explodes on its second call — after `dag.add` has landed the
       // node, before the spec text is written: a half-landed drain insertion. The failure folds to
       // a WARNING, but the landed node must still color into the line: left uncolored it reads
@@ -178,10 +176,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   it('a drained line reaches the drain seam; a drain insertion keeps it open, silence archives it', async () => {
     const lab = makeLab('superworker-drain-archive-');
     try {
-      await lab.superworker.ledger.init();
-      const node = (await lab.superworker.ledger.dag.add({ title: 'the last work' })).id;
-      await lab.superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
-      await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done' });
+      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', title: 'the last work' })).ids[0]!;
       lab.plugin('drain', {
         name: 'drain',
         summary: 'inserts when the subgraph drains',
@@ -231,12 +226,12 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   it('an archived line picks nothing until work is colored back in; coloring (by cycle add or by a claim) is the explicit un-archive', async () => {
     const lab = makeLab('superworker-archive-gate-');
     try {
-      await lab.superworker.ledger.init();
-      const node = (await lab.superworker.ledger.dag.add({ title: 'the last work' })).id;
-      const fresh = (await lab.superworker.ledger.dag.add({ title: 'the next work' })).id;
-      const spare = (await lab.superworker.ledger.dag.add({ title: 'one more work' })).id;
-      await lab.superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
-      await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done' });
+      const { ids } = await stageTicketedLine(lab, {
+        claim: 'started',
+        ticket: 'done',
+        titles: ['the last work', 'the next work', 'one more work'],
+      });
+      const [node, fresh, spare] = ids;
       await lab.superworker.conductor.close({ cycle: 'c1', node });
       const archived = await lab.superworker.conductor.next({ cycle: 'c1' });
       expect(archived.action).toBe('stop_pipeline');
@@ -259,9 +254,7 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   it('a direct dispatch on an archived line refuses before any material work or session; the rehearsal refuses the same way', async () => {
     const lab = makeLab('superworker-archive-dispatch-');
     try {
-      await lab.superworker.ledger.init();
-      const node = (await lab.superworker.ledger.dag.add({ title: 'the last work' })).id;
-      await lab.superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
+      const node = (await stageTicketedLine(lab, { claim: 'started', title: 'the last work' })).ids[0]!;
       // The prompt lands while the line still reads as running (the material half of a dispatch);
       // the settle then archives the line and leaves that prompt behind, with no `started` stamp —
       // exactly the shape the material gate would take for a dispatch.
@@ -276,13 +269,9 @@ describe('the settle four steps: close inserts first, the drain seam behind them
       // any plugin gate or material work, and the executor is never asked — no session opens.
       const sim = new SimulatedExecutor('open');
       const superworker = open(lab.root, { executor: sim });
-      const caught = await superworker.conductor.dispatch({ cycle: 'c1', node }).then(
-        () => null,
-        (error) => error,
-      );
-      expect(isRecordError(caught, 'dispatch_blocked')).toBe(true);
-      expect(caught?.message).toContain('archived');
-      expect(caught?.message).toContain('cycle add c1');
+      const refusal = await expectRefused(superworker.conductor.dispatch({ cycle: 'c1', node }), 'dispatch_blocked');
+      expect(refusal.message).toContain('archived');
+      expect(refusal.message).toContain('cycle add c1');
       expect(sim.dispatched).toEqual([]);
       // The rehearsal asks the same gate first and refuses the same way.
       await expect(superworker.conductor.dispatchPreview({ cycle: 'c1', node })).rejects.toThrow(/archived/);
@@ -292,53 +281,41 @@ describe('the settle four steps: close inserts first, the drain seam behind them
   });
 
   it('a paused line refuses a direct dispatch too, naming resume', async () => {
-    const root = mkdtempOf();
-    try {
-      const sim = new SimulatedExecutor('open');
-      const superworker = open(root, { executor: sim });
-      await superworker.ledger.init();
-      const node = (await superworker.ledger.dag.add({ title: 'work' })).id;
-      await superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
-      await superworker.ledger.cycles.pause('c1');
-      const caught = await superworker.conductor.dispatch({ cycle: 'c1', node }).then(
-        () => null,
-        (error) => error,
-      );
-      expect(isRecordError(caught, 'dispatch_blocked')).toBe(true);
-      expect(caught?.message).toContain('cycle resume c1');
-      expect(sim.dispatched).toEqual([]);
-    } finally {
-      rmSyncOf(root);
-    }
+    const root = roots.make('superworker-drain-states-');
+    const sim = new SimulatedExecutor('open');
+    const superworker = open(root, { executor: sim });
+    await superworker.ledger.init();
+    const node = (await superworker.ledger.dag.add({ title: 'work' })).id;
+    await superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
+    await superworker.ledger.cycles.pause('c1');
+    const refusal = await expectRefused(superworker.conductor.dispatch({ cycle: 'c1', node }), 'dispatch_blocked');
+    expect(refusal.message).toContain('cycle resume c1');
+    expect(sim.dispatched).toEqual([]);
   });
 
   it('the pause bit stops the picking and the plan names resume; resume takes it off', async () => {
-    const root = mkdtempOf();
-    try {
-      const superworker = open(root);
-      await superworker.ledger.init();
-      const node = (await superworker.ledger.dag.add({ title: 'work' })).id;
-      const unheld = (await superworker.ledger.dag.add({ title: 'waiting work' })).id;
-      await superworker.ledger.cycles.start({ id: 'c1', nodes: [node, unheld] });
-      await superworker.ledger.cycles.pause('c1');
-      // The bit is explicit on the record; the plan stops with the resume command named even though
-      // a cell is in hand without its session.
-      expect((await superworker.ledger.cycles.show('c1')).paused).toBe(true);
-      const plan = await superworker.conductor.next({ cycle: 'c1' });
-      expect(plan.action).toBe('stop_pipeline');
-      if (plan.action === 'stop_pipeline') expect(plan.reason).toContain('cycle resume c1');
-      const other = (await superworker.ledger.dag.add({ title: 'more work' })).id;
-      await expect(superworker.ledger.cycles.attach('c1', other)).resolves.toBeDefined(); // coloring still allowed
-      const stillParked = await superworker.conductor.next({ cycle: 'c1' });
-      expect(stillParked.action).toBe('stop_pipeline');
-      // Resume: the bit comes off, and the line carries on (a cell in hand without its session is
-      // the dispatch reading; the colored-but-unheld one is what hold would take).
-      await expect(superworker.ledger.cycles.resume('c1')).resolves.toSatisfy((line: { paused?: true }) => line.paused === undefined);
-      const after = await superworker.conductor.next({ cycle: 'c1' });
-      expect(after.action).toBe('dispatch');
-    } finally {
-      rmSyncOf(root);
-    }
+    const root = roots.make('superworker-drain-states-');
+    const superworker = open(root);
+    await superworker.ledger.init();
+    const node = (await superworker.ledger.dag.add({ title: 'work' })).id;
+    const unheld = (await superworker.ledger.dag.add({ title: 'waiting work' })).id;
+    await superworker.ledger.cycles.start({ id: 'c1', nodes: [node, unheld] });
+    await superworker.ledger.cycles.pause('c1');
+    // The bit is explicit on the record; the plan stops with the resume command named even though
+    // a cell is in hand without its session.
+    expect((await superworker.ledger.cycles.show('c1')).paused).toBe(true);
+    const plan = await superworker.conductor.next({ cycle: 'c1' });
+    expect(plan.action).toBe('stop_pipeline');
+    if (plan.action === 'stop_pipeline') expect(plan.reason).toContain('cycle resume c1');
+    const other = (await superworker.ledger.dag.add({ title: 'more work' })).id;
+    await expect(superworker.ledger.cycles.attach('c1', other)).resolves.toBeDefined(); // coloring still allowed
+    const stillParked = await superworker.conductor.next({ cycle: 'c1' });
+    expect(stillParked.action).toBe('stop_pipeline');
+    // Resume: the bit comes off, and the line carries on (a cell in hand without its session is
+    // the dispatch reading; the colored-but-unheld one is what hold would take).
+    await expect(superworker.ledger.cycles.resume('c1')).resolves.toSatisfy((line: { paused?: true }) => line.paused === undefined);
+    const after = await superworker.conductor.next({ cycle: 'c1' });
+    expect(after.action).toBe('dispatch');
   });
 });
 
@@ -346,10 +323,7 @@ describe('the drain seam on a settling round: it is asked, and the node it offer
   it('the drain seam is asked on the settling round, and the node it offers lands on the graph', async () => {
     const lab = makeLab('superworker-drain-scan-');
     try {
-      await lab.superworker.ledger.init();
-      const node = (await lab.superworker.ledger.dag.add({ title: 'the last work' })).id;
-      await lab.superworker.ledger.cycles.start({ id: 'c1', nodes: [node] });
-      await lab.superworker.conductor.handoff({ cycle: 'c1', node, status: 'completed', summary: 'done' });
+      const node = (await stageTicketedLine(lab, { claim: 'started', ticket: 'done', title: 'the last work' })).ids[0]!;
       lab.plugin('drain', {
         name: 'drain',
         summary: 'inserts when the subgraph drains',
@@ -369,40 +343,36 @@ describe('the drain seam on a settling round: it is asked, and the node it offer
 
 describe('the old ledger reads smooth: no nodes key, legacy status and tags', () => {
   it('a nodes-less line whose path is fully delivered reads as archived and never drains', async () => {
-    const root = mkdtempOf();
-    try {
-      const superworker = open(root);
-      await superworker.ledger.init();
-      const node = (await superworker.ledger.dag.add({ title: 'old work' })).id;
-      // The old line really finished its work: the delivery is on the graph too.
-      await superworker.ledger.dag.setStatus(node, 'completed');
-      // The legacy shape: status / tags cells on the record, no `nodes` key, holding empty, path done.
-      const record = {
-        id: 'old',
-        title: 'an old line',
-        status: 'active',
-        tags: ['coding'],
-        holding: [],
-        path: [{ node, started_at: '2020-01-01T00:00:00Z', ended_at: '2020-01-01T00:00:01Z', result: 'completed' }],
-        created_at: '2020-01-01T00:00:00Z',
-        updated_at: '2020-01-01T00:00:01Z',
-      };
-      writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
-      // The retired cells are read as nothing; the line reads as archived.
-      const shown = await superworker.ledger.cycles.show('old');
-      expect('status' in shown).toBe(true); // carried as data, never read as a state word
-      expect(shown.nodes).toBeUndefined();
-      const plan = await superworker.conductor.next({ cycle: 'old' });
-      expect(plan.action).toBe('stop_pipeline');
-      if (plan.action === 'stop_pipeline') expect(plan.reason).toContain('archived');
-      // Coloring unfinished work back in is the un-archive here too.
-      const fresh = (await superworker.ledger.dag.add({ title: 'new work' })).id;
-      await superworker.ledger.cycles.attach('old', fresh);
-      const again = await superworker.conductor.next({ cycle: 'old' });
-      expect(again.action).toBe('open_node');
-    } finally {
-      rmSyncOf(root);
-    }
+    const root = roots.make('superworker-drain-states-');
+    const superworker = open(root);
+    await superworker.ledger.init();
+    const node = (await superworker.ledger.dag.add({ title: 'old work' })).id;
+    // The old line really finished its work: the delivery is on the graph too.
+    await superworker.ledger.dag.setStatus(node, 'completed');
+    // The legacy shape: status / tags cells on the record, no `nodes` key, holding empty, path done.
+    const record = {
+      id: 'old',
+      title: 'an old line',
+      status: 'active',
+      tags: ['coding'],
+      holding: [],
+      path: [{ node, started_at: '2020-01-01T00:00:00Z', ended_at: '2020-01-01T00:00:01Z', result: 'completed' }],
+      created_at: '2020-01-01T00:00:00Z',
+      updated_at: '2020-01-01T00:00:01Z',
+    };
+    writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
+    // The retired cells are read as nothing; the line reads as archived.
+    const shown = await superworker.ledger.cycles.show('old');
+    expect('status' in shown).toBe(true); // carried as data, never read as a state word
+    expect(shown.nodes).toBeUndefined();
+    const plan = await superworker.conductor.next({ cycle: 'old' });
+    expect(plan.action).toBe('stop_pipeline');
+    if (plan.action === 'stop_pipeline') expect(plan.reason).toContain('archived');
+    // Coloring unfinished work back in is the un-archive here too.
+    const fresh = (await superworker.ledger.dag.add({ title: 'new work' })).id;
+    await superworker.ledger.cycles.attach('old', fresh);
+    const again = await superworker.conductor.next({ cycle: 'old' });
+    expect(again.action).toBe('open_node');
   });
 
   it('taking the only walked node away clears the step and the milestone with it: "nothing left to archive", never "archived"', async () => {
@@ -410,90 +380,69 @@ describe('the old ledger reads smooth: no nodes key, legacy status and tags', ()
      * too: the line's one evidence of work goes with the node. So a nodes-less line whose whole walk was
      * that node reads as a line with nothing finished to archive afterwards — the deliberate reading,
      * pinned here rather than left to the coincidence of an empty path. */
-    const root = mkdtempOf();
-    try {
-      const superworker = open(root);
-      await superworker.ledger.init();
-      const node = (await superworker.ledger.dag.add({ title: 'the one walked node' })).id;
-      await superworker.ledger.dag.setStatus(node, 'completed');
-      const record = {
-        id: 'walked',
-        title: 'an old line with one step',
-        holding: [],
-        path: [{ node, started_at: '2020-01-01T00:00:00Z', ended_at: '2020-01-01T00:00:01Z', result: 'completed' }],
-        created_at: '2020-01-01T00:00:00Z',
-        updated_at: '2020-01-01T00:00:01Z',
-      };
-      writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
-      const archived = await superworker.conductor.next({ cycle: 'walked' });
-      expect(archived.action).toBe('stop_pipeline');
-      if (archived.action === 'stop_pipeline') expect(archived.reason).toContain('archived');
+    const root = roots.make('superworker-drain-states-');
+    const superworker = open(root);
+    await superworker.ledger.init();
+    const node = (await superworker.ledger.dag.add({ title: 'the one walked node' })).id;
+    await superworker.ledger.dag.setStatus(node, 'completed');
+    const record = {
+      id: 'walked',
+      title: 'an old line with one step',
+      holding: [],
+      path: [{ node, started_at: '2020-01-01T00:00:00Z', ended_at: '2020-01-01T00:00:01Z', result: 'completed' }],
+      created_at: '2020-01-01T00:00:00Z',
+      updated_at: '2020-01-01T00:00:01Z',
+    };
+    writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify({ cycles: [record] }, null, 2), 'utf8');
+    const archived = await superworker.conductor.next({ cycle: 'walked' });
+    expect(archived.action).toBe('stop_pipeline');
+    if (archived.action === 'stop_pipeline') expect(archived.reason).toContain('archived');
 
-      await superworker.ledger.dag.remove(node);
-      expect((await superworker.ledger.cycles.show('walked')).path).toEqual([]);
-      const cleared = await superworker.conductor.next({ cycle: 'walked' });
-      expect(cleared.action).toBe('stop_pipeline');
-      if (cleared.action === 'stop_pipeline') {
-        // Still a stop, but its own: the line no longer carries the milestone.
-        expect(cleared.reason).not.toContain('archived');
-      }
-    } finally {
-      rmSyncOf(root);
+    await superworker.ledger.dag.remove(node);
+    expect((await superworker.ledger.cycles.show('walked')).path).toEqual([]);
+    const cleared = await superworker.conductor.next({ cycle: 'walked' });
+    expect(cleared.action).toBe('stop_pipeline');
+    if (cleared.action === 'stop_pipeline') {
+      // Still a stop, but its own: the line no longer carries the milestone.
+      expect(cleared.reason).not.toContain('archived');
     }
   });
 
   it('a nodes-less line with an unfinished walk does not read as archived, and an empty fresh line reads idle', async () => {
-    const root = mkdtempOf();
-    try {
-      const superworker = open(root);
-      await superworker.ledger.init();
-      const node = (await superworker.ledger.dag.add({ title: 'unfinished work' })).id;
-      const record = {
-        id: 'mid',
-        title: 'a mid line',
-        status: 'active',
-        holding: [],
-        path: [{ node, started_at: '2020-01-01T00:00:00Z', ended_at: '2020-01-01T00:00:01Z', result: 'failed' }],
-        created_at: '2020-01-01T00:00:00Z',
-        updated_at: '2020-01-01T00:00:01Z',
-      };
-      const fresh = {
-        id: 'brand-new',
-        title: 'a fresh line',
-        status: 'active',
-        holding: [],
-        path: [],
-        created_at: '2026-01-01T00:00:00Z',
-        updated_at: '2026-01-01T00:00:00Z',
-      };
-      writeFileSync(
-        join(root, '.superworker', 'state.json'),
-        JSON.stringify({ cycles: [record, fresh] }, null, 2),
-        'utf8',
-      );
-      // The failed walk is not a delivery: the line is not archived (it is parked on its shelved
-      // stop), and the fresh line with nothing colored and nothing walked is idle, not archived.
-      const planMid = await superworker.conductor.next({ cycle: 'mid' });
-      if (planMid.action === 'stop_pipeline') expect(planMid.reason).not.toContain('archived');
-      else expect(planMid.action).toBe('stop_pipeline');
-      const planFresh = await superworker.conductor.next({ cycle: 'brand-new' });
-      expect(planFresh.action).toBe('stop_pipeline');
-      if (planFresh.action === 'stop_pipeline') expect(planFresh.reason).not.toContain('archived');
-    } finally {
-      rmSyncOf(root);
-    }
+    const root = roots.make('superworker-drain-states-');
+    const superworker = open(root);
+    await superworker.ledger.init();
+    const node = (await superworker.ledger.dag.add({ title: 'unfinished work' })).id;
+    const record = {
+      id: 'mid',
+      title: 'a mid line',
+      status: 'active',
+      holding: [],
+      path: [{ node, started_at: '2020-01-01T00:00:00Z', ended_at: '2020-01-01T00:00:01Z', result: 'failed' }],
+      created_at: '2020-01-01T00:00:00Z',
+      updated_at: '2020-01-01T00:00:01Z',
+    };
+    const fresh = {
+      id: 'brand-new',
+      title: 'a fresh line',
+      status: 'active',
+      holding: [],
+      path: [],
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    };
+    writeFileSync(
+      join(root, '.superworker', 'state.json'),
+      JSON.stringify({ cycles: [record, fresh] }, null, 2),
+      'utf8',
+    );
+    // The failed walk is not a delivery: the line is not archived (it is parked on its shelved
+    // stop), and the fresh line with nothing colored and nothing walked is idle, not archived.
+    const planMid = await superworker.conductor.next({ cycle: 'mid' });
+    if (planMid.action === 'stop_pipeline') expect(planMid.reason).not.toContain('archived');
+    else expect(planMid.action).toBe('stop_pipeline');
+    const planFresh = await superworker.conductor.next({ cycle: 'brand-new' });
+    expect(planFresh.action).toBe('stop_pipeline');
+    if (planFresh.action === 'stop_pipeline') expect(planFresh.reason).not.toContain('archived');
   });
 });
-
-// ── the tiny helpers for the plain-root tests ────────────────────────────────
-
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-
-function mkdtempOf(): string {
-  return mkdtempSync(join(tmpdir(), 'superworker-drain-states-'));
-}
-
-function rmSyncOf(root: string): void {
-  rmSync(root, { recursive: true, force: true });
-}

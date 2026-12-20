@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -6,6 +6,8 @@ import { open } from '../src/open';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
+import { makeTempRoots } from './helpers/temp-roots';
+import { idOn } from './helpers/words';
 
 /**
  * `config describe`: the zero-leak default listing (dormant knobs out, top switches in), the named
@@ -20,7 +22,7 @@ const SHIPPED = fileURLToPath(new URL('../plugins', import.meta.url));
 /** The shipped set this suite installs: the kit and its children, plus the pipeline text carrier. */
 const KIT = ['code', 'pipeline', 'file-split', 'issue', 'test-audit'] as const;
 
-let roots: string[] = [];
+const roots = makeTempRoots();
 
 /** The pristine template, built once for the whole file: one init-ed project carrying the shipped kit (`makePristineRig`). */
 let template: PristineRig;
@@ -40,7 +42,7 @@ afterAll(() => {
 });
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  roots.cleanup();
 });
 
 /**
@@ -50,7 +52,7 @@ afterEach(() => {
  */
 async function kitProject(ownPlugins = false): Promise<{ root: string; home: string }> {
   const root = template.fresh('superworker-config-describe-', { plugins: ownPlugins });
-  roots.push(root);
+  roots.keep(root);
   const home = join(root, '_home');
   mkdirSync(home, { recursive: true });
   return { root, home };
@@ -261,7 +263,7 @@ describe('naming keys: the batch, the refusal and the inactive marks', () => {
     expect((await answer(['cycle', 'create', 'c1'], io(root, home))).code).toBe(0);
     const node = await answer(['dag', 'add', 'a node', '--cycle', 'c1'], io(root, home));
     expect(node.code, node.stderr).toBe(0);
-    const id = /^Node created: (\S+)/u.exec(node.stdout ?? '')![1]!;
+    const id = idOn(node.stdout ?? '');
     // The node's run sees the wide layers too, so its own scope answers those names — the values a
     // conductor needs before it can dispatch anything.
     for (const key of ['max_agents', 'worktree_mode', 'code', 'node_review_rounds', 'starter_preset']) {

@@ -2,9 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { open, type Superworker } from '../../src/open';
+import { isLedgerInitialized, type LedgerInitOptions } from '../../src/initledger';
 import { crossesLine, maintenanceSpecText } from '../../src/plugins/context';
 import { pluginBase } from '../../src/plugins/base';
-import { projectRootOf } from '../../src/paths';
+import { projectRootOf, recordPaths } from '../../src/paths';
 import type { PluginContext, PluginMaintenanceWords } from '../../src/plugins/types';
 
 /**
@@ -155,6 +156,71 @@ export function makeLab(prefix: string): PluginLab {
     },
   };
   return lab;
+}
+
+/**
+ * The ticketed-line stage, shared by the suites that open with "init → the node(s) on the graph →
+ * the line takes its work → the completed verdict on disk": one node per title is added, the line
+ * takes the first one, and a completed handoff ticket is filed for it when `ticket` names a
+ * verdict. Records that already stand (a pristine copy) are recognised and init is skipped. How the
+ * line takes the work: `staged` writes the claim as a record (the stage's `cycle`), `held` claims
+ * through the cycles verbs, `started` colors and pins in one `start`. The ids come back; everything
+ * beyond the combination (edges between the nodes, a prepare before the ticket) stays the caller's.
+ */
+export interface TicketedStage {
+  /** The record handle the scene works through (a lab's `superworker`, or one opened on a plain root). */
+  readonly superworker: Superworker;
+  /** The staged-claim writer (a lab's `cycle`); only the `staged` claim asks for it. */
+  cycle?(id: string, holding: readonly string[], extra?: readonly string[] | CycleStageOptions): void;
+}
+
+export interface StageTicketedLineOptions {
+  /** The line id (default `c1`). */
+  readonly cycle?: string;
+  /** The node titles, in add order (default one node, `held node`). */
+  readonly titles?: readonly string[];
+  /** Hand `init` these options (a preset the scene needs); the init itself is skipped when the records already stand. */
+  readonly init?: LedgerInitOptions;
+  /** How the line takes its work (default `staged`). */
+  readonly claim?: 'staged' | 'held' | 'started';
+  /** The staged claim's extra cells, built once the ids are known (`staged` claim only). */
+  readonly staged?: (ids: readonly string[]) => CycleStageOptions;
+  /** The completed verdict's summary, filed for the first node once the line takes it (default: nothing is filed). */
+  readonly ticket?: string;
+}
+
+export interface StagedTicketedLine {
+  /** The line id, as staged. */
+  readonly cycle: string;
+  /** The added nodes' ids, in add order. */
+  readonly ids: string[];
+}
+
+export async function stageTicketedLine(
+  stage: TicketedStage,
+  options: StageTicketedLineOptions = {},
+): Promise<StagedTicketedLine> {
+  const cycle = options.cycle ?? 'c1';
+  const titles = options.titles ?? ['held node'];
+  const { superworker } = stage;
+  if (!isLedgerInitialized(recordPaths(superworker.root))) {
+    await superworker.ledger.init(options.init);
+  }
+  const ids: string[] = [];
+  for (const title of titles) ids.push((await superworker.ledger.dag.add({ title })).id);
+  const claim = options.claim ?? 'staged';
+  if (claim === 'staged') {
+    stage.cycle!(cycle, [ids[0]!], options.staged?.(ids));
+  } else if (claim === 'held') {
+    await superworker.ledger.cycles.create({ id: cycle });
+    await superworker.ledger.cycles.hold(cycle, ids[0]!);
+  } else {
+    await superworker.ledger.cycles.start({ id: cycle, nodes: [ids[0]!] });
+  }
+  if (options.ticket !== undefined) {
+    await superworker.conductor.handoff({ cycle, node: ids[0]!, status: 'completed', summary: options.ticket });
+  }
+  return { cycle, ids };
 }
 
 /** A valid close-time insert declaration (tests overwrite cells as they need). */

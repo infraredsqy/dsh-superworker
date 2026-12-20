@@ -1,19 +1,13 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { isRecordError } from '../src/errors';
+import { afterEach, describe, expect, it } from 'vitest';
 import { open } from '../src/open';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
+import { expectRecordUnchanged, nodeDirs, recordBytes } from './helpers/record-tree';
+import { expectRefused } from './helpers/rejection';
+import { makeTempRoots } from './helpers/temp-roots';
+import { expectOkCall as call, idOn, makeWordsProject } from './helpers/words';
 
 /**
  * Batch node-layer `config` in `dag add --from-file` and `dag split --from-file`:
@@ -23,43 +17,19 @@ import type { WordsIO } from '../src/words/types';
  *   with whole-batch rollback (zero residue on disk).
  */
 
-const dirs: string[] = [];
+const roots = makeTempRoots();
 
 function makeProject(pluginsDir?: string, disabledPlugins?: readonly string[]): { root: string; io: WordsIO } {
-  const root = mkdtempSync(join(tmpdir(), 'superworker-batch-config-'));
-  dirs.push(root);
-  const io: WordsIO = {
-    root,
-    homeDir: join(root, '.home'),
+  const { root, io } = makeWordsProject('superworker-batch-config-', {
     ...(pluginsDir === undefined ? {} : { pluginsDir }),
     ...(disabledPlugins === undefined ? {} : { disabledPlugins }),
-  };
+  });
+  roots.keep(root);
   return { root, io };
 }
 
-function idOn(line: string): string {
-  const match = line.match(/^Node created: (\S+)/u);
-  if (match === null) throw new Error(`expected Node created line, got: ${line}`);
-  return match[1]!;
-}
-
-async function call(io: WordsIO, argv: readonly string[]): Promise<string> {
-  const res = await answer(argv, io);
-  expect(res.code, `command ${argv.join(' ')} failed: ${res.stderr}`).toBe(0);
-  return res.stdout;
-}
-
-function nodeDirsOf(root: string): string[] {
-  const dir = join(root, '.superworker', 'nodes');
-  return existsSync(dir) ? readdirSync(dir).sort() : [];
-}
-
-beforeEach(() => {
-  dirs.length = 0;
-});
-
 afterEach(() => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  roots.cleanup();
 });
 
 describe('dag add --from-file with config', () => {
@@ -167,22 +137,24 @@ describe('dag add --from-file with config', () => {
 
     // Disabled plugin: rejected with unknown_key (exit 2) and zero new node dirs.
     const disabledIo: WordsIO = { ...io, disabledPlugins: ['custom-knob'] };
-    const before = readFileSync(join(root, '.superworker', 'ideas.json'));
-    const dirsBefore = nodeDirsOf(root);
+    const ideasPath = join(root, '.superworker', 'ideas.json');
+    const before = recordBytes(ideasPath);
+    const dirsBefore = nodeDirs(root);
 
     const refused = await answer(['dag', 'add', '--from-file', batchFile], disabledIo);
     expect(refused.code).toBe(2);
     expect(refused.stderr).toContain('unknown key "custom_retries"');
-    expect(readFileSync(join(root, '.superworker', 'ideas.json')).equals(before)).toBe(true);
-    expect(nodeDirsOf(root)).toEqual(dirsBefore);
+    expectRecordUnchanged(ideasPath, before);
+    expect(nodeDirs(root)).toEqual(dirsBefore);
   });
 
   it('rejects unknown top-level fields, non-object config, unknown config keys, non-node-layer keys, and invalid values with zero residue', async () => {
     const { root, io } = makeProject();
     await call(io, ['init']);
     const existing = idOn((await call(io, ['dag', 'add', 'existing node'])).trim().split('\n')[0]!);
-    const ideasBefore = readFileSync(join(root, '.superworker', 'ideas.json'));
-    const dirsBefore = nodeDirsOf(root);
+    const ideasPath = join(root, '.superworker', 'ideas.json');
+    const ideasBefore = recordBytes(ideasPath);
+    const dirsBefore = nodeDirs(root);
 
     const badPayloads: Array<{ label: string; rows: unknown[]; expectMsg: RegExp; expectCode: number }> = [
       {
@@ -232,8 +204,8 @@ describe('dag add --from-file with config', () => {
       const refused = await answer(['dag', 'add', '--from-file', batchFile], io);
       expect(refused.code, `${label}: expected exit ${expectCode}`).toBe(expectCode);
       expect(refused.stderr, label).toMatch(expectMsg);
-      expect(readFileSync(join(root, '.superworker', 'ideas.json')).equals(ideasBefore), label).toBe(true);
-      expect(nodeDirsOf(root), label).toEqual(dirsBefore);
+      expectRecordUnchanged(ideasPath, ideasBefore);
+      expect(nodeDirs(root), label).toEqual(dirsBefore);
       expect(dirsBefore).toEqual([existing]);
     }
   });
@@ -243,8 +215,9 @@ describe('dag add --from-file with config', () => {
     await call(io, ['init']);
     const superworker = open(root);
     const existing = await superworker.ledger.dag.add({ title: 'existing' });
-    const ideasBefore = readFileSync(join(root, '.superworker', 'ideas.json'));
-    const dirsBefore = nodeDirsOf(root);
+    const ideasPath = join(root, '.superworker', 'ideas.json');
+    const ideasBefore = recordBytes(ideasPath);
+    const dirsBefore = nodeDirs(root);
 
     // Passing a non-existent cycle id with valid configs must refuse before/without leaving node dirs.
     await expect(
@@ -257,8 +230,8 @@ describe('dag add --from-file with config', () => {
       ),
     ).rejects.toThrow(/cycle "missing-cycle" not found/);
 
-    expect(readFileSync(join(root, '.superworker', 'ideas.json')).equals(ideasBefore)).toBe(true);
-    expect(nodeDirsOf(root)).toEqual([existing.id]);
+    expectRecordUnchanged(ideasPath, ideasBefore);
+    expect(nodeDirs(root)).toEqual([existing.id]);
     expect(dirsBefore).toEqual([existing.id]);
     // Smoke-check `io` still works cleanly after rollback.
     expect(await call(io, ['dag', 'list'])).toContain('existing');
@@ -268,19 +241,16 @@ describe('dag add --from-file with config', () => {
     const { root, io } = makeProject();
     await call(io, ['init']);
     const superworker = open(root);
-    let caught: unknown;
-    try {
-      await superworker.ledger.dag.addMany([{ title: 'bad config row', config: { no_such_knob: 1 } }]);
-    } catch (error) {
-      caught = error;
-    }
-    expect(isRecordError(caught, 'unknown_key')).toBe(true);
+    const refusal = await expectRefused(
+      superworker.ledger.dag.addMany([{ title: 'bad config row', config: { no_such_knob: 1 } }]),
+      'unknown_key',
+    );
     // The sentence still names the row; the location is the file the entries are bound for —
     // this row's node config — and never the project layer's config.json.
-    expect((caught as Error).message).toContain('row 1: unknown key "no_such_knob"');
-    expect((caught as { path: string }).path).not.toBe(join(root, '.superworker', 'config.json'));
-    expect((caught as { path: string }).path).toContain(join('.superworker', 'nodes'));
-    expect((caught as { path: string }).path.endsWith('config.json')).toBe(true);
+    expect(refusal.message).toContain('row 1: unknown key "no_such_knob"');
+    expect(refusal.path).not.toBe(join(root, '.superworker', 'config.json'));
+    expect(refusal.path).toContain(join('.superworker', 'nodes'));
+    expect(refusal.path.endsWith('config.json')).toBe(true);
   });
 });
 
@@ -298,14 +268,15 @@ describe('dag split --from-file with config', () => {
         { ref: 'b', title: 'bad part', depends_on: ['a'], config: { parallel: 3 } },
       ]),
     );
-    const ideasBefore = readFileSync(join(root, '.superworker', 'ideas.json'));
-    const dirsBefore = nodeDirsOf(root);
+    const ideasPath = join(root, '.superworker', 'ideas.json');
+    const ideasBefore = recordBytes(ideasPath);
+    const dirsBefore = nodeDirs(root);
 
     const refused = await answer(['dag', 'split', target, '--from-file', badFile], io);
     expect(refused.code).toBe(2);
     expect(refused.stderr).toContain('row 2: parallel does not take the node layer');
-    expect(readFileSync(join(root, '.superworker', 'ideas.json')).equals(ideasBefore)).toBe(true);
-    expect(nodeDirsOf(root)).toEqual(dirsBefore);
+    expectRecordUnchanged(ideasPath, ideasBefore);
+    expect(nodeDirs(root)).toEqual(dirsBefore);
 
     const goodFile = join(root, 'good-split.json');
     writeFileSync(

@@ -1,20 +1,18 @@
-import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { isLedgerInitialized } from '../src/initledger';
+import { isLedgerInitialized, LAYOUT_FILE_NAMES } from '../src/initledger';
 import { open } from '../src/open';
 import { recordPaths } from '../src/paths';
+import { hashDirectory } from './helpers/hash-dir.ts';
 
 /**
  * init without git: the bottom line, and the degraded attachments.
@@ -53,8 +51,6 @@ const GITATTRIBUTES = [
   '',
 ].join('\n');
 
-const LAYOUT_FILES = ['.gitignore', '.gitattributes', 'AGENTS.md', 'config.json'];
-
 /**
  * The document a fresh (or force-reset) config.json lands with under the factory starter preset
  * (`general`): the preset's three fields, the record writers' byte rule (two-space JSON, LF, no
@@ -88,7 +84,7 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
   it('the four layout files land, LF on every platform, and no repository of .superworker is created', async () => {
     const superworker = open(root);
     const report = await superworker.ledger.init({ homeDir: home });
-    expect(report.written).toEqual(LAYOUT_FILES);
+    expect(report.written).toEqual(LAYOUT_FILE_NAMES);
     expect(readFileSync(join(root, '.superworker', '.gitignore'), 'utf8')).toBe(GITIGNORE);
     expect(readFileSync(join(root, '.superworker', '.gitattributes'), 'utf8')).toBe(GITATTRIBUTES);
     // The starter preset's fields land explicitly into the fresh config.json — the project is
@@ -97,7 +93,7 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
     expect(report.preset).toEqual({ name: 'general', applied: 'written' });
     expect(readFileSync(join(root, '.superworker', 'config.json'), 'utf8')).toBe(GENERAL_PRESET_CONFIG);
     expect(readFileSync(join(root, '.superworker', 'AGENTS.md'), 'utf8')).toContain('# .superworker usage note');
-    for (const name of LAYOUT_FILES) {
+    for (const name of LAYOUT_FILE_NAMES) {
       expect(readFileSync(join(root, '.superworker', name), 'utf8'), name).not.toContain('\r\n');
     }
     expect(existsSync(join(root, '.superworker', '.git'))).toBe(false);
@@ -140,7 +136,7 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
     expect(report.exclude).toBe('skipped-not-a-checkout');
     expect(report.mergeDriver).toBe('skipped-no-config');
     expect(report.ownRepo).toBe('skipped-no-git');
-    expect(report.written).toEqual(LAYOUT_FILES);
+    expect(report.written).toEqual(LAYOUT_FILE_NAMES);
     expect(readFileSync(join(gitDir, 'HEAD'), 'utf8')).toBe(headBefore);
     // No runner means no `git init .superworker` either: the repository stays a reading and an advice.
     expect(existsSync(join(root, '.superworker', '.git'))).toBe(false);
@@ -158,7 +154,7 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
     expect(report.exclude).toBe('skipped-not-a-checkout');
     expect(report.mergeDriver).toBe('skipped-no-config');
     expect(report.ownRepo).toBe('skipped-no-git');
-    expect(report.written).toEqual(LAYOUT_FILES);
+    expect(report.written).toEqual(LAYOUT_FILE_NAMES);
     expect(readFileSync(join(root, '.git'), 'utf8')).toBe(pointer);
     expect(existsSync(join(root, '.superworker', '.git'))).toBe(false);
   });
@@ -166,10 +162,10 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
   it('idempotent: a second run writes nothing at all and changes no byte', async () => {
     const superworker = open(root);
     await superworker.ledger.init();
-    const before = hashTree(join(root, '.superworker'));
+    const before = hashDirectory(join(root, '.superworker'), { whole: true });
     const second = await superworker.ledger.init();
     expect(second.written).toEqual([]);
-    expect(hashTree(join(root, '.superworker'))).toBe(before);
+    expect(hashDirectory(join(root, '.superworker'), { whole: true })).toBe(before);
   });
 
   it('nothing to land: a run with config.json in place takes no lock and answers at once', async () => {
@@ -256,25 +252,8 @@ describe('ledger.init: the bottom line holds in an environment without git', () 
     expect(readFileSync(join(recordDir, 'config.json'), 'utf8')).toBe(GENERAL_PRESET_CONFIG);
     expect(forced.written).toEqual(['config.json']);
     expect(forced.preset).toEqual({ name: 'general', applied: 'written' });
-    const before = hashTree(recordDir);
+    const before = hashDirectory(recordDir, { whole: true });
     await superworker.ledger.init({ force: true, homeDir: home });
-    expect(hashTree(recordDir)).toBe(before);
+    expect(hashDirectory(recordDir, { whole: true })).toBe(before);
   });
 });
-
-/** Whole-tree sha256 over relative path + content in sequence; the byte-level idempotency measure. */
-function hashTree(dir: string): string {
-  const hash = createHash('sha256');
-  const walk = (current: string, prefix: string): void => {
-    for (const name of readdirSync(current).sort()) {
-      const full = join(current, name);
-      if (statSync(full).isDirectory()) walk(full, `${prefix}${name}/`);
-      else {
-        hash.update(`${prefix}${name}\n`);
-        hash.update(readFileSync(full));
-      }
-    }
-  };
-  walk(dir, '');
-  return hash.digest('hex');
-}

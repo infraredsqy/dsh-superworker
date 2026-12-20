@@ -1,12 +1,14 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createConductorNamespace } from '../src/conductor';
 import { SimulatedExecutor } from '../src/executor';
 import { answer } from '../src/words/router';
 import type { WordsIO } from '../src/words/types';
-import { closeInsertDecl, dispatchBlockDecl, makeLab } from './helpers/plugin-lab';
+import { closeInsertDecl, dispatchBlockDecl, makeLab, stageTicketedLine } from './helpers/plugin-lab';
+import { expectRecordUnchanged, recordBytes } from './helpers/record-tree';
+import { makeTempRoots } from './helpers/temp-roots';
+import { expectOkCall as call, makeWordsProject } from './helpers/words';
 
 /**
  * The rehearsal: `--dry-run` on the two words whose effect leaves the records (`settle`, `dispatch`),
@@ -17,26 +19,16 @@ import { closeInsertDecl, dispatchBlockDecl, makeLab } from './helpers/plugin-la
  * with the same non-zero code.
  */
 
-const dirs: string[] = [];
-const labs: Array<{ cleanup(): void }> = [];
+const roots = makeTempRoots();
 
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-  for (const lab of labs.splice(0)) lab.cleanup();
+  roots.cleanup();
 });
 
 function project(): { root: string; io: WordsIO; executor: SimulatedExecutor } {
-  const root = mkdtempSync(join(tmpdir(), 'superworker-dry-run-'));
-  dirs.push(root);
   const executor = new SimulatedExecutor();
-  const io: WordsIO = { root, homeDir: join(root, '_home'), executor, openerAvailable: true };
+  const { root, io } = makeWordsProject('superworker-dry-run-', { executor, openerAvailable: true });
   return { root, io, executor };
-}
-
-async function call(io: WordsIO, argv: readonly string[]): Promise<string> {
-  const result = await answer(argv, io);
-  expect(result.code, `${argv.join(' ')} answered ${result.code}: ${result.stderr}`).toBe(0);
-  return result.stdout;
 }
 
 /** A line holding one of two ready nodes, with the layout in place; the held node's id comes back. */
@@ -50,10 +42,6 @@ async function station(io: WordsIO): Promise<string> {
   return ids[0]!;
 }
 
-function record(root: string, name: string): Buffer {
-  return readFileSync(join(root, '.superworker', name));
-}
-
 /** The ids on the graph, in on-disk order. */
 function graphIds(root: string): string[] {
   return Object.keys(JSON.parse(readFileSync(join(root, '.superworker', 'ideas.json'), 'utf8')).nodes);
@@ -64,8 +52,9 @@ describe('settle --dry-run: the same gates and criteria, not one byte written', 
     const { root, io } = project();
     const node = await station(io);
     await call(io, ['handoff', 'c1', node, 'completed', '-s', 'done']);
-    const state = record(root, 'state.json');
-    const ideas = record(root, 'ideas.json');
+    const statePath = join(root, '.superworker', 'state.json');
+    const ideasPath = join(root, '.superworker', 'ideas.json');
+    const before = [recordBytes(statePath), recordBytes(ideasPath)];
 
     const preview = JSON.parse(await call(io, ['settle', node, '--cycle', 'c1', '--dry-run', '--json']));
     expect(preview.action).toBe('settle');
@@ -74,8 +63,7 @@ describe('settle --dry-run: the same gates and criteria, not one byte written', 
     expect(preview.graph).toBe('completed');
     // The close would open one slot, and the head of that list is the seam's target.
     expect(preview.target).toBe(graphIds(root).find((id) => id !== node));
-    expect(record(root, 'state.json').equals(state)).toBe(true);
-    expect(record(root, 'ideas.json').equals(ideas)).toBe(true);
+    expectRecordUnchanged([statePath, ideasPath], before);
     expect(existsSync(join(root, '.superworker', 'meta', 'launch', 'c1'))).toBe(false);
 
     // The rehearsal claimed nothing and parked nothing: the real settle lands exactly one step.
@@ -89,11 +77,12 @@ describe('settle --dry-run: the same gates and criteria, not one byte written', 
     const { root, io } = project();
     const node = await station(io);
     await call(io, ['cycle', 'retry', 'c1', node]); // a pending ticket, no verdict
-    const state = record(root, 'state.json');
+    const statePath = join(root, '.superworker', 'state.json');
+    const before = recordBytes(statePath);
     const refused = await answer(['settle', node, '--cycle', 'c1', '--dry-run'], io);
     expect(refused.code).toBe(2);
     expect(refused.stderr).toContain('has not handed in a verdict yet');
-    expect(record(root, 'state.json').equals(state)).toBe(true);
+    expectRecordUnchanged(statePath, before);
   });
 });
 
@@ -102,7 +91,8 @@ describe('dispatch --dry-run: the same gates, no session and no claim', () => {
     const { root, io } = project();
     const node = await station(io);
     const closed: WordsIO = { ...io, openerAvailable: false };
-    const state = record(root, 'state.json');
+    const statePath = join(root, '.superworker', 'state.json');
+    const before = recordBytes(statePath);
 
     const text = await call(closed, ['dispatch', 'c1', '--dry-run']);
     expect(text).toContain('dry run: nothing was opened, nothing was written');
@@ -114,7 +104,7 @@ describe('dispatch --dry-run: the same gates, no session and no claim', () => {
     expect(preview.dry_run).toBe(true);
     expect(preview.nodes).toEqual([node]);
     expect(preview.cells[0].material).toBe('to_land');
-    expect(record(root, 'state.json').equals(state)).toBe(true);
+    expectRecordUnchanged(statePath, before);
     // Not one byte of the material landed, and no claim either: the cell is still dispatchable.
     expect(existsSync(join(root, '.superworker', 'meta', 'launch', 'c1', node, 'prompt.txt'))).toBe(false);
     expect(existsSync(join(root, '.superworker', 'meta', 'launch', 'c1', node, 'started'))).toBe(false);
@@ -130,12 +120,9 @@ describe('the plugin obligation: a timing owes its rehearsal', () => {
   /** A lab plus one line holding a node that has already handed in a ticket. */
   async function settledScene() {
     const lab = makeLab('superworker-dry-run-plugin-');
-    labs.push(lab);
-    await lab.superworker.ledger.init();
-    const node = await lab.superworker.ledger.dag.add({ title: 'the node in hand' });
-    lab.cycle('c1', [node.id]);
+    roots.keep(lab.root);
+    const node = (await stageTicketedLine(lab, { title: 'the node in hand', ticket: 'done' })).ids[0]!;
     const conductor = createConductorNamespace(lab.root, new SimulatedExecutor(), { homeDir: lab.home });
-    await conductor.handoff({ cycle: 'c1', node: node.id, status: 'completed', summary: 'done' });
     return { lab, node, conductor };
   }
 
@@ -144,13 +131,13 @@ describe('the plugin obligation: a timing owes its rehearsal', () => {
     lab.plugin('plain', closeInsertDecl(), {
       'impl.mjs': 'export function offer() { return { title: "x", spec_of: () => "s" }; }\n',
     });
-    const state = readFileSync(join(lab.root, '.superworker', 'state.json'));
-    const ideas = readFileSync(join(lab.root, '.superworker', 'ideas.json'));
-    const preview = await conductor.settlePreview({ cycle: 'c1', node: node.id });
+    const statePath = join(lab.root, '.superworker', 'state.json');
+    const ideasPath = join(lab.root, '.superworker', 'ideas.json');
+    const before = [recordBytes(statePath), recordBytes(ideasPath)];
+    const preview = await conductor.settlePreview({ cycle: 'c1', node });
     expect(preview.seam).toEqual([]);
     expect(preview.warnings.join('\n')).toContain('has no offer_preview()');
-    expect(readFileSync(join(lab.root, '.superworker', 'state.json')).equals(state)).toBe(true);
-    expect(readFileSync(join(lab.root, '.superworker', 'ideas.json')).equals(ideas)).toBe(true);
+    expectRecordUnchanged([statePath, ideasPath], before);
   });
 
   it('the preview is what the seam reports; the real door is not asked during a rehearsal', async () => {
@@ -161,7 +148,7 @@ describe('the plugin obligation: a timing owes its rehearsal', () => {
         'export function offer_preview() { return { title: "the previewed one", spec_of: () => "s", why: "because" }; }',
       ].join('\n'),
     });
-    const preview = await conductor.settlePreview({ cycle: 'c1', node: node.id });
+    const preview = await conductor.settlePreview({ cycle: 'c1', node });
     expect(preview.seam.map((offer) => offer.title)).toEqual(['the previewed one']);
     expect(preview.warnings).toEqual([]);
     // Nothing was inserted: the graph is still the one node the scene started with.
@@ -170,15 +157,13 @@ describe('the plugin obligation: a timing owes its rehearsal', () => {
 
   it('a dispatch-time gate is rehearsed the same way: the block is reported, not thrown', async () => {
     const lab = makeLab('superworker-dry-run-gate-');
-    labs.push(lab);
-    await lab.superworker.ledger.init();
-    const node = await lab.superworker.ledger.dag.add({ title: 'the cell' });
-    lab.cycle('c1', [node.id]);
+    roots.keep(lab.root);
+    const node = (await stageTicketedLine(lab, { title: 'the cell' })).ids[0]!;
     const conductor = createConductorNamespace(lab.root, new SimulatedExecutor(), { homeDir: lab.home });
     lab.plugin('gate', dispatchBlockDecl(), {
       'impl.mjs': 'export function check() { return "blocked for real"; }\n',
     });
-    const withoutPreview = await conductor.dispatchPreview({ cycle: 'c1', node: node.id });
+    const withoutPreview = await conductor.dispatchPreview({ cycle: 'c1', node });
     expect(withoutPreview.blocked).toEqual([]);
     expect(withoutPreview.warnings.join('\n')).toContain('has no check_preview()');
 
@@ -188,7 +173,7 @@ describe('the plugin obligation: a timing owes its rehearsal', () => {
         'export function check_preview() { return "would be blocked: the gate is armed"; }',
       ].join('\n'),
     });
-    const previewed = await conductor.dispatchPreview({ cycle: 'c1', node: node.id });
+    const previewed = await conductor.dispatchPreview({ cycle: 'c1', node });
     expect(previewed.blocked).toEqual(['would be blocked: the gate is armed']);
   });
 

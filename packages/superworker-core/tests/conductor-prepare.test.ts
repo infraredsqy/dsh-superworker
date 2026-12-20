@@ -1,5 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,6 +8,9 @@ import { main as instruction } from '../plugins/instruction/tools/commands.mjs';
 import { pluginBase } from '../src/plugins/base';
 import { projectRootOf } from '../src/words/out';
 import { hashDirectory } from './helpers/hash-dir.ts';
+import { walkTree } from './helpers/record-tree';
+import { stageTicketedLine } from './helpers/plugin-lab';
+import { makeTempRoots } from './helpers/temp-roots';
 
 /** The shipped plugin set: the run doc's `test_tier` reading is a code-kit knob (the kit declares it). */
 const SHIPPED = fileURLToPath(new URL('../plugins', import.meta.url));
@@ -23,39 +25,29 @@ const SHIPPED = fileURLToPath(new URL('../plugins', import.meta.url));
  * dispatch" gate, and the spot-name refusals.
  */
 
-const roots: string[] = [];
+const roots = makeTempRoots();
 
 function freshRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), 'superworker-prepare-'));
-  roots.push(root);
-  return root;
+  return roots.make('superworker-prepare-');
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  roots.cleanup();
 });
 
 /** Stage a scene that can be dispatched: init → one active cycle → one pinned node. */
 async function stageDispatchable(root: string): Promise<{ superworker: ReturnType<typeof open>; node: { id: string } }> {
   const superworker = open(root);
-  await superworker.ledger.init({ preset: 'code' });
-  const node = await superworker.ledger.dag.add({ title: 'prepare the round' });
-  await superworker.ledger.cycles.create({ id: 'c1' });
-  await superworker.ledger.cycles.hold('c1', node.id);
-  return { superworker, node };
+  const node = (await stageTicketedLine({ superworker }, { init: { preset: 'code' }, claim: 'held', title: 'prepare the round' })).ids[0]!;
+  return { superworker, node: { id: node } };
 }
 
 /** The file list relative to the project root (forward slashes, sorted). */
 function walkRel(root: string): string[] {
   const out: string[] = [];
-  const walk = (current: string, prefix: string) => {
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-      if (statSync(join(current, entry.name)).isDirectory()) walk(join(current, entry.name), rel);
-      else out.push(rel);
-    }
-  };
-  walk(root, '');
+  walkTree(root, (entry) => {
+    if (!entry.directory) out.push(entry.rel);
+  });
   return out.sort();
 }
 

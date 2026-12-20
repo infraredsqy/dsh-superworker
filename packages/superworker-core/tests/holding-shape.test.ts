@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { open } from '../src/open';
 import type { CycleRecord, NodeRecord } from '../src/types';
+import { makeTempRoots } from './helpers/temp-roots';
 
 /**
  * The old on-disk shape of "who the line is holding": a bare id string where the canonical shape is
@@ -17,10 +17,10 @@ import type { CycleRecord, NodeRecord } from '../src/types';
  * claim in the old shape is named there too.
  */
 
-const roots: string[] = [];
+const roots = makeTempRoots();
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  roots.cleanup();
 });
 
 /** One record in the old shape: the on-disk table an earlier release left, the claim written as bare ids. */
@@ -37,8 +37,7 @@ function oldShapeCycle(holding: string[]): CycleRecord {
 }
 
 async function stage(holding: string[]): Promise<{ root: string; node: string }> {
-  const root = mkdtempSync(join(tmpdir(), 'superworker-holding-shape-'));
-  roots.push(root);
+  const root = roots.make('superworker-holding-shape-');
   const superworker = open(root);
   await superworker.ledger.init();
   const node = (await superworker.ledger.dag.add({ title: 'held in the old shape' })).id;

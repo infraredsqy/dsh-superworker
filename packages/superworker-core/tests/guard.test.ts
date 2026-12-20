@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { walkTree } from './helpers/record-tree';
 
 /**
  * Source guard: the engine's purity boundary.
@@ -24,11 +25,9 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 function listFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
   const out: string[] = [];
-  for (const name of readdirSync(dir)) {
-    const full = join(dir, name);
-    if (statSync(full).isDirectory()) out.push(...listFiles(full));
-    else out.push(full);
-  }
+  walkTree(dir, (entry) => {
+    if (!entry.directory) out.push(entry.full);
+  });
   return out;
 }
 
