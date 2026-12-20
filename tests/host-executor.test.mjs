@@ -19,7 +19,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { executorOf, openConsultSession, openConductSession, openNodeSession, openRouteSession, openUnassignedSession } from '../src/host/executor.ts'
@@ -30,7 +30,10 @@ import { PANEL_PREF_DEFAULTS } from '../src/host/settings-fields.ts'
 import { PROVIDER_NAME, listSkillsAt } from '../src/host/skills/provider.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { fakeAgents } from './helpers/agents-registry.mjs'
+import { aliasOf } from './helpers/disk-port.mjs'
 import { pinHome } from './helpers/env.mjs'
+import { PLAN_PROMPT, PLAN_PROMPT_LINE, noteOnDisk, promptPath } from './helpers/record-layout.mjs'
+import { sharedOnce, tempRoot } from './helpers/stage.mjs'
 import { defer, until, flush, drainFor } from './helpers/wait.mjs'
 import { SLOW } from './helpers/slow.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
@@ -42,13 +45,9 @@ import { fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
 const pinned = pinHome(undefined, 'superworker-executor-home-')
 test.after(pinned.restore)
 
-/** One cell's plan line, the way the dispatch preparation writes it: one line, nothing after it. */
-const PROMPT_LINE = '/sw-conduct n1 [pipeline]'
-/* In the dict it wears its trailing newline, the way the file sits on disk; the port moves lines, not bytes, so the line arrives without that terminator. */
-const PROMPT = `${PROMPT_LINE}\n`
-
-/** The dict key the port reads the prompt from. */
-const promptPath = (cycle, node) => `.superworker/meta/launch/${cycle}/${node}/prompt.txt`
+/* One cell's plan line, the way the dispatch preparation writes it: `PLAN_PROMPT_LINE` is the line, `PLAN_PROMPT` the dict's spelling — the port moves lines, not bytes, so the line arrives without the terminator. */
+const PROMPT_LINE = PLAN_PROMPT_LINE
+const PROMPT = PLAN_PROMPT
 
 /**
  * Wait until the queued opens reach `count` creations, then turn the loop over once. The opener
@@ -115,47 +114,17 @@ function context({ files, agents, sessions, defaultModel, workspaceRegistry, age
   })
 }
 
-/**
- * One rig root for the refusal cases: an open that stops at a gate — a bad argument, a missing or
- * blank prompt, a refusing roster, a drill — builds nothing and writes nothing, so the root is only
- * the path the refusal resolves against, and every such case can name this one. Write cases and
- * queue cases keep roots of their own (`rig()` without a `root`).
- */
-let refusalStage = null
-function sharedRoot() {
-  if (refusalStage === null) {
-    mkdirSync(join(tmpdir(), 'superworker-executor-'), { recursive: true })
-    refusalStage = mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-'))
-  }
-  return refusalStage
-}
+/** One rig root for the refusal cases: an open that stops at a gate — a bad argument, a missing or blank prompt, a refusing roster, a drill — builds nothing and writes nothing, so the root is only the path the refusal resolves against, and every such case can name this one. Built on first use, taken back at the end of the file. */
+const sharedRoot = sharedOnce(() => tempRoot('superworker-executor-ws-'))
 
-/** A real workspace root for the note the opener writes, with the plan prompt in the port's dict. `prompt: null` means the cell has none. The registry stand-in comes with the tool-recording face on: this file's judgment reads what the open registered (`registered`, `sequence`). */
-function rig({ root, files = {}, node = 'n1', cycle = 'c1', prompt = PROMPT, ...rest } = {}) {
-  mkdirSync(join(tmpdir(), 'superworker-executor-'), { recursive: true })
-  const stage = root ?? mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-'))
+/** A real workspace root for the note the opener writes, with the plan prompt in the port's dict. `prompt: null` means the cell has none. The registry stand-in comes with the tool-recording face on: this file's judgment reads what the open registered (`registered`, `sequence`). Every root is registered where it is made and taken back at the end of the file. */
+async function rig({ root, files = {}, node = 'n1', cycle = 'c1', prompt = PROMPT, ...rest } = {}) {
+  const stage = root ?? tempRoot('superworker-executor-ws-')
   const dict = { ...files }
   if (prompt !== null) dict[promptPath(cycle, node)] = prompt
   const agents = fakeAgents({ recordTools: true, ...rest })
   const { ctx, events } = context({ files: dict, agents: agents.registry, sessions: {}, ...rest })
   return { root: stage, cycle, node, agents, ctx, events }
-}
-
-/** The note the opener writes for one node, as it is on disk. */
-function noteOnDisk(root, node) {
-  return JSON.parse(readFileSync(join(root, '.superworker', 'meta', 'sessions', `${node}.json`), 'utf8'))
-}
-
-/**
- * One root under a second spelling: a directory junction over it, which an ordinary user may mint
- * on Windows and which resolves to the target through `realpath` — the shape a symlinked home or a
- * short (8.3) name puts in front of the opener. Taken back with `rmSync`, which removes the link and
- * never what it points at.
- */
-function aliasOf(root) {
-  const alias = join(tmpdir(), `superworker-executor-alias-${randomUUID()}`)
-  symlinkSync(root, alias, 'junction')
-  return alias
 }
 
 test('Probe: no agent registry, it refuses naming agents, and builds nothing', async () => {
@@ -168,8 +137,7 @@ test('Probe: no agent registry, it refuses naming agents, and builds nothing', a
 })
 
 test('The standing corner: one session per door under this workspace, attached to it, the bare invocation verbatim as its first instruction', async () => {
-  mkdirSync(join(tmpdir(), 'superworker-executor-'), { recursive: true })
-  const root = mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-'))
+  const root = tempRoot('superworker-executor-ws-')
   const attached = []
   const workspaceRegistry = {
     async create() {
@@ -201,8 +169,7 @@ test('The standing corner: one session per door under this workspace, attached t
 })
 
 test('The unassigned door hands over the engine\'s own sentence, verbatim and same-source', async () => {
-  mkdirSync(join(tmpdir(), 'superworker-executor-'), { recursive: true })
-  const root = mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-'))
+  const root = tempRoot('superworker-executor-ws-')
   const agents = fakeAgents()
   const { ctx } = context({ files: {}, agents: agents.registry, sessions: {} })
 
@@ -222,7 +189,7 @@ test('the standing corner refuses an in-process caller\'s non-string root instea
   /* The panel's call is refused at the wire before any open (`gateway.ts`); an in-process caller
    * hands its value straight to this door, so the door asks the boundary's own narrowing first and
    * both callers meet one answer. */
-  const rigging = rig({ root: sharedRoot() })
+  const rigging = await rig({ root: await sharedRoot() })
   const outcome = await bounded(openConsultSession(rigging.ctx, 's1', { length: 1 }), 'the consult door answers')
   assert.equal(outcome.ok, false)
   assert.equal(outcome.code, 'open-failed')
@@ -243,7 +210,7 @@ test('Probe: the standing corner asks the same question first, refusing by the s
 })
 
 test('Grouping and the first instruction: the session is created under the workspace root, the plan prompt goes in verbatim', async () => {
-  const rigging = rig()
+  const rigging = await rig()
   const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   await opened(rigging.agents.created)
   const outcome = await pending
@@ -273,7 +240,7 @@ test('Grouping and attach: with a workspace service, the opened session attaches
       }
     },
   }
-  const rigging = rig({ workspaceRegistry })
+  const rigging = await rig({ workspaceRegistry })
   const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   await opened(rigging.agents.created)
   const outcome = await pending
@@ -284,7 +251,7 @@ test('Grouping and attach: with a workspace service, the opened session attaches
 
 test('Grouping and attach: with no workspace service it still opens, leaving one line saying the session could not attach', async () => {
   const lines = []
-  const rigging = rig()
+  const rigging = await rig()
   const ctx = {
     ...rigging.ctx,
     logger: {
@@ -318,7 +285,7 @@ test('Grouping and attach: the session is already open when the host refuses the
       }
     },
   }
-  const rigging = rig({ workspaceRegistry })
+  const rigging = await rig({ workspaceRegistry })
   const ctx = {
     ...rigging.ctx,
     logger: {
@@ -354,7 +321,7 @@ test('Canonical spelling: a session opened through another spelling gets the rea
       return { async attachSession() {} }
     },
   }
-  const rigging = rig({ workspaceRegistry })
+  const rigging = await rig({ workspaceRegistry })
   const alias = aliasOf(rigging.root)
   try {
     const real = realpathSync(rigging.root)
@@ -379,7 +346,7 @@ test('Canonical spelling: a session opened through another spelling gets the rea
 test('Canonical spelling: two spellings of one root queue on one line, and the second only enters create when the first is done', async () => {
   /* Both opens start together: which seat reaches create first belongs to arrival order, so the case waits for "create was called". */
   const doors = createDoors()
-  const rigging = rig({
+  const rigging = await rig({
     files: { [promptPath('c1', 'n2')]: '/sw-conduct n2 [pipeline]\n' },
     gate: doors.gate,
   })
@@ -417,7 +384,7 @@ test('The note is written by the opener: one more run entry, the other entries l
     discussion: [{ session: 'session-talk', host: 'zcode', at: '2026-10-01T00:00:00Z' }],
     run: [{ session: 'session-old', host: 'dsh', at: '2026-10-02T00:00:00Z' }],
   }
-  const rigging = rig({ files: {}, node: 'n1' })
+  const rigging = await rig({ files: {}, node: 'n1' })
   mkdirSync(join(rigging.root, '.superworker', 'meta', 'sessions'), { recursive: true })
   writeFileSync(join(rigging.root, '.superworker', 'meta', 'sessions', 'n1.json'), JSON.stringify(before))
   const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
@@ -436,7 +403,7 @@ test('The note is written by the opener: one more run entry, the other entries l
 })
 
 test('An unreadable note is no roadblock: the bad page is replaced with one that writes', async () => {
-  const rigging = rig({ node: 'n1' })
+  const rigging = await rig({ node: 'n1' })
   mkdirSync(join(rigging.root, '.superworker', 'meta', 'sessions'), { recursive: true })
   writeFileSync(join(rigging.root, '.superworker', 'meta', 'sessions', 'n1.json'), '{broken')
   const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
@@ -451,7 +418,7 @@ test('An unreadable note is no roadblock: the bad page is replaced with one that
 
 test('The open ends where the session begins: the answer arrives with the first instruction in, and no wait is consulted', async () => {
   /* The stand-in's wait interface never answers: an open that consulted it would hold this case forever. */
-  const rigging = rig({ asksWait: true })
+  const rigging = await rig({ asksWait: true })
   const outcome = await bounded(
     openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node),
     'the open answers without its round',
@@ -467,7 +434,7 @@ test('The open ends where the session begins: the answer arrives with the first 
 })
 
 test('The answer is the session and nothing about the work: no field reports how the round went', async () => {
-  const rigging = rig()
+  const rigging = await rig()
   const outcome = await openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   assert.deepEqual(
     Object.keys(outcome).sort(),
@@ -488,8 +455,7 @@ test('The answer is the session and nothing about the work: no field reports how
 })
 
 test('One line per workspace: two opens go strictly one after another, and both open', async () => {
-  mkdirSync(join(tmpdir(), 'superworker-executor-'), { recursive: true })
-  const root = mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-'))
+  const root = tempRoot('superworker-executor-ws-')
   const files = { [promptPath('c1', 'n1')]: PROMPT, [promptPath('c1', 'n2')]: '/sw-conduct n2 [pipeline]\n' }
 /* Order on one line belongs to arrival order: the case waits for "create was called" and does not order the two opens. */
   const doors = createDoors()
@@ -512,8 +478,7 @@ test('One line per workspace: two opens go strictly one after another, and both 
 })
 
 test('One line per workspace: one rejection does not poison the next, and the second still opens', async () => {
-  mkdirSync(join(tmpdir(), 'superworker-executor-'), { recursive: true })
-  const root = mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-'))
+  const root = tempRoot('superworker-executor-ws-')
   const files = { [promptPath('c1', 'n1')]: PROMPT, [promptPath('c1', 'n2')]: '/sw-conduct n2 [pipeline]\n' }
   const agents = fakeAgents({
     gate: (_record, index) => (index === 0 ? Promise.reject(new Error('create blew up')) : Promise.resolve()),
@@ -538,7 +503,7 @@ test('One line per workspace: one rejection does not poison the next, and the se
 test('One line per workspace: an in-flight seat survives a flood of other roots at the cap, and the same root\'s second open still queues behind it', { skip: !SLOW }, async () => {
   let releaseFirst
   const firstDoor = new Promise((resolve) => { releaseFirst = resolve })
-  const rigging = rig({
+  const rigging = await rig({
     files: { [promptPath('c1', 'n2')]: '/sw-conduct n2 [pipeline]\n' },
     /* Only the first open's create stops on the door — the flood's consult opens pass freely, and
      * so does the second open of the same root once its turn comes. Which create is the first one
@@ -577,9 +542,8 @@ test('One line per workspace: an in-flight seat survives a flood of other roots 
 })
 
 test('Different workspaces do not queue: each line runs on its own', async () => {
-  mkdirSync(join(tmpdir(), 'superworker-executor-'), { recursive: true })
-  const rootA = mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-a-'))
-  const rootB = mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-b-'))
+  const rootA = tempRoot('superworker-executor-ws-a-')
+  const rootB = tempRoot('superworker-executor-ws-b-')
   const files = { [promptPath('c1', 'n1')]: PROMPT }
   const holds = [defer(), defer()]
   let taken = 0
@@ -596,7 +560,7 @@ test('Different workspaces do not queue: each line runs on its own', async () =>
 })
 
 test('No dispatch prompt: it refuses by name and builds and writes nothing', async () => {
-  const rigging = rig({ root: sharedRoot(), prompt: null })
+  const rigging = await rig({ root: await sharedRoot(), prompt: null })
   const outcome = await openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   assert.equal(outcome.ok, false)
   assert.equal(outcome.code, 'prompt-missing')
@@ -605,7 +569,7 @@ test('No dispatch prompt: it refuses by name and builds and writes nothing', asy
 })
 
 test('A dispatch prompt that is all blank: that counts as none too, refused rather than opening an empty session', async () => {
-  const rigging = rig({ root: sharedRoot(), prompt: '   \n' })
+  const rigging = await rig({ root: await sharedRoot(), prompt: '   \n' })
   const outcome = await openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   assert.equal(outcome.ok, false)
   assert.equal(outcome.code, 'prompt-missing')
@@ -614,7 +578,7 @@ test('A dispatch prompt that is all blank: that counts as none too, refused rath
 
 test('A cell name cannot be a path: separators or self-reference in either level stop at the argument gate', async () => {
   for (const [cycle, node] of [['c1', '..'], ['c1/x', 'n1'], ['', 'n1'], ['c1', '.']]) {
-    const rigging = rig({ root: sharedRoot() })
+    const rigging = await rig({ root: await sharedRoot() })
     const outcome = await openNodeSession(rigging.ctx, 's1', rigging.root, cycle, node)
     assert.equal(outcome.ok, false, `${cycle}/${node} must be stopped`)
     assert.equal(outcome.code, 'arg-not-allowed', `${cycle}/${node}: the stop reason is the argument gate`)
@@ -623,7 +587,7 @@ test('A cell name cannot be a path: separators or self-reference in either level
 })
 
 test('The deployment carries a default model selection: the new session opens with it', async () => {
-  const rigging = rig({ defaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'chat' }) } })
+  const rigging = await rig({ defaultModel: { currentSelection: () => ({ provider: 'deepseek', model: 'chat' }) } })
   const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   await opened(rigging.agents.created)
   await pending
@@ -631,7 +595,7 @@ test('The deployment carries a default model selection: the new session opens wi
 })
 
 test('No default model selection in the deployment: no agentOptions, the loop\'s own default takes over', async () => {
-  const rigging = rig()
+  const rigging = await rig()
   const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   await opened(rigging.agents.created)
   await pending
@@ -646,7 +610,7 @@ test('Composition: with a preset roster on the host, the session composes agains
     async resolve() { return { id: 'standard-persona' } },
     async mount(_agentCtx, id) { mounted.push(id) },
   }
-  const rigging = rig({ agentPresets })
+  const rigging = await rig({ agentPresets })
   const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   await opened(rigging.agents.created)
   const outcome = await pending
@@ -659,7 +623,7 @@ test('Composition: with a preset roster on the host, the session composes agains
 })
 
 test('Composition: with no preset roster it still opens, carrying no setup and writing no agentPreset', async () => {
-  const rigging = rig()
+  const rigging = await rig()
   const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   await opened(rigging.agents.created)
   const outcome = await pending
@@ -674,7 +638,7 @@ test('Composition: the preset resolve refuses, the open lands as open-failed wit
     async resolve() { throw new Error('roster blew up') },
     async mount() { throw new Error('mount must not be reached') },
   }
-  const rigging = rig({ root: sharedRoot(), agentPresets })
+  const rigging = await rig({ root: await sharedRoot(), agentPresets })
   const outcome = await openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   assert.equal(outcome.ok, false)
   assert.equal(outcome.code, 'open-failed')
@@ -689,7 +653,7 @@ test('Composition: the preset resolve refuses, the open lands as open-failed wit
 /* ---- the open leaves the session's tools alone ---- */
 
 test('The opener does not register the tool: the wake registers once for the whole host, and the open only instructs', async () => {
-  const rigging = rig()
+  const rigging = await rig()
   const pending = openNodeSession(rigging.ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   await opened(rigging.agents.created)
   const outcome = await pending
@@ -701,8 +665,7 @@ test('The opener does not register the tool: the wake registers once for the who
 
 test('Wake: a session with no tools surface still opens as usual (the wake stays silent by contract)', async () => {
   // bespoke: an agent whose ctx has no tools service
-  mkdirSync(join(tmpdir(), 'superworker-executor-'), { recursive: true })
-  const root = mkdtempSync(join(tmpdir(), 'superworker-executor-', 'ws-'))
+  const root = tempRoot('superworker-executor-ws-')
   let made
   const bareAgents = {
     create(options) {
@@ -727,7 +690,7 @@ test('Wake: a session with no tools surface still opens as usual (the wake stays
 /* ---- the dispatch seam's drill switch ---- */
 
 test('The dispatch seam\'s drill switch: a request with dryRun answers a drill receipt only, no agent built in the registry', async () => {
-  const rigging = rig({ root: sharedRoot() })
+  const rigging = await rig({ root: await sharedRoot() })
   const executor = executorOf(rigging.ctx, 's1', rigging.root)
   const receipt = await executor.dispatch({
     cycle: rigging.cycle,
@@ -744,7 +707,7 @@ test('The dispatch seam\'s drill switch: a request with dryRun answers a drill r
 })
 
 test('The dispatch seam\'s drill switch: without dryRun it opens a session as usual, and the receipt carries the session id', async () => {
-  const rigging = rig()
+  const rigging = await rig()
   const executor = executorOf(rigging.ctx, 's1', rigging.root)
   const pending = executor.dispatch({ cycle: rigging.cycle, node: rigging.node, prompt: PROMPT })
   await opened(rigging.agents.created)
@@ -806,7 +769,7 @@ async function servedView(cwd, override) {
 test('Session-side diagnostic: when a same-named copy elsewhere wins the name, the open leaves one skill-shadowed line naming both places', async () => {
   const name = 'sw-issue-repair'
   const served = join(shippedPluginsDir(), 'issue', 'skills', 'zh', name, 'SKILL.md')
-  const rigging = rig()
+  const rigging = await rig()
   mkdirSync(join(rigging.root, '.superworker'), { recursive: true })
   writeFileSync(join(rigging.root, '.superworker', 'config.json'), JSON.stringify({ code: 'on' }), 'utf8')
   const projectCopy = join(rigging.root, '.dsh', 'skills', name, 'SKILL.md')
@@ -830,7 +793,7 @@ test('Session-side diagnostic: when a same-named copy elsewhere wins the name, t
 })
 
 test('Session-side diagnostic: when every served name wins from this provider, one diagnostic line and no shadow report', async () => {
-  const rigging = rig()
+  const rigging = await rig()
   const { ctx, lines } = rigWithCatalog(rigging, (options) => servedView(options.cwd))
   const pending = openNodeSession(ctx, 's1', rigging.root, rigging.cycle, rigging.node)
   await opened(rigging.agents.created)
@@ -849,7 +812,7 @@ test('The catalog diagnostic is off the queue: with the catalog never answering,
   /* The diagnostic always has something to read back — the provider serves the shipped set for
    * every workspace — so the catalog read below is made unconditionally, which is exactly the
    * stretch the queue must not hold. */
-  const rigging = rig({ files: { [promptPath('c1', 'n2')]: '/sw-conduct n2 [pipeline]\n' } })
+  const rigging = await rig({ files: { [promptPath('c1', 'n2')]: '/sw-conduct n2 [pipeline]\n' } })
   let releaseCatalog
   const catalogGate = new Promise((resolve) => { releaseCatalog = resolve })
   let firstSettled = false

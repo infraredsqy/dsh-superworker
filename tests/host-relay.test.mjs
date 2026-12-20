@@ -16,9 +16,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { defaultAntigravityDeps } from '../src/host/antigravity-adapter/machine.ts'
@@ -26,14 +25,15 @@ import { open } from 'superworker-core'
 import { dispatchCell, installRelay, trackedExecutorOf } from '../src/host/relay.ts'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
+import { aliasOf, diskPort } from './helpers/disk-port.mjs'
 import { fakeAgents } from './helpers/agents-registry.mjs'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
-import { layRecordTree } from './helpers/record-layout.mjs'
+import { layRecordTree, settleClose } from './helpers/record-layout.mjs'
 import { clearPlacement, placeOneSkill } from './helpers/skill-placement.mjs'
+import { asStage, sharedOnce, tempRoot, withStage } from './helpers/stage.mjs'
 import { drainFor, until } from './helpers/wait.mjs'
 import { SLOW } from './helpers/slow.mjs'
-import { absentError, readPage } from './helpers/workspace-files-port.mjs'
 
 /* The engine reads this machine's layer (`<home>/.superworker/config.json`) during
  * dispatch preparation; these cases pin it to a temporary home, never the
@@ -43,7 +43,7 @@ test.after(pinned.restore)
 
 /** A real workspace root with a real `.superworker` in it: the four layout files, the graph, and one active line holding `holding`. Every id in `holding` is a node on the graph, so a case may hold as many cells as it means to run through. */
 function rigRecordRoot(holding) {
-  const root = mkdtempSync(join(tmpdir(), 'superworker-relay-ws-'))
+  const root = tempRoot('superworker-relay-ws-')
   const nodes = {}
   for (const id of [...new Set(['n-1', 'n-2', ...holding])]) {
     nodes[id] = { status: 'todo', title: `cell ${id}`, mode: 'auto', dependencies: [] }
@@ -58,64 +58,15 @@ function rigRecordRoot(holding) {
 /** The claim a dispatch leaves, as it is on disk. */
 const claimPath = (root, cycle, node) => join(root, '.superworker', 'meta', 'launch', cycle, node, 'started')
 
-/** Settle the records the way a close leaves them: the closed node delivered, the next one pinned in hand. */
-async function settleClose(root, closed, next) {
-  const ideas = JSON.parse(await readFile(join(root, '.superworker', 'ideas.json'), 'utf8'))
-  ideas.nodes[closed].status = 'completed'
-  await writeFile(join(root, '.superworker', 'ideas.json'), JSON.stringify(ideas))
-  const state = JSON.parse(await readFile(join(root, '.superworker', 'state.json'), 'utf8'))
-  state.cycles[0].holding = [{ id: next, since: '2026-10-18T00:01:00Z' }]
-  await writeFile(join(root, '.superworker', 'state.json'), JSON.stringify(state))
-}
-
 /** The negative wait behind the `wait` assertions: the shared drain (see `helpers/wait.mjs`) — it only ever disproves. */
 const drain = () => drainFor()
-
-/** A workspace-files port that reads the real record directory, the way the real gateway does. */
-function fsPort(root, seen) {
-  return {
-    async list(scope, dir) {
-      /* The scope the engine read through is the reading this port keeps: the opener resolves the
-       * record off `scope.workspaceRoot`, so a call that skips canonicalising shows up here. */
-      const base = scope?.workspaceRoot ?? root
-      if (seen !== undefined) seen.push(base)
-      let entries
-      try {
-        entries = readdirSync(join(base, dir), { withFileTypes: true })
-      } catch {
-        throw absentError(dir)
-      }
-      return {
-        path: dir,
-        entries: entries.map((entry) => ({
-          name: entry.name,
-          type: entry.isFile() ? 'file' : entry.isDirectory() ? 'directory' : 'other',
-        })),
-        truncated: false,
-      }
-    },
-    async read(scope, path, range) {
-      const base = scope?.workspaceRoot ?? root
-      if (seen !== undefined) seen.push(base)
-      let text
-      try {
-        text = await readFile(join(base, path), 'utf8')
-      } catch {
-        throw absentError(path)
-      }
-      /* The real gateway moves lines, not bytes: a Windows CRLF record arrives
-       * with its carriers stripped, so the prompt line arrives bare. */
-      return readPage(text.split('\r\n').join('\n'), range)
-    },
-  }
-}
 
 /** The host context stand-in: the real record directory behind the port, the live session header naming it, an event bus, a logger the relay's refusals land on, and the settings surface the switch is read from (the object is shared, so a flip is seen live). `seen` collects every workspace root the port was read through. `skills` is the catalog the opener reads back, when a case needs to hold an open past its mint. `cwd` is the spelling the live session header carries, when a case needs it to differ from the record's own path. The workspace service is stubbed at the seam the opener attaches through (`workspaceRegistryOf` in `src/host/seams.ts`): `create` answers the entity of one canonical path — the same entity for the same path, the shape the seam states — whose `attachSession` joins a live session to it, every join recorded on the `attached` reading the result carries. Without it every open here lands on the cwd-only fallback with a `could not attach ... no workspace service` warning, which is the reading the relay issue entries carry. */
 function context({ root, agents, config, seen, skills, cwd = root } = {}) {
   const attached = []
   const entities = new Map()
   const result = fakeContext({
-    port: fsPort(root, seen),
+    port: diskPort(seen, root),
     sessionCwd: cwd,
     sandboxRoot: cwd,
     config,
@@ -144,7 +95,7 @@ test('Dispatch lands the claim: the session opens, the started marker is on disk
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
   const { ctx, attached } = context({ root, agents })
-  try {
+  await withStage(asStage(root), async () => {
     const outcome = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
     assert.equal(outcome.ok, true, JSON.stringify(outcome))
     assert.equal(agents.created.length, 1, 'exactly one session')
@@ -162,16 +113,14 @@ test('Dispatch lands the claim: the session opens, the started marker is on disk
      * enough — the identity (node id, [pipeline]) is locked by the artifact. */
     const prompt = (await readFile(join(root, '.superworker', 'meta', 'launch', 'c-1', 'n-1', 'prompt.txt'), 'utf8')).trim()
     assert.equal(said.content[0].text, prompt, 'the first instruction is the dispatch prompt on disk')
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
 
 test('Two dispatches at once open one session: the second call reads the claim and builds no second one', async () => {
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
   const { ctx } = context({ root, agents })
-  try {
+  await withStage(asStage(root), async () => {
     const [one, two] = await Promise.all([
       dispatchCell(ctx, 'caller', root, 'c-1', 'n-1'),
       dispatchCell(ctx, 'caller', root, 'c-1', 'n-1'),
@@ -180,9 +129,7 @@ test('Two dispatches at once open one session: the second call reads the claim a
     assert.equal(two.ok, true, JSON.stringify(two))
     assert.equal(agents.created.length, 1, 'one cell dispatched twice at once, exactly one session')
     assert.ok(existsSync(claimPath(root, 'c-1', 'n-1')))
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
 
 test('Trigger: the session it opened closes, the plan says dispatch, and the next leg opens itself', { skip: !SLOW }, async () => {
@@ -190,7 +137,7 @@ test('Trigger: the session it opened closes, the plan says dispatch, and the nex
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })
   const installOff = installRelay(ctx)
-  try {
+  await withStage(asStage(root, installOff), async () => {
     /* The first leg is opened through the button path: the session enters the host's own tracking table. */
     const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
@@ -215,18 +162,14 @@ test('Trigger: the session it opened closes, the plan says dispatch, and the nex
     const second = agents.created[1]
     const promptNext = (await readFile(join(root, '.superworker', 'meta', 'launch', 'c-1', 'n-2', 'prompt.txt'), 'utf8')).trim()
     assert.equal(second.followups[0].content[0].text, promptNext, 'the next leg\'s first instruction is the dispatch prompt on disk')
-  } finally {
-    installOff()
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
-
 test('Dispose trigger: with the plan saying wait, a disposed session still opens nothing (the verdict is unchanged)', { skip: !SLOW }, async () => {
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })
   const installOff = installRelay(ctx)
-  try {
+  await withStage(asStage(root, installOff), async () => {
     const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
     assert.equal(agents.created.length, 1)
@@ -235,18 +178,14 @@ test('Dispose trigger: with the plan saying wait, a disposed session still opens
     events.emit('session/disposed', { id: first.session })
     await drain()
     assert.equal(agents.created.length, 1, 'a dispose opens no next leg while the plan says wait')
-  } finally {
-    installOff()
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
-
 test('Dispose trigger: the session is disposed before its turn ends, and the next leg still opens when the plan says dispatch', async () => {
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })
   const installOff = installRelay(ctx)
-  try {
+  await withStage(asStage(root, installOff), async () => {
     const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
     assert.equal(agents.created.length, 1)
@@ -262,18 +201,14 @@ test('Dispose trigger: the session is disposed before its turn ends, and the nex
     const second = agents.created[1]
     const promptNext = (await readFile(join(root, '.superworker', 'meta', 'launch', 'c-1', 'n-2', 'prompt.txt'), 'utf8')).trim()
     assert.equal(second.followups[0].content[0].text, promptNext, 'the next leg\'s first instruction is the dispatch prompt on disk')
-  } finally {
-    installOff()
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
-
 test('Dispose trigger: a session this host did not open is disposed, and nothing opens', { skip: !SLOW }, async () => {
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })
   const installOff = installRelay(ctx)
-  try {
+  await withStage(asStage(root, installOff), async () => {
     const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
     await settleClose(root, 'n-1', 'n-2')
@@ -281,18 +216,14 @@ test('Dispose trigger: a session this host did not open is disposed, and nothing
     events.emit('session/disposed', { id: 'session-someone-else' })
     await drain()
     assert.equal(agents.created.length, 1, 'someone else\'s session is gone, this host does not open along with it')
-  } finally {
-    installOff()
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
-
 test('Both notices arrive: the turn end already opened the next leg, and the same session\'s dispose opens no third', { skip: !SLOW }, async () => {
   const root = rigRecordRoot(['n-1'])
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })
   const installOff = installRelay(ctx)
-  try {
+  await withStage(asStage(root, installOff), async () => {
     const first = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
     assert.equal(first.ok, true, JSON.stringify(first))
     await settleClose(root, 'n-1', 'n-2')
@@ -308,12 +239,8 @@ test('Both notices arrive: the turn end already opened the next leg, and the sam
     events.emit('session/disposed', { id: first.session })
     await drain()
     assert.equal(agents.created.length, 2, 'two notices push one leg only')
-  } finally {
-    installOff()
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
-
 test('Registered at the mint: a turn/end that arrives before this leg has answered still reaches the relay', async (t) => {
   /* The open answers as soon as the session is out, so the stretch a case can hold it in is the one
    * between the mint and that answer — here the placement catalog the opener reads back, which is
@@ -342,7 +269,7 @@ test('Registered at the mint: a turn/end that arrives before this leg has answer
     },
   })
   const installOff = installRelay(ctx)
-  try {
+  await withStage(asStage(root, installOff), async () => {
     const pending = dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
     /* The session is minted and its first instruction is in: this leg has not answered yet, and it
      * will not until the catalog read below is let through. */
@@ -370,11 +297,7 @@ test('Registered at the mint: a turn/end that arrives before this leg has answer
       warnings,
     )
     assert.ok(existsSync(claimPath(root, 'c-1', 'n-2')), 'the next leg\'s claim lands with the dispatch')
-  } finally {
-    installOff()
-    clearPlacement(pinned.home)
-    rmSync(root, { recursive: true, force: true })
-  }
+  }).finally(() => clearPlacement(pinned.home))
 })
 
 /* The relay's trigger settles the root it was handed before it hands it to the engine, and this is the
@@ -393,13 +316,12 @@ test('Registered at the mint: a turn/end that arrives before this leg has answer
  * missing third leg rather than on a string this test cannot see. */
 test('The trigger settles the root it was handed: the leg it carries is remembered at the real path', async () => {
   const root = rigRecordRoot(['n-1', 'n-2', 'n-3'])
-  const alias = join(tmpdir(), `superworker-relay-judge-${randomUUID()}`)
-  symlinkSync(root, alias, 'junction')
+  const alias = aliasOf(root)
   const real = realpathSync(root)
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })
   const installOff = installRelay(ctx)
-  try {
+  await withStage(asStage(root, installOff), async () => {
     /* Round one, opened the way the agent-facing tool opens one: through `trackedExecutorOf`, at the
      * caller's spelling. That is the only road that puts a non-canonical spelling in the table. */
     const executor = trackedExecutorOf(ctx, 'caller', alias)
@@ -429,11 +351,7 @@ test('The trigger settles the root it was handed: the leg it carries is remember
       'the third leg\'s session and its claim, carried at the root\'s real path',
       warnings,
     )
-  } finally {
-    installOff()
-    rmSync(alias, { recursive: true, force: true })
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
 
 /**
@@ -456,13 +374,12 @@ test('The trigger settles the root it was handed: the leg it carries is remember
  */
 test('The trigger settles the root while the alias is still there: the third leg\'s run doc spells the real path', async () => {
   const root = rigRecordRoot(['n-1', 'n-2', 'n-3'])
-  const alias = join(tmpdir(), `superworker-relay-judge-live-${randomUUID()}`)
-  symlinkSync(root, alias, 'junction')
+  const alias = aliasOf(root)
   const real = realpathSync(root)
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })
   const installOff = installRelay(ctx)
-  try {
+  await withStage(asStage(root, installOff), async () => {
     /* Round one at the caller's spelling, which is the only road that puts a non-canonical root in the
      * relay's table: the agent-facing tool opens through `trackedExecutorOf` at the spelling it was
      * handed. */
@@ -496,34 +413,16 @@ test('The trigger settles the root while the alias is still there: the third leg
       asSlashes(specLine).includes(asSlashes(real)),
       `the trigger's run doc does not spell the root's real path: ${specLine}`,
     )
-  } finally {
-    installOff()
     assert.ok(existsSync(alias), 'the alias is torn down by this case, not by the code under test')
     assert.ok(existsSync(root), 'removing the alias does not take the root it points at')
-    rmSync(alias, { recursive: true, force: true })
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
 
-/**
- * One read-only record tree for the two cases below, laid once (mkdtemp + layRecordTree) and
- * taken down at the end of the file. Their artifacts cannot meet on it: the button holds `n-1`,
- * so its claim lands at `c-1/n-1`, while the refusal names `n-2` — a cell the line does not hold —
- * and the engine settles that before any write, so nothing one case lands is ever where the other
- * case looks.
- */
-let sharedTree = null
-function sharedRecordRoot() {
-  if (sharedTree === null) sharedTree = rigRecordRoot(['n-1'])
-  return sharedTree
-}
-
-test.after(() => {
-  if (sharedTree !== null) rmSync(sharedTree, { recursive: true, force: true })
-})
+/** One read-only record tree for the two cases below, laid once and taken down at the end of the file. Their artifacts cannot meet on it: the button holds `n-1`, so its claim lands at `c-1/n-1`, while the refusal names `n-2` — a cell the line does not hold — and the engine settles that before any write, so nothing one case lands is ever where the other case looks. */
+const sharedRecordRoot = sharedOnce(() => rigRecordRoot(['n-1']))
 
 test('The button walks the same path: the gateway\'s openNodeSession endpoint lands the claim too', async () => {
-  const root = sharedRecordRoot()
+  const root = await sharedRecordRoot()
   const agents = fakeAgents()
   const { ctx } = context({ root, agents })
   const gateway = new SuperworkerRecordsGateway(ctx)
@@ -534,7 +433,7 @@ test('The button walks the same path: the gateway\'s openNodeSession endpoint la
 })
 
 test('A cell dispatch that fails: the refusal carries the engine\'s words, no claim lands, no session built', async () => {
-  const root = sharedRecordRoot()
+  const root = await sharedRecordRoot()
   const agents = fakeAgents()
   const { ctx } = context({ root, agents })
   /* The cell named is one the line does not hold (`n-2`): the same `not_holding` refusal an
@@ -556,7 +455,7 @@ test('A carried leg whose dispatch fails: the engine\'s fault lands once, source
   const agents = fakeAgents()
   const { ctx, events, warnings } = context({ root, agents })
   const installOff = installRelay(ctx)
-  try {
+  await withStage(asStage(root, installOff), async () => {
     /* The doomed cell routes to a host no adapter serves: the engine's wave catches the failed
      * open, lists it in the receipt's failures, and writes the node's fault slot itself. */
     const engine = open(root, { pluginsDir: shippedPluginsDir() })
@@ -585,25 +484,20 @@ test('A carried leg whose dispatch fails: the engine\'s fault lands once, source
     assert.ok(!String(fault.detail ?? '').includes('\n'), 'the detail is a single line, not a stack')
     assert.ok(String(fault.detail ?? '').includes('unsupported dispatch host'), 'the engine\'s own words ride as the account')
     assert.equal(agents.created.length, 1, 'the failed leg opened no session')
-  } finally {
-    installOff()
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
-
 /* This reading is held up by two canonicalisations together: the relay entry, and the opener (which takes
  * the real path again inside `openNodeSession`). Pull only the relay one and the case stays green — it has
  * no independent reading of that relay line (known untested); pull both and it goes red. The case name says
  * only what is read off disk: the engine reads the record by real path, not that the relay line is pinned on its own. */
 test('A dispatch through the alias opens as usual, and the engine reads the record by real path (held by both canonicalisations, no independent reading of the relay one)', async () => {
   const root = rigRecordRoot(['n-1'])
-  const alias = join(tmpdir(), `superworker-relay-alias-${randomUUID()}`)
-  symlinkSync(root, alias, 'junction')
+  const alias = aliasOf(root)
   const seen = []
   const agents = fakeAgents()
   const { ctx } = context({ root, agents, seen })
   const real = realpathSync(root)
-  try {
+  await withStage(asStage(root), async () => {
     const outcome = await dispatchCell(ctx, 'caller', alias, 'c-1', 'n-1')
     assert.equal(outcome.ok, true, JSON.stringify(outcome))
     assert.ok(seen.length > 0, 'the dispatch read the prompt in: these reads are where this reading comes from')
@@ -613,10 +507,9 @@ test('A dispatch through the alias opens as usual, and the engine reads the reco
       'the root the entry chain hands the engine is the real path: both reads land on it, not one of them by the caller spelling',
     )
     assert.ok(existsSync(claimPath(real, 'c-1', 'n-1')), 'the claim lands on the real-path tree')
-  } finally {
     rmSync(alias, { recursive: true, force: true })
     assert.ok(existsSync(root), 'removing the alias does not take the root it points at')
-  }
+  })
 })
 
 test('Parallel cycles: two cycles running side by side relay independently by the cycle that opened the session', async () => {
@@ -634,7 +527,7 @@ test('Parallel cycles: two cycles running side by side relay independently by th
   const agents = fakeAgents()
   const { ctx, events, warnings, attached } = context({ root, agents })
   const installOff = installRelay(ctx)
-  try {
+  await withStage(asStage(root, installOff), async () => {
     const leg1 = await dispatchCell(ctx, 'caller', root, 'c-1', 'n-1')
     const leg2 = await dispatchCell(ctx, 'caller', root, 'c-2', 'n-3')
     assert.equal(leg1.ok, true)
@@ -673,12 +566,8 @@ test('Parallel cycles: two cycles running side by side relay independently by th
       `the attach names the record root's canonical spelling: ${JSON.stringify(attached)}`,
     )
     assert.ok(!warnings.some((line) => line.includes('could not attach')), JSON.stringify(warnings))
-  } finally {
-    installOff()
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
-
 /* ── the Antigravity route's preflight wiring: the dispatch rides the relay's adapter seams, the
  *    handling knob read off the line's settings decides the ending, and the structured warning
  *    lands in the host's log. The machine is stand-ins (a temp home, a stub loopback seam, a stub
@@ -755,17 +644,16 @@ function agRig(config, metadata = approvalMetadata) {
   const place = agHome(realpathSync(root))
   const machine = agMachine({ home: place.home, metadata })
   const installOff = installRelay(host.ctx, config, { antigravityDeps: machine.deps })
-  const cleanup = () => {
+  const stage = asStage(root, () => {
     installOff()
     place.restore()
-    rmSync(root, { recursive: true, force: true })
-  }
-  return { root, agents, ctx: host.ctx, warnings: host.warnings, machine, cleanup }
+  })
+  return { stage, root, agents, ctx: host.ctx, warnings: host.warnings, machine }
 }
 
 test('The routed dispatch carries the preflight: the factory warn handling dispatches anyway and says so in the host log', async () => {
   const rig = agRig({ dispatchHost: 'antigravity' })
-  try {
+  await withStage(rig.stage, async () => {
     const outcome = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
     assert.equal(outcome.ok, true, JSON.stringify(outcome))
     assert.equal(outcome.session, 'conv-1', 'the external host minted the session')
@@ -778,14 +666,12 @@ test('The routed dispatch carries the preflight: the factory warn handling dispa
       `the warning names the word and the handling: ${said[0]}`,
     )
     assert.ok(existsSync(claimPath(rig.root, 'c-1', 'n-1')), 'the claim lands as any dispatch would')
-  } finally {
-    rig.cleanup()
-  }
+  })
 })
 
 test('The routed dispatch with refuse handling turns an approval-requiring policy into a refused dispatch: no create, no claim', async () => {
   const rig = agRig({ dispatchHost: 'antigravity', antigravityApprovalHandling: 'refuse' })
-  try {
+  await withStage(rig.stage, async () => {
     const outcome = await dispatchCell(rig.ctx, 'caller', rig.root, 'c-1', 'n-1')
     assert.equal(outcome.ok, false)
     assert.equal(outcome.code, 'host-approval-required')
@@ -796,14 +682,12 @@ test('The routed dispatch with refuse handling turns an approval-requiring polic
     assert.ok(!existsSync(claimPath(rig.root, 'c-1', 'n-1')), 'no session, no claim')
     const said = rig.warnings.filter((line) => line.includes('antigravity dispatch preflight'))
     assert.ok(said.some((line) => line.includes('handling=refuse')), `the refusal was said in the log too: ${said.join(' | ')}`)
-  } finally {
-    rig.cleanup()
-  }
+  })
 })
 
 test('The routed dispatch with an unattended policy runs without a preflight word, and an unreadable one degrades to allow', async () => {
   const turboRig = agRig({ dispatchHost: 'antigravity' }, () => ({ code: 0, stdout: JSON.stringify({ commandExecutionPolicy: 'TURBO' }), stderr: '' }))
-  try {
+  await withStage(turboRig.stage, async () => {
     const outcome = await dispatchCell(turboRig.ctx, 'caller', turboRig.root, 'c-1', 'n-1')
     assert.equal(outcome.ok, true, JSON.stringify(outcome))
     assert.equal(turboRig.machine.createdCount(), 1, 'TURBO dispatches')
@@ -812,20 +696,16 @@ test('The routed dispatch with an unattended policy runs without a preflight wor
       0,
       'an unattended policy is not worth a line',
     )
-  } finally {
-    turboRig.cleanup()
-  }
+  })
   const failedRig = agRig({ dispatchHost: 'antigravity' }, () => ({ code: 1, stdout: '', stderr: 'connection refused' }))
-  try {
+  await withStage(failedRig.stage, async () => {
     const outcome = await dispatchCell(failedRig.ctx, 'caller', failedRig.root, 'c-1', 'n-1')
     assert.equal(outcome.ok, true, `an unreadable policy is a safe degrade, not a refusal: ${JSON.stringify(outcome)}`)
     assert.equal(failedRig.machine.createdCount(), 1, 'the degrade let the dispatch through')
     const said = failedRig.warnings.filter((line) => line.includes('antigravity dispatch preflight'))
     assert.equal(said.length, 1, 'the degrade was said once')
     assert.ok(said[0].includes('safe degrade') && said[0].includes('connection refused'), `the degrade names its reason: ${said[0]}`)
-  } finally {
-    failedRig.cleanup()
-  }
+  })
 })
 
 test('Per-node and per-cycle host routing: node > cycle > project > driving host, and unsupported host refuses without fallback', async () => {
@@ -838,7 +718,7 @@ test('Per-node and per-cycle host routing: node > cycle > project > driving host
     metadata: () => ({ code: 0, stdout: JSON.stringify({ commandExecutionPolicy: 'TURBO' }), stderr: '' }),
   })
   const installOff = installRelay(host.ctx, { dispatchHost: 'dsh' }, { antigravityDeps: machine.deps })
-  try {
+  await withStage(asStage(root, () => { installOff(); place.restore() }), async () => {
     const engine = open(root, { pluginsDir: shippedPluginsDir() })
     // A host choice is never written into the project file: it follows the machine and the person, while
     // the project travels into machines that may not run that harness. Line and node are where it lives.
@@ -865,9 +745,5 @@ test('Per-node and per-cycle host routing: node > cycle > project > driving host
     assert.match(badRes.detail ?? '', /unsupported dispatch host "codex"/)
     assert.equal(agents.created.length, 1, 'no DSH fallback for unsupported host')
     assert.equal(machine.createdCount(), 1, 'no AG fallback for unsupported host')
-  } finally {
-    installOff()
-    place.restore()
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })

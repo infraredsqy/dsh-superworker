@@ -11,12 +11,13 @@
  *
  *   node --test tests/host-spark-write.test.mjs
  */
-import { after, test } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, unlinkSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { fakeContext } from './helpers/host-context.mjs'
+import { sharedOnce, withStage } from './helpers/stage.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
 import { drainFor } from './helpers/wait.mjs'
 import { SLOW } from './helpers/slow.mjs'
@@ -24,21 +25,8 @@ import { SLOW } from './helpers/slow.mjs'
 /** A throwaway project: `.superworker` laid down by the engine itself, closed again when the case is done. */
 const project = () => throwaway('superworker-host-spark-')
 
-/**
- * One throwaway project for the refusal cases: a blank title never reaches the pool, and an unknown
- * id is refused on the pool's own read — neither writes one character (both say so in their own
- * assertions), so one stage laid down by the engine serves them both. The landing cases keep
- * projects of their own.
- */
-let refusalStage = null
-async function sharedRefusalStage() {
-  if (refusalStage === null) refusalStage = await project()
-  return refusalStage
-}
-
-after(() => {
-  if (refusalStage !== null) refusalStage.done()
-})
+/** One throwaway project for the refusal cases: a blank title never reaches the pool, and an unknown id is refused on the pool's own read — neither writes one character (both say so in their own assertions), so one stage laid down by the engine serves them both. The landing cases keep projects of their own. */
+const sharedRefusalStage = sharedOnce(project, (stage) => stage.done())
 
 /** The pool as it sits on disk; `null` when nothing has been parked yet. */
 function poolOnDisk(root) {
@@ -75,8 +63,7 @@ const context = (workspaceRoot) => fakeContext({
 }).ctx
 
 test('Parking one: the idea lands in the pool verbatim, with the pool\'s own line back', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     const said = 'park "-not a flag" & keep "quotes" in here'
     const outcome = await gateway.addSpark('s1', '', said, '')
@@ -88,22 +75,17 @@ test('Parking one: the idea lands in the pool verbatim, with the pool\'s own lin
     assert.equal(landed.status, 'open', 'a parked spark is an open one')
     assert.equal(landed.note, '', 'no note was written, so the pool holds none')
     assert.equal(poolOnDisk(stage.root).version, 1, 'the pool keeps its own shape: one version beside one table')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The note rides the same landing', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     const outcome = await gateway.addSpark('s1', '', 'an idea with a reason', 'why it was parked')
 
     assert.equal(outcome.ok, true, outcome.detail)
     assert.equal(sparkTitled(stage.root, 'an idea with a reason').note, 'why it was parked')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('A blank title is settled on this side, and the pool is not reached at all', async () => {
@@ -117,24 +99,18 @@ test('A blank title is settled on this side, and the pool is not reached at all'
 })
 
 test('Naming a workspace: the spark lands on that root, wherever this session itself sits', async () => {
-  const mine = await project()
-  const other = await project()
-  try {
+  await withStage([await project(), await project()], async ([mine, other]) => {
     const gateway = new SuperworkerRecordsGateway(context(mine.root))
     const outcome = await gateway.addSpark('s1', other.root, 'this one is for somebody else', '')
 
     assert.equal(outcome.ok, true, outcome.detail)
     assert.ok(sparkTitled(other.root, 'this one is for somebody else') !== undefined, 'the named root must hold this spark')
     assert.equal(poolOnDisk(mine.root), null, 'not one character more under this session\'s own root')
-  } finally {
-    mine.done()
-    other.done()
-  }
+  })
 })
 
 test('A held pool lock holds the write; freed, it lands — and an idle lock leaves nothing behind', { skip: !SLOW }, async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     holdLock(stage.root)
     const landing = gateway.addSpark('s1', '', 'blocked while the lock is held', '')
@@ -146,15 +122,11 @@ test('A held pool lock holds the write; freed, it lands — and an idle lock lea
     assert.equal(outcome.ok, true, outcome.detail)
     assert.ok(sparkTitled(stage.root, 'blocked while the lock is held') !== undefined, 'freed, the write lands')
     assert.equal(existsSync(LOCK(stage.root)), false, 'an idle lock leaves nothing behind')
-  } finally {
-    rmSync(LOCK(stage.root), { force: true })
-    stage.done()
-  }
+  })
 })
 
 test('Setting one aside: open becomes dropped, with the pool\'s own line back', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     await gateway.addSpark('s1', '', 'set me aside', '')
     const id = sparkTitled(stage.root, 'set me aside').id
@@ -166,14 +138,11 @@ test('Setting one aside: open becomes dropped, with the pool\'s own line back', 
     const landed = sparkTitled(stage.root, 'set me aside')
     assert.equal(landed.status, 'dropped')
     assert.equal(landed.promoted_to, null, 'a set-aside spark claims no association')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('A second drop is the pool\'s own refusal, and the record keeps the first verdict', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     await gateway.addSpark('s1', '', 'drop me twice', '')
     const id = sparkTitled(stage.root, 'drop me twice').id
@@ -185,9 +154,7 @@ test('A second drop is the pool\'s own refusal, and the record keeps the first v
     assert.equal(again.code, 'tool-refused')
     assert.match(again.detail, /already dropped/u, 'the pool\'s own sentence comes back as it was')
     assert.equal(sparkTitled(stage.root, 'drop me twice').status, 'dropped', 'the first verdict stands')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('An unknown id is the pool\'s own refusal, and the pool is untouched', async () => {
@@ -202,8 +169,7 @@ test('An unknown id is the pool\'s own refusal, and the pool is untouched', asyn
 })
 
 test('Marking one done: open becomes done, with the pool\'s own line back and no association', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     await gateway.addSpark('s1', '', 'finished outside the pipeline', '')
     const id = sparkTitled(stage.root, 'finished outside the pipeline').id
@@ -219,7 +185,5 @@ test('Marking one done: open becomes done, with the pool\'s own line back and no
     assert.equal(again.ok, false)
     assert.equal(again.code, 'tool-refused')
     assert.match(again.detail, /already done/u, 'the pool keeps its own refusal sentence')
-  } finally {
-    stage.done()
-  }
+  })
 })

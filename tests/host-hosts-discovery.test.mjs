@@ -83,6 +83,24 @@ function writeDoor(file, record) {
   writeFileSync(file, JSON.stringify(record))
 }
 
+/**
+ * One door record as the host writes it: the nine fields every door carries, with the case's
+ * differences — the kind, the moment, a legacy spelling of the host cell — laid on top.
+ */
+function doorRecord(host, port, token, overrides = {}) {
+  return {
+    kind: 'superworker-door',
+    protocolVersion: '1',
+    host,
+    pid: process.pid,
+    address: '127.0.0.1',
+    port,
+    token,
+    startedAt: '2026-12-15T00:00:00Z',
+    ...overrides,
+  }
+}
+
 /** The words-layer call seam for the host cases: `answerHandleOf` injects the host half's probe. */
 function hostsIO(fakeHome) {
   return { ...answerHandleOf(fakeHome), root: fakeHome, homeDir: fakeHome }
@@ -132,45 +150,11 @@ test('scans the unified directory for any host, folds legacy double-writes, and 
   })
 
   try {
-    writeDoor(join(doorsDir, `zcode-${process.pid}.json`), {
-      kind: 'superworker-door',
-      protocolVersion: '1',
-      host: 'zcode',
-      pid: process.pid,
-      address: '127.0.0.1',
-      port: zcode.port,
-      token: zcodeToken,
-      startedAt: '2026-12-15T00:00:00Z',
-    })
-    writeDoor(join(doorsDir, `dsh-${process.pid}.json`), {
-      kind: 'superworker-door',
-      protocolVersion: '1',
-      host: 'dsh',
-      pid: process.pid,
-      address: '127.0.0.1',
-      port: dsh.port,
-      token: dshToken,
-      startedAt: '2026-12-15T00:00:01Z',
-    })
+    writeDoor(join(doorsDir, `zcode-${process.pid}.json`), doorRecord('zcode', zcode.port, zcodeToken))
+    writeDoor(join(doorsDir, `dsh-${process.pid}.json`), doorRecord('dsh', dsh.port, dshToken, { startedAt: '2026-12-15T00:00:01Z' }))
     /* The same DSH door written to the legacy location: one pid, one port, one token — folded once. */
-    writeDoor(join(dshLegacyDir, `${process.pid}.json`), {
-      kind: 'superworker-dsh-door',
-      protocolVersion: '1',
-      pid: process.pid,
-      host: '127.0.0.1',
-      port: dsh.port,
-      token: dshToken,
-      startedAt: '2026-12-15T00:00:01Z',
-    })
-    writeDoor(join(agDir, 'sidecar-discovery.json'), {
-      kind: 'superworker-sidecar',
-      protocolVersion: '1',
-      pid: process.pid,
-      port: ag.port,
-      host: '127.0.0.1',
-      token: agToken,
-      startedAt: '2026-12-15T00:00:02Z',
-    })
+    writeDoor(join(dshLegacyDir, `${process.pid}.json`), doorRecord('127.0.0.1', dsh.port, dshToken, { kind: 'superworker-dsh-door', startedAt: '2026-12-15T00:00:01Z', address: undefined }))
+    writeDoor(join(agDir, 'sidecar-discovery.json'), doorRecord('127.0.0.1', ag.port, agToken, { kind: 'superworker-sidecar', startedAt: '2026-12-15T00:00:02Z', address: undefined }))
     /* A stranger's residue in the unified directory is skipped, never guessed at. */
     writeDoor(join(doorsDir, 'broken.json'), { kind: 'superworker-door', pid: process.pid })
 
@@ -267,26 +251,8 @@ test('queries only the named host and degrades when that host lacks /models', as
   })
 
   try {
-    writeDoor(join(doorsDir, `zcode-${process.pid}.json`), {
-      kind: 'superworker-door',
-      protocolVersion: '1',
-      host: 'zcode',
-      pid: process.pid,
-      address: '127.0.0.1',
-      port: zcode.port,
-      token: zcodeToken,
-      startedAt: '2026-12-15T00:00:00Z',
-    })
-    writeDoor(join(doorsDir, `dsh-${process.pid}.json`), {
-      kind: 'superworker-door',
-      protocolVersion: '1',
-      host: 'dsh',
-      pid: process.pid,
-      address: '127.0.0.1',
-      port: dsh.port,
-      token: dshToken,
-      startedAt: '2026-12-15T00:00:01Z',
-    })
+    writeDoor(join(doorsDir, `zcode-${process.pid}.json`), doorRecord('zcode', zcode.port, zcodeToken))
+    writeDoor(join(doorsDir, `dsh-${process.pid}.json`), doorRecord('dsh', dsh.port, dshToken, { startedAt: '2026-12-15T00:00:01Z' }))
 
     const targeted = await answer(['hosts', '--models', 'dsh', '--json'], hostsIO(fakeHome))
     assert.equal(targeted.code, 0)
@@ -350,26 +316,8 @@ test('discoverOnlineHosts honors custom env SW_DOORS_DIR and SUPERWORKER_HOME_DI
   const hostA = await startHost('host-a', { token })
   const hostB = await startHost('host-b', { token })
   try {
-    writeDoor(join(customDoorsDir, 'host-a.json'), {
-      kind: 'superworker-door',
-      protocolVersion: '1',
-      host: 'host-a',
-      pid: process.pid,
-      address: '127.0.0.1',
-      port: hostA.port,
-      token,
-      startedAt: '2026-12-15T00:00:01Z',
-    })
-    writeDoor(join(homeDoorsDir, 'host-b.json'), {
-      kind: 'superworker-door',
-      protocolVersion: '1',
-      host: 'host-b',
-      pid: process.pid,
-      address: '127.0.0.1',
-      port: hostB.port,
-      token,
-      startedAt: '2026-12-15T00:00:02Z',
-    })
+    writeDoor(join(customDoorsDir, 'host-a.json'), doorRecord('host-a', hostA.port, token, { startedAt: '2026-12-15T00:00:01Z' }))
+    writeDoor(join(homeDoorsDir, 'host-b.json'), doorRecord('host-b', hostB.port, token, { startedAt: '2026-12-15T00:00:02Z' }))
 
     const fromDedicated = await discoverOnlineHosts(fakeRoot, { SW_DOORS_DIR: customDoorsDir })
     assert.deepEqual(fromDedicated.map((h) => h.host), ['host-a'])

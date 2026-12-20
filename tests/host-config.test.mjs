@@ -12,8 +12,7 @@
  */
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { acceptedLayers, BUILTIN_KNOBS, declaredKnobSpecs, knobSpecs, loadPlugins } from 'superworker-core'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
@@ -23,6 +22,7 @@ import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { declaredKnobs, knobOwnersOf, parseConfigList, withDeclaredKnobs } from '../src/host/project-config.ts'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
+import { bareStage, sharedOnce, withStage } from './helpers/stage.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
 
 /* One machine layer for this file: the global settings layer lives in the home directory, and
@@ -49,21 +49,8 @@ const project = () => throwaway('superworker-host-config-')
 const knobsDeclared = declaredKnobs()
 const pluginsShipped = loadPlugins(shippedPluginsDir())
 
-/**
- * One throwaway project for the cases that only read it: laid down by the engine on first use and
- * closed once at the end of the file. A read never writes, so the sharing cannot move what any of
- * these cases judges; the cases that fixture-write (a corrupted config, a seeded line, a legacy
- * shape) and every write door keep a project of their own.
- */
-let readStage = null
-async function sharedReadProject() {
-  if (readStage === null) readStage = await project()
-  return readStage
-}
-
-after(() => {
-  if (readStage !== null) readStage.done()
-})
+/** One throwaway project for the cases that only read it: laid down on first use, closed once at the end of the file. A read never writes, so the sharing cannot move what any of these cases judges; the cases that fixture-write and every write door keep a project of their own. */
+const sharedReadProject = sharedOnce(project, (stage) => stage.done())
 
 test('The document the tool prints: every value and the layer it lives on both read out', () => {
   const entries = parseConfigList(LISTED)
@@ -304,8 +291,7 @@ test('A read answers `config list` at this workspace root; the table is the line
 })
 
 test('A failed read: it says so plainly, invents no line, and the reason is still the engine\'s own', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     /* A project settings file that is not JSON: the engine refuses, and its sentence is the detail. */
     writeFileSync(join(stage.root, '.superworker', 'config.json'), '{ this is not json')
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
@@ -318,9 +304,7 @@ test('A failed read: it says so plainly, invents no line, and the reason is stil
     assert.equal(reading.refusal?.code, 'tool-refused')
     assert.ok((reading.refusal?.detail ?? '').length > 0, 'the engine said why; the reason is in detail')
     assert.deepEqual(reading.entries, {})
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 /** A line laid down in state.json, the target of the line door's reads and writes. */
@@ -334,8 +318,7 @@ function seedLine(root, cycleId) {
 }
 
 test('The line door reads what one line sees, and the write lands in that line\'s own slot', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     seedLine(stage.root, 'c1')
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
 
@@ -355,14 +338,11 @@ test('The line door reads what one line sees, and the write lands in that line\'
     assert.equal(clear.ok, true, clear.detail)
     const cleared = JSON.parse(readFileSync(join(stage.root, '.superworker', 'state.json'), 'utf8'))
     assert.deepEqual(cleared.cycles[0].policies, {})
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The project door takes one entry off, so the wider layer answers again', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
     const write = await gateway.setConfig('s1', '', 'worktree_mode', 'reuse')
     assert.equal(write.ok, true, write.detail)
@@ -376,9 +356,7 @@ test('The project door takes one entry off, so the wider layer answers again', a
     assert.equal(after.entries['worktree_mode']?.layer, 'builtin', 'the factory cell shows through again')
     const file = JSON.parse(readFileSync(join(stage.root, '.superworker', 'config.json'), 'utf8'))
     assert.equal('worktree_mode' in file, false, 'the entry is gone from the project file, not set to a word')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The route row arrives with the reading: this host\'s own routes, grouped by the provider that runs them', async () => {
@@ -426,8 +404,7 @@ function seedNode(root, nodeId) {
 }
 
 test('The node door reads what one node sees, and the write lands in that node\'s own slot', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     seedNode(stage.root, 'n-1')
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
 
@@ -446,9 +423,7 @@ test('The node door reads what one node sees, and the write lands in that node\'
     const cleared = await gateway.readNodeConfig('s1', '', 'n-1')
     assert.equal(cleared.entries['host']?.layer, 'builtin', 'the factory cell shows through again')
     assert.equal('host' in JSON.parse(readFileSync(ownPath, 'utf8')), false, 'the entry is gone from the node file, not set to a word')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('A node the graph does not have is the engine\'s refusal, and no node layer is minted for it', async () => {
@@ -464,8 +439,7 @@ test('A node the graph does not have is the engine\'s refusal, and no node layer
 })
 
 test('The global door reads the machine layer alone, and the write lands in the home copy', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
     const reading = await gateway.readGlobalConfig('s1', '')
     assert.equal(reading.ok, true, reading.refusal?.detail)
@@ -481,15 +455,12 @@ test('The global door reads the machine layer alone, and the write lands in the 
       value: 5, layer: 'global', layers: (await knobsDeclared)['max_agents'].layers,
     })
     assert.equal((await gateway.readConfig('s1', '')).entries['max_agents']?.layer, 'global', 'the machine value shows through the wide reading too')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The global door works without a session or a .superworker project directory', async () => {
-  const emptyDir = mkdtempSync(join(tmpdir(), 'superworker-non-project-'))
-  try {
-    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: emptyDir }).ctx)
+  await withStage(bareStage('superworker-non-project-'), async (stage) => {
+    const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
     const reading = await gateway.readGlobalConfig('', '')
     assert.equal(reading.ok, true, reading.refusal?.detail)
     assert.ok(reading.entries['answer'] !== undefined, 'answer knob is present without a project record')
@@ -500,9 +471,7 @@ test('The global door works without a session or a .superworker project director
     assert.equal(after.ok, true, after.refusal?.detail)
     assert.equal(after.entries['answer']?.value, 'plain')
     assert.equal(after.entries['answer']?.layer, 'global')
-  } finally {
-    rmSync(emptyDir, { recursive: true, force: true })
-  }
+  })
 })
 
 /* ---- the starter preset: the facts the project door carries, and the two writes ---- */
@@ -519,8 +488,7 @@ test('The project door carries the starter-preset facts, and a preset-born proje
 })
 
 test('The facts answer the machine layer: switching the starter preset turns the standing into a difference, and the project keeps its birth preset', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
     const write = await gateway.applyGlobalPreset('s1', '', 'code')
     assert.equal(write.ok, true, write.detail)
@@ -530,14 +498,11 @@ test('The facts answer the machine layer: switching the starter preset turns the
     assert.equal(reading.preset?.projectPreset, 'general', 'the project keeps the preset it was born with — a global change never reaches back')
     assert.equal(reading.preset?.differsFromGlobal, true, 'the difference is the fact the session notice and the panel banner are spelled from')
     assert.equal(reading.preset?.missingCode, false, 'a difference is not a missing code setting: the two facts stand apart')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('A project config without an explicit code setting reads as the legacy shape: missing, and stating no whole preset', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     writeFileSync(join(stage.root, '.superworker', 'config.json'), '{"review_auto":"on"}', 'utf8')
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
     const reading = await gateway.readConfig('s1', '')
@@ -545,28 +510,22 @@ test('A project config without an explicit code setting reads as the legacy shap
     assert.equal(reading.preset?.missingCode, true, 'no explicit code word is the legacy shape')
     assert.equal(reading.preset?.projectPreset, null, 'a partial config states no whole preset')
     assert.equal(reading.preset?.differsFromGlobal, true, 'a field the project does not state differs from the preset in force')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The line door and the machine door carry no preset facts: neither names a project', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     writeFileSync(join(stage.root, '.superworker', 'state.json'), JSON.stringify({
       cycles: [{ id: 'c1', title: 'one line', holding: [], path: [], created_at: '2020-01-01T00:00:00Z', updated_at: '2020-01-01T00:00:00Z' }],
     }), 'utf8')
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
     assert.equal('preset' in (await gateway.readLineConfig('s1', '', 'c1')), false, 'the line door names a line, not a project standing')
     assert.equal('preset' in (await gateway.readGlobalConfig('s1', '')), false, 'the machine door names no project at all')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The starter-preset write lands on the machine layer, and a word outside the two presets writes nothing', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
     /* The machine layer's starter cell as this case finds it (an earlier case may have written it):
      * the refused word is judged against this snapshot, not against any assumed factory state. */
@@ -587,14 +546,11 @@ test('The starter-preset write lands on the machine layer, and a word outside th
     /* And the project file is not the landing spot: this knob takes the machine layer alone. */
     const file = JSON.parse(readFileSync(join(stage.root, '.superworker', 'config.json'), 'utf8'))
     assert.equal('starter_preset' in file, false, 'the project config states no starter preset')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The one-click backfill lands the preset\'s fields on the project layer, keeps what it does not own, and refuses a foreign name whole', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     /* The machine layer is put back on the factory starter first, so this case's difference reading
      * is its own and not the previous case's leftover flip. */
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
@@ -615,7 +571,5 @@ test('The one-click backfill lands the preset\'s fields on the project layer, ke
     assert.equal(reading.preset?.missingCode, false, 'the explicit code setting is in')
     assert.equal(reading.preset?.projectPreset, 'general', 'the project states the backfilled preset whole')
     assert.equal(reading.preset?.differsFromGlobal, true, 'the backfilled project keeps its own choice — it does not chase the machine layer')
-  } finally {
-    stage.done()
-  }
+  })
 })

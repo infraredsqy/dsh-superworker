@@ -23,8 +23,7 @@
  */
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { answer, open, starterPresetStanding } from 'superworker-core'
 import {
@@ -50,6 +49,7 @@ import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { fakeContext } from './helpers/host-context.mjs'
 import { makeWorktreeRig } from './helpers/git.mjs'
 import { pinHome } from './helpers/env.mjs'
+import { bareStage, sharedOnce, tempRoot, withStage } from './helpers/stage.mjs'
 import { project as throwaway } from './helpers/superworker-project.mjs'
 import { SLOW } from './helpers/slow.mjs'
 
@@ -85,20 +85,8 @@ async function idsOn(stage) {
   return JSON.parse(said.stdout).map((row) => row.id)
 }
 
-/**
- * One bare, record-less root shared by the read-only cases below: none of them writes here, so
- * each is naming the same emptiness — a fact of the directory, not of who asked first. Built on
- * first use, so a single case picked out of the file still stands on its own.
- */
-let bareStage = null
-function bareRoot() {
-  if (bareStage === null) bareStage = mkdtempSync(join(tmpdir(), 'superworker-instruction-bare-'))
-  return bareStage
-}
-
-after(() => {
-  if (bareStage !== null) rmSync(bareStage, { recursive: true, force: true })
-})
+/** One bare, record-less root shared by the read-only cases below: none of them writes here, so each is naming the same emptiness — a fact of the directory, not of who asked first. Built on first use, taken back at the end of the file, so a single case picked out of the file still stands on its own. */
+const bareRoot = sharedOnce(() => tempRoot('superworker-instruction-bare-'))
 
 /**
  * A host carrying a prompt service whose registrations are collected, plus the waterfall runner a
@@ -132,8 +120,7 @@ const freshAssembly = () => ({
 })
 
 test('the carried text is the word\'s own reader view, byte for byte', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
-  try {
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
     await say(stage, 'keep one entry per sentence')
     await say(stage, 'read the record before writing a conclusion')
     markSuperworkerVerbRun('s1')
@@ -146,14 +133,11 @@ test('the carried text is the word\'s own reader view, byte for byte', async () 
     assert.ok(carried.includes('keep one entry per sentence'), 'the sentence rides as it was written')
     assert.ok(carried.includes('read the record before writing a conclusion'))
     assert.match(carried, /visibility: global \(counts anywhere\)$/mu, 'the scope word is the plugin\'s own')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('one entry changed: the next read is the new text, not the old one', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
-  try {
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
     await say(stage, 'first constraint')
     markSuperworkerVerbRun('s1')
     const before = await instructionContextTextOf(stage.root, 's1')
@@ -167,13 +151,11 @@ test('one entry changed: the next read is the new text, not the old one', async 
     assert.notEqual(after, before, 'a change on the account is a change in the text')
     assert.ok(after.includes('second constraint'))
     assert.ok(!after.includes('first constraint'), 'the archived sentence is gone from the listing')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('no record at all: nothing is carried — not the reader view\'s own empty-state sentences', async () => {
-  const bare = bareRoot()
+  const bare = await bareRoot()
   assert.equal(await instructionContextTextOf(bare), '')
   /* The word does answer, with a sentence about the absence: that sentence is not a constraint.
    * The mark that admits the view is the structured exit, and for an empty record it answers `[]`. */
@@ -185,8 +167,7 @@ test('no record at all: nothing is carried — not the reader view\'s own empty-
 })
 
 test('a record whose entries are all archived, or none of which reach this step: nothing is carried either', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
-  try {
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
     await say(stage, 'a sentence that will be archived')
     const [only] = await idsOn(stage)
     await answer(['instruction', 'resolve', only, '--state', 'withdrawn'], ioAt(stage.root))
@@ -197,31 +178,25 @@ test('a record whose entries are all archived, or none of which reach this step:
     assert.match(said.stdout, /No instruction is visible from this step/u)
     const mark = await answer(instructionListMarkArgv(stage.root), ioAt(stage.root))
     assert.equal(instructionTextViewOf(said, mark, mark), '', 'the empty-state answer is not carried')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('the plugin moved away: the word refuses and not one byte is carried, with no throw', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
-  const emptyPlugins = mkdtempSync(join(tmpdir(), 'superworker-no-plugins-'))
-  try {
-    await say(stage, 'a constraint that nobody can read once the plugin is gone')
-    const io = { root: stage.root, pluginsDir: emptyPlugins }
-    const said = await answer(instructionListArgv(stage.root), io)
-    assert.notEqual(said.code, 0, 'with no plugin installed the word is not answered')
-    const mark = await answer(instructionListMarkArgv(stage.root), io)
-    assert.notEqual(mark.code, 0, 'the mark refuses with the word')
-    assert.equal(instructionTextViewOf(said, mark, mark), '', 'a refusal carries nothing')
-  } finally {
-    stage.done()
-    rmSync(emptyPlugins, { recursive: true, force: true })
-  }
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
+    await withStage(bareStage('superworker-no-plugins-'), async ({ root: emptyPlugins }) => {
+      await say(stage, 'a constraint that nobody can read once the plugin is gone')
+      const io = { root: stage.root, pluginsDir: emptyPlugins }
+      const said = await answer(instructionListArgv(stage.root), io)
+      assert.notEqual(said.code, 0, 'with no plugin installed the word is not answered')
+      const mark = await answer(instructionListMarkArgv(stage.root), io)
+      assert.notEqual(mark.code, 0, 'the mark refuses with the word')
+      assert.equal(instructionTextViewOf(said, mark, mark), '', 'a refusal carries nothing')
+    })
+  })
 })
 
 test('the contributions: their own names, orders among the workspace facts, and the providers a request admission re-reads', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
-  try {
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
     await say(stage, 'carried into the step')
     markSuperworkerVerbRun('s1')
     const { ctx, registered, assemble } = contextWithPrompt(stage.root)
@@ -257,14 +232,11 @@ test('the contributions: their own names, orders among the workspace facts, and 
     } finally {
       off()
     }
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('disabling the instruction plugin silences instruction listing on assembly and provider alike', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
-  try {
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
     await say(stage, 'a constraint the plugin switch can silence')
     markSuperworkerVerbRun('s1')
     const { ctx, registered, assemble } = contextWithPrompt(stage.root)
@@ -276,14 +248,11 @@ test('disabling the instruction plugin silences instruction listing on assembly 
     } finally {
       off()
     }
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('disabledPlugins in volatile reference shape is read per assembly', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
-  try {
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
     await say(stage, 'a constraint a reference-shaped plugin list can silence')
     markSuperworkerVerbRun('s1')
     for (const enabled of [false, true]) {
@@ -305,13 +274,11 @@ test('disabledPlugins in volatile reference shape is read per assembly', async (
         off()
       }
     }
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('a workspace with no record directory carries nothing through a whole assembly either', async () => {
-  const bare = bareRoot()
+  const bare = await bareRoot()
   const { ctx, registered, assemble } = contextWithPrompt(bare)
   const off = installInstructionContext(ctx, {})
   try {
@@ -355,8 +322,8 @@ test('a session working in a linked worktree carries its main tree\'s listing, n
   }
 })
 
-test('a host with no prompt service: no registration, no listener, no throw', () => {
-  const fake = fakeContext({ root: bareRoot(), bus: true })
+test('a host with no prompt service: no registration, no listener, no throw', async () => {
+  const fake = fakeContext({ root: await bareRoot(), bus: true })
   const off = installInstructionContext(fake.ctx, {})
   assert.equal(typeof off, 'function', 'the installer always answers a disposer')
   assert.deepEqual(fake.events.listenersOf(ASSEMBLE_EVENT), [], 'nothing is listened to when there is nothing to contribute to')
@@ -376,8 +343,7 @@ test('patching an assembly leaves an absent contribution absent: the host\'s own
 })
 
 test('two lines in parallel: each session carries its own line\'s listing, not the other line\'s', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
-  try {
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
     /* Two active lines side by side, each holding one node — the shape a person running two lines at
      * once really produces. The sentence that tells them apart is bound to the line, the only level
      * below the project the account still has. */
@@ -440,14 +406,11 @@ test('two lines in parallel: each session carries its own line\'s listing, not t
     } finally {
       off()
     }
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('the dispatch claim pins; a birth note claims nothing', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
-  try {
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
     /* One line holding one node, with a line-scoped sentence and a global one. */
     writeFileSync(join(stage.root, '.superworker', 'ideas.json'), JSON.stringify({
       nodes: {
@@ -495,43 +458,38 @@ test('the dispatch claim pins; a birth note claims nothing', async () => {
     } finally {
       off()
     }
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('the plugin rewords its listing: the injection still carries — judged by the structured exit, never by the prose', async () => {
-  const stage = await throwaway('superworker-instruction-context-')
-  const reworded = mkdtempSync(join(tmpdir(), 'superworker-reworded-plugins-'))
-  try {
-    await say(stage, 'a constraint whose listing head was reworded underneath it')
-    /* A copy of the shipped plugin with its listing head reworded — what a copy-edit or a
-     * localization does. The judgment goes by the structured mark (the plugin's own `--json`
-     * view of the same read), so reworded prose must not zero the injection. */
-    cpSync(join(shippedPluginsDir(), 'instruction'), join(reworded, 'instruction'), { recursive: true })
-    const commands = join(reworded, 'instruction', 'tools', 'commands.mjs')
-    writeFileSync(
-      commands,
-      readFileSync(commands, 'utf8').replace(
-        'This project has ${visible.length} instruction(s) visible from this step:',
-        'From where you stand, ${visible.length} standing instruction(s) apply:',
-      ),
-      'utf8',
-    )
+  await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
+    await withStage(bareStage('superworker-reworded-plugins-'), async ({ root: reworded }) => {
+      await say(stage, 'a constraint whose listing head was reworded underneath it')
+      /* A copy of the shipped plugin with its listing head reworded — what a copy-edit or a
+       * localization does. The judgment goes by the structured mark (the plugin's own `--json`
+       * view of the same read), so reworded prose must not zero the injection. */
+      cpSync(join(shippedPluginsDir(), 'instruction'), join(reworded, 'instruction'), { recursive: true })
+      const commands = join(reworded, 'instruction', 'tools', 'commands.mjs')
+      writeFileSync(
+        commands,
+        readFileSync(commands, 'utf8').replace(
+          'This project has ${visible.length} instruction(s) visible from this step:',
+          'From where you stand, ${visible.length} standing instruction(s) apply:',
+        ),
+        'utf8',
+      )
 
-    const io = { root: stage.root, pluginsDir: reworded }
-    const view = await answer(instructionListArgv(stage.root), io)
-    assert.doesNotMatch(view.stdout, /^This project has /mu, 'the rewording really landed')
-    assert.match(view.stdout, /^From where you stand, 1 standing instruction\(s\) apply:$/mu)
-    const [mark, recheck] = await markTwice(stage.root, io)
+      const io = { root: stage.root, pluginsDir: reworded }
+      const view = await answer(instructionListArgv(stage.root), io)
+      assert.doesNotMatch(view.stdout, /^This project has /mu, 'the rewording really landed')
+      assert.match(view.stdout, /^From where you stand, 1 standing instruction\(s\) apply:$/mu)
+      const [mark, recheck] = await markTwice(stage.root, io)
 
-    const carried = instructionTextViewOf(view, mark, recheck)
-    assert.equal(carried, view.stdout.replace(/\n+$/u, ''), 'the reworded listing is carried byte for byte')
-    assert.ok(carried.includes('a constraint whose listing head was reworded underneath it'), 'the sentence rides as it was written')
-  } finally {
-    stage.done()
-    rmSync(reworded, { recursive: true, force: true })
-  }
+      const carried = instructionTextViewOf(view, mark, recheck)
+      assert.equal(carried, view.stdout.replace(/\n+$/u, ''), 'the reworded listing is carried byte for byte')
+      assert.ok(carried.includes('a constraint whose listing head was reworded underneath it'), 'the sentence rides as it was written')
+    })
+  })
 })
 
 /* ---- the preset notice: one fixed sentence, carried only when the standing says a difference ---- */
@@ -547,79 +505,79 @@ test('a differing project carries the sentence; the same fact answers the pure j
    * newborn project config, so a project created against the developer's own home would be born on
    * whatever that home names and the difference this case is about would not be the one on the page. */
   const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
-  const stage = await throwaway('superworker-instruction-context-')
   try {
-    /* The project was born on the code preset; the machine layer now names general — the difference
-     * the notice exists for, judged by the engine's own standing read. */
-    machineStarter(home.home, 'code')
-    const standing = await starterPresetStanding(stage.root)
-    assert.equal(standing.differsFromGlobal, true, 'the fixture really stands in the differing shape')
+    await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
+      /* The project was born on the code preset; the machine layer now names general — the difference
+       * the notice exists for, judged by the engine's own standing read. */
+      machineStarter(home.home, 'code')
+      const standing = await starterPresetStanding(stage.root)
+      assert.equal(standing.differsFromGlobal, true, 'the fixture really stands in the differing shape')
 
-    assert.equal(await presetNoticeTextOf(stage.root), PRESET_DIFFERENCE_NOTICE, 'the read carries the sentence whole')
-    assert.equal(presetNoticeOf(standing), PRESET_DIFFERENCE_NOTICE, 'the judgment is the same sentence from the same fact')
+      assert.equal(await presetNoticeTextOf(stage.root), PRESET_DIFFERENCE_NOTICE, 'the read carries the sentence whole')
+      assert.equal(presetNoticeOf(standing), PRESET_DIFFERENCE_NOTICE, 'the judgment is the same sentence from the same fact')
+    })
   } finally {
     home.restore()
-    stage.done()
   }
 })
 
 test('a matching project carries no notice: no difference, not one byte', async () => {
   const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
-  const stage = await throwaway('superworker-instruction-context-')
   try {
-    /* No machine config at all: the factory starter is in force, and the project states that same
-     * preset whole — the ordinary newborn workspace. */
-    assert.equal(await presetNoticeTextOf(stage.root), '')
+    await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
+      /* No machine config at all: the factory starter is in force, and the project states that same
+       * preset whole — the ordinary newborn workspace. */
+      assert.equal(await presetNoticeTextOf(stage.root), '')
+    })
   } finally {
     home.restore()
-    stage.done()
   }
 })
 
 test('the notice rides its own contribution: a disabled listing plugin silences the listing, never the notice', async () => {
   const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
-  const stage = await throwaway('superworker-instruction-context-')
   try {
-    machineStarter(home.home, 'code')
-    const { ctx, registered, assemble } = contextWithPrompt(stage.root)
-    const off = installInstructionContext(ctx, {
-      [PANEL_PREF_FIELDS.injectInstructions]: true,
-      [PANEL_PREF_FIELDS.disabledPlugins]: ['instruction'],
-    })
+    await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
+      machineStarter(home.home, 'code')
+      const { ctx, registered, assemble } = contextWithPrompt(stage.root)
+      const off = installInstructionContext(ctx, {
+        [PANEL_PREF_FIELDS.injectInstructions]: true,
+        [PANEL_PREF_FIELDS.disabledPlugins]: ['instruction'],
+      })
     try {
-      const patched = await assemble(freshAssembly())
-      assert.equal(patched.contexts[0].text, '', 'the listing is the plugin\'s word: a disabled plugin silences it')
-      assert.equal(patched.contexts[1].text, PRESET_DIFFERENCE_NOTICE, 'the notice is this workspace\'s own fact: it rides anyway')
-      const notice = registered.find((one) => one.name === PRESET_CONTEXT_NAME)
-      assert.equal(notice.text({ agent: { id: 's1' } }), PRESET_DIFFERENCE_NOTICE, 'admission re-reads the same sentence')
+        const patched = await assemble(freshAssembly())
+        assert.equal(patched.contexts[0].text, '', 'the listing is the plugin\'s word: a disabled plugin silences it')
+        assert.equal(patched.contexts[1].text, PRESET_DIFFERENCE_NOTICE, 'the notice is this workspace\'s own fact: it rides anyway')
+        const notice = registered.find((one) => one.name === PRESET_CONTEXT_NAME)
+        assert.equal(notice.text({ agent: { id: 's1' } }), PRESET_DIFFERENCE_NOTICE, 'admission re-reads the same sentence')
     } finally {
-      off()
+        off()
     }
+    })
   } finally {
     home.restore()
-    stage.done()
   }
 })
 
 test('legacy injectInstructions: false no longer silences instruction listing or preset notice', async () => {
   const home = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-instruction-home-')
-  const stage = await throwaway('superworker-instruction-context-')
   try {
-    await say(stage, 'a constraint still carried when legacy flag is false')
-    markSuperworkerVerbRun('s1')
-    machineStarter(home.home, 'code')
-    const { ctx, assemble } = contextWithPrompt(stage.root)
-    const off = installInstructionContext(ctx, { [PANEL_PREF_FIELDS.injectInstructions]: false })
-    try {
-      const patched = await assemble(freshAssembly())
-      assert.ok(patched.contexts[0].text.length > 0, 'instruction listing is governed by plugin enable, not legacy toggle')
-      assert.equal(patched.contexts[1].text, PRESET_DIFFERENCE_NOTICE, 'preset notice stays active')
-    } finally {
-      off()
-    }
+    await withStage(await throwaway('superworker-instruction-context-'), async (stage) => {
+      await say(stage, 'a constraint still carried when legacy flag is false')
+      markSuperworkerVerbRun('s1')
+      machineStarter(home.home, 'code')
+      const { ctx, assemble } = contextWithPrompt(stage.root)
+      const off = installInstructionContext(ctx, { [PANEL_PREF_FIELDS.injectInstructions]: false })
+      try {
+        const patched = await assemble(freshAssembly())
+        assert.ok(patched.contexts[0].text.length > 0, 'instruction listing is governed by plugin enable, not legacy toggle')
+        assert.equal(patched.contexts[1].text, PRESET_DIFFERENCE_NOTICE, 'preset notice stays active')
+      } finally {
+        off()
+      }
+    })
   } finally {
     home.restore()
-    stage.done()
   }
 })
 

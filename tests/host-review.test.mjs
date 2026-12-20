@@ -25,19 +25,20 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { openReviewSession, ensureHostCapability, reviewForkPlan, REVIEW_INSERTED_BY } from '../src/host/review.ts'
 import { executorOf } from '../src/host/executor.ts'
+import { PLAN_PROMPT, noteOnDisk } from './helpers/record-layout.mjs'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
+import { tempRoot } from './helpers/stage.mjs'
 
 /* The note write reads the engine, whose machine layer is pinned away from the real home. */
 const pinned = pinHome(['SUPERWORKER_HOME_DIR'], 'superworker-review-home-')
 test.after(pinned.restore)
 
-const PROMPT = '/sw-conduct n1 [pipeline]\n'
+const PROMPT = PLAN_PROMPT
 
 /** One review node on the ideas.json table. */
 const reviewNode = (at) => ({ title: `Review round ${at}`, status: 'completed', mode: 'auto', inserted_by: REVIEW_INSERTED_BY, completed_at: `2026-01-0${at}T00:00:00.000000Z` })
@@ -49,8 +50,7 @@ const reviewNode = (at) => ({ title: `Review round ${at}`, status: 'completed', 
  * `model` says whether the forked child answers the model-selection face.
  */
 function rig({ rounds = 0, anchor = 'session-route', prompt = PROMPT, fork = true, compact = true, model = true, promptRefuses = false } = {}) {
-  mkdirSync(join(tmpdir(), 'superworker-review-'), { recursive: true })
-  const root = mkdtempSync(join(tmpdir(), 'superworker-review-', 'ws-'))
+  const root = tempRoot('superworker-review-ws-')
   const subgraph = ['n-work']
   const nodes = { 'n-work': { title: 'the work', status: 'completed', mode: 'auto' } }
   const noted = {}
@@ -140,12 +140,7 @@ function rig({ rounds = 0, anchor = 'session-route', prompt = PROMPT, fork = tru
       },
     })
   }
-  return { root, dict, ctx, warnings, calls, cleanup: () => rmSync(root, { recursive: true, force: true }) }
-}
-
-/** The note the opener writes for one node, as it is on disk. */
-function noteOnDisk(root, node) {
-  return JSON.parse(readFileSync(join(root, '.superworker', 'meta', 'sessions', `${node}.json`), 'utf8'))
+  return { root, dict, ctx, warnings, calls }
 }
 
 test('plan: a node without the identity is not a review round', async () => {
@@ -174,118 +169,86 @@ test('plan: a later completion wins the previous slot over subgraph order', asyn
 
 test('round 1 forks from the route anchor, prompts the task with the signal, notes the session', async () => {
   const scene = rig({})
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
-    assert.equal(outcome.ok, true)
-    assert.equal(outcome.session, 'session-child')
-    assert.deepEqual(scene.calls.fork, [{ sessionId: 'session-route' }])
-    assert.equal(scene.calls.compact.length, 0)
-    assert.equal(scene.calls.prompt.length, 1)
-    assert.equal(scene.calls.prompt[0].sessionId, 'session-child')
-    /* The contract's required argument went in: the prompt was admitted against a real signal. */
-    assert.ok(scene.calls.signals[0] instanceof AbortSignal)
-    // The port moves lines, not bytes: the line arrives without its terminator.
-    assert.equal(scene.calls.prompt[0].content[0].text, PROMPT.trim())
-    assert.equal(noteOnDisk(scene.root, 'n1').run[0].session, 'session-child')
-    assert.deepEqual(scene.warnings, [])
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.session, 'session-child')
+  assert.deepEqual(scene.calls.fork, [{ sessionId: 'session-route' }])
+  assert.equal(scene.calls.compact.length, 0)
+  assert.equal(scene.calls.prompt.length, 1)
+  assert.equal(scene.calls.prompt[0].sessionId, 'session-child')
+  /* The contract's required argument went in: the prompt was admitted against a real signal. */
+  assert.ok(scene.calls.signals[0] instanceof AbortSignal)
+  // The port moves lines, not bytes: the line arrives without its terminator.
+  assert.equal(scene.calls.prompt[0].content[0].text, PROMPT.trim())
+  assert.equal(noteOnDisk(scene.root, 'n1').run[0].session, 'session-child')
+  assert.deepEqual(scene.warnings, [])
 })
 
 test('a later round forks from the previous round and compacts before the task goes in', async () => {
   const scene = rig({ rounds: 2 })
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
-    assert.equal(outcome.ok, true)
-    assert.deepEqual(scene.calls.fork, [{ sessionId: 'session-round-2' }])
-    /* The compact entry ran for real — inside the child's own maintenance phase, unwrapped: a
-     * second wrap would have met the busy refusal and left `calls.compact` empty with a warning. */
-    assert.deepEqual(scene.calls.compact, ['superworker-review'])
-    assert.equal(scene.calls.prompt.length, 1)
-    assert.deepEqual(scene.warnings, [])
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  assert.equal(outcome.ok, true)
+  assert.deepEqual(scene.calls.fork, [{ sessionId: 'session-round-2' }])
+  /* The compact entry ran for real — inside the child's own maintenance phase, unwrapped: a
+   * second wrap would have met the busy refusal and left `calls.compact` empty with a warning. */
+  assert.deepEqual(scene.calls.compact, ['superworker-review'])
+  assert.equal(scene.calls.prompt.length, 1)
+  assert.deepEqual(scene.warnings, [])
 })
 
 test('the pipeline model route lands on the forked child before the task goes in', async () => {
   const scene = rig({ rounds: 1 })
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1', { model: 'deepseek/deepseek-chat' })
-    assert.equal(outcome.ok, true)
-    assert.deepEqual(scene.calls.selection, [{ provider: 'deepseek', model: 'deepseek-chat' }])
-    assert.deepEqual(scene.calls.compact, ['superworker-review'])
-    assert.equal(scene.calls.prompt.length, 1)
-    assert.deepEqual(scene.warnings, [])
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1', { model: 'deepseek/deepseek-chat' })
+  assert.equal(outcome.ok, true)
+  assert.deepEqual(scene.calls.selection, [{ provider: 'deepseek', model: 'deepseek-chat' }])
+  assert.deepEqual(scene.calls.compact, ['superworker-review'])
+  assert.equal(scene.calls.prompt.length, 1)
+  assert.deepEqual(scene.warnings, [])
 })
 
 test('a bare model word names no complete selection: the child keeps the inherited route, one line says so', async () => {
   const scene = rig({})
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1', { model: 'big-model' })
-    assert.equal(outcome.ok, true)
-    assert.deepEqual(scene.calls.selection, [])
-    assert.equal(scene.calls.prompt.length, 1)
-    assert.equal(scene.warnings.length, 1)
-    assert.match(scene.warnings[0], /keeps the route it inherited/)
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1', { model: 'big-model' })
+  assert.equal(outcome.ok, true)
+  assert.deepEqual(scene.calls.selection, [])
+  assert.equal(scene.calls.prompt.length, 1)
+  assert.equal(scene.warnings.length, 1)
+  assert.match(scene.warnings[0], /keeps the route it inherited/)
 })
 
 test('a host without a compaction seam forks uncompacted and says so', async () => {
   const scene = rig({ rounds: 1, compact: false })
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
-    assert.equal(outcome.ok, true)
-    assert.equal(scene.calls.compact.length, 0)
-    assert.equal(scene.calls.prompt.length, 1)
-    assert.equal(scene.warnings.length, 1)
-    assert.match(scene.warnings[0], /compaction seam/)
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  assert.equal(outcome.ok, true)
+  assert.equal(scene.calls.compact.length, 0)
+  assert.equal(scene.calls.prompt.length, 1)
+  assert.equal(scene.warnings.length, 1)
+  assert.match(scene.warnings[0], /compaction seam/)
 })
 
 test('no route anchor: the open refuses naming the missing anchor', async () => {
   const scene = rig({ anchor: null })
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
-    assert.equal(outcome.ok, false)
-    assert.match(outcome.detail, /anchor/)
-    assert.equal(scene.calls.fork.length, 0)
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  assert.equal(outcome.ok, false)
+  assert.match(outcome.detail, /anchor/)
+  assert.equal(scene.calls.fork.length, 0)
 })
 
 test('a host with no session controller refuses, before anything is minted', async () => {
   const scene = rig({ fork: false })
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
-    assert.equal(outcome.ok, false)
-    assert.match(outcome.detail, /no session fork/)
-    assert.equal(scene.calls.prompt.length, 0)
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  assert.equal(outcome.ok, false)
+  assert.match(outcome.detail, /no session fork/)
+  assert.equal(scene.calls.prompt.length, 0)
 })
 
 test('a node without the review identity is not this opener\'s cell', async () => {
   const scene = rig({})
   scene.dict['.superworker/ideas.json'] = JSON.stringify({ nodes: { n1: { title: 'plain', status: 'todo', mode: 'auto' } } })
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
-    assert.equal(outcome.ok, false)
-    assert.match(outcome.detail, /identity/)
-    assert.equal(scene.calls.fork.length, 0)
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  assert.equal(outcome.ok, false)
+  assert.match(outcome.detail, /identity/)
+  assert.equal(scene.calls.fork.length, 0)
 })
 
 test('a cycles table with one ill-shaped row is a refusal naming the file, not a silent round 1', async () => {
@@ -293,16 +256,12 @@ test('a cycles table with one ill-shaped row is a refusal naming the file, not a
   /* The table is judged whole: one row that is not an object sinks it. Planning from the blank table
    * would answer round 1 (fork from the routing anchor, no compact) and lose the chain that exists. */
   scene.dict['.superworker/state.json'] = JSON.stringify({ cycles: [{ id: 'c1', nodes: ['n-work', 'n-review-1', 'n1'] }, 'not-a-row'] })
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
-    assert.equal(outcome.ok, false)
-    assert.equal(outcome.code, 'open-failed')
-    assert.match(outcome.detail, /state\.json/)
-    assert.equal(scene.calls.fork.length, 0)
-    assert.equal(scene.calls.prompt.length, 0)
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.code, 'open-failed')
+  assert.match(outcome.detail, /state\.json/)
+  assert.equal(scene.calls.fork.length, 0)
+  assert.equal(scene.calls.prompt.length, 0)
 })
 
 test('a readable cycles table that does not name this line is a refusal naming the cycle, not a silent round 1', async () => {
@@ -312,48 +271,36 @@ test('a readable cycles table that does not name this line is a refusal naming t
    * fork from a routing anchor that went with the line, no compact — which is the same silent
    * degradation a lost fork chain gives, so the refusal names the cycle instead. */
   scene.dict['.superworker/state.json'] = JSON.stringify({ cycles: [{ id: 'c-other', nodes: ['n-work', 'n1'] }] })
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
-    assert.equal(outcome.ok, false)
-    assert.equal(outcome.code, 'open-failed')
-    assert.match(outcome.detail, /c1/)
-    assert.equal(scene.calls.fork.length, 0)
-    assert.equal(scene.calls.prompt.length, 0)
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.code, 'open-failed')
+  assert.match(outcome.detail, /c1/)
+  assert.equal(scene.calls.fork.length, 0)
+  assert.equal(scene.calls.prompt.length, 0)
 })
 
 test('a cell with no launch prompt refuses as prompt-missing, and forks nothing', async () => {
   const scene = rig({ prompt: null })
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
-    assert.equal(outcome.ok, false)
-    assert.equal(outcome.code, 'prompt-missing')
-    assert.equal(scene.calls.fork.length, 0)
-    assert.equal(scene.calls.prompt.length, 0)
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.code, 'prompt-missing')
+  assert.equal(scene.calls.fork.length, 0)
+  assert.equal(scene.calls.prompt.length, 0)
 })
 
 test('a refused round task names the forked child in the refusal — the fork cannot be taken back', async () => {
   const scene = rig({ promptRefuses: true })
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
-    /* The fork succeeded, the task did not go in: the refusal carries the child, because the
-     * session it names stays on this cell — the host answers no dispose that could un-fork it. */
-    assert.equal(outcome.ok, false)
-    assert.equal(outcome.code, 'open-failed')
-    assert.equal(outcome.child, 'session-child')
-    assert.match(outcome.detail, /refused by session-child/)
-    assert.equal(scene.calls.fork.length, 1)
-    assert.equal(scene.calls.prompt.length, 1)
-    /* The child holds no task and the note is never written: the session of record stays open. */
-    assert.throws(() => noteOnDisk(scene.root, 'n1'))
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  /* The fork succeeded, the task did not go in: the refusal carries the child, because the
+   * session it names stays on this cell — the host answers no dispose that could un-fork it. */
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.code, 'open-failed')
+  assert.equal(outcome.child, 'session-child')
+  assert.match(outcome.detail, /refused by session-child/)
+  assert.equal(scene.calls.fork.length, 1)
+  assert.equal(scene.calls.prompt.length, 1)
+  /* The child holds no task and the note is never written: the session of record stays open. */
+  assert.throws(() => noteOnDisk(scene.root, 'n1'))
 })
 
 test('a note that cannot be written does not unsend the round: one warning, and the open still answers ok', async () => {
@@ -363,17 +310,13 @@ test('a note that cannot be written does not unsend the round: one warning, and 
    * is missing, instead of the failure escaping as a rejection past the outcome contract (which
    * would skip the caller's warning and the fallback open, and leave the cell re-forkable). */
   mkdirSync(join(scene.root, '.superworker', 'meta', 'sessions', 'n1.json'), { recursive: true })
-  try {
-    const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
-    assert.equal(outcome.ok, true)
-    assert.equal(outcome.session, 'session-child')
-    assert.equal(scene.calls.fork.length, 1)
-    assert.equal(scene.calls.prompt.length, 1)
-    assert.equal(scene.warnings.length, 1)
-    assert.match(scene.warnings[0], /session note/)
-  } finally {
-    scene.cleanup()
-  }
+  const outcome = await openReviewSession(scene.ctx, 'session-self', scene.root, 'c1', 'n1')
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.session, 'session-child')
+  assert.equal(scene.calls.fork.length, 1)
+  assert.equal(scene.calls.prompt.length, 1)
+  assert.equal(scene.warnings.length, 1)
+  assert.match(scene.warnings[0], /session note/)
 })
 
 test('the dispatch seam falls back to the ordinary open when the fork refuses, and says why', async () => {
@@ -391,7 +334,6 @@ test('the dispatch seam falls back to the ordinary open when the fork refuses, a
   // The ordinary open took the cell: one fresh session, one create, not a fork.
   assert.equal(created.length, 1)
   assert.notEqual(created[0].sessionId, 'session-child')
-  scene.cleanup()
 })
 
 test('a refused round task does not fall back to the ordinary open: the orphaned child stands alone', async () => {
@@ -412,56 +354,42 @@ test('a refused round task does not fall back to the ordinary open: the orphaned
     }
     return baseGet(name)
   }
-  try {
-    const executor = executorOf(scene.ctx, 'session-self', scene.root)
-    await assert.rejects(
-      () => executor.dispatch({ cycle: 'c1', node: 'n1', role: 'execute', inserted_by: REVIEW_INSERTED_BY, prompt: PROMPT }),
-      /session-child/,
-      'the dispatch refuses naming the forked child, instead of opening a second session',
-    )
-    /* The fork ran once; the ordinary open never did: one orphaned child on the cell, not two. */
-    assert.deepEqual(scene.calls.fork, [{ sessionId: 'session-route' }])
-    assert.equal(created.length, 0)
-    assert.ok(scene.warnings.some((line) => line.includes('orphaned') && line.includes('session-child')), 'a warning names the orphaned child')
-  } finally {
-    scene.cleanup()
-  }
+  const executor = executorOf(scene.ctx, 'session-self', scene.root)
+  await assert.rejects(
+    () => executor.dispatch({ cycle: 'c1', node: 'n1', role: 'execute', inserted_by: REVIEW_INSERTED_BY, prompt: PROMPT }),
+    /session-child/,
+    'the dispatch refuses naming the forked child, instead of opening a second session',
+  )
+  /* The fork ran once; the ordinary open never did: one orphaned child on the cell, not two. */
+  assert.deepEqual(scene.calls.fork, [{ sessionId: 'session-route' }])
+  assert.equal(created.length, 0)
+  assert.ok(scene.warnings.some((line) => line.includes('orphaned') && line.includes('session-child')), 'a warning names the orphaned child')
 })
 
 test('the capability file states what this host can do, and a second pass rewrites nothing', async () => {
-  mkdirSync(join(tmpdir(), 'superworker-review-'), { recursive: true })
-  const root = mkdtempSync(join(tmpdir(), 'superworker-review-', 'cap-'))
-  try {
-    const { ctx } = fakeContext({
-      root,
-      files: {},
-      sessions: false,
-      services: {
-        sessionController: { async fork() {}, async prompt() {} },
-        compaction: { async compactNow() {} },
-      },
-    })
-    await ensureHostCapability(ctx, root)
-    const path = join(root, '.superworker', 'meta', 'host.json')
-    const first = readFileSync(path, 'utf8')
-    assert.deepEqual(JSON.parse(first), { v: 1, host: 'dsh', fork: true, compact: true })
-    await ensureHostCapability(ctx, root)
-    assert.equal(readFileSync(path, 'utf8'), first)
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
+  const root = tempRoot('superworker-review-cap-')
+  const { ctx } = fakeContext({
+    root,
+    files: {},
+    sessions: false,
+    services: {
+      sessionController: { async fork() {}, async prompt() {} },
+      compaction: { async compactNow() {} },
+    },
+  })
+  await ensureHostCapability(ctx, root)
+  const path = join(root, '.superworker', 'meta', 'host.json')
+  const first = readFileSync(path, 'utf8')
+  assert.deepEqual(JSON.parse(first), { v: 1, host: 'dsh', fork: true, compact: true })
+  await ensureHostCapability(ctx, root)
+  assert.equal(readFileSync(path, 'utf8'), first)
 })
 
 test('a host without fork or compaction writes the honest capability file', async () => {
-  mkdirSync(join(tmpdir(), 'superworker-review-'), { recursive: true })
-  const root = mkdtempSync(join(tmpdir(), 'superworker-review-', 'cap-'))
-  try {
-    const { ctx } = fakeContext({ root, files: {}, sessions: false })
-    await ensureHostCapability(ctx, root)
-    const held = JSON.parse(readFileSync(join(root, '.superworker', 'meta', 'host.json'), 'utf8'))
-    assert.equal(held.fork, false)
-    assert.equal(held.compact, false)
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
+  const root = tempRoot('superworker-review-cap-')
+  const { ctx } = fakeContext({ root, files: {}, sessions: false })
+  await ensureHostCapability(ctx, root)
+  const held = JSON.parse(readFileSync(join(root, '.superworker', 'meta', 'host.json'), 'utf8'))
+  assert.equal(held.fork, false)
+  assert.equal(held.compact, false)
 })

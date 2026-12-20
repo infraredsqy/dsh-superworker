@@ -23,6 +23,7 @@ import { readReading } from '../src/host/records.ts'
 import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { pinHome } from './helpers/env.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
+import { sharedOnce, withStage } from './helpers/stage.mjs'
 import { configOnDisk, project as throwaway } from './helpers/superworker-project.mjs'
 import { fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
 
@@ -37,20 +38,8 @@ const project = () => throwaway('superworker-host-write-')
 /* The shipped plugins' declaration is one static answer for the whole file: read once here. */
 const knobsDeclared = declaredKnobs()
 
-/**
- * One throwaway project for the refusal cases: an open the engine settles on the spot writes
- * nothing, so these cases only read back an unchanged record, and one project laid down by the
- * engine serves them all. The cases whose write really lands keep a project of their own.
- */
-let refusalStage = null
-async function sharedRefusalProject() {
-  if (refusalStage === null) refusalStage = await project()
-  return refusalStage
-}
-
-after(() => {
-  if (refusalStage !== null) refusalStage.done()
-})
+/** One throwaway project for the refusal cases: an open the engine settles on the spot writes nothing, so these cases only read back an unchanged record, and one project laid down by the engine serves them all. The cases whose write really lands keep a project of their own. */
+const sharedRefusalProject = sharedOnce(project, (stage) => stage.done())
 
 /** The words layer's own seams for a project: the root it answers at, and the plugins this package ships. */
 function ioOf(root) {
@@ -102,8 +91,7 @@ const context = (workspaceRoot) => fakeContext({
 }).ctx
 
 test('Recording one: the whole sentence lands in the record, and the engine\'s own line comes back', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     const said = 'look at the record before acting & do not guess "quotes" in here'
     const outcome = await gateway.addInstruction('s1', '', said, 'global', '')
@@ -114,30 +102,22 @@ test('Recording one: the whole sentence lands in the record, and the engine\'s o
     assert.ok(landed !== undefined, 'the whole sentence must land in the record as it was')
     assert.equal(landed.scope, 'global')
     assert.equal(landed.state, 'live', 'the newly recorded one is the live one')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('Naming a workspace: the write lands on that root, wherever this session itself sits', async () => {
-  const mine = await project()
-  const other = await project()
-  try {
+  await withStage([await project(), await project()], async ([mine, other]) => {
     const gateway = new SuperworkerRecordsGateway(context(mine.root))
     const outcome = await gateway.addInstruction('s1', other.root, 'this one is for somebody else', 'global', '')
 
     assert.equal(outcome.ok, true, outcome.detail)
     assert.ok(instructionSaying(other.root, 'this one is for somebody else') !== undefined, 'the named root must hold this entry')
     assert.deepEqual(instructionsOnDisk(mine.root), [], 'not one character more under this session\'s own root')
-  } finally {
-    mine.done()
-    other.done()
-  }
+  })
 })
 
 test('Binding a line: the named cycle lands in the record, and the sentence\'s scope points at it', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const io = ioOf(stage.root)
     const built = await answer(['dag', 'add', 'this line stops here'], io)
     assert.equal(built.code, 0, built.stderr)
@@ -156,14 +136,11 @@ test('Binding a line: the named cycle lands in the record, and the sentence\'s s
       true,
       'the line back is the engine\'s own, with the bound line at its tail',
     )
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('Archiving one: the record stays on disk, the state becomes withdrawn', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     await gateway.addInstruction('s1', '', 'archive me', 'global', '')
     const id = instructionSaying(stage.root, 'archive me').id
@@ -175,14 +152,11 @@ test('Archiving one: the record stays on disk, the state becomes withdrawn', asy
     const archived = instructionSaying(stage.root, 'archive me')
     assert.equal(archived.state, 'withdrawn', 'archiving changes state only: record and sentence both stay')
     assert.equal(archived.id, id)
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('Reviving one: the archived entry goes back to live', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     await gateway.addInstruction('s1', '', 'put it back', 'global', '')
     const id = instructionSaying(stage.root, 'put it back').id
@@ -193,14 +167,11 @@ test('Reviving one: the archived entry goes back to live', async () => {
     assert.equal(outcome.ok, true, outcome.detail)
     assert.equal(outcome.text, `INSTRUCTION ${id} → live`)
     assert.equal(instructionSaying(stage.root, 'put it back').state, 'live')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('Removing one: the sentence goes with the record, and the tail back is REMOVED', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     await gateway.addInstruction('s1', '', 'delete this one', 'global', '')
     const id = instructionSaying(stage.root, 'delete this one').id
@@ -211,14 +182,11 @@ test('Removing one: the sentence goes with the record, and the tail back is REMO
     assert.match(outcome.text, new RegExp(`REMOVED ${id}$`, 'u'))
     assert.equal(instructionSaying(stage.root, 'delete this one'), undefined, 'removing leaves no sentence')
     assert.deepEqual(instructionsOnDisk(stage.root), [], 'not one entry is left in the record')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The panel\'s instructions column follows the writes: add, archive, revive and delete each move what the read shows', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     /* The reading the panel draws takes the record through the workspace-file port; this case feeds
      * that same port from the files the writes just landed, so what it asserts is the panel's own
@@ -251,14 +219,11 @@ test('The panel\'s instructions column follows the writes: add, archive, revive 
 
     await gateway.removeInstruction('s1', '', shown.id)
     assert.equal(entryIn(await readingNow()), undefined, 'the deleted sentence is gone from the reading, not shown as archived')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('Writing a setting: it lands on the project layer, and the engine\'s two printed lines come back', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     const outcome = await gateway.setConfig('s1', '', 'worktree_mode', 'reuse')
 
@@ -266,14 +231,11 @@ test('Writing a setting: it lands on the project layer, and the engine\'s two pr
     assert.match(outcome.text, /^CONFIG: worktree_mode = reuse \(written to project \.superworker\/config\.json\)$/mu, 'the line that was written')
     assert.match(outcome.text, /^CONFIG: effective worktree_mode = reuse \(from project \.superworker\/config\.json\)$/mu, 'the second line is the effective value')
     assert.equal(configOnDisk(stage.root).worktree_mode, 'reuse', 'it lands on the project layer')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('Reading settings: every line the engine printed parses into the table, and the success branch carries no refusal', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(context(stage.root))
     await gateway.setConfig('s1', '', 'worktree_mode', 'fork')
 
@@ -287,30 +249,29 @@ test('Reading settings: every line the engine printed parses into the table, and
     assert.equal(reading.entries['worktree_mode']?.layer, 'project', 'the layer it was written to is the layer the tag reads')
     assert.deepEqual(reading.entries['worktree_mode']?.options, (await knobsDeclared)['worktree_mode']?.options, 'the declaration\'s candidates ride along')
     assert.equal(reading.entries['max_agents']?.layer, 'builtin', 'an unwritten key reads as the factory default')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The global layer: a value written into the home copy reads as global, and this hand misreads no layer', async () => {
-  const stage = await project()
-  try {
-    /* The machine layer, written the way a person would: the engine reads `<SUPERWORKER_HOME_DIR>/.superworker/config.json`,
-     * and only the words layer's own `config list` can say this value came from there. */
-    mkdirSync(join(pinned.home, '.superworker'), { recursive: true })
-    writeFileSync(join(pinned.home, '.superworker', 'config.json'), `${JSON.stringify({ max_agents: 3 })}\n`)
-    const gateway = new SuperworkerRecordsGateway(context(stage.root))
+  await withStage(await project(), async (stage) => {
+    try {
+      /* The machine layer, written the way a person would: the engine reads `<SUPERWORKER_HOME_DIR>/.superworker/config.json`,
+       * and only the words layer's own `config list` can say this value came from there. */
+      mkdirSync(join(pinned.home, '.superworker'), { recursive: true })
+      writeFileSync(join(pinned.home, '.superworker', 'config.json'), `${JSON.stringify({ max_agents: 3 })}\n`)
+      const gateway = new SuperworkerRecordsGateway(context(stage.root))
 
-    const reading = await gateway.readConfig('s1', '')
+      const reading = await gateway.readConfig('s1', '')
 
-    assert.equal(reading.ok, true, reading.refusal?.detail)
-    assert.deepEqual(reading.entries['max_agents'], {
-      value: 3, layer: 'global', layers: (await knobsDeclared)['max_agents'].layers,
-    }, 'the home copy outranks the factory default, the layer tag reads global')
-  } finally {
-    rmSync(join(pinned.home, '.superworker'), { recursive: true, force: true })
-    stage.done()
-  }
+      assert.equal(reading.ok, true, reading.refusal?.detail)
+      assert.deepEqual(reading.entries['max_agents'], {
+        value: 3, layer: 'global', layers: (await knobsDeclared)['max_agents'].layers,
+      }, 'the home copy outranks the factory default, the layer tag reads global')
+    } finally {
+      /* The machine copy this case wrote must not outrank a later case's reading. */
+      rmSync(join(pinned.home, '.superworker'), { recursive: true, force: true })
+    }
+  })
 })
 
 test('An empty sentence and an unknown scope are settled on the spot, and the record moves not one character', async () => {

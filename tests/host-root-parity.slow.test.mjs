@@ -33,10 +33,11 @@ import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { defineSuperworkerTool } from '../src/host/tool.ts'
 import { offersTool } from '../src/host/wake.ts'
 import { fakeAgents } from './helpers/agents-registry.mjs'
+import { aliasOf, diskPort } from './helpers/disk-port.mjs'
 import { pinHome } from './helpers/env.mjs'
 import { makeWorktreeRig } from './helpers/git.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
-import { layRecordTree } from './helpers/record-layout.mjs'
+import { layRecordTree, settleClose } from './helpers/record-layout.mjs'
 import { until } from './helpers/wait.mjs'
 import { absentError, readPage } from './helpers/workspace-files-port.mjs'
 
@@ -70,65 +71,12 @@ async function rigRecord() {
   return root
 }
 
-/** Settle the close the way the record carries it: the closed cell delivered and the next one pinned in hand. */
-function settleClose(root, closed, next) {
-  const ideas = JSON.parse(readFileSync(join(root, '.superworker', 'ideas.json'), 'utf8'))
-  ideas.nodes[closed].status = 'completed'
-  writeFileSync(join(root, '.superworker', 'ideas.json'), JSON.stringify(ideas))
-  const state = JSON.parse(readFileSync(join(root, '.superworker', 'state.json'), 'utf8'))
-  state.cycles[0].holding = [{ id: next, since: '2026-10-18T00:01:00Z' }]
-  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify(state))
-}
-
-/** One root, one second spelling of it: a directory junction, the shape a symlinked home or a short (8.3) name puts in front of this half. */
-function aliasOf(root) {
-  const alias = join(tmpdir(), `superworker-parity-alias-${process.pid}-${Math.random().toString(16).slice(2)}`)
-  symlinkSync(root, alias, 'junction')
-  return alias
-}
-
-/**
- * A workspace-files port over the real tree, reading whichever root the scope names; `seen` collects
- * every root it was read through, which is how a case judges the root a door handed the engine.
- */
-function fsPort(seen) {
-  return {
-    async list(scope, dir) {
-      const base = scope?.workspaceRoot ?? ''
-      if (seen !== undefined) seen.push(base)
-      try {
-        const { readdirSync } = await import('node:fs')
-        return {
-          path: dir,
-          entries: readdirSync(join(base, dir), { withFileTypes: true }).map((entry) => ({
-            name: entry.name,
-            type: entry.isFile() ? 'file' : entry.isDirectory() ? 'directory' : 'other',
-          })),
-          truncated: false,
-        }
-      } catch {
-        throw absentError(dir)
-      }
-    },
-    async read(scope, path, range) {
-      const base = scope?.workspaceRoot ?? ''
-      if (seen !== undefined) seen.push(base)
-      try {
-        const { readFileSync } = await import('node:fs')
-        return readPage(readFileSync(join(base, path), 'utf8').split('\r\n').join('\n'), range)
-      } catch {
-        throw absentError(path)
-      }
-    },
-  }
-}
-
 /** The host context the doors read; the prompt service is here because the injection door needs it to exist at all. */
 function context({ sessionCwd, sandboxRoot, seen, services = {}, port } = {}) {
   return fakeContext({
     sessionCwd,
     sandboxRoot,
-    port: port ?? fsPort(seen),
+    port: port ?? diskPort(seen),
     bus: true,
     logger: true,
     services: { sessions: {}, systemPrompt: { context: () => () => undefined }, ...services },
@@ -495,7 +443,7 @@ test('The frame\'s session side reads the checkout, its records the main tree: o
     /* The port logs which root asked for which path — the reading that a same-tree rig cannot
      * take, since there the two halves' roots are one string. */
     const seen = []
-    const disk = fsPort()
+    const disk = diskPort()
     const fake = context({
       sessionCwd: worktree,
       sandboxRoot: worktree,
@@ -569,7 +517,7 @@ test('A session only the store knows: the awaiting doors read the stored header,
       /* The real tree behind the port: the gateway's read is judged on the root it names, and this
        * port answers whichever root the scope carries, so the reading below really comes off the
        * stored tree. */
-      port: fsPort(),
+      port: diskPort(),
       stored: { [SESSION]: { header: { cwd: storedRoot } } },
       services: { sessions: {}, agents: agents.registry, systemPrompt: { context: () => () => undefined } },
     })
@@ -636,7 +584,7 @@ test('The fallback order\'s last two steps: a live header ends the disk, and the
       sessionCwd: undefined,
       ...(storedHeader === undefined ? {} : { stored: { [SESSION]: { header: storedHeader } } }),
       ...(keepSandbox ? { sandboxRoot: sandbox } : {}),
-      port: fsPort(),
+      port: diskPort(),
       services: { sessions: {} },
     })
     const question = { sessionId: SESSION, ...(namedRoot === undefined ? {} : { named: namedRoot }) }
@@ -682,7 +630,7 @@ test('The fallback order\'s last two steps: a live header ends the disk, and the
      *    rather than a directory. */
     await assert.rejects(
       async () => {
-        const fake = fakeContext({ live: {}, sessionCwd: undefined, port: fsPort(), services: { sessions: {} } })
+        const fake = fakeContext({ live: {}, sessionCwd: undefined, port: diskPort(), services: { sessions: {} } })
         return workspaceRootOf(fake.ctx, { sessionId: SESSION })
       },
       'a host holding neither a session root nor a sandbox policy answered a root it does not have',

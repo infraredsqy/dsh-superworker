@@ -5,7 +5,7 @@
  *
  *   node --test tests/
  */
-import { after, test } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -17,6 +17,7 @@ import { shippedPluginsDir } from '../src/host/skill-paths.ts'
 import { toolDescriptionOf } from '../src/host/tool.ts'
 import { installToolWake } from '../src/host/wake.ts'
 import { fakeContext } from './helpers/host-context.mjs'
+import { bareStage, sharedOnce, withStage } from './helpers/stage.mjs'
 
 
 /** A stand-in host context whose sessions resolve nowhere, so the tool reads the sandbox root. */
@@ -51,20 +52,8 @@ async function projectWith(titles) {
   }
 }
 
-/**
- * One stage for the two byte-parity cases: the same three-node graph answers `dag list` and the
- * `--help` pages alike, and neither case writes — every execute here is a read of the record and
- * the word table. One project laid down by the engine serves both.
- */
-let parityStage = null
-async function sharedParityStage() {
-  if (parityStage === null) parityStage = await projectWith(['alpha node', 'beta node', 'gamma node'])
-  return parityStage
-}
-
-after(() => {
-  if (parityStage !== null) parityStage.done()
-})
+/** One stage for the two byte-parity cases: the same three-node graph answers `dag list` and the `--help` pages alike, and neither case writes — every execute here is a read of the record and the word table. One project laid down by the engine serves both. */
+const sharedParityStage = sharedOnce(() => projectWith(['alpha node', 'beta node', 'gamma node']), (stage) => stage.done())
 
 test('Byte lock one: the tool description is ≤400 bytes', () => {
   const bytes = Buffer.byteLength(toolDescriptionOf(), 'utf8')
@@ -110,35 +99,32 @@ test('Byte lock four: a long result over the cap stays whole with the pointer at
 
   // Enough rows to outgrow the cap in the thin listing (id, title, two spaces): the point of the case
   // is what happens past the cap, so the staging has to get there whatever the row shape costs.
-  const stage = await projectWith(Array.from({ length: 80 }, (_, i) => `node number ${i + 1} with a fairly long title to fill the answer`))
-  try {
-    const tool = toolOver(stage.root)
-    const full = await tool.execute({ word: 'dag', args: ['list'] }, { agent: { id: 'agent-tool' } })
-    const fullBytes = Buffer.byteLength(full.stdout, 'utf8')
-    assert.ok(fullBytes > 4000, `${fullBytes} bytes — the long case`)
-    assert.match(full.stdout, /\(ask `dag info <node id>`[^\n]*\)\n$/u, 'the pointer line at the tail')
-    assert.match(full.stdout, /node number 1 /u, 'no truncation: the first line is still there')
-    assert.match(full.stdout, /node number 80 /u, 'no truncation: the last line is still there')
+  await withStage(
+    await projectWith(Array.from({ length: 80 }, (_, i) => `node number ${i + 1} with a fairly long title to fill the answer`)),
+    async (stage) => {
+      const tool = toolOver(stage.root)
+      const full = await tool.execute({ word: 'dag', args: ['list'] }, { agent: { id: 'agent-tool' } })
+      const fullBytes = Buffer.byteLength(full.stdout, 'utf8')
+      assert.ok(fullBytes > 4000, `${fullBytes} bytes — the long case`)
+      assert.match(full.stdout, /\(ask `dag info <node id>`[^\n]*\)\n$/u, 'the pointer line at the tail')
+      assert.match(full.stdout, /node number 1 /u, 'no truncation: the first line is still there')
+      assert.match(full.stdout, /node number 80 /u, 'no truncation: the last line is still there')
 
-    const narrowed = await tool.execute({ word: 'dag', args: ['list', '--limit', '3'] }, { agent: { id: 'agent-tool' } })
-    const narrowedBytes = Buffer.byteLength(narrowed.stdout, 'utf8')
-    assert.ok(narrowedBytes <= 4000, `${narrowedBytes} bytes`)
-    assert.doesNotMatch(narrowed.stdout, /dag info <node id>/u, 'under the cap, no pointer')
-  } finally {
-    stage.done()
-  }
+      const narrowed = await tool.execute({ word: 'dag', args: ['list', '--limit', '3'] }, { agent: { id: 'agent-tool' } })
+      const narrowedBytes = Buffer.byteLength(narrowed.stdout, 'utf8')
+      assert.ok(narrowedBytes <= 4000, `${narrowedBytes} bytes`)
+      assert.doesNotMatch(narrowed.stdout, /dag info <node id>/u, 'under the cap, no pointer')
+    },
+  )
 })
 
 test('In a project with no .superworker, word:"help" still answers the whole index, no error', async () => {
-  const bare = mkdtempSync(join(tmpdir(), 'superworker-tool-bare-'))
-  try {
-    const tool = toolOver(bare)
+  await withStage(bareStage('superworker-tool-bare-'), async (stage) => {
+    const tool = toolOver(stage.root)
     const said = await tool.execute({ word: 'help' }, { agent: { id: 'agent-tool' } })
     assert.equal(said.code, 0, said.stderr)
     assert.match(said.stdout, /superworker -- the agent pipeline/u)
-  } finally {
-    rmSync(bare, { recursive: true, force: true })
-  }
+  })
 })
 
 test('help layered on args answers that line\'s own page, not the page of its group', async () => {
@@ -157,8 +143,8 @@ test('The tool hands the host language to the engine, so a declared guide resolv
   const { DEFAULT_LANGUAGE } = await import('../src/host/skill-paths.ts')
   // The guides ride the kit's own switch: this project is born with the code-engineering preset
   // explicitly, whatever the machine layer this runner carries names as its starter.
-  const root = mkdtempSync(join(tmpdir(), 'superworker-tool-guides-'))
-  try {
+  await withStage(bareStage('superworker-tool-guides-'), async (stage) => {
+    const root = stage.root
     await open(root).ledger.init({ preset: 'code' })
     // The one seam both the tool and the panel answer through carries the host's language cell.
     assert.equal(answerHandleOf(root).language, DEFAULT_LANGUAGE)
@@ -169,9 +155,7 @@ test('The tool hands the host language to the engine, so a declared guide resolv
     assert.equal(out.code, 0, out.stderr)
     assert.match(out.stdout, /plugins\/code\/docs\/zh\/code\.md/u)
     assert.doesNotMatch(out.stdout, /\{lang\}/u)
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
 
 test('Every write the panel can do has a word the surface answers', async () => {

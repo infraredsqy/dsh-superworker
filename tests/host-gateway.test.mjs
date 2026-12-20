@@ -13,18 +13,19 @@
  */
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { SuperworkerRecordsGateway } from '../src/host/gateway.ts'
 import { RecordsPump } from '../src/host/pump.ts'
 import { declaredKnobs } from '../src/host/project-config.ts'
 import { recordPluginEvent, starterPresetStanding } from 'superworker-core'
 import { fakeAgents } from './helpers/agents-registry.mjs'
+import { aliasOf, diskPort } from './helpers/disk-port.mjs'
 import { fakeContext } from './helpers/host-context.mjs'
 import { layRecordTree } from './helpers/record-layout.mjs'
+import { sharedOnce, tempRoot, withStage } from './helpers/stage.mjs'
 import { configOnDisk, project } from './helpers/superworker-project.mjs'
-import { absentError, fakeWorkspaceFiles, readPage } from './helpers/workspace-files-port.mjs'
+import { fakeWorkspaceFiles } from './helpers/workspace-files-port.mjs'
 import { flush, until } from './helpers/wait.mjs'
 import { pinHome } from './helpers/env.mjs'
 
@@ -62,7 +63,7 @@ const knobsDeclared = declaredKnobs()
 
 /** Build a minimal record: a little content in each of the four files, enough for a reading to pick up; plus one session note. */
 function syntheticWorkspace({ note = true } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'superworker-gateway-'))
+  const root = tempRoot('superworker-gateway-')
   layRecordTree(root, {
     layout: false,
     issues: true,
@@ -98,7 +99,7 @@ function syntheticWorkspace({ note = true } = {}) {
  * only be judging one of the two verbs.
  */
 function recordTree(marker) {
-  const root = mkdtempSync(join(tmpdir(), 'superworker-gateway-tree-'))
+  const root = tempRoot('superworker-gateway-tree-')
   layRecordTree(root, {
     issues: true,
     nodes: { 'n-1': { status: 'todo', title: `the cell of ${marker}`, mode: 'auto', dependencies: [] } },
@@ -114,40 +115,8 @@ function recordTree(marker) {
   return root
 }
 
-/**
- * A workspace-files port that reads the root **the scope names**, not one fixed directory: the write
- * verbs and the opener resolve paths by the scope's `workspaceRoot`, so a port that ignored it would
- * make every tree answer with one tree's files and the whole rig would be one tree again.
- */
-function scopedPort() {
-  return {
-    async list(scope, dir) {
-      const base = scope?.workspaceRoot ?? ''
-      try {
-        const { readdirSync } = await import('node:fs')
-        return {
-          path: dir,
-          entries: readdirSync(join(base, dir), { withFileTypes: true }).map((entry) => ({
-            name: entry.name,
-            type: entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : 'other',
-          })),
-          truncated: false,
-        }
-      } catch {
-        throw absentError(dir)
-      }
-    },
-    async read(scope, path, range) {
-      const base = scope?.workspaceRoot ?? ''
-      try {
-        const { readFileSync } = await import('node:fs')
-        return readPage(readFileSync(join(base, path), 'utf8').split('\r\n').join('\n'), range)
-      } catch {
-        throw absentError(path)
-      }
-    },
-  }
-}
+/** A workspace-files port that reads the root **the scope names**, not one fixed directory: the write verbs and the opener resolve paths by the scope's `workspaceRoot`, so a port that ignored it would make every tree answer with one tree's files and the whole rig would be one tree again. */
+const scopedPort = () => diskPort()
 
 /**
  * What the records of one tree hold right now, as the three readings the write cases judge:
@@ -232,27 +201,7 @@ async function liveGateway(workspace, { records = workspace, sandbox = workspace
    * `port` replaces that wiring wholesale for a case whose reading is "which root did the door read
    * through": the fixed port below answers at `records` whatever root the scope names, which a case
    * judging the root cannot use. */
-  ctx.provide('workspaceFiles', port ?? {
-    async list(scope, path) {
-      const { readdirSync, existsSync } = await import('node:fs')
-      const target = join(records, path)
-      if (!existsSync(target)) throw absentError(target)
-      return {
-        path,
-        entries: readdirSync(target, { withFileTypes: true }).map((entry) => ({
-          name: entry.name,
-          type: entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : 'other',
-        })),
-        truncated: false,
-      }
-    },
-    async read(scope, path, range) {
-      const { existsSync, readFileSync } = await import('node:fs')
-      const target = join(records, path)
-      if (!existsSync(target)) throw absentError(target)
-      return readPage(readFileSync(target, 'utf8'), range)
-    },
-  })
+  ctx.provide('workspaceFiles', port ?? diskPort(undefined, records))
   ctx.provide('sessions', { get: (id) => (id === 's1' ? { header: { cwd: workspace } } : undefined) })
   ctx.provide('sandboxPolicy', { workspaceRoot: sandbox })
   if (agents !== undefined) ctx.provide('agents', agents)
@@ -264,6 +213,7 @@ async function liveGateway(workspace, { records = workspace, sandbox = workspace
   return {
     ctx,
     gateway,
+    stop: () => ctx.stop?.(),
     call: async (method, args) => {
       try {
         return { ok: true, value: await gateway.invoke({ namespace: 'superworker', method, args, peer }) }
@@ -274,25 +224,14 @@ async function liveGateway(workspace, { records = workspace, sandbox = workspace
   }
 }
 
-/**
- * One read-only stage for the endpoint cases that only read: one synthetic workspace and one live
- * gateway, built on first use and stopped once at the end of the file (`after` below). A read never
- * writes, so sharing the tree and the gateway cannot move what any of these cases judges. A case
- * needing another fixture shape (a tree without session notes) or judging where a write landed
- * keeps a stage of its own.
- */
-let readStage = null
-async function sharedReadGateway() {
-  if (readStage === null) {
+/** One read-only stage for the endpoint cases that only read: one synthetic workspace and one live gateway, built on first use and stopped once at the end of the file. A read never writes, so sharing the tree and the gateway cannot move what any of these cases judges. A case needing another fixture shape (a tree without session notes) or judging where a write landed keeps a stage of its own. */
+const sharedReadGateway = sharedOnce(
+  async () => {
     const root = syntheticWorkspace()
-    readStage = { root, ...(await liveGateway(root)) }
-  }
-  return readStage
-}
-
-after(() => {
-  if (readStage !== null) readStage.ctx.stop?.()
-})
+    return { root, ...(await liveGateway(root)) }
+  },
+  (stage) => stage.stop(),
+)
 
 test('Every endpoint answers in source mode: the signature gate first, other errors aside', { skip: !wired }, async () => {
   const { call } = await sharedReadGateway()
@@ -356,16 +295,12 @@ test('The session-notes endpoint: the gateway carries the per-node notes under t
 })
 
 test('The session-notes endpoint: with that directory absent it answers empty, no throw', { skip: !wired }, async () => {
-  const root = syntheticWorkspace({ note: false })
-  const { ctx, call } = await liveGateway(root)
-  try {
+  await withStage(await liveGateway(syntheticWorkspace({ note: false })), async ({ call }) => {
     const answer = await call('readSessions', { sessionId: 's1', workspaceRoot: '' })
     assert.equal(answer.ok, true, String(answer.message))
     assert.equal(answer.value.state, 'missing')
     assert.deepEqual(answer.value.notes, {})
-  } finally {
-    await ctx.stop?.()
-  }
+  })
 })
 
 test('readSessions honors the abort signal on options: the caller\'s own reaches the port unchanged', async () => {
@@ -463,7 +398,7 @@ test('The frame samples the roster after the whole reading lands: an agent that 
     sandboxPolicy: { workspaceRoot: 'C:\\ws' },
     get: (name) => (name === 'agents' ? { list: () => roster } : undefined),
   })
-  const root = mkdtempSync(join(tmpdir(), 'superworker-gateway-frame-'))
+  const root = tempRoot('superworker-gateway-frame-')
   const cancel = new AbortController()
   const stream = gateway.watch('s1', root, cancel.signal)
   const frames = []
@@ -507,12 +442,10 @@ test('The workspace endpoints keep the spelling the caller used, one cell each: 
    * halves write the same answer there and no assertion could tell them apart. That line is pinned
    * where it lives (`host-relay`), not here. */
   const real = syntheticWorkspace()
-  const alias = join(tmpdir(), `superworker-gateway-alias-${process.pid}-${Math.random().toString(16).slice(2)}`)
-  symlinkSync(real, alias, 'junction')
   const agents = fakeAgents()
-  const { ctx, call, gateway } = await liveGateway(alias, { records: real, agents: agents.registry })
-  const peer = { signal: new AbortController().signal, principal: { kind: 'owner' } }
-  try {
+  const alias = aliasOf(real)
+  await withStage(await liveGateway(alias, { records: real, agents: agents.registry }), async ({ call, gateway }) => {
+    const peer = { signal: new AbortController().signal, principal: { kind: 'owner' } }
     const read = await call('read', { sessionId: 's1', workspaceRoot: alias })
     assert.equal(read.ok, true, String(read.message))
     assert.equal(read.value.workspaceRoot, alias, 'read did not answer the caller\'s spelling')
@@ -560,11 +493,7 @@ test('The workspace endpoints keep the spelling the caller used, one cell each: 
       RecordsPump.prototype.stir = realStir
     }
     assert.deepEqual(stirred, [alias], 'the opener stirred the pump at a spelling other than the caller\'s')
-  } finally {
-    await ctx.stop?.()
-    rmSync(alias, { recursive: true, force: true })
-    rmSync(real, { recursive: true, force: true })
-  }
+  })
 })
 
 test('An endpoint missing from the table errors at construction: a method on the class but not in the table is no longer silent', () => {
@@ -600,9 +529,7 @@ test('An endpoint missing from the table errors at construction: a method on the
  *   and the branch a widened fallback would take without any wrapper spelling `named` at all.
  */
 test('The record-an-instruction door writes on the root the caller named, not on this session\'s own', { skip: !wired }, async () => {
-  const rig = await writeRig()
-  const { ctx, call, own, sandbox, named } = rig
-  try {
+  await withStage(await writeRig(), async ({ call, own, sandbox, named }) => {
     const answer = await call('addInstruction', {
       sessionId: 's1',
       workspaceRoot: named,
@@ -646,12 +573,8 @@ test('The record-an-instruction door writes on the root the caller named, not on
     assert.equal(second.ok, true, String(second.message))
     assert.equal(second.value.ok, true, `the words refused the control sentence: ${String(second.value.detail)}`)
     assert.equal(recordsOf(own).instructions.length, 3, 'the control did not write on the root it was handed, so the cell above proves nothing')
-  } finally {
-    await ctx.stop?.()
-    for (const root of [own, sandbox, named]) rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
-
 /**
  * The shared write path, one cell per verb: `setConfig` and the four instruction verbs all enter
  * `#superworker`, so a `named` dropped there breaks all five at once.
@@ -661,10 +584,8 @@ test('The record-an-instruction door writes on the root the caller named, not on
  * live `i-1` and `revive` on the withdrawn `i-2`, which is why the fixture carries both.
  */
 test('The shared write path acts on the root each instruction verb was handed: five verbs, five cells, one rig', { skip: !wired }, async () => {
-  const rig = await writeRig()
-  const { ctx, call, own, sandbox, named, agents } = rig
-  const untouched = () => ['i-1:live', 'i-2:withdrawn']
-  try {
+  await withStage(await writeRig(), async ({ call, own, sandbox, named, agents }) => {
+    const untouched = () => ['i-1:live', 'i-2:withdrawn']
     /* 1. `setConfig`: the project settings file is the verb's landing spot, and the answer names it. */
     const written = await call('setConfig', { sessionId: 's1', workspaceRoot: named, key: 'test_tier', value: 'minimal' })
     assert.equal(written.ok, true, String(written.message))
@@ -735,12 +656,8 @@ test('The shared write path acts on the root each instruction verb was handed: f
      * never moved at all. */
     assert.deepEqual(recordsOf(sandbox), { instructions: untouched(), removed: [], config: {}, claim: false }, 'the sandbox policy\'s tree was written to by a door that was handed a root')
     assert.equal(agents.created.length, 0, 'none of the five write verbs may mint a session')
-  } finally {
-    await ctx.stop?.()
-    for (const root of [own, sandbox, named]) rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
-
 /**
  * The opener's own door: `openNodeSession` hands its root to the relay, which canonicalises on the
  * next line, so the two branches cannot be told apart by the **spelling** it hands out — they are told
@@ -752,9 +669,7 @@ test('The shared write path acts on the root each instruction verb was handed: f
  * so the reading is the opener's, not the files'.
  */
 test('The opener door opens on the root the caller named: whose tree gets the session and whose tree gets the claim', { skip: !wired }, async () => {
-  const rig = await writeRig()
-  const { ctx, call, own, sandbox, named, agents } = rig
-  try {
+  await withStage(await writeRig(), async ({ call, own, sandbox, named, agents }) => {
     const answer = await call('openNodeSession', { sessionId: 's1', workspaceRoot: named, cycle: 'c-1', node: 'n-1' })
     assert.equal(answer.ok, true, String(answer.message))
     assert.equal(answer.value.ok, true, `the opener refused a cell it should open: ${JSON.stringify(answer.value)}`)
@@ -778,12 +693,8 @@ test('The opener door opens on the root the caller named: whose tree gets the se
     assert.equal(agents.created.length, 2, 'the control opened no session, so the cell above proves nothing')
     assert.equal(agents.created[1].options.meta.cwd, realpathSync(own), 'the control did not open at the root it was handed')
     assert.equal(recordsOf(own).claim, true, 'the control did not land its claim on the root it was handed')
-  } finally {
-    await ctx.stop?.()
-    for (const root of [own, sandbox, named]) rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
-
 /**
  * The boundary every endpoint narrows its root argument at: a string passes, a value that is not
  * there at all keeps the unnamed fallback, and everything else is refused with the boundary's one
@@ -792,15 +703,13 @@ test('The opener door opens on the root the caller named: whose tree gets the se
  * lands, and the rig's registry stays empty.
  */
 test('The gateway boundary refuses a root argument that is neither a string nor absent: one code, nothing written, nothing opened', { skip: !wired }, async () => {
-  const rig = await writeRig()
-  const { ctx, call, own, sandbox, named, agents } = rig
-  /** The three non-string shapes, as the payload a hand-written call carries. */
-  const BOGUS = {
-    'array': () => ['x'],
-    'length-object': () => ({ length: 1 }),
-    'number': () => 42,
-  }
-  try {
+  await withStage(await writeRig(), async ({ call, own, sandbox, named, agents }) => {
+    /** The three non-string shapes, as the payload a hand-written call carries. */
+    const BOGUS = {
+      'array': () => ['x'],
+      'length-object': () => ({ length: 1 }),
+      'number': () => 42,
+    }
     for (const [shape, payloadOf] of Object.entries(BOGUS)) {
       const before = [recordsOf(own).instructions, recordsOf(sandbox).instructions, recordsOf(named).instructions]
 
@@ -857,16 +766,11 @@ test('The gateway boundary refuses a root argument that is neither a string nor 
     assert.equal(readHome.ok, true, String(readHome.message))
     assert.equal(readHome.value.workspaceRoot, own, 'the empty-string read did not fall back to this session\'s own root')
     assert.equal(agents.created.length, 0, 'none of the cells in this case may mint a session')
-  } finally {
-    await ctx.stop?.()
-    for (const root of [own, sandbox, named]) rmSync(root, { recursive: true, force: true })
-  }
+  })
 })
-
 test('The three write endpoints and the two settings ones also answer through the gateway', { skip: !wired }, async () => {
   const root = syntheticWorkspace()
-  const { ctx, call } = await liveGateway(root)
-  try {
+  await withStage(await liveGateway(root), async ({ call }) => {
     await call('archiveInstruction', { sessionId: 's1', workspaceRoot: '', id: 'i-1' })
     await call('reviveInstruction', { sessionId: 's1', workspaceRoot: '', id: 'i-1' })
     await call('removeInstruction', { sessionId: 's1', workspaceRoot: '', id: 'i-1' })
@@ -880,9 +784,7 @@ test('The three write endpoints and the two settings ones also answer through th
       'the declaration\'s candidates survive the wire: the panel reads them off this reading',
     )
     await call('setConfig', { sessionId: 's1', workspaceRoot: '', key: 'test_tier', value: 'minimal' })
-  } finally {
-    await ctx.stop?.()
-  }
+  })
 })
 /* ---- the skills provider's config-write entry ---------------------------------- */
 
@@ -890,8 +792,7 @@ test('A landed config write reaches the skills provider\'s entry: a code write f
   /* The catalog must follow a `code` flip without a restart, and the panel's door is one of the two
    * roads such a flip lands through. The entry is wired by `apply` in production; here the hook is
    * handed straight to the gateway, and the assertion is on what a landed write forwards to it. */
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const landed = []
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx, 'superworker', undefined, (argv) => landed.push([...argv]))
     const outcome = await gateway.setConfig('s1', '', 'code', 'off')
@@ -903,9 +804,7 @@ test('A landed config write reaches the skills provider\'s entry: a code write f
     const spark = await gateway.addSpark('s1', '', 'an idea worth parking', '')
     assert.equal(spark.ok, true, spark.detail)
     assert.deepEqual(landed, [['config', 'set', 'code', 'off']], 'a non-config write reached the entry')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('A landed global config write reaches the entry too: the code write forwards its --global argv, a non-code one says nothing', async () => {
@@ -913,8 +812,7 @@ test('A landed global config write reaches the entry too: the code write forward
    * lands through — both starter presets name `code`, so the door is reachable from the panel —
    * and the line it forwards is the `--global` spelling. Same rig as the case above: the hook is
    * handed straight to the gateway, the landing is read off the home the file pinned. */
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const landed = []
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx, 'superworker', undefined, (argv) => landed.push([...argv]))
     const outcome = await gateway.setGlobalConfig('s1', '', 'code', 'off')
@@ -927,9 +825,7 @@ test('A landed global config write reaches the entry too: the code write forward
     const knob = await gateway.setGlobalConfig('s1', '', 'test_tier', 'minimal')
     assert.equal(knob.ok, true, knob.detail)
     assert.deepEqual(landed, [['config', 'set', 'code', 'off', '--global']], 'a non-code global write reached the entry')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('A landed preset backfill reaches the entry: the preset\'s code line forwards, its other fields stay silent', async () => {
@@ -937,8 +833,7 @@ test('A landed preset backfill reaches the entry: the preset\'s code line forwar
    * `code` field among them must refresh the catalog like any other landed code write. The `general`
    * preset carries `code: off` (`STARTER_PRESETS`), so exactly its first line forwards; the
    * `node_review_rounds` / `review_auto` lines that follow name no `code` and forward nothing. */
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const landed = []
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx, 'superworker', undefined, (argv) => landed.push([...argv]))
     const outcome = await gateway.backfillProjectPreset('s1', '', 'general')
@@ -951,9 +846,7 @@ test('A landed preset backfill reaches the entry: the preset\'s code line forwar
     assert.equal(onDisk.code, 'off', 'the backfill itself did not land the `code` field')
     assert.equal(String(onDisk.node_review_rounds), '0', 'the backfill did not land the preset\'s `node_review_rounds`')
     assert.equal(onDisk.worktree_mode, 'off', 'the backfill did not land the preset\'s `worktree_mode`')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The machine reading carries the engine\'s preset answer: general, code, and a customized layer all agree', async () => {
@@ -962,8 +855,7 @@ test('The machine reading carries the engine\'s preset answer: general, code, an
    * re-derived from a field table of this half's own. The assertion is the design's completion
    * line: over each of the three shapes the machine layer can state, the reading's `presetMode`
    * and the engine's own answer over the same config are one word (or one `null`). */
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
     const machineConfig = join(pinned.home, '.superworker', 'config.json')
     const cases = [
@@ -984,14 +876,11 @@ test('The machine reading carries the engine\'s preset answer: general, code, an
       )
       assert.equal(reading.presetMode, expected === 'custom' ? null : expected, 'the fixture really stands in the shape it names')
     }
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The plugin-events door reads the engine\'s degradation slots verbatim: sorted, shaped as the engine wrote them', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     /* The slots are laid by the engine's own writer, not by hand: the door's reading is judged
      * against the store as the engine really lands it. */
     await recordPluginEvent(stage.root, { kind: 'skipped', cycle: 'c-2', plugin: 'issue', targetHost: 'antigravity', node: 'n-1' })
@@ -1013,14 +902,11 @@ test('The plugin-events door reads the engine\'s degradation slots verbatim: sor
     await recordPluginEvent(stage.root, { kind: 'skipped', cycle: 'c-2', plugin: 'issue', targetHost: 'antigravity', node: 'n-1' })
     const again = await gateway.readPluginEvents('s1', '')
     assert.equal(again.find((event) => event.cycle === 'c-2')?.count, 2, 'one slot per pair, overwritten with the count grown')
-  } finally {
-    stage.done()
-  }
+  })
 })
 
 test('The dismiss door washes one (cycle, plugin) slot, leaves the rest alone, and answers ok when the slot is not there', async () => {
-  const stage = await project()
-  try {
+  await withStage(await project(), async (stage) => {
     await recordPluginEvent(stage.root, { kind: 'skipped', cycle: 'c-1', plugin: 'issue', targetHost: 'antigravity', node: 'n-1' })
     await recordPluginEvent(stage.root, { kind: 'skipped', cycle: 'c-1', plugin: 'file-split', targetHost: 'antigravity', node: 'n-1' })
     const gateway = new SuperworkerRecordsGateway(fakeContext({ root: stage.root }).ctx)
@@ -1036,7 +922,5 @@ test('The dismiss door washes one (cycle, plugin) slot, leaves the rest alone, a
     )
     assert.deepEqual(await gateway.dismissPluginEvent('s1', '', '', 'issue'), { ok: false, code: 'arg-not-allowed', detail: 'cycle' })
     assert.deepEqual(await gateway.dismissPluginEvent('s1', '', 'c-1', ''), { ok: false, code: 'arg-not-allowed', detail: 'plugin' })
-  } finally {
-    stage.done()
-  }
+  })
 })

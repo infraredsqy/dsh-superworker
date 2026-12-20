@@ -8,7 +8,7 @@
  * What is shared is the writing: one function, one file set, no per-rig copy of the layout to drift.
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** The four layout files `ledger.init()` lays, as this repo's rigs hand-write them. */
@@ -65,4 +65,26 @@ export function layRecordTree(root, {
     writeFileSync(join(root, '.superworker', 'meta', 'launch', cycle, node, 'prompt.txt'), text)
   }
   return root
+}
+
+/** The dict key the port reads a launch prompt from. */
+export const promptPath = (cycle, node) => `.superworker/meta/launch/${cycle}/${node}/prompt.txt`
+
+/** One cell's plan line, the way the dispatch preparation writes it; in the dict it wears its trailing newline. */
+export const PLAN_PROMPT_LINE = '/sw-conduct n1 [pipeline]'
+export const PLAN_PROMPT = `${PLAN_PROMPT_LINE}\n`
+
+/** The note the opener writes for one node, as it is on disk. */
+export function noteOnDisk(root, node) {
+  return JSON.parse(readFileSync(join(root, '.superworker', 'meta', 'sessions', `${node}.json`), 'utf8'))
+}
+
+/** Settle the records the way a close leaves them: the closed node delivered, the next one pinned in hand. */
+export function settleClose(root, closed, next) {
+  const ideas = JSON.parse(readFileSync(join(root, '.superworker', 'ideas.json'), 'utf8'))
+  ideas.nodes[closed].status = 'completed'
+  writeFileSync(join(root, '.superworker', 'ideas.json'), JSON.stringify(ideas))
+  const state = JSON.parse(readFileSync(join(root, '.superworker', 'state.json'), 'utf8'))
+  state.cycles[0].holding = [{ id: next, since: '2026-10-18T00:01:00Z' }]
+  writeFileSync(join(root, '.superworker', 'state.json'), JSON.stringify(state))
 }
