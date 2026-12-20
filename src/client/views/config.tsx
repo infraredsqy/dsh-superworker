@@ -37,6 +37,7 @@
  */
 import * as React from 'react'
 import type { ConfigEntry, SuperworkerConfigReading } from '../../host/project-config.ts'
+import type { PluginEventRecord } from '../../host/contract.ts'
 import type { ModelRoute } from '../../host/model-catalog.ts'
 import { CONFIG_WIDTH_DEFAULT, CONFIG_WIDTH_MAX, CONFIG_WIDTH_MIN } from '../../host/settings-fields.ts'
 import type { CycleState } from '../../model/contract.ts'
@@ -49,6 +50,7 @@ import {
   overriddenOn,
   pickState,
   PLAIN_NUM_KEYS,
+  pluginEventsFor,
   routeGroupsOf,
   routeOfHost,
   routeStatedOn,
@@ -210,6 +212,75 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
   const globalEntries = scopeNow === 'project' ? reading?.globalEntries : undefined
   const routes: readonly ModelRoute[] = scopeNow === 'line' ? (lineReading?.routes ?? []) : (reading?.routes ?? [])
   const write: Write = scopeNow === 'line' ? writeLine : writeProject
+  const pluginEventsTarget = initialized && sessionId.length > 0 && scopeNow !== 'global'
+    ? `${sessionId}\0${workspaceRoot}`
+    : null
+  const [pluginEventsState, setPluginEventsState] = React.useState<{
+    readonly key: string | null
+    readonly events: readonly PluginEventRecord[]
+  }>({ key: null, events: [] })
+  const pluginEvents = pluginEventsState.key === pluginEventsTarget ? pluginEventsState.events : []
+  const [pluginEventsRevision, setPluginEventsRevision] = React.useState(0)
+  const [dismissingEvents, setDismissingEvents] = React.useState<ReadonlySet<string>>(() => new Set())
+  React.useEffect(() => {
+    if (pluginEventsTarget === null) {
+      setPluginEventsState((prev) => (prev.key === null && prev.events.length === 0 ? prev : { key: null, events: [] }))
+      return undefined
+    }
+    if (!active) return undefined
+    let live = true
+    setPluginEventsState((prev) => (prev.key === pluginEventsTarget ? prev : { key: pluginEventsTarget, events: [] }))
+    port.readPluginEvents(sessionId, workspaceRoot).then(
+      (events) => {
+        if (!live) return
+        setPluginEventsState({ key: pluginEventsTarget, events })
+      },
+      () => {
+        if (!live) return
+        setPluginEventsState({ key: pluginEventsTarget, events: [] })
+      },
+    )
+    return () => { live = false }
+  }, [pluginEventsTarget, active, sessionId, workspaceRoot, port, revision, pluginEventsRevision])
+
+  const dismissPluginEvent = React.useCallback((cycle: string, plugin: string): void => {
+    const slotKey = `${cycle}\0${plugin}`
+    const targetKey = `${sessionId}\0${workspaceRoot}`
+    setDismissingEvents((prev) => {
+      if (prev.has(slotKey)) return prev
+      const next = new Set(prev)
+      next.add(slotKey)
+      return next
+    })
+    port.dismissPluginEvent(sessionId, workspaceRoot, cycle, plugin).then(
+      (outcome) => {
+        setDismissingEvents((prev) => {
+          const next = new Set(prev)
+          next.delete(slotKey)
+          return next
+        })
+        if (outcome.ok) {
+          setPluginEventsState((prev) => (
+            prev.key === targetKey
+              ? { key: prev.key, events: prev.events.filter((item) => !(item.cycle === cycle && item.plugin === plugin)) }
+              : prev
+          ))
+          setPluginEventsRevision((round) => round + 1)
+        } else {
+          props.onNote({ kind: 'failure', failure: { code: outcome.code, ...(outcome.detail !== undefined ? { detail: outcome.detail } : {}) } })
+        }
+      },
+      (error: unknown) => {
+        setDismissingEvents((prev) => {
+          const next = new Set(prev)
+          next.delete(slotKey)
+          return next
+        })
+        props.onNote({ kind: 'failure', failure: failureOf(error) })
+      },
+    )
+  }, [port, sessionId, workspaceRoot, props.onNote])
+
   /* One bundle of what every row of this page shares — the reading, its marker, and the write road —
    * handed whole to the row drawings, so no call site restates the twelve props. */
   const wiring: RowWiring = {
@@ -219,8 +290,12 @@ export function ConfigPane(props: ConfigPaneProps): React.ReactElement {
     host: panelHost,
     revision,
     scope: projectScope,
+    line,
     pendingKeys,
     write,
+    pluginEvents,
+    dismissingEvents,
+    onDismissPluginEvent: dismissPluginEvent,
   }
   const held = cycles.find((one) => one.id === line) ?? null
   const standing = scopeNow === 'project' && reading !== null && reading.ok ? reading.preset ?? null : null
@@ -587,8 +662,12 @@ interface RowWiring {
   readonly host: PanelHost
   readonly revision: number
   readonly scope: ConfigScope
+  readonly line: string | null
   readonly pendingKeys: ReadonlySet<string>
   readonly write: Write
+  readonly pluginEvents: readonly PluginEventRecord[]
+  readonly dismissingEvents: ReadonlySet<string>
+  readonly onDismissPluginEvent: (cycle: string, plugin: string) => void
 }
 
 /** One run of rows over the page's shared wiring: every drawing of rows funnels through this one. */
@@ -701,19 +780,76 @@ function ModuleCard(props: {
   )
 }
 
+function PluginEventChip(props: {
+  readonly event: PluginEventRecord
+  readonly showCycle: boolean
+  readonly dismissing: boolean
+  readonly onDismiss: (cycle: string, plugin: string) => void
+}): React.ReactElement {
+  const t = useT()
+  const { event } = props
+  const action = t(event.kind === 'fallback' ? 'config.plugin-event.fallback' : 'config.plugin-event.skipped')
+  const route = event.kind === 'fallback' && event.actualHost !== undefined
+    ? `${event.targetHost} → ${event.actualHost}`
+    : event.targetHost
+  return (
+    <span className="superworker-cfgmod-event" data-kind={event.kind} data-plugin={event.plugin} data-cycle={event.cycle}>
+      <span className="superworker-cfgmod-event-action">{action}</span>
+      <span className="superworker-cfgmod-event-host">{route}</span>
+      {event.count > 1 ? <span className="superworker-cfgmod-event-count">{`×${String(event.count)}`}</span> : null}
+      {props.showCycle ? <span className="superworker-cfgmod-event-cycle">{event.cycle}</span> : null}
+      <button
+        type="button"
+        className="superworker-cfgmod-event-dismiss"
+        aria-label={t('config.plugin-event.dismiss')}
+        title={t('config.plugin-event.dismiss')}
+        aria-disabled={props.dismissing ? true : undefined}
+        aria-busy={props.dismissing ? true : undefined}
+        onClick={() => {
+          if (props.dismissing) return
+          props.onDismiss(event.cycle, event.plugin)
+        }}
+      >
+        ×
+      </button>
+    </span>
+  )
+}
+
 function PluginPairRows(props: {
   readonly pair: ConfigPluginPair
   readonly wiring: RowWiring
 }): React.ReactElement {
-  const { switchRow, limitRow } = props.pair
+  const { pluginId, switchRow, limitRow, extraRows } = props.pair
   const switchEntry = props.wiring.entries[switchRow.key]
-  const showInlineLimit = limitRow !== null && switchEntry?.value === 'on'
+  const subRows: ConfigRow[] = switchEntry?.value === 'on'
+    ? [
+      ...(limitRow === null ? [] : [limitRow]),
+      ...(extraRows ?? []),
+    ]
+    : []
+  const events = pluginId === undefined
+    ? []
+    : pluginEventsFor(props.wiring.pluginEvents, pluginId, props.wiring.scope, props.wiring.line)
   return (
     <div className="superworker-cfgmod-pair">
       <Rows rows={[switchRow]} wiring={props.wiring} />
-      {showInlineLimit ? (
+      {events.length > 0 ? (
+        <div className="superworker-cfgmod-events">
+          {events.map((event) => (
+            <PluginEventChip
+              key={`${event.cycle}:${event.plugin}`}
+              event={event}
+              showCycle={props.wiring.scope === 'project'}
+              dismissing={props.wiring.dismissingEvents.has(`${event.cycle}\0${event.plugin}`)}
+              onDismiss={props.wiring.onDismissPluginEvent}
+            />
+          ))}
+        </div>
+      ) : null}
+      {subRows.length > 0 ? (
         <div className="superworker-cfgmod-inline-sub">
-          <Rows rows={[limitRow]} wiring={props.wiring} />
+          <Rows rows={subRows} wiring={props.wiring} />
         </div>
       ) : null}
     </div>
@@ -741,7 +877,11 @@ function ModulesSection(props: {
   const kitKeys = [
     ...(kitSwitch ? [kitSwitch.key] : []),
     ...modules.kitKnobs.map((row) => row.key),
-    ...modules.kitPlugins.flatMap((pair) => (pair.limitRow ? [pair.switchRow.key, pair.limitRow.key] : [pair.switchRow.key])),
+    ...modules.kitPlugins.flatMap((pair) => [
+      pair.switchRow.key,
+      ...(pair.limitRow ? [pair.limitRow.key] : []),
+      ...(pair.extraRows ?? []).map((row) => row.key),
+    ]),
   ]
   const kitOverrideCount = scope === 'line'
     ? countOverriddenKeys(kitKeys, entries, scope, globalEntries)
@@ -892,7 +1032,7 @@ function Row(props: {
    * `host` when the line page names one, this panel's own harness otherwise. Only this harness's
    * routes are ever offered as choices — another host's are a vocabulary this product does not serve,
    * so that entry is typed instead of listed. */
-  const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope, localHost) : localHost
+  const modelHost = row.kind === 'model' ? modelHostOf(props.entries, scope, localHost, row.key) : localHost
   /* Whether this row is overridden *for the host it speaks for*. Every other row asks the layer
    * alone; a host-keyed cell cannot, because the layer may well hold entries for other hosts while
    * stating nothing about this one — and "reset" there must not be offered, since the button would

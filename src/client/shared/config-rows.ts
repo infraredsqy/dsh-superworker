@@ -23,6 +23,7 @@
  * in is decided where the row is drawn, by the translator handed to {@link rowWords}.
  */
 import type { ConfigValue } from 'superworker-core'
+import type { PluginEventRecord } from '../../host/contract.ts'
 import type { ConfigEntry, ConfigLayer } from '../../host/project-config.ts'
 import type { ModelRoute } from '../../host/model-catalog.ts'
 import type { Translate } from '../seams/locale.ts'
@@ -75,6 +76,12 @@ export const PLAIN_NUM_KEYS: readonly string[] = ['test_seconds_limit', 'split_l
  * a knob's words apart. A knob or an option the table does not know is a word out of the records,
  * and it prints as it stands in every language.
  */
+const ON_OFFLINE_OPTIONS: Readonly<Record<string, WordKey>> = {
+  skip: 'config.option.on_offline.skip',
+  fallback: 'config.option.on_offline.fallback',
+  wait: 'config.option.on_offline.wait',
+}
+
 export const CONFIG_OPTION_WORDS: Readonly<Record<string, Readonly<Record<string, WordKey>>>> = {
   answer: {
     plain: 'config.option.answer.plain',
@@ -101,6 +108,9 @@ export const CONFIG_OPTION_WORDS: Readonly<Record<string, Readonly<Record<string
     conservative: 'config.option.test_audit_delete.conservative',
     strict: 'config.option.test_audit_delete.strict',
   },
+  issue_pool_on_offline: ON_OFFLINE_OPTIONS,
+  test_audit_on_offline: ON_OFFLINE_OPTIONS,
+  split_on_offline: ON_OFFLINE_OPTIONS,
 }
 
 /**
@@ -206,6 +216,12 @@ export interface ConfigPluginFace {
   readonly tag?: 'experimental' | 'updated'
 }
 
+export interface ConfigPluginRouting {
+  readonly host: string
+  readonly model: string
+  readonly onOffline: string
+}
+
 export interface ConfigPlugin {
   /** The settings drawer's id for this plugin's card (`data-module`), and the id the install toggles read. */
   readonly id: string
@@ -215,6 +231,8 @@ export interface ConfigPlugin {
   readonly limit: string
   /** Optional secondary knobs owned by the plugin, rendered inline beside its limit when enabled. */
   readonly extras?: readonly string[]
+  /** Optional per-plugin routing trio; absent on anchor-bound plugins such as `review`. */
+  readonly routing?: ConfigPluginRouting
   /** The parent kit the plugin's declaration hangs it under; absent on a standalone inspection. */
   readonly parent?: string
   /**
@@ -232,6 +250,7 @@ export const CONFIG_PLUGINS: readonly ConfigPlugin[] = [
     id: 'issue',
     switches: ['issue_pool', 'issue_repair'],
     limit: 'issue_pool_weight_limit',
+    routing: { host: 'issue_pool_host', model: 'issue_pool_model', onOffline: 'issue_pool_on_offline' },
     parent: 'code',
     face: {
       title: 'settings.plugin.issue.name',
@@ -245,6 +264,7 @@ export const CONFIG_PLUGINS: readonly ConfigPlugin[] = [
     switches: ['test_audit'],
     limit: 'test_seconds_limit',
     extras: ['test_audit_delete', 'test_audit_split'],
+    routing: { host: 'test_audit_host', model: 'test_audit_model', onOffline: 'test_audit_on_offline' },
     parent: 'code',
     face: {
       title: 'settings.plugin.test-audit.name',
@@ -270,6 +290,7 @@ export const CONFIG_PLUGINS: readonly ConfigPlugin[] = [
     id: 'file-split',
     switches: ['file_split'],
     limit: 'split_line_threshold',
+    routing: { host: 'split_host', model: 'split_model', onOffline: 'split_on_offline' },
     parent: 'code',
     face: {
       title: 'settings.plugin.file-split.name',
@@ -352,6 +373,7 @@ export interface ConfigAdvanced {
 }
 
 export interface ConfigPluginPair {
+  readonly pluginId?: string
   readonly switchRow: ConfigRow
   readonly limitRow: ConfigRow | null
   readonly extraRows?: readonly ConfigRow[]
@@ -485,6 +507,24 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     caption: 'config.row.issue_pool_weight_limit.caption',
     kind: 'num',
   },
+  issue_pool_host: {
+    key: 'issue_pool_host',
+    name: 'config.row.issue_pool_host.name',
+    caption: 'config.row.issue_pool_host.caption',
+    kind: 'text',
+  },
+  issue_pool_model: {
+    key: 'issue_pool_model',
+    name: 'config.row.issue_pool_model.name',
+    caption: 'config.row.issue_pool_model.caption',
+    kind: 'model',
+  },
+  issue_pool_on_offline: {
+    key: 'issue_pool_on_offline',
+    name: 'config.row.issue_pool_on_offline.name',
+    caption: 'config.row.issue_pool_on_offline.caption',
+    kind: 'pick',
+  },
   test_audit: {
     key: 'test_audit',
     name: 'config.row.test_audit.name',
@@ -508,6 +548,24 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     name: 'config.row.test_audit_split.name',
     caption: 'config.row.test_audit_split.caption',
     kind: 'toggle',
+  },
+  test_audit_host: {
+    key: 'test_audit_host',
+    name: 'config.row.test_audit_host.name',
+    caption: 'config.row.test_audit_host.caption',
+    kind: 'text',
+  },
+  test_audit_model: {
+    key: 'test_audit_model',
+    name: 'config.row.test_audit_model.name',
+    caption: 'config.row.test_audit_model.caption',
+    kind: 'model',
+  },
+  test_audit_on_offline: {
+    key: 'test_audit_on_offline',
+    name: 'config.row.test_audit_on_offline.name',
+    caption: 'config.row.test_audit_on_offline.caption',
+    kind: 'pick',
   },
   review_auto: {
     key: 'review_auto',
@@ -535,6 +593,24 @@ export const KNOWN_CONFIG_ROWS: Readonly<Record<string, ConfigRow>> = {
     name: 'config.row.split_line_threshold.name',
     caption: 'config.row.split_line_threshold.caption',
     kind: 'num',
+  },
+  split_host: {
+    key: 'split_host',
+    name: 'config.row.split_host.name',
+    caption: 'config.row.split_host.caption',
+    kind: 'text',
+  },
+  split_model: {
+    key: 'split_model',
+    name: 'config.row.split_model.name',
+    caption: 'config.row.split_model.caption',
+    kind: 'model',
+  },
+  split_on_offline: {
+    key: 'split_on_offline',
+    name: 'config.row.split_on_offline.name',
+    caption: 'config.row.split_on_offline.caption',
+    kind: 'pick',
   },
 }
 
@@ -643,14 +719,23 @@ const KNOWN_LINE_CAPTIONS: Readonly<Record<string, WordKey>> = {
   issue_repair: 'config.line.row.issue_pool.caption',
   issue_pool: 'config.line.row.issue_pool.caption',
   issue_pool_weight_limit: 'config.line.row.issue_pool_weight_limit.caption',
+  issue_pool_host: 'config.line.row.issue_pool_host.caption',
+  issue_pool_model: 'config.line.row.issue_pool_model.caption',
+  issue_pool_on_offline: 'config.line.row.issue_pool_on_offline.caption',
   test_audit: 'config.line.row.test_audit.caption',
   test_seconds_limit: 'config.line.row.test_seconds_limit.caption',
   test_audit_delete: 'config.line.row.test_audit_delete.caption',
   test_audit_split: 'config.line.row.test_audit_split.caption',
+  test_audit_host: 'config.line.row.test_audit_host.caption',
+  test_audit_model: 'config.line.row.test_audit_model.caption',
+  test_audit_on_offline: 'config.line.row.test_audit_on_offline.caption',
   review_auto: 'config.line.row.review_auto.caption',
   max_review_rounds: 'config.line.row.max_review_rounds.caption',
   file_split: 'config.line.row.file_split.caption',
   split_line_threshold: 'config.line.row.split_line_threshold.caption',
+  split_host: 'config.line.row.split_host.caption',
+  split_model: 'config.line.row.split_model.caption',
+  split_on_offline: 'config.line.row.split_on_offline.caption',
 }
 
 /** Whether this key's declaration lets a line carry it: the reading hands the layers the engine declared. */
@@ -921,7 +1006,24 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
             thresholds.push(extraRow)
           }
         }
-        kitPlugins.push({ switchRow, limitRow, ...(extraRows.length > 0 ? { extraRows } : {}) })
+        if (plugin.routing !== undefined) {
+          const { host, model, onOffline } = plugin.routing
+          placed.add(host)
+          placed.add(model)
+          placed.add(onOffline)
+          const routeKeys = hasConfiguredHost(entries, host) ? [host, model, onOffline] : [host, model]
+          if (reading.plug.on) {
+            for (const routeKey of routeKeys) {
+              const routeEntry = entries[routeKey]
+              if (routeEntry === undefined) continue
+              const rawRoute = leftoverRowOf(routeKey, routeEntry, scope)
+              const routeRow = reading.plug.gated ? { ...rawRoute, gate: { knob: plugin.parent } } : rawRoute
+              extraRows.push(routeRow)
+              thresholds.push(routeRow)
+            }
+          }
+        }
+        kitPlugins.push({ pluginId: plugin.id, switchRow, limitRow, ...(extraRows.length > 0 ? { extraRows } : {}) })
       }
       continue
     }
@@ -941,7 +1043,7 @@ export function projectPageOf(entries: Readonly<Record<string, ConfigEntry>>): C
       thresholds.push(limitRow)
     }
     if (reading.switchKey === 'review_auto') {
-      acceptance = { switchRow, limitRow }
+      acceptance = { pluginId: plugin.id, switchRow, limitRow }
     }
   }
   const settings = rowsOfKeys(PROJECT_SETTINGS_KEYS, entries, (key) => KNOWN_CONFIG_ROWS[key])
@@ -1027,8 +1129,25 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
           thresholds.push(extraRow)
         }
       }
+      if (plugin.routing !== undefined) {
+        const { host, model, onOffline } = plugin.routing
+        placed.add(host)
+        placed.add(model)
+        placed.add(onOffline)
+        const routeKeys = hasConfiguredHost(entries, host) ? [host, model, onOffline] : [host, model]
+        if (reading.plug.on) {
+          for (const routeKey of routeKeys) {
+            const routeEntry = entries[routeKey]
+            if (routeEntry === undefined || !takesLineLayer(routeEntry)) continue
+            const rawRoute = leftoverRowOf(routeKey, routeEntry, scope)
+            const routeRow = reading.plug.gated ? { ...rawRoute, gate: { knob: plugin.parent } } : rawRoute
+            extraRows.push(routeRow)
+            thresholds.push(routeRow)
+          }
+        }
+      }
       if (takesLineLayer(entries[switchKey])) {
-        kitPlugins.push({ switchRow, limitRow, ...(extraRows.length > 0 ? { extraRows } : {}) })
+        kitPlugins.push({ pluginId: plugin.id, switchRow, limitRow, ...(extraRows.length > 0 ? { extraRows } : {}) })
       }
       continue
     }
@@ -1046,7 +1165,7 @@ export function linePageOf(entries: Readonly<Record<string, ConfigEntry>>): Conf
       thresholds.push(limitRow)
     }
     if (reading.switchKey === 'review_auto') {
-      acceptance = { switchRow, limitRow }
+      acceptance = { pluginId: plugin.id, switchRow, limitRow }
     }
   }
   const leftovers: ConfigRow[] = []
@@ -1180,14 +1299,49 @@ export function routeMapOf(entry: ConfigEntry | undefined, localHost: string = L
   return out
 }
 
-/** The host whose route a page's `model` row writes: the line's own when a line is named, else this one. */
+/**
+ * The host knob paired with a route knob: top-level `model` pairs with `host`, and plugin-owned
+ * `*_model` pairs with the matching `*_host`.
+ */
+export function hostKeyOfModelKey(modelKey: string): string {
+  if (modelKey === 'model') return 'host'
+  if (modelKey.endsWith('_model')) return `${modelKey.slice(0, -'_model'.length)}_host`
+  return 'host'
+}
+
+/** Whether a host knob currently states a concrete target host (non-empty and not the engine dash). */
+export function hasConfiguredHost(
+  entries: Readonly<Record<string, ConfigEntry>>,
+  hostKey: string,
+): boolean {
+  const held = configText(entries[hostKey])
+  return held.length > 0 && !unstated(held)
+}
+
+/**
+ * Filter degradation events for one plugin card in the active scope: on a line page only that
+ * line's events match; on the project page every cycle's events for that plugin are shown.
+ */
+export function pluginEventsFor(
+  events: readonly PluginEventRecord[],
+  pluginId: string,
+  scope: ConfigScope,
+  line: string | null,
+): readonly PluginEventRecord[] {
+  return events.filter((event) => (
+    event.plugin === pluginId && (scope === 'project' || (line !== null && event.cycle === line))
+  ))
+}
+
+/** The host whose route a `model` (or `*_model`) row writes: the paired `*_host` when stated, else this harness. */
 export function modelHostOf(
   entries: Readonly<Record<string, ConfigEntry>>,
   scope: ConfigScope,
   localHost: string = LOCAL_HOST,
+  modelKey: string = 'model',
 ): string {
-  if (scope !== 'line') return localHost
-  const held = configText(entries['host'])
+  if (modelKey === 'model' && scope !== 'line') return localHost
+  const held = configText(entries[hostKeyOfModelKey(modelKey)])
   return held.length === 0 || unstated(held) ? localHost : held
 }
 

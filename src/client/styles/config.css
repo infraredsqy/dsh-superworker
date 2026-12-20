@@ -562,3 +562,54 @@
 .superworker-page .superworker-cfgmod-inline-sub .superworker-cfgrow {
   padding: 8px 0;
 }
+
+.superworker-page .superworker-cfgmod-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 0 8px 16px;
+}
+
+.superworker-page .superworker-cfgmod-event {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 2px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--dsw-font-family);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.superworker-page .superworker-cfgmod-event-host,
+.superworker-page .superworker-cfgmod-event-count,
+.superworker-page .superworker-cfgmod-event-cycle {
+  font-family: var(--ds-font-family-code);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.superworker-page .superworker-cfgmod-event-dismiss {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  padding: 0 2px;
+  line-height: 14px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.superworker-page .superworker-cfgmod-event-dismiss:hover {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.superworker-page .superworker-cfgmod-event-dismiss[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}

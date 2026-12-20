@@ -19,8 +19,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   configPageOf,
+  CONFIG_OPTION_WORDS,
   CONFIG_PLUGINS,
   dependencyGateOf,
+  hasConfiguredHost,
+  hostKeyOfModelKey,
   KIT_DEPENDENT_IDS,
   KNOWN_CONFIG_ROWS,
   LINE_COMMON_KEYS,
@@ -29,6 +32,7 @@ import {
   overriddenOn,
   pickState,
   PLUGIN_SWITCH_KEYS,
+  pluginEventsFor,
   projectPageOf,
   routeGroupsOf,
   routeMapOf,
@@ -506,4 +510,80 @@ test('overriddenOn compares project entry against globalEntry so matching values
   assert.equal(overriddenOn(entry('on', 'project'), 'project', entry('off', 'global')), true)
   assert.equal(overriddenOn(entry('on', 'project'), 'project', undefined), true)
   assert.equal(overriddenOn(entry('off', 'cycle'), 'line', entry('off', 'global')), true)
+})
+
+/* ── Per-plugin routing trios and plugin-events filtering ─────────────────────────────────── */
+
+test('plugin-specific *_model pairs with *_host and review carries no routing trio', () => {
+  assert.equal(hostKeyOfModelKey('model'), 'host')
+  assert.equal(hostKeyOfModelKey('split_model'), 'split_host')
+  assert.equal(hostKeyOfModelKey('test_audit_model'), 'test_audit_host')
+  assert.equal(hostKeyOfModelKey('issue_pool_model'), 'issue_pool_host')
+
+  assert.equal(hasConfiguredHost({}, 'split_host'), false)
+  assert.equal(hasConfiguredHost({ split_host: entry('', 'project') }, 'split_host'), false)
+  assert.equal(hasConfiguredHost({ split_host: entry('-', 'builtin') }, 'split_host'), false)
+  assert.equal(hasConfiguredHost({ split_host: entry('remote-a', 'project') }, 'split_host'), true)
+
+  assert.equal(modelHostOf({ host: entry('remote-a', 'cycle'), split_host: entry('remote-b', 'project') }, 'project', 'dsh', 'split_model'), 'remote-b')
+  assert.equal(modelHostOf({ host: entry('remote-a', 'cycle'), split_host: entry('remote-b', 'cycle') }, 'line', 'dsh', 'split_model'), 'remote-b')
+  assert.equal(modelHostOf({ host: entry('remote-a', 'cycle') }, 'line', 'dsh', 'split_model'), 'dsh')
+  assert.equal(modelHostOf({ host: entry('remote-a', 'project') }, 'project', 'dsh', 'model'), 'dsh')
+
+  const review = CONFIG_PLUGINS.find((plugin) => plugin.id === 'review')
+  assert.equal(review?.routing, undefined)
+  for (const id of ['issue', 'test-audit', 'file-split']) {
+    const plugin = CONFIG_PLUGINS.find((one) => one.id === id)
+    assert.ok(plugin?.routing !== undefined, `${id} declares routing`)
+    assert.equal(KNOWN_CONFIG_ROWS[plugin.routing.host]?.kind, 'text')
+    assert.equal(KNOWN_CONFIG_ROWS[plugin.routing.model]?.kind, 'model')
+    assert.equal(KNOWN_CONFIG_ROWS[plugin.routing.onOffline]?.kind, 'pick')
+    assert.ok(CONFIG_OPTION_WORDS[plugin.routing.onOffline] !== undefined, `${plugin.routing.onOffline} has option words`)
+  }
+})
+
+test('plugin *_on_offline appears only when *_host is configured and stays out of leftovers', () => {
+  const baseEntries = {
+    code: entry('on', 'project', { layers: ['cycle', 'project'] }),
+    file_split: entry('on', 'project', { layers: ['cycle', 'project'] }),
+    split_line_threshold: entry(400, 'builtin', { layers: ['cycle', 'project'] }),
+    split_host: entry('', 'builtin', { layers: ['cycle', 'project'] }),
+    split_model: { value: {}, layer: 'builtin', sources: {}, layers: ['cycle', 'project'] },
+    split_on_offline: entry('skip', 'builtin', { options: ['skip', 'fallback', 'wait'], layers: ['cycle', 'project'] }),
+  }
+  const projectUnset = projectPageOf(baseEntries)
+  const splitUnset = projectUnset.modules.kitPlugins.find((pair) => pair.pluginId === 'file-split')
+  assert.deepEqual(splitUnset?.extraRows?.map((row) => row.key), ['split_host', 'split_model'])
+  assert.equal(projectUnset.modules.generalRows.some((row) => row.key === 'split_on_offline'), false)
+
+  const withHost = { ...baseEntries, split_host: entry('remote-a', 'project', { layers: ['cycle', 'project'] }) }
+  const projectSet = projectPageOf(withHost)
+  const splitSet = projectSet.modules.kitPlugins.find((pair) => pair.pluginId === 'file-split')
+  assert.deepEqual(splitSet?.extraRows?.map((row) => row.key), ['split_host', 'split_model', 'split_on_offline'])
+  assert.deepEqual(splitSet?.extraRows?.find((row) => row.key === 'split_on_offline')?.options, ['skip', 'fallback', 'wait'])
+
+  const lineUnset = linePageOf(baseEntries)
+  assert.deepEqual(lineUnset.modules.kitPlugins.find((pair) => pair.pluginId === 'file-split')?.extraRows?.map((row) => row.key), ['split_host', 'split_model'])
+  assert.equal(lineUnset.modules.generalRows.some((row) => row.key === 'split_on_offline'), false)
+
+  const lineSet = linePageOf(withHost)
+  assert.deepEqual(lineSet.modules.kitPlugins.find((pair) => pair.pluginId === 'file-split')?.extraRows?.map((row) => row.key), ['split_host', 'split_model', 'split_on_offline'])
+
+  const offPage = projectPageOf({ ...withHost, file_split: entry('off', 'project', { layers: ['cycle', 'project'] }) })
+  const offLeftovers = offPage.modules.generalRows.map((row) => row.key)
+  assert.equal(offLeftovers.includes('split_host'), false)
+  assert.equal(offLeftovers.includes('split_model'), false)
+  assert.equal(offLeftovers.includes('split_on_offline'), false)
+})
+
+test('pluginEventsFor scopes events by plugin and cycle and locale tables stay symmetric', () => {
+  const events = [
+    { v: 1, kind: 'skipped', cycle: 'c1', plugin: 'file-split', targetHost: 'remote-a', reason: 'host_offline', node: 'n1', count: 2, at: '2026-01-01T00:00:00Z' },
+    { v: 1, kind: 'fallback', cycle: 'c2', plugin: 'file-split', targetHost: 'remote-a', actualHost: 'dsh', reason: 'host_offline', node: 'n2', count: 1, at: '2026-01-01T00:01:00Z' },
+    { v: 1, kind: 'skipped', cycle: 'c1', plugin: 'issue', targetHost: 'remote-b', reason: 'host_offline', node: 'n3', count: 1, at: '2026-01-01T00:02:00Z' },
+  ]
+  assert.equal(pluginEventsFor(events, 'file-split', 'project', null).length, 2)
+  assert.deepEqual(pluginEventsFor(events, 'file-split', 'line', 'c1').map((e) => e.node), ['n1'])
+  assert.deepEqual(pluginEventsFor(events, 'test-audit', 'project', null), [])
+  assert.deepEqual(Object.keys(enWords).sort(), Object.keys(zhWords).sort())
 })
