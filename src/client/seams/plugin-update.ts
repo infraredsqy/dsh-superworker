@@ -58,6 +58,9 @@ const EMPTY_SNAPSHOT: PluginUpdateSnapshot = Object.freeze({ installed: null, ve
 
 type StabilityTier = 'stable' | 'rc' | 'alpha'
 
+/** The words the rc tier covers: the installed read and the candidate filter draw on one list so the two sides stay aligned. */
+const RC_TIER_WORDS = ['rc', 'beta'] as const
+
 /**
  * Whether a version carries one prerelease tier word: the word may carry its build count straight
  * on (`-rc1`, `-beta2`, `-alpha2`) or hand the rest to a dot (`-rc.1`), but it may not continue
@@ -70,14 +73,14 @@ function hasTierWord(version: string, word: 'alpha' | 'beta' | 'rc'): boolean {
 function tierOfChannel(channel: UpdateChannel, installed: string): StabilityTier {
   if (channel !== 'follow') return channel
   if (hasTierWord(installed, 'alpha')) return 'alpha'
-  if (hasTierWord(installed, 'rc') || hasTierWord(installed, 'beta')) return 'rc'
+  if (RC_TIER_WORDS.some((word) => hasTierWord(installed, word))) return 'rc'
   return 'stable'
 }
 
 function matchesTier(entry: PluginVersionEntry, tier: StabilityTier): boolean {
   if (!entry.prerelease) return true
   if (tier === 'stable') return false
-  if (tier === 'rc') return hasTierWord(entry.version, 'rc')
+  if (tier === 'rc') return RC_TIER_WORDS.some((word) => hasTierWord(entry.version, word))
   return true
 }
 

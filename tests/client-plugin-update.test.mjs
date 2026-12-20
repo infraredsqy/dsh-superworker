@@ -68,6 +68,26 @@ test('selectUpdateCandidate: a tier word with its build count straight on counts
   assert.equal(selectUpdateCandidate('0.1.4-rc-hotfix', versions, 'follow').target, '0.1.9')
 })
 
+test('selectUpdateCandidate: the candidate side reads -beta into the rc tier like the installed side', () => {
+  /* Only a -beta candidate is listed: a -beta install rides the rc tier and must see it. */
+  const onlyBeta = [{ version: '0.2.0-beta1', prerelease: true, bundle: true }]
+  assert.deepEqual(selectUpdateCandidate('0.1.4-beta2', onlyBeta, 'follow'), {
+    kind: 'available',
+    installed: '0.1.4-beta2',
+    target: '0.2.0-beta1',
+    prerelease: true,
+  })
+  /* A stable install stays put: the -beta candidate is not for the stable step. */
+  assert.equal(selectUpdateCandidate('0.1.4', onlyBeta, 'follow').kind, 'none')
+  /* The explicit rc channel shares the same word list, so the -beta candidate qualifies there too. */
+  assert.deepEqual(selectUpdateCandidate('0.1.4', onlyBeta, 'rc'), {
+    kind: 'available',
+    installed: '0.1.4',
+    target: '0.2.0-beta1',
+    prerelease: true,
+  })
+})
+
 test('selectUpdateCandidate: explicit channels filter prereleases, deprecated, and non-bundles', () => {
   const versions = [
     { version: '0.2.0', prerelease: false, bundle: true, deprecated: 'yanked' },
