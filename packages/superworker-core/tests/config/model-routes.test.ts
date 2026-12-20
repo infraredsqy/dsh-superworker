@@ -16,7 +16,8 @@ import {
 import { open } from '../../src/open';
 import { modelChecks } from '../../src/doctor';
 import { answer } from '../../src/words/router';
-import { cleanup, makeProject, seedCycle } from './helpers';
+import { cleanupProjects, makeProject, seedCycle } from './helpers';
+cleanupProjects();
 
 describe('the routes kind', () => {
   it('takes a map of host name to that host\'s own route, and refuses every other shape', () => {
@@ -76,274 +77,226 @@ describe('the model setting takes the layers its two jobs need', () => {
 
   it('refuses a project-layer host at the settings door, naming the layers it does take', async () => {
     const { root, config } = await makeProject();
-    try {
-      await expect(config.set('host', 'antigravity', { project: true })).rejects.toThrow('does not take the project layer');
-      // The two narrow layers are the ones that do take it.
-      seedCycle(root, 'c1');
-      await config.set('host', 'antigravity', { cycle: 'c1' });
-      expect(await config.get('host', { cycle: 'c1' })).toEqual({ value: 'antigravity', source: 'cycle' });
-    } finally {
-      cleanup(root);
-    }
+    await expect(config.set('host', 'antigravity', { project: true })).rejects.toThrow('does not take the project layer');
+    // The two narrow layers are the ones that do take it.
+    seedCycle(root, 'c1');
+    await config.set('host', 'antigravity', { cycle: 'c1' });
+    expect(await config.get('host', { cycle: 'c1' })).toEqual({ value: 'antigravity', source: 'cycle' });
   });
 });
 
 describe('`config set model` speaks one host at a time', () => {
   it('states one host\'s entry, keeps the others, and defaults to the harness running the command', async () => {
     const { root } = await makeProject();
-    try {
-      seedCycle(root, 'c1');
-      // The named host wins, and the second write keeps what the first one stated.
-      const first = await answer(['config', 'set', 'model', 'zhipu/glm-5.3-flash', '--host', 'dsh', '--cycle', 'c1'], {
-        root,
-        drivingHost: 'dsh',
-      });
-      expect(first.code).toBe(0);
-      expect(first.stdout).toContain('model[dsh] =');
-      const second = await answer(['config', 'set', 'model', 'hydrogen', '--host', 'antigravity', '--cycle', 'c1'], {
-        root,
-        drivingHost: 'dsh',
-      });
-      expect(second.code).toBe(0);
-      const held = (await open(root).config.get('model', { cycle: 'c1' })).value;
-      expect(held).toEqual({ dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' });
+    seedCycle(root, 'c1');
+    // The named host wins, and the second write keeps what the first one stated.
+    const first = await answer(['config', 'set', 'model', 'zhipu/glm-5.3-flash', '--host', 'dsh', '--cycle', 'c1'], {
+      root,
+      drivingHost: 'dsh',
+    });
+    expect(first.code).toBe(0);
+    expect(first.stdout).toContain('model[dsh] =');
+    const second = await answer(['config', 'set', 'model', 'hydrogen', '--host', 'antigravity', '--cycle', 'c1'], {
+      root,
+      drivingHost: 'dsh',
+    });
+    expect(second.code).toBe(0);
+    const held = (await open(root).config.get('model', { cycle: 'c1' })).value;
+    expect(held).toEqual({ dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' });
 
-      // No `--host`: the harness running the command is the host being spoken for.
-      await answer(['config', 'set', 'model', 'zai/glm-5.4', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
-      expect((await open(root).config.get('model', { cycle: 'c1' })).value).toEqual({
-        dsh: 'zai/glm-5.4',
-        antigravity: 'hydrogen',
-      });
-    } finally {
-      cleanup(root);
-    }
+    // No `--host`: the harness running the command is the host being spoken for.
+    await answer(['config', 'set', 'model', 'zai/glm-5.4', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
+    expect((await open(root).config.get('model', { cycle: 'c1' })).value).toEqual({
+      dsh: 'zai/glm-5.4',
+      antigravity: 'hydrogen',
+    });
   });
 
   it('refuses a route with no host to belong to', async () => {
     const { root } = await makeProject();
-    try {
-      seedCycle(root, 'c1');
-      const res = await answer(['config', 'set', 'model', 'zhipu/glm-5.3-flash', '--cycle', 'c1'], { root });
-      expect(res.code).not.toBe(0);
-      expect(res.stderr).toContain('--host');
-    } finally {
-      cleanup(root);
-    }
+    seedCycle(root, 'c1');
+    const res = await answer(['config', 'set', 'model', 'zhipu/glm-5.3-flash', '--cycle', 'c1'], { root });
+    expect(res.code).not.toBe(0);
+    expect(res.stderr).toContain('--host');
   });
 
   it('refuses `--host` on a knob that is not keyed by host, at `get` as at the two write verbs', async () => {
     const { root } = await makeProject();
-    try {
-      // A scalar answering "no value" (`-`) to a question about a host, a write going through as if
-      // the flag had not been typed, an unset dropping the whole entry: three ways the same --host
-      // would say something the record does not. All three refuse instead.
-      const got = await answer(['config', 'get', 'max_agents', '--host', 'dsh'], { root, drivingHost: 'dsh' });
-      expect(got.code).not.toBe(0);
-      expect(got.stderr).toContain('--host');
-      expect(got.stdout.trim()).toBe('');
-      const put = await answer(['config', 'set', 'max_agents', '4', '--host', 'dsh'], { root, drivingHost: 'dsh' });
-      expect(put.code).not.toBe(0);
-      expect(put.stderr).toContain('--host');
-      expect((await open(root).config.get('max_agents')).value).not.toBe(4);
-      const dropped = await answer(['config', 'unset', 'max_agents', '--host', 'dsh'], { root, drivingHost: 'dsh' });
-      expect(dropped.code).not.toBe(0);
-      expect(dropped.stderr).toContain('--host');
-      expect((await open(root).config.get('max_agents')).value).toBe(3);
-    } finally {
-      cleanup(root);
-    }
+    // A scalar answering "no value" (`-`) to a question about a host, a write going through as if
+    // the flag had not been typed, an unset dropping the whole entry: three ways the same --host
+    // would say something the record does not. All three refuse instead.
+    const got = await answer(['config', 'get', 'max_agents', '--host', 'dsh'], { root, drivingHost: 'dsh' });
+    expect(got.code).not.toBe(0);
+    expect(got.stderr).toContain('--host');
+    expect(got.stdout.trim()).toBe('');
+    const put = await answer(['config', 'set', 'max_agents', '4', '--host', 'dsh'], { root, drivingHost: 'dsh' });
+    expect(put.code).not.toBe(0);
+    expect(put.stderr).toContain('--host');
+    expect((await open(root).config.get('max_agents')).value).not.toBe(4);
+    const dropped = await answer(['config', 'unset', 'max_agents', '--host', 'dsh'], { root, drivingHost: 'dsh' });
+    expect(dropped.code).not.toBe(0);
+    expect(dropped.stderr).toContain('--host');
+    expect((await open(root).config.get('max_agents')).value).toBe(3);
   });
 
   it('answers `config get model --host` with that host\'s route alone', async () => {
     const { root } = await makeProject();
-    try {
-      seedCycle(root, 'c1');
-      await open(root).config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }, { cycle: 'c1' });
-      const dsh = await answer(['config', 'get', 'model', '--host', 'dsh', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
-      expect(dsh.stdout.trim()).toBe('zhipu/glm-5.3-flash');
-      const ag = await answer(['config', 'get', 'model', '--host', 'antigravity', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
-      expect(ag.stdout.trim()).toBe('hydrogen');
-      // A host the map never names: the dash the tool prints for "nobody said anything".
-      const other = await answer(['config', 'get', 'model', '--host', 'zcode', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
-      expect(other.stdout.trim()).toBe('-');
-      // Without `--host` the map is printed whole, because a route in the abstract names no owner. It
-      // prints as JSON so a reader (and this panel) gets the structure back rather than a flattened line.
-      const whole = await answer(['config', 'get', 'model', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
-      expect(JSON.parse(whole.stdout.trim())).toEqual({
-        dsh: 'zhipu/glm-5.3-flash',
-        antigravity: 'hydrogen',
-      });
-    } finally {
-      cleanup(root);
-    }
+    seedCycle(root, 'c1');
+    await open(root).config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }, { cycle: 'c1' });
+    const dsh = await answer(['config', 'get', 'model', '--host', 'dsh', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
+    expect(dsh.stdout.trim()).toBe('zhipu/glm-5.3-flash');
+    const ag = await answer(['config', 'get', 'model', '--host', 'antigravity', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
+    expect(ag.stdout.trim()).toBe('hydrogen');
+    // A host the map never names: the dash the tool prints for "nobody said anything".
+    const other = await answer(['config', 'get', 'model', '--host', 'zcode', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
+    expect(other.stdout.trim()).toBe('-');
+    // Without `--host` the map is printed whole, because a route in the abstract names no owner. It
+    // prints as JSON so a reader (and this panel) gets the structure back rather than a flattened line.
+    const whole = await answer(['config', 'get', 'model', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
+    expect(JSON.parse(whole.stdout.trim())).toEqual({
+      dsh: 'zhipu/glm-5.3-flash',
+      antigravity: 'hydrogen',
+    });
   });
 });
 
 describe('a route map is laid on host by host, never as one whole cell', () => {
   it('a narrower layer naming one host leaves every other host on the wider layer\'s answer', async () => {
     const { root } = await makeProject();
-    try {
-      seedCycle(root, 'c1');
-      const sw = open(root, { drivingHost: 'dsh' });
-      await sw.config.set('model', { dsh: 'ollama/qwen3-4b' }, { project: true });
-      // The line states the other harness and says nothing about dsh.
-      await answer(['config', 'set', 'model', 'hydrogen', '--host', 'antigravity', '--cycle', 'c1'], {
-        root,
-        drivingHost: 'dsh',
-      });
-      /* The reading at the line is the merge, host by host: the line's antigravity entry wins where it
-       * speaks, and dsh keeps the project's route. Stating one harness's model is not a statement about
-       * the others — the failure this rules out is a line silently dropping the project's default for
-       * the harness it did not mention. */
-      expect((await sw.config.get('model', { cycle: 'c1' })).value).toEqual({
-        dsh: 'ollama/qwen3-4b',
-        antigravity: 'hydrogen',
-      });
-      // And the cell that lands on the line is the line's own statement alone: the write did not copy
-      // the project's map onto the line, so a project edited later still reaches this line.
-      expect((await sw.ledger.cycles.show('c1')).policies).toEqual({ model: { antigravity: 'hydrogen' } });
-    } finally {
-      cleanup(root);
-    }
+    seedCycle(root, 'c1');
+    const sw = open(root, { drivingHost: 'dsh' });
+    await sw.config.set('model', { dsh: 'ollama/qwen3-4b' }, { project: true });
+    // The line states the other harness and says nothing about dsh.
+    await answer(['config', 'set', 'model', 'hydrogen', '--host', 'antigravity', '--cycle', 'c1'], {
+      root,
+      drivingHost: 'dsh',
+    });
+    /* The reading at the line is the merge, host by host: the line's antigravity entry wins where it
+     * speaks, and dsh keeps the project's route. Stating one harness's model is not a statement about
+     * the others — the failure this rules out is a line silently dropping the project's default for
+     * the harness it did not mention. */
+    expect((await sw.config.get('model', { cycle: 'c1' })).value).toEqual({
+      dsh: 'ollama/qwen3-4b',
+      antigravity: 'hydrogen',
+    });
+    // And the cell that lands on the line is the line's own statement alone: the write did not copy
+    // the project's map onto the line, so a project edited later still reaches this line.
+    expect((await sw.ledger.cycles.show('c1')).policies).toEqual({ model: { antigravity: 'hydrogen' } });
   });
 
   it('switching a line\'s host back keeps what the wider layer said for that host', async () => {
     const { root } = await makeProject();
-    try {
-      seedCycle(root, 'c1');
-      const sw = open(root, { drivingHost: 'dsh' });
-      await sw.config.set('model', { dsh: 'ollama/qwen3-4b' }, { project: true });
-      const node = (await sw.ledger.dag.add({ title: 'one node' })).id;
-      await sw.ledger.cycles.hold('c1', node);
-      // A line that runs on the other harness, with only that host's entry stated.
-      await sw.config.set('host', 'antigravity', { cycle: 'c1' });
-      await sw.config.set('model', { antigravity: 'hydrogen' }, { cycle: 'c1' });
-      // Routed at antigravity: its own entry.
-      expect((await sw.conductor.dispatchPreview({ cycle: 'c1', node })).model).toBe('hydrogen');
-      // The cell is switched back to dsh — the line still states nothing for it, so the project answers.
-      await sw.config.unset('host', { cycle: 'c1' });
-      expect((await sw.conductor.dispatchPreview({ cycle: 'c1', node })).model).toBe('ollama/qwen3-4b');
-    } finally {
-      cleanup(root);
-    }
+    seedCycle(root, 'c1');
+    const sw = open(root, { drivingHost: 'dsh' });
+    await sw.config.set('model', { dsh: 'ollama/qwen3-4b' }, { project: true });
+    const node = (await sw.ledger.dag.add({ title: 'one node' })).id;
+    await sw.ledger.cycles.hold('c1', node);
+    // A line that runs on the other harness, with only that host's entry stated.
+    await sw.config.set('host', 'antigravity', { cycle: 'c1' });
+    await sw.config.set('model', { antigravity: 'hydrogen' }, { cycle: 'c1' });
+    // Routed at antigravity: its own entry.
+    expect((await sw.conductor.dispatchPreview({ cycle: 'c1', node })).model).toBe('hydrogen');
+    // The cell is switched back to dsh — the line still states nothing for it, so the project answers.
+    await sw.config.unset('host', { cycle: 'c1' });
+    expect((await sw.conductor.dispatchPreview({ cycle: 'c1', node })).model).toBe('ollama/qwen3-4b');
   });
 });
 
 describe('the two ways one write reaches a host-keyed cell', () => {
   it('takes a whole map as JSON, which is the road a reader editing one entry uses', async () => {
     const { root } = await makeProject();
-    try {
-      seedCycle(root, 'c1');
-      // Exactly what the settings page sends: the cell it read back, with one entry changed. A map is
-      // not one host's route and must not be wrapped as one — that would store the JSON as a route.
-      const res = await answer(
-        ['config', 'set', 'model', JSON.stringify({ dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }), '--cycle', 'c1'],
-        { root, drivingHost: 'dsh' },
-      );
-      expect(res.code).toBe(0);
-      expect((await open(root).config.get('model', { cycle: 'c1' })).value).toEqual({
-        dsh: 'zhipu/glm-5.3-flash',
-        antigravity: 'hydrogen',
-      });
-      // A whole map already names its hosts, so an explicit `--host` beside it is refused rather than
-      // silently ignored: one of the two spellings has to go.
-      const both = await answer(
-        ['config', 'set', 'model', JSON.stringify({ dsh: 'a/b' }), '--host', 'dsh', '--cycle', 'c1'],
-        { root, drivingHost: 'dsh' },
-      );
-      expect(both.code).not.toBe(0);
-      expect(both.stderr).toContain('--host');
-    } finally {
-      cleanup(root);
-    }
+    seedCycle(root, 'c1');
+    // Exactly what the settings page sends: the cell it read back, with one entry changed. A map is
+    // not one host's route and must not be wrapped as one — that would store the JSON as a route.
+    const res = await answer(
+      ['config', 'set', 'model', JSON.stringify({ dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }), '--cycle', 'c1'],
+      { root, drivingHost: 'dsh' },
+    );
+    expect(res.code).toBe(0);
+    expect((await open(root).config.get('model', { cycle: 'c1' })).value).toEqual({
+      dsh: 'zhipu/glm-5.3-flash',
+      antigravity: 'hydrogen',
+    });
+    // A whole map already names its hosts, so an explicit `--host` beside it is refused rather than
+    // silently ignored: one of the two spellings has to go.
+    const both = await answer(
+      ['config', 'set', 'model', JSON.stringify({ dsh: 'a/b' }), '--host', 'dsh', '--cycle', 'c1'],
+      { root, drivingHost: 'dsh' },
+    );
+    expect(both.code).not.toBe(0);
+    expect(both.stderr).toContain('--host');
   });
 
   it('a write never absorbs the wider layers it inherited, so a later project edit still reaches the line', async () => {
     const { root } = await makeProject();
-    try {
-      seedCycle(root, 'c1');
-      const sw = open(root, { drivingHost: 'dsh' });
-      await sw.config.set('model', { dsh: 'project/first' }, { project: true });
-      // The line states one host. Reading the chain here rather than the layer's own cell would have
-      // copied `project/first` onto the line — and the project's later edit would never arrive.
-      await answer(['config', 'set', 'model', 'hydrogen', '--host', 'antigravity', '--cycle', 'c1'], {
-        root,
-        drivingHost: 'dsh',
-      });
-      expect((await sw.ledger.cycles.show('c1')).policies).toEqual({ model: { antigravity: 'hydrogen' } });
-      // The project changes its dsh route; the line, which never stated one, follows it.
-      await sw.config.set('model', { dsh: 'project/second' }, { project: true });
-      expect((await sw.config.get('model', { cycle: 'c1' })).value).toEqual({
-        dsh: 'project/second',
-        antigravity: 'hydrogen',
-      });
-    } finally {
-      cleanup(root);
-    }
+    seedCycle(root, 'c1');
+    const sw = open(root, { drivingHost: 'dsh' });
+    await sw.config.set('model', { dsh: 'project/first' }, { project: true });
+    // The line states one host. Reading the chain here rather than the layer's own cell would have
+    // copied `project/first` onto the line — and the project's later edit would never arrive.
+    await answer(['config', 'set', 'model', 'hydrogen', '--host', 'antigravity', '--cycle', 'c1'], {
+      root,
+      drivingHost: 'dsh',
+    });
+    expect((await sw.ledger.cycles.show('c1')).policies).toEqual({ model: { antigravity: 'hydrogen' } });
+    // The project changes its dsh route; the line, which never stated one, follows it.
+    await sw.config.set('model', { dsh: 'project/second' }, { project: true });
+    expect((await sw.config.get('model', { cycle: 'c1' })).value).toEqual({
+      dsh: 'project/second',
+      antigravity: 'hydrogen',
+    });
   });
 
   it('`config unset model --host` drops one host and leaves the others stated', async () => {
     const { root } = await makeProject();
-    try {
-      seedCycle(root, 'c1');
-      const sw = open(root, { drivingHost: 'dsh' });
-      await sw.config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }, { cycle: 'c1' });
-      const res = await answer(['config', 'unset', 'model', '--host', 'antigravity', '--cycle', 'c1'], {
-        root,
-        drivingHost: 'dsh',
-      });
-      expect(res.code).toBe(0);
-      // The other host's route is still stated on this layer: clearing one harness's model is not a
-      // statement about the rest.
-      expect((await sw.ledger.cycles.show('c1')).policies).toEqual({ model: { dsh: 'zhipu/glm-5.3-flash' } });
-      // Dropping the last entry takes the cell itself off the layer, so the wider one shows through.
-      await answer(['config', 'unset', 'model', '--host', 'dsh', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
-      expect((await sw.ledger.cycles.show('c1')).policies).toEqual({});
-    } finally {
-      cleanup(root);
-    }
+    seedCycle(root, 'c1');
+    const sw = open(root, { drivingHost: 'dsh' });
+    await sw.config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }, { cycle: 'c1' });
+    const res = await answer(['config', 'unset', 'model', '--host', 'antigravity', '--cycle', 'c1'], {
+      root,
+      drivingHost: 'dsh',
+    });
+    expect(res.code).toBe(0);
+    // The other host's route is still stated on this layer: clearing one harness's model is not a
+    // statement about the rest.
+    expect((await sw.ledger.cycles.show('c1')).policies).toEqual({ model: { dsh: 'zhipu/glm-5.3-flash' } });
+    // Dropping the last entry takes the cell itself off the layer, so the wider one shows through.
+    await answer(['config', 'unset', 'model', '--host', 'dsh', '--cycle', 'c1'], { root, drivingHost: 'dsh' });
+    expect((await sw.ledger.cycles.show('c1')).policies).toEqual({});
   });
 });
 
 describe('the engine lays one host on under its write lock', () => {
   it('`setRoute` keeps the other hosts\' entries, and two concurrent one-host writes both land', async () => {
     const { root, config } = await makeProject();
-    try {
-      await config.setRoute('model', 'dsh', 'zhipu/glm-5.3-flash', { project: true });
-      expect((await config.get('model', { project: true })).value).toEqual({ dsh: 'zhipu/glm-5.3-flash' });
-      // Two writes fired together queue behind the same lock — the cell is read inside it — so both
-      // entries land. This merge used to live in the words layer, where the read stood outside the
-      // lock and two racing calls could each rewrite the whole map from its own stale reading.
-      await Promise.all([
-        config.setRoute('model', 'antigravity', 'hydrogen', { project: true }),
-        config.setRoute('model', 'zcode', 'deepseek/chat', { project: true }),
-      ]);
-      expect((await config.get('model', { project: true })).value).toEqual({
-        dsh: 'zhipu/glm-5.3-flash',
-        antigravity: 'hydrogen',
-        zcode: 'deepseek/chat',
-      });
-    } finally {
-      cleanup(root);
-    }
+    await config.setRoute('model', 'dsh', 'zhipu/glm-5.3-flash', { project: true });
+    expect((await config.get('model', { project: true })).value).toEqual({ dsh: 'zhipu/glm-5.3-flash' });
+    // Two writes fired together queue behind the same lock — the cell is read inside it — so both
+    // entries land. This merge used to live in the words layer, where the read stood outside the
+    // lock and two racing calls could each rewrite the whole map from its own stale reading.
+    await Promise.all([
+      config.setRoute('model', 'antigravity', 'hydrogen', { project: true }),
+      config.setRoute('model', 'zcode', 'deepseek/chat', { project: true }),
+    ]);
+    expect((await config.get('model', { project: true })).value).toEqual({
+      dsh: 'zhipu/glm-5.3-flash',
+      antigravity: 'hydrogen',
+      zcode: 'deepseek/chat',
+    });
   });
 
   it('`unsetRoute` drops one host, takes the cell off with the last entry, and refuses a knob that takes no map', async () => {
     const { root, config } = await makeProject();
-    try {
-      await config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }, { project: true });
-      await config.unsetRoute('model', 'antigravity', { project: true });
-      expect((await config.get('model', { project: true })).value).toEqual({ dsh: 'zhipu/glm-5.3-flash' });
-      // The last entry going takes the cell itself off the layer (an empty map on disk has no
-      // meaning to honour), so the reading falls back to the factory answer: nobody said anything.
-      await config.unsetRoute('model', 'dsh', { project: true });
-      expect((await config.get('model', { project: true })).value).toBeNull();
-      // A scalar knob has no host-keyed entries to lay on or take off: refused at the door.
-      await expect(config.setRoute('max_agents', 'dsh', 'x', { project: true })).rejects.toThrow('wants a positive integer');
-      await expect(config.unsetRoute('max_agents', 'dsh', { project: true })).rejects.toThrow('wants a positive integer');
-    } finally {
-      cleanup(root);
-    }
+    await config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }, { project: true });
+    await config.unsetRoute('model', 'antigravity', { project: true });
+    expect((await config.get('model', { project: true })).value).toEqual({ dsh: 'zhipu/glm-5.3-flash' });
+    // The last entry going takes the cell itself off the layer (an empty map on disk has no
+    // meaning to honour), so the reading falls back to the factory answer: nobody said anything.
+    await config.unsetRoute('model', 'dsh', { project: true });
+    expect((await config.get('model', { project: true })).value).toBeNull();
+    // A scalar knob has no host-keyed entries to lay on or take off: refused at the door.
+    await expect(config.setRoute('max_agents', 'dsh', 'x', { project: true })).rejects.toThrow('wants a positive integer');
+    await expect(config.unsetRoute('max_agents', 'dsh', { project: true })).rejects.toThrow('wants a positive integer');
   });
 });
 
@@ -360,40 +313,32 @@ describe('the doctor names the two model shapes', () => {
 
   it('reports a legacy one-word route as a green hint, and a mismatched map as red', async () => {
     const { root, node } = await seeded();
-    try {
-      // A file from before the map shape: loadable, and green with the hint that moves it forward.
-      writeFileSync(join(root, '.superworker', 'config.json'), JSON.stringify({ model: 'legacy/one-word' }, null, 2));
-      const legacy = await modelChecks(root, { homeDir: join(root, '_home') });
-      expect(legacy.filter((cell) => cell.name === 'model-legacy-string')).toHaveLength(1);
-      expect(legacy.find((cell) => cell.name === 'model-legacy-string')!.ok).toBe(true);
-      expect(legacy.find((cell) => cell.name === 'model-legacy-string')!.detail).toContain('--host');
+    // A file from before the map shape: loadable, and green with the hint that moves it forward.
+    writeFileSync(join(root, '.superworker', 'config.json'), JSON.stringify({ model: 'legacy/one-word' }, null, 2));
+    const legacy = await modelChecks(root, { homeDir: join(root, '_home') });
+    expect(legacy.filter((cell) => cell.name === 'model-legacy-string')).toHaveLength(1);
+    expect(legacy.find((cell) => cell.name === 'model-legacy-string')!.ok).toBe(true);
+    expect(legacy.find((cell) => cell.name === 'model-legacy-string')!.detail).toContain('--host');
 
-      // A node routed to one harness, with the project's map naming a different one and nothing else:
-      // the entry does no work, and that is the red cell.
-      await open(root).config.set('host', 'antigravity', { node });
-      await open(root).config.set('model', { dsh: 'zhipu/glm-5.3-flash' }, { project: true });
-      const mismatch = await modelChecks(root, { homeDir: join(root, '_home') });
-      const red = mismatch.find((cell) => cell.name === 'model-host-mismatch');
-      expect(red).toBeDefined();
-      expect(red!.ok).toBe(false);
-      expect(red!.detail).toContain('antigravity');
+    // A node routed to one harness, with the project's map naming a different one and nothing else:
+    // the entry does no work, and that is the red cell.
+    await open(root).config.set('host', 'antigravity', { node });
+    await open(root).config.set('model', { dsh: 'zhipu/glm-5.3-flash' }, { project: true });
+    const mismatch = await modelChecks(root, { homeDir: join(root, '_home') });
+    const red = mismatch.find((cell) => cell.name === 'model-host-mismatch');
+    expect(red).toBeDefined();
+    expect(red!.ok).toBe(false);
+    expect(red!.detail).toContain('antigravity');
 
-      // The same map naming the host the cell really opens on: no red cell.
-      await open(root).config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }, { project: true });
-      const matched = await modelChecks(root, { homeDir: join(root, '_home') });
-      expect(matched.some((cell) => cell.name === 'model-host-mismatch')).toBe(false);
-    } finally {
-      cleanup(root);
-    }
+    // The same map naming the host the cell really opens on: no red cell.
+    await open(root).config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }, { project: true });
+    const matched = await modelChecks(root, { homeDir: join(root, '_home') });
+    expect(matched.some((cell) => cell.name === 'model-host-mismatch')).toBe(false);
   });
 
   it('stays silent on a project that states no route at all', async () => {
     const { root } = await seeded();
-    try {
-      const cells = await modelChecks(root, { homeDir: join(root, '_home') });
-      expect(cells).toEqual([]);
-    } finally {
-      cleanup(root);
-    }
+    const cells = await modelChecks(root, { homeDir: join(root, '_home') });
+    expect(cells).toEqual([]);
   });
 });

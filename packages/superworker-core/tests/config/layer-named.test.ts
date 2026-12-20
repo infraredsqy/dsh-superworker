@@ -2,75 +2,60 @@
  * The layer a write names: exactly one, never defaulted, and one the knob's kind accepts.
  */
 import { describe, expect, it } from 'vitest';
-import { cleanup, DECLARED, makeProject, NO_LAYER, projectConfigText, rejection, seedCycle } from './helpers';
+import { cleanupProjects, DECLARED, makeProject, NO_LAYER, projectConfigText, rejection, seedCycle } from './helpers';
+cleanupProjects();
 
 describe('the layer a write names: one, and never defaulted', () => {
   it('set and unset with no layer named are refused, and nothing is written', async () => {
     const { root, config } = await makeProject();
-    try {
-      const before = projectConfigText(root);
-      const setRefusal = await config.set('on_review_limit', 'continue', NO_LAYER).then(
-        () => {
-          throw new Error('a write with no layer named went through');
-        },
-        (error: unknown) => error as Error,
-      );
-      expect(setRefusal).toBeInstanceOf(TypeError);
-      expect(setRefusal.message).toContain('needs the layer it writes: project / global / cycle / node');
-      const unsetRefusal = await config.unset('on_review_limit', NO_LAYER).then(
-        () => {
-          throw new Error('an unset with no layer named went through');
-        },
-        (error: unknown) => error as Error,
-      );
-      expect(unsetRefusal).toBeInstanceOf(TypeError);
-      expect(projectConfigText(root)).toBe(before);
-    } finally {
-      cleanup(root);
-    }
+    const before = projectConfigText(root);
+    const setRefusal = await config.set('on_review_limit', 'continue', NO_LAYER).then(
+      () => {
+        throw new Error('a write with no layer named went through');
+      },
+      (error: unknown) => error as Error,
+    );
+    expect(setRefusal).toBeInstanceOf(TypeError);
+    expect(setRefusal.message).toContain('needs the layer it writes: project / global / cycle / node');
+    const unsetRefusal = await config.unset('on_review_limit', NO_LAYER).then(
+      () => {
+        throw new Error('an unset with no layer named went through');
+      },
+      (error: unknown) => error as Error,
+    );
+    expect(unsetRefusal).toBeInstanceOf(TypeError);
+    expect(projectConfigText(root)).toBe(before);
   });
 
   it('a layer spelling that names two layers has no answer for where to land, so it refuses on the spot', async () => {
     const { root, config } = await makeProject();
-    try {
-      await expect(config.set('max_agents', 4, { global: true, project: true })).rejects.toThrow(TypeError);
-      await expect(config.set('max_agents', 4, { global: true, cycle: 'c1' })).rejects.toThrow(TypeError);
-    } finally {
-      cleanup(root);
-    }
+    await expect(config.set('max_agents', 4, { global: true, project: true })).rejects.toThrow(TypeError);
+    await expect(config.set('max_agents', 4, { global: true, cycle: 'c1' })).rejects.toThrow(TypeError);
   });
 
   it('a built-in setting takes the wide two layers only: the cycle and node layers are refused, and the refusal names the layers it takes', async () => {
     const { root, config } = await makeProject();
-    try {
-      seedCycle(root, 'c1');
-      const cycleRefusal = await rejection(() => config.set('max_agents', 4, { cycle: 'c1' }));
-      expect(cycleRefusal.code).toBe('layer_not_allowed');
-      expect(cycleRefusal.message).toContain('project, global');
-      const nodeRefusal = await rejection(() => config.set('max_agents', 4, { node: 'node-x' }));
-      expect(nodeRefusal.code).toBe('layer_not_allowed');
-      expect(nodeRefusal.message).toContain('project, global');
-      expect(cycleRefusal.message).toContain('nothing was written');
-      // A write names one layer and lands there, so `max_agents` stays out of the narrow two. A read
-      // names how far up the chain to read, and this knob sits on a layer that read already carries:
-      // refusing it would make the words disagree with the listing that prints it for the same scope.
-      expect(await config.get('max_agents', { cycle: 'c1' })).toEqual({ value: 3, source: 'builtin' });
-    } finally {
-      cleanup(root);
-    }
+    seedCycle(root, 'c1');
+    const cycleRefusal = await rejection(() => config.set('max_agents', 4, { cycle: 'c1' }));
+    expect(cycleRefusal.code).toBe('layer_not_allowed');
+    expect(cycleRefusal.message).toContain('project, global');
+    const nodeRefusal = await rejection(() => config.set('max_agents', 4, { node: 'node-x' }));
+    expect(nodeRefusal.code).toBe('layer_not_allowed');
+    expect(nodeRefusal.message).toContain('project, global');
+    expect(cycleRefusal.message).toContain('nothing was written');
+    // A write names one layer and lands there, so `max_agents` stays out of the narrow two. A read
+    // names how far up the chain to read, and this knob sits on a layer that read already carries:
+    // refusing it would make the words disagree with the listing that prints it for the same scope.
+    expect(await config.get('max_agents', { cycle: 'c1' })).toEqual({ value: 3, source: 'builtin' });
   });
 
   it('a knob a declaration narrowed: a write beyond its layers is refused, a declared layer is let through', async () => {
     const { root, config } = await makeProject(DECLARED);
-    try {
-      const refusal = await rejection(() => config.set('narrow_limit', 5, { global: true }));
-      expect(refusal.code).toBe('layer_not_allowed');
-      expect(refusal.message).toContain('it takes: project');
-      await config.set('narrow_limit', 5, { project: true });
-      expect(projectConfigText(root)).toContain('"narrow_limit": 5');
-    } finally {
-      cleanup(root);
-    }
+    const refusal = await rejection(() => config.set('narrow_limit', 5, { global: true }));
+    expect(refusal.code).toBe('layer_not_allowed');
+    expect(refusal.message).toContain('it takes: project');
+    await config.set('narrow_limit', 5, { project: true });
+    expect(projectConfigText(root)).toContain('"narrow_limit": 5');
   });
 
   it('a knob narrowed to a narrow layer alone: a wide read refuses naming that layer\'s own flag', async () => {
@@ -78,49 +63,41 @@ describe('the layer a write names: one, and never defaulted', () => {
       node_switch: { kind: 'switch', default: 'on', layers: ['node'], summary: 'declared knob narrowed to the node layer' },
       line_peg: { kind: 'switch', default: 'on', layers: ['cycle'], summary: 'declared knob narrowed to the cycle layer' },
     });
-    try {
-      // The hint is read off the knob's own accepted layers: a node-layer knob names --node,
-      // never the line layer's word.
-      const refusal = await rejection(() => config.get('node_switch'));
-      expect(refusal.code).toBe('layer_not_allowed');
-      expect(refusal.message).toContain('takes only the node layer');
-      expect(refusal.message).toContain('--node <id> names the node');
-      expect(refusal.message).not.toContain('--cycle');
-      // A cycle-layer knob keeps its own word: the hint follows the knob, not a fixed text. The hint
-      // is pinned on a declaration of its own — no builtin narrows to the cycle layer alone.
-      const cycleRefusal = await rejection(() => config.get('line_peg'));
-      expect(cycleRefusal.message).toContain('--cycle <id> names the line');
-      expect(cycleRefusal.message).not.toContain('--node');
-    } finally {
-      cleanup(root);
-    }
+    // The hint is read off the knob's own accepted layers: a node-layer knob names --node,
+    // never the line layer's word.
+    const refusal = await rejection(() => config.get('node_switch'));
+    expect(refusal.code).toBe('layer_not_allowed');
+    expect(refusal.message).toContain('takes only the node layer');
+    expect(refusal.message).toContain('--node <id> names the node');
+    expect(refusal.message).not.toContain('--cycle');
+    // A cycle-layer knob keeps its own word: the hint follows the knob, not a fixed text. The hint
+    // is pinned on a declaration of its own — no builtin narrows to the cycle layer alone.
+    const cycleRefusal = await rejection(() => config.get('line_peg'));
+    expect(cycleRefusal.message).toContain('--cycle <id> names the line');
+    expect(cycleRefusal.message).not.toContain('--node');
   });
 
   it('a name not on the list: get / set / unset all refuse, and the refusal names the keys that can be configured', async () => {
     const { root, config } = await makeProject(DECLARED);
-    try {
-      for (const run of [
-        () => config.set('nope', 1, { project: true }),
-        () => config.get('nope'),
-        () => config.unset('nope', { project: true }),
-      ]) {
-        const refusal = await rejection(run);
-        expect(refusal.code).toBe('unknown_key');
-        expect(refusal.message).toContain('max_agents');
-      }
-      // The names every object inherits are not on the list either: the merged table owns the knobs, so
-      // `constructor` is an unknown name like any other — never a function handed back as a value.
-      for (const inherited of ['constructor', '__proto__', 'toString']) {
-        const refusal = await rejection(() => config.get(inherited));
-        expect(refusal.code, inherited).toBe('unknown_key');
-        expect(refusal.message, inherited).toContain('max_agents');
-        expect((await rejection(() => config.set(inherited, 1, { project: true }))).code, inherited)
-          .toBe('unknown_key');
-        expect((await rejection(() => config.unset(inherited, { project: true }))).code, inherited)
-          .toBe('unknown_key');
-      }
-    } finally {
-      cleanup(root);
+    for (const run of [
+      () => config.set('nope', 1, { project: true }),
+      () => config.get('nope'),
+      () => config.unset('nope', { project: true }),
+    ]) {
+      const refusal = await rejection(run);
+      expect(refusal.code).toBe('unknown_key');
+      expect(refusal.message).toContain('max_agents');
+    }
+    // The names every object inherits are not on the list either: the merged table owns the knobs, so
+    // `constructor` is an unknown name like any other — never a function handed back as a value.
+    for (const inherited of ['constructor', '__proto__', 'toString']) {
+      const refusal = await rejection(() => config.get(inherited));
+      expect(refusal.code, inherited).toBe('unknown_key');
+      expect(refusal.message, inherited).toContain('max_agents');
+      expect((await rejection(() => config.set(inherited, 1, { project: true }))).code, inherited)
+        .toBe('unknown_key');
+      expect((await rejection(() => config.unset(inherited, { project: true }))).code, inherited)
+        .toBe('unknown_key');
     }
   });
 });

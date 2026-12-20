@@ -22,7 +22,7 @@ import { RECORD_DIR_NAME, globalConfigPath } from '../src/paths';
 import { pluginBase } from '../src/plugins/base';
 import { repointPlanPaths } from '../plugins/issue/tools/storage.mjs';
 import { git, gitRunner as realGit } from './helpers/git-runner';
-import { SLOW } from './helpers/slow';
+import { SLOW, SLOW_IT_TIMEOUT } from './helpers/slow';
 
 /**
  * `migrate` end to end on a workspace staged the way 0.1.x left it: the rename is the bottom line
@@ -146,9 +146,9 @@ function poolHandover(project: string): (change: { readonly from: string; readon
 
 describe('the six steps, end to end on a real checkout', () => {
   // The real-git cases run in the slow tier: wall time is git spawns plus fsynced moves, a
-  // function of machine load, so each slow case carries its own 20s budget instead of the 5s
-  // default.
-  it.skipIf(!SLOW)('the tree moves, the exclude line and the attributes follow, the driver is re-registered, the machine layer is copied, the plan paths are repointed by the pool\'s own writer', { timeout: 20_000 }, async () => {
+  // function of machine load, so each slow case carries the shared slow-tier budget instead of
+  // the 5s default.
+  it.skipIf(!SLOW)('the tree moves, the exclude line and the attributes follow, the driver is re-registered, the machine layer is copied, the plan paths are repointed by the pool\'s own writer', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const staged = await stageGeneration010({ home: true });
     const report = await open(staged.project).ledger.migrate('0.1.0', {
       git: realGit,
@@ -194,7 +194,7 @@ describe('the six steps, end to end on a real checkout', () => {
     expect(report.warnings).toEqual([]);
   });
 
-  it.skipIf(!SLOW)('a project deeper in the repository: the prefixed exclude line moves the same way', { timeout: 20_000 }, async () => {
+  it.skipIf(!SLOW)('a project deeper in the repository: the prefixed exclude line moves the same way', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const staged = await stageGeneration010({ prefix: 'packages/app' });
     const report = await open(staged.project).ledger.migrate('0.1.0', { git: realGit });
     expect(report.exclude).toBe('written');
@@ -203,7 +203,7 @@ describe('the six steps, end to end on a real checkout', () => {
     expect(exclude).not.toContain(`/packages/app/${LEGACY_DIR_NAME}/`);
   });
 
-  it.skipIf(!SLOW)('the machine layer keeps what is already at the new home: skipped, both files keep their own bytes', { timeout: 20_000 }, async () => {
+  it.skipIf(!SLOW)('the machine layer keeps what is already at the new home: skipped, both files keep their own bytes', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const staged = await stageGeneration010({ home: true });
     const target = globalConfigPath(staged.home);
     mkdirSync(dirname(target), { recursive: true });
@@ -286,7 +286,7 @@ describe('a plain file where the new record directory would go', () => {
 });
 
 describe('idempotence and the two quiet answers', () => {
-  it.skipIf(!SLOW)('a second run is empty work: not a byte moves anywhere', { timeout: 20_000 }, async () => {
+  it.skipIf(!SLOW)('a second run is empty work: not a byte moves anywhere', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const staged = await stageGeneration010({ home: true });
     const superworker = open(staged.project);
     await superworker.ledger.migrate('0.1.0', { git: realGit, homeDir: staged.home });
@@ -317,7 +317,7 @@ describe('idempotence and the two quiet answers', () => {
     expect(existsSync(join(root, RECORD_DIR_NAME))).toBe(false);
   });
 
-  it.skipIf(!SLOW)('no generation named: the known generations come back and nothing is done', { timeout: 20_000 }, async () => {
+  it.skipIf(!SLOW)('no generation named: the known generations come back and nothing is done', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const staged = await stageGeneration010();
     const excludeBefore = readFileSync(staged.excludePath, 'utf8');
 
@@ -331,7 +331,7 @@ describe('idempotence and the two quiet answers', () => {
     expect(readFileSync(staged.excludePath, 'utf8')).toBe(excludeBefore);
   });
 
-  it.skipIf(!SLOW)('an unknown generation: refused with the known ones named, and nothing moved', { timeout: 20_000 }, async () => {
+  it.skipIf(!SLOW)('an unknown generation: refused with the known ones named, and nothing moved', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const staged = await stageGeneration010();
     const excludeBefore = readFileSync(staged.excludePath, 'utf8');
 
@@ -368,21 +368,21 @@ describe.skipIf(!SLOW)('the five refusals: each names the fact that stopped the 
     return message;
   }
 
-  it('both record directories on disk: both-present', { timeout: 20_000 }, async () => {
+  it('both record directories on disk: both-present', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const staged = await stageGeneration010();
     mkdirSync(join(staged.project, RECORD_DIR_NAME), { recursive: true });
     await expectRefusal(staged.project, /both .* are here/);
     expect(existsSync(join(staged.project, RECORD_DIR_NAME))).toBe(true);
   });
 
-  it('the old tree carries no init marks: unrecognizable', { timeout: 20_000 }, async () => {
+  it('the old tree carries no init marks: unrecognizable', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const staged = await stageGeneration010();
     rmSync(join(legacyRecordDir(staged.project), '.gitignore'));
     await expectRefusal(staged.project, /does not carry the marks/);
     expect(existsSync(join(staged.project, RECORD_DIR_NAME))).toBe(false);
   });
 
-  it('the old tree tracked by the project git: tracked-by-git', { timeout: 20_000 }, async () => {
+  it('the old tree tracked by the project git: tracked-by-git', { timeout: SLOW_IT_TIMEOUT }, async () => {
     // Renaming a tracked directory would half-remove it from git history, hence the refusal; the
     // fixture stages real tracking (`git add -f` through the ignore).
     const staged = await stageGeneration010();
@@ -391,7 +391,7 @@ describe.skipIf(!SLOW)('the five refusals: each names the fact that stopped the 
     expect(existsSync(join(staged.project, RECORD_DIR_NAME))).toBe(false);
   });
 
-  it('the record lock is held in the old tree: locked', { timeout: 20_000 }, async () => {
+  it('the record lock is held in the old tree: locked', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const staged = await stageGeneration010();
     const lock = join(legacyRecordDir(staged.project), 'meta', 'ledger.lock');
     mkdirSync(dirname(lock), { recursive: true });
@@ -400,7 +400,7 @@ describe.skipIf(!SLOW)('the five refusals: each names the fact that stopped the 
     expect(existsSync(join(staged.project, RECORD_DIR_NAME))).toBe(false);
   });
 
-  it('a parallel-mode worktree is checked out in the old tree: worktrees', { timeout: 20_000 }, async () => {
+  it('a parallel-mode worktree is checked out in the old tree: worktrees', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const staged = await stageGeneration010();
     const worktree = join(legacyRecordDir(staged.project), 'worktrees', 'dead1o2e');
     mkdirSync(worktree, { recursive: true });

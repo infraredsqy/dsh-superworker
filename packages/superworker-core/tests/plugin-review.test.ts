@@ -1,10 +1,9 @@
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createConductorNamespace, warningsOf } from '../src/conductor';
+import { warningsOf } from '../src/conductor';
 import { readRouteSession, recordRouteSession } from '../src/sessions';
-import { makeLab, putSignal, stageCycle, type PluginLab } from './helpers/plugin-lab';
+import { closer, installShippedPlugin, makeLab, putSignal, SCENE_SINCE, stageCycle, type PluginLab } from './helpers/plugin-lab';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
 
 /**
@@ -17,17 +16,8 @@ import { makePristineRig, type PristineRig } from './helpers/pristine';
  * so machine-wide settings never touch the real machine.
  */
 
-const SHIPPED = fileURLToPath(new URL('../plugins/review', import.meta.url));
-
 /** The dedupe identity this plugin hangs on a node — its own name, spelled the same as the `inserted_by` cell it lands as. */
 const IDENTITY = 'review';
-
-/** Install this repo's copy into the temp project's plugin dir. */
-function installShipped(root: string): string {
-  const folder = join(root, 'plugins', IDENTITY);
-  cpSync(SHIPPED, folder, { recursive: true });
-  return folder;
-}
 
 /** The fork grounds: a host that can fork, and the line's route-session anchor. Either can be left out by name. */
 function putForkGrounds(
@@ -43,8 +33,7 @@ function putForkGrounds(
   }
 }
 
-/** The claim moment the staged line carries, and the moment each walked round ended. */
-const SINCE = '2020-01-01T00:00:02Z';
+/** The moment each walked round ended. */
 const ROUND_ENDED_AT = '2020-01-01T00:00:03Z';
 
 /**
@@ -64,10 +53,10 @@ beforeAll(async () => {
       const work = (await superworker.ledger.dag.add({ title: 'the work' })).id;
       await superworker.ledger.dag.setStatus(work, 'completed');
       putSignal(root, 'c1', work);
-      stageCycle(root, 'c1', [work], { since: SINCE, nodes: [work], path: [] });
+      stageCycle(root, 'c1', [work], { since: SCENE_SINCE, nodes: [work], path: [] });
       writeFileSync(join(root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
       putForkGrounds(root, 'c1');
-      installShipped(root);
+      installShippedPlugin(root, 'review');
     },
   });
 });
@@ -84,11 +73,6 @@ async function putReviewNode(lab: PluginLab, title: string, completed: boolean):
   const added = await lab.superworker.ledger.dag.add({ title, inserted_by: IDENTITY });
   if (completed) await lab.superworker.ledger.dag.setStatus(added.id, 'completed');
   return added.id;
-}
-
-/** A close handle: home walled into the temp root, plugin dir at the default `<root>/plugins`. */
-function closer(lab: PluginLab) {
-  return createConductorNamespace(lab.root, undefined, { homeDir: lab.home });
 }
 
 /** Lay out a drained scene: the pristine copy, then the rounds and grounds this case varies. */
@@ -118,7 +102,7 @@ async function seeded(
   putSignal(lab.root, 'c1', work);
   // The close settles the cell in hand; the drain seam is asked on that state.
   stageCycle(lab.root, 'c1', [work], {
-    since: SINCE,
+    since: SCENE_SINCE,
     nodes: [...walked, work],
     path: walkedPath(walked),
   });
@@ -182,9 +166,9 @@ describe('the drain inserts an acceptance round', () => {
       await lab.superworker.ledger.dag.setStatus(tail, 'completed');
       await lab.superworker.ledger.dag.setStatus(side, 'completed');
       putSignal(lab.root, 'c1', tail);
-      stageCycle(lab.root, 'c1', [tail], { since: SINCE, nodes: [head, tail, side], path: walkedPath([head, tail, side]) });
+      stageCycle(lab.root, 'c1', [tail], { since: SCENE_SINCE, nodes: [head, tail, side], path: walkedPath([head, tail, side]) });
       putForkGrounds(lab.root, 'c1');
-      installShipped(lab.root);
+      installShippedPlugin(lab.root, 'review');
       await closer(lab).close({ cycle: 'c1', node: tail });
       const rows = await insertedRows(lab);
       expect(rows).toHaveLength(1);
@@ -272,9 +256,9 @@ describe('a passed round archives: the drain without a new insert is the archive
       await lab.superworker.ledger.dag.setStatus(work, 'completed');
       putSignal(lab.root, 'c1', round);
       // The work walked first, the review round last and in hand: the work was judged and passed.
-      stageCycle(lab.root, 'c1', [round], { since: SINCE, nodes: [work, round], path: walkedPath([work]) });
+      stageCycle(lab.root, 'c1', [round], { since: SCENE_SINCE, nodes: [work, round], path: walkedPath([work]) });
       // No grounds at all — the passed check answers before the grounds would be asked.
-      installShipped(lab.root);
+      installShippedPlugin(lab.root, 'review');
       const line = await closer(lab).close({ cycle: 'c1', node: round });
       expect(await insertedRows(lab, [round])).toHaveLength(0);
       expect(warningsOf(line)).toEqual([]);
@@ -364,7 +348,7 @@ describe('the ceiling', () => {
     try {
       await lab.superworker.ledger.init({ preset: 'code' });
       writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify({ review_auto: 'on' }, null, 2), 'utf8');
-      installShipped(lab.root);
+      installShippedPlugin(lab.root, 'review');
       // The factory default reads off the chain with its source saying nobody stated it.
       expect(await lab.superworker.config.get('max_review_rounds')).toEqual({ value: 1, source: 'builtin' });
       // 0 sits below the knob's own floor: the write refuses by name, nothing written.

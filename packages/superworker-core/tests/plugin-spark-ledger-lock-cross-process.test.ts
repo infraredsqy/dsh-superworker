@@ -1,6 +1,4 @@
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -9,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // the way the host hands it in.
 import { pluginBase } from '../src/plugins/base';
 import { sparksLockPath } from '../plugins/spark/tools/storage.mjs';
-import { SLOW } from './helpers/slow';
+import { makeTempRoots } from './helpers/temp-roots';
+import { SLOW, SLOW_IT_TIMEOUT } from './helpers/slow';
+import { startXprocWorker, tempResidueNames } from './helpers/xproc-worker';
 
 /**
  * The spark pool's one-writer rule **across processes**, and its recovery from a holder that died.
@@ -26,14 +26,20 @@ import { SLOW } from './helpers/slow';
  * writes normally.
  */
 
-const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
-
-// The worker loads the engine's .ts (the record base): --experimental-strip-types exists from 22.6
-// on, 23.6+/24+ load it natively; only 22.0–22.5, which truly has no flag, skips the slow cases.
-const workerLoadsTs = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 6);
+const roots = makeTempRoots();
 
 let root: string;
 let base: ReturnType<typeof pluginBase>;
+
+beforeEach(() => {
+  root = roots.make('superworker-spark-xproc-');
+  base = pluginBase();
+});
+
+afterEach(() => {
+  roots.cleanup();
+  root = undefined!;
+});
 
 const POOL = (): string => join(root, '.superworker', 'sparks.json');
 
@@ -45,76 +51,12 @@ function parkedTitles(): string[] {
 
 /** The record directory's leftover temporary files (the writer's own naming shape). */
 function tempResidues(): string[] {
-  return readdirSync(join(root, '.superworker')).filter((name) => name.endsWith('.tmp'));
+  return tempResidueNames(join(root, '.superworker'));
 }
 
-const workerPath = fileURLToPath(new URL('./fixtures/spark-pool-worker.mjs', import.meta.url));
+const workerPath = fileURLToPath(new URL('./fixtures/pool-worker.mjs', import.meta.url));
 
-interface WorkerResult {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-}
-
-interface RunningWorker {
-  readonly done: Promise<WorkerResult>;
-  /** Resolves once the worker's stdout carries this text (the worker prints its own handshake). */
-  readonly whenOutput: (needle: string) => Promise<void>;
-}
-
-function startWorker(args: string[]): RunningWorker {
-  // Below 24 a .ts file will not load without the flag; from 22.6 on the strip-types flag is enough.
-  const loadTsArgs = workerLoadsTs && nodeMajor < 24 ? ['--experimental-strip-types'] : [];
-  const child = spawn(process.execPath, [...loadTsArgs, workerPath, ...args], { windowsHide: true });
-  let stdout = '';
-  let stderr = '';
-  const waiters: Array<{ needle: string; resolveSeen: () => void }> = [];
-  const settleWaiters = (): void => {
-    for (let index = waiters.length - 1; index >= 0; index -= 1) {
-      const waiter = waiters[index]!;
-      if (stdout.includes(waiter.needle)) {
-        waiters.splice(index, 1);
-        waiter.resolveSeen();
-      }
-    }
-  };
-  child.stdout.setEncoding('utf8');
-  child.stderr.setEncoding('utf8');
-  child.stdout.on('data', (chunk: string) => {
-    stdout += chunk;
-    settleWaiters();
-  });
-  child.stderr.on('data', (chunk: string) => {
-    stderr += chunk;
-  });
-  const done = new Promise<WorkerResult>((resolveDone) => {
-    child.on('close', (code) => {
-      resolveDone({ code, stdout: stdout.trim(), stderr: stderr.trim() });
-    });
-  });
-  // The handshake hangs on the stdout event; a worker that dies before printing it fails the wait
-  // with its own output instead of leaving the case to time out.
-  const whenOutput = (needle: string): Promise<void> =>
-    Promise.race([
-      new Promise<void>((resolveSeen) => {
-        waiters.push({ needle, resolveSeen });
-        settleWaiters();
-      }),
-      done.then((result) => {
-        throw new Error(`worker exited before "${needle}" (code ${String(result.code)}): ${result.stderr}`);
-      }),
-    ]);
-  return { done, whenOutput };
-}
-
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'superworker-spark-xproc-'));
-  base = pluginBase();
-});
-
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+const startWorker = (args: string[]) => startXprocWorker(workerPath, ['spark', ...args]);
 
 describe.skipIf(!SLOW)('two processes writing one pool', () => {
   it('a write held through its read → write window makes the other process wait: both sparks are parked', async () => {
@@ -128,7 +70,7 @@ describe.skipIf(!SLOW)('two processes writing one pool', () => {
     expect(parkedTitles()).toEqual(['fast', 'slow']);
     // The lock is released when the last writer is done, not left behind for the next run.
     expect(existsSync(sparksLockPath(root, base))).toBe(false);
-  }, 20_000);
+  }, SLOW_IT_TIMEOUT);
 
   it('two processes each parking one spark at the same time: both land', async () => {
     const first = startWorker(['slow', root, 'first', '900']);
@@ -140,7 +82,7 @@ describe.skipIf(!SLOW)('two processes writing one pool', () => {
     // Neither side is told about a loss; the pool is the only witness.
     expect(parkedTitles()).toEqual(['first', 'second']);
     expect(existsSync(sparksLockPath(root, base))).toBe(false);
-  }, 20_000);
+  }, SLOW_IT_TIMEOUT);
 });
 
 describe.skipIf(!SLOW)('a holder that died mid-write: the residue is recoverable', () => {
@@ -161,5 +103,5 @@ describe.skipIf(!SLOW)('a holder that died mid-write: the residue is recoverable
     const added = await adder.done;
     expect(added.code).toBe(0);
     expect(parkedTitles()).toEqual(['recovered']);
-  }, 20_000);
+  }, SLOW_IT_TIMEOUT);
 });

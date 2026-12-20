@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -6,7 +6,7 @@ import { warningsOf } from '../src/conductor';
 import { open, type Superworker } from '../src/open';
 import { recordPaths } from '../src/paths';
 import { offer } from '../plugins/issue/impl.mjs';
-import { fakeContext, putSignal, stageCycle } from './helpers/plugin-lab';
+import { fakeContext, installShippedPlugin, putSignal, SCENE_SINCE, stageCycle } from './helpers/plugin-lab';
 
 /**
  * The issue-pool plugin's close-time insert: it inserts only past the line, and right on the line
@@ -20,9 +20,6 @@ import { fakeContext, putSignal, stageCycle } from './helpers/plugin-lab';
  * factory), so a case that wants the round to happen states the switch on and its own line.
  */
 
-const REPO_PLUGIN = new URL('../plugins/issue', import.meta.url);
-const REPO_CODE = new URL('../plugins/code', import.meta.url);
-
 interface Lab {
   root: string;
   superworker: Superworker;
@@ -35,9 +32,8 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'superworker-issue-close-'));
   superworker = open(root);
   await superworker.ledger.init({ preset: 'code' });
-  cpSync(REPO_PLUGIN, join(root, 'plugins', 'issue'), { recursive: true });
-  // The shipped child hangs off `requires: ["code"]`: the kit has to be installed beside it.
-  cpSync(REPO_CODE, join(root, 'plugins', 'code'), { recursive: true });
+  // The shipped child hangs off `requires: ["code"]`: the kit is installed beside it by the same hand.
+  installShippedPlugin(root, 'issue');
 });
 
 afterEach(() => {
@@ -101,9 +97,6 @@ async function addHeldNode(title: string): Promise<string> {
   return (await superworker.ledger.dag.add({ title })).id;
 }
 
-/** The claim moment every staged line carries. */
-const SINCE = '2020-01-01T00:00:02Z';
-
 async function graph(): Promise<Array<Record<string, unknown>>> {
   return (await superworker.ledger.dag.list()) as unknown as Array<Record<string, unknown>>;
 }
@@ -113,7 +106,7 @@ const MAINTENANCE_TITLE = "Maintenance: the issue pool's weighted sum = 6, over 
 describe("the issue pool's close-time insert", () => {
   it('weight past the line: close inserts one maintenance node, hung after the node that was closed, and its spec lands on disk', async () => {
     const closed = await addHeldNode('the closed node');
-    stageCycle(root, 'c1', [closed], { since: SINCE });
+    stageCycle(root, 'c1', [closed], { since: SCENE_SINCE });
     putSignal(root, 'c1', closed);
     seedPool({ p1: row('p1', { severity: 'P1' }), p2: row('p2', { severity: 'P2' }) });
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
@@ -143,7 +136,7 @@ describe("the issue pool's close-time insert", () => {
 
   it('exactly on the line still inserts: the comparison is >=, so the line is the last number still accepted', async () => {
     const closed = await addHeldNode('the closed node');
-    stageCycle(root, 'c1', [closed], { since: SINCE });
+    stageCycle(root, 'c1', [closed], { since: SCENE_SINCE });
     putSignal(root, 'c1', closed);
     seedPool({ a: row('a', { severity: 'P2' }), b: row('b', { severity: 'P2' }) });
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
@@ -155,7 +148,7 @@ describe("the issue pool's close-time insert", () => {
   it('below the line nothing is inserted; with no line configured nothing is inserted and the pool is never asked; a line not about code stays just as quiet', async () => {
     // Below the line: weight 2 < 4.
     const below = await addHeldNode('below the line');
-    stageCycle(root, 'c1', [below], { since: SINCE });
+    stageCycle(root, 'c1', [below], { since: SCENE_SINCE });
     putSignal(root, 'c1', below);
     seedPool({ p2: row('p2', { severity: 'P2' }) });
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
@@ -166,7 +159,7 @@ describe("the issue pool's close-time insert", () => {
     // No line stated anywhere: not even one pool command starts — and with the pool left as
     // unreadable bytes it says nothing either.
     const unlined = await addHeldNode('no line configured');
-    stageCycle(root, 'c2', [unlined], { since: SINCE });
+    stageCycle(root, 'c2', [unlined], { since: SCENE_SINCE });
     putSignal(root, 'c2', unlined);
     breakPool();
     unstateLine('issue_pool_weight_limit');
@@ -177,7 +170,7 @@ describe("the issue pool's close-time insert", () => {
 
     // A line not about code: just as quiet, and the pool is never asked.
     const docs = await addHeldNode('docs line');
-    stageCycle(root, 'c3', [docs], { since: SINCE });
+    stageCycle(root, 'c3', [docs], { since: SCENE_SINCE });
     putSignal(root, 'c3', docs);
     const returnedDocs = await superworker.conductor.close({ cycle: 'c3', node: docs });
     expect(warningsOf(returnedDocs as object)).toEqual([]);
@@ -187,8 +180,8 @@ describe("the issue pool's close-time insert", () => {
   it('one live node per metric: with the tagged todo still there, the next crossing waits', async () => {
     const first = await addHeldNode('first');
     const second = await addHeldNode('second');
-    stageCycle(root, 'c1', [first], { since: SINCE });
-    stageCycle(root, 'c2', [second], { since: SINCE });
+    stageCycle(root, 'c1', [first], { since: SCENE_SINCE });
+    stageCycle(root, 'c2', [second], { since: SCENE_SINCE });
     putSignal(root, 'c1', first);
     putSignal(root, 'c2', second);
     seedPool({ p1: row('p1', { severity: 'P1' }), p2: row('p2', { severity: 'P2' }) });
@@ -204,7 +197,7 @@ describe("the issue pool's close-time insert", () => {
 
   it("with the switch turned off the whole round gives way and the pool's tool never starts; an unreadable pool leaves no warning either", async () => {
     const closed = await addHeldNode('the closed node');
-    stageCycle(root, 'c1', [closed], { since: SINCE });
+    stageCycle(root, 'c1', [closed], { since: SCENE_SINCE });
     putSignal(root, 'c1', closed);
     breakPool();
     setConfig({ issue_pool: 'off', issue_pool_weight_limit: 4 });
@@ -217,7 +210,7 @@ describe("the issue pool's close-time insert", () => {
 
   it('an unreadable pool: this round does not know and never reads it as 0 — one WARNING, no insert, and close returns as usual', async () => {
     const closed = await addHeldNode('the closed node');
-    stageCycle(root, 'c1', [closed], { since: SINCE });
+    stageCycle(root, 'c1', [closed], { since: SCENE_SINCE });
     putSignal(root, 'c1', closed);
     breakPool();
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
@@ -235,7 +228,7 @@ describe("the issue pool's close-time insert", () => {
 
   it('an absent pool reads as an empty pool: weight 0 sits below the line, so nothing is inserted and no warning comes', async () => {
     const closed = await addHeldNode('the closed node');
-    stageCycle(root, 'c1', [closed], { since: SINCE });
+    stageCycle(root, 'c1', [closed], { since: SCENE_SINCE });
     putSignal(root, 'c1', closed);
     setConfig({ issue_pool: 'on', issue_pool_weight_limit: 4 });
 

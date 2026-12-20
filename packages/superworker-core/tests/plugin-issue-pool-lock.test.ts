@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pluginBase } from '../src/plugins/base';
 import { main as issue } from '../plugins/issue/tools/commands.mjs';
 import { repointPlanPaths, withPoolLock } from '../plugins/issue/tools/storage.mjs';
+import { renameDoubleModule, renameProbe } from './helpers/rename-double';
 
 /**
  * The pool's one-writer rule inside one process. When two commands take their snapshot of the pool
@@ -17,22 +18,9 @@ import { repointPlanPaths, withPoolLock } from '../plugins/issue/tools/storage.m
  * but `rename` of the record base's own landing (`node:fs/promises`, `src/jsonio.ts`) is real.
  */
 
-const renameProbe = vi.hoisted(() => ({ failRemaining: 0 }));
-
 vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  return {
-    ...actual,
-    rename: (from: unknown, to: unknown) => {
-      if (renameProbe.failRemaining > 0) {
-        renameProbe.failRemaining -= 1;
-        const error = new Error('rename blocked (test double)') as { code?: string };
-        error.code = 'EPERM';
-        return Promise.reject(error);
-      }
-      return actual.rename(from as string, to as string);
-    },
-  };
+  const { renameDoubleModule } = await import('./helpers/rename-double');
+  return renameDoubleModule(importOriginal);
 });
 
 let root: string;

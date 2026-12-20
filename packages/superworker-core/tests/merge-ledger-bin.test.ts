@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { build } from 'tsdown';
 import type { MergeDriverIo, MergeDriverRequest } from '../src/ledgermerge/driver';
-import { SLOW } from './helpers/slow';
+import { SLOW, SLOW_IT_TIMEOUT } from './helpers/slow';
 
 /**
  * The package's only process entry (`src/merge-ledger-bin.ts`, product `dist/merge-ledger.mjs`).
@@ -162,7 +162,7 @@ describe('the process entry: argv in, exit code out', () => {
       expect(code).toBe(0);
       expect(stdout.join('')).toContain('merge-ledger --dry-run [.superworker/ideas.json]');
     } finally {
-      rmSync(sides, { recursive: true, force: true });
+      rmSync(sides, { recursive: true, force: true, maxRetries: 3 });
     }
   });
 
@@ -287,10 +287,10 @@ describe.skipIf(!SLOW)('the verdict reaches stderr whole: the real product on re
   });
 
   afterAll(() => {
-    if (productDir !== undefined) rmSync(productDir, { recursive: true, force: true });
+    if (productDir !== undefined) rmSync(productDir, { recursive: true, force: true, maxRetries: 3 });
   });
 
-  it('a conflict verdict arrives complete: every conflict line and the closing line, exit 1', async () => {
+  it('a conflict verdict arrives complete: every conflict line and the closing line, exit 1', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const root = mkdtempSync(join(tmpdir(), 'superworker-bin-conflict-'));
     try {
       const base = join(root, 'base.json');
@@ -320,11 +320,11 @@ describe.skipIf(!SLOW)('the verdict reaches stderr whole: the real product on re
       // A conflict writes nothing and says nothing on stdout: the verdict is stderr's alone.
       expect(run.stdout).toBe('');
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 3 });
     }
   });
 
-  it('a usage error from a real process: the usage line arrives whole, exit 2', async () => {
+  it('a usage error from a real process: the usage line arrives whole, exit 2', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const root = mkdtempSync(join(tmpdir(), 'superworker-bin-usage-'));
     try {
       const run = await runProduct([], root);
@@ -333,7 +333,7 @@ describe.skipIf(!SLOW)('the verdict reaches stderr whole: the real product on re
       expect(run.stderr.endsWith('in the repository)\n')).toBe(true);
       expect(run.stderr.split('\n').filter((line) => line !== '')).toHaveLength(1);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 3 });
     }
   });
 });

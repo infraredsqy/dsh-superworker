@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { acceptedLayers, assertDefault, createConfigNamespace, knobSpecs, type KnobSpec } from '../../src/config';
 import { declarationProblems, declaredKnobSpecs, loadPlugins } from '../../src/plugins/registry';
-import { cleanup, DECLARED, makeProject, rejection } from './helpers';
+import { cleanupProjects, DECLARED, makeProject, rejection } from './helpers';
+cleanupProjects();
 
 describe('the knob list and its layers', () => {
   it('the merging point: a declared knob joins all four layers, a narrowed one follows its declaration, a built-in name keeps its own cell', () => {
@@ -28,25 +29,21 @@ describe('the knob list and its layers', () => {
     // A plugin folder's word knob, read through the exit's name, carries the vocabulary it declares:
     // the shape a caller folds into `knobSpecs` to state a key's candidate words.
     const { root } = await makeProject();
-    try {
-      const folder = join(root, 'plugins', 'wordy');
-      mkdirSync(folder, { recursive: true });
-      writeFileSync(join(folder, 'plugin.json'), JSON.stringify({
-        name: 'wordy',
-        summary: 'a plugin declaring one word knob',
-        timing: 'close',
-        action: 'insert',
-        knobs: {
-          voice: { kind: 'word', values: ['laconic', 'wordy'], default: 'laconic', summary: 'how it speaks' },
-        },
-      }, null, 2), 'utf8');
-      writeFileSync(join(folder, 'impl.mjs'), 'export function offer() { return null; }\n', 'utf8');
+    const folder = join(root, 'plugins', 'wordy');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({
+      name: 'wordy',
+      summary: 'a plugin declaring one word knob',
+      timing: 'close',
+      action: 'insert',
+      knobs: {
+        voice: { kind: 'word', values: ['laconic', 'wordy'], default: 'laconic', summary: 'how it speaks' },
+      },
+    }, null, 2), 'utf8');
+    writeFileSync(join(folder, 'impl.mjs'), 'export function offer() { return null; }\n', 'utf8');
 
-      const { folders } = await loadPlugins(join(root, 'plugins'));
-      expect(exit.declaredKnobSpecs(folders)['voice']?.values).toEqual(['laconic', 'wordy']);
-    } finally {
-      cleanup(root);
-    }
+    const { folders } = await loadPlugins(join(root, 'plugins'));
+    expect(exit.declaredKnobSpecs(folders)['voice']?.values).toEqual(['laconic', 'wordy']);
   });
 
   it('a declaration that leaves the default out is refused when the list is merged, and the refusal names the setting', () => {
@@ -73,56 +70,52 @@ describe('the knob list and its layers', () => {
 
   it('a plugin.json knob whose default is not of its kind is dropped with a doctor line: no settings verb stops over it', async () => {
     const { root, home } = await makeProject();
-    try {
-      // A real plugin folder: the plausible hand-written mistake is a switch written as a boolean, and
-      // a number cell in the same shape, with one sound knob beside them.
-      const folder = join(root, 'plugins', 'weird');
-      mkdirSync(folder, { recursive: true });
-      writeFileSync(join(folder, 'plugin.json'), JSON.stringify({
-        name: 'weird',
-        summary: 'a declaration with two broken defaults',
-        timing: 'close',
-        action: 'insert',
-        enable_knob: 'weird_switch',
-        knobs: {
-          weird_switch: { kind: 'switch', default: true, summary: 'a switch written as a boolean' },
-          weird_number: { kind: 'number', default: false, summary: 'a number written as a boolean' },
-          sound_knob: { kind: 'number', default: 2, summary: 'a sound knob' },
-        },
-      }, null, 2), 'utf8');
-      writeFileSync(join(folder, 'impl.mjs'), 'export function offer() { return null; }\n', 'utf8');
+    // A real plugin folder: the plausible hand-written mistake is a switch written as a boolean, and
+    // a number cell in the same shape, with one sound knob beside them.
+    const folder = join(root, 'plugins', 'weird');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'plugin.json'), JSON.stringify({
+      name: 'weird',
+      summary: 'a declaration with two broken defaults',
+      timing: 'close',
+      action: 'insert',
+      enable_knob: 'weird_switch',
+      knobs: {
+        weird_switch: { kind: 'switch', default: true, summary: 'a switch written as a boolean' },
+        weird_number: { kind: 'number', default: false, summary: 'a number written as a boolean' },
+        sound_knob: { kind: 'number', default: 2, summary: 'a sound knob' },
+      },
+    }, null, 2), 'utf8');
+    writeFileSync(join(folder, 'impl.mjs'), 'export function offer() { return null; }\n', 'utf8');
 
-      const { folders } = await loadPlugins(join(root, 'plugins'));
-      const declared = declaredKnobSpecs(folders);
-      // The broken cells stay out of the spec list; the sound one enters as it is.
-      expect(Object.hasOwn(declared, 'weird_switch')).toBe(false);
-      expect(Object.hasOwn(declared, 'weird_number')).toBe(false);
-      expect(declared['sound_knob']?.default).toBe(2);
-      // Doctor is where the plugin is told about it, naming the plugin and the knob.
-      const problems = declarationProblems(folders[0]!);
-      expect(problems).toContainEqual(expect.stringContaining('plugin "weird"'));
-      expect(problems).toContainEqual(expect.stringContaining('knob "weird_switch"'));
-      expect(problems).toContainEqual(expect.stringContaining('has a default that is not a switch'));
-      expect(problems).toContainEqual(expect.stringContaining('knob "weird_number"'));
+    const { folders } = await loadPlugins(join(root, 'plugins'));
+    const declared = declaredKnobSpecs(folders);
+    // The broken cells stay out of the spec list; the sound one enters as it is.
+    expect(Object.hasOwn(declared, 'weird_switch')).toBe(false);
+    expect(Object.hasOwn(declared, 'weird_number')).toBe(false);
+    expect(declared['sound_knob']?.default).toBe(2);
+    // Doctor is where the plugin is told about it, naming the plugin and the knob.
+    const problems = declarationProblems(folders[0]!);
+    expect(problems).toContainEqual(expect.stringContaining('plugin "weird"'));
+    expect(problems).toContainEqual(expect.stringContaining('knob "weird_switch"'));
+    expect(problems).toContainEqual(expect.stringContaining('has a default that is not a switch'));
+    expect(problems).toContainEqual(expect.stringContaining('knob "weird_number"'));
 
-      // The whole settings surface answers: a broken plugin declaration does not stop a read, and the
-      // dropped names are the ordinary unknown-key refusal (never a value read off the prototype).
-      const config = createConfigNamespace(root, { homeDir: home, declaredKnobs: declared });
-      const listed = await config.list();
-      expect(listed['sound_knob']).toEqual({ value: 2, source: 'builtin' });
-      expect(Object.hasOwn(listed, 'weird_switch')).toBe(false);
-      expect(listed['max_agents']).toEqual({ value: 3, source: 'builtin' });
-      expect((await rejection(() => config.get('weird_switch'))).code).toBe('unknown_key');
-      // The same cell reaching the merge point directly is dropped as well: no throw on that path either.
-      const viaMerge = createConfigNamespace(root, {
-        homeDir: home,
-        declaredKnobs: { weird_switch: { kind: 'switch', default: true, summary: 'broken' } },
-      });
-      expect(Object.hasOwn(await viaMerge.list(), 'weird_switch')).toBe(false);
-      expect((await rejection(() => viaMerge.get('weird_switch'))).code).toBe('unknown_key');
-    } finally {
-      cleanup(root);
-    }
+    // The whole settings surface answers: a broken plugin declaration does not stop a read, and the
+    // dropped names are the ordinary unknown-key refusal (never a value read off the prototype).
+    const config = createConfigNamespace(root, { homeDir: home, declaredKnobs: declared });
+    const listed = await config.list();
+    expect(listed['sound_knob']).toEqual({ value: 2, source: 'builtin' });
+    expect(Object.hasOwn(listed, 'weird_switch')).toBe(false);
+    expect(listed['max_agents']).toEqual({ value: 3, source: 'builtin' });
+    expect((await rejection(() => config.get('weird_switch'))).code).toBe('unknown_key');
+    // The same cell reaching the merge point directly is dropped as well: no throw on that path either.
+    const viaMerge = createConfigNamespace(root, {
+      homeDir: home,
+      declaredKnobs: { weird_switch: { kind: 'switch', default: true, summary: 'broken' } },
+    });
+    expect(Object.hasOwn(await viaMerge.list(), 'weird_switch')).toBe(false);
+    expect((await rejection(() => viaMerge.get('weird_switch'))).code).toBe('unknown_key');
   });
 
   it('a null default is refused for the engine and says a default is required and may not be null; the plugin door keeps its meaning', () => {

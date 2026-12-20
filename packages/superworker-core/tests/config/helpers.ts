@@ -18,13 +18,14 @@
 
 /* Not a test file: the runner only picks up `*.test.ts` under `tests/`, so the theme files beside this
  * one import these fixtures instead of the runner collecting them. */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { afterEach } from 'vitest';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createConfigNamespace, type ConfigLayer, type ConfigNamespace, type KnobSpec } from '../../src/config';
 import { open } from '../../src/open';
 import { cycleRecordSkeleton, STAGED_STAMP } from '../helpers/plugin-lab';
+import { makeTempRoots } from '../helpers/temp-roots';
 
 /** The shipped plugin set (this package's own `plugins/`), scanned in place: the three knob names the completion check lists are declared there. */
 export const SHIPPED = fileURLToPath(new URL('../../plugins', import.meta.url));
@@ -44,9 +45,11 @@ export interface Project {
   config: ConfigNamespace;
 }
 
-/** Temp project root + init gate + home walled inside that root; declared knobs merged in as needed. Init reads the machine layer from the walled home too, so the starter preset it lands is this test's own answer, never the real machine's. */
+const roots = makeTempRoots();
+
+/** Temp project root + init gate + home walled inside that root; declared knobs merged in as needed. Init reads the machine layer from the walled home too, so the starter preset it lands is this test's own answer, never the real machine's. Every root laid down here is remembered for the theme file's `afterEach` (`cleanupProjects` below) to take away. */
 export async function makeProject(declared?: Record<string, KnobSpec>): Promise<Project> {
-  const root = mkdtempSync(join(tmpdir(), 'superworker-config-'));
+  const root = roots.make('superworker-config-');
   const home = join(root, '_home');
   mkdirSync(home, { recursive: true });
   await open(root).ledger.init({ homeDir: home });
@@ -54,8 +57,14 @@ export async function makeProject(declared?: Record<string, KnobSpec>): Promise<
   return { root, home, config };
 }
 
+/** Install the one `afterEach` a theme file needs (call it once at the top): every project root `makeProject` laid down in the case is taken away — the temp-roots convention, the EPERM retry included. A root a case makes for itself (a plain `mkdtempSync`) still goes through `cleanup` by hand. */
+export function cleanupProjects(): void {
+  afterEach(() => roots.cleanup());
+}
+
+/** Take one hand-made root away: the suite's EPERM convention (`maxRetries`), the same one the temp-roots cleanup carries. */
 export function cleanup(root: string): void {
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 }
 
 /** The one state.json writer behind the three seed… functions: the table written wholesale (init's

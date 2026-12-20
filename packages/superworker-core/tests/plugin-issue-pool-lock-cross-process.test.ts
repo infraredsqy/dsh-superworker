@@ -1,6 +1,4 @@
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // by path) plus the worker fixture that runs it in a second process.
 import { pluginBase } from '../src/plugins/base';
 import { withPoolLock, poolLockPath } from '../plugins/issue/tools/storage.mjs';
-import { SLOW } from './helpers/slow';
+import { makeTempRoots } from './helpers/temp-roots';
+import { SLOW, SLOW_IT_TIMEOUT } from './helpers/slow';
+import { startXprocWorker, tempResidueNames } from './helpers/xproc-worker';
 
 /**
  * The pool's one-writer rule **across processes**, and its recovery from a holder that died.
@@ -27,13 +27,18 @@ import { SLOW } from './helpers/slow';
  * writes normally, without the residue disturbing read or write.
  */
 
-const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
-
-// The worker loads the engine's .ts (the record base): --experimental-strip-types exists from 22.6
-// on, 23.6+/24+ load it natively; only 22.0–22.5, which truly has no flag, skips the slow cases.
-const workerLoadsTs = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 6);
+const roots = makeTempRoots();
 
 let root: string;
+
+beforeEach(() => {
+  root = roots.make('superworker-issue-xproc-');
+});
+
+afterEach(() => {
+  roots.cleanup();
+  root = undefined!;
+});
 
 const POOL = (): string => join(root, '.superworker', 'issues', 'issues.json');
 
@@ -45,78 +50,12 @@ function pooledIds(): string[] {
 
 /** The pool directory's leftover temporary files (the writer's own naming shape). */
 function tempResidues(): string[] {
-  const dir = join(root, '.superworker', 'issues');
-  return readdirSync(dir).filter((name) => name.endsWith('.tmp'));
+  return tempResidueNames(join(root, '.superworker', 'issues'));
 }
 
-const workerPath = fileURLToPath(new URL('./fixtures/issue-pool-worker.mjs', import.meta.url));
+const workerPath = fileURLToPath(new URL('./fixtures/pool-worker.mjs', import.meta.url));
 
-interface WorkerResult {
-  code: number | null;
-  stdout: string;
-  stderr: string;
-}
-
-interface RunningWorker {
-  /** Settles when the process is gone. */
-  readonly done: Promise<WorkerResult>;
-  /** Resolves once the worker's stdout carries this text (the worker prints its own handshake). */
-  readonly whenOutput: (needle: string) => Promise<void>;
-}
-
-function startWorker(args: string[]): RunningWorker {
-  // Below 24 a .ts file will not load without the flag (native support starts at 23.6+); from 22.6
-  // on, --experimental-strip-types is enough.
-  const loadTsArgs = workerLoadsTs && nodeMajor < 24 ? ['--experimental-strip-types'] : [];
-  const child = spawn(process.execPath, [...loadTsArgs, workerPath, ...args], { windowsHide: true });
-  let stdout = '';
-  let stderr = '';
-  const waiters: Array<{ needle: string; resolveSeen: () => void }> = [];
-  const settleWaiters = (): void => {
-    for (let index = waiters.length - 1; index >= 0; index -= 1) {
-      const waiter = waiters[index]!;
-      if (stdout.includes(waiter.needle)) {
-        waiters.splice(index, 1);
-        waiter.resolveSeen();
-      }
-    }
-  };
-  child.stdout.setEncoding('utf8');
-  child.stderr.setEncoding('utf8');
-  child.stdout.on('data', (chunk: string) => {
-    stdout += chunk;
-    settleWaiters();
-  });
-  child.stderr.on('data', (chunk: string) => {
-    stderr += chunk;
-  });
-  const done = new Promise<WorkerResult>((resolveDone) => {
-    child.on('close', (code) => {
-      resolveDone({ code, stdout: stdout.trim(), stderr: stderr.trim() });
-    });
-  });
-  // The handshake hangs on the stdout event; a worker that dies before printing it fails the wait
-  // with its own output instead of timing out.
-  const whenOutput = (needle: string): Promise<void> =>
-    Promise.race([
-      new Promise<void>((resolveSeen) => {
-        waiters.push({ needle, resolveSeen });
-        settleWaiters();
-      }),
-      done.then((result) => {
-        throw new Error(`worker exited before "${needle}" (code ${String(result.code)}): ${result.stderr}`);
-      }),
-    ]);
-  return { done, whenOutput };
-}
-
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'superworker-issue-xproc-'));
-});
-
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
-});
+const startWorker = (args: string[]) => startXprocWorker(workerPath, ['issue', ...args]);
 
 describe.skipIf(!SLOW)('two processes writing one pool', () => {
   it('a write held through its read → write window makes the other process wait: both issues are in the pool', async () => {
@@ -130,7 +69,7 @@ describe.skipIf(!SLOW)('two processes writing one pool', () => {
     expect(pooledIds()).toEqual(['fast', 'slow']);
     // The lock is released when the last writer is done, not left behind for the next run.
     expect(existsSync(poolLockPath(root, pluginBase()))).toBe(false);
-  }, 20_000);
+  }, SLOW_IT_TIMEOUT);
 
   it('two processes each adding one issue at the same time: both land', async () => {
     // Both sides run the slow writer, so the overlap happens from both sides: snapshot, pause,
@@ -146,7 +85,7 @@ describe.skipIf(!SLOW)('two processes writing one pool', () => {
     // Neither side is told about a loss; the pool is the only witness.
     expect(pooledIds()).toEqual(['first', 'second']);
     expect(existsSync(poolLockPath(root, pluginBase()))).toBe(false);
-  }, 20_000);
+  }, SLOW_IT_TIMEOUT);
 });
 
 describe.skipIf(!SLOW)('a holder that died mid-write: the residue is recoverable', () => {
@@ -171,7 +110,7 @@ describe.skipIf(!SLOW)('a holder that died mid-write: the residue is recoverable
     const added = await adder.done;
     expect(added.code).toBe(0);
     expect(pooledIds()).toEqual(['recovered']);
-  }, 20_000);
+  }, SLOW_IT_TIMEOUT);
 });
 
 describe("the pool's lock is its own file", () => {

@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { knobSpecs, type KnobSpec } from '../../src/config';
 import { open } from '../../src/open';
 import {
+  cleanupProjects,
   cleanup,
   DECLARED,
   makeProject,
@@ -19,144 +20,113 @@ import {
   seedProjectConfig,
   SHIPPED,
 } from './helpers';
+cleanupProjects();
 
 describe('kinds and refusals', () => {
   it('integer bounds: 0, negatives, decimals, booleans and words are all refused; the string "4" passes the same gate and lands as 4', async () => {
     const { root, config } = await makeProject();
-    try {
-      seedProjectConfig(root, '{}');
-      for (const bad of [0, -2, 4.5, true, 'three', '']) {
-        const refusal = await rejection(() => config.set('max_agents', bad as number, { project: true }));
-        expect(refusal.code).toBe('invalid_value');
-        expect(refusal.message).toContain('max_agents');
-      }
-      await config.set('max_agents', '4', { project: true });
-      expect(projectConfigText(root)).toBe('{\n  "max_agents": 4\n}');
-    } finally {
-      cleanup(root);
+    seedProjectConfig(root, '{}');
+    for (const bad of [0, -2, 4.5, true, 'three', '']) {
+      const refusal = await rejection(() => config.set('max_agents', bad as number, { project: true }));
+      expect(refusal.code).toBe('invalid_value');
+      expect(refusal.message).toContain('max_agents');
     }
+    await config.set('max_agents', '4', { project: true });
+    expect(projectConfigText(root)).toBe('{\n  "max_agents": 4\n}');
   });
 
   it('number spellings: a 1_000 written for an integer comes in as 1000, while 0x10 is refused for a number knob', async () => {
     const { root, config } = await makeProject(DECLARED);
-    try {
-      seedProjectConfig(root, '{}');
-      await config.set('max_agents', '1_000', { project: true });
-      expect(await config.get('max_agents')).toEqual({ value: 1000, source: 'project' });
-      expect(projectConfigText(root)).toBe('{\n  "max_agents": 1000\n}');
-      const hexRefusal = await rejection(() => config.set('proj_depth', '0x10', { project: true }));
-      expect(hexRefusal.code).toBe('invalid_value');
-      expect(hexRefusal.message).toContain('wants a positive number');
-    } finally {
-      cleanup(root);
-    }
+    seedProjectConfig(root, '{}');
+    await config.set('max_agents', '1_000', { project: true });
+    expect(await config.get('max_agents')).toEqual({ value: 1000, source: 'project' });
+    expect(projectConfigText(root)).toBe('{\n  "max_agents": 1000\n}');
+    const hexRefusal = await rejection(() => config.set('proj_depth', '0x10', { project: true }));
+    expect(hexRefusal.code).toBe('invalid_value');
+    expect(hexRefusal.message).toContain('wants a positive number');
   });
 
   it('word bounds: a word outside the vocabulary is refused, and the refusal names the vocabulary', async () => {
     const { root, config } = await makeProject();
-    try {
-      seedProjectConfig(root, '{}');
-      const refusal = await rejection(() => config.set('on_review_limit', 'halt', { project: true }));
-      expect(refusal.code).toBe('invalid_value');
-      expect(refusal.message).toContain('stop');
-      expect(refusal.message).toContain('continue');
-      const offRefusal = await rejection(() => config.set('on_review_limit', 'off', { project: true }));
-      expect(offRefusal.code).toBe('invalid_value');
-      await config.set('on_review_limit', 'continue', { project: true });
-      expect(projectConfigText(root)).toBe('{\n  "on_review_limit": "continue"\n}');
-    } finally {
-      cleanup(root);
-    }
+    seedProjectConfig(root, '{}');
+    const refusal = await rejection(() => config.set('on_review_limit', 'halt', { project: true }));
+    expect(refusal.code).toBe('invalid_value');
+    expect(refusal.message).toContain('stop');
+    expect(refusal.message).toContain('continue');
+    const offRefusal = await rejection(() => config.set('on_review_limit', 'off', { project: true }));
+    expect(offRefusal.code).toBe('invalid_value');
+    await config.set('on_review_limit', 'continue', { project: true });
+    expect(projectConfigText(root)).toBe('{\n  "on_review_limit": "continue"\n}');
   });
 
   it('switch: off counts as a value and gets written, a word outside the vocabulary is refused', async () => {
     const { root, config } = await makeProject(DECLARED);
-    try {
-      seedProjectConfig(root, '{}');
-      await config.set('sandbox_on', 'off', { project: true });
-      expect(projectConfigText(root)).toBe('{\n  "sandbox_on": "off"\n}');
-      expect((await rejection(() => config.set('sandbox_on', 'maybe', { project: true }))).code).toBe('invalid_value');
-    } finally {
-      cleanup(root);
-    }
+    seedProjectConfig(root, '{}');
+    await config.set('sandbox_on', 'off', { project: true });
+    expect(projectConfigText(root)).toBe('{\n  "sandbox_on": "off"\n}');
+    expect((await rejection(() => config.set('sandbox_on', 'maybe', { project: true }))).code).toBe('invalid_value');
   });
 
   it('a declared number takes decimals and decimal strings, while negatives and booleans are refused', async () => {
     const { root, config } = await makeProject(DECLARED);
-    try {
-      seedProjectConfig(root, '{}');
-      await config.set('proj_depth', '12.5', { project: true });
-      expect(projectConfigText(root)).toBe('{\n  "proj_depth": 12.5\n}');
-      expect((await rejection(() => config.set('proj_depth', -2, { project: true }))).code).toBe('invalid_value');
-      expect((await rejection(() => config.set('proj_depth', true, { project: true }))).code).toBe('invalid_value');
-    } finally {
-      cleanup(root);
-    }
+    seedProjectConfig(root, '{}');
+    await config.set('proj_depth', '12.5', { project: true });
+    expect(projectConfigText(root)).toBe('{\n  "proj_depth": 12.5\n}');
+    expect((await rejection(() => config.set('proj_depth', -2, { project: true }))).code).toBe('invalid_value');
+    expect((await rejection(() => config.set('proj_depth', true, { project: true }))).code).toBe('invalid_value');
   });
 
   it('the positivity of a numeric knob is one gate on both sides: a hand-written 0 or -1 on disk is skipped, not read as a value in force', async () => {
     const { root, config } = await makeProject(DECLARED);
-    try {
-      // The read side stays silent about a value that does not move: that layer states nothing and
-      // the next one (here the declaration's default) shows through — exactly what `set` refusing
-      // it means.
-      seedProjectConfig(root, '{\n  "proj_depth": -1,\n  "narrow_limit": 0\n}');
-      expect(await config.get('proj_depth')).toEqual({ value: 6, source: 'builtin' });
-      expect(await config.get('narrow_limit')).toEqual({ value: 1, source: 'builtin' });
-      // A positive value in the very same file is still read: the skip is the kind's boundary, not
-      // the layer file given up on.
-      seedProjectConfig(root, '{\n  "proj_depth": 4,\n  "narrow_limit": 0\n}');
-      expect(await config.get('proj_depth')).toEqual({ value: 4, source: 'project' });
-    } finally {
-      cleanup(root);
-    }
+    // The read side stays silent about a value that does not move: that layer states nothing and
+    // the next one (here the declaration's default) shows through — exactly what `set` refusing
+    // it means.
+    seedProjectConfig(root, '{\n  "proj_depth": -1,\n  "narrow_limit": 0\n}');
+    expect(await config.get('proj_depth')).toEqual({ value: 6, source: 'builtin' });
+    expect(await config.get('narrow_limit')).toEqual({ value: 1, source: 'builtin' });
+    // A positive value in the very same file is still read: the skip is the kind's boundary, not
+    // the layer file given up on.
+    seedProjectConfig(root, '{\n  "proj_depth": 4,\n  "narrow_limit": 0\n}');
+    expect(await config.get('proj_depth')).toEqual({ value: 4, source: 'project' });
   });
 
   it('count bounds: 0 and the exact word unlimited are values in force, while negatives, decimals and other words are refused', async () => {
     const { root, config } = await makeProject(DECLARED);
-    try {
-      seedProjectConfig(root, '{}');
-      // 0 is a stated value ("this many, and that is none"), not the alias of an absence.
-      await config.set('cap_rounds', 0, { project: true });
-      expect(await config.get('cap_rounds')).toEqual({ value: 0, source: 'project' });
-      expect(projectConfigText(root)).toBe('{\n  "cap_rounds": 0\n}');
-      // The explicit "no bound at all" spelling travels whole, and only that word is taken.
-      await config.set('cap_rounds', 'unlimited', { project: true });
-      expect(await config.get('cap_rounds')).toEqual({ value: 'unlimited', source: 'project' });
-      // A numeric string lands as the number, the way an integer's does.
-      await config.set('cap_rounds', '3', { project: true });
-      expect(await config.get('cap_rounds')).toEqual({ value: 3, source: 'project' });
-      for (const bad of [-1, 1.5, '-1', '1.5', true, 'none', 'off', 'unbounded', '']) {
-        const refusal = await rejection(() => config.set('cap_rounds', bad as number, { project: true }));
-        expect(refusal.code, String(bad)).toBe('invalid_value');
-        expect(refusal.message, String(bad)).toContain('cap_rounds');
-      }
-    } finally {
-      cleanup(root);
+    seedProjectConfig(root, '{}');
+    // 0 is a stated value ("this many, and that is none"), not the alias of an absence.
+    await config.set('cap_rounds', 0, { project: true });
+    expect(await config.get('cap_rounds')).toEqual({ value: 0, source: 'project' });
+    expect(projectConfigText(root)).toBe('{\n  "cap_rounds": 0\n}');
+    // The explicit "no bound at all" spelling travels whole, and only that word is taken.
+    await config.set('cap_rounds', 'unlimited', { project: true });
+    expect(await config.get('cap_rounds')).toEqual({ value: 'unlimited', source: 'project' });
+    // A numeric string lands as the number, the way an integer's does.
+    await config.set('cap_rounds', '3', { project: true });
+    expect(await config.get('cap_rounds')).toEqual({ value: 3, source: 'project' });
+    for (const bad of [-1, 1.5, '-1', '1.5', true, 'none', 'off', 'unbounded', '']) {
+      const refusal = await rejection(() => config.set('cap_rounds', bad as number, { project: true }));
+      expect(refusal.code, String(bad)).toBe('invalid_value');
+      expect(refusal.message, String(bad)).toContain('cap_rounds');
     }
   });
 
   it('a count knob unset falls to its default, and a hand-written illegal value on disk is skipped by the same gate', async () => {
     const { root, config } = await makeProject(DECLARED);
-    try {
-      await config.set('cap_rounds', 5, { project: true });
-      await config.unset('cap_rounds', { project: true });
-      // Unset means "this layer says nothing": the declaration's default answers, its source says so.
-      expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
-      // The read side keeps the count kind's boundary: a layer file carrying -1 or a decimal
-      // states nothing; the factory cell answers.
-      seedProjectConfig(root, '{\n  "cap_rounds": -1\n}');
-      expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
-      seedProjectConfig(root, '{\n  "cap_rounds": 2.5\n}');
-      expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
-      seedProjectConfig(root, '{\n  "cap_rounds": 4.0\n}');
-      expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
-      // The one word the kind takes on disk is the unlimited spelling, exactly as a write stores it.
-      seedProjectConfig(root, '{\n  "cap_rounds": "unlimited"\n}');
-      expect(await config.get('cap_rounds')).toEqual({ value: 'unlimited', source: 'project' });
-    } finally {
-      cleanup(root);
-    }
+    await config.set('cap_rounds', 5, { project: true });
+    await config.unset('cap_rounds', { project: true });
+    // Unset means "this layer says nothing": the declaration's default answers, its source says so.
+    expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
+    // The read side keeps the count kind's boundary: a layer file carrying -1 or a decimal
+    // states nothing; the factory cell answers.
+    seedProjectConfig(root, '{\n  "cap_rounds": -1\n}');
+    expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
+    seedProjectConfig(root, '{\n  "cap_rounds": 2.5\n}');
+    expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
+    seedProjectConfig(root, '{\n  "cap_rounds": 4.0\n}');
+    expect(await config.get('cap_rounds')).toEqual({ value: 1, source: 'builtin' });
+    // The one word the kind takes on disk is the unlimited spelling, exactly as a write stores it.
+    seedProjectConfig(root, '{\n  "cap_rounds": "unlimited"\n}');
+    expect(await config.get('cap_rounds')).toEqual({ value: 'unlimited', source: 'project' });
   });
 
   it('a count declaration is gated like any kind: a default of the wrong kind is a broken cell, 0 and unlimited fit', () => {
@@ -177,21 +147,17 @@ describe('kinds and refusals', () => {
     // The count kind is the one exception: every number/integer knob — built-in or plugin-declared —
     // reads 0 as nothing it could honour, on writes and layer files alike.
     const { root, config } = await makeProject(DECLARED);
-    try {
-      seedCycle(root, 'c1');
-      for (const bad of [0, -2]) {
-        expect((await rejection(() => config.set('parallel', bad, { cycle: 'c1' }))).code, `parallel ${bad}`)
-          .toBe('invalid_value');
-        expect((await rejection(() => config.set('proj_depth', bad, { project: true }))).code, `proj_depth ${bad}`)
-          .toBe('invalid_value');
-        expect((await rejection(() => config.set('narrow_limit', bad, { project: true }))).code, `narrow_limit ${bad}`)
-          .toBe('invalid_value');
-      }
-      seedProjectConfig(root, '{\n  "proj_depth": 0\n}');
-      expect(await config.get('proj_depth')).toEqual({ value: 6, source: 'builtin' });
-    } finally {
-      cleanup(root);
+    seedCycle(root, 'c1');
+    for (const bad of [0, -2]) {
+      expect((await rejection(() => config.set('parallel', bad, { cycle: 'c1' }))).code, `parallel ${bad}`)
+        .toBe('invalid_value');
+      expect((await rejection(() => config.set('proj_depth', bad, { project: true }))).code, `proj_depth ${bad}`)
+        .toBe('invalid_value');
+      expect((await rejection(() => config.set('narrow_limit', bad, { project: true }))).code, `narrow_limit ${bad}`)
+        .toBe('invalid_value');
     }
+    seedProjectConfig(root, '{\n  "proj_depth": 0\n}');
+    expect(await config.get('proj_depth')).toEqual({ value: 6, source: 'builtin' });
   });
 
   it('the shipped numeric knobs by name: the pool weight, the seconds line and the split threshold refuse 0 and negatives', async () => {
@@ -222,12 +188,8 @@ describe('kinds and refusals', () => {
 
   it('a refused write lands not one byte: the file stays as it was', async () => {
     const { root, config } = await makeProject();
-    try {
-      const before = projectConfigText(root);
-      await rejection(() => config.set('max_agents', 0, { project: true }));
-      expect(projectConfigText(root)).toBe(before);
-    } finally {
-      cleanup(root);
-    }
+    const before = projectConfigText(root);
+    await rejection(() => config.set('max_agents', 0, { project: true }));
+    expect(projectConfigText(root)).toBe(before);
   });
 });

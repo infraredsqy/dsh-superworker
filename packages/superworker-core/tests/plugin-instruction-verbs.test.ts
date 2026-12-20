@@ -11,7 +11,7 @@ import { open } from '../src/open';
 import { projectRootOf } from '../src/words/out';
 import { makeWorktreeRig } from './helpers/git-runner';
 import { makePristineRig, type PristineRig } from './helpers/pristine';
-import { SLOW } from './helpers/slow';
+import { SLOW, SLOW_IT_TIMEOUT, SLOW_IT_TIMEOUT_LONG } from './helpers/slow';
 
 /**
  * The `instruction` command surface, this plugin folder's own (`plugins/instruction/`): register,
@@ -1225,7 +1225,7 @@ describe('a real linked worktree: one answer, one account', () => {
         rig.cleanup();
       }
     },
-    20000,
+    SLOW_IT_TIMEOUT,
   );
 
   it.skipIf(!SLOW)(
@@ -1274,6 +1274,6 @@ describe('a real linked worktree: one answer, one account', () => {
         rig.cleanup();
       }
     },
-    30000,
+    SLOW_IT_TIMEOUT_LONG,
   );
 });

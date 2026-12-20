@@ -14,7 +14,7 @@ import { RECORD_DIR_NAME } from '../src/paths';
 import { open } from '../src/open';
 import type { GitRunner } from '../src/git';
 import { git, gitRunner as realGit } from './helpers/git-runner';
-import { SLOW } from './helpers/slow';
+import { SLOW, SLOW_IT_TIMEOUT } from './helpers/slow';
 
 /**
  * The one module that still knows the old record directory, read as the three questions it answers
@@ -124,7 +124,7 @@ describe('migrationPreconditions: the one reading of "may this workspace\'s reco
       ready: false,
       refusal: 'tracked-by-git',
     });
-  });
+  }, SLOW_IT_TIMEOUT);
 
   it('the cross-process lock is in the old tree: locked, a run in flight', async () => {
     await stageLegacyRecord();

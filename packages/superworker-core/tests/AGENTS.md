@@ -4,7 +4,7 @@
 
 **动手写测试之前先读 [../docs/rules.md](../docs/rules.md)。**
 
-- `fixtures/` — 输入材料与跨进程 worker 脚本：`plan-tie-stable-order` 供 `conductor-plan` 的重放器自检，四个 `*-worker.mjs` 供跨进程用例
+- `fixtures/` — 输入材料与跨进程 worker 脚本：`plan-tie-stable-order` 供 `conductor-plan` 的重放器自检，三个 `*-worker.mjs` 供跨进程用例（两份池子共用 `pool-worker`）
 - `helpers/` — 共享替身与重放器：铺台在 `plugin-lab`，重放器在 `corpus`，慢档门禁在 `slow`
 - `guard.test.ts` — 源码树的运行期边界守卫（无 spawn / 无外部依赖 / 不出现 @deepseek-ai / 不开会话 / 不联网）
 - `dag-*` `cycles-commands` `record-io` `state-reader` `node-table-reader` — 记录与它的动作面；`state-reader` / `node-table-reader` 各锁一张表的唯一读者（`state.json` 的 `cycles` 表 / `ideas.json` 的 `nodes` 表）；指令清单那组在 `plugin-instruction-*`（归属与动词都在插件里）；`cross-harness-contract` 把包根 `fixtures/cross-harness/` 的跨平台契约夹具钉在运行时上

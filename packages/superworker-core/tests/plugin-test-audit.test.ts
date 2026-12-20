@@ -1,13 +1,12 @@
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createConductorNamespace, warningsOf } from '../src/conductor';
+import { warningsOf } from '../src/conductor';
 import { createContext } from '../src/plugins/context';
 import { implOf, loadPlugins } from '../src/plugins/registry';
 import type { PluginContext } from '../src/plugins/types';
 import { CORE_COMMAND_WORDS } from '../src/words/core-words';
-import { makeLab, putSignal, stageCycle, type PluginLab } from './helpers/plugin-lab';
+import { closer, installShippedPlugin, makeLab, putSignal, SCENE_SINCE, stageCycle, type PluginLab } from './helpers/plugin-lab';
 
 /**
  * End to end for the test-audit plugin: what is installed into the plugin dir is the very copy under
@@ -19,30 +18,10 @@ import { makeLab, putSignal, stageCycle, type PluginLab } from './helpers/plugin
  * so machine-wide settings never touch the real machine.
  */
 
-const SHIPPED = fileURLToPath(new URL('../plugins/test-audit', import.meta.url));
-/** The kit the shipped child hangs off: `requires: ["code"]`, so the parent folder has to be installed beside it. */
-const SHIPPED_CODE = fileURLToPath(new URL('../plugins/code', import.meta.url));
-
 /** The dedupe identity this metric hangs on a node — `metrics.test_seconds.method` in the declaration, spelled the same as the `inserted_by` cell it lands as. */
 const DEDUPE_IDENTITY = 'sw-test-audit';
 
 const TITLE_HEAD = 'Maintenance:';
-
-/** Install this repo's copy into the temp project root, its `code` parent beside it. */
-function installShipped(lab: PluginLab): string {
-  const folder = join(lab.root, 'plugins', 'test-audit');
-  cpSync(SHIPPED, folder, { recursive: true });
-  cpSync(SHIPPED_CODE, join(lab.root, 'plugins', 'code'), { recursive: true });
-  return folder;
-}
-
-/** The claim moment the staged line carries. */
-const SINCE = '2020-01-01T00:00:02Z';
-
-/** A close handle: home walled into the temp root, plugin dir at the default `<root>/plugins`. */
-function closer(lab: PluginLab) {
-  return createConductorNamespace(lab.root, undefined, { homeDir: lab.home });
-}
 
 /** Lay out a scene: an init-ed root, a node this cycle holds, and a handoff that stated a result. */
 async function seeded(
@@ -56,13 +35,13 @@ async function seeded(
   await lab.superworker.ledger.init({ preset: 'code' });
   const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
   stageCycle(lab.root, 'c1', [nodeId], {
-    since: SINCE,
+    since: SCENE_SINCE,
     policies: options.line === 'unset' ? undefined : { test_seconds_limit: options.line ?? 300 },
   });
   // When the reading is not given the whole cell stays out (this round had no such number).
   if (options.reading === undefined) putSignal(lab.root, 'c1', nodeId);
   else putSignal(lab.root, 'c1', nodeId, { outputs: { reading: options.reading } });
-  installShipped(lab);
+  installShippedPlugin(lab.root, 'test-audit');
   return { lab, nodeId };
 }
 
@@ -239,7 +218,7 @@ describe('switch and missing reading: the whole thing steps aside, and a missing
 
 /** Install this repo's copy and take `source` out of the reading's declaration cell. */
 function installWithoutSource(lab: PluginLab): string {
-  const folder = installShipped(lab);
+  const folder = installShippedPlugin(lab.root, 'test-audit');
   const path = join(folder, 'plugin.json');
   const decl = JSON.parse(readFileSync(path, 'utf8')) as {
     readings: { test_seconds: { source?: string } };
@@ -256,7 +235,7 @@ describe('a metric whose declared reading names no source is not judged', () => 
   beforeEach(async () => {
     lab = makeLab('sw-test-audit-offer-');
     await lab.superworker.ledger.init({ preset: 'code' });
-    stageCycle(lab.root, 'c1', [], { since: SINCE, policies: { test_seconds_limit: 600 } });
+    stageCycle(lab.root, 'c1', [], { since: SCENE_SINCE, policies: { test_seconds_limit: 600 } });
     installWithoutSource(lab);
     warnings = [];
   });
@@ -290,7 +269,7 @@ describe('test-audit policy knobs: test_audit_delete and test_audit_split', () =
     const lab = makeLab('sw-test-audit-knobs-');
     try {
       await lab.superworker.ledger.init({ preset: 'code' });
-      installShipped(lab);
+      installShippedPlugin(lab.root, 'test-audit');
       const { folders } = await loadPlugins(join(lab.root, 'plugins'));
       const ctx = createContext({
         coreWords: CORE_COMMAND_WORDS,

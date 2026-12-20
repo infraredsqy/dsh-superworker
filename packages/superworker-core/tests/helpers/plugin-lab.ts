@@ -1,6 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createConductorNamespace } from '../../src/conductor';
 import { open, type Superworker } from '../../src/open';
 import { isLedgerInitialized, type LedgerInitOptions } from '../../src/initledger';
 import { crossesLine, maintenanceSpecText } from '../../src/plugins/context';
@@ -55,6 +57,93 @@ export interface CycleStageOptions {
 
 /** The fixed stamp every staged/seeded record carries: no case cares when, only that it is constant. */
 export const STAGED_STAMP = '2020-01-01T00:00:00Z';
+
+/**
+ * The claim moment the close-time plugin scenes stage on their lines — distinct from
+ * `STAGED_STAMP` (the record's own stamps) so a scene can tell "the record was written" from "the
+ * line was claimed". No case cares which moment it is, only that every suite says the same one.
+ */
+export const SCENE_SINCE = '2020-01-01T00:00:02Z';
+
+/**
+ * A close handle for a lab's scene: home walled into the temp project root, plugin dir at the
+ * default `<root>/plugins` — the one wiring the real round runs with, spelled once here.
+ */
+export function closer(lab: PluginLab) {
+  return createConductorNamespace(lab.root, undefined, { homeDir: lab.home });
+}
+
+const SHIPPED_PLUGINS = fileURLToPath(new URL('../../plugins', import.meta.url));
+
+/**
+ * Copy one shipped plugin folder (this repo's `plugins/<name>`) into a project's plugin dir —
+ * the very files the host loads by path, which is the point when the shipped declaration or impl
+ * is the thing under test. The parents the declaration hangs off (`requires`) are copied beside
+ * it (skipping one already installed), so the installed set is usable as it stands. Returns the
+ * installed folder.
+ */
+export function installShippedPlugin(projectRoot: string, name: string): string {
+  const folder = join(projectRoot, 'plugins', name);
+  cpSync(join(SHIPPED_PLUGINS, name), folder, { recursive: true });
+  const decl = JSON.parse(readFileSync(join(folder, 'plugin.json'), 'utf8')) as { requires?: readonly string[] };
+  for (const parent of decl.requires ?? []) {
+    const parentFolder = join(projectRoot, 'plugins', parent);
+    if (!existsSync(parentFolder)) cpSync(join(SHIPPED_PLUGINS, parent), parentFolder, { recursive: true });
+  }
+  return folder;
+}
+
+/** The impl source of the routed-insert test plugin the two routing suites install. */
+export const ROUTED_INSERT_IMPL = [
+  'export function offer() {',
+  "  return { title: 'routed insert', identity: 'probe:route', spec_of: () => '# routed insert\\n', why: 'test', note: 'test' };",
+  '}',
+].join('\n');
+
+const TRIO_KNOBS: Record<string, Record<string, unknown>> = {
+  plugin_on: { kind: 'switch', default: 'on', summary: 'whether the plugin acts' },
+  plugin_host: {
+    kind: 'word',
+    default: null,
+    layers: ['cycle', 'project', 'global'],
+    summary: 'where the inserted node opens',
+  },
+  plugin_model: {
+    kind: 'routes',
+    default: null,
+    layers: ['cycle', 'project', 'global'],
+    summary: 'the route map of the inserted node',
+  },
+  plugin_on_offline: {
+    kind: 'word',
+    values: ['skip', 'fallback', 'wait'],
+    default: 'skip',
+    layers: ['cycle', 'project', 'global'],
+    summary: 'what an offline target costs this insert',
+  },
+};
+
+/**
+ * A declaration with the full routing trio (tests overwrite cells as they need): `overrides`
+ * replace whole top-level cells as spelled (a `knobs` key there replaces the whole table, for the
+ * misshapen shapes), while `knobCells` merge one declaration cell at a time over the factory trio
+ * — the way a scene states "this one cell answers differently" without re-spelling the rest.
+ */
+export function trioDecl(
+  overrides: Record<string, unknown> = {},
+  knobCells: Record<string, Record<string, unknown>> = {},
+): Record<string, unknown> {
+  return {
+    summary: 'a test plugin that routes the node it inserts',
+    enable_knob: 'plugin_on',
+    timing: 'close',
+    action: 'insert',
+    knobs: Object.fromEntries(
+      Object.entries({ ...TRIO_KNOBS, ...knobCells }).map(([name, cell]) => [name, { ...TRIO_KNOBS[name]!, ...cell }]),
+    ),
+    ...overrides,
+  };
+}
 
 /**
  * The record skeleton every staged/seeded line shares, here so the shape lives in one place

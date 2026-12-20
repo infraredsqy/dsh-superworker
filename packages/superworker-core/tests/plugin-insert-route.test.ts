@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -9,7 +9,7 @@ import { recordPaths } from '../src/paths';
 import type { HostPreflightProbe } from '../src/preflight';
 import { routeKnobsOf } from '../src/plugins/routing';
 import type { PluginDeclaration, PluginFolder } from '../src/plugins/types';
-import { makeLab, stageCycle, type PluginLab } from './helpers/plugin-lab';
+import { installShippedPlugin, makeLab, ROUTED_INSERT_IMPL, SCENE_SINCE, stageCycle, trioDecl, type PluginLab } from './helpers/plugin-lab';
 
 /**
  * The route of a plugin-inserted node: the `*_host` / `*_model` / `*_on_offline` trio a declaration
@@ -25,45 +25,6 @@ import { makeLab, stageCycle, type PluginLab } from './helpers/plugin-lab';
  */
 
 const SHIPPED = fileURLToPath(new URL('../plugins', import.meta.url));
-
-/** A declaration with the full routing trio (tests overwrite cells as they need). */
-function trioDecl(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    summary: 'a test plugin that routes the node it inserts',
-    enable_knob: 'plugin_on',
-    timing: 'close',
-    action: 'insert',
-    knobs: {
-      plugin_on: { kind: 'switch', default: 'on', summary: 'whether the plugin acts' },
-      plugin_host: {
-        kind: 'word',
-        default: null,
-        layers: ['cycle', 'project', 'global'],
-        summary: 'where the inserted node opens',
-      },
-      plugin_model: {
-        kind: 'routes',
-        default: null,
-        layers: ['cycle', 'project', 'global'],
-        summary: 'the route map of the inserted node',
-      },
-      plugin_on_offline: {
-        kind: 'word',
-        values: ['skip', 'fallback', 'wait'],
-        default: 'skip',
-        layers: ['cycle', 'project', 'global'],
-        summary: 'what an offline target costs this insert',
-      },
-    },
-    ...overrides,
-  };
-}
-
-const IMPL = [
-  'export function offer() {',
-  "  return { title: 'routed insert', identity: 'probe:route', spec_of: () => '# routed insert\\n', why: 'test', note: 'test' };",
-  '}',
-].join('\n');
 
 /** A probe stand-in that records the hosts it was asked about and answers up or down. */
 function probeOf(answer: 'up' | 'down', calls: string[] = []): HostPreflightProbe {
@@ -86,9 +47,9 @@ interface Scene {
 async function scene(prefix: string, decl: Record<string, unknown>, probe?: HostPreflightProbe): Promise<Scene> {
   const lab = makeLab(prefix);
   await lab.superworker.ledger.init();
-  lab.plugin('router', decl, { 'impl.mjs': IMPL });
+  lab.plugin('router', decl, { 'impl.mjs': ROUTED_INSERT_IMPL });
   const closed = (await lab.superworker.ledger.dag.add({ title: 'the closed node' })).id;
-  stageCycle(lab.root, 'c1', [closed], { since: '2020-01-01T00:00:02Z' });
+  stageCycle(lab.root, 'c1', [closed], { since: SCENE_SINCE });
   await lab.superworker.conductor.handoff({ cycle: 'c1', node: closed, status: 'completed', summary: 'done', outputs: {} });
   const superworker = open(lab.root, {
     drivingHost: 'dsh',
@@ -106,7 +67,7 @@ function projectConfig(root: string, values: Record<string, unknown>): void {
 
 /** Put the line's generic host / model pair on the line layer (a re-stage carries the claim). */
 function linePolicies(root: string, closed: string, policies: Record<string, unknown>): void {
-  stageCycle(root, 'c1', [closed], { since: '2020-01-01T00:00:02Z', policies });
+  stageCycle(root, 'c1', [closed], { since: SCENE_SINCE, policies });
 }
 
 /** The full record of the one node this run inserted (found by title), with its own config.json. */
@@ -409,9 +370,8 @@ describe('the shipped plugins carry the trio with the factory readings', () => {
     const lab = makeLab(prefix);
     scenes.push({ lab });
     await lab.superworker.ledger.init({ preset: 'code' });
-    for (const name of ['code', ...NAMES]) {
-      cpSync(join(SHIPPED, name), join(lab.root, 'plugins', name), { recursive: true });
-    }
+    // Each shipped child hangs off `requires: ["code"]`: the kit is installed beside it by the same hand.
+    for (const name of NAMES) installShippedPlugin(lab.root, name);
     return open(lab.root);
   }
 

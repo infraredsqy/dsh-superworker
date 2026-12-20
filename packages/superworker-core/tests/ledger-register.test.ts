@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mergeDriverCommand } from '../src/initledger';
 import { open } from '../src/open';
 import { git, gitRunner as realGit, makeWorktreeRig } from './helpers/git-runner';
-import { SLOW } from './helpers/slow';
+import { SLOW, SLOW_IT_TIMEOUT } from './helpers/slow';
 
 /**
  * `register` on its own: the two merge-driver keys go into this project's git config through git
@@ -40,7 +40,7 @@ describe('ledger.register', () => {
     expect((await git(root, 'config', '--local', '--get', 'merge.superworker.driver')).trim())
       .toBe(mergeDriverCommand());
     expect(existsSync(join(root, '.superworker'))).toBe(false);
-  });
+  }, SLOW_IT_TIMEOUT);
 
   it('without git it is a silent no-op (no command to claim), and not a throw', async () => {
     await expect(open(root).ledger.register()).resolves.toBeNull();
@@ -60,7 +60,7 @@ describe('ledger.register', () => {
     await git(root, 'config', '--local', 'merge.superworker.driver', chosen);
     await expect(open(root).ledger.register({ git: realGit })).resolves.toBe(chosen);
     expect((await git(root, 'config', '--local', '--get', 'merge.superworker.driver')).trim()).toBe(chosen);
-  });
+  }, SLOW_IT_TIMEOUT);
 
   it.skipIf(!SLOW)('in a linked worktree the keys land in the common git config (git decides where, not the engine)', async () => {
     // The case's own root is the main tree (`mainRoot`): the rig makes the repository of it and
@@ -77,5 +77,5 @@ describe('ledger.register', () => {
     } finally {
       rig.cleanup();
     }
-  }, 20000);
+  }, SLOW_IT_TIMEOUT);
 });

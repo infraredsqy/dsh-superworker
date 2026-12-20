@@ -1,11 +1,10 @@
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createContext } from '../src/plugins/context';
 import { CORE_COMMAND_WORDS } from '../src/words/core-words';
 import { implOf, loadPlugins } from '../src/plugins/registry';
-import { makeLab, stageCycle, type PluginLab } from './helpers/plugin-lab';
+import { installShippedPlugin, makeLab, stageCycle, type PluginLab } from './helpers/plugin-lab';
 import type { PluginContext } from '../src/plugins/types';
 
 /**
@@ -20,12 +19,9 @@ import type { PluginContext } from '../src/plugins/types';
  * a real close; the question is put here directly, the way doctor's stand-in does.)
  */
 
-const SHIPPED = fileURLToPath(new URL('../plugins/issue', import.meta.url));
-
 /** Install this repo's copy and take `source` out of the reading's declaration cell. */
 function installWithoutSource(lab: PluginLab): string {
-  const folder = join(lab.root, 'plugins', 'issue');
-  cpSync(SHIPPED, folder, { recursive: true });
+  const folder = installShippedPlugin(lab.root, 'issue');
   const path = join(folder, 'plugin.json');
   const decl = JSON.parse(readFileSync(path, 'utf8')) as {
     readings: { issue_pool_weight: { source?: string } };

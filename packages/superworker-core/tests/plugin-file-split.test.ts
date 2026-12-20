@@ -1,12 +1,12 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { createConductorNamespace, warningsOf } from '../src/conductor';
+import { warningsOf } from '../src/conductor';
 import { pluginBase } from '../src/plugins/base';
 import { git, makeRepo, makeWorktreeRig } from './helpers/git-runner';
-import { makeLab, putSignal, stageCycle, type PluginLab } from './helpers/plugin-lab';
-import { SLOW } from './helpers/slow';
+import { closer, installShippedPlugin, makeLab, putSignal, SCENE_SINCE, stageCycle, type PluginLab } from './helpers/plugin-lab';
+import { SLOW, SLOW_IT_TIMEOUT } from './helpers/slow';
 import {
   DEFAULT_EXCLUDE_DIRS,
   DEFAULT_EXCLUDE_EXTS,
@@ -37,26 +37,6 @@ import {
  *
  * Engine operations all land in a temp project root; home is walled into `_home` inside that root.
  */
-
-const SHIPPED = fileURLToPath(new URL('../plugins/file-split', import.meta.url));
-/** The kit the shipped child hangs off: `requires: ["code"]`, so the parent folder has to be installed beside it. */
-const SHIPPED_CODE = fileURLToPath(new URL('../plugins/code', import.meta.url));
-
-/** Install this repo's copy into the temp project root, its `code` parent beside it: one plugin folder is its whole identity. */
-function installShipped(lab: PluginLab): string {
-  const folder = join(lab.root, 'plugins', 'file-split');
-  cpSync(SHIPPED, folder, { recursive: true });
-  cpSync(SHIPPED_CODE, join(lab.root, 'plugins', 'code'), { recursive: true });
-  return folder;
-}
-
-/** A handle for closing out: home walled into the temp project root, the plugin dir at the default `<root>/plugins`. */
-function closer(lab: PluginLab) {
-  return createConductorNamespace(lab.root, undefined, { homeDir: lab.home });
-}
-
-/** The claim moment the staged line carries: the one clock the no-repository scenes measure files by. */
-const SINCE = '2020-01-01T00:00:02Z';
 
 /** The split nodes this plugin inserted (titles open with `Split:`). */
 async function insertedRows(lab: PluginLab) {
@@ -356,7 +336,7 @@ async function seededVetoScene(
   const specPath = join(lab.root, '.superworker', 'nodes', nodeId, 'spec.md');
   mkdirSync(dirname(specPath), { recursive: true });
   writeFileSync(specPath, '# File split node\n\n- target: src/big.ts\n', 'utf8');
-  stageCycle(lab.root, 'c1', [nodeId], { since: SINCE });
+  stageCycle(lab.root, 'c1', [nodeId], { since: SCENE_SINCE });
   putSignal(lab.root, 'c1', nodeId, { status: options.result });
   if (options.memory !== undefined) {
     mkdirSync(dirname(join(lab.root, '.superworker', 'file-split', 'veto.json')), { recursive: true });
@@ -364,7 +344,7 @@ async function seededVetoScene(
     for (const [file, cell] of Object.entries(options.memory)) vetoed[file] = { ...cell, at: '2020-01-01T00:00:00Z', node: 'seed' };
     writeFileSync(join(lab.root, '.superworker', 'file-split', 'veto.json'), JSON.stringify({ version: 1, vetoed }), 'utf8');
   }
-  installShipped(lab);
+  installShippedPlugin(lab.root, 'file-split');
   return { lab, nodeId };
 }
 
@@ -433,9 +413,9 @@ describe('the veto exit at the close: the memory grows and shrinks, nothing is i
     const lab = makeLab('sw-file-split-veto-');
     await lab.superworker.ledger.init({ preset: 'code' });
     const nodeId = (await lab.superworker.ledger.dag.add({ title: 'hand-made split', inserted_by: IDENTITY })).id;
-    stageCycle(lab.root, 'c1', [nodeId], { since: SINCE });
+    stageCycle(lab.root, 'c1', [nodeId], { since: SCENE_SINCE });
     putSignal(lab.root, 'c1', nodeId, { status: 'failed' });
-    installShipped(lab);
+    installShippedPlugin(lab.root, 'file-split');
     try {
       await closer(lab).close({ cycle: 'c1', node: nodeId });
       expect(await insertedRows(lab)).toEqual([]);
@@ -454,9 +434,9 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     const lab = makeLab(prefix);
     await lab.superworker.ledger.init({ preset: 'code' });
     const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
-    stageCycle(lab.root, 'c1', [nodeId], { since: SINCE });
+    stageCycle(lab.root, 'c1', [nodeId], { since: SCENE_SINCE });
     putSignal(lab.root, 'c1', nodeId);
-    installShipped(lab);
+    installShippedPlugin(lab.root, 'file-split');
     if (options.config !== undefined) {
       writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify(options.config), 'utf8');
     }
@@ -469,9 +449,9 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     await lab.superworker.ledger.init({ preset: 'code' });
     await makeRepo(lab.root);
     const nodeId = (await lab.superworker.ledger.dag.add({ title: 'held node' })).id;
-    stageCycle(lab.root, 'c1', [nodeId], { since: SINCE });
+    stageCycle(lab.root, 'c1', [nodeId], { since: SCENE_SINCE });
     putSignal(lab.root, 'c1', nodeId);
-    installShipped(lab);
+    installShippedPlugin(lab.root, 'file-split');
     if (options.config !== undefined) {
       writeFileSync(join(lab.root, '.superworker', 'config.json'), JSON.stringify(options.config), 'utf8');
     }
@@ -521,10 +501,10 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     utimesSync(join(tree, ...rel.split('/')), when, when);
   }
 
-  // The real-git scenes spawn git processes and walk big trees: wall time is a function of
-  // machine load, not behavior, and under a fully loaded slow run it brushes the default 5s
-  // budget. Each real-git scene below carries its own 20s budget.
-  it('only what this close changed is scanned: a big file the node never touched never triggers', { timeout: 20_000 }, async () => {
+  // The slow scenes spawn git processes and walk big trees: wall time is a function of machine
+  // load, not behavior, and under a fully loaded slow run it brushes the default 5s budget. Every
+  // case in this group carries the shared slow-tier budget.
+  it('only what this close changed is scanned: a big file the node never touched never triggers', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       writeProjectFile(lab.root, 'src/untouched.ts', bigLines(1600));
@@ -543,7 +523,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('excluded directories and data suffixes are out even when changed and over the line', { timeout: 20_000 }, async () => {
+  it('excluded directories and data suffixes are out even when changed and over the line', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       const rels = ['node_modules/pkg/big.js', 'docs/big.md', 'data/big.json', 'dist/big.ts'];
@@ -558,7 +538,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('the factory line is 1500 at a real close: one line short waits, exactly the line triggers', async () => {
+  it('the factory line is 1500 at a real close: one line short waits, exactly the line triggers', { timeout: SLOW_IT_TIMEOUT }, async () => {
     // One lab, two closes: the boundary's two sides are each proven alone — nothing else is in the
     // diff to outrank or hide the file under judgement.
     const scene = await plainScene('sw-file-split-slow-');
@@ -577,7 +557,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('the line the chain states wins over the factory: 1500 configured up, a 1600-line file waits', async () => {
+  it('the line the chain states wins over the factory: 1500 configured up, a 1600-line file waits', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const { lab, nodeId } = await plainScene('sw-file-split-slow-', { config: { split_line_threshold: 2000 } });
     try {
       writeProjectFile(lab.root, 'src/big.ts', bigLines(1600));
@@ -588,7 +568,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('many files over the line at once: exactly one node, for the heaviest', async () => {
+  it('many files over the line at once: exactly one node, for the heaviest', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const { lab, nodeId } = await plainScene('sw-file-split-slow-');
     try {
       writeProjectFile(lab.root, 'src/heavy.ts', bigLines(2100));
@@ -602,11 +582,11 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('one live split evaluation per cycle: an open sw-split node colored in this line means this close waits', { timeout: 20_000 }, async () => {
+  it('one live split evaluation per cycle: an open sw-split node colored in this line means this close waits', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       const open = (await lab.superworker.ledger.dag.add({ title: 'open split', inserted_by: IDENTITY })).id;
-      stageCycle(lab.root, 'c1', [nodeId], { since: SINCE, nodes: [nodeId, open] });
+      stageCycle(lab.root, 'c1', [nodeId], { since: SCENE_SINCE, nodes: [nodeId, open] });
       const worktree = await forkWorktree(lab, nodeId);
       await growUncommitted(worktree, 'src/big.ts', 1500, 1650);
       await closer(lab).close({ cycle: 'c1', node: nodeId });
@@ -618,7 +598,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('the veto memory at the real close: short of the ratio it stays quiet, past it the file re-triggers', async () => {
+  it('the veto memory at the real close: short of the ratio it stays quiet, past it the file re-triggers', { timeout: SLOW_IT_TIMEOUT }, async () => {
     // Both files carry a 1600 snapshot (it takes 1840 to clear); one lab, two closes, each side
     // proven alone — a blocked file is never judged in the same close as a cleared one, so the
     // per-close cap cannot hide one behind the other.
@@ -657,7 +637,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('the whole loop closes: the inserted node names its target, and its own veto exit writes the snapshot', async () => {
+  it('the whole loop closes: the inserted node names its target, and its own veto exit writes the snapshot', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const { lab, nodeId } = await plainScene('sw-file-split-slow-');
     try {
       writeProjectFile(lab.root, 'src/big.ts', bigLines(1650));
@@ -682,7 +662,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('a freshly created file the worker never staged counts too: an untracked text source triggers', { timeout: 20_000 }, async () => {
+  it('a freshly created file the worker never staged counts too: an untracked text source triggers', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       const worktree = await forkWorktree(lab, nodeId);
@@ -697,7 +677,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it("a close with no worktree over a repository hands back nothing: the main tree is nobody's tree", { timeout: 20_000 }, async () => {
+  it("a close with no worktree over a repository hands back nothing: the main tree is nobody's tree", { timeout: SLOW_IT_TIMEOUT }, async () => {
     // A fork-mode session that lost its worktree before the close, or one that never forked: the
     // root carries another cycle's commits and bytes, so whose work they are cannot be answered.
     // The patrol measures nothing rather than blame this close for them.
@@ -715,7 +695,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it('a worker that committed inside its own worktree before the close is still seen: the merge-base answers', { timeout: 20_000 }, async () => {
+  it('a worker that committed inside its own worktree before the close is still seen: the merge-base answers', { timeout: SLOW_IT_TIMEOUT }, async () => {
     const { lab, nodeId } = await gitScene('sw-file-split-slow-');
     try {
       writeProjectFile(lab.root, 'src/big.ts', bigLines(50));
@@ -733,7 +713,7 @@ describe.skipIf(!SLOW)('the trigger at a real close: only its own tree, only sou
     }
   });
 
-  it("a project with no repository answers the working tree's clock: files written after the claim are the changes", async () => {
+  it("a project with no repository answers the working tree's clock: files written after the claim are the changes", { timeout: SLOW_IT_TIMEOUT }, async () => {
     // Without a repository there is no history and no second tree: the file's own mtime is the fact
     // that stays this node's. A file left untouched since before the claim is somebody else's work.
     const { lab, nodeId } = await plainScene('sw-file-split-slow-');

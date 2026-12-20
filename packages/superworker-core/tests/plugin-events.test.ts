@@ -9,7 +9,7 @@ import { pluginEventPath, recordPaths } from '../src/paths';
 import type { HostPreflightProbe } from '../src/preflight';
 import { readRelayFaults } from '../src/relay-faults';
 import type { PluginEventInput } from '../src/plugin-events';
-import { makeLab, stageCycle, type PluginLab } from './helpers/plugin-lab';
+import { makeLab, ROUTED_INSERT_IMPL, SCENE_SINCE, stageCycle, trioDecl, type PluginLab } from './helpers/plugin-lab';
 import { rejection } from './helpers/rejection';
 
 /**
@@ -22,35 +22,6 @@ import { rejection } from './helpers/rejection';
  * The engine work runs in temp dirs; the integration cases stage the same routed-insert plugin
  * the routing suite uses, with a probe stand-in that can flip between up and down.
  */
-
-/** A declaration with the full routing trio (the same shape the routing suite routes on). */
-function trioDecl(overrides: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    summary: 'a test plugin that routes the node it inserts',
-    enable_knob: 'plugin_on',
-    timing: 'close',
-    action: 'insert',
-    knobs: {
-      plugin_on: { kind: 'switch', default: 'on', summary: 'whether the plugin acts' },
-      plugin_host: { kind: 'word', default: null, layers: ['cycle', 'project', 'global'], summary: 'where the inserted node opens' },
-      plugin_model: { kind: 'routes', default: null, layers: ['cycle', 'project', 'global'], summary: 'the route map of the inserted node' },
-      plugin_on_offline: {
-        kind: 'word',
-        values: ['skip', 'fallback', 'wait'],
-        default: 'skip',
-        layers: ['cycle', 'project', 'global'],
-        summary: 'what an offline target costs this insert',
-      },
-    },
-    ...overrides,
-  };
-}
-
-const IMPL = [
-  'export function offer() {',
-  "  return { title: 'routed insert', identity: 'probe:route', spec_of: () => '# routed insert\\n', why: 'test', note: 'test' };",
-  '}',
-].join('\n');
 
 /** A probe stand-in that answers up or down on demand — the tests flip it between closes. */
 function flippingProbe(state: { up: boolean }): HostPreflightProbe {
@@ -71,23 +42,14 @@ interface Scene {
 async function scene(prefix: string, policy: 'skip' | 'fallback'): Promise<Scene> {
   const lab = makeLab(prefix);
   await lab.superworker.ledger.init();
-  lab.plugin('router', trioDecl({ knobs: {
-    plugin_on: { kind: 'switch', default: 'on', summary: 'whether the plugin acts' },
-    plugin_host: { kind: 'word', default: null, layers: ['cycle', 'project', 'global'], summary: 'where the inserted node opens' },
-    plugin_model: { kind: 'routes', default: null, layers: ['cycle', 'project', 'global'], summary: 'the route map of the inserted node' },
-    plugin_on_offline: {
-      kind: 'word',
-      values: ['skip', 'fallback', 'wait'],
-      default: policy,
-      layers: ['cycle', 'project', 'global'],
-      summary: 'what an offline target costs this insert',
-    },
-  } }), { 'impl.mjs': IMPL });
+  // The same routed-insert plugin the routing suite routes on, with the one cell that answers
+  // differently here — the offline policy's factory word — overwritten.
+  lab.plugin('router', trioDecl({}, { plugin_on_offline: { default: policy } }), { 'impl.mjs': ROUTED_INSERT_IMPL });
   const closed = [
     (await lab.superworker.ledger.dag.add({ title: 'closed one' })).id,
     (await lab.superworker.ledger.dag.add({ title: 'closed two' })).id,
   ];
-  stageCycle(lab.root, 'c1', closed, { since: '2020-01-01T00:00:02Z' });
+  stageCycle(lab.root, 'c1', closed, { since: SCENE_SINCE });
   for (const id of closed) {
     await lab.superworker.conductor.handoff({ cycle: 'c1', node: id, status: 'completed', summary: 'done', outputs: {} });
   }

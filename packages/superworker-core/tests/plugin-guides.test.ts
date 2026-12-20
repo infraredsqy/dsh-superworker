@@ -18,27 +18,35 @@ import { closeInsertDecl, makeLab, type PluginLab } from './helpers/plugin-lab';
 
 const IMPL = 'export function offer() { return null; }\n';
 
-let lab: PluginLab;
+/** Every lab a case builds is remembered here and taken away together: a case that trials two or
+ * three plugin folders in one go must not leave the middle benches behind. */
+const labs: PluginLab[] = [];
 
 afterEach(() => {
-  lab?.cleanup();
-  lab = undefined!;
+  for (const lab of labs.splice(0)) lab.cleanup();
 });
 
-async function folderNamed(name: string) {
+/** One trial bench, registered for the cleanup. */
+function newLab(): PluginLab {
+  const lab = makeLab('superworker-plugin-guides-');
+  labs.push(lab);
+  return lab;
+}
+
+async function folderNamed(lab: PluginLab, name: string) {
   const scan = await loadPlugins(join(lab.root, 'plugins'));
   return scan.folders.find((folder) => folder.name === name)!;
 }
 
 /** A guide-carrying plugin folder: `docs` maps the files to lay beside the declaration. */
 async function guidePlugin(docs: Record<string, string>) {
-  lab = makeLab('superworker-plugin-guides-');
+  const lab = newLab();
   lab.plugin(
     'probe',
     closeInsertDecl({ guides: { intro: { path: 'docs/{lang}/intro.md', summary: 'the intro' } } }),
     { 'impl.mjs': IMPL, ...docs },
   );
-  return folderNamed('probe');
+  return folderNamed(lab, 'probe');
 }
 
 describe('guide cells pass the declaration gate by shape alone', () => {
@@ -48,7 +56,7 @@ describe('guide cells pass the declaration gate by shape alone', () => {
   });
 
   it('a reader the vocabulary does not carry is a declaration problem, and an absent reader reads as main', async () => {
-    lab = makeLab('superworker-plugin-guides-');
+    const lab = newLab();
     lab.plugin(
       'probe',
       closeInsertDecl({
@@ -59,7 +67,7 @@ describe('guide cells pass the declaration gate by shape alone', () => {
       }),
       { 'impl.mjs': IMPL, 'docs/zh/intro.md': '# intro\n', 'docs/en/intro.md': '# intro\n' },
     );
-    const folder = await folderNamed('probe');
+    const folder = await folderNamed(lab, 'probe');
     const problems = declarationProblems(folder);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('guide "intro" takes reader as main or subagent');
@@ -101,13 +109,13 @@ describe('guide cells pass the declaration gate by shape alone', () => {
   });
 
   it('a guide path without the placeholder is one file, there or not', async () => {
-    lab = makeLab('superworker-plugin-guides-');
+    const lab = newLab();
     lab.plugin(
       'probe',
       closeInsertDecl({ guides: { readme: { path: 'docs/intro.md' } } }),
       { 'impl.mjs': IMPL },
     );
-    const missing = await folderNamed('probe');
+    const missing = await folderNamed(lab, 'probe');
     expect((await verifyPlugins([missing])).find((line) => line.includes('guide'))).toContain(
       'guide "readme" names docs/intro.md, and no language of it is in its folder (looked for docs/intro.md)',
     );
@@ -148,7 +156,7 @@ describe('the one resolution of a declared guide path', () => {
   });
 
   it('the merged guide table keeps declaration order and drops unusable paths', async () => {
-    lab = makeLab('superworker-plugin-guides-');
+    const lab = newLab();
     lab.plugin(
       'probe',
       closeInsertDecl({
@@ -160,7 +168,7 @@ describe('the one resolution of a declared guide path', () => {
       }),
       { 'impl.mjs': IMPL },
     );
-    const folder = await folderNamed('probe');
+    const folder = await folderNamed(lab, 'probe');
     const guides = guidesOf(folder);
     expect(guides.map((guide) => guide.key)).toEqual(['second', 'first']);
     expect(guides[1]).toMatchObject({ path: 'docs/{lang}/first.md', whenKnob: 'plugin_on', summary: 'the first' });

@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { knobSpecs, type KnobSpec } from '../src/config';
 import { open } from '../src/open';
 import { guidesOf, loadPlugins, resolveGuidePath, usable } from '../src/plugins/registry';
+import { installShippedPlugin } from './helpers/plugin-lab';
 
 /**
  * The shipped `code` kit plugin: three knobs (`code` / `test_tier` / `doc_sync`), each taking the
@@ -28,9 +29,7 @@ async function kitProject(): Promise<ReturnType<typeof open> & { root: string; h
   roots.push(root);
   const home = join(root, '_home');
   await open(root).ledger.init({ homeDir: home });
-  for (const name of ['code']) {
-    cpSync(join(SHIPPED, name), join(root, 'plugins', name), { recursive: true });
-  }
+  installShippedPlugin(root, 'code');
   const superworker = open(root, { homeDir: home });
   return Object.assign(superworker, { root, home });
 }
