@@ -90,7 +90,6 @@ export const en: Readonly<Record<WordKey, string>> = {
   'spark.note.aria': 'Note',
   'spark.add': 'Add',
   'spark.detail-level.aria': 'Spark pool detail',
-  'spark.lean.tip': '{state} × {count}',
   'spark.done': 'Done',
   'spark.done.tip': 'Done: this idea was handled outside the pipeline; it is marked done',
   'spark.drop': 'Drop',
@@ -230,6 +229,8 @@ export const en: Readonly<Record<WordKey, string>> = {
   'common.step-up': 'Step up',
   'common.step-down': 'Step down',
   'common.expand-more': 'Show {count} more',
+  /* The detail band's count hover, one sentence for every list page: which state, how many. */
+  'common.count.tip': '{state} × {count}',
   /* The two starter presets' names, said the same way wherever the choice stands: the settings
    * page's row, the panel's preset line, and the tour's choice step. */
   'common.preset.code': 'Software Engineering',
@@ -315,7 +316,6 @@ export const en: Readonly<Record<WordKey, string>> = {
    * foot carries the state word (counting / out of scope / archived) beside the scope and the day.
    * The band's two segments are the shared lean/full pair the list pages open with. */
   'notes.detail-level.aria': 'Instruction detail',
-  'notes.count.tip': '{state} × {count}',
   'notes.launch.pin': 'Record an instruction',
   'notes.scroll.aria': 'User instructions',
   'notes.scope.aria': 'What this sentence governs',
@@ -337,7 +337,6 @@ export const en: Readonly<Record<WordKey, string>> = {
 
   /* ── The issue pool ───────────────────────────────────────────────────────────────────────── */
   'pool.detail-level.aria': 'Issue pool detail',
-  'pool.lean.tip': '{state} × {count}',
   'pool.lean': 'Lean',
   'pool.full': 'All',
   'pool.scroll.aria': 'Issue pool',

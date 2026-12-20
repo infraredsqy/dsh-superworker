@@ -62,13 +62,12 @@ import { useT } from '../seams/locale.ts'
 import { lineHover, lineName } from '../shared/nodes.ts'
 import type { PanelHost } from './notice.tsx'
 import type { Load as LoadOf, Note } from '../shared/outcome.ts'
-import { writeToNote } from '../shared/outcome.ts'
 import { SettingsSection } from './settings.tsx'
 import type { PrefsSource } from '../seams/prefs.ts'
 import { clampConfigWidth, type PluggablePluginId } from '../seams/prefs.ts'
 import { ALL_SCOPE_WORDS, LINE_STATE_WORDS, presetStandingWords } from '../shared/words.ts'
 import { ChevronMark, CollapseCard, Grip, LensControl, PaneFrame, TokenFootprintBar } from '../shared/widgets.tsx'
-import { useWriteLocks, useWriteReadback } from '../shared/write-locks.ts'
+import { useConfigWriteLoop, useNoteLineNotes } from '../shared/config-write-loop.ts'
 
 /** The two project/line scopes, in the order the band offers them. */
 const PROJECT_SCOPES: readonly Exclude<ConfigScope, 'node'>[] = ['project', 'line']
@@ -422,7 +421,8 @@ export interface ConfigLoadsAndWrite {
  * The config page's two loads and its locked writes, lifted whole out of the pane body so the
  * read → write → read-back road stands as one function, callable without the component: the
  * project page's load, the picked line's load, the note-line bookkeeping both share, and the writes
- * that lock, write, arm their read-back through {@link useWriteReadback} and re-read on landing.
+ * that lock, write, arm their read-back through the shared loop (`config-write-loop.ts`) and
+ * re-read on landing.
  * The scope and the line come in, so the hook knows which page to read and which lock prefix the
  * pane's pending keys wear.
  */
@@ -442,10 +442,10 @@ export function useConfigLoadsWithWrite(options: {
   readonly onNote: React.Dispatch<React.SetStateAction<Note | null>>
 }): ConfigLoadsAndWrite {
   const { port, sessionId, workspaceRoot, initialized, active, scope, line } = options
-  const locks = useWriteLocks()
-  /* The write → read-back → release protocol is the shared one (`write-locks.ts`): this page's
-   * scope keys are the project/line lock prefixes. */
-  const readback = useWriteReadback(locks)
+  const notes = useNoteLineNotes(options.onNote)
+  /* The write → read-back → release protocol is the shared loop (`config-write-loop.ts`): this
+   * page's scope keys are the project/line lock prefixes. */
+  const loop = useConfigWriteLoop(notes)
   const [load, setLoad] = React.useState<Load>({ phase: 'loading' })
   /* The picked line's own reading, beside the wide one: two loads, because the two pages are read
    * for different targets and a refusal of one is not a refusal of the other. The reading carries
@@ -456,56 +456,21 @@ export function useConfigLoadsWithWrite(options: {
   const currentPrefix = configLockPrefix(scope === 'line' ? 'line' : 'project', line)
   const pendingKeys = React.useMemo((): ReadonlySet<string> => {
     const out = new Set<string>()
-    for (const key of locks.pending) {
+    for (const key of loop.pending) {
       if (key.startsWith(currentPrefix)) out.add(key.slice(currentPrefix.length))
     }
     return out
-  }, [locks.pending, currentPrefix])
-  /* This page's own last word on the note line, kept as the exact note object it handed over: a
-   * successful read takes back only what this page said, and only while the line still holds that
-   * object — a note another pane left in between stays where it is. (The shell's `keep` writes the
-   * same discipline for its own notes.) */
-  const said = React.useRef<{ readonly who: 'read' | 'write'; readonly note: Note } | null>(null)
-  const speak = React.useRef(options.onNote)
-  React.useEffect(() => { speak.current = options.onNote }, [options.onNote])
-  const note = React.useCallback((next: Note | null | ((held: Note | null) => Note | null)): void => {
-    speak.current(next)
-  }, [])
+  }, [loop.pending, currentPrefix])
 
   /* One read body for both targets this page reads — the project's own page and the picked line's
    * page differ only in which door they ask and which load they land in. Reading is skipped while the
-   * pane is hidden (one read costs a tool command), and the note line's bookkeeping is the same on
-   * either: a successful read retracts only the previous failed-read note; the failed-write note is
-   * the write's own business — otherwise every refused write would be wiped away on the spot by the
-   * re-read that follows, and the reader would see nothing. The retraction is the updater form and
-   * clears only while the line still holds this page's own note object. */
-  const readInto = React.useCallback((read: () => Promise<SuperworkerConfigReading>, land: (next: Load) => void, prefix: string, startedAt: number): (() => void) => {
-    let live = true
-    read().then(
-      (reading) => {
-        if (!live) return
-        land({ phase: 'ok', reading })
-        if (reading.ok) {
-          readback.settle(prefix, startedAt)
-          const held = said.current
-          if (held !== null && held.who === 'read') {
-            said.current = null
-            note((onLine) => (onLine === held.note ? null : onLine))
-          }
-        } else {
-          said.current = { who: 'read', note: { kind: 'failure', failure: reading.refusal ?? { code: 'config-unreadable' } } }
-          /* The tool's run failed: why is a code, spelled by the shell when the note line is drawn.
-           * A refusal carrying nothing at all still reads as "the settings could not be read". */
-          note(said.current.note)
-        }
-      },
-      (error: unknown) => {
-        if (!live) return
-        land({ phase: 'failed', failure: failureOf(error) })
-      },
-    )
-    return () => { live = false }
-  }, [note, readback])
+   * pane is hidden (one read costs a tool command), and the note line's bookkeeping is the loop's:
+   * a successful read retracts only the previous failed-read note; the failed-write note is the
+   * write's own business — otherwise every refused write would be wiped away on the spot by the
+   * re-read that follows, and the reader would see nothing. */
+  const readInto = React.useCallback((read: () => Promise<SuperworkerConfigReading>, land: (next: Load) => void, prefix: string): (() => void) =>
+    loop.read(read, land, prefix)
+  , [loop.read])
 
   /* The wide page, read only while this pane is actually visible: one read costs a tool command, and
    * panes nobody is looking at need not spend it. */
@@ -515,9 +480,8 @@ export function useConfigLoadsWithWrite(options: {
       () => port.readConfig(sessionId, workspaceRoot),
       setLoad,
       configLockPrefix('project', null),
-      readback.startedAt(),
     )
-  }, [initialized, active, sessionId, workspaceRoot, scope, port, revision, readInto, readback])
+  }, [initialized, active, sessionId, workspaceRoot, scope, port, revision, readInto])
 
   /* The picked line's page, read only while the line scope is the one in hand — the project page
    * costs one read, and a reader who never opens a line should not pay for its chain. Kept a second
@@ -528,52 +492,27 @@ export function useConfigLoadsWithWrite(options: {
       () => port.readLineConfig(sessionId, workspaceRoot, line),
       (next) => setLineLoad({ line, load: next }),
       configLockPrefix('line', line),
-      readback.startedAt(),
     )
-  }, [initialized, active, sessionId, workspaceRoot, port, scope, line, revision, readInto, readback])
+  }, [initialized, active, sessionId, workspaceRoot, port, scope, line, revision, readInto])
 
   /* One write: the tool's word is final, then read again — what controls show always follows the
      re-read copy. No key filtering: unregistered keys are passed through as well, and when the
-     tool does not recognize one, its refusal lands on the note line. The loop is the shell's own
-     (`writeToNote`); what is this page's is who owns the note and that a re-read follows either
-     way. The two doors share the one note loop: the project rows write the project layer, the line
-     rows write the picked line's layer — a `null` value meaning "take the entry off", a door both
-     layers have. */
-  const afterWrite = React.useCallback((left: Note | null): void => {
-    /* A silent success takes the page's own last word back — and only while the line still
-     * holds it, the same compare the read retraction makes. A word that arrived in the meantime
-     * is someone else's; this write has nothing to say over it. */
-    if (left === null) {
-      const held = said.current
-      said.current = null
-      if (held !== null) note((onLine) => (onLine === held.note ? null : onLine))
-      return
-    }
-    said.current = left.kind === 'failure' ? { who: 'write', note: left } : null
-    note(left)
-  }, [note])
-
+     tool does not recognize one, its refusal lands on the note line. The loop is the shared one
+     (`config-write-loop.ts`); what is this page's is who owns the note and that a re-read follows
+     either way. The two doors share the one note loop: the project rows write the project layer,
+     the line rows write the picked line's layer — a `null` value meaning "take the entry off", a
+     door both layers have. */
   /**
    * One locked write. The lock is taken before the call goes out; a successful answer waits for the
    * post-write read-back, a failure releases at once, and a timeout reports through the same note
    * line without cancelling the write. A late success still bumps the revision so its reading lands.
    */
   const send = React.useCallback((write: () => Promise<Outcome>, lockKeys: readonly string[], target: WriteTarget): void => {
-    let token: number | null = null
-    token = locks.start(lockKeys, () => {
-      if (token !== null) readback.forget(token)
-      afterWrite({ kind: 'failure', failure: { code: 'config-write-failed' } })
+    loop.send(write, lockKeys, {
+      prefix: configLockPrefix(target.scope, target.line),
+      after: () => setRevision((round) => round + 1),
     })
-    if (token === null) return
-    void writeToNote(write, {
-      note: afterWrite,
-      after: (landed) => {
-        if (landed) readback.arm(token, configLockPrefix(target.scope, target.line))
-        else locks.release(token)
-        setRevision((round) => round + 1)
-      },
-    })
-  }, [afterWrite, locks.active, locks.release, locks.start, readback])
+  }, [loop.send])
 
   const writeProject = React.useCallback<Write>((key, next, host): void => {
     send(

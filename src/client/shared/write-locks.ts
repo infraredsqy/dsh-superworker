@@ -9,88 +9,42 @@
 import * as React from 'react'
 import { WRITE_SETTLE_TIMEOUT_MS } from './constants.ts'
 
-/**
- * One write waiting for its confirming read-back, in the one shape both writers share: the scope
- * key the write landed on, and the read generation in force when it succeeded. The settings page's
- * single global surface is the empty prefix; the config page's are its project/line lock prefixes —
- * the protocol reads them the same way.
- */
-export interface ReadbackWait {
-  /** The scope key a confirming read must name. */
-  readonly prefix: string
-  /**
-   * The read generation in force when the write succeeded: a read that began before a newer write
-   * cannot confirm that newer write.
-   */
-  readonly epoch: number
-}
-
 export interface WriteReadback {
   /**
-   * Arm one write's read-back after its success: a new generation begins, and the token — while its
-   * lock still holds — waits on `prefix`.
+   * Arm one write's read-back after its success: the token — while its lock still holds — waits on
+   * the caller's own question, and the first reading whose answer is yes releases the lock. The
+   * question is where a surface states what confirms it: the settings document's next value is the
+   * whole answer for a preference write, a config surface asks whether the read-back that names its
+   * scope has landed. The lock still owns the timeout; the predicate only decides whether the wait
+   * is over.
    */
-  arm(token: number, prefix: string): void
-  /**
-   * Arm one write whose confirming read has no generation to compare — the settings document's
-   * next value is the whole answer, so the wait is a value predicate asked against each new
-   * reading until it holds. The lock still owns the timeout; the predicate only decides whether
-   * the wait is over.
-   */
-  armMatch(token: number, matches: () => boolean): void
-  /** The generation in force now, captured when a read starts. */
-  startedAt(): number
-  /**
-   * A read of `prefix` that started at `startedAt` landed with good values: release every write on
-   * that scope it can confirm.
-   */
-  settle(prefix: string, startedAt: number): void
-  /** Ask every value-matched wait against the reading now in force; release the ones it confirms. */
-  settleMatches(): void
+  arm(token: number, matches: () => boolean): void
+  /** Ask every armed wait its question now; release the ones whose answer is yes. */
+  settle(): void
   /** A write's wait ended without a read (its timeout fired): stop expecting its read-back. */
   forget(token: number): void
 }
 
 /**
  * The write → read-back → release half of the lock protocol, written once for every surface that
- * confirms a write by reading back. A successful write arms its token — on a scope key and a read
- * generation (`arm`), or as a value predicate when the confirming read has no generation to
- * compare (`armMatch`, the settings page's preference writes) — and the confirming read releases
- * the lock: the next successful read of that key that began no later than the write's own
- * generation, or the next reading whose values the predicate holds. A write that timed out stops
- * waiting. The callers contribute only their scope keys or their predicate — the arm, the release
- * rules and the timeout cleanup are this hook's, so the surfaces cannot drift into releasing a
- * lock early or holding it until the timeout.
+ * confirms a write by reading back. A successful write arms its token with the one question whose
+ * yes releases it, and every landed reading asks the armed questions: the answer is the surface's
+ * own predicate, so a config page waits for the read-back that names its scope and a preference
+ * write waits for the document's next value, on one road. A write that timed out stops waiting.
+ * The callers contribute only their questions — the arming guard, the release pass and the timeout
+ * cleanup are this hook's, so the surfaces cannot drift into releasing a lock early or holding it
+ * until the timeout.
  */
 export function useWriteReadback(locks: WriteLocks): WriteReadback {
-  const epoch = React.useRef(0)
-  const waiting = React.useRef(new Map<number, ReadbackWait>())
   const matching = React.useRef(new Map<number, () => boolean>())
 
-  const arm = React.useCallback((token: number, prefix: string): void => {
-    epoch.current += 1
-    /* A write whose lock already timed out registers nothing: the read-back would release a lock
-     * nobody holds, and the late value still lands through the caller's own tick. */
-    if (locks.active(token)) waiting.current.set(token, { prefix, epoch: epoch.current })
-  }, [locks.active])
-
-  const armMatch = React.useCallback((token: number, matches: () => boolean): void => {
-    /* The same guard the generation form keeps: a lock the timeout already released registers no
-     * wait, and the document's next value lands through the caller's own render either way. */
+  const arm = React.useCallback((token: number, matches: () => boolean): void => {
+    /* A lock the timeout already released registers no wait, and the document's next value lands
+     * through the caller's own render either way. */
     if (locks.active(token)) matching.current.set(token, matches)
   }, [locks.active])
 
-  const startedAt = React.useCallback((): number => epoch.current, [])
-
-  const settle = React.useCallback((prefix: string, started: number): void => {
-    for (const [token, wait] of [...waiting.current]) {
-      if (wait.prefix !== prefix || wait.epoch > started) continue
-      waiting.current.delete(token)
-      locks.release(token)
-    }
-  }, [locks.release])
-
-  const settleMatches = React.useCallback((): void => {
+  const settle = React.useCallback((): void => {
     for (const [token, matches] of [...matching.current]) {
       if (!locks.active(token) || !matches()) continue
       matching.current.delete(token)
@@ -99,14 +53,10 @@ export function useWriteReadback(locks: WriteLocks): WriteReadback {
   }, [locks.active, locks.release])
 
   const forget = React.useCallback((token: number): void => {
-    waiting.current.delete(token)
     matching.current.delete(token)
   }, [])
 
-  return React.useMemo(
-    () => ({ arm, armMatch, startedAt, settle, settleMatches, forget }),
-    [arm, armMatch, startedAt, settle, settleMatches, forget],
-  )
+  return React.useMemo(() => ({ arm, settle, forget }), [arm, settle, forget])
 }
 
 export interface WriteLocks {

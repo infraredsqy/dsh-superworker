@@ -16,9 +16,12 @@ import { useT } from '../seams/locale.ts'
 import type { Translate } from '../seams/locale.ts'
 import {
   CAP,
+  CARD_RADIUS,
   CARD_W,
   CARD_H,
+  HOLD_RING,
   LENS_BASES,
+  SETTLE_MS,
   emphasisOf,
   fitView,
   focusView,
@@ -27,6 +30,7 @@ import {
   place,
   rankedOf,
   rubberView,
+  settleAt,
   wireStateOf,
   wirePathThrough,
   zoomAt,
@@ -40,16 +44,11 @@ import type { JumpTarget } from './spark-jump.ts'
 import { cardStatusWord, momentTitle, stampOf } from '../shared/words.ts'
 import { LensControl } from '../shared/widgets.tsx'
 import type { MapStyle } from '../seams/prefs.ts'
-import type { PanelPort } from '../seams/data.ts'
-import type { Note } from '../shared/outcome.ts'
-import type { PanelHost } from './notice.tsx'
+import type { InspectorBundle } from './node-inspector.tsx'
 import { NodeInspector } from './node-inspector.tsx'
 
 /** The ruler used when the viewport cannot be measured: a hidden pane measures 0, and a reading never comes out as 0. */
 const FALLBACK: Size = { w: 1280, h: 720 }
-
-/** How long the page takes to come back from the rubber: quick enough to read as a snap. */
-const SETTLE_MS = 240
 
 /** How far a press may wander before it reads as a drag: under this it is still a press. */
 const PAN_SLOP = 4
@@ -63,37 +62,6 @@ const PAN_SLOP = 4
  * closing exactly rather than a second clock that could drift away from it.
  */
 const HOLD_MS = 780
-
-/**
- * The hold ring's geometry outside the card's outer border box (`CARD_W` × `CARD_H`, corner
- * `--superworker-map-card-radius`). Both halves start at top-center and meet at bottom-center, so
- * SVG `pathLength` advances strictly uniformly by arc length along every edge and corner.
- */
-const CARD_RADIUS = 14
-const HOLD_OUT = 3.5
-const HOLD_PAD = 12
-const HOLD_RING = (() => {
-  const r = CARD_RADIUS + HOLD_OUT
-  const xL = -HOLD_OUT
-  const xR = CARD_W + HOLD_OUT
-  const yT = -HOLD_OUT
-  const yB = CARD_H + HOLD_OUT
-  const xC = CARD_W / 2
-  const xTL = xL + r
-  const xTR = xR - r
-  const yTL = yT + r
-  const yBL = yB - r
-  return {
-    viewBox: `${String(-HOLD_PAD)} ${String(-HOLD_PAD)} ${String(CARD_W + HOLD_PAD * 2)} ${String(CARD_H + HOLD_PAD * 2)}`,
-    left: `${String(-(HOLD_PAD + 1))}px`,
-    top: `${String(-(HOLD_PAD + 1))}px`,
-    width: `${String(CARD_W + HOLD_PAD * 2)}px`,
-    height: `${String(CARD_H + HOLD_PAD * 2)}px`,
-    track: `M ${xC} ${yT} H ${xTR} A ${r} ${r} 0 0 1 ${xR} ${yTL} V ${yBL} A ${r} ${r} 0 0 1 ${xTR} ${yB} H ${xTL} A ${r} ${r} 0 0 1 ${xL} ${yBL} V ${yTL} A ${r} ${r} 0 0 1 ${xTL} ${yT} Z`,
-    right: `M ${xC} ${yT} H ${xTR} A ${r} ${r} 0 0 1 ${xR} ${yTL} V ${yBL} A ${r} ${r} 0 0 1 ${xTR} ${yB} H ${xC}`,
-    leftPath: `M ${xC} ${yT} H ${xTL} A ${r} ${r} 0 0 0 ${xL} ${yTL} V ${yBL} A ${r} ${r} 0 0 0 ${xTL} ${yB} H ${xC}`,
-  }
-})()
 
 /** How far a held finger may wander and still be the same hold: past this it is a drag. */
 const HOLD_SLOP = 8
@@ -126,16 +94,6 @@ const OWN_LAYER = '.superworker-tools, .superworker-lens, .superworker-readout, 
 function onOwnLayer(target: EventTarget | null): boolean {
   const element = target as Element | null
   return element !== null && typeof element.closest === 'function' && element.closest(OWN_LAYER) !== null
-}
-
-/**
- * The curve the page comes back on: an ease-out that runs a few percent past its rest and settles.
- * A cut straight back to the edge reads as the pointer having been let go of; a little overshoot
- * reads as the page having been pulled.
- */
-function settleAt(t: number): number {
-  const left = t - 1
-  return 1 + left * left * (2 * left + 1)
 }
 
 /** What one press on a cell may do: `targetOf` says where it goes, `open` takes it there. */
@@ -183,11 +141,12 @@ export function MapBody(props: {
    */
   readonly focusJump: JumpTarget | null
   readonly nodeConfigs?: ReadonlySet<string> | undefined
-  readonly port?: PanelPort | undefined
-  readonly sessionId?: string | undefined
-  readonly workspaceRoot?: string | undefined
-  readonly host?: PanelHost | undefined
-  readonly onNote?: React.Dispatch<React.SetStateAction<Note | null>> | undefined
+  /**
+   * The inspector slot, declared once by the shell and carried here whole ({@link InspectorBundle}):
+   * what the focused card's inspector needs to read and write this node's overrides. Absent, the
+   * drawing has no inspector — no slot, no control that promises one.
+   */
+  readonly inspector?: InspectorBundle | undefined
 }): React.ReactElement {
   const t = useT()
   const field = React.useRef<HTMLDivElement | null>(null)
@@ -888,7 +847,8 @@ export function MapBody(props: {
    * read at all: the dot tier is the drawing with every word gone, and a plate of text would bring
    * one back. No focused card, no plate. */
   const focusNode = focusId === null || props.project === null ? null : (props.project.nodeById[focusId] ?? null)
-  const canInspect = focusNode !== null && props.port !== undefined && props.sessionId !== undefined && props.sessionId.length > 0 && props.onNote !== undefined
+  const inspector = props.inspector
+  const canInspect = focusNode !== null && inspector !== undefined && inspector.sessionId.length > 0
   const inspectorShown = canInspect && inspectorOpen
   const readoutShown = focusNode !== null && lod !== 'dot' && !inspectorShown
   /* The drawn wires, each saying what its far end is doing: a running target in the running ink,
@@ -1128,18 +1088,14 @@ export function MapBody(props: {
           </button>
         </div>
 
-        {canInspect && focusNode !== null ? (
+        {canInspect && focusNode !== null && inspector !== undefined ? (
           <NodeInspector
-            port={props.port!}
-            sessionId={props.sessionId!}
-            workspaceRoot={props.workspaceRoot ?? ''}
-            host={props.host}
+            {...inspector}
             node={focusNode}
             hasOverride={props.nodeConfigs?.has(focusNode.id) ?? false}
             open={inspectorOpen}
             onToggle={() => setInspectorOpen((value) => !value)}
             onRefresh={props.onRefresh}
-            onNote={props.onNote!}
           />
         ) : null}
 

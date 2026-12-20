@@ -34,9 +34,7 @@ import { MapBody, type NodeGo } from './map.tsx'
 import { HELD_GROUPS, DetailBody } from './detail.tsx'
 import { MilestonesBody } from './milestones.tsx'
 import { BucketMark } from '../shared/marks.tsx'
-import type { PanelPort } from '../seams/data.ts'
-import type { Note } from '../shared/outcome.ts'
-import type { PanelHost } from './notice.tsx'
+import type { InspectorBundle } from './node-inspector.tsx'
 
 /** What each drawing is called, as a key rather than as a word: the control draws it when it draws. */
 const MODE_WORDS: Readonly<Record<NodeMode, WordKey>> = {
@@ -83,11 +81,12 @@ export function BoardPane(props: {
   readonly jump: JumpTarget | null
   readonly nodeConfigs?: ReadonlySet<string> | undefined
   readonly onInspectNode?: ((nodeId: string) => void) | undefined
-  readonly port?: PanelPort | undefined
-  readonly sessionId?: string | undefined
-  readonly workspaceRoot?: string | undefined
-  readonly host?: PanelHost | undefined
-  readonly onNote?: React.Dispatch<React.SetStateAction<Note | null>> | undefined
+  /**
+   * The inspector slot, declared once by the shell and carried to the map whole
+   * ({@link InspectorBundle}): what the map's focused-card inspector needs to read and write this
+   * workspace's node overrides. Absent, the map's drawing has no inspector.
+   */
+  readonly inspector?: InspectorBundle | undefined
 }): React.ReactElement {
   const t = useT()
   const [scope, setScope] = React.useState<string | null>(null)
@@ -214,11 +213,7 @@ export function BoardPane(props: {
         onSpotlight={setSpotlight}
         focusJump={props.jump}
         nodeConfigs={props.nodeConfigs}
-        port={props.port}
-        sessionId={props.sessionId}
-        workspaceRoot={props.workspaceRoot}
-        host={props.host}
-        onNote={props.onNote}
+        inspector={props.inspector}
       />
       {project === null ? null : (
         <MilestonesBody

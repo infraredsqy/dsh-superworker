@@ -21,6 +21,39 @@ import { belongsTo, depthsOf, ownersOf, rankOf } from '../../model/index.ts'
 export const CARD_W = 360
 export const CARD_H = 104
 
+/** The card's corner radius: the box's own rounding, and the hold ring's inner edge. */
+export const CARD_RADIUS = 14
+
+/**
+ * The hold ring's geometry outside the card's outer border box ({@link CARD_W} × {@link CARD_H},
+ * corner {@link CARD_RADIUS}). Both halves start at top-center and meet at bottom-center, so SVG
+ * `pathLength` advances strictly uniformly by arc length along every edge and corner.
+ */
+const HOLD_OUT = 3.5
+const HOLD_PAD = 12
+export const HOLD_RING = (() => {
+  const r = CARD_RADIUS + HOLD_OUT
+  const xL = -HOLD_OUT
+  const xR = CARD_W + HOLD_OUT
+  const yT = -HOLD_OUT
+  const yB = CARD_H + HOLD_OUT
+  const xC = CARD_W / 2
+  const xTL = xL + r
+  const xTR = xR - r
+  const yTL = yT + r
+  const yBL = yB - r
+  return {
+    viewBox: `${String(-HOLD_PAD)} ${String(-HOLD_PAD)} ${String(CARD_W + HOLD_PAD * 2)} ${String(CARD_H + HOLD_PAD * 2)}`,
+    left: `${String(-(HOLD_PAD + 1))}px`,
+    top: `${String(-(HOLD_PAD + 1))}px`,
+    width: `${String(CARD_W + HOLD_PAD * 2)}px`,
+    height: `${String(CARD_H + HOLD_PAD * 2)}px`,
+    track: `M ${xC} ${yT} H ${xTR} A ${r} ${r} 0 0 1 ${xR} ${yTL} V ${yBL} A ${r} ${r} 0 0 1 ${xTR} ${yB} H ${xTL} A ${r} ${r} 0 0 1 ${xL} ${yBL} V ${yTL} A ${r} ${r} 0 0 1 ${xTL} ${yT} Z`,
+    right: `M ${xC} ${yT} H ${xTR} A ${r} ${r} 0 0 1 ${xR} ${yTL} V ${yBL} A ${r} ${r} 0 0 1 ${xTR} ${yB} H ${xC}`,
+    leftPath: `M ${xC} ${yT} H ${xTL} A ${r} ${r} 0 0 0 ${xL} ${yTL} V ${yBL} A ${r} ${r} 0 0 0 ${xTL} ${yB} H ${xC}`,
+  }
+})()
+
 /** The space between two columns, and between two cards of one column. */
 export const COL_GAP = 110
 export const ROW_GAP = 52
@@ -805,6 +838,19 @@ export function rubberView(view: View, size: Size, placement: Placement): View {
     ? box.maxY + rubber(view.ty - box.maxY, reachY)
     : view.ty < box.minY ? box.minY - rubber(box.minY - view.ty, reachY) : view.ty
   return tx === view.tx && ty === view.ty ? view : { s: view.s, tx, ty }
+}
+
+/** How long the page takes to come back from the rubber: quick enough to read as a snap. */
+export const SETTLE_MS = 240
+
+/**
+ * The curve the page comes back on: an ease-out that runs a few percent past its rest and settles.
+ * A cut straight back to the edge reads as the pointer having been let go of; a little overshoot
+ * reads as the page having been pulled.
+ */
+export function settleAt(t: number): number {
+  const left = t - 1
+  return 1 + left * left * (2 * left + 1)
 }
 
 /** The whole drawing, small enough to fit: the overview. */

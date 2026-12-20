@@ -40,6 +40,7 @@ import { OverviewEmptyStage } from './overview-empty.tsx'
 import { OverviewLaunch } from './overview-launch.tsx'
 import { BoardPane } from './board.tsx'
 import type { NodeGo } from './map.tsx'
+import type { InspectorBundle } from './node-inspector.tsx'
 import { ConfigPane } from './config.tsx'
 import { DeleteConfirm } from './delete-confirm.tsx'
 import { UsageNoticeDialog, type PanelHost } from './notice.tsx'
@@ -474,6 +475,17 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
     [project],
   )
 
+  /* The node page's inspector slot, declared here once and carried to the map as one field: the
+   * seat facts the focused card's inspector needs to read and write this workspace's node overrides.
+   * The note hand is the shell's own state setter, born stable; the rest is this render's seat. */
+  const inspector = React.useMemo<InspectorBundle>(() => ({
+    port,
+    sessionId: sessionId ?? '',
+    workspaceRoot,
+    host,
+    onNote: setNote,
+  }), [port, sessionId, workspaceRoot, host])
+
   /* Whether this screen has anything to say. Picking "ungrouped" while this session has a home
    * means that pane has no record under it; none of the five sources listed means this workspace
    * has no such record; listed but none parseable means unreadable. Each is one sentence in place
@@ -666,11 +678,7 @@ export function SuperworkerPanel(props: PanelProps): React.ReactElement {
             jump={jump}
             nodeConfigs={nodeConfigs}
             onInspectNode={openInspectorNode}
-            port={port}
-            sessionId={sessionId ?? ''}
-            workspaceRoot={workspaceRoot}
-            host={host}
-            onNote={setNote}
+            inspector={inspector}
           />
 
           <NotesPane

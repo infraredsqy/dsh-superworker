@@ -168,7 +168,7 @@ export function IssuePool(props: {
       <LeanFullBand
         className="is-register"
         ariaLabel={t('pool.detail-level.aria')}
-        leanTip={t('pool.lean.tip', { state: issueWord(t, 'open'), count: pool.census.open })}
+        leanTip={t('common.count.tip', { state: issueWord(t, 'open'), count: pool.census.open })}
         fullTip={otherStatesWord(t, pool)}
         full={props.showOtherStates}
         onFull={props.onShowOtherStates}

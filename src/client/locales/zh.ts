@@ -108,7 +108,6 @@ export const zh = {
   'spark.note.aria': '备注',
   'spark.add': '添加',
   'spark.detail-level.aria': '灵感池的详略',
-  'spark.lean.tip': '{state} {count} 条',
   'spark.done': '完成',
   'spark.done.tip': '完成：这条灵感已在管线之外处理，标记为已完成',
   'spark.drop': '放弃',
@@ -266,6 +265,8 @@ export const zh = {
   'common.step-up': '加一',
   'common.step-down': '减一',
   'common.expand-more': '展开其余 {count} 条',
+  /* The detail band's count hover, one sentence for every list page: which state, how many. */
+  'common.count.tip': '{state} {count} 条',
   /* The two starter presets' names, said the same way wherever the choice stands: the settings
    * page's row, the panel's preset line, and the tour's choice step. */
   'common.preset.code': '软件工程',
@@ -366,7 +367,6 @@ export const zh = {
    * foot carries the state word (counting / out of scope / archived) beside the scope and the day.
    * The band's two segments are the shared lean/full pair the list pages open with. */
   'notes.detail-level.aria': '指令的详略',
-  'notes.count.tip': '{state} {count} 条',
   'notes.launch.pin': '记一条指令',
   'notes.scroll.aria': '用户指令',
   'notes.scope.aria': '这句话管到哪儿',
@@ -388,7 +388,6 @@ export const zh = {
 
   /* ── The issue pool ───────────────────────────────────────────────────────────────────────── */
   'pool.detail-level.aria': '问题池的详略',
-  'pool.lean.tip': '{state} {count} 条',
   'pool.lean': '精简',
   'pool.full': '完整',
   'pool.scroll.aria': '问题池',

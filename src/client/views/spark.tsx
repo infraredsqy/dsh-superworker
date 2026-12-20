@@ -207,7 +207,7 @@ export function SparkPool(props: {
         <LeanFullBand
           className="is-spark"
           ariaLabel={t('spark.detail-level.aria')}
-          leanTip={t('spark.lean.tip', { state: sparkWord(t, 'open'), count: pool.census.open })}
+          leanTip={t('common.count.tip', { state: sparkWord(t, 'open'), count: pool.census.open })}
           fullTip={closedSparksWord(t, pool.census)}
           full={props.showClosed}
           onFull={props.onShowClosed}

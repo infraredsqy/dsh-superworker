@@ -83,8 +83,8 @@ export function NotesPane(props: {
           {archived === 0 ? null : (
             <LeanFullBand
               ariaLabel={t('notes.detail-level.aria')}
-              leanTip={t('notes.count.tip', { state: t('notes.state.live'), count: live })}
-              fullTip={t('notes.count.tip', { state: t('notes.archived-mark'), count: archived })}
+              leanTip={t('common.count.tip', { state: t('notes.state.live'), count: live })}
+              fullTip={t('common.count.tip', { state: t('notes.archived-mark'), count: archived })}
               full={props.showArchived}
               onFull={props.onShowArchived}
               /* The two readings the band counts are the two buckets the filter separates, so they

@@ -13,11 +13,11 @@ import type { PanelPort } from '../seams/data.ts'
 import { useT } from '../seams/locale.ts'
 import { configPageOf, LOCAL_HOST } from '../shared/config-rows.ts'
 import { configLockKey, configLockPrefix, ModulesSection, Section, type RowWiring, type Write } from '../shared/config-form.tsx'
-import { failureOf, type Outcome } from '../shared/failure.ts'
+import type { Outcome } from '../shared/failure.ts'
 import { nodeHover, nodeName } from '../shared/nodes.ts'
-import { writeToNote, type Load as LoadOf, type Note } from '../shared/outcome.ts'
+import type { Load as LoadOf, Note } from '../shared/outcome.ts'
 import { ChevronMark } from '../shared/widgets.tsx'
-import { useWriteLocks, useWriteReadback } from '../shared/write-locks.ts'
+import { useConfigWriteLoop, useNoteLineNotes } from '../shared/config-write-loop.ts'
 import type { PanelHost } from './notice.tsx'
 
 type Load = LoadOf<SuperworkerConfigReading>
@@ -26,17 +26,26 @@ const EMPTY_DISMISS = (): void => undefined
 const EMPTY_EVENTS = [] as const
 const EMPTY_DISMISSING: ReadonlySet<string> = new Set<string>()
 
-export interface NodeInspectorProps {
+/**
+ * What the map's inspector slot carries, in the one shape the inspector needs to read and write a
+ * node's overrides. The slot is declared once by the shell, carried through the board and the map
+ * as one field, and spread into the inspector here — a new inspector capability takes its input
+ * from this shape instead of a new prop drilled through every layer.
+ */
+export interface InspectorBundle {
   readonly port: PanelPort
   readonly sessionId: string
   readonly workspaceRoot: string
   readonly host?: PanelHost | undefined
+  readonly onNote: React.Dispatch<React.SetStateAction<Note | null>>
+}
+
+export interface NodeInspectorProps extends InspectorBundle {
   readonly node: NodeReading
   readonly hasOverride: boolean
   readonly open: boolean
   readonly onToggle: () => void
   readonly onRefresh: () => void
-  readonly onNote: React.Dispatch<React.SetStateAction<Note | null>>
 }
 
 export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
@@ -44,86 +53,38 @@ export function NodeInspector(props: NodeInspectorProps): React.ReactElement {
   const panelHost: PanelHost = props.host ?? LOCAL_HOST
   const t = useT()
   const readOnly = node.state === 'completed'
-  const locks = useWriteLocks()
-  const readback = useWriteReadback(locks)
+  const notes = useNoteLineNotes(onNote)
+  /* The write → read-back → release protocol is the shared loop (`config-write-loop.ts`): this
+   * surface's scope key is the node's own lock prefix. */
+  const loop = useConfigWriteLoop(notes)
   const [nodeLoad, setNodeLoad] = React.useState<{ readonly nodeId: string; readonly load: Load } | null>(null)
   const [revision, setRevision] = React.useState(0)
 
   const prefix = configLockPrefix('node', node.id)
   const pendingKeys = React.useMemo((): ReadonlySet<string> => {
     const out = new Set<string>()
-    for (const key of locks.pending) {
+    for (const key of loop.pending) {
       if (key.startsWith(prefix)) out.add(key.slice(prefix.length))
     }
     return out
-  }, [locks.pending, prefix])
-
-  const speak = React.useRef(onNote)
-  React.useEffect(() => { speak.current = onNote }, [onNote])
-  const note = React.useCallback((next: Note | null | ((held: Note | null) => Note | null)): void => {
-    speak.current(next)
-  }, [])
-  const said = React.useRef<{ readonly who: 'read' | 'write'; readonly note: Note } | null>(null)
+  }, [loop.pending, prefix])
 
   React.useEffect(() => {
     if (!open || sessionId.length === 0) return undefined
-    let live = true
-    const startedAt = readback.startedAt()
-    port.readNodeConfig(sessionId, workspaceRoot, node.id).then(
-      (reading) => {
-        if (!live) return
-        setNodeLoad({ nodeId: node.id, load: { phase: 'ok', reading } })
-        if (reading.ok) {
-          readback.settle(prefix, startedAt)
-          const held = said.current
-          if (held !== null && held.who === 'read') {
-            said.current = null
-            note((onLine) => (onLine === held.note ? null : onLine))
-          }
-        } else {
-          said.current = { who: 'read', note: { kind: 'failure', failure: reading.refusal ?? { code: 'config-unreadable' } } }
-          note(said.current.note)
-        }
-      },
-      (error: unknown) => {
-        if (!live) return
-        setNodeLoad({ nodeId: node.id, load: { phase: 'failed', failure: failureOf(error) } })
-      },
+    return loop.read(
+      () => port.readNodeConfig(sessionId, workspaceRoot, node.id),
+      (next) => setNodeLoad({ nodeId: node.id, load: next }),
+      prefix,
     )
-    return () => { live = false }
-  }, [open, sessionId, workspaceRoot, node.id, port, revision, prefix, readback, note])
-
-  const afterWrite = React.useCallback((left: Note | null): void => {
-    if (left === null) {
-      const held = said.current
-      said.current = null
-      if (held !== null) note((onLine) => (onLine === held.note ? null : onLine))
-      return
-    }
-    said.current = left.kind === 'failure' ? { who: 'write', note: left } : null
-    note(left)
-  }, [note])
+  }, [open, sessionId, workspaceRoot, node.id, port, revision, prefix, loop.read])
 
   const send = React.useCallback((write: () => Promise<Outcome>, lockKeys: readonly string[]): void => {
-    let token: number | null = null
-    token = locks.start(lockKeys, () => {
-      if (token !== null) readback.forget(token)
-      afterWrite({ kind: 'failure', failure: { code: 'config-write-failed' } })
+    loop.send(write, lockKeys, {
+      prefix,
+      after: () => setRevision((round) => round + 1),
+      landed: onRefresh,
     })
-    if (token === null) return
-    void writeToNote(write, {
-      note: afterWrite,
-      after: (landed) => {
-        if (landed) {
-          readback.arm(token, prefix)
-          onRefresh()
-        } else {
-          locks.release(token)
-        }
-        setRevision((round) => round + 1)
-      },
-    })
-  }, [afterWrite, locks.release, locks.start, onRefresh, prefix, readback])
+  }, [loop.send, onRefresh, prefix])
 
   const writeNode = React.useCallback<Write>((key, value, host): void => {
     if (readOnly) return
