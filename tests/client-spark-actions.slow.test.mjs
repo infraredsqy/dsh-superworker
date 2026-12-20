@@ -24,7 +24,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, withMountedPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { spark, json } from './helpers/record-fixtures.mjs'
 import { press, type } from './helpers/client-interact.mjs'
@@ -73,12 +73,13 @@ const paneRecord = () => ({
   }),
 })
 
-/** Open the spark pane and let it settle. */
-async function sparkPane(options = {}) {
-  const mounted = await mountBuiltPanel({ record: paneRecord(), ...options })
-  const opened = await mounted.openView('pane-spark')
-  assert.notEqual(opened, undefined, 'the spark view is reachable from the row or its menu')
-  return mounted
+/** Open the spark pane and let it settle, the body judging it while the panel is up. */
+async function sparkPane(options = {}, run) {
+  return withMountedPanel({ record: paneRecord(), ...options }, async (mounted) => {
+    const opened = await mounted.openView('pane-spark')
+    assert.notEqual(opened, undefined, 'the spark view is reachable from the row or its menu')
+    await run(mounted)
+  })
 }
 
 const pane = (mounted) => mounted.container.querySelector('#pane-spark')
@@ -100,8 +101,7 @@ async function openedSparkForm(mounted) {
 }
 
 test('the park-one form holds still while its write is in flight, clears and closes when it lands, keeps the words when the pool refuses', { skip: bundleSkip }, async () => {
-  const mounted = await sparkPane()
-  try {
+  await sparkPane({}, async (mounted) => {
     const { corner, title, note, add, cancel } = await openedSparkForm(mounted)
     assert.notEqual(corner, null, 'the spark pane carries the shared corner')
     assert.notEqual(cancel, null, 'the form carries its way back out')
@@ -135,15 +135,11 @@ test('the park-one form holds still while its write is in flight, clears and clo
     await press(mounted, add)
     assert.equal(title.value, 'an idea the pool will refuse', 'a refused write keeps the reader\'s words for revision')
     assert.equal(corner.classList.contains('is-open'), true, 'and the corner stands so the words can be revised')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a parked card wears the done and set-aside hands; a promoted, done or dropped card wears none', { skip: bundleSkip }, async () => {
-  const mounted = await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) })
-  try {
+  await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) }, async (mounted) => {
     const cards = [...pane(mounted).querySelectorAll('.superworker-spark-card')]
     const openCard = cards.find((card) => card.classList.contains('is-open'))
     assert.notEqual(openCard, null, 'the parked idea is on the page')
@@ -169,21 +165,17 @@ test('a parked card wears the done and set-aside hands; a promoted, done or drop
     await press(mounted, hands[1])
     assert.deepEqual(doneCalls, [['render-check-session', '', 's-open']], 'the done press hands the parked idea\'s id to the host')
     assert.deepEqual(dropCalls, [['render-check-session', '', 's-open']], 'the set-aside press hands the parked idea\'s id to the host')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('an association the record can seat is the way over: the board opens on that line with the cell in focus', { skip: bundleSkip }, async () => {
   const opened = []
-  const mounted = await sparkPane({
+  await sparkPane({
     sessionStorageSeed: viewSeed({ closedSparks: true }),
     openSession: (target) => { opened.push(target) },
     /* The seat's own session hook: the roster the press is admitted by — 'session-run' is held. */
     useSessions: (select) => select({ ids: ['session-run'], byId: {} }),
-  })
-  try {
+  }, async (mounted) => {
     const go = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted .superworker-spark-to button')]
       .find((one) => one.textContent === 'n2')
     assert.notEqual(go, undefined, 'the seatable association is a press')
@@ -204,15 +196,11 @@ test('an association the record can seat is the way over: the board opens on tha
     assert.deepEqual(opened, [], 'a lone press on the card already in hand selects nothing new and opens nothing')
     await press(mounted, card)
     assert.deepEqual(opened, ['session-run'], 'the second press of the pair goes to the jumped cell\'s session')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('an association the record cannot seat stays text: no press, no false way over', { skip: bundleSkip }, async () => {
-  const mounted = await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) })
-  try {
+  await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) }, async (mounted) => {
     const ghostRow = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
       .find((row) => row.textContent.includes('an idea whose target is gone'))
     assert.notEqual(ghostRow, undefined, 'the promoted row is on the page')
@@ -220,16 +208,12 @@ test('an association the record cannot seat stays text: no press, no false way o
     assert.notEqual(tail, null)
     assert.equal(tail.querySelector('button'), null, 'the record cannot seat it, so it is not a press')
     assert.match(tail.textContent, /ghost-target/u, 'the record\'s own word stands as it was written')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the pane\'s own switch leads the filter, and the browser tab remembers the answer', { skip: bundleSkip }, async () => {
   const form = fakeSettingsForm({}, { watchCount: true, writeLog: true })
-  const mounted = await sparkPane({ settingsForm: form })
-  try {
+  await sparkPane({ settingsForm: form }, async (mounted) => {
     const segments = [...pane(mounted).querySelectorAll('.superworker-seg .superworker-segbtn')]
     assert.equal(segments.length, 2, 'two levels, both named')
     assert.equal(segments[0].getAttribute('aria-pressed'), 'true', 'the page opens on the parked ideas')
@@ -246,10 +230,7 @@ test('the pane\'s own switch leads the filter, and the browser tab remembers the
     assert.equal(JSON.parse(mounted.window.sessionStorage.getItem(VIEW_MEMORY_KEY)).closedSparks, false,
       'and the switch back is remembered too')
     assert.equal(form.writes.length, 0, 'the filter never writes the settings document')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /**
@@ -269,8 +250,7 @@ const parkedOnlyRecord = () => {
 }
 
 test('no closed history, no band, and no entry row at the top: the pool of parked ideas opens as the grid', { skip: bundleSkip }, async () => {
-  const mounted = await sparkPane({ record: parkedOnlyRecord() })
-  try {
+  await sparkPane({ record: parkedOnlyRecord() }, async (mounted) => {
     const sparkPaneEl = pane(mounted)
     assert.equal(sparkPaneEl.querySelector('.superworker-add'), null, 'the top entry row is gone: the pool is read, not edited from above')
     assert.equal(sparkPaneEl.querySelector('.superworker-band'), null, 'no closed history, no lean/full pair and no census')
@@ -278,10 +258,7 @@ test('no closed history, no band, and no entry row at the top: the pool of parke
     const cards = [...sparkPaneEl.querySelectorAll('.superworker-spark-card')]
     assert.equal(cards.length, 2, 'both parked ideas are on the page')
     assert.equal(sparkPaneEl.querySelector('.superworker-spark-grid.is-single'), null, 'two ideas flow as the grid')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a lone parked idea stands as one centred card, with no band over it', { skip: bundleSkip }, async () => {
@@ -290,19 +267,14 @@ test('a lone parked idea stands as one centred card, with no band over it', { sk
     version: 1,
     sparks: { 's-one': spark({ id: 's-one', title: 'the only parked idea', created_at: '2026-01-10T00:00:00.000Z' }) },
   })
-  const mounted = await sparkPane({ record: lone })
-  try {
+  await sparkPane({ record: lone }, async (mounted) => {
     assert.notEqual(pane(mounted).querySelector('.superworker-spark-grid.is-single'), null, 'one idea is one card, not a stretched grid')
     assert.equal(pane(mounted).querySelector('.superworker-band'), null, 'and no band stands over a pool with no history')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a promotion naming a delivered line lands on the map with that line as the scope: the lens reads a picked line whole', { skip: bundleSkip }, async () => {
-  const mounted = await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) })
-  try {
+  await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) }, async (mounted) => {
     const rows = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
     const pastLine = rows.find((row) => row.textContent.includes('an idea turned into a delivered line'))
     const go = pastLine?.querySelector('.superworker-spark-to button')
@@ -316,15 +288,11 @@ test('a promotion naming a delivered line lands on the map with that line as the
     assert.deepEqual(drawn, ['n3'], 'the delivered line is the scope: its own cell is the drawing')
     assert.ok(mounted.container.querySelector('#pane-nodes #map-lens').textContent.includes('the delivered line'),
       'the pill names the line the ask landed on')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a promotion naming a delivered cell lands on the map the same road, its line the scope and the cell in focus', { skip: bundleSkip }, async () => {
-  const mounted = await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) })
-  try {
+  await sparkPane({ sessionStorageSeed: viewSeed({ closedSparks: true }) }, async (mounted) => {
     const rows = [...pane(mounted).querySelectorAll('.superworker-spark-card.is-promoted')]
     const pastCell = rows.find((row) => row.textContent.includes('an idea turned into a delivered cell'))
     const go = pastCell?.querySelector('.superworker-spark-to button')
@@ -336,8 +304,5 @@ test('a promotion naming a delivered cell lands on the map the same road, its li
     const drawn = [...mounted.container.querySelectorAll('#pane-nodes .superworker-mnode[data-id]')]
       .map((card) => card.getAttribute('data-id'))
     assert.deepEqual(drawn, ['n3'], 'its line\'s scope, drawn whole')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })

@@ -15,7 +15,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, openBoardPane } from './helpers/client-shell.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 
 /**
@@ -52,17 +52,6 @@ const record = () => ({
   }),
   '.superworker/issues/issues.json': json({ issues: {} }),
 })
-
-/** Open the node page on its map. */
-async function boardMap(record) {
-  const mounted = await mountBuiltPanel({ record })
-  const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
-  assert.notEqual(tab, undefined, 'the board tab is not in the tab strip')
-  await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
-  assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'the board opens on the map')
-  return mounted
-}
 
 /** The ids of the cards wearing the ink, sorted. */
 const litIds = (container) => [...container.querySelectorAll('#pane-nodes .superworker-mnode.is-lit[data-id]')]
@@ -101,8 +90,7 @@ const keyboard = async (mounted, element, kind) => {
 }
 
 test('an unclaimed, undelivered cell wears the adrift class — and nothing else does', { skip: bundleSkip }, async () => {
-  const mounted = await boardMap(record())
-  try {
+  await openBoardPane({ record: record(), mode: 'map' }, async (mounted) => {
     const wears = (id) => mounted.container.querySelector(`#pane-nodes .superworker-mnode[data-id="${id}"]`).classList.contains('is-unassigned')
     assert.ok(wears('freeTodo'), 'no line colors it in, none holds it, not delivered: the frame says adrift')
     assert.ok(!wears('ownedTodo') && !wears('partner'), 'a line colors these in')
@@ -111,15 +99,11 @@ test('an unclaimed, undelivered cell wears the adrift class — and nothing else
      * waits for the all view rather than taking a card of the page's own. */
     assert.equal(mounted.container.querySelector('#pane-nodes .superworker-mnode[data-id="doneFree"]'), null,
       'a delivered adrift cell is not on the recent page at all')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('pointing at a card\'s line tag holds the spotlight on that line; leaving, blurring, and the source tag leave the page alone', { skip: bundleSkip }, async () => {
-  const mounted = await boardMap(record())
-  try {
+  await openBoardPane({ record: record(), mode: 'map' }, async (mounted) => {
     assert.deepEqual(litIds(mounted.container), ['heldNext', 'heldTodo'],
       'at rest the ink is the head and its first follower')
 
@@ -146,15 +130,11 @@ test('pointing at a card\'s line tag holds the spotlight on that line; leaving, 
     await hover(mounted, sourceTag)
     assert.deepEqual(litIds(mounted.container), ['heldNext', 'heldTodo'], 'a source tag is a reading, not a pointing hand')
     await unhover(mounted, sourceTag)
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a pointer\'s press is not the keyboard\'s travel: a click focus holds no spotlight, and the press hands the pointing back', { skip: bundleSkip }, async () => {
-  const mounted = await boardMap(record())
-  try {
+  await openBoardPane({ record: record(), mode: 'map' }, async (mounted) => {
     const taggedCard = mounted.container.querySelector('#pane-nodes .superworker-mnode[data-id="ownedTodo"]')
     assert.deepEqual(litIds(mounted.container), ['heldNext', 'heldTodo'], 'at rest the ink is the head and its first follower')
 
@@ -188,8 +168,5 @@ test('a pointer\'s press is not the keyboard\'s travel: a click focus holds no s
     await mounted.settle()
     assert.deepEqual(litIds(mounted.container), ['freeTodo', 'ownedTodo', 'partner'],
       'the press takes the pointing back: the pressed card and its followers stand in ink')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })

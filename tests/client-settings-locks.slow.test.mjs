@@ -6,10 +6,10 @@
  */
 import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, loadSpecOnly } from './helpers/client-shell.mjs'
+import { bundleSkip, mountSettingsSection } from './helpers/client-shell.mjs'
+import { fakeGlobalConfigPort } from './helpers/dsh-standins.mjs'
 import { createLocalePort } from '../src/client/seams/locale.ts'
 
-const page = bundleSkip === false ? await loadSpecOnly() : null
 const t = createLocalePort().getSnapshot().t
 const READY_PREFS = {
   pinned: ['overview', 'nodes', 'issue'],
@@ -47,36 +47,6 @@ function deferredSource() {
   }
 }
 
-async function mountSettings({ source, port }) {
-  const { client, window } = page
-  const React = await import('react')
-  const { createRoot } = await import('react-dom/client')
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  const act = React.act
-  const holder = window.document.createElement('div')
-  window.document.body.appendChild(holder)
-  const root = createRoot(holder)
-  await act(async () => {
-    root.render(React.createElement(client.SettingsSection, { source, port }))
-  })
-  const settle = async () => {
-    for (let round = 0; round < 5; round += 1) {
-      await act(async () => { await Promise.resolve() })
-    }
-  }
-  await settle()
-  return {
-    holder,
-    window,
-    act,
-    settle,
-    async unmount() {
-      await act(async () => { root.unmount() })
-      holder.remove()
-    },
-  }
-}
-
 const moduleOf = (holder, id) => holder.querySelector(`.superworker-settings-mod[data-module="${id}"]`)
 const switchOf = (holder, id) => moduleOf(holder, id)?.querySelector('.superworker-settings-switch')
 const pluginIds = ['instruction', 'spark', 'review', 'issue', 'test-audit', 'file-split']
@@ -93,7 +63,7 @@ async function expandGroups(holder, act, settle, ids = ['interop', 'general', 'c
 
 test('a list-valued field locks its whole tree, another field stays independent, and focus stays put', { skip: bundleSkip }, async () => {
   const deferred = deferredSource()
-  const mounted = await mountSettings({ source: deferred.source })
+  const mounted = await mountSettingsSection({ source: deferred.source })
   try {
     const { holder, act, window } = mounted
     await expandGroups(holder, act, mounted.settle)
@@ -165,7 +135,7 @@ test('a list-valued field locks its whole tree, another field stays independent,
 
 test('requireExplicitModel carries its own pending lock and stays visible but disabled while the door is off', { skip: bundleSkip }, async () => {
   const deferred = deferredSource()
-  const mounted = await mountSettings({ source: deferred.source })
+  const mounted = await mountSettingsSection({ source: deferred.source })
   try {
     const { holder, act } = mounted
     await expandGroups(holder, act, mounted.settle, ['interop'])
@@ -205,16 +175,8 @@ test('requireExplicitModel carries its own pending lock and stays visible but di
 })
 
 test('a machine key unlocks only after the read-back, not when the write resolves', { skip: bundleSkip }, async () => {
-  const { client, window } = page
-  const React = await import('react')
-  const { createRoot } = await import('react-dom/client')
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  const act = React.act
-
-  let readCalls = 0
   let releaseRead
   let releaseWrite
-  const writes = []
   const reading = {
     workspaceRoot: '',
     ok: true,
@@ -227,38 +189,17 @@ test('a machine key unlocks only after the read-back, not when the write resolve
       starter_preset: { value: 'general', layer: 'global' },
     },
   }
-  const port = {
-    source: 'remote',
-    readGlobalConfig() {
-      readCalls += 1
-      if (readCalls === 1) return Promise.resolve(reading)
-      return new Promise((resolve) => { releaseRead = resolve })
-    },
-    setGlobalConfig(_session, _root, key, value) {
-      writes.push([key, value])
-      return new Promise((resolve) => { releaseWrite = resolve })
-    },
-    unsetGlobalConfig: async () => ({ ok: true, text: '' }),
-    applyGlobalPreset: async () => ({ ok: true, text: '' }),
-    resetGlobalConfig: async () => ({ ok: true, text: '' }),
-  }
-
-  const source = deferredSource()
-  const holder = window.document.createElement('div')
-  window.document.body.appendChild(holder)
-  const root = createRoot(holder)
-  await act(async () => {
-    root.render(React.createElement(client.SettingsSection, { source: source.source, port }))
+  const port = fakeGlobalConfigPort(reading, {
+    /* The first reading is in hand; the read-back a write asks for is still out until the case serves it. */
+    onRead: (count) => (count === 1 ? reading : new Promise((resolve) => { releaseRead = resolve })),
+    /* The write is a real round trip: it stands pending until the case answers it. */
+    onWrite: { set: () => new Promise((resolve) => { releaseWrite = resolve }) },
   })
-  const settle = async () => {
-    for (let round = 0; round < 5; round += 1) {
-      await act(async () => { await Promise.resolve() })
-    }
-  }
-  await settle()
+  const mounted = await mountSettingsSection({ source: deferredSource().source, port })
   try {
-    assert.equal(readCalls, 1, 'the first reading is in hand')
-    await expandGroups(holder, act, settle, ['code'])
+    const { holder, act } = mounted
+    assert.equal(port.reads(), 1, 'the first reading is in hand')
+    await expandGroups(holder, act, mounted.settle, ['code'])
     const code = switchOf(holder, 'code')
     assert.notEqual(code, null)
 
@@ -267,8 +208,8 @@ test('a machine key unlocks only after the read-back, not when the write resolve
       code.click()
       code.click()
     })
-    await settle()
-    assert.deepEqual(writes, [['code', 'off']], 'two presses in one frame issue one machine write')
+    await mounted.settle()
+    assert.deepEqual(port.writes, [['set', 'code', 'off']], 'two presses in one frame issue one machine write')
     assert.equal(code.disabled, false, 'pending keeps focus')
     assert.equal(code.getAttribute('aria-disabled'), 'true')
 
@@ -276,8 +217,8 @@ test('a machine key unlocks only after the read-back, not when the write resolve
       releaseWrite({ ok: true, text: '' })
       await Promise.resolve()
     })
-    await settle()
-    assert.equal(readCalls, 2, 'a successful write asks for its read-back')
+    await mounted.settle()
+    assert.equal(port.reads(), 2, 'a successful write asks for its read-back')
     assert.equal(switchOf(holder, 'code').getAttribute('aria-disabled'), 'true',
       'the lock stands while the read-back is still out')
     assert.equal(switchOf(holder, 'code').getAttribute('aria-checked'), 'true',
@@ -288,18 +229,17 @@ test('a machine key unlocks only after the read-back, not when the write resolve
       releaseRead(updated)
       await Promise.resolve()
     })
-    await settle()
+    await mounted.settle()
     assert.equal(switchOf(holder, 'code').getAttribute('aria-checked'), 'false', 'the read-back paints the confirmed value')
     assert.equal(switchOf(holder, 'code').getAttribute('aria-disabled'), null, 'the read-back releases the lock')
   } finally {
-    await act(async () => { root.unmount() })
-    holder.remove()
+    await mounted.unmount()
   }
 })
 
 test('a write that does not settle releases after five seconds, and a late confirmation still paints the value', { skip: bundleSkip }, async () => {
   const deferred = deferredSource()
-  const mounted = await mountSettings({ source: deferred.source })
+  const mounted = await mountSettingsSection({ source: deferred.source })
   const { holder, act, window } = mounted
   await expandGroups(holder, act, mounted.settle, ['interop'])
   const sw = switchOf(holder, 'interop')
@@ -321,7 +261,7 @@ test('a write that does not settle releases after five seconds, and a late confi
     assert.equal(sw.getAttribute('aria-checked'), 'true', 'the displayed value stays at the last confirmed one')
     assert.equal(sw.disabled, false, 'the timeout does not disable the control')
     assert.ok([...holder.querySelectorAll('.superworker-settings-msg')]
-      .some((node) => node.textContent === clientFailureWord()), 'the timeout uses the settings page existing failure line')
+      .some((node) => node.textContent === clientFailureWord(mounted.client)), 'the timeout uses the settings page existing failure line')
     assert.equal(deferred.writes.length, 1, 'the underlying write is not cancelled')
 
     const write = deferred.writes[0]
@@ -339,8 +279,6 @@ test('a write that does not settle releases after five seconds, and a late confi
 })
 
 test('a refused machine write releases at once and keeps the old confirmed value', { skip: bundleSkip }, async () => {
-  let readCalls = 0
-  const writes = []
   const reading = {
     workspaceRoot: '',
     ok: true,
@@ -352,33 +290,22 @@ test('a refused machine write releases at once and keeps the old confirmed value
       starter_preset: { value: 'general', layer: 'global' },
     },
   }
-  const port = {
-    source: 'remote',
-    readGlobalConfig() {
-      readCalls += 1
-      if (readCalls === 1) return Promise.resolve(reading)
-      return new Promise(() => undefined)
-    },
-    async setGlobalConfig(_session, _root, key, value) {
-      writes.push([key, value])
-      return { ok: false, code: 'tool-refused', detail: 'no' }
-    },
-    unsetGlobalConfig: async () => ({ ok: true, text: '' }),
-    applyGlobalPreset: async () => ({ ok: true, text: '' }),
-    resetGlobalConfig: async () => ({ ok: true, text: '' }),
-  }
-  const mounted = await mountSettings({ source: deferredSource().source, port })
+  const port = fakeGlobalConfigPort(reading, {
+    onRead: (count) => (count === 1 ? reading : new Promise(() => undefined)),
+    onWrite: { set: async () => ({ ok: false, code: 'tool-refused', detail: 'no' }) },
+  })
+  const mounted = await mountSettingsSection({ source: deferredSource().source, port })
   try {
     await expandGroups(mounted.holder, mounted.act, mounted.settle, ['code'])
     const sw = switchOf(mounted.holder, 'code')
     assert.notEqual(sw, null)
     await mounted.act(async () => { sw.click() })
     await mounted.settle()
-    assert.deepEqual(writes, [['code', 'off']])
+    assert.deepEqual(port.writes, [['set', 'code', 'off']])
     assert.equal(sw.getAttribute('aria-disabled'), null, 'a failed write releases the lock immediately')
     assert.equal(sw.getAttribute('aria-checked'), 'true', 'the displayed value remains the last confirmed one')
     assert.equal(sw.disabled, false)
-    const expected = page.client.failureWord(t, { code: 'tool-refused', detail: 'no' })
+    const expected = mounted.client.failureWord(t, { code: 'tool-refused', detail: 'no' })
     assert.ok([...mounted.holder.querySelectorAll('.superworker-settings-msg')]
       .some((node) => node.textContent === expected), 'the existing failure line names the refusal')
   } finally {
@@ -386,6 +313,6 @@ test('a refused machine write releases at once and keeps the old confirmed value
   }
 })
 
-function clientFailureWord() {
-  return page.client.failureWord(t, { code: 'settings-refused' })
+function clientFailureWord(client) {
+  return client.failureWord(t, { code: 'settings-refused' })
 }

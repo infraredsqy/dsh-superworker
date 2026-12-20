@@ -20,6 +20,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { JSDOM } from 'jsdom'
+import assert from 'node:assert/strict'
 import { fakeSettingsForm, fakeSlotRoster } from './dsh-standins.mjs'
 import { fakeWorkspaceFiles } from './workspace-files-port.mjs'
 
@@ -88,6 +89,74 @@ export async function loadSpecOnly() {
   const loaded = await specOf(window)
   const React = await import('react')
   return { client: clientOf(loaded, React), window }
+}
+
+/**
+ * The settings page's own mount, one copy for the files that judge it: the spec-only boot goes up,
+ * `SettingsSection` renders into one holder of that page over the source and port the case brings,
+ * the act loop drains what the first render started, and `unmount` takes the holder back off. The
+ * settings files used to keep a hand-rolled copy of this scaffold apiece; the differences were
+ * their options, so the options are all that is left at the caller. The page comes from
+ * `loadSpecOnly`, so every case brings its own page and nothing a case touches outlives its
+ * `unmount`; what comes back carries `client` too, so a case reading a word off the plugin's own
+ * unit (`failureWord`) need not boot a second time.
+ */
+export async function mountSettingsSection({ source, port } = {}) {
+  const { client, window } = await loadSpecOnly()
+  const React = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const act = React.act
+  const holder = window.document.createElement('div')
+  window.document.body.appendChild(holder)
+  const root = createRoot(holder)
+  await act(async () => {
+    root.render(React.createElement(client.SettingsSection, { source, port }))
+  })
+  const settle = async () => {
+    for (let round = 0; round < 5; round += 1) {
+      await act(async () => { await Promise.resolve() })
+    }
+  }
+  await settle()
+  return {
+    holder,
+    window,
+    act,
+    settle,
+    client,
+    source,
+    port,
+    async unmount() {
+      await act(async () => { root.unmount() })
+      holder.remove()
+    },
+  }
+}
+
+/**
+ * The bare foreign-host page the standalone artifact is judged in: a plain jsdom window with no
+ * DSH anywhere and `runScripts: 'outside-only'`, so `window.eval` is on — the artifact is a classic
+ * script, and this is how a page consumes it. `console.error` is captured while the body runs
+ * (every error is a failure) and restored in the `finally` beside closing the page, so a red body
+ * can leave neither the capture behind nor the page open.
+ */
+export async function withStandalonePage(run) {
+  const consoleErrors = []
+  const realError = console.error
+  console.error = (...args) => { consoleErrors.push(args.map(String).join(' ')); realError(...args) }
+  const window = new JSDOM('<!doctype html><html><head></head><body><div id="host-root"></div></body></html>', {
+    url: 'http://127.0.0.1/',
+    pretendToBeVisual: true,
+    runScripts: 'outside-only',
+  }).window
+  try {
+    await run(window)
+    assert.deepEqual(consoleErrors, [], 'there is an error in the console')
+  } finally {
+    console.error = realError
+    window.close()
+  }
 }
 
 /**
@@ -370,4 +439,56 @@ export async function mountBuiltPanel({ record, workspaceRoot = 'C:\\workspace-f
       return control
     },
   }
+}
+
+/**
+ * Run one case body over a mounted panel, and always put the panel down: the mount goes up, the
+ * body runs, `unmount` runs whether the body passed or went red, and the empty-console reading is
+ * taken at the very end — the two lines every case used to restate at its own tail.
+ *
+ * The point is the red path: an assertion that failed mid-body used to leave the panel mounted, and
+ * a panel holding a watch stream or the stopwatch interval kept the runner open — one red case
+ * degraded into a hung file. Here the `finally` is the wrapper's own, so the body cannot forget it.
+ *
+ * @param options - the `mountBuiltPanel` arguments, verbatim.
+ * @param run - the case body, handed the mounted panel.
+ */
+export async function withMountedPanel(options, run) {
+  const mounted = await mountBuiltPanel(options)
+  try {
+    await run(mounted)
+  } finally {
+    await mounted.unmount()
+  }
+  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+}
+
+/**
+ * The board's own opener, one copy for the files that measure the node page: the mount goes up
+ * through `withMountedPanel`, the `pane-nodes` view opens the way the reader opens it (the row, the
+ * menu, wherever it stands — `openView`'s own road), and the page settles before the body judges.
+ *
+ * `mode` is the optional sub-mode the board opens on: `'map'` holds the board to the map drawing,
+ * `'milestones'` presses the achievements drawing once the board is up. `before` runs after the
+ * mount but before the pane opens — the one case that lays a box down while the drawing is not yet
+ * measuring itself needs it.
+ *
+ * @param options - `record` and every other `mountBuiltPanel` argument, plus `mode` and `before`.
+ * @param run - the case body, handed the mounted panel with the board pane open.
+ */
+export function openBoardPane({ record, mode, before, ...extra }, run) {
+  return withMountedPanel({ record, ...extra }, async (mounted) => {
+    if (before !== undefined) await before(mounted)
+    const control = await mounted.openView('pane-nodes')
+    assert.notEqual(control, undefined, 'the board pane did not open')
+    if (mode === 'map') {
+      assert.equal(mounted.container.querySelector('#node-mode-map')?.getAttribute('aria-pressed'), 'true', 'the board opens on the map')
+    } else if (mode === 'milestones') {
+      const stop = mounted.container.querySelector('#node-mode-milestones')
+      assert.notEqual(stop, null, 'the achievements drawing is one of the board\u2019s three stops')
+      await mounted.act(async () => { stop.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
+      await mounted.settle()
+    }
+    await run(mounted)
+  })
 }

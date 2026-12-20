@@ -12,7 +12,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, openBoardPane } from './helpers/client-shell.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { press } from './helpers/client-interact.mjs'
 import { until } from './helpers/wait.mjs'
@@ -39,19 +39,6 @@ const sessionsOf = (ids) => (select) => select({
   byId: Object.fromEntries(ids.map((id) => [id, { id, retainedBy: { mainView: 1 } }])),
 })
 
-/** Open the node page on its map with a gateway that records every session it is sent to. */
-async function boardMap(openSessions = []) {
-  const mounted = await mountBuiltPanel({
-    record: record(),
-    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
-    openSession: (target) => { openSessions.push(target) },
-  })
-  const control = await mounted.openView('pane-nodes')
-  assert.notEqual(control, undefined, 'the board pane did not open')
-  assert.equal(mounted.container.querySelector('#node-mode-map').getAttribute('aria-pressed'), 'true', 'the board opens on the map')
-  return mounted
-}
-
 const cards = (container) => [...container.querySelectorAll('#pane-nodes .superworker-mnode[data-id]')]
 const cardOf = (container, id) => container.querySelector(`#pane-nodes .superworker-mnode[data-id="${id}"]`)
 /** The card the page is reading: the one whose frame carries the press's outline. */
@@ -61,8 +48,12 @@ const fieldOf = (container) => container.querySelector('#pane-nodes .superworker
 
 test('one press selects a card and names it in the readout; a press on the selected card answers nothing', { skip: bundleSkip }, async () => {
   const opened = []
-  const mounted = await boardMap(opened)
-  try {
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
     const first = selectedId(mounted.container)
     assert.notEqual(first, null, 'the pane opens on a card: the triage puts one in the reader\'s hand')
     const card = cardOf(mounted.container, first)
@@ -88,16 +79,17 @@ test('one press selects a card and names it in the readout; a press on the selec
     assert.equal(readoutTitle(mounted.container), cardOf(mounted.container, second).querySelector('.superworker-mtitle')?.textContent,
       'the readout names the card now selected')
     assert.deepEqual(opened, [], 'selecting a card is not opening its session')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the keyboard has no pair and no hold, so one activation on the card in hand goes to its session', { skip: bundleSkip }, async () => {
   const opened = []
-  const mounted = await boardMap(opened)
-  try {
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
     const first = selectedId(mounted.container)
     const other = first === 'n2' ? 'n1' : 'n2'
     /* A keyboard's activation is the engine's own click with no pointer behind it: `detail` counts
@@ -118,16 +110,17 @@ test('the keyboard has no pair and no hold, so one activation on the card in han
     await activate(cardOf(mounted.container, other))
     assert.deepEqual(opened, [`s-${other === 'n1' ? 'one' : other === 'n2' ? 'two' : 'three'}`],
       'the card already in hand answers the keyboard with its session')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a press on the ground lets the card go: nothing stays selected, and the camera is not moved', { skip: bundleSkip }, async () => {
   const opened = []
-  const mounted = await boardMap(opened)
-  try {
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
     const before = selectedId(mounted.container)
     assert.notEqual(before, null, 'a card is in hand to let go of')
     const canvas = mounted.container.querySelector('#pane-nodes .superworker-canvas')
@@ -141,16 +134,17 @@ test('a press on the ground lets the card go: nothing stays selected, and the ca
       'no card in hand, no readout')
     assert.equal(canvas.getAttribute('style'), camera, 'letting go of a card is not asking for the overview: the camera stood still')
     assert.deepEqual(opened, [], 'a press on the ground opens no session')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a double press on a card goes to its session, whether or not the page was already reading it', { skip: bundleSkip }, async () => {
   const opened = []
-  const mounted = await boardMap(opened)
-  try {
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
     const first = selectedId(mounted.container)
     const other = first === 'n1' ? 'n2' : 'n1'
     const card = cardOf(mounted.container, other)
@@ -159,16 +153,17 @@ test('a double press on a card goes to its session, whether or not the page was 
     assert.equal(selectedId(mounted.container), other, 'the pair leaves the card it pressed in hand')
     assert.deepEqual(opened, [`s-${other === 'n1' ? 'one' : other === 'n2' ? 'two' : 'three'}`],
       'the pair goes to that card\'s session, and to nothing else')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the pair counts where the press landed, even after the camera moved the card away', { skip: bundleSkip }, async () => {
   const opened = []
-  const mounted = await boardMap(opened)
-  try {
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
     const first = selectedId(mounted.container)
     const other = first === 'n1' ? 'n2' : 'n1'
     const card = cardOf(mounted.container, other)
@@ -181,16 +176,17 @@ test('the pair counts where the press landed, even after the camera moved the ca
     assert.equal(selectedId(mounted.container), other, 'the second half leaves the card in hand')
     assert.deepEqual(opened, [`s-${other === 'n1' ? 'one' : other === 'n2' ? 'two' : 'three'}`],
       'the press that lands where the card used to stand is still the pair')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a press held on a card closes its ring and takes that card\'s session; letting go early takes the session away with the ring', { skip: bundleSkip }, async () => {
   const opened = []
-  const mounted = await boardMap(opened)
-  try {
+  await openBoardPane({
+    record: record(),
+    useSessions: sessionsOf(['s-one', 's-two', 's-three']),
+    openSession: (target) => { opened.push(target) },
+    mode: 'map',
+  }, async (mounted) => {
     const first = selectedId(mounted.container)
     const other = first === 'n1' ? 'n3' : 'n1'
     const card = cardOf(mounted.container, other)
@@ -226,8 +222,5 @@ test('a press held on a card closes its ring and takes that card\'s session; let
     assert.equal(card.classList.contains('is-held'), false, 'the ring has run its turn')
     assert.deepEqual(opened, [`s-${other === 'n1' ? 'one' : other === 'n2' ? 'two' : 'three'}`],
       'the hold ran out and took that card\'s session')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })

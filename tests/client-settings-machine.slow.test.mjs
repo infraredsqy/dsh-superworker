@@ -7,15 +7,11 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, loadSpecOnly } from './helpers/client-shell.mjs'
+import { bundleSkip, loadSpecOnly, mountSettingsSection } from './helpers/client-shell.mjs'
+import { fakeGlobalConfigPort } from './helpers/dsh-standins.mjs'
 import { createLocalePort } from '../src/client/seams/locale.ts'
 
 const t = createLocalePort().getSnapshot().t
-
-/* One cold boot for the whole file: the page's globals, the loaded spec and the factory go up once
- * here, and every case below mounts its own holder on this same page — a case brings only its own
- * port and reading, and unmounts before it judges. Nothing a case touches outlives its unmount. */
-const page = bundleSkip === false ? await loadSpecOnly() : null
 
 const globalLayer = 'global'
 const wide = { layers: ['project', 'global'] }
@@ -84,71 +80,15 @@ function fakeSource() {
   }
 }
 
-async function openSection({ over = {} } = {}) {
-  const { client, window } = page
-  const React = await import('react')
-  const { createRoot } = await import('react-dom/client')
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  const act = React.act
-
-  const reading = machineReading(over)
-  const writes = []
-  let reads = 0
-  const port = {
-    source: 'remote',
-    async readGlobalConfig() {
-      reads += 1
-      return reading
-    },
-    async setGlobalConfig(_session, _root, key, value) {
-      writes.push(['set', key, value])
-      if (reading.entries[key] !== undefined) reading.entries[key] = { ...reading.entries[key], value, layer: 'global' }
-      return { ok: true, text: '' }
-    },
-    async unsetGlobalConfig(_session, _root, key) {
-      writes.push(['unset', key])
-      if (reading.entries[key] !== undefined) reading.entries[key] = { ...reading.entries[key], value: 'off', layer: 'default' }
-      return { ok: true, text: '' }
-    },
-    async applyGlobalPreset(_session, _root, preset) {
-      writes.push(['applyPreset', preset])
-      return { ok: true, text: '' }
-    },
-    async resetGlobalConfig() {
-      writes.push(['resetAll'])
-      return { ok: true, text: '' }
-    },
-  }
-
-  const source = fakeSource()
-  const holder = window.document.createElement('div')
-  window.document.body.appendChild(holder)
-  const root = createRoot(holder)
-  await act(async () => {
-    root.render(React.createElement(client.SettingsSection, { source, port }))
+/** The settings page over the machine's reading: the mount goes up through the shared helper, and
+ * what a case judges is the port's journal and read count, under the names the cases have always
+ * used. `presetMode` is the landed answer's own preset word — `null` is the custom pill. */
+async function openSection({ over = {}, presetMode = null } = {}) {
+  const mounted = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(machineReading(over, presetMode)),
   })
-  for (let round = 0; round < 3; round += 1) {
-    await act(async () => { await Promise.resolve() })
-  }
-
-  return {
-    window,
-    act,
-    holder,
-    source,
-    writes,
-    reads: () => reads,
-    consoleErrors: [],
-    settle: async () => {
-      for (let round = 0; round < 3; round += 1) {
-        await act(async () => { await Promise.resolve() })
-      }
-    },
-    unmount: async () => {
-      await act(async () => { root.unmount() })
-      holder.remove()
-    },
-  }
+  return { ...mounted, writes: mounted.port.writes, reads: mounted.port.reads }
 }
 
 const moduleOf = (holder, id) => holder.querySelector(`.superworker-settings-mod[data-module="${id}"]`)
@@ -244,92 +184,41 @@ test('mode bar switches directly without confirmation on a fresh machine with no
       worktree_mode: { value: 'off', layer: 'default', options: ['off', 'fork', 'reuse'], ...wide },
       starter_preset: { value: 'general', layer: 'default', ...wide },
     },
+    presetMode: 'general',
   })
-  await mounted.unmount()
-
-  const { client, window } = page
-  const React = await import('react')
-  const { createRoot } = await import('react-dom/client')
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  const act = React.act
-
-  const reading = machineReading({
-    answer: { value: 'plain', layer: 'default', options: ['technical', 'plain'], ...wide },
-    code: { value: 'off', layer: 'default', ...chain },
-    node_review_rounds: { value: '0', layer: 'default', ...chain },
-    review_auto: { value: 'off', layer: 'default', ...chain },
-    worktree_mode: { value: 'off', layer: 'default', options: ['off', 'fork', 'reuse'], ...wide },
-    starter_preset: { value: 'general', layer: 'default', ...wide },
-  }, 'general')
-  const writes = []
-  const port = {
-    source: 'remote',
-    async readGlobalConfig() { return reading },
-    async setGlobalConfig() { return { ok: true, text: '' } },
-    async unsetGlobalConfig() { return { ok: true, text: '' } },
-    async applyGlobalPreset(_session, _root, preset) { writes.push(['applyPreset', preset]); return { ok: true, text: '' } },
-    async resetGlobalConfig() { return { ok: true, text: '' } },
-  }
-  const holder = window.document.createElement('div')
-  window.document.body.appendChild(holder)
-  const root = createRoot(holder)
-  await act(async () => { root.render(React.createElement(client.SettingsSection, { source: fakeSource(), port })) })
-  for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
   try {
-    const cards = [...holder.querySelectorAll('.superworker-settings-preset-card[data-preset]')]
+    const cards = [...mounted.holder.querySelectorAll('.superworker-settings-preset-card[data-preset]')]
     assert.deepEqual(cards.map((el) => el.dataset.preset), ['general', 'code'])
-    assert.equal(holder.querySelector('.superworker-settings-preset-card[data-preset="custom"]'), null)
-    const codeCard = holder.querySelector('.superworker-settings-preset-card[data-preset="code"]')
-    await act(async () => { codeCard.click() })
-    for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
-    assert.equal(holder.querySelector('.superworker-settings-confirm-bar'), null)
-    assert.deepEqual(writes, [['applyPreset', 'code']])
+    assert.equal(mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="custom"]'), null)
+    const codeCard = mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="code"]')
+    await mounted.act(async () => { codeCard.click() })
+    await mounted.settle()
+    assert.equal(mounted.holder.querySelector('.superworker-settings-confirm-bar'), null)
+    assert.deepEqual(mounted.writes, [['applyPreset', 'code']])
   } finally {
-    await act(async () => { root.unmount() })
-    holder.remove()
+    await mounted.unmount()
   }
 })
 
 test('the preset cards wait for the landed read: the first frame draws no card, the landed answer draws them', { skip: bundleSkip }, async () => {
-  const { client, window } = page
-  const React = await import('react')
-  const { createRoot } = await import('react-dom/client')
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  const act = React.act
-
   let release
   const landed = machineReading({}, 'code')
-  const port = {
-    source: 'remote',
-    readGlobalConfig: () => new Promise((resolve) => { release = resolve }),
-    async setGlobalConfig() { return { ok: true, text: '' } },
-    async unsetGlobalConfig() { return { ok: true, text: '' } },
-    async applyGlobalPreset() { return { ok: true, text: '' } },
-    async resetGlobalConfig() { return { ok: true, text: '' } },
-  }
-
-  const source = fakeSource()
-  const holder = window.document.createElement('div')
-  window.document.body.appendChild(holder)
-  const root = createRoot(holder)
-  await act(async () => {
-    root.render(React.createElement(client.SettingsSection, { source, port }))
+  const mounted = await mountSettingsSection({
+    source: fakeSource(),
+    port: fakeGlobalConfigPort(landed, { onRead: () => new Promise((resolve) => { release = resolve }) }),
   })
   try {
     /* The read is still out (`load` is null): no preset cards yet so no factory word flashes first. */
-    assert.equal(holder.querySelector('.superworker-settings-preset-cards'), null, 'no preset cards before the read lands')
+    assert.equal(mounted.holder.querySelector('.superworker-settings-preset-cards'), null, 'no preset cards before the read lands')
 
-    await act(async () => { release(landed) })
-    for (let round = 0; round < 3; round += 1) {
-      await act(async () => { await Promise.resolve() })
-    }
+    await mounted.act(async () => { release(landed) })
+    await mounted.settle()
 
-    const cards = holder.querySelector('.superworker-settings-preset-cards')
+    const cards = mounted.holder.querySelector('.superworker-settings-preset-cards')
     assert.notEqual(cards, null, 'the landed read draws the preset cards')
-    assert.equal(holder.querySelector('.superworker-settings-preset-card[data-preset="code"]').classList.contains('is-picked'), true)
+    assert.equal(mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="code"]').classList.contains('is-picked'), true)
   } finally {
-    await act(async () => { root.unmount() })
-    holder.remove()
+    await mounted.unmount()
   }
 })
 
@@ -441,50 +330,32 @@ test('toggling an install switch refreshes the machine layer, and factory reset 
 })
 
 test('changing answer or review_auto globally does not trigger preset overwrite cost', { skip: bundleSkip }, async () => {
-  const { client, window } = page
-  const React = await import('react')
-  const { createRoot } = await import('react-dom/client')
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  const act = React.act
-
   const wide = { layers: ['project', 'global'] }
   const chain = { layers: ['line', 'project', 'global'] }
-  const reading = machineReading({
-    answer: { value: 'technical', layer: 'global', options: ['technical', 'plain'], ...wide },
-    code: { value: 'off', layer: 'default', ...chain },
-    node_review_rounds: { value: '0', layer: 'default', ...chain },
-    review_auto: { value: 'on', layer: 'global', ...chain },
-    worktree_mode: { value: 'off', layer: 'default', options: ['off', 'fork', 'reuse'], ...wide },
-    starter_preset: { value: 'general', layer: 'default', ...wide },
-  }, 'general')
-  const writes = []
-  const port = {
-    source: 'remote',
-    async readGlobalConfig() { return reading },
-    async setGlobalConfig() { return { ok: true, text: '' } },
-    async unsetGlobalConfig() { return { ok: true, text: '' } },
-    async applyGlobalPreset(_session, _root, preset) { writes.push(['applyPreset', preset]); return { ok: true, text: '' } },
-    async resetGlobalConfig() { return { ok: true, text: '' } },
-  }
-  const holder = window.document.createElement('div')
-  window.document.body.appendChild(holder)
-  const root = createRoot(holder)
-  await act(async () => { root.render(React.createElement(client.SettingsSection, { source: fakeSource(), port })) })
-  for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
+  const mounted = await openSection({
+    over: {
+      answer: { value: 'technical', layer: 'global', options: ['technical', 'plain'], ...wide },
+      code: { value: 'off', layer: 'default', ...chain },
+      node_review_rounds: { value: '0', layer: 'default', ...chain },
+      review_auto: { value: 'on', layer: 'global', ...chain },
+      worktree_mode: { value: 'off', layer: 'default', options: ['off', 'fork', 'reuse'], ...wide },
+      starter_preset: { value: 'general', layer: 'default', ...wide },
+    },
+    presetMode: 'general',
+  })
   try {
-    const codeCard = holder.querySelector('.superworker-settings-preset-card[data-preset="code"]')
-    await act(async () => { codeCard.click() })
-    for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
-    assert.equal(holder.querySelector('.superworker-settings-confirm-bar'), null)
-    assert.deepEqual(writes, [['applyPreset', 'code']])
+    const codeCard = mounted.holder.querySelector('.superworker-settings-preset-card[data-preset="code"]')
+    await mounted.act(async () => { codeCard.click() })
+    await mounted.settle()
+    assert.equal(mounted.holder.querySelector('.superworker-settings-confirm-bar'), null)
+    assert.deepEqual(mounted.writes, [['applyPreset', 'code']])
   } finally {
-    await act(async () => { root.unmount() })
-    holder.remove()
+    await mounted.unmount()
   }
 })
 
 test('estimateTokenFootprint projects 5 levels and respects code kit gating', { skip: bundleSkip }, async () => {
-  const { client } = page
+  const { client } = await loadSpecOnly()
   const entry = (value) => ({ value, layer: 'global' })
   const allOff = ['instruction', 'spark', 'review', 'issue', 'file-split', 'test-audit']
 
@@ -561,19 +432,11 @@ test('settings renders sticky token bar when connected and shows experimental/up
   }
 
   // Disconnected: token bar is omitted
-  const { client, window } = page
-  const React = await import('react')
-  const { createRoot } = await import('react-dom/client')
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  const holder = window.document.createElement('div')
-  window.document.body.appendChild(holder)
-  const root = createRoot(holder)
-  await React.act(async () => { root.render(React.createElement(client.SettingsSection, { source: fakeSource() })) })
+  const disconnected = await mountSettingsSection({ source: fakeSource() })
   try {
-    assert.equal(holder.querySelector('.superworker-settings-token-bar'), null)
+    assert.equal(disconnected.holder.querySelector('.superworker-settings-token-bar'), null)
   } finally {
-    await React.act(async () => { root.unmount() })
-    holder.remove()
+    await disconnected.unmount()
   }
 })
 

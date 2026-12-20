@@ -21,7 +21,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, withMountedPanel } from './helpers/client-shell.mjs'
 import { across, stageAt } from './helpers/client-interact.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { defer, flush } from './helpers/wait.mjs'
@@ -182,43 +182,41 @@ test('the rail is a switch: a press on a bar draws that step, and never two of t
   const service = fakeSessionsService()
   service.set('m1', [said('this conversation dispatched the next step.', 100)])
   service.set('c1', [read('b.ts', 200)])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: recordWithARunningLeg(),
     sessionsService: service,
     /* The reader is in the delivered step's own conversation: this stage is that step, and the
      * other one is a bar on the rail. */
     sessionId: 'm1',
     useSessions: (select) => select(snapshotOfTwoLegs()),
-  })
-  await stageAt(mounted, 1024, 720)
-  const { container } = mounted
-  /* One stage, one step: the second step of the line was dispatched by this very conversation, and it
-   * is still a bar — never a window in the children column. Counts only: a failed assertion that
-   * stringifies a jsdom element is slow enough to look like a hang. */
-  assert.equal(container.querySelectorAll('[data-window]').length, 1, `the stage drew ${container.querySelectorAll('[data-window]').length} windows`)
-  assert.equal(container.querySelector('.superworker-orail') === null, false, 'two steps on the table drew no rail')
-  let bars = container.querySelectorAll('.superworker-orail button')
-  assert.equal(bars.length, 2, `the rail offers ${bars.length} bars`)
+  }, async (mounted) => {
+    await stageAt(mounted, 1024, 720)
+    const { container } = mounted
+    /* One stage, one step: the second step of the line was dispatched by this very conversation, and it
+     * is still a bar — never a window in the children column. Counts only: a failed assertion that
+     * stringifies a jsdom element is slow enough to look like a hang. */
+    assert.equal(container.querySelectorAll('[data-window]').length, 1, `the stage drew ${container.querySelectorAll('[data-window]').length} windows`)
+    assert.equal(container.querySelector('.superworker-orail') === null, false, 'two steps on the table drew no rail')
+    let bars = container.querySelectorAll('.superworker-orail button')
+    assert.equal(bars.length, 2, `the rail offers ${bars.length} bars`)
 
-  await mounted.act(async () => {
-    bars[1].click()
+    await mounted.act(async () => {
+      bars[1].click()
+    })
+    /* The stage is the step that was pressed, named by its own node, and the other step is nowhere on
+     * the page: the switch moved the stage rather than adding to it, and the step it replaced is not
+     * held to fold — a replaced cast is gone, not a window that left. Counts before elements: an
+     * assertion that stringifies a jsdom element takes half a minute to fail. */
+    assert.equal(container.querySelectorAll('[data-window]').length, 1, `the stage drew ${container.querySelectorAll('[data-window]').length} windows after the switch`)
+    assert.equal(container.querySelectorAll('.superworker-opane.is-leave').length, 0, 'the step that was replaced was held to fold')
+    const second = container.querySelector('[data-window="c1"]')
+    assert.equal(second === null, false, 'the step the reader pressed is not on the stage')
+    assert.ok(second.className.includes('is-main'), 'the pressed step was drawn as a child of the step it replaced')
+    assert.equal(second.querySelector('.superworker-oplate-n')?.textContent, 'the leg that died', 'the nameplate does not read the pressed step\'s node')
+    bars = container.querySelectorAll('.superworker-orail button')
+    assert.equal(bars[0].getAttribute('aria-current'), null, 'the old step is still the lit bar')
+    assert.equal(bars[1].getAttribute('aria-current'), 'true', 'the pressed step\u2019s bar is not the lit one')
   })
-  /* The stage is the step that was pressed, named by its own node, and the other step is nowhere on
-   * the page: the switch moved the stage rather than adding to it, and the step it replaced is not
-   * held to fold — a replaced cast is gone, not a window that left. Counts before elements: an
-   * assertion that stringifies a jsdom element takes half a minute to fail. */
-  assert.equal(container.querySelectorAll('[data-window]').length, 1, `the stage drew ${container.querySelectorAll('[data-window]').length} windows after the switch`)
-  assert.equal(container.querySelectorAll('.superworker-opane.is-leave').length, 0, 'the step that was replaced was held to fold')
-  const second = container.querySelector('[data-window="c1"]')
-  assert.equal(second === null, false, 'the step the reader pressed is not on the stage')
-  assert.ok(second.className.includes('is-main'), 'the pressed step was drawn as a child of the step it replaced')
-  assert.equal(second.querySelector('.superworker-oplate-n')?.textContent, 'the leg that died', 'the nameplate does not read the pressed step\'s node')
-  bars = container.querySelectorAll('.superworker-orail button')
-  assert.equal(bars[0].getAttribute('aria-current'), null, 'the old step is still the lit bar')
-  assert.equal(bars[1].getAttribute('aria-current'), 'true', 'the pressed step\u2019s bar is not the lit one')
-
-  await mounted.unmount()
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 test('a step the list does not hold stands on the rail as a mark: no press lands on it', { skip: bundleSkip }, async () => {
@@ -227,7 +225,7 @@ test('a step the list does not hold stands on the rail as a mark: no press lands
    * table — the bar is how the record says so — while no window can be drawn for it here. */
   const service = fakeSessionsService()
   service.set('m1', [said('this conversation dispatched the next step.', 100)])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: recordWithARunningLeg(),
     sessionsService: service,
     sessionId: 'm1',
@@ -235,66 +233,65 @@ test('a step the list does not hold stands on the rail as a mark: no press lands
       ids: ['m1'],
       byId: { m1: { id: 'm1', running: true, retainedBy: { mainView: 1 }, displayTitle: 'the main conversation' } },
     }),
-  })
-  await stageAt(mounted, 1024, 720)
-  const { container } = mounted
-  const bars = [...container.querySelectorAll('.superworker-orail button')]
-  assert.equal(bars.length, 2, `the rail offers ${bars.length} bars`)
-  assert.equal(bars[0].disabled, false, 'the step this machine holds is not pressable')
-  assert.equal(bars[1].disabled, true, 'a bar with no window behind it was left pressable')
-  assert.ok(bars[1].className.includes('is-elsewhere'), 'the mark lost its own drawing')
-  assert.equal(container.querySelectorAll('[data-window]').length, 1, 'the stage drew a window it cannot read')
+  }, async (mounted) => {
+    await stageAt(mounted, 1024, 720)
+    const { container } = mounted
+    const bars = [...container.querySelectorAll('.superworker-orail button')]
+    assert.equal(bars.length, 2, `the rail offers ${bars.length} bars`)
+    assert.equal(bars[0].disabled, false, 'the step this machine holds is not pressable')
+    assert.equal(bars[1].disabled, true, 'a bar with no window behind it was left pressable')
+    assert.ok(bars[1].className.includes('is-elsewhere'), 'the mark lost its own drawing')
+    assert.equal(container.querySelectorAll('[data-window]').length, 1, 'the stage drew a window it cannot read')
 
-  await mounted.act(async () => {
-    bars[1].click()
+    await mounted.act(async () => {
+      bars[1].click()
+    })
+    const after = [...container.querySelectorAll('.superworker-orail button')]
+    assert.equal(after[0].getAttribute('aria-current'), 'true', 'the stage moved off the step it was reading')
+    assert.equal(after[1].getAttribute('aria-current'), null, 'a mark became the lit bar')
+    assert.equal(container.querySelectorAll('[data-window]').length, 1, 'a press seated a window this machine cannot read')
   })
-  const after = [...container.querySelectorAll('.superworker-orail button')]
-  assert.equal(after[0].getAttribute('aria-current'), 'true', 'the stage moved off the step it was reading')
-  assert.equal(after[1].getAttribute('aria-current'), null, 'a mark became the lit bar')
-  assert.equal(container.querySelectorAll('[data-window]').length, 1, 'a press seated a window this machine cannot read')
-
-  await mounted.unmount()
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 test('a claim is stranded only when this machine holds the conversation it was opened for', { skip: bundleSkip }, async () => {
   /* The record says the cell is held and names a session for it; the claim is on the disk both
    * machines read. Which of them may judge it is decided here: the one whose own session list holds
    * that conversation. The other one sees a step it did not open, and says nothing. */
-  const scene = async (sessions) => {
-    const mounted = await mountBuiltPanel({
-      record: recordWithARunningLeg(),
-      sessionsService: fakeSessionsService(),
-      sessionId: 'm1',
-      useSessions: (select) => select(sessions),
-      /* The roster lists the agents this host runs: none of them is c1 in either scene. */
-      agents: { list: () => [] },
-    })
-    await stageAt(mounted, 1024, 720)
-    return mounted
-  }
-  const held = await scene({
-    ids: ['m1', 'c1'],
-    byId: {
-      m1: { id: 'm1', running: true, retainedBy: { mainView: 1 }, displayTitle: 'the local conversation' },
-      /* The conversation this machine opened, and which has since stopped. */
-      c1: { id: 'c1', running: false, parentId: 'm1', displayTitle: 'the stopped step' },
-    },
+  await withMountedPanel({
+    record: recordWithARunningLeg(),
+    sessionsService: fakeSessionsService(),
+    sessionId: 'm1',
+    useSessions: (select) => select({
+      ids: ['m1', 'c1'],
+      byId: {
+        m1: { id: 'm1', running: true, retainedBy: { mainView: 1 }, displayTitle: 'the local conversation' },
+        /* The conversation this machine opened, and which has since stopped. */
+        c1: { id: 'c1', running: false, parentId: 'm1', displayTitle: 'the stopped step' },
+      },
+    }),
+    /* The roster lists the agents this host runs: none of them is c1 in either scene. */
+    agents: { list: () => [] },
+  }, async (held) => {
+    await stageAt(held, 1024, 720)
+    const ours = held.container.querySelector('.superworker-mnode.is-dead')
+    assert.equal(ours !== null, true, 'this machine held the conversation and never called the claim stranded')
   })
-  const ours = held.container.querySelector('.superworker-mnode.is-dead')
-  assert.equal(ours !== null, true, 'this machine held the conversation and never called the claim stranded')
-  await held.unmount()
-  assert.deepEqual(held.consoleErrors, [], 'there is an error in the console')
 
-  const other = await scene({
-    ids: ['m1'],
-    byId: { m1: { id: 'm1', running: true, retainedBy: { mainView: 1 }, displayTitle: 'the local conversation' } },
+  await withMountedPanel({
+    record: recordWithARunningLeg(),
+    sessionsService: fakeSessionsService(),
+    sessionId: 'm1',
+    useSessions: (select) => select({
+      ids: ['m1'],
+      byId: { m1: { id: 'm1', running: true, retainedBy: { mainView: 1 }, displayTitle: 'the local conversation' } },
+    }),
+    agents: { list: () => [] },
+  }, async (other) => {
+    await stageAt(other, 1024, 720)
+    /* The same record, the same claim, and no row for c1: another machine's work is not this one's
+     * verdict to pass — the remedy sentence that follows a strand rewrites the record. */
+    assert.equal(other.container.querySelector('.superworker-mnode.is-dead') === null, true, 'a claim this machine cannot judge was called stranded')
   })
-  /* The same record, the same claim, and no row for c1: another machine's work is not this one's
-   * verdict to pass — the remedy sentence that follows a strand rewrites the record. */
-  assert.equal(other.container.querySelector('.superworker-mnode.is-dead') === null, true, 'a claim this machine cannot judge was called stranded')
-  await other.unmount()
-  assert.deepEqual(other.consoleErrors, [], 'there is an error in the console')
 })
 
 function container(mounted) {
@@ -344,40 +341,38 @@ test('a press on the main window opens the conversation it stands for', { skip: 
   const service = fakeSessionsService()
   service.set('m1', [said('start.', 1000)])
   const goes = gateway()
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snapshotOf([])),
     openSession: goes.open,
-  })
-  await stageAt(mounted, 1024, 720)
-  const main = container(mounted).querySelector('[data-window="m1"]')
-  assert.notEqual(main, null, 'the main window is not drawn')
+  }, async (mounted) => {
+    await stageAt(mounted, 1024, 720)
+    const main = container(mounted).querySelector('[data-window="m1"]')
+    assert.notEqual(main, null, 'the main window is not drawn')
 
-  /* The window says it can be pressed, and the name it is announced by is its own title — never
-   * its session id, which prints nowhere. */
-  assert.equal(main.getAttribute('role'), 'button', 'a window this machine can open is not a control')
-  assert.ok(main.className.includes('is-go'), 'the pressable window wears no press mark')
-  assert.equal(main.getAttribute('aria-label'), 'the driven node', 'the window is not announced by the title it shows')
-  assert.ok(!(main.getAttribute('aria-label') ?? '').includes('m1'), 'a session id was printed as the window`s name')
+    /* The window says it can be pressed, and the name it is announced by is its own title — never
+     * its session id, which prints nowhere. */
+    assert.equal(main.getAttribute('role'), 'button', 'a window this machine can open is not a control')
+    assert.ok(main.className.includes('is-go'), 'the pressable window wears no press mark')
+    assert.equal(main.getAttribute('aria-label'), 'the driven node', 'the window is not announced by the title it shows')
+    assert.ok(!(main.getAttribute('aria-label') ?? '').includes('m1'), 'a session id was printed as the window`s name')
 
-  await mounted.act(async () => {
-    main.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-  })
-  assert.deepEqual(goes.opened, ['m1'], 'a press on the main window did not open its own conversation')
+    await mounted.act(async () => {
+      main.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    })
+    assert.deepEqual(goes.opened, ['m1'], 'a press on the main window did not open its own conversation')
 
-  /* The keyboard is the same road: the role is a button's, so Enter and Space have to answer. */
-  await mounted.act(async () => {
-    main.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    /* The keyboard is the same road: the role is a button's, so Enter and Space have to answer. */
+    await mounted.act(async () => {
+      main.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    assert.deepEqual(goes.opened, ['m1', 'm1'], 'Enter on a focused window did not open its conversation')
+    await mounted.act(async () => {
+      main.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    })
+    assert.equal(goes.opened.length, 3, 'Space on a focused window did not open its conversation')
   })
-  assert.deepEqual(goes.opened, ['m1', 'm1'], 'Enter on a focused window did not open its conversation')
-  await mounted.act(async () => {
-    main.dispatchEvent(new mounted.window.KeyboardEvent('keydown', { key: ' ', bubbles: true }))
-  })
-  assert.equal(goes.opened.length, 3, 'Space on a focused window did not open its conversation')
-
-  await mounted.unmount()
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 test("a press on a child opens that child's conversation, wherever on the window it lands", { skip: bundleSkip }, async () => {
@@ -385,60 +380,56 @@ test("a press on a child opens that child's conversation, wherever on the window
   service.set('m1', [said('start.', 100)])
   service.set('c1', [read('a.ts', 300)])
   const goes = gateway()
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snapshotOf([{ id: 'c1', running: true, title: 'the first child' }])),
     openSession: goes.open,
+  }, async (mounted) => {
+    await stageAt(mounted, 1024, 720)
+    const child = container(mounted).querySelector('[data-window="c1"]')
+    assert.notEqual(child, null, 'the running child is not drawn')
+    assert.equal(child.getAttribute('aria-label'), 'the first child', 'the child window is not announced by its title line')
+
+    /* The whole face is the target: a finger has nowhere small to land, so the title line, the rows
+     * and the running ring all open the same conversation. */
+    const spots = {
+      frame: child,
+      head: child.querySelector('.superworker-ohead-t'),
+      row: child.querySelector('.superworker-orow'),
+      ring: child.querySelector('.superworker-oring'),
+    }
+    for (const [where, element] of Object.entries(spots)) {
+      assert.notEqual(element, null, `the child's ${where} is missing`)
+      await mounted.act(async () => {
+        element.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+      })
+    }
+    assert.deepEqual(goes.opened, ['c1', 'c1', 'c1', 'c1'], 'a press did not open the child conversation on every spot of its window')
   })
-  await stageAt(mounted, 1024, 720)
-  const child = container(mounted).querySelector('[data-window="c1"]')
-  assert.notEqual(child, null, 'the running child is not drawn')
-  assert.equal(child.getAttribute('aria-label'), 'the first child', 'the child window is not announced by its title line')
-
-  /* The whole face is the target: a finger has nowhere small to land, so the title line, the rows
-   * and the running ring all open the same conversation. */
-  const spots = {
-    frame: child,
-    head: child.querySelector('.superworker-ohead-t'),
-    row: child.querySelector('.superworker-orow'),
-    ring: child.querySelector('.superworker-oring'),
-  }
-  for (const [where, element] of Object.entries(spots)) {
-    assert.notEqual(element, null, `the child's ${where} is missing`)
-    await mounted.act(async () => {
-      element.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-    })
-  }
-  assert.deepEqual(goes.opened, ['c1', 'c1', 'c1', 'c1'], 'a press did not open the child conversation on every spot of its window')
-
-  await mounted.unmount()
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 test('a tap a touch can make: the iPad sequence opens the window, and nothing takes the gesture', { skip: bundleSkip }, async () => {
   const service = fakeSessionsService()
   service.set('c1', [read('a.ts', 300)])
   const goes = gateway()
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snapshotOf([{ id: 'c1', running: true, title: 'the first child' }])),
     openSession: goes.open,
-  })
-  await stageAt(mounted, 1024, 720)
-  const child = container(mounted).querySelector('[data-window="c1"]')
-  assert.notEqual(child, null, 'the running child is not drawn')
+  }, async (mounted) => {
+    await stageAt(mounted, 1024, 720)
+    const child = container(mounted).querySelector('[data-window="c1"]')
+    assert.notEqual(child, null, 'the running child is not drawn')
 
-  let taken
-  await mounted.act(async () => {
-    taken = tap(mounted.window, child)
+    let taken
+    await mounted.act(async () => {
+      taken = tap(mounted.window, child)
+    })
+    assert.deepEqual(taken, { pointerdown: true, touchstart: true, pointerup: true, touchend: true, click: true }, 'a listener took the tap: the browser would never synthesize its click')
+    assert.deepEqual(goes.opened, ['c1'], `one tap opened ${goes.opened.length} conversations instead of one`)
   })
-  assert.deepEqual(taken, { pointerdown: true, touchstart: true, pointerup: true, touchend: true, click: true }, 'a listener took the tap: the browser would never synthesize its click')
-  assert.deepEqual(goes.opened, ['c1'], `one tap opened ${goes.opened.length} conversations instead of one`)
-
-  await mounted.unmount()
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 test('a window whose conversation this machine no longer holds is not pressable', { skip: bundleSkip }, async () => {
@@ -449,33 +440,31 @@ test('a window whose conversation this machine no longer holds is not pressable'
   service.set('c1', [read('a.ts', 300)])
   const goes = gateway()
   let snap = snapshotOf([{ id: 'c1', running: true, title: 'the finishing child' }])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snap),
     openSession: goes.open,
+  }, async (mounted) => {
+    await stageAt(mounted, 1024, 720)
+    const running = container(mounted).querySelector('[data-window="c1"]')
+    assert.equal(running.getAttribute('role'), 'button', 'a running child this machine holds is not a control')
+
+    snap = snapshotOf([])
+    await mounted.rerender()
+    const leaving = container(mounted).querySelector('[data-window="c1"]')
+    assert.notEqual(leaving, null, 'the leaving pane left the page before its leave ran')
+    assert.ok(leaving.className.includes('is-leave'), 'the leaving pane carries no leave mark')
+    assert.equal(leaving.getAttribute('role'), null, 'a conversation this machine no longer holds was announced as a control')
+    assert.ok(!leaving.className.includes('is-go'), 'a conversation this machine no longer holds wears the press mark')
+
+    let taken
+    await mounted.act(async () => {
+      taken = tap(mounted.window, leaving)
+    })
+    assert.equal(taken.click, true, 'the leaving pane ate the click instead of letting it pass')
+    assert.deepEqual(goes.opened, [], 'a press on a conversation this machine no longer holds reached the gateway')
   })
-  await stageAt(mounted, 1024, 720)
-  const running = container(mounted).querySelector('[data-window="c1"]')
-  assert.equal(running.getAttribute('role'), 'button', 'a running child this machine holds is not a control')
-
-  snap = snapshotOf([])
-  await mounted.rerender()
-  const leaving = container(mounted).querySelector('[data-window="c1"]')
-  assert.notEqual(leaving, null, 'the leaving pane left the page before its leave ran')
-  assert.ok(leaving.className.includes('is-leave'), 'the leaving pane carries no leave mark')
-  assert.equal(leaving.getAttribute('role'), null, 'a conversation this machine no longer holds was announced as a control')
-  assert.ok(!leaving.className.includes('is-go'), 'a conversation this machine no longer holds wears the press mark')
-
-  let taken
-  await mounted.act(async () => {
-    taken = tap(mounted.window, leaving)
-  })
-  assert.equal(taken.click, true, 'the leaving pane ate the click instead of letting it pass')
-  assert.deepEqual(goes.opened, [], 'a press on a conversation this machine no longer holds reached the gateway')
-
-  await mounted.unmount()
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 /* ------------------------------------------------------------------ the timed marks: armed on the beat, shed at the span */
@@ -488,12 +477,11 @@ test('a fresh row wears its mark on the beat it lands, and sheds when the fresh 
   const service = fakeSessionsService()
   service.set('m1', [said('start.', 100)])
   service.set('c1', [read('a.ts', 300)])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snapshotOf([{ id: 'c1', running: true, title: 'the growing child' }])),
-  })
-  try {
+  }, async (mounted) => {
     await stageAt(mounted, 1024, 720)
     /* The rows the first beat drew with are the window's first sight of itself: none of them is new. */
     assert.equal(container(mounted).querySelector('.superworker-orow.is-fresh'), null, 'a row the window first saw wore the fresh mark')
@@ -506,22 +494,18 @@ test('a fresh row wears its mark on the beat it lands, and sheds when the fresh 
     assert.ok(fresh.className.includes('is-read'), 'the fresh mark stood on a row other than the one that landed')
 
     await across(() => container(mounted).querySelector('.superworker-orow.is-fresh') === null, 'the fresh mark to shed when its span had run')
-  } finally {
-    await mounted.unmount()
-  }
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  })
 })
 
 test('a leaving pane folds for the leave span, then the room closes up and settles back', { skip: bundleSkip || !SLOW }, async () => {
   const service = fakeSessionsService()
   service.set('c1', [read('a.ts', 300)])
   let snap = snapshotOf([{ id: 'c1', running: true, title: 'the finishing child' }])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snap),
-  })
-  try {
+  }, async (mounted) => {
     await stageAt(mounted, 1024, 720)
     const field = () => container(mounted).querySelector('.superworker-ofield')
 
@@ -536,21 +520,17 @@ test('a leaving pane folds for the leave span, then the room closes up and settl
     await across(() => container(mounted).querySelector('[data-window="c1"]') === null, 'the folded pane to leave the page when its span had run')
     assert.ok(field().className.includes('is-settle'), 'the room did not close up in the breath that lost the pane')
     await across(() => !field().className.includes('is-settle'), 'the settle mark to shed when its span had run')
-  } finally {
-    await mounted.unmount()
-  }
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  })
 })
 
 test('the stage\u2019s own arrival wears the entrance mark for the entrance span, then sheds it', { skip: bundleSkip || !SLOW }, async () => {
   const service = fakeSessionsService()
   service.set('m1', [said('start.', 1000)])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snapshotOf([])),
-  })
-  try {
+  }, async (mounted) => {
     /* The unmeasured stage draws nothing; the beat that first draws the windows at their real boxes
      * is the stage's own arrival, and it is the one render the entrance mark arms on. */
     assert.equal(container(mounted).querySelector('.superworker-ofield.is-first'), null, 'an unmeasured stage wore the entrance mark')
@@ -559,10 +539,7 @@ test('the stage\u2019s own arrival wears the entrance mark for the entrance span
     assert.ok(field().className.includes('is-first'), 'the stage\u2019s own arrival carried no entrance mark')
 
     await across(() => !field().className.includes('is-first'), 'the entrance mark to shed when the entrance span had run')
-  } finally {
-    await mounted.unmount()
-  }
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  })
 })
 
 test('a hand-over folds the page it handed on from and arrives by its own appearance, both shedding at their spans', { skip: bundleSkip || !SLOW }, async () => {
@@ -572,13 +549,12 @@ test('a hand-over folds the page it handed on from and arrives by its own appear
   /* The page the reader stands on is a step the record delivered: held, its conversation stopped.
    * The line's next step is on the table but not yet being worked. */
   let snap = { ids: ['m1'], byId: { m1: { id: 'm1', running: false, displayTitle: 'the finished step' } } }
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: recordWithARunningLeg(),
     sessionsService: service,
     useSessions: (select) => select(snap),
     sessionId: 'm1',
-  })
-  try {
+  }, async (mounted) => {
     await stageAt(mounted, 1024, 720)
     const field = () => container(mounted).querySelector('.superworker-ofield')
     const stageIs = (id) => container(mounted).querySelector(`[data-window="${id}"]`)
@@ -597,22 +573,18 @@ test('a hand-over folds the page it handed on from and arrives by its own appear
 
     await across(() => !field().className.includes('is-first'), 'the hand-over\u2019s entrance mark to shed when the entrance span had run')
     await across(() => stageIs('m1') === null, 'the folded page to leave the stage when the leave span had run')
-  } finally {
-    await mounted.unmount()
-  }
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  })
 })
 
 test('an opening window wears the growth mark from its first beat, and sheds it when the growth span has run', { skip: bundleSkip || !SLOW }, async () => {
   const service = fakeSessionsService()
   service.set('m1', [said('start.', 100)])
   service.set('c1', [read('a.ts', 300)])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snapshotOf([{ id: 'c1', running: true, title: 'the opening child' }])),
-  })
-  try {
+  }, async (mounted) => {
     await stageAt(mounted, 1024, 720)
     /* The window's first box is provisional: the mark is on from the very beat the window stands. */
     const opening = container(mounted).querySelector('[data-window="c1"]')
@@ -622,10 +594,7 @@ test('an opening window wears the growth mark from its first beat, and sheds it 
     /* The growth is spent once: rows landed with the window, so the span ends one breath past the
      * growth itself — no row arrives again, and the mark does not wait past its own deadline. */
     await across(() => !container(mounted).querySelector('[data-window="c1"]').className.includes('is-grow'), 'the growth mark to shed when the growth span had run')
-  } finally {
-    await mounted.unmount()
-  }
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  })
 })
 
 test('a joining window holds the field\u2019s join mark for the entrance span, then sheds it', { skip: bundleSkip || !SLOW }, async () => {
@@ -633,12 +602,11 @@ test('a joining window holds the field\u2019s join mark for the entrance span, t
   service.set('m1', [said('start.', 100)])
   service.set('c1', [read('a.ts', 300)])
   let snap = snapshotOf([])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snap),
-  })
-  try {
+  }, async (mounted) => {
     await stageAt(mounted, 1024, 720)
     const field = () => container(mounted).querySelector('.superworker-ofield')
 
@@ -648,10 +616,7 @@ test('a joining window holds the field\u2019s join mark for the entrance span, t
     assert.ok(field().className.includes('is-join'), 'the beat that seated a joiner carried no join mark')
 
     await across(() => !field().className.includes('is-join'), 'the join mark to shed when the entrance span had run')
-  } finally {
-    await mounted.unmount()
-  }
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+  })
 })
 
 test('with no navigation gateway every window is a drawing: no control, no press, nothing said', { skip: bundleSkip }, async () => {
@@ -659,27 +624,25 @@ test('with no navigation gateway every window is a drawing: no control, no press
    * press has nowhere to go — so they claim no role and take no press, rather than failing on one. */
   const service = fakeSessionsService()
   service.set('m1', [said('start.', 1000)])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snapshotOf([])),
-  })
-  await stageAt(mounted, 1024, 720)
-  const main = container(mounted).querySelector('[data-window="m1"]')
-  assert.notEqual(main, null, 'the main window is not drawn')
-  assert.equal(main.getAttribute('role'), null, 'a window claimed a button`s role with no gateway behind it')
-  assert.equal(main.getAttribute('tabindex'), null, 'a window entered the tab order with no gateway behind it')
-  assert.ok(!main.className.includes('is-go'), 'a window wore the press mark with no gateway behind it')
+  }, async (mounted) => {
+    await stageAt(mounted, 1024, 720)
+    const main = container(mounted).querySelector('[data-window="m1"]')
+    assert.notEqual(main, null, 'the main window is not drawn')
+    assert.equal(main.getAttribute('role'), null, 'a window claimed a button`s role with no gateway behind it')
+    assert.equal(main.getAttribute('tabindex'), null, 'a window entered the tab order with no gateway behind it')
+    assert.ok(!main.className.includes('is-go'), 'a window wore the press mark with no gateway behind it')
 
-  await mounted.act(async () => {
-    main.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    await mounted.act(async () => {
+      main.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    })
+    assert.equal(main.getAttribute('role'), null, 'a press gave the window a role it never had')
+    assert.ok(main.className.includes('is-main'), 'the window stopped being the drawing it was')
+    assert.ok(main.className.includes('is-run'), 'the running window does not wear the running frame the map gives its card')
   })
-  assert.equal(main.getAttribute('role'), null, 'a press gave the window a role it never had')
-  assert.ok(main.className.includes('is-main'), 'the window stopped being the drawing it was')
-  assert.ok(main.className.includes('is-run'), 'the running window does not wear the running frame the map gives its card')
-
-  await mounted.unmount()
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 /* The frame is the state's own drawing on both pages: a window at rest whose work the record
@@ -687,18 +650,17 @@ test('with no navigation gateway every window is a drawing: no control, no press
 test('a delivered window at rest wears the done frame, not the running one', { skip: bundleSkip }, async () => {
   const service = fakeSessionsService()
   service.set('m1', [said('done.', 1000)])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snapshotOf([], false)),
+  }, async (mounted) => {
+    await stageAt(mounted, 1024, 720)
+    const main = container(mounted).querySelector('[data-window="m1"]')
+    assert.notEqual(main, null, 'the delivered window is not drawn')
+    assert.ok(main.className.includes('is-done'), 'the delivered window does not wear the done frame')
+    assert.ok(!main.className.includes('is-run'), 'the delivered window still wears the running frame')
   })
-  await stageAt(mounted, 1024, 720)
-  const main = container(mounted).querySelector('[data-window="m1"]')
-  assert.notEqual(main, null, 'the delivered window is not drawn')
-  assert.ok(main.className.includes('is-done'), 'the delivered window does not wear the done frame')
-  assert.ok(!main.className.includes('is-run'), 'the delivered window still wears the running frame')
-  await mounted.unmount()
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 /* ------------------------------------------------------------------ the standing corner: a door opens its own session */
@@ -740,51 +702,50 @@ function launchCorner(mounted) {
 
 test('the standing corner: a press unfolds the doors, a door opens that door\'s session, and the corner stands down while the call is out', { skip: bundleSkip }, async () => {
   const gate = defer()
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: recordUnstarted(),
     sessionsService: fakeSessionsService(),
     useSessions: (select) => select(snapshotOf([])),
     onConsult: ({ door }) => (door === 'route' ? gate.promise : { ok: true, session: 'consult-check-session' }),
-  })
-  const corner = launchCorner(mounted)
-  assert.notEqual(corner, null, 'the standing corner is missing')
-  assert.equal(corner.corner.classList.contains('is-open'), false, 'the corner stood unfolded')
-  assert.equal(corner.conduct.disabled, false, 'the line door stayed dark with a node still to work')
-  assert.equal(corner.route.disabled, false, 'the graph door did not stay pressable')
+  }, async (mounted) => {
+    const corner = launchCorner(mounted)
+    assert.notEqual(corner, null, 'the standing corner is missing')
+    assert.equal(corner.corner.classList.contains('is-open'), false, 'the corner stood unfolded')
+    assert.equal(corner.conduct.disabled, false, 'the line door stayed dark with a node still to work')
+    assert.equal(corner.route.disabled, false, 'the graph door did not stay pressable')
 
-  /* Fold open: the pin stands the doors up over it. */
-  await mounted.act(async () => {
-    corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-  })
-  assert.equal(corner.corner.classList.contains('is-open'), true, 'the pin did not unfold the doors')
+    /* Fold open: the pin stands the doors up over it. */
+    await mounted.act(async () => {
+      corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    })
+    assert.equal(corner.corner.classList.contains('is-open'), true, 'the pin did not unfold the doors')
 
-  /* The route door answers with the door it named, this session, and the root the selector gave. */
-  await mounted.act(async () => {
-    corner.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-  })
-  assert.deepEqual(
-    mounted.consulted,
-    [{ door: 'route', sessionId: 'render-check-session', workspaceRoot: '' }],
-    'the press did not reach the host half with the door, this session and the root the selector gave',
-  )
-  assert.equal(corner.route.disabled, true, 'the doors stayed pressable while the call was out')
-  assert.equal(corner.pin.disabled, true, 'the fold stayed pressable while the call was out')
-  assert.equal(corner.corner.classList.contains('is-open'), false, 'the corner stayed unfolded after its press')
+    /* The route door answers with the door it named, this session, and the root the selector gave. */
+    await mounted.act(async () => {
+      corner.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    })
+    assert.deepEqual(
+      mounted.consulted,
+      [{ door: 'route', sessionId: 'render-check-session', workspaceRoot: '' }],
+      'the press did not reach the host half with the door, this session and the root the selector gave',
+    )
+    assert.equal(corner.route.disabled, true, 'the doors stayed pressable while the call was out')
+    assert.equal(corner.pin.disabled, true, 'the fold stayed pressable while the call was out')
+    assert.equal(corner.corner.classList.contains('is-open'), false, 'the corner stayed unfolded after its press')
 
-  await mounted.act(async () => {
-    gate.resolve({ ok: true, session: 'consult-check-session' })
-    await flush()
+    await mounted.act(async () => {
+      gate.resolve({ ok: true, session: 'consult-check-session' })
+      await flush()
+    })
+    assert.equal(corner.route.disabled, false, 'the doors never came back after the call settled')
+    assert.ok(mounted.container.querySelector('.superworker-page > .superworker-innone') === null, 'a landed consult wrote a note line: it has nothing to say')
+    assert.equal(mounted.consulted.length, 1, 'one press opened more than one session')
   })
-  assert.equal(corner.route.disabled, false, 'the doors never came back after the call settled')
-  assert.ok(mounted.container.querySelector('.superworker-page > .superworker-innone') === null, 'a landed consult wrote a note line: it has nothing to say')
-  assert.equal(mounted.consulted.length, 1, 'one press opened more than one session')
-  await mounted.unmount()
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 test('a door press lands the panel in the session it opened, and a refused one navigates nowhere', { skip: bundleSkip }, async () => {
   const went = []
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: recordUnstarted(),
     sessionsService: fakeSessionsService(),
     useSessions: (select) => select(snapshotOf([])),
@@ -792,51 +753,49 @@ test('a door press lands the panel in the session it opened, and a refused one n
      * apart from which one was navigated to. */
     onConsult: ({ door }) => ({ ok: true, session: `${door}-session` }),
     openSession: (id) => { went.push(id) },
-  })
-  const corner = launchCorner(mounted)
-  await mounted.act(async () => {
-    corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-  })
-  /* Pressing a door is asking to be in that conversation: opening it and going there are one move,
-   * and the session the panel lands in is the one that door just opened — not merely some session. */
-  await mounted.act(async () => {
-    corner.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-    await flush()
-  })
-  assert.deepEqual(went, ['route-session'], 'the graph door opened a session and left the reader behind')
+  }, async (mounted) => {
+    const corner = launchCorner(mounted)
+    await mounted.act(async () => {
+      corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    })
+    /* Pressing a door is asking to be in that conversation: opening it and going there are one move,
+     * and the session the panel lands in is the one that door just opened — not merely some session. */
+    await mounted.act(async () => {
+      corner.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+      await flush()
+    })
+    assert.deepEqual(went, ['route-session'], 'the graph door opened a session and left the reader behind')
 
-  await mounted.act(async () => {
-    corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    await mounted.act(async () => {
+      corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    })
+    await mounted.act(async () => {
+      corner.conduct.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+      await flush()
+    })
+    assert.deepEqual(went, ['route-session', 'conduct-session'], 'the line door opened a session and left the reader behind')
   })
-  await mounted.act(async () => {
-    corner.conduct.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-    await flush()
-  })
-  assert.deepEqual(went, ['route-session', 'conduct-session'], 'the line door opened a session and left the reader behind')
-  await mounted.unmount()
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 test('a refused door navigates nowhere: there is no session to be carried into', { skip: bundleSkip }, async () => {
   const went = []
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: recordUnstarted(),
     sessionsService: fakeSessionsService(),
     useSessions: (select) => select(snapshotOf([])),
     onConsult: () => ({ ok: false, code: 'no-session-service', detail: 'agents' }),
     openSession: (id) => { went.push(id) },
+  }, async (mounted) => {
+    const corner = launchCorner(mounted)
+    await mounted.act(async () => {
+      corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+    })
+    await mounted.act(async () => {
+      corner.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
+      await flush()
+    })
+    assert.deepEqual(went, [], 'a refused door carried the reader off to a session that was never opened')
   })
-  const corner = launchCorner(mounted)
-  await mounted.act(async () => {
-    corner.pin.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-  })
-  await mounted.act(async () => {
-    corner.route.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true }))
-    await flush()
-  })
-  assert.deepEqual(went, [], 'a refused door carried the reader off to a session that was never opened')
-  await mounted.unmount()
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 /* ------------------------------------------------------------------ the double render: a drawing that reads nothing it wrote */
@@ -850,74 +809,73 @@ test('a refused door navigates nowhere: there is no session to be carried into',
 test('under StrictMode the beat marks stand on their own first commit: the double render reads nothing the first pass wrote', { skip: bundleSkip || !SLOW }, async () => {
   const service = fakeSessionsService()
   service.set('m1', [said('start.', 100)])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: record(),
     sessionsService: service,
     useSessions: (select) => select(snapshotOf([])),
     sessionId: 'm1',
+  }, async (mounted) => {
+    const { React, act, window, panel } = mounted
+    const { createRoot } = await import('react-dom/client')
+    const holder = window.document.createElement('div')
+    window.document.body.appendChild(holder)
+    const root = createRoot(holder)
+    /* No `windows` on this root: the session-event windows are one forwarding instance per plugin
+     * (`apply` made it), and a second panel that `watch`es it would fight the first over which
+     * windows are held — each watch releases the other's ids, and the reading would flip forever.
+     * The marks this case reads are window-set facts, not rows, so the strict root draws without
+     * them and the two roots never touch the same holds. */
+    const draw = async (snap) => {
+      await act(async () => {
+        root.render(React.createElement(
+          React.StrictMode,
+          null,
+          React.createElement(panel.Panel, {
+            port: panel.port,
+            sessionId: 'm1',
+            prefs: panel.prefs,
+            useSessions: (select) => select(snap),
+          }),
+        ))
+      })
+    }
+    try {
+      const field = () => holder.querySelector('.superworker-ofield')
+      const pane = (id) => holder.querySelector(`[data-window="${id}"]`)
+
+      await draw(snapshotOf([]))
+      /* The stage is measured on its own root, the way `stageAt` measures the seat's mount: jsdom has
+       * no layout engine, so the box is pinned per draw. */
+      const bodyEl = holder.querySelector('.superworker-overview')
+      Object.defineProperty(bodyEl, 'clientWidth', { value: 1024, configurable: true })
+      Object.defineProperty(bodyEl, 'clientHeight', { value: 720, configurable: true })
+      await draw(snapshotOf([]))
+
+      /* The stage's own arrival is the commit that first draws the windows at their real boxes, and
+       * the entrance mark stands on that very commit — the double render must not read the first
+       * pass's note and find the stage already arrived. */
+      assert.ok(field().className.includes('is-first'), 'the stage’s arrival mark missed its own first commit under the double render')
+      assert.ok(pane('m1') !== null && pane('m1').className.includes('is-grow'), 'the opening window carried no growth mark on its first beat')
+
+      /* A joiner seated on a later beat: the join mark is on the field in the same breath, read off
+       * the previous beat's held ids — a fact the render only reads, twice, the same way. */
+      const join = snapshotOf([{ id: 'c1', running: true, title: 'the joining child' }])
+      await draw(join)
+      assert.ok(field().className.includes('is-join'), 'the beat that seated a joiner carried no join mark under the double render')
+      assert.ok(pane('c1') !== null && pane('c1').className.includes('is-grow'), 'the joining window carried no growth mark on its first beat')
+
+      /* Drawing the same beat again draws the same stage: the render is a read, not a diary. */
+      const held = field().className
+      await draw(join)
+      assert.equal(field().className, held, 'a second draw of the same beat drew another stage')
+
+      await across(() => !field().className.includes('is-join'), 'the join mark to shed when the entrance span had run')
+      await across(() => !field().className.includes('is-first'), 'the arrival mark to shed when the entrance span had run')
+    } finally {
+      await act(async () => { root.unmount() })
+      holder.remove()
+    }
   })
-  const { React, act, window, panel } = mounted
-  const { createRoot } = await import('react-dom/client')
-  const holder = window.document.createElement('div')
-  window.document.body.appendChild(holder)
-  const root = createRoot(holder)
-  /* No `windows` on this root: the session-event windows are one forwarding instance per plugin
-   * (`apply` made it), and a second panel that `watch`es it would fight the first over which
-   * windows are held — each watch releases the other's ids, and the reading would flip forever.
-   * The marks this case reads are window-set facts, not rows, so the strict root draws without
-   * them and the two roots never touch the same holds. */
-  const draw = async (snap) => {
-    await act(async () => {
-      root.render(React.createElement(
-        React.StrictMode,
-        null,
-        React.createElement(panel.Panel, {
-          port: panel.port,
-          sessionId: 'm1',
-          prefs: panel.prefs,
-          useSessions: (select) => select(snap),
-        }),
-      ))
-    })
-  }
-  try {
-    const field = () => holder.querySelector('.superworker-ofield')
-    const pane = (id) => holder.querySelector(`[data-window="${id}"]`)
-
-    await draw(snapshotOf([]))
-    /* The stage is measured on its own root, the way `stageAt` measures the seat's mount: jsdom has
-     * no layout engine, so the box is pinned per draw. */
-    const bodyEl = holder.querySelector('.superworker-overview')
-    Object.defineProperty(bodyEl, 'clientWidth', { value: 1024, configurable: true })
-    Object.defineProperty(bodyEl, 'clientHeight', { value: 720, configurable: true })
-    await draw(snapshotOf([]))
-
-    /* The stage's own arrival is the commit that first draws the windows at their real boxes, and
-     * the entrance mark stands on that very commit — the double render must not read the first
-     * pass's note and find the stage already arrived. */
-    assert.ok(field().className.includes('is-first'), 'the stage’s arrival mark missed its own first commit under the double render')
-    assert.ok(pane('m1') !== null && pane('m1').className.includes('is-grow'), 'the opening window carried no growth mark on its first beat')
-
-    /* A joiner seated on a later beat: the join mark is on the field in the same breath, read off
-     * the previous beat's held ids — a fact the render only reads, twice, the same way. */
-    const join = snapshotOf([{ id: 'c1', running: true, title: 'the joining child' }])
-    await draw(join)
-    assert.ok(field().className.includes('is-join'), 'the beat that seated a joiner carried no join mark under the double render')
-    assert.ok(pane('c1') !== null && pane('c1').className.includes('is-grow'), 'the joining window carried no growth mark on its first beat')
-
-    /* Drawing the same beat again draws the same stage: the render is a read, not a diary. */
-    const held = field().className
-    await draw(join)
-    assert.equal(field().className, held, 'a second draw of the same beat drew another stage')
-
-    await across(() => !field().className.includes('is-join'), 'the join mark to shed when the entrance span had run')
-    await across(() => !field().className.includes('is-first'), 'the arrival mark to shed when the entrance span had run')
-  } finally {
-    await act(async () => { root.unmount() })
-    holder.remove()
-    await mounted.unmount()
-  }
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
 })
 
 /* The stopwatch beat belongs to the running span alone: it is read only where a running window's
@@ -948,12 +906,11 @@ test('the stopwatch beat is the running window\'s alone: the board keeps the fra
   }
   const service = fakeSessionsService()
   service.set('m1', [said('start.', Date.now() - 3000)])
-  const mounted = await mountBuiltPanel({
+  await withMountedPanel({
     record: runningRecord,
     sessionsService: service,
     useSessions: (select) => select(snapshotOf([])),
-  })
-  try {
+  }, async (mounted) => {
     await stageAt(mounted, 1024, 720)
     const body = mounted.container
     /* The window's own number, and the running cell's span on the map's card (the mark's hover sentence
@@ -969,10 +926,7 @@ test('the stopwatch beat is the running window\'s alone: the board keeps the fra
     await across(() => windowSpan() !== windowBefore, 'the running window\'s span to move with the stopwatch beat')
     /* ...and the board's reading does not: it is measured to the frame's moment, which did not move. */
     assert.equal(cellSpan(), cellBefore, 'the board\'s own reading moved with the stopwatch beat')
-  } finally {
-    /* The panel's stopwatch is still armed here: a red assertion above must not leave the 1s
-     * interval holding the runner open. */
-    await mounted.unmount()
-  }
-  assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
+    /* The panel's stopwatch is still armed here: the wrapper's own finally is what sheds it — a red
+     * assertion above must not leave the 1s interval holding the runner open. */
+  })
 })

@@ -17,8 +17,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, loadSpecOnly, mountBuiltPanel } from './helpers/client-shell.mjs'
-import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
+import { bundleSkip, mountSettingsSection, openBoardPane } from './helpers/client-shell.mjs'
+import { fakeGlobalConfigPort, fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { createPrefsSource } from '../src/client/seams/prefs.ts'
 import { PANEL_PREF_FIELDS } from '../src/host/settings-fields.ts'
@@ -46,20 +46,10 @@ const canvasOf = (container) => container.querySelector('#pane-nodes .superworke
 const cardOf = (container) => container.querySelector('#pane-nodes .superworker-mnode[data-id="n2"]')
 const glintCount = (container) => container.querySelectorAll('#pane-nodes .superworker-mflow').length
 
-/** Open the node page on its map, the way the board opens it. */
-async function boardMap(extra = {}) {
-  const mounted = await mountBuiltPanel({ record: record(), ...extra })
-  const control = await mounted.openView('pane-nodes')
-  assert.notEqual(control, undefined, 'the board pane did not open')
-  assert.notEqual(mapOf(mounted.container), null, 'the map is not on the page')
-  return mounted
-}
-
 const phaseOf = (element) => element.getAttribute('style')?.includes('--map-phase') ?? false
 
 test('the flow skin is the factory look: dot field, sweeping run card, glint on the live wire', { skip: bundleSkip }, async () => {
-  const mounted = await boardMap()
-  try {
+  await openBoardPane({ record: record(), mode: 'map' }, async (mounted) => {
     const held = mapOf(mounted.container)
     assert.equal(held.classList.contains('is-flow'), true, 'an unreadable document draws the factory flow skin')
     assert.equal(held.classList.contains('is-plain'), false)
@@ -120,15 +110,12 @@ test('the flow skin is the factory look: dot field, sweeping run card, glint on 
     assert.equal(mapOf(mounted.container).classList.contains('is-flow'), true)
     assert.equal(glintCount(mounted.container), 1)
     assert.equal(canvasOf(mounted.container).getAttribute('style'), camera, 'the camera stood still through the return')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a document that arrives late re-dresses the drawing without moving it', { skip: bundleSkip }, async () => {
   const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 2 }, mapStyle: 'plain' })
-  const mounted = await boardMap({ settingsForm: form, lateConfigForms: true })
-  try {
+  await openBoardPane({ record: record(), mode: 'map', settingsForm: form, lateConfigForms: true }, async (mounted) => {
     /* No settings service yet: the factory look draws, glints and all. */
     assert.equal(mapOf(mounted.container).classList.contains('is-flow'), true)
     assert.equal(glintCount(mounted.container), 1)
@@ -140,52 +127,28 @@ test('a document that arrives late re-dresses the drawing without moving it', { 
     assert.equal(glintCount(mounted.container), 0)
     assert.equal(canvasOf(mounted.container).getAttribute('style'), camera, 'the late change moved no camera')
     assert.equal(cardOf(mounted.container), cardNode, 'and rebuilt no card')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the map drawing holds no style control of its own', { skip: bundleSkip }, async () => {
-  const mounted = await boardMap()
-  try {
+  await openBoardPane({ record: record(), mode: 'map' }, async (mounted) => {
     const container = mounted.container
     assert.equal(container.querySelectorAll('#pane-nodes select').length, 0, 'the map holds no pick')
     assert.equal(container.querySelectorAll('#pane-nodes .superworker-tools button').length, 2, 'the map\'s own tools are the two it had')
     assert.equal(container.querySelectorAll('#pane-nodes input').length, 0, 'the map holds no checkbox')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the settings page holds the one control in the appearance group, and its write reaches the document', { skip: bundleSkip }, async () => {
-  const { client, window } = await loadSpecOnly()
-  const React = await import('react')
-  const { createRoot } = await import('react-dom/client')
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  const act = React.act
-
   const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 2 } })
   const store = createPrefsSource()
   store.attach(form)
-  const port = {
-    source: 'remote',
-    async readGlobalConfig() {
-      return { workspaceRoot: '', ok: true, text: '', refusal: null, presetMode: 'general', entries: {} }
-    },
-    async setGlobalConfig() { return { ok: true, text: '' } },
-    async unsetGlobalConfig() { return { ok: true, text: '' } },
-    async applyGlobalPreset() { return { ok: true, text: '' } },
-    async resetGlobalConfig() { return { ok: true, text: '' } },
-  }
-
-  const holder = window.document.createElement('div')
-  window.document.body.appendChild(holder)
-  const root = createRoot(holder)
-  await act(async () => {
-    root.render(React.createElement(client.SettingsSection, { source: store, port }))
+  const mounted = await mountSettingsSection({
+    source: store,
+    port: fakeGlobalConfigPort({ workspaceRoot: '', ok: true, text: '', refusal: null, presetMode: 'general', entries: {} }),
   })
-  for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
   try {
+    const { holder, act, window } = mounted
     const groups = [...holder.querySelectorAll('.superworker-settings-adv-group')]
     assert.equal(groups.map((el) => el.textContent)[0], zh['settings.advanced.group.appearance'], 'the appearance area stands first on the page')
     assert.equal(groups.filter((el) => el.textContent === zh['settings.advanced.group.appearance']).length, 1, 'one appearance area, not two')
@@ -217,41 +180,20 @@ test('the settings page holds the one control in the appearance group, and its w
     assert.equal(store.getSnapshot().prefs.mapStyle, 'plain', 'the write landed in the reading')
     assert.equal(form.document().mapStyle, 'plain', 'and in the document, under the field table\'s own name')
   } finally {
-    await act(async () => { root.unmount() })
-    holder.remove()
+    await mounted.unmount()
   }
 })
 
 test('factory reset writes the map style back to the flow skin', { skip: bundleSkip }, async () => {
-  const { client, window } = await loadSpecOnly()
-  const React = await import('react')
-  const { createRoot } = await import('react-dom/client')
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true
-  const act = React.act
-
   const form = fakeSettingsForm({ guideSeen: true, guideVersions: { core: 2 }, mapStyle: 'plain' })
   const store = createPrefsSource()
   store.attach(form)
-  const machineWrites = []
-  const port = {
-    source: 'remote',
-    async readGlobalConfig() {
-      return { workspaceRoot: '', ok: true, text: '', refusal: null, presetMode: 'general', entries: {} }
-    },
-    async setGlobalConfig(_session, _root, key, value) { machineWrites.push(['set', key, value]); return { ok: true, text: '' } },
-    async unsetGlobalConfig(_session, _root, key) { machineWrites.push(['unset', key]); return { ok: true, text: '' } },
-    async applyGlobalPreset(_session, _root, preset) { machineWrites.push(['applyPreset', preset]); return { ok: true, text: '' } },
-    async resetGlobalConfig() { machineWrites.push(['resetAll']); return { ok: true, text: '' } },
-  }
-
-  const holder = window.document.createElement('div')
-  window.document.body.appendChild(holder)
-  const root = createRoot(holder)
-  await act(async () => {
-    root.render(React.createElement(client.SettingsSection, { source: store, port }))
-  })
-  for (let round = 0; round < 3; round += 1) await act(async () => { await Promise.resolve() })
+  const port = fakeGlobalConfigPort({ workspaceRoot: '', ok: true, text: '', refusal: null, presetMode: 'general', entries: {} })
+  const machineWrites = port.writes
+  const mounted = await mountSettingsSection({ source: store, port })
   try {
+    const { act, window } = mounted
+    const holder = mounted.holder
     assert.equal(store.getSnapshot().prefs.mapStyle, 'plain', 'the document drew the plain look')
     const reset = [...holder.querySelectorAll('.superworker-settings-reset')]
       .find((btn) => btn.textContent === zh['settings.advanced.reset'])
@@ -267,7 +209,6 @@ test('factory reset writes the map style back to the flow skin', { skip: bundleS
     assert.equal(store.getSnapshot().prefs.mapStyle, 'glow', 'the map style came back to the factory flow skin')
     assert.equal(form.document().mapStyle, 'glow', 'and the document records it, the same field the schema states')
   } finally {
-    await act(async () => { root.unmount() })
-    holder.remove()
+    await mounted.unmount()
   }
 })

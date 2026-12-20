@@ -20,7 +20,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, withMountedPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { pick, press, type } from './helpers/client-interact.mjs'
@@ -58,12 +58,13 @@ const paneRecord = () => ({
   '.superworker/sparks.json': json({ version: 1, sparks: {} }),
 })
 
-/** Open the instruction view and let it settle. */
-async function notesPane(options = {}) {
-  const mounted = await mountBuiltPanel({ record: paneRecord(), ...options })
-  const opened = await mounted.openView('pane-notes')
-  assert.notEqual(opened, undefined, 'the instruction view is reachable from the row or its menu')
-  return mounted
+/** Open the instruction view and let it settle, the body judging it while the panel is up. */
+async function notesPane(options = {}, run) {
+  return withMountedPanel({ record: paneRecord(), ...options }, async (mounted) => {
+    const opened = await mounted.openView('pane-notes')
+    assert.notEqual(opened, undefined, 'the instruction view is reachable from the row or its menu')
+    await run(mounted)
+  })
 }
 
 const pane = (mounted) => mounted.container.querySelector('#pane-notes')
@@ -85,8 +86,7 @@ async function openedNotesForm(mounted) {
 }
 
 test('the instruction view opens with its cards and no entry row: the record-one form lives behind the corner disc', { skip: bundleSkip }, async () => {
-  const mounted = await notesPane()
-  try {
+  await notesPane({}, async (mounted) => {
     const paneEl = pane(mounted)
     assert.equal(paneEl.querySelector('.superworker-add'), null, 'the full-width entry row is gone from the top of the view')
     const pins = paneEl.querySelectorAll('.superworker-ofab-pin')
@@ -101,15 +101,11 @@ test('the instruction view opens with its cards and no entry row: the record-one
 
     await press(mounted, cancel)
     assert.equal(corner.classList.contains('is-open'), false, 'cancel folds the corner back')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('record one through the corner: Enter sends with the picked scope; a landed write clears and folds, a refused one keeps the words', { skip: bundleSkip }, async () => {
-  const mounted = await notesPane()
-  try {
+  await notesPane({}, async (mounted) => {
     const { corner, field, scope } = await openedNotesForm(mounted)
     await type(mounted, field, '  read the record first  ')
 
@@ -140,15 +136,11 @@ test('record one through the corner: Enter sends with the picked scope; a landed
     await press(mounted, corner.querySelector('.superworker-ofab-form .superworker-btn'))
     assert.equal(field.value, 'a sentence for this line only', 'a refused write keeps the reader\'s words for revision')
     assert.equal(corner.classList.contains('is-open'), true, 'and the corner stands so the words can be revised')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a write through the corner lands with the scope the picker holds, not the one it opened with', { skip: bundleSkip }, async () => {
-  const mounted = await notesPane()
-  try {
+  await notesPane({}, async (mounted) => {
     const { corner, field, scope } = await openedNotesForm(mounted)
     await pick(mounted, scope, 'cycle:c1')
     assert.equal([...scope.querySelectorAll('option')].find((one) => one.value === 'cycle:c1')?.textContent, 'line one',
@@ -159,16 +151,12 @@ test('a write through the corner lands with the scope the picker holds, not the 
     await press(mounted, corner.querySelector('.superworker-ofab-form .superworker-btn'))
     assert.deepEqual(said, [['render-check-session', '', 'bound to the line', 'cycle', 'c1']],
       'the write carries the line\'s own scope and its id')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the cards keep the ledger\'s own order, and the archived join only with the band', { skip: bundleSkip }, async () => {
   const sentences = (mounted) => [...pane(mounted).querySelectorAll('.superworker-ins-text')].map((one) => one.textContent)
-  const mounted = await notesPane()
-  try {
+  await notesPane({}, async (mounted) => {
     assert.deepEqual(sentences(mounted), ['the standing sentence', 'the line-bound sentence'],
       'the counting sentences stand, globals before a line\'s; the archived one is held back')
 
@@ -179,12 +167,9 @@ test('the cards keep the ledger\'s own order, and the archived join only with th
       'a line-bound card names the line the record\'s way — its title, the same word the scope picker offers, not the raw id')
     assert.notEqual(cycleCard.querySelector('.superworker-ins-acts .superworker-mini'), null, 'the foot carries the hands')
     assert.equal(cycleCard.classList.contains('is-out'), false, 'a counting card is not drawn as out')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 
-  const withHistory = await notesPane({ sessionStorageSeed: viewSeed({ archived: true }) })
-  try {
+  await notesPane({ sessionStorageSeed: viewSeed({ archived: true }) }, async (withHistory) => {
     assert.deepEqual(sentences(withHistory), ['the standing sentence', 'the archived sentence', 'the line-bound sentence'],
       'with the filter on the archived joins its scope\'s bucket, counting first')
     const archived = [...pane(withHistory).querySelectorAll('.superworker-ins')]
@@ -192,15 +177,12 @@ test('the cards keep the ledger\'s own order, and the archived join only with th
     assert.equal(archived.classList.contains('is-out'), true, 'the archived card reads as out')
     const words = archived.querySelector('.superworker-mini')
     assert.notEqual(words, null, 'the archived card still carries a hand')
-  } finally {
-    await withHistory.unmount()
-  }
+  })
 })
 
 test('the band over the column is the page\'s one filter: the full segment brings the history in, and the tab remembers the answer', { skip: bundleSkip }, async () => {
   const form = fakeSettingsForm({}, { writeLog: true })
-  const mounted = await notesPane({ settingsForm: form })
-  try {
+  await notesPane({ settingsForm: form }, async (mounted) => {
     const segments = [...pane(mounted).querySelectorAll('.superworker-band .superworker-segbtn')]
     assert.equal(segments.length, 2, 'two levels, both named')
     assert.equal(segments[0].getAttribute('aria-pressed'), 'true', 'the page opens on what is still in force')
@@ -223,10 +205,7 @@ test('the band over the column is the page\'s one filter: the full segment bring
     assert.equal(JSON.parse(mounted.window.sessionStorage.getItem(VIEW_MEMORY_KEY)).archived, false,
       'and the filter back is remembered too')
     assert.equal(form.writes.length, 0, 'the filter never writes the settings document')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /** The same record with every sentence still in force: no archived history for the band to stand over. */
@@ -241,19 +220,14 @@ const noHistoryRecord = () => {
 }
 
 test('no archived history, no band: the column opens without a lean/full pair it cannot offer', { skip: bundleSkip }, async () => {
-  const mounted = await notesPane({ record: noHistoryRecord() })
-  try {
+  await notesPane({ record: noHistoryRecord() }, async (mounted) => {
     assert.equal(pane(mounted).querySelector('.superworker-band'), null, 'no history, no lean/full pair and no count row')
     assert.notEqual(pane(mounted).querySelector('.superworker-ins-stack .superworker-ins'), null, 'the sentences in force are on the page')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the foot\'s hands go up through the shell: archive lands on the record, delete opens the confirm modal', { skip: bundleSkip }, async () => {
-  const mounted = await notesPane()
-  try {
+  await notesPane({}, async (mounted) => {
     const card = [...pane(mounted).querySelectorAll('.superworker-ins')]
       .find((one) => one.textContent.includes('the standing sentence'))
     const writes = []
@@ -269,15 +243,11 @@ test('the foot\'s hands go up through the shell: archive lands on the record, de
     await press(mounted, [...modal.querySelectorAll('.superworker-mini')][0])
     assert.equal(mounted.container.querySelector('.superworker-modal'), null, 'cancel closes the modal without deleting')
     assert.equal(writes.length, 1, 'and no remove was written')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the shared corner stands on all three views: the doors, the instruction form, the park-one form', { skip: bundleSkip }, async () => {
-  const mounted = await notesPane()
-  try {
+  await notesPane({}, async (mounted) => {
     for (const [id, name] of [['pane-overview', word('view.overview')], ['pane-notes', word('view.notes')], ['pane-spark', word('view.spark')]]) {
       await mounted.openView(id)
       const pins = mounted.container.querySelectorAll(`#${id} .superworker-ofab-pin`)
@@ -291,8 +261,5 @@ test('the shared corner stands on all three views: the doors, the instruction fo
     const doors = [...mounted.container.querySelectorAll('#pane-overview .superworker-ofab-door')]
     assert.deepEqual(doors.map((one) => one.textContent.trim()), ['/sw-route', '/sw-conduct'],
       'the doors wear their invocations, before the press')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })

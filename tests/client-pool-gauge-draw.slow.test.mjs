@@ -22,7 +22,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, withMountedPanel } from './helpers/client-shell.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { SEVERITY_WEIGHTS } from '../packages/superworker-core/plugins/issue/tools/storage.mjs'
 
@@ -62,9 +62,8 @@ const record = () => ({
 const HEAVIEST_TIER_WEIGHT = Math.max(...Object.values(SEVERITY_WEIGHTS))
 
 test('with the table in hand: the gauge is drawn, and it is built from the weights the plugin declares', { skip: bundleSkip }, async () => {
-  const mounted = await mountBuiltPanel({ record: record() })
-  const { act, window, container, tabs, settle, unmount, consoleErrors } = mounted
-  try {
+  await withMountedPanel({ record: record() }, async (mounted) => {
+    const { act, window, container, tabs, settle } = mounted
     const issueTab = tabs().find((tab) => tab.getAttribute('aria-controls') === 'pane-issue')
     assert.notEqual(issueTab, undefined, 'the issue pane is not in the tab strip')
     await act(async () => { issueTab.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
@@ -94,11 +93,7 @@ test('with the table in hand: the gauge is drawn, and it is built from the weigh
       tips.every((tip) => [...Object.values(SEVERITY_WEIGHTS)].some((weight) => tip.includes(String(weight)))),
       `a badge tip names no declared weight: ${JSON.stringify(tips)}`,
     )
-
-    assert.deepEqual(consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await unmount()
-  }
+  })
 })
 
 test('with no table to be had: the gauge is not drawn, and no weight is printed in its place', { skip: bundleSkip }, async () => {
@@ -106,9 +101,8 @@ test('with no table to be had: the gauge is not drawn, and no weight is printed 
      issue plugin is not there. The pool and its cases still draw; only the gauge and the weights are
      withheld, because a scale built on a table nobody obtained would be a drawing of a fact the record
      never stated. */
-  const mounted = await mountBuiltPanel({ record: record(), weightsFolder: null })
-  const { act, window, container, tabs, settle, unmount, consoleErrors } = mounted
-  try {
+  await withMountedPanel({ record: record(), weightsFolder: null }, async (mounted) => {
+    const { act, window, container, tabs, settle } = mounted
     const issueTab = tabs().find((tab) => tab.getAttribute('aria-controls') === 'pane-issue')
     assert.notEqual(issueTab, undefined, 'the issue pane is not in the tab strip')
     await act(async () => { issueTab.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
@@ -128,9 +122,5 @@ test('with no table to be had: the gauge is not drawn, and no weight is printed 
         `a badge claims a weight of 0 where no table was obtained: ${JSON.stringify(tip)}`,
       )
     }
-
-    assert.deepEqual(consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await unmount()
-  }
+  })
 })

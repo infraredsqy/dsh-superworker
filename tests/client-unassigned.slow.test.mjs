@@ -15,7 +15,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, openBoardPane } from './helpers/client-shell.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 
 /**
@@ -43,19 +43,9 @@ function recordWith({ free, lines = [{ id: 'line', title: 'a named line', nodes:
   }
 }
 
-/** Open the board and hand the gate it drew, or `null` when it drew none. */
-async function boardGate(record) {
-  const mounted = await mountBuiltPanel({ record })
-  const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
-  assert.notEqual(tab, undefined, 'the board tab is not in the tab strip')
-  await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
-  return { mounted, gate: mounted.container.querySelector('#pane-nodes .superworker-unassigned') }
-}
-
 test('a cell no line owns stands the board\'s gate: the figure, a single consult button, and no form', { skip: bundleSkip }, async () => {
-  const { mounted, gate } = await boardGate(recordWith({ free: true }))
-  try {
+  await openBoardPane({ record: recordWith({ free: true }) }, async (mounted) => {
+    const gate = mounted.container.querySelector('#pane-nodes .superworker-unassigned')
     assert.notEqual(gate, null, 'the gate stands over the band')
     assert.equal(gate.querySelector('.superworker-unassigned-figs .superworker-num')?.textContent, '1',
       'the figure is the count of the unowned cells, not a word')
@@ -63,26 +53,18 @@ test('a cell no line owns stands the board\'s gate: the figure, a single consult
     assert.equal(gate.querySelectorAll('select').length, 0, 'no cycle picker in the gate')
     assert.equal(gate.querySelectorAll('input[type="text"]').length, 0, 'no cycle name input in the gate')
     assert.equal(gate.querySelector('button.superworker-mini')?.disabled, false, 'the consult button is enabled at rest')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('no cell unowned: the gate is not drawn at all — no empty shell and no zero', { skip: bundleSkip }, async () => {
-  const { mounted, gate } = await boardGate(recordWith({ free: false }))
-  try {
+  await openBoardPane({ record: recordWith({ free: false }) }, async (mounted) => {
+    const gate = mounted.container.querySelector('#pane-nodes .superworker-unassigned')
     assert.equal(gate, null, 'nothing is drawn for what the record does not have')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('pressing the unassigned consult button calls consultUnassigned and disables it while in flight', { skip: bundleSkip }, async () => {
-  const mounted = await mountBuiltPanel({ record: recordWith({ free: true, lines: [] }) })
-  try {
-    const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
-    await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-    await mounted.settle()
+  await openBoardPane({ record: recordWith({ free: true, lines: [] }) }, async (mounted) => {
     const gate = mounted.container.querySelector('#pane-nodes .superworker-unassigned')
     const press = gate.querySelector('button.superworker-mini')
     let land
@@ -96,7 +78,5 @@ test('pressing the unassigned consult button calls consultUnassigned and disable
     assert.equal(press.disabled, true, 'the button disables while the consult open is in flight')
     await mounted.act(async () => { land({ ok: true, text: '', session: 's-new' }) })
     assert.equal(press.disabled, false, 'the button re-enables once the call settles')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })

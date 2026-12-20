@@ -16,7 +16,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, openBoardPane } from './helpers/client-shell.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 
 /** Five delivered cells: n4 is both a join and the newest delivery, n5 a join that is not. */
@@ -81,18 +81,8 @@ const mapOf = (container) => container.querySelector('#pane-nodes .superworker-m
 const cardOf = (container, id) => container.querySelector(`#pane-nodes .superworker-mnode[data-id="${id}"]`)
 const canvasOf = (container) => container.querySelector('#pane-nodes .superworker-canvas')
 
-/** Open the node page on its map, the way the board opens it. */
-async function boardMap(record, extra = {}) {
-  const mounted = await mountBuiltPanel({ record, ...extra })
-  const control = await mounted.openView('pane-nodes')
-  assert.notEqual(control, undefined, 'the board pane did not open')
-  assert.notEqual(mapOf(mounted.container), null, 'the map is not on the page')
-  return mounted
-}
-
 test('the delivered record dresses the ending: anchor on the newest, joins beside it, wires into them', { skip: bundleSkip }, async () => {
-  const mounted = await boardMap(deliveredRecord())
-  try {
+  await openBoardPane({ record: deliveredRecord(), mode: 'map' }, async (mounted) => {
     const container = mounted.container
     const map = mapOf(container)
     assert.equal(map.classList.contains('is-delivered'), true, 'the record whole is delivered, and the drawing says so')
@@ -120,17 +110,16 @@ test('the delivered record dresses the ending: anchor on the newest, joins besid
     await mounted.settle()
     assert.notEqual(canvasOf(container).getAttribute('style'), camera, 'a press still moves the camera to the card pressed')
     assert.equal(mapOf(container).classList.contains('is-delivered'), true, 'and the ending wears through it')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the ending holds where the day has moved on: a join behind the day keeps its delivered frame', { skip: bundleSkip }, async () => {
   /* 「全部」 stands on the record whole, so the budget's leftovers are drawn — as the day's past. */
-  const mounted = await boardMap(deliveredBeyondBudget(), {
+  await openBoardPane({
+    record: deliveredBeyondBudget(),
+    mode: 'map',
     sessionStorageSeed: { 'dsh-superworker.view-memory': JSON.stringify({ mapLens: 'all' }) },
-  })
-  try {
+  }, async (mounted) => {
     const container = mounted.container
     assert.equal(mapOf(container).classList.contains('is-delivered'), true)
     assert.equal(cardOf(container, 'a1').classList.contains('is-behind'), true, 'the budget left the oldest line behind the day')
@@ -138,36 +127,27 @@ test('the ending holds where the day has moved on: a join behind the day keeps i
     assert.equal(cardOf(container, 'ax').classList.contains('is-join'), true, 'and still wears the delivered join: the ending is not swallowed by the past')
     assert.equal(cardOf(container, 'c4').classList.contains('is-latest'), true, 'the newest actual delivery of the whole record is the anchor')
     assert.equal(cardOf(container, 'c4').classList.contains('is-behind'), false, 'what the day fell back to is not its past')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a cell taken back into work withdraws the ending at once', { skip: bundleSkip }, async () => {
-  const mounted = await boardMap(reopenedRecord())
-  try {
+  await openBoardPane({ record: reopenedRecord(), mode: 'map' }, async (mounted) => {
     const container = mounted.container
     assert.equal(mapOf(container).classList.contains('is-delivered'), false, 'one cell still owed, no ending')
     assert.equal(container.querySelectorAll('#pane-nodes .superworker-mnode.is-latest, #pane-nodes .superworker-mnode.is-join').length, 0,
       'no anchor and no join where the record has not ended')
     assert.equal(container.querySelectorAll('#pane-nodes .superworker-mwire.to-join').length, 0, 'and no join wires either')
     assert.equal(cardOf(container, 'n5').classList.contains('is-todo'), true, 'the reopened cell reads as the work it is again')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('an empty record draws no delivered map', { skip: bundleSkip }, async () => {
-  const mounted = await mountBuiltPanel({ record: {} })
-  try {
+  await openBoardPane({ record: {} }, async (mounted) => {
     const container = mounted.container
     /* With no cells the node pane collapses to one sentence — there is no map to end, and no
      * 「没有节点却已交付」 reading anywhere on the page either. */
-    await mounted.openView('pane-nodes')
     assert.equal(container.querySelectorAll('.superworker-map.is-delivered').length, 0)
     assert.equal(container.querySelectorAll('.superworker-mnode.is-latest, .superworker-mnode.is-join').length, 0)
     assert.equal(container.querySelectorAll('.superworker-mwire.to-join').length, 0)
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })

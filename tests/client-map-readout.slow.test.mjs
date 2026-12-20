@@ -16,7 +16,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, openBoardPane } from './helpers/client-shell.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { zh } from '../src/client/locales/zh.ts'
 
@@ -40,16 +40,6 @@ const record = () => ({
   }),
 })
 
-/** Open the node page on its map, the way the board opens it. */
-async function boardMap() {
-  const mounted = await mountBuiltPanel({ record: record() })
-  const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
-  assert.notEqual(tab, undefined, 'the board tab is not in the tab strip')
-  await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
-  return mounted
-}
-
 const readoutOf = (container) => container.querySelector('#pane-nodes .superworker-readout')
 const canvasOf = (container) => {
   const canvas = container.querySelector('#pane-nodes .superworker-canvas')
@@ -58,8 +48,7 @@ const canvasOf = (container) => {
 }
 
 test('the focused card reads whole: the plate carries the card\'s own text, word for word', { skip: bundleSkip }, async () => {
-  const mounted = await boardMap()
-  try {
+  await openBoardPane({ record: record() }, async (mounted) => {
     const readout = readoutOf(mounted.container)
     assert.notEqual(readout, null, 'the readout plate is missing')
     assert.equal(readout.hasAttribute('hidden'), false, 'the pane opens on the focus at a reading scale, so the plate stands')
@@ -71,14 +60,11 @@ test('the focused card reads whole: the plate carries the card\'s own text, word
     assert.notEqual(card, null, 'the focused card is on the page')
     assert.equal(card.querySelector('.superworker-mtitle')?.textContent, said, 'the plate says the card\'s own text: one title, two places')
     assert.equal(readout.querySelector('button, [tabindex]'), null, 'the plate asks for no focus of its own')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a wheel over the plate belongs to the plate: not prevented, and the camera stands', { skip: bundleSkip }, async () => {
-  const mounted = await boardMap()
-  try {
+  await openBoardPane({ record: record() }, async (mounted) => {
     const readout = readoutOf(mounted.container)
     assert.notEqual(readout, null, 'the readout plate is missing')
     const canvas = canvasOf(mounted.container)
@@ -90,14 +76,11 @@ test('a wheel over the plate belongs to the plate: not prevented, and the camera
     await mounted.settle()
     assert.equal(passed, true, 'the plate\'s wheel was prevented (preventDefault called): a title the reader could not scroll')
     assert.equal(canvas.style.transform, before, 'a wheel over the plate moved the camera anyway')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('at the dot tier the drawing has every word gone, the plate with them; no focus, no plate', { skip: bundleSkip }, async () => {
-  const mounted = await boardMap()
-  try {
+  await openBoardPane({ record: record() }, async (mounted) => {
     const readout = readoutOf(mounted.container)
     const canvas = canvasOf(mounted.container)
     assert.equal(readout.hasAttribute('hidden'), false, 'the plate stands at the reading scale')
@@ -111,7 +94,5 @@ test('at the dot tier the drawing has every word gone, the plate with them; no f
     assert.ok(camera !== null && Number(camera[1]) < 0.32, 'the wheel landed the camera at the dot tier')
     assert.equal(readout.hasAttribute('hidden'), true, 'the dot tier hides the plate: the drawing with every word gone')
     assert.equal(readout.querySelector('.superworker-readout-title'), null, 'and the plate carries no text while it is hidden')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })

@@ -17,11 +17,11 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { JSDOM } from 'jsdom'
 import { assertScopedProduct } from '../tools/lib/cssrules.mjs'
 import { LAYER_CLASSES } from '../tools/lib/sheets.mjs'
 import { zh } from '../src/client/locales/zh.ts'
 import { DEFAULT_PREFS } from '../src/client/seams/prefs.ts'
+import { withStandalonePage } from './helpers/client-shell.mjs'
 import { until } from './helpers/wait.mjs'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -135,17 +135,7 @@ test('the standalone artifact carries no foreign reference and no loader shell, 
 })
 
 test('the artifact mounts the panel on a plain page from a mock port, switches views, and takes a new reading', { skip: missing }, async () => {
-  const consoleErrors = []
-  const realError = console.error
-  console.error = (...args) => { consoleErrors.push(args.map(String).join(' ')); realError(...args) }
-  const window = new JSDOM('<!doctype html><html><head></head><body><div id="host-root"></div></body></html>', {
-    url: 'http://127.0.0.1/',
-    pretendToBeVisual: true,
-    /* `outside-only` is what turns `window.eval` on: the artifact runs in the page's own global
-     * scope, with no script file fetched and no host code on the page. */
-    runScripts: 'outside-only',
-  }).window
-  try {
+  await withStandalonePage(async (window) => {
     /* Eval'd, not imported: the artifact is a classic script, and this is how a page consumes it.
      * No loader and no service stands on the page before it — the artifact needs neither. */
     window.eval(readFileSync(JS, 'utf8'))
@@ -261,9 +251,5 @@ test('the artifact mounts the panel on a plain page from a mock port, switches v
     /* Unmount is the handle's move, and it takes the whole panel off the page. */
     handle.unmount()
     await until(() => container.querySelector('.superworker-page') === null, 'unmount left the panel on the page')
-    assert.deepEqual(consoleErrors, [], 'there is an error in the console')
-  } finally {
-    console.error = realError
-    window.close()
-  }
+  })
 })

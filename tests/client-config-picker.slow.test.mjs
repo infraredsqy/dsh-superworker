@@ -20,7 +20,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, withMountedPanel } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { press, type } from './helpers/client-interact.mjs'
@@ -147,38 +147,40 @@ const blockOf = (mounted, block) => pane(mounted).querySelector(`.superworker-cf
 const scopeButton = (mounted, scope) => [...pane(mounted).querySelectorAll('.superworker-cfgband .superworker-segbtn')]
   .find((one) => one.textContent === scope)
 
-/** Open the settings view with both reads stubbed, and hand the recorded calls back. */
-async function openSettings({ project = projectReading(), line = lineReading(), record = configRecord(), settingsForm = fakeSettingsForm({}), sessionStorageSeed } = {}) {
-  const mounted = await mountBuiltPanel({ record, settingsForm, sessionStorageSeed })
-  const writes = []
-  const lineReads = []
-  mounted.port.readConfig = async () => project
-  mounted.port.readLineConfig = async (_session, _root, cycle) => {
-    lineReads.push(cycle)
-    return line
-  }
-  const record4 = (door, args) => { writes.push([door, ...args]) }
-  mounted.port.setConfig = async (_session, _root, key, value) => { record4('set', [key, value]); return { ok: true, text: '' } }
-  /* The host rides along on a host-keyed round and is recorded only when it was actually passed: every
-   * other row's unset carries none, and a stand-in that always appended a word would misreport them. */
-  mounted.port.unsetConfig = async (_session, _root, key, host) => {
-    record4('unset', host === undefined || host === '' ? [key] : [key, host])
-    return { ok: true, text: '' }
-  }
-  mounted.port.setLineConfig = async (_session, _root, cycle, key, value) => { record4('set-line', [cycle, key, value]); return { ok: true, text: '' } }
-  mounted.port.unsetLineConfig = async (_session, _root, cycle, key, host) => {
-    record4('unset-line', host === undefined || host === '' ? [cycle, key] : [cycle, key, host])
-    return { ok: true, text: '' }
-  }
-  mounted.port.backfillProjectPreset = async (_session, _root, preset) => { record4('backfill', [preset]); return { ok: true, text: '' } }
-  /* The completion press spends the host's own backfill road, not the per-key loop: if the port
-   * loses the endpoint, the legacy bar writes through the road a factory machine refuses mid-run. */
-  assert.equal(typeof mounted.panel.port.backfillProjectPreset, 'function',
-    'the port does not expose the backfill endpoint the completion press spends')
-  const opened = await mounted.openView('pane-config')
-  assert.notEqual(opened, undefined, 'the settings view is reachable from its door')
-  await mounted.settle()
-  return { mounted, writes, lineReads }
+/** Open the settings view with both reads stubbed, and judge it with the panel still up: `run` is
+ * handed the mounted panel and the recorded calls. */
+async function openSettings({ project = projectReading(), line = lineReading(), record = configRecord(), settingsForm = fakeSettingsForm({}), sessionStorageSeed } = {}, run) {
+  return withMountedPanel({ record, settingsForm, sessionStorageSeed }, async (mounted) => {
+    const writes = []
+    const lineReads = []
+    mounted.port.readConfig = async () => project
+    mounted.port.readLineConfig = async (_session, _root, cycle) => {
+      lineReads.push(cycle)
+      return line
+    }
+    const record4 = (door, args) => { writes.push([door, ...args]) }
+    mounted.port.setConfig = async (_session, _root, key, value) => { record4('set', [key, value]); return { ok: true, text: '' } }
+    /* The host rides along on a host-keyed round and is recorded only when it was actually passed: every
+     * other row's unset carries none, and a stand-in that always appended a word would misreport them. */
+    mounted.port.unsetConfig = async (_session, _root, key, host) => {
+      record4('unset', host === undefined || host === '' ? [key] : [key, host])
+      return { ok: true, text: '' }
+    }
+    mounted.port.setLineConfig = async (_session, _root, cycle, key, value) => { record4('set-line', [cycle, key, value]); return { ok: true, text: '' } }
+    mounted.port.unsetLineConfig = async (_session, _root, cycle, key, host) => {
+      record4('unset-line', host === undefined || host === '' ? [cycle, key] : [cycle, key, host])
+      return { ok: true, text: '' }
+    }
+    mounted.port.backfillProjectPreset = async (_session, _root, preset) => { record4('backfill', [preset]); return { ok: true, text: '' } }
+    /* The completion press spends the host's own backfill road, not the per-key loop: if the port
+     * loses the endpoint, the legacy bar writes through the road a factory machine refuses mid-run. */
+    assert.equal(typeof mounted.panel.port.backfillProjectPreset, 'function',
+      'the port does not expose the backfill endpoint the completion press spends')
+    const opened = await mounted.openView('pane-config')
+    assert.notEqual(opened, undefined, 'the settings view is reachable from its door')
+    await mounted.settle()
+    await run({ mounted, writes, lineReads })
+  })
 }
 
 const moduleOf = (mounted, block) => pane(mounted).querySelector(`.superworker-cfgmod[data-block="${block}"]`)
@@ -193,8 +195,7 @@ async function unfold(mounted, block = 'kit') {
 /* ── The page's own shape: the band, the frequent rows, the folded block ────────────────────── */
 
 test('the page opens on the project scope with the band, the frequent rows, the switches and the folded block', { skip: bundleSkip }, async () => {
-  const { mounted } = await openSettings()
-  try {
+  await openSettings({}, async ({ mounted }) => {
     const band = pane(mounted).querySelector('.superworker-cfgband')
     assert.equal(band.querySelectorAll('.superworker-segbtn').length, 2, 'the band offers the two scopes')
     assert.equal(scopeButton(mounted, word('config.scope.project')).getAttribute('aria-pressed'), 'true', 'the project scope stands first')
@@ -212,9 +213,7 @@ test('the page opens on the project scope with the band, the frequent rows, the 
       assert.equal(countOf(mod, '.superworker-cfgmod-body'), 0, `${mod.dataset.block} body not drawn while closed`)
     }
     assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('an initialized workspace with no nodes yet still opens its project settings', { skip: bundleSkip }, async () => {
@@ -226,8 +225,7 @@ test('an initialized workspace with no nodes yet still opens its project setting
     '.superworker/AGENTS.md': '# init\n',
     '.superworker/config.json': '{}',
   }
-  const { mounted } = await openSettings({ record: initializedEmpty })
-  try {
+  await openSettings({ record: initializedEmpty }, async ({ mounted }) => {
     assert.equal(mounted.container.querySelector('.superworker-none'), null,
       'an initialized workspace with no nodes is not the no-record empty state')
     const band = pane(mounted).querySelector('.superworker-cfgband')
@@ -236,19 +234,15 @@ test('an initialized workspace with no nodes yet still opens its project setting
       'the project settings file is the one this workspace can edit')
     assert.ok(countOf(pane(mounted), '.superworker-cfgrow') > 0,
       'the project settings rows were not read')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ── The kit's gate: the parent off grays its rows, with the dependency word beside the name ── */
 
 test('the kit off locks the kit card collapsed and keeps the kit switch alive in its header', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings({
+  await openSettings({
     project: projectReading({ code: entry('off', 'project', chain) }),
-  })
-  try {
+  }, async ({ mounted, writes }) => {
     const kit = moduleOf(mounted, 'kit')
     assert.equal(kit.classList.contains('is-collapsed-locked'), true)
     assert.equal(kit.querySelector('.superworker-cfgmod-chevbtn').disabled, true)
@@ -257,48 +251,36 @@ test('the kit off locks the kit card collapsed and keeps the kit switch alive in
     const offSwitch = kit.querySelector('.superworker-cfgswitch')
     assert.equal(offSwitch.getAttribute('aria-checked'), 'false')
     assert.deepEqual(writes, [])
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the kit switch answers when its kit is off: the press writes the project layer and nothing else', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings({
+  await openSettings({
     project: projectReading({ code: entry('off', 'project', chain) }),
-  })
-  try {
+  }, async ({ mounted, writes }) => {
     const kit = moduleOf(mounted, 'kit')
     await press(mounted, kit.querySelector('.superworker-cfgswitch'))
     assert.deepEqual(writes, [['set', 'code', 'on']], 'the press writes the kit switch, and nothing beside it')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ── The starter-preset standing: the difference line, and the older project's one press ────── */
 
 test('a project whose preset fields differ from the machine says so in one line, with no button', { skip: bundleSkip }, async () => {
-  const { mounted } = await openSettings({
+  await openSettings({
     project: projectReading({}, { globalPreset: 'general', projectPreset: null, differsFromGlobal: true, missingCode: false }),
-  })
-  try {
+  }, async ({ mounted }) => {
     const notice = pane(mounted).querySelector('.superworker-cfgnotice')
     assert.notEqual(notice, null, 'the standing line stands above the rows')
     assert.ok(notice.textContent.includes(word('common.preset.general')), 'it names the template the project drifts from')
     assert.equal(notice.querySelector('button'), null, 'a difference is annotated, not acted on')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('an older project missing its code setting gets the completion bar, and the press lands the preset in one backfill call', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings({
+  await openSettings({
     project: projectReading({}, { globalPreset: 'general', projectPreset: null, differsFromGlobal: true, missingCode: true }),
-  })
-  try {
+  }, async ({ mounted, writes }) => {
     const notice = pane(mounted).querySelector('.superworker-cfgnotice')
     assert.notEqual(notice, null, 'the legacy line stands above the rows')
     const complete = notice.querySelector('button')
@@ -310,29 +292,21 @@ test('an older project missing its code setting gets the completion bar, and the
     assert.deepEqual(writes, [['backfill', 'general']],
       'the press names the machine\'s preset to the host\'s backfill road, once — no per-key loop to refuse mid-run on a factory machine')
     assert.equal(pane(mounted).querySelector('.superworker-cfgnotice'), null, 'a project stating the preset draws no line')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a line page carries no preset line: the standing is the project door\'s fact', { skip: bundleSkip }, async () => {
-  const { mounted } = await openSettings({
+  await openSettings({
     project: projectReading({}, { globalPreset: 'general', projectPreset: null, differsFromGlobal: true, missingCode: true }),
-  })
-  try {
+  }, async ({ mounted }) => {
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
     assert.equal(pane(mounted).querySelector('.superworker-cfgnotice'), null,
       'the line page draws no standing line')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the line page shows kit and review module cards directly without an outer wrapper fold', { skip: bundleSkip }, async () => {
-  const { mounted } = await openSettings()
-  try {
+  await openSettings({}, async ({ mounted }) => {
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
     const modules = blockOf(mounted, 'modules')
     /* No outer fold between section and cards: every module card hangs straight off the section's
@@ -352,10 +326,7 @@ test('the line page shows kit and review module cards directly without an outer 
       [...reviewBody.querySelectorAll('.superworker-cfgrow')].map((row) => row.dataset.key),
       ['node_review_rounds', 'on_review_limit', 'review_auto', 'max_review_rounds'],
     )
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ── The column's edges: the width follows the drag, and only the settled value is written ──── */
@@ -396,8 +367,7 @@ const release = async (mounted, grip, at) => {
 
 test('the column has an edge on each side; a drag moves the width live and the tab remembers it once on release', { skip: bundleSkip }, async () => {
   const form = fakeSettingsForm({}, { writeLog: true })
-  const { mounted } = await openSettings({ settingsForm: form })
-  try {
+  await openSettings({ settingsForm: form }, async ({ mounted }) => {
     const stage = pane(mounted).querySelector('.superworker-cfgstage')
     const column = stage.querySelector('.superworker-cfg')
     const edges = [...stage.querySelectorAll('.superworker-grip')]
@@ -427,20 +397,15 @@ test('the column has an edge on each side; a drag moves the width live and the t
     assert.equal(width(), '1200px', 'the drag stops at the column\'s ceiling')
     await release(mounted, right, 700)
     assert.equal(rememberedWidth(mounted), 1200, 'the clamped value is what is remembered')
-
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the edges answer the keyboard, and a double-click returns the column to its starting width', { skip: bundleSkip }, async () => {
   const form = fakeSettingsForm({}, { writeLog: true })
-  const { mounted } = await openSettings({
+  await openSettings({
     settingsForm: form,
     sessionStorageSeed: { [VIEW_MEMORY_KEY]: JSON.stringify({ configWidth: 920 }) },
-  })
-  try {
+  }, async ({ mounted }) => {
     const stage = pane(mounted).querySelector('.superworker-cfgstage')
     const column = stage.querySelector('.superworker-cfg')
     const [left, right] = [...stage.querySelectorAll('.superworker-grip')].map((grip) => grabbable(mounted, grip))
@@ -476,16 +441,11 @@ test('the edges answer the keyboard, and a double-click returns the column to it
     assert.equal(width(), '920px', 'a double-click returns the column to the factory width')
     assert.equal(rememberedWidth(mounted), 920, 'and that return is remembered')
     assert.equal(form.writes.length, 0, 'the width never writes the settings document')
-
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a config row locks until its read-back, keeps focus, ignores a second commit, and survives the pane being hidden', { skip: bundleSkip }, async () => {
-  const { mounted } = await openSettings()
-  try {
+  await openSettings({}, async ({ mounted }) => {
     const writes = []
     let releaseWrite
     let releaseRead
@@ -540,15 +500,11 @@ test('a config row locks until its read-back, keeps focus, ignores a second comm
     const settled = rowOf(mounted, 'parallel').querySelector('.superworker-numword')
     assert.equal(settled.getAttribute('aria-disabled'), null)
     assert.equal(settled.value, '2', 'the confirmed reading paints the new value')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('switching to the line scope reads that line\'s chain and draws its own page; switching back keeps the project page', { skip: bundleSkip }, async () => {
-  const { mounted, lineReads } = await openSettings()
-  try {
+  await openSettings({}, async ({ mounted, lineReads }) => {
     const pill = () => pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pill')
     assert.equal(countOf(pane(mounted), '.superworker-cfgband .superworker-lens-pill'), 0, 'the project scope asks no line')
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
@@ -565,33 +521,25 @@ test('switching to the line scope reads that line\'s chain and draws its own pag
     await press(mounted, scopeButton(mounted, word('config.scope.project')))
     assert.equal(countOf(pane(mounted), '.superworker-cfgband .superworker-lens-pill'), 0, 'the project scope drops the line picker')
     assert.equal(blockOf(mounted, 'common').querySelector('.superworker-cfgsecname').textContent, word('config.section.common'))
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a plugin that is off hides its limit row', { skip: bundleSkip }, async () => {
-  const { mounted } = await openSettings({
+  await openSettings({
     project: projectReading({ issue_pool: entry('off', 'project', chain) }),
-  })
-  try {
+  }, async ({ mounted }) => {
     const body = await unfold(mounted, 'kit')
     assert.equal(countOf(body, '.superworker-cfgrow[data-key="issue_pool_weight_limit"]'), 0)
     assert.notEqual(body.querySelector('.superworker-cfgrow[data-key="test_seconds_limit"]'), null)
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ── The current layer: the override ink and the plain text way off ─────────────────────────── */
 
 test('a project value on the project layer takes the link ink and a reset that writes the entry off', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings({
+  await openSettings({
     project: projectReading({ max_agents: entry('1', 'project', wide) }),
-  })
-  try {
+  }, async ({ mounted, writes }) => {
     const row = rowOf(mounted, 'max_agents')
     assert.equal(row.hasAttribute('data-override'), true, 'the row says it lives on this layer')
     assert.equal(row.querySelector('.superworker-setlabel').classList.contains('is-override'), true,
@@ -604,15 +552,11 @@ test('a project value on the project layer takes the link ink and a reset that w
 
     assert.equal(rowOf(mounted, 'parallel').querySelector('.superworker-cfgreset'), null,
       'a value inherited from below carries no reset: this page does not own it')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a line value on the line layer takes the link ink and an inherit-restore that writes the line entry off', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings({ line: lineReading({ parallel: entry('4', 'cycle', chain) }) })
-  try {
+  await openSettings({ line: lineReading({ parallel: entry('4', 'cycle', chain) }) }, async ({ mounted, writes }) => {
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
     const row = rowOf(mounted, 'parallel')
     assert.equal(row.hasAttribute('data-override'), true)
@@ -620,17 +564,13 @@ test('a line value on the line layer takes the link ink and an inherit-restore t
     assert.equal(reset.textContent, word('config.action.inherit'), 'the line says what its reset restores')
     await press(mounted, reset)
     assert.deepEqual(writes, [['unset-line', 'live-line', 'parallel']], 'the press lands on the picked line\'s layer')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ── The review caps: the states are the pick's choices, the box states the count alone ─────── */
 
 test('the acceptance cap draws the state pick: picking the unlimited word writes that word, and an empty box lands on the floor', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings()
-  try {
+  await openSettings({}, async ({ mounted, writes }) => {
     const body = await unfold(mounted, 'review')
     const capRow = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"]')
     const pick = capRow.querySelector('select')
@@ -655,20 +595,16 @@ test('the acceptance cap draws the state pick: picking the unlimited word writes
     assert.deepEqual(writes, [['set', 'max_review_rounds', 'unlimited']],
       'clearing the box lands on the floor the reading already states, so nothing new is written')
     assert.equal(box.value, '1', 'the reading\'s copy is back in the box')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a cap read as unlimited wears that choice with its box dead, and the review cap\'s 0 reads as the pass choice', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings({
+  await openSettings({
     project: projectReading({
       max_review_rounds: entry('unlimited', 'project', chain),
       node_review_rounds: entry('0', 'project', chain),
     }),
-  })
-  try {
+  }, async ({ mounted, writes }) => {
     const body = await unfold(mounted, 'review')
     const capRow = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"]')
     assert.equal(capRow.querySelector('select').value, 'unlimited', 'the unlimited word selects itself')
@@ -679,15 +615,11 @@ test('a cap read as unlimited wears that choice with its box dead, and the revie
     assert.equal(roundsRow.querySelector('select').value, 'pass',
       'the cap\'s own 0 is the pass word, never a typed digit')
     assert.deepEqual(writes, [], 'reading alone writes nothing')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('picking the pass word writes the review cap\'s own 0, and the fixed word lands on the count floor', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings()
-  try {
+  await openSettings({}, async ({ mounted, writes }) => {
     const body = await unfold(mounted, 'review')
     const roundsRow = body.querySelector('.superworker-cfgrow[data-key="node_review_rounds"]')
     const pick = roundsRow.querySelector('select')
@@ -711,15 +643,11 @@ test('picking the pass word writes the review cap\'s own 0, and the fixed word l
       ['set', 'node_review_rounds', '0'],
       ['set', 'node_review_rounds', '1'],
     ], 'the fixed word lands on the count floor when no count stands')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a number that is not a whole number of the row\'s floor is refused on the spot, and nothing is written', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings()
-  try {
+  await openSettings({}, async ({ mounted, writes }) => {
     const body = await unfold(mounted, 'review')
     const box = body.querySelector('.superworker-cfgrow[data-key="max_review_rounds"] .superworker-numword')
     /* A number box cannot hold a word at all; the words it can hold and the record must not take are
@@ -730,16 +658,13 @@ test('a number that is not a whole number of the row\'s floor is refused on the 
       assert.deepEqual(writes, [], `${JSON.stringify(bad)} must not reach the record`)
       assert.equal(box.value, '1', `${JSON.stringify(bad)} is put back to the reading`)
     }
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a line\'s review cap leads with the inherit choice, and picking it takes the line\'s own entry off', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings({
+  await openSettings({
     line: lineReading({ node_review_rounds: entry('2', 'cycle', chain) }),
-  })
-  try {
+  }, async ({ mounted, writes }) => {
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
     const body = await unfold(mounted, 'review')
     const pick = body.querySelector('.superworker-cfgrow[data-key="node_review_rounds"] select')
@@ -755,19 +680,15 @@ test('a line\'s review cap leads with the inherit choice, and picking it takes t
     await mounted.settle()
     assert.deepEqual(writes, [['unset-line', 'live-line', 'node_review_rounds']],
       'the inherit choice is the way off the line\'s layer, spent on the line\'s own entry')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ── The stepped box: hands on the whole-number rows, none on the two that stay plain ────────── */
 
 test('a whole-number row draws the joined hands, a press writes one whole step at once, and the seconds row draws none', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings({
+  await openSettings({
     project: projectReading({ parallel: entry('2', 'default', chain) }),
-  })
-  try {
+  }, async ({ mounted, writes }) => {
     const row = rowOf(mounted, 'parallel')
     const box = row.querySelector('.superworker-numword')
     assert.notEqual(box, null, 'the word stands inside the group, not as a bare count box')
@@ -800,16 +721,11 @@ test('a whole-number row draws the joined hands, a press writes one whole step a
     const splitRow = rowOf(mounted, 'split_line_threshold')
     assert.notEqual(splitRow.querySelector('.superworker-numin'), null, 'the split threshold keeps the plain box too')
     assert.equal(splitRow.querySelector('.superworker-numstep'), null, 'and no hands on it either')
-
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a word typed into one row\'s box survives another row\'s write and the re-read that write lands', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings()
-  try {
+  await openSettings({}, async ({ mounted, writes }) => {
     const box = rowOf(mounted, 'parallel').querySelector('.superworker-numword')
     const other = rowOf(mounted, 'max_agents').querySelector('.superworker-numstep > button:last-child')
     assert.notEqual(other, null, 'the other row carries the joined hands')
@@ -822,34 +738,26 @@ test('a word typed into one row\'s box survives another row\'s write and the re-
     assert.deepEqual(writes, [['set', 'max_agents', '4']], 'the other row\'s press is the only write')
     assert.equal(rowOf(mounted, 'parallel').querySelector('.superworker-numword').value, '7',
       'the uncommitted word in this box is not the re-read\'s to wipe')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ── The retired line-kind subscription ─────────────────────────────────────────────────────── */
 
 test('no row draws an applicability note any more', { skip: bundleSkip }, async () => {
-  const { mounted } = await openSettings({
+  await openSettings({
     line: lineReading({ test_seconds_limit: entry('-', 'default', chain) }),
-  })
-  try {
+  }, async ({ mounted }) => {
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
     const body = await unfold(mounted, 'kit')
     const switchRow = body.querySelector('.superworker-cfgrow[data-key="test_audit"]')
     assert.notEqual(switchRow, null, 'the switch is still a line statement')
     assert.equal(countOf(pane(mounted), '.superworker-cfgrownote'), 0,
       'the applicability note is gone with the subscription it spelled')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a line\'s limit row names the inherited layer in its empty box, while an ordinary line number row and the project page keep the unset word', { skip: bundleSkip }, async () => {
-  const { mounted } = await openSettings({ line: lineReading({ parallel: entry('-', 'default', chain) }) })
-  try {
+  await openSettings({ line: lineReading({ parallel: entry('-', 'default', chain) }) }, async ({ mounted }) => {
     /* The project page's own limit rows inherit the factory's "unset": nothing sits below the
      * project layer, so the placeholder is the dictionary's own word. */
     const projectBody = await unfold(mounted, 'kit')
@@ -862,17 +770,13 @@ test('a line\'s limit row names the inherited layer in its empty box, while an o
       word('config.threshold.inherit'), 'the line\'s limit row says whose value its empty box shows')
     assert.equal(rowOf(mounted, 'parallel').querySelector('.superworker-numword').getAttribute('placeholder'),
       word('common.unset'), 'an ordinary line number row keeps the dictionary\'s word')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ── The line picker: the lens pill the rest of the panel answers "which line" through ────────── */
 
 test('the line picker is the lens pill: the pill names the line, the list groups the record, a pick re-reads that line', { skip: bundleSkip }, async () => {
-  const { mounted, lineReads } = await openSettings()
-  try {
+  await openSettings({}, async ({ mounted, lineReads }) => {
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
     assert.equal(countOf(pane(mounted), '.superworker-cfgband select'), 0,
       'the band carries no bare-id native select')
@@ -896,10 +800,7 @@ test('the line picker is the lens pill: the pill names the line, the list groups
     assert.ok(pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pill').textContent.includes('AI 模型娘桌面打工小屋主线工程'),
       'the pill names the line now in hand')
     assert.deepEqual(lineReads, ['live-line', 'done-line'], 'the newly picked line was read')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a record with only work lines: the list stands unlabelled — one reading needs no header', { skip: bundleSkip }, async () => {
@@ -909,18 +810,14 @@ test('a record with only work lines: the list stands unlabelled — one reading 
   const state = JSON.parse(trimmed['.superworker/state.json'])
   state.cycles = state.cycles.filter((one) => one.id !== 'done-line')
   trimmed['.superworker/state.json'] = json(state)
-  const { mounted } = await openSettings({ record: trimmed })
-  try {
+  await openSettings({ record: trimmed }, async ({ mounted }) => {
     await press(mounted, scopeButton(mounted, word('config.scope.line')))
     await press(mounted, pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pill'))
     const pop = pane(mounted).querySelector('.superworker-cfgband .superworker-lens-pop')
     assert.equal(pop.querySelectorAll('.superworker-lens-group').length, 0,
       'a lone group is the list\'s own shape; a header over it would say what the list already shows')
     assert.equal(pop.querySelectorAll('.superworker-lens-item').length, 2, 'every line still a row')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ── The route row: the host's live catalogue, drawn as a grouped picker ─────────────────────── */
@@ -943,8 +840,7 @@ const routeReading = (route, layer = 'project') => ({
 })
 
 test('the project route row offers the host catalogue, grouped by provider, and writes the route back', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings({ project: routeReading(null) })
-  try {
+  await openSettings({ project: routeReading(null) }, async ({ mounted, writes }) => {
     const row = rowOf(mounted, 'model')
     assert.notEqual(row, null, 'the route is a row on the project page: the project layer can state it')
     const select = row.querySelector('select')
@@ -972,15 +868,11 @@ test('the project route row offers the host catalogue, grouped by provider, and 
      * inherited entry here. */
     assert.deepEqual(writes, [['set', 'model', '{"dsh":"zai/glm-5.4"}']],
       'the pick writes this host\'s one entry, never the whole map it read')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a route the host no longer advertises keeps its own option, and choosing the empty one takes the entry off', { skip: bundleSkip }, async () => {
-  const { mounted, writes } = await openSettings({ project: routeReading('open-design/retired-model') })
-  try {
+  await openSettings({ project: routeReading('open-design/retired-model') }, async ({ mounted, writes }) => {
     const select = rowOf(mounted, 'model').querySelector('select')
     assert.equal(select.value, 'open-design/retired-model', 'the record is the truth, so the route in force selects itself')
     const extra = [...select.querySelectorAll('option')].find((option) => option.value === 'open-design/retired-model')
@@ -996,10 +888,7 @@ test('a route the host no longer advertises keeps its own option, and choosing t
     /* The empty choice takes *this host's* entry off, so the write names the host: dropping the whole
      * cell would erase the routes this layer states for other harnesses. */
     assert.deepEqual(writes, [['unset', 'model', 'dsh']], 'the empty choice is this host\'s road off this layer')
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the token footprint bar lives in the scope band and updates between project and line scopes', { skip: bundleSkip }, async () => {
@@ -1009,8 +898,7 @@ test('the token footprint bar lives in the scope band and updates between projec
     review_auto: entry('off', 'cycle', chain),
     node_review_rounds: entry('0', 'cycle', chain),
   })
-  const { mounted } = await openSettings({ project, line })
-  try {
+  await openSettings({ project, line }, async ({ mounted }) => {
     const projectBar = pane(mounted).querySelector('.superworker-cfgband .superworker-cfgband-token')
     assert.notEqual(projectBar, null, 'project scope renders the token footprint bar inside cfgband')
     const expectedProject = estimateTokenFootprint(PANEL_PREF_DEFAULTS.disabledPlugins, project.entries)
@@ -1030,20 +918,14 @@ test('the token footprint bar lives in the scope band and updates between projec
       lineBar.querySelector('.superworker-cfgband-token-level')?.textContent,
       word(`settings.token.level.${expectedLine.level}`),
     )
-    assert.deepEqual(mounted.consoleErrors, [], 'there is an error in the console')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('dsh host omits the antigravity capability hint under review_auto', { skip: bundleSkip }, async () => {
-  const dsh = await openSettings()
-  try {
-    await unfold(dsh.mounted, 'review')
-    const reviewRow = rowOf(dsh.mounted, 'review_auto')
+  await openSettings({}, async ({ mounted }) => {
+    await unfold(mounted, 'review')
+    const reviewRow = rowOf(mounted, 'review_auto')
     assert.notEqual(reviewRow, null)
     assert.equal(reviewRow.querySelector('[data-capability-note="review_auto"]'), null, 'dsh does not show the antigravity capability hint')
-  } finally {
-    await dsh.mounted.unmount()
-  }
+  })
 })

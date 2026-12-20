@@ -18,7 +18,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, openBoardPane, withMountedPanel } from './helpers/client-shell.mjs'
 import { stageAt } from './helpers/client-interact.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { zh } from '../src/client/locales/zh.ts'
@@ -50,19 +50,8 @@ const boardRecord = () => ({
   '.superworker/issues/issues.json': json({ issues: {} }),
 })
 
-/** Open the board pane and return the mounted panel with the drawing's container. */
-async function boardPane(record) {
-  const mounted = await mountBuiltPanel({ record })
-  const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
-  assert.notEqual(tab, undefined, 'the board tab is not in the tab strip')
-  await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
-  return mounted
-}
-
 test('a plugin-laid cell wears one quiet source tag; the planned cell beside it wears none', { skip: bundleSkip }, async () => {
-  const mounted = await boardPane(boardRecord())
-  try {
+  await openBoardPane({ record: boardRecord() }, async (mounted) => {
     /* Over the whole workspace a row may also wear the lines it belongs to, so what is judged is
      * the source word: a laid cell wears it once, a cell the plan itself named never does — on the
      * list and on the map's cards alike. */
@@ -85,9 +74,7 @@ test('a plugin-laid cell wears one quiet source tag; the planned cell beside it 
       'the map\'s card wears the same word the row wears — one reading, two drawings')
     assert.equal(plannedCard.textContent.includes(word('source.review')), false,
       'the planned cell\'s card draws no source tag either')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /** The stage record: one cell (with or without a source), the note that names the main session as
@@ -120,14 +107,13 @@ const snapshot = () => ({
 
 /** Boot the stage, pin its box, and return the main window's readings line, or null when none is drawn. */
 async function nameplateReadings(record) {
-  const mounted = await mountBuiltPanel({ record, useSessions: (select) => select(snapshot()) })
-  try {
+  let line = null
+  await withMountedPanel({ record, useSessions: (select) => select(snapshot()) }, async (mounted) => {
     await stageAt(mounted, 1024, 720)
-    const line = mounted.container.querySelector('.superworker-oplate-m')
-    return line === null ? null : line.textContent
-  } finally {
-    await mounted.unmount()
-  }
+    const found = mounted.container.querySelector('.superworker-oplate-m')
+    line = found === null ? null : found.textContent
+  })
+  return line
 }
 
 test('the nameplate slot: a source word stands in the mode word\'s place when the record gives the cell a source', { skip: bundleSkip }, async () => {

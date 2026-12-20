@@ -20,7 +20,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, openBoardPane } from './helpers/client-shell.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 
 /** Two cells on one line, the first delivered: a drawing to pan and pinch. */
@@ -66,24 +66,18 @@ function touchAt(window, type, fingers) {
   return event
 }
 
-/** The map's two surfaces, after opening the board: the field the gestures land on, and the canvas they move. */
-async function fieldAndCanvas(mounted) {
-  const { window, act, container, settle } = mounted
-  const boardTab = mounted.tabs().find((tab) => tab.getAttribute('aria-controls') === 'pane-nodes')
-  assert.notEqual(boardTab, undefined, 'the board tab is not in the tab strip')
-  await act(async () => { boardTab.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
-  await settle()
-  const field = container.querySelector('.superworker-field')
-  const canvas = container.querySelector('.superworker-canvas')
+/** The map's two surfaces: the field the gestures land on, and the canvas they move. */
+function surfaces(mounted) {
+  const field = mounted.container.querySelector('.superworker-field')
+  const canvas = mounted.container.querySelector('.superworker-canvas')
   assert.notEqual(field, null, 'the map field is missing')
   assert.notEqual(canvas, null, 'the map canvas is missing')
   return { field, canvas }
 }
 
 test('a one-finger drag: the drawing follows and the move is prevented', { skip: bundleSkip }, async () => {
-  const mounted = await mountBuiltPanel({ record: record() })
-  try {
-    const { field, canvas } = await fieldAndCanvas(mounted)
+  await openBoardPane({ record: record() }, async (mounted) => {
+    const { field, canvas } = surfaces(mounted)
     const cameraBefore = canvas.style.transform
     const dotsBefore = field.style.getPropertyValue('--map-dot-shift')
 
@@ -101,9 +95,7 @@ test('a one-finger drag: the drawing follows and the move is prevented', { skip:
     const camera = cameraOf(canvas)
     assert.notEqual(field.style.getPropertyValue('--map-dot-shift'), dotsBefore, 'the dot ground stayed put while the drawing was dragged')
     assert.equal(field.style.getPropertyValue('--map-dot-shift'), `${String(camera.tx)}px ${String(camera.ty)}px`, 'the dot ground must ride the camera translation, so a drag carries it with the drawing')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /**
@@ -128,19 +120,21 @@ test('a pinch pivots on the fingers wherever the field stands on the page', { sk
    * too. Read in the page's coordinates instead — the field's `left` left in — and the pivot lands a
    * field-offset away from the fingers: the drawing slides out from under the pinch as it opens,
    * which is the whole of "the zoom is not centred on my fingers". */
-  const mounted = await mountBuiltPanel({ record: record() })
-  try {
-    const boardTab = mounted.tabs().find((tab) => tab.getAttribute('aria-controls') === 'pane-nodes')
+  /* Laid out before the tab is pressed: the drawing measures itself when it becomes the visible
+   * one. The 194 is the page's gutter plus the canvas's own inset; any non-zero left is the point,
+   * and this one is the everyday width. */
+  const fieldBox = { left: 194, top: 72 }
+  await openBoardPane({
+    record: record(),
+    before: (mounted) => {
+      const field = mounted.container.querySelector('.superworker-field')
+      assert.notEqual(field, null, 'the map field is missing')
+      laidOut(field, fieldBox)
+    },
+  }, async (mounted) => {
+    const canvas = mounted.container.querySelector('.superworker-canvas')
     const field = mounted.container.querySelector('.superworker-field')
     assert.notEqual(field, null, 'the map field is missing')
-    /* Laid out before the tab is pressed: the drawing measures itself when it becomes the visible
-     * one. The 194 is the page's gutter plus the canvas's own inset; any non-zero left is the point,
-     * and this one is the everyday width. */
-    const fieldBox = { left: 194, top: 72 }
-    laidOut(field, fieldBox)
-    await mounted.act(async () => { boardTab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-    await mounted.settle()
-    const canvas = mounted.container.querySelector('.superworker-canvas')
 
     const before = cameraOf(canvas)
     assert.ok(before.s > 0, 'the pane opened with no camera')
@@ -165,15 +159,12 @@ test('a pinch pivots on the fingers wherever the field stands on the page', { sk
      * vertical one still. */
     const landed = fieldBox.left + under * after.s + after.tx
     assert.ok(Math.abs(landed - mid.x) < 0.5, `the zoom pivoted ${(landed - mid.x).toFixed(1)}px off the fingers: the ground they pinched slid sideways`)
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a two-finger spread: the camera scales around the midpoint and the move is prevented', { skip: bundleSkip }, async () => {
-  const mounted = await mountBuiltPanel({ record: record() })
-  try {
-    const { field, canvas } = await fieldAndCanvas(mounted)
+  await openBoardPane({ record: record() }, async (mounted) => {
+    const { field, canvas } = surfaces(mounted)
     const cameraBefore = canvas.style.transform
 
     let spreadHeld
@@ -184,9 +175,7 @@ test('a two-finger spread: the camera scales around the midpoint and the move is
     })
     assert.equal(spreadHeld, false, 'the pinch touchmove was not prevented: the browser page zoom would take it')
     assert.notEqual(canvas.style.transform, cameraBefore, 'a two-finger spread happened but the camera did not scale')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a wheel over the lens control belongs to the lens: the wheel stays the list\'s road and the camera stands', { skip: bundleSkip }, async () => {
@@ -195,9 +184,8 @@ test('a wheel over the lens control belongs to the lens: the wheel stays the lis
    * from scrolling its own rows — and leave the camera exactly where it stood. The field's own
    * wheel first shows the zoom road alive, so the gate below is judged against a demonstrably
    * moving camera rather than a dead one. */
-  const mounted = await mountBuiltPanel({ record: record() })
-  try {
-    const { field, canvas } = await fieldAndCanvas(mounted)
+  await openBoardPane({ record: record() }, async (mounted) => {
+    const { field, canvas } = surfaces(mounted)
     const lens = mounted.container.querySelector('#pane-nodes .superworker-lens')
     assert.notEqual(lens, null, 'the lens control is missing')
 
@@ -220,7 +208,5 @@ test('a wheel over the lens control belongs to the lens: the wheel stays the lis
     await mounted.settle()
     assert.equal(passed, true, 'the lens wheel was prevented (preventDefault called): the list would lose its own scroll')
     assert.equal(canvas.style.transform, cameraBefore, 'a wheel over the lens moved the camera anyway')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })

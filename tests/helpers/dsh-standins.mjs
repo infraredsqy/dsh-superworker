@@ -1,6 +1,7 @@
-/* The DSH-facing stand-ins three fixtures share: the settings document the panel's preferences ride
- * on, the locale service the words ride on, and the slot roster a boot registers onto. One copy of
- * each; what one caller needs beyond the common face stays at the caller as an opt-in — the unit
+/* The DSH-facing stand-ins the fixtures share: the settings document the panel's preferences ride
+ * on, the locale service the words ride on, the slot roster a boot registers onto, and the machine
+ * half's global-config port the settings page talks to. One copy of each; what one caller needs
+ * beyond the common face stays at the caller as an opt-in — the unit
  * tests sometimes measure a face deliberately less than the real thing, and "less" is not unified
  * away here.
  */
@@ -138,6 +139,57 @@ export function fakeSlotRoster({ ledger = new Map(), calls = [] } = {}) {
         ledger.set(id, { options, component })
         return () => { ledger.delete(id) }
       },
+    },
+  }
+}
+
+/**
+ * The machine half's port stand-in — the five global-config endpoints a settings page talks to,
+ * over one object. `reading` is what every `readGlobalConfig` answers: one shared object, so a
+ * write's read-back sees what landed. `writes` is the journal a case judges, one entry per call —
+ * `['set', key, value]`, `['unset', key]`, `['applyPreset', preset]`, `['resetAll']` — and `reads()`
+ * says how many read-backs ran. A `set`/`unset` lands in the reading the way the host does (the
+ * named cell takes the value; `unset` drops it to the off default) unless the case overrides that
+ * road: `onWrite.set(key, value)` answers the write in its place (a held promise for a write in
+ * flight, a refusal for the refused road), and `onRead(count)` answers the count-th read (the first
+ * in hand, the rest still out).
+ */
+export function fakeGlobalConfigPort(reading, { onRead, onWrite } = {}) {
+  const writes = []
+  let reads = 0
+  const land = (key, value, layer) => {
+    const cell = reading.entries?.[key]
+    if (cell !== undefined) reading.entries[key] = { ...cell, value, layer }
+  }
+  return {
+    source: 'remote',
+    writes,
+    reads: () => reads,
+    async readGlobalConfig() {
+      reads += 1
+      return onRead === undefined ? reading : onRead(reads)
+    },
+    async setGlobalConfig(_session, _root, key, value) {
+      writes.push(['set', key, value])
+      if (onWrite?.set !== undefined) return onWrite.set(key, value)
+      land(key, value, 'global')
+      return { ok: true, text: '' }
+    },
+    async unsetGlobalConfig(_session, _root, key) {
+      writes.push(['unset', key])
+      if (onWrite?.unset !== undefined) return onWrite.unset(key)
+      land(key, 'off', 'default')
+      return { ok: true, text: '' }
+    },
+    async applyGlobalPreset(_session, _root, preset) {
+      writes.push(['applyPreset', preset])
+      if (onWrite?.applyPreset !== undefined) return onWrite.applyPreset(preset)
+      return { ok: true, text: '' }
+    },
+    async resetGlobalConfig() {
+      writes.push(['resetAll'])
+      if (onWrite?.reset !== undefined) return onWrite.reset()
+      return { ok: true, text: '' }
     },
   }
 }

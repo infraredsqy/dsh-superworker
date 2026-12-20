@@ -22,7 +22,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bundleSkip, mountBuiltPanel } from './helpers/client-shell.mjs'
+import { bundleSkip, openBoardPane } from './helpers/client-shell.mjs'
 import { fakeSettingsForm } from './helpers/dsh-standins.mjs'
 import { json } from './helpers/record-fixtures.mjs'
 import { zh } from '../src/client/locales/zh.ts'
@@ -258,35 +258,17 @@ const longTitleRecord = () => ({
   '.superworker/issues/issues.json': json({ issues: {} }),
 })
 
-/** Stand the board on its achievements drawing and return the mounted panel. */
-async function milestonesPane(record, extra = {}) {
-  const mounted = await mountBuiltPanel({ record, ...extra })
-  const tab = mounted.tabs().find((one) => one.getAttribute('aria-controls') === 'pane-nodes')
-  assert.notEqual(tab, undefined, 'the board tab is not in the tab strip')
-  await mounted.act(async () => { tab.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
-  const control = mounted.container.querySelector('#node-mode-milestones')
-  assert.notEqual(control, null, 'the achievements drawing is one of the board\'s three stops')
-  await mounted.act(async () => { control.dispatchEvent(new mounted.window.MouseEvent('click', { bubbles: true })) })
-  await mounted.settle()
-  return mounted
-}
-
 test('no delivered line: the achievements pane is the one empty sentence, and no furniture stands with it', { skip: bundleSkip }, async () => {
-  const mounted = await milestonesPane(runningRecord())
-  try {
+  await openBoardPane({ record: runningRecord(), mode: 'milestones' }, async (mounted) => {
     const pane = mounted.container.querySelector('#pane-nodes')
     assert.ok((pane.textContent ?? '').includes(word('milestones.empty')), 'the pane says its one sentence')
     assert.equal(pane.querySelectorAll('.superworker-chron-entry').length, 0, 'no entry is drawn')
     assert.equal(pane.querySelectorAll('.superworker-plate').length, 0, 'and the nameplate does not stand with nothing to total')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the delivered past: latest delivery first, the head carries its figures, and no kind word anywhere', { skip: bundleSkip }, async () => {
-  const mounted = await milestonesPane(pastRecord())
-  try {
+  await openBoardPane({ record: pastRecord(), mode: 'milestones' }, async (mounted) => {
     const pane = mounted.container.querySelector('#pane-nodes')
     const entries = [...pane.querySelectorAll('.superworker-chron-entry')]
     assert.equal(entries.length, 2, 'one entry per delivered line, and nothing for the line still in play')
@@ -316,14 +298,11 @@ test('the delivered past: latest delivery first, the head carries its figures, a
       assert.notEqual(entry.querySelector(':scope > .superworker-chron-head > .superworker-chron-toggle > .superworker-chron-right > .superworker-chron-nodes'), null,
         'the count is the head\'s right end')
     }
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the nameplate: the project\'s own totals stand over the chronicle, and no reading the record cannot measure is drawn', { skip: bundleSkip }, async () => {
-  const mounted = await milestonesPane(pastRecord())
-  try {
+  await openBoardPane({ record: pastRecord(), mode: 'milestones' }, async (mounted) => {
     const pane = mounted.container.querySelector('#pane-nodes')
     const plate = pane.querySelector('.superworker-plate')
     assert.notEqual(plate, null, 'a record with something delivered carries the plate')
@@ -341,28 +320,22 @@ test('the nameplate: the project\'s own totals stand over the chronicle, and no 
     for (const one of pane.querySelectorAll('.superworker-chron-nodes b, .superworker-chron-dur')) {
       assert.ok(one.classList.contains('superworker-num'), 'an entry\'s count and duration are numeric readings too')
     }
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('the nameplate: a record that measured nothing states no time at all, rather than a zero', { skip: bundleSkip }, async () => {
-  const mounted = await milestonesPane(unmeasuredRecord())
-  try {
+  await openBoardPane({ record: unmeasuredRecord(), mode: 'milestones' }, async (mounted) => {
     const pane = mounted.container.querySelector('#pane-nodes')
     const cells = [...pane.querySelectorAll('.superworker-plate-cell')]
     assert.equal(cells.length, 2, 'the time total leaves with the separator before it: no 0 is printed as a measurement')
     assert.equal(pane.querySelectorAll('.superworker-plate-sep').length, 1, 'and its separator leaves with it')
     assert.equal(pane.querySelector('.superworker-chron-entry')?.querySelector('.superworker-chron-dur'), null,
       'an entry whose steps carry no duration wears no duration either')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('an entry opens and folds on its own head; the rows under it are the cells it stands for', { skip: bundleSkip }, async () => {
-  const mounted = await milestonesPane(pastRecord())
-  try {
+  await openBoardPane({ record: pastRecord(), mode: 'milestones' }, async (mounted) => {
     const { act, container, window } = mounted
     const pane = container.querySelector('#pane-nodes')
     const entry = [...pane.querySelectorAll('.superworker-chron-entry')]
@@ -383,17 +356,16 @@ test('an entry opens and folds on its own head; the rows under it are the cells 
     await act(async () => { head.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     assert.equal(head.getAttribute('aria-expanded'), 'false', 'the head says it folded again')
     assert.equal(entry.classList.contains('is-folded'), true, 'the fold is back on the entry')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a folded entry hides its cells from the reader: no cell row is rendered where the fold says it is held back', { skip: bundleSkip }, async () => {
-  const mounted = await milestonesPane(pastRecord(), {
+  await openBoardPane({
+    record: pastRecord(),
+    mode: 'milestones',
     useSessions: (select) => select(snapshot()),
     openSession: () => undefined,
-  })
-  try {
+  }, async (mounted) => {
     const { act, container, window } = mounted
     const pane = container.querySelector('#pane-nodes')
     const entry = [...pane.querySelectorAll('.superworker-chron-entry')]
@@ -426,14 +398,11 @@ test('a folded entry hides its cells from the reader: no cell row is rendered wh
     await act(async () => { head.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     assert.equal(entry.classList.contains('is-folded'), false, 'the head opened the entry')
     assert.equal(reachable(goRow), true, 'an open entry puts the cells it stands for back in reach')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a batch big enough to stand apart says so on its dot and its count; a routine closing does not', { skip: bundleSkip }, async () => {
-  const mounted = await milestonesPane(majorBatchRecord())
-  try {
+  await openBoardPane({ record: majorBatchRecord(), mode: 'milestones' }, async (mounted) => {
     const pane = mounted.container.querySelector('#pane-nodes')
     const major = pane.querySelector('.superworker-chron-entry[data-cycle="big"]')
     const minor = pane.querySelector('.superworker-chron-entry[data-cycle="small"]')
@@ -442,18 +411,17 @@ test('a batch big enough to stand apart says so on its dot and its count; a rout
     /* The emphasis is a class the sheet reads, not a colour written here: what is locked is that the
      * entry carries the mark, not what ink the sheet spends on it. */
     assert.notEqual(major.querySelector('.superworker-chron-dot'), null, 'every entry has its dot on the axis')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 test('a row whose cell has a conversation this machine holds presses through to it; a row with nowhere to go takes no role', { skip: bundleSkip }, async () => {
   const opened = []
-  const mounted = await milestonesPane(pastRecord(), {
+  await openBoardPane({
+    record: pastRecord(),
+    mode: 'milestones',
     useSessions: (select) => select(snapshot()),
     openSession: (target) => { opened.push(target) },
-  })
-  try {
+  }, async (mounted) => {
     const { act, container, window } = mounted
     const pane = container.querySelector('#pane-nodes')
     const entry = [...pane.querySelectorAll('.superworker-chron-entry')]
@@ -472,9 +440,7 @@ test('a row whose cell has a conversation this machine holds presses through to 
     await act(async () => { quietRow.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
     assert.deepEqual(opened, ['m1'], 'the quiet row stayed quiet')
     assert.ok(!(pane.textContent ?? '').includes('m1'), 'the raw session id is never on the page')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ---- The past a record states without a coloring ---------------------------- */
@@ -483,8 +449,7 @@ test('a line delivered the older way — a path and no `nodes` set — stands on
   /* The record's oldest shape: nothing was colored in, a line said what it stood for by walking it.
    * Read off the coloring alone this page turns a record of six delivered phases into "no archived
    * milestone yet" — the whole of the past dropped because it predates one key. */
-  const mounted = await milestonesPane(legacyPathOnlyRecord())
-  try {
+  await openBoardPane({ record: legacyPathOnlyRecord(), mode: 'milestones' }, async (mounted) => {
     const pane = mounted.container.querySelector('#pane-nodes')
     const entries = [...pane.querySelectorAll('.superworker-chron-entry')]
     assert.equal(entries.length, 1, 'the delivered line is on the chronicle, not left off the page')
@@ -508,9 +473,7 @@ test('a line delivered the older way — a path and no `nodes` set — stands on
     assert.equal(figures[2].textContent, elapsed,
       'the figure is the one the duration words spell, folded from the lookup table')
     assert.ok(!(pane.textContent ?? '').includes(word('milestones.empty')), 'and the empty sentence is gone')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ---- The title says its whole self ------------------------------------------ */
@@ -523,14 +486,11 @@ test('a long title keeps its whole self: the page inserts no ellipsis character 
    * `white-space` / `text-overflow` / `overflow` (`13 printed names` in its report). Reading the
    * sheet's text here instead would go on passing after a later, more specific rule started cutting
    * the name. */
-  const mounted = await milestonesPane(longTitleRecord())
-  try {
+  await openBoardPane({ record: longTitleRecord(), mode: 'milestones' }, async (mounted) => {
     const pane = mounted.container.querySelector('#pane-nodes')
     const drawn = pane.querySelector('.superworker-chron-title')
     assert.ok(!(drawn.textContent ?? '').includes('…'), 'the page draws no ellipsis in its place')
-  } finally {
-    await mounted.unmount()
-  }
+  })
 })
 
 /* ---- The plate states only what it really covers --------------------------- */
@@ -542,8 +502,7 @@ test('the plate\'s time says what it covers when only some was measured, and lea
    *     coverage even though every delivered LINE was measured;
    *   - every cell measured: the plate may speak for the whole record;
    *   - nothing measured: the time cell is not drawn at all. */
-  const partly = await milestonesPane(partMeasuredRecord())
-  try {
+  await openBoardPane({ record: partMeasuredRecord(), mode: 'milestones' }, async (partly) => {
     const pane = partly.container.querySelector('#pane-nodes')
     const cells = [...pane.querySelectorAll('.superworker-plate-cell')]
     assert.equal(cells.length, 3, 'both lines were delivered, so all three totals stand')
@@ -562,15 +521,12 @@ test('the plate\'s time says what it covers when only some was measured, and lea
     assert.notEqual(said, word('milestones.plate.seconds'),
       'a subset\'s total does not wear the whole record\'s unit: it states what it covers')
     assert.ok(said.includes('1'), 'and the qualifier names how much it does cover')
-  } finally {
-    await partly.unmount()
-  }
+  })
 
   /* A line measured over only some of its own cells is not a covered line: the plate must state its
    * coverage even though every delivered line was measured. This is the m1 case — the scope is read
    * where the time is summed. */
-  const halfCell = await milestonesPane(halfCellMeasuredRecord())
-  try {
+  await openBoardPane({ record: halfCellMeasuredRecord(), mode: 'milestones' }, async (halfCell) => {
     const pane = halfCell.container.querySelector('#pane-nodes')
     const cells = [...pane.querySelectorAll('.superworker-plate-cell')]
     assert.equal(cells.length, 3, 'the one line is delivered and measured over one of its two cells')
@@ -578,30 +534,22 @@ test('the plate\'s time says what it covers when only some was measured, and lea
     assert.notEqual(said, word('milestones.plate.seconds'),
       'a line measured over half its cells does not let the plate speak for the whole record')
     assert.ok(said.includes('1'), 'and the qualifier says how many cells the time does cover')
-  } finally {
-    await halfCell.unmount()
-  }
+  })
 
   /* The control: every delivered cell measured means the plate is the project's own time and may say
    * so in the whole-record voice. */
-  const whole = await milestonesPane(legacyPathOnlyRecord())
-  try {
+  await openBoardPane({ record: legacyPathOnlyRecord(), mode: 'milestones' }, async (whole) => {
     const pane = whole.container.querySelector('#pane-nodes')
     const cells = [...pane.querySelectorAll('.superworker-plate-cell')]
     assert.equal(cells.length, 3, 'both cells were measured, so the time total stands')
     assert.equal(cells[2].querySelector('.superworker-plate-unit')?.textContent, word('milestones.plate.seconds'),
       'a record whose every counted cell was measured wears the whole record\'s unit')
-  } finally {
-    await whole.unmount()
-  }
+  })
 
-  const none = await milestonesPane(noneMeasuredRecord())
-  try {
+  await openBoardPane({ record: noneMeasuredRecord(), mode: 'milestones' }, async (none) => {
     const pane = none.container.querySelector('#pane-nodes')
     assert.equal(pane.querySelectorAll('.superworker-plate-cell').length, 2,
       'no cell measured anything, so the time total leaves rather than printing a 0')
     assert.equal(pane.querySelectorAll('.superworker-plate-sep').length, 1, 'and its separator leaves with it')
-  } finally {
-    await none.unmount()
-  }
+  })
 })
