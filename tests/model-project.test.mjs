@@ -838,3 +838,40 @@ test('the plate\'s coverage is read per cell: a line measured over half its own 
   assert.equal(achievements.measuredLines, 1, 'the line count says every line was measured')
   assert.equal(achievements.measuredCells, 1, 'but the time covers one of the two cells the plate counts')
 })
+
+/* ---- a list field written over: a non-array is no list to walk, and reads as unwritten ---- */
+
+test('a dependencies field written over as an object or a string reads as unwritten: no phantom prerequisites, no throw', () => {
+  const reading = readProject(record({
+    nodes: {
+      obj: node({ dependencies: { done: true } }),
+      str: node({ dependencies: 'done' }),
+    },
+  }))
+
+  assert.deepEqual(reading.nodeById.obj.dependencies, [], 'an object is no list to iterate: no TypeError out of the reading')
+  assert.deepEqual(reading.nodeById.str.dependencies, [], 'a string is no list either: its characters are no cell ids')
+  assert.deepEqual(reading.nodeById.str.openDependencies, [])
+  assert.equal(reading.nodeById.str.ready, true, 'no readable prerequisite: the cell may start')
+})
+
+test('a holding written as a string reads as no holds: the id is not split into per-character claims', () => {
+  const reading = readProject(record({
+    nodes: { n1: node() },
+    cycles: [cycle({ holding: 'n1' })],
+  }))
+
+  assert.deepEqual(reading.cycles[0].holding, [])
+  assert.deepEqual(reading.nodeById.n1.heldBy, [], 'the id\'s characters are no cell claims')
+  assert.equal(reading.nodeById.n1.running, false)
+})
+
+test('a path written as an object reads as no steps walked: nothing throws out of the reading', () => {
+  const reading = readProject(record({
+    nodes: { n1: node() },
+    cycles: [cycle({ path: { 0: { node: 'n1', started_at: '2026-03-10T09:00:00.000Z', ended_at: '2026-03-10T09:10:00.000Z' } } })],
+  }))
+
+  assert.deepEqual(reading.cycles[0].path, [])
+  assert.equal(reading.cycles[0].lastStep, null)
+})

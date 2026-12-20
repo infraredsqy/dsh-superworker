@@ -76,6 +76,21 @@ export function lensNodesOf(project: ProjectReading, base: LensBase, scope: stri
 }
 
 /**
+ * The lines in the order the page reads them: the lines still in play in the record's own order,
+ * then the delivered ones, newest delivery first. The lens list and the ledger's sections read
+ * their lines in this one order, so the two drawings never disagree about which line is where.
+ */
+export function lensCyclesOf(project: ProjectReading): readonly CycleReading[] {
+  return [
+    ...project.cycles.filter((cycle) => cycle.state !== 'archived'),
+    ...byDelivery(readMilestones(project)).flatMap((milestone) => {
+      const cycle = project.cycleById[milestone.cycleId]
+      return cycle === undefined ? [] : [cycle]
+    }),
+  ]
+}
+
+/**
  * The lens list's rows, in the order the page reads them: the lines still in play first, in the
  * record's own order, then the delivered ones, newest delivery first.
  */
@@ -88,17 +103,13 @@ export function lensRowsOf(project: ProjectReading): readonly {
   for (const node of project.nodes) {
     for (const owner of ownersOf(node)) count.set(owner, (count.get(owner) ?? 0) + 1)
   }
+  /* A line the record wrote no coloring for owns no cell by `ownersOf`'s read: its count is the
+   * milestone's own attribution — the same answer the lens draws for the line's scope. Only an
+   * archived line lands on this fallback: the fold names no line still in play. */
+  const folded = new Map(readMilestones(project).map((milestone) => [milestone.cycleId, milestone.count]))
   const row = (cycle: CycleReading): { readonly cycle: CycleReading; readonly count: number } =>
-    ({ cycle, count: count.get(cycle.id) ?? 0 })
-  const open = project.cycles.filter((cycle) => cycle.state !== 'archived').map(row)
-  const delivered = byDelivery(readMilestones(project)).flatMap((milestone) => {
-    const cycle = project.cycles.find((one) => one.id === milestone.cycleId)
-    if (cycle === undefined) return []
-    /* A line the record wrote no coloring for owns no cell by `ownersOf`'s read: its count is the
-     * milestone's own attribution — the same answer the lens draws for the line's scope. */
-    return [{ cycle, count: count.get(cycle.id) ?? milestone.count }]
-  })
-  return [...open, ...delivered].filter((one) => one.count > 0)
+    ({ cycle, count: count.get(cycle.id) ?? folded.get(cycle.id) ?? 0 })
+  return lensCyclesOf(project).map(row).filter((one) => one.count > 0)
 }
 
 /**

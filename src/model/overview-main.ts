@@ -68,12 +68,15 @@ function latestOf(
   rows: Readonly<Record<string, OverviewSessionRow>>,
   order: readonly string[],
 ): string | undefined {
+  /* The list's own seats, keyed once: a candidate's place is looked up, not scanned out of the
+   * whole list again for each candidate. */
+  const seatOf = new Map<string, number>(order.map((id, seat) => [id, seat]))
   let best: string | undefined
   let bestMoment = Number.NEGATIVE_INFINITY
   let bestAt = Number.NEGATIVE_INFINITY
   for (const id of ids) {
     const moment = movedAtOf(rows[id])
-    const at = order.indexOf(id)
+    const at = seatOf.get(id) ?? -1
     if (best === undefined || moment > bestMoment || (moment === bestMoment && at > bestAt)) {
       best = id
       bestMoment = moment

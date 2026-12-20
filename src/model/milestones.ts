@@ -87,13 +87,19 @@ function ownershipOf(project: ProjectReading, archived: readonly CycleReading[])
     }
   }
 
-  /* The written-down coloring a line has, if any: a line the record wrote none for is read off its
-   * walked path instead — the cells it walked that no line colored in and that no line still walks.
+  /* The lines the record's own coloring puts a cell in, taken once: one walk over the cells'
+   * owners answers "does this line color anything in" for every delivered line, where a scan per
+   * line would re-walk the whole reading's cells for each of them. A line the record wrote none
+   * for is read off its walked path instead — the cells it walked that no line colored in and
+   * that no line still walks.
    * Its cells are all delivered by construction, since that is what an archived line without a
    * coloring is (`cycleArchived`), so nothing here re-asks whether they came out. */
-  const colorsIn = (cycleId: string): boolean => project.nodes.some((node) => node.ownedBy.includes(cycleId))
+  const colorsIn = new Set<string>()
+  for (const node of project.nodes) {
+    for (const cycleId of node.ownedBy) colorsIn.add(cycleId)
+  }
   for (const cycle of archived) {
-    if (colorsIn(cycle.id)) continue
+    if (colorsIn.has(cycle.id)) continue
     for (const step of cycle.path) {
       const id = step.node
       if (id === undefined || ofCell.has(id)) continue
@@ -141,14 +147,38 @@ function measuredOf(nodeIds: readonly string[], project: ProjectReading): { seco
   return { seconds: measuredCells === 0 ? null : total, measuredCells }
 }
 
+/** What one fold of one reading comes to: the milestones in record order, and the per-line work the totals sum. */
+interface Fold {
+  readonly milestones: readonly MilestoneReading[]
+  readonly work: readonly LineWork[]
+}
+
+/**
+ * The one fold per reading, keyed by the reading object itself: the lens, the ledger and the
+ * achievements card all ask for the same reading's fold, and one answer serves them all instead
+ * of each re-walking the ownership over the same cells and lines. A reading is derived and
+ * immutable — the same object always folds to the same answer — and when nothing holds the
+ * reading any more, the memo holds nothing either.
+ */
+const foldMemo = new WeakMap<ProjectReading, Fold>()
+
 /**
  * Every archived line that still owns a cell, in record order, together with the per-line work the
- * totals are summed from — one fold, so a card and the plate over it read the same measurement.
+ * totals are summed from — one fold per reading, so a card and the plate over it read the same
+ * measurement.
  * @param project - The reading at one moment; its cycles, cells and edges are the whole input.
  */
-function foldOf(project: ProjectReading): { readonly milestones: readonly MilestoneReading[]; readonly work: readonly LineWork[] } {
+function foldOf(project: ProjectReading): Fold {
+  const held = foldMemo.get(project)
+  if (held !== undefined) return held
   const archived = project.cycles.filter((cycle) => cycle.state === 'archived')
-  if (archived.length === 0) return { milestones: [], work: [] }
+  const folded: Fold = archived.length === 0 ? { milestones: [], work: [] } : foldArchived(project, archived)
+  foldMemo.set(project, folded)
+  return folded
+}
+
+/** The fold itself, over the delivered lines already picked out of the reading. */
+function foldArchived(project: ProjectReading, archived: readonly CycleReading[]): Fold {
   const { work, ofCell } = ownershipOf(project, archived)
   const byId = new Map(archived.map((cycle) => [cycle.id, cycle]))
 

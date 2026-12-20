@@ -6,8 +6,9 @@
  * here. Unreadable (unwritten, or not a moment) means no such moment: `null`
  * is given, no 0 left behind, no default filled in. The one other moment
  * convention this layer reads — the session list's epoch-or-string — and the
- * one unknown→object guard live here too, one copy each, so the readers that
- * share them cannot drift apart.
+ * one unknown→object guard, the one non-array→no-list guard, and the one
+ * moment-text order live here too, one copy each, so the readers that share
+ * them cannot drift apart.
  */
 
 /** Given when that record field really holds a string; every other spelling counts as unwritten. */
@@ -21,10 +22,34 @@ export function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>
 }
 
+/**
+ * What a list field reads as: the list itself when the record really holds one, an empty list
+ * when it holds anything else. The records are read verbatim, and a list written over as an
+ * object or a string is no list to walk — iterating it throws or splits into characters — so a
+ * non-array counts as unwritten and reads as no list at all.
+ */
+export function asList<T = unknown>(value: unknown): readonly T[] {
+  return Array.isArray(value) ? (value as readonly T[]) : []
+}
+
 export function toMoment(raw: unknown): Date | null {
   if (typeof raw !== 'string' || raw.length === 0) return null
   const ms = Date.parse(raw)
   return Number.isNaN(ms) ? null : new Date(ms)
+}
+
+/**
+ * Which of two moment texts stands later: both parsed ({@link toMoment}) and compared as
+ * timestamps, since one record writes the same moment in two shapes of text — millisecond
+ * digits, precision, the offset's spelling — and the texts themselves do not sort. Either side
+ * that parses to no moment falls back to the texts' own order; equal moments (and equal texts)
+ * tie, and the caller decides what a tie means.
+ */
+export function momentTextOrder(left: string, right: string): number {
+  const leftAt = toMoment(left)
+  const rightAt = toMoment(right)
+  if (leftAt !== null && rightAt !== null) return leftAt.getTime() - rightAt.getTime()
+  return left < right ? -1 : left > right ? 1 : 0
 }
 
 /**

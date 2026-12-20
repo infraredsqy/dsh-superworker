@@ -12,7 +12,7 @@
  */
 import type { CycleReading, CycleState, HoldingReading, NodeReading, StepReading } from '../contract.ts'
 import type { SuperworkerCycle, SuperworkerStep } from '../records.ts'
-import { cutAt, field, happenedAt, secondsBetween, text, toMoment } from '../fields.ts'
+import { asList, cutAt, field, happenedAt, secondsBetween, text, toMoment } from '../fields.ts'
 import { belongsTo } from '../reading.ts'
 import type { CutCycle, CutHolding, CutStep } from './types.ts'
 
@@ -24,7 +24,7 @@ export function cutCycle(
   const id = text(cycle.id) ?? ''
   const steps: CutStep[] = []
   const path: StepReading[] = []
-  for (const step of cycle.path ?? []) {
+  for (const step of asList<SuperworkerStep>(cycle.path)) {
     const cut = cutStep(step, id, at)
     if (cut === null) continue
     steps.push(cut)
@@ -52,10 +52,8 @@ export function cutCycle(
  * same reading the engine's own `cycleNodesOf` gives it.
  */
 function subgraphOf(cycle: SuperworkerCycle): readonly string[] {
-  const nodes = cycle.nodes
-  if (!Array.isArray(nodes)) return []
   const out: string[] = []
-  for (const id of nodes) {
+  for (const id of asList(cycle.nodes)) {
     if (typeof id === 'string' && id !== '' && !out.includes(id)) out.push(id)
   }
   return out
@@ -65,7 +63,7 @@ function subgraphOf(cycle: SuperworkerCycle): readonly string[] {
 function readHolding(cycle: SuperworkerCycle, at: Date): readonly CutHolding[] {
   const id = text(cycle.id) ?? ''
   const out: CutHolding[] = []
-  for (const entry of cycle.holding ?? []) {
+  for (const entry of asList(cycle.holding)) {
     const holding = holdingOf(entry, at)
     if (holding !== null) out.push({ cycleId: id, holding })
   }

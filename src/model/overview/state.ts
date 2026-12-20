@@ -226,8 +226,8 @@ export function yieldingOf(
   const spoken = derivedIn(ctx.derived, id).turnedAt
   const mine = ctx.links.of.get(id)
   if (mine === undefined) return false
-  for (const child of ctx.rowIds) {
-    if (child === id || isLegOf(child, ctx) || !mine.has(child)) continue
+  for (const child of mine) {
+    if (child === id || isLegOf(child, ctx)) continue
     if (ctx.rows[child]?.running === true) return true
     const ended = derivedIn(ctx.derived, child).turnedAt
     if (ended !== null && (spoken === null || ended >= spoken)) return true

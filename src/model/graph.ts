@@ -8,6 +8,7 @@
  * there.
  */
 import type { DepsReading, GraphEdge, GraphReading, NodeReading } from './contract.ts'
+import { asList } from './fields.ts'
 
 /**
  * Each id's depth: the longest prerequisite path that stays inside `ids`.
@@ -30,7 +31,7 @@ export function depthsOf(ids: readonly string[], up: ReadonlyMap<string, readonl
     if (walking.has(id)) return 0
     walking.add(id)
     let deepest = 0
-    for (const prerequisite of up.get(id) ?? []) {
+    for (const prerequisite of asList<string>(up.get(id))) {
       if (!inside.has(prerequisite)) continue
       deepest = Math.max(deepest, walk(prerequisite) + 1)
     }
@@ -45,7 +46,7 @@ export function depthsOf(ids: readonly string[], up: ReadonlyMap<string, readonl
 
 export function readGraph(nodes: readonly NodeReading[]): GraphReading {
   const depends = new Map<string, readonly string[]>()
-  for (const node of nodes) depends.set(node.id, node.dependencies)
+  for (const node of nodes) depends.set(node.id, asList<string>(node.dependencies))
 
   const ids = nodes.map((node) => node.id)
   const depth = depthsOf(ids, depends)
@@ -60,7 +61,7 @@ export function readGraph(nodes: readonly NodeReading[]): GraphReading {
   const edges: GraphEdge[] = []
   for (const node of nodes) {
     const to = node.id
-    for (const from of node.dependencies) {
+    for (const from of asList<string>(node.dependencies)) {
       if (!depends.has(from)) continue
       edges.push({ from, to, span: (depth.get(to) ?? 0) - (depth.get(from) ?? 0) })
     }

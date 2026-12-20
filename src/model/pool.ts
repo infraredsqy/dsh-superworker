@@ -24,7 +24,7 @@ import type {
   PoolWeights,
 } from './contract.ts'
 import { append } from './buckets.ts'
-import { cutAt, field, text, toMoment, writtenBy } from './fields.ts'
+import { asList, cutAt, field, text, toMoment, writtenBy } from './fields.ts'
 
 /** The policy line's setting name, verbatim as the tool spells it. */
 const WEIGHT_LIMIT = 'issue_pool_weight_limit'
@@ -77,7 +77,7 @@ export function readPool(
       discoveredAt,
       updatedAt,
       checkCount: typeof entry.check_count === 'number' ? entry.check_count : null,
-      files: [...(entry.files ?? [])],
+      files: [...asList<string>(entry.files)],
       payable,
       ...field('title', text(entry.title)),
       ...field('severity', severity),

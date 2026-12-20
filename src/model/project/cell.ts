@@ -21,7 +21,7 @@
 import type { ColumnReadings, GateReading, NodeReading, NodeState, StampKind, StepReading } from '../contract.ts'
 import type { SuperworkerNode } from '../records.ts'
 import { append } from '../buckets.ts'
-import { cutAt, field, secondsBetween, text, toMoment, writtenBy } from '../fields.ts'
+import { asList, cutAt, field, secondsBetween, text, toMoment, writtenBy } from '../fields.ts'
 import { classify } from '../reading.ts'
 import type { CutCycle, CutHolding } from './types.ts'
 
@@ -114,13 +114,13 @@ export function readFacts(
   /* Who waits on whom, read off the nodes' own dependency lists: a dependency no node carries simply names nobody. */
   const dependents = new Map<string, string[]>()
   for (const [id, node] of Object.entries(source)) {
-    for (const dependency of node.dependencies ?? []) append(dependents, dependency, id)
+    for (const dependency of asList<string>(node.dependencies)) append(dependents, dependency, id)
   }
   const seedById = new Map(seeds.map((seed) => [seed.id, seed]))
   return seeds.map((seed) => ({
     ...seed,
     dependentPickedUpAt: pickedUpAtOf(seed.id, dependents, seedById),
-    openDependencies: (seed.node.dependencies ?? []).filter((dependency) => !completed.has(dependency)),
+    openDependencies: asList<string>(seed.node.dependencies).filter((dependency) => !completed.has(dependency)),
   }))
 }
 
@@ -217,7 +217,7 @@ export function readNode(facts: NodeFacts, at: Date): NodeReading {
     state,
     running,
     ready: state === 'todo' && openDependencies.length === 0 && !running,
-    dependencies: [...(node.dependencies ?? [])],
+    dependencies: [...asList<string>(node.dependencies)],
     openDependencies,
     heldBy: heldByIDs,
     ownedBy: [...ownedBy],

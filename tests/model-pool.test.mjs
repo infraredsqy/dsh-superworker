@@ -191,3 +191,13 @@ test('reading the issue pool does not change the record handed to it', () => {
 
   assert.deepEqual(input, snapshot)
 })
+
+test('a files list written over reads as no files: neither a string nor an object is a list to spread', () => {
+  const reading = readPool([], {
+    str: issue({ id: 'str', files: 'src/a.ts' }),
+    obj: issue({ id: 'obj', files: { 0: 'src/a.ts' } }),
+  }, WEIGHTS, AT)
+
+  assert.deepEqual(reading.rows.find((row) => row.id === 'str').files, [], 'the text is not split into characters')
+  assert.deepEqual(reading.rows.find((row) => row.id === 'obj').files, [], 'and an object throws no TypeError either')
+})

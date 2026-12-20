@@ -184,3 +184,33 @@ test('relay faults: parsed per node verbatim, malformed skipped, and stale state
   const stranded = readRelayFaultsMap(raw, nodes, { 'n-3': 'c-1' })
   assert.deepEqual(Object.keys(stranded).sort(), ['n-1', 'n-3'])
 })
+
+test('the same moment spelled two ways does not sort by text: the truly later entry wins', () => {
+  /* One record writes two shapes of moment text, and the shapes sort against each other by
+   * accident: millisecond digits make the truly later entry sort *below* the earlier one, so a
+   * direct text compare picks the wrong session. */
+  assert.equal(runSessionOf({
+    run: [
+      { session: 'session-late', at: '2026-10-18T12:00:00.500Z' },
+      { session: 'session-early', at: '2026-10-18T12:00:00Z' },
+    ],
+  }), 'session-late')
+
+  /* An offset spelled into the text tells the same lie: its local clock reads later while its
+   * instant is four hours earlier. */
+  assert.equal(runSessionOf({
+    run: [
+      { session: 'session-offset', at: '2026-10-19T01:00:00+09:00' },
+      { session: 'session-real', at: '2026-10-18T20:00:00Z' },
+    ],
+  }), 'session-real')
+})
+
+test('a moment text neither side parses falls back to the texts\' own order', () => {
+  assert.equal(runSessionOf({
+    run: [
+      { session: 'session-weird', at: 'yesterday' },
+      { session: 'session-real', at: '2026-10-18T12:00:00Z' },
+    ],
+  }), 'session-weird')
+})

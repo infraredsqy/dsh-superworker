@@ -24,8 +24,9 @@
  * still owed.
  */
 import type { CycleReading, NodeReading, ProjectReading } from './contract.ts'
+import { lensCyclesOf } from './lens.ts'
 import { belongsTo, rankOf } from './reading.ts'
-import { byDelivery, readMilestones } from './milestones.ts'
+import { readMilestones } from './milestones.ts'
 
 /** One section of the list: a line's cells, or the cells no line owns. */
 export interface DetailGroup {
@@ -54,17 +55,11 @@ export function detailGroupsOf(project: ProjectReading): readonly DetailGroup[] 
   const byRank = (nodes: readonly NodeReading[]): readonly NodeReading[] =>
     [...nodes].sort((left, right) => rankOf(left) - rankOf(right))
 
-  /* The delivered lines, in the order the past is read — the same list the lens rows read, so a
-   * line the map can focus is a line the list can name, in the same place in both orders. */
-  const delivered = byDelivery(readMilestones(project))
-  const deliveredAt = new Map(delivered.map((milestone) => [milestone.cycleId, milestone.completedAt]))
-  const ordered: readonly CycleReading[] = [
-    ...project.cycles.filter((cycle) => cycle.state !== 'archived'),
-    ...delivered.flatMap((milestone) => {
-      const cycle = project.cycleById[milestone.cycleId]
-      return cycle === undefined ? [] : [cycle]
-    }),
-  ]
+  /* The lines in the page's own order — still in play in the record's order, then the delivered
+   * ones, newest delivery first: the same list the lens rows read, so a line the map can focus is
+   * a line the list can name, in the same place in both orders. */
+  const deliveredAt = new Map(readMilestones(project).map((milestone) => [milestone.cycleId, milestone.completedAt]))
+  const ordered = lensCyclesOf(project)
 
   /* Every cell a drawn line claims, taken once: what is left after the walk is the trailing
    * section, whatever its ownership words say — a cell whose only line is not on this record is

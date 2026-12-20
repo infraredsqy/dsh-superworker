@@ -16,7 +16,7 @@
  * session this node owns; the second is somebody else's conversation.
  */
 
-import { asRecord, toMoment } from './fields.ts'
+import { asRecord, momentTextOrder, toMoment } from './fields.ts'
 
 /** The file-name suffix of a note: the file name itself is the node id. */
 const NOTE_SUFFIX = '.json'
@@ -32,8 +32,10 @@ function refsOf(note: Record<string, unknown>, kind: NoteKind): readonly unknown
 /**
  * The most recently opened session of **one** kind.
  *
- * The moment is the record's own moment text, spelled the same way on both
- * sides, so it compares directly as text. The kinds are never ranked against
+ * The moment is the record's own moment text, and one record writes the same
+ * moment in two shapes of it, so the two sides are compared as moments
+ * ({@link momentTextOrder} in `fields.ts`: timestamps when both parse, the
+ * texts' own order when either does not). The kinds are never ranked against
  * one another here: each answers its own question, and a caller asking for one
  * kind must not be handed the other simply because it came later.
  */
@@ -47,7 +49,7 @@ function latestOfKind(note: unknown, kind: NoteKind): string | undefined {
     const session = ref.session
     if (typeof session !== 'string' || session.length === 0) continue
     const at = typeof ref.at === 'string' ? ref.at : ''
-    if (best === undefined || at >= best.at) best = { session, at }
+    if (best === undefined || momentTextOrder(at, best.at) >= 0) best = { session, at }
   }
   return best?.session
 }
