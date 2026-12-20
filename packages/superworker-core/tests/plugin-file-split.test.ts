@@ -26,8 +26,8 @@ import {
 
 /**
  * The file-split plugin: the deterministic close-time patrol (only the files this close's node
- * changed, only text source, only over the line), the per-close cap, and the veto memory that
- * keeps a "do not split" verdict from repeating itself.
+ * changed, only text source, only over the line), the heaviest-first pick whose head is the one
+ * offer, and the veto memory that keeps a "do not split" verdict from repeating itself.
  *
  * Two tiers, the same one the repo's law draws: the pure decisions and the memory's record IO run
  * here in the fast tier, and every scene whose answer needs a real tree — a fork worktree, a
@@ -128,26 +128,28 @@ describe('the filter: binary files, excluded directories and data suffixes never
   });
 });
 
-describe('the pick: at the line, past the veto, heaviest first, capped per close', () => {
-  const fine = { dirs: [] as string[], exts: [] as string[], maxPerClose: 1, regrowLines: 300, regrowRatio: 0.3 };
+describe('the pick: at the line, past the veto, heaviest first, one offer per close', () => {
+  const fine = { dirs: [] as string[], exts: [] as string[], regrowLines: 300, regrowRatio: 0.3 };
   const counts = (table: Record<string, number>) => (file: string) => table[file] ?? null;
 
-  it('the factory line is 1500 and the cap is one: a file at 1499 lines waits, at 1500 it counts', () => {
+  it('the factory line is 1500: a file at 1499 lines waits, at 1500 it counts', () => {
     const changed = ['src/short.ts', 'src/exact.ts', 'src/long.ts'];
     expect(pickCandidates(changed, {
       threshold: 1500, fine, memory: {},
       countOf: counts({ 'src/short.ts': 1499, 'src/exact.ts': 1500, 'src/long.ts': 1501 }),
-    })).toEqual([{ file: 'src/long.ts', lines: 1501 }]);
+    })).toEqual([{ file: 'src/long.ts', lines: 1501 }, { file: 'src/exact.ts', lines: 1500 }]);
   });
 
-  it('many files over the line at once: one node, the heaviest file, with the per-close cap as a ceiling only', () => {
+  it('many files over the line at once: the table is heaviest first, and the close offers its head only', () => {
     const changed = ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts'];
     const table = counts({ 'src/a.ts': 1500, 'src/b.ts': 2100, 'src/c.ts': 1800, 'src/d.ts': 2050 });
     expect(pickCandidates(changed, { threshold: 1500, fine, memory: {}, countOf: table }))
-      .toEqual([{ file: 'src/b.ts', lines: 2100 }]);
-    const wider = { ...fine, maxPerClose: 3 };
-    expect(pickCandidates(changed, { threshold: 1500, fine: wider, memory: {}, countOf: table }))
-      .toEqual([{ file: 'src/b.ts', lines: 2100 }, { file: 'src/d.ts', lines: 2050 }, { file: 'src/c.ts', lines: 1800 }]);
+      .toEqual([
+        { file: 'src/b.ts', lines: 2100 },
+        { file: 'src/d.ts', lines: 2050 },
+        { file: 'src/c.ts', lines: 1800 },
+        { file: 'src/a.ts', lines: 1500 },
+      ]);
   });
 
   it('a vetoed file stays quiet until it passes the snapshot by either regrow door; an unknown file is free', () => {
@@ -169,7 +171,7 @@ describe('the pick: at the line, past the veto, heaviest first, capped per close
     const table = counts({ 'src/vetoed.ts': 1900, 'src/other.ts': 1700 });
     const memory = { 'src/vetoed.ts': { lines: 1600 } };
     expect(pickCandidates(['src/vetoed.ts', 'src/other.ts'], { threshold: 1500, fine, memory, countOf: table }))
-      .toEqual([{ file: 'src/vetoed.ts', lines: 1900 }]);
+      .toEqual([{ file: 'src/vetoed.ts', lines: 1900 }, { file: 'src/other.ts', lines: 1700 }]);
     const quiet = counts({ 'src/vetoed.ts': 1650, 'src/other.ts': 1700 });
     expect(pickCandidates(['src/vetoed.ts', 'src/other.ts'], { threshold: 1500, fine, memory, countOf: quiet }))
       .toEqual([{ file: 'src/other.ts', lines: 1700 }]);
@@ -184,7 +186,6 @@ describe('the fine-grained values: the project settings document only, a wrong s
       expect(fineValues(await base.projectSettings(root))).toEqual({
         dirs: [...DEFAULT_EXCLUDE_DIRS],
         exts: [...DEFAULT_EXCLUDE_EXTS],
-        maxPerClose: 1,
         regrowLines: 300,
         regrowRatio: 0.3,
       });
@@ -202,28 +203,24 @@ describe('the fine-grained values: the project settings document only, a wrong s
       writeFileSync(join(dir, 'config.json'), JSON.stringify({
         split_exclude_dirs: ['vendor', 'generated'],
         split_exclude_ext: '.proto,.sql',
-        split_max_per_close: 2,
         split_regrow_lines: 250,
         split_regrow_ratio: 0.25,
       }), 'utf8');
       expect(fineValues(await base.projectSettings(root))).toEqual({
         dirs: ['vendor', 'generated'],
         exts: ['.proto', '.sql'],
-        maxPerClose: 2,
         regrowLines: 250,
         regrowRatio: 0.25,
       });
       writeFileSync(join(dir, 'config.json'), JSON.stringify({
         split_exclude_dirs: 'not,a,table,but,a,word',
         split_exclude_ext: ['ok'],
-        split_max_per_close: 0, // below the floor: factory
         split_regrow_lines: -1, // below the floor: factory
         split_regrow_ratio: 'half', // not a number: factory
       }), 'utf8');
       const mixed = fineValues(await base.projectSettings(root));
       expect(mixed.dirs).toEqual(['not', 'a', 'table', 'but', 'a', 'word']); // a comma word is one shape the cell takes
       expect(mixed.exts).toEqual(['ok']);
-      expect(mixed.maxPerClose).toBe(1);
       expect(mixed.regrowLines).toBe(300);
       expect(mixed.regrowRatio).toBe(0.3);
     } finally {

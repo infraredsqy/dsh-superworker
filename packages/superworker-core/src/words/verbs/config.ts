@@ -7,7 +7,6 @@ import {
   createConfigNamespace,
   knobInForce,
   knobSpecs,
-  layerValuesOf,
   mootOf,
   routeForHostOf,
   type ConfigLayer,
@@ -235,9 +234,11 @@ export const configSetVerb = run("config set", async (call) => {
   const [key, raw] = positionals.map((words) => words[0]);
   const target = targetLayer(values);
   /* A `routes` knob is a map of host to route, so one write states one host's entry: the named host,
-   * or the harness running this command. The other hosts' entries are kept — the map is read, one key
-   * laid on, and written back — so two calls (one per host) build the whole map without either
-   * overwriting the other. */
+   * or the harness running this command. The other hosts' entries are kept — the engine lays the one
+   * key on inside its write lock (`config.setRoute`) — so two calls (one per host) build the whole
+   * map without either overwriting the other, and neither races a third call on a read made outside
+   * that lock (the merge used to live here, in the words layer, where two callers could both read
+   * the cell before either wrote and the later write dropped the earlier host's route). */
   const host = typeof values.host === 'string' && values.host !== '' ? values.host : io.drivingHost;
   const kind = await knobKindOf(root, io, key);
   refuseHostOnScalar(key, kind, values, 'set');
@@ -278,14 +279,7 @@ export const configSetVerb = run("config set", async (call) => {
           '(a route is a word only the host that serves it can read, so one value cannot stand for every host)',
       );
     }
-    const held = (await layerValuesOf(root, target.at, { homeDir: io.homeDir }))[key];
-    const map: Record<string, string> = {};
-    if (isJsonObject(held)) {
-      for (const [name, route] of Object.entries(held as Record<string, unknown>)) {
-        if (typeof route === 'string') map[name] = route;
-      }
-    }
-    await superworker.config.set(key, { ...map, [host]: raw }, target.at);
+    await superworker.config.setRoute(key, host, raw, target.at);
     const reading = await superworker.config.get(key, target.at);
     return {
       stdout:
@@ -311,30 +305,24 @@ export const configUnsetVerb = run("config unset", async (call) => {
   const target = targetLayer(values);
   /* A host-keyed knob is taken off one host at a time when `--host` names one: dropping the *whole*
    * cell would erase the other hosts' routes as well, and a reader clearing one harness's model would
-   * silently unroute the rest. The layer's own cell is read and rewritten with that one entry gone;
-   * with no `--host` (and nothing but this harness standing in, which is not a statement) the whole
-   * cell goes, which is what "take this setting off this layer" means for a cell that names no host. */
+   * silently unroute the rest. The engine's own locked take-off (`config.unsetRoute`) rewrites the
+   * layer's own cell with that one entry gone; with no `--host` (and nothing but this harness
+   * standing in, which is not a statement) the whole cell goes, which is what "take this setting off
+   * this layer" means for a cell that names no host. */
   const namedHost = typeof values.host === 'string' && values.host !== '' ? values.host : '';
   const kind = namedHost === '' ? undefined : await knobKindOf(root, io, key);
   if (namedHost !== '') refuseHostOnScalar(key, kind, values, 'unset');
   if (namedHost !== '' && kind === 'routes') {
-    const held = (await layerValuesOf(root, target.at, { homeDir: io.homeDir }))[key];
-    if (isJsonObject(held)) {
-      const kept: Record<string, string> = {};
-      for (const [name, route] of Object.entries(held as Record<string, unknown>)) {
-        if (name !== namedHost && typeof route === 'string') kept[name] = route;
-      }
-      /* The last host's entry going leaves an empty cell, and an empty map is a hand edit with no
-       * meaning to honour (`parseRouteMap` refuses `{}`) — so the cell itself comes off the layer. */
-      if (Object.keys(kept).length === 0) await superworker.config.unset(key, target.at);
-      else await superworker.config.set(key, kept, target.at);
-      const after = await superworker.config.get(key, target.at);
-      return {
-        stdout:
-          `CONFIG: ${key}[${namedHost}] dropped from ${layerLabel(target.layer, values.cycle, values.node)}\n` +
-          `CONFIG: effective ${key} = ${shownValue(after.value)} (from ${sourceText(after, values.cycle, values.node)})`,
-      };
-    }
+    /* The last host's entry going leaves an empty cell, and an empty map is a hand edit with no
+     * meaning to honour — the engine takes the cell itself off the layer in that case, and treats a
+     * cell that stated nothing the same way. */
+    await superworker.config.unsetRoute(key, namedHost, target.at);
+    const after = await superworker.config.get(key, target.at);
+    return {
+      stdout:
+        `CONFIG: ${key}[${namedHost}] dropped from ${layerLabel(target.layer, values.cycle, values.node)}\n` +
+        `CONFIG: effective ${key} = ${shownValue(after.value)} (from ${sourceText(after, values.cycle, values.node)})`,
+    };
   }
   await superworker.config.unset(key, target.at);
   const reading = await superworker.config.get(key, target.at);

@@ -150,8 +150,8 @@ export interface ConfigReading {
 }
 
 /**
- * The config namespace: reading and writing along one settings chain, these five verbs. Each takes an
- * optional directory to work in (the handle's project root when left out).
+ * The config namespace: reading and writing along one settings chain, these seven verbs. Each takes
+ * an optional directory to work in (the handle's project root when left out).
  */
 export interface ConfigNamespace {
   /** Read one setting up to the named layer (the two wide layers when no layer is named); the value and its source. */
@@ -160,6 +160,21 @@ export interface ConfigNamespace {
   set(key: string, value: ConfigValue, at: ConfigLayer, dir?: string): Promise<void>;
   /** Take one setting off exactly the named layer, so the next layer shows through. */
   unset(key: string, at: ConfigLayer, dir?: string): Promise<void>;
+  /**
+   * Lay one host's route onto exactly the named layer's `routes` cell, keeping the other hosts'
+   * entries: the layer's own cell is read, that one key is laid on and the cell is written back —
+   * read, merge and write inside the same lock `set` holds, so two calls each naming one host queue
+   * behind one another and both entries land. A cell that states nothing (or a legacy bare word)
+   * merges over an empty map, and a knob that takes no map is refused at the door.
+   */
+  setRoute(key: string, host: string, route: string, at: ConfigLayer, dir?: string): Promise<void>;
+  /**
+   * Take one host's entry off exactly the named layer's `routes` cell, keeping the others, under the
+   * same lock `unset` holds. When the last entry goes the cell itself comes off the layer (an empty
+   * map on disk is a hand edit with no meaning to honour), and a cell that stated nothing lands
+   * there as well — taking one host's entry off an absent cell reads the same as taking the cell off.
+   */
+  unsetRoute(key: string, host: string, at: ConfigLayer, dir?: string): Promise<void>;
   /** Every setting with the value in force and its source, up to the named layer. */
   list(at?: ConfigLayer, dir?: string): Promise<Record<string, ConfigReading>>;
   /**
@@ -1281,6 +1296,116 @@ async function landWrite(
   await withLedgerLock(recordPaths(globalHomeDir(options.homeDir)), () => writeLayerFile(path, key, stored));
 }
 
+/**
+ * The routes-only verbs' own gate, run before the lock: the host named has to be a word — an empty
+ * one would lay an entry nobody can ask for — and the knob has to be one of the `routes` kind. The
+ * words layer refuses `--host` on a scalar before it calls; the engine repeats the gate in its own
+ * refusal, so a caller that skips the words layer is refused by the same sentence the whole-cell
+ * write would answer with.
+ */
+function refuseNotARouteCell(key: string, spec: KnobSpec, shown: unknown, host: string, path: string): void {
+  if (typeof host !== 'string' || host.trim() === '') {
+    throw new TypeError(
+      `writing ${JSON.stringify(key)} one host at a time needs the host the entry belongs to: a non-empty host name.`,
+    );
+  }
+  if (spec.kind !== 'routes') {
+    throw new RecordError('invalid_value', path, refuseMessage(key, spec, shown));
+  }
+}
+
+/**
+ * One routes cell merged with one host's statement, as the value that lands: the layer's own cell is
+ * read through the knob gate (`parseKnobValue`), a well-formed map is the map the merge lays onto,
+ * and anything else it answers (a cell that states nothing, the legacy bare word, a broken shape)
+ * merges over an empty map — the same preparatory reading `layerValuesOf` gives the words layer.
+ * The merge lays one key on (`route`) or takes one off (`null`); a map emptied by the merge lands as
+ * "no cell" (`null`), because an empty map on disk is a hand edit with no meaning to honour
+ * (`parseRouteMap`). The merged value goes back through the knob gate: a map that does not parse is
+ * a refusal naming the key, thrown inside the caller's lock.
+ */
+function mergedRouteCell(
+  spec: KnobSpec,
+  key: string,
+  path: string,
+  raw: unknown,
+  host: string,
+  route: string | null,
+): ConfigValue | null {
+  const parsed = parseKnobValue(spec, raw);
+  const map: Record<string, string> = parsed !== null && typeof parsed === 'object'
+    ? { ...(parsed as ConfigRouteMap) }
+    : {};
+  if (route === null) delete map[host];
+  else map[host] = route;
+  if (Object.keys(map).length === 0) return null;
+  const stored = parseKnobValue(spec, map);
+  if (stored === null) throw new RecordError('invalid_value', path, refuseMessage(key, spec, map));
+  return stored;
+}
+
+/**
+ * Land one routes write on exactly one layer, the host-keyed way: the read of the layer's own cell,
+ * the one host key laid on it (or taken off it) and the write back all run inside the same lock
+ * `landWrite` holds. The words layer hands in the host and the route only, so two callers each
+ * naming one host queue behind one another instead of each rewriting the whole map from its own
+ * stale reading — that stale-reading race is the one `setRoute` / `unsetRoute` exist to close. The
+ * per-layer lock, the init gate and the in-lock node check are `landWrite`'s own, spelled again here
+ * because the value is computed inside the lock rather than handed in.
+ */
+async function landRouteWrite(
+  paths: RecordPaths,
+  point: LayerPoint,
+  key: string,
+  spec: KnobSpec,
+  host: string,
+  route: string | null,
+  options: ConfigNamespaceOptions,
+): Promise<void> {
+  if (point.layer === 'cycle') {
+    await withLedgerLock(paths, async () => {
+      const ledger = await readStateLedger(paths);
+      const record = cycleRecordOrRefuse(paths, ledger, point.cycle);
+      const stated: CyclePolicies = isJsonObject(record.policies) ? { ...(record.policies as CyclePolicies) } : {};
+      const raw: unknown = isJsonObject(record.policies) ? (record.policies as Record<string, unknown>)[key] : undefined;
+      const stored = mergedRouteCell(spec, key, paths.stateJson, raw, host, route);
+      if (stored === null) delete stated[key];
+      else stated[key] = stored;
+      record.policies = stated;
+      record.updated_at = nowSeconds();
+      await atomicWriteJson(paths.stateJson, ledger.data, jsonOptionsForRecord('state'));
+    });
+    return;
+  }
+  const path = layerPathOf(paths, point, options);
+  const body = async (): Promise<void> => {
+    const read = await readJsonFile(path);
+    const data: Record<string, unknown> = read.kind === 'present' && isJsonObject(read.value) ? read.value : {};
+    const stored = mergedRouteCell(spec, key, path, data[key], host, route);
+    if (stored === null) delete data[key];
+    else data[key] = stored;
+    await atomicWriteJson(path, data);
+  };
+  if (point.layer === 'project') {
+    assertLedgerInitialized(paths);
+    await withLedgerLock(paths, body);
+    return;
+  }
+  if (point.layer === 'node') {
+    assertLedgerInitialized(paths);
+    const nodeId = point.node;
+    await withLedgerLock(paths, async () => {
+      await requireNode(paths, nodeId);
+      await body();
+    });
+    return;
+  }
+  // The machine layer: `landWrite`'s own reading again — this file belongs to no project tree, so
+  // the lock it holds is the record directory it lives in, and the merge queues behind any other
+  // writer of the machine layer's own file.
+  await withLedgerLock(recordPaths(globalHomeDir(options.homeDir)), body);
+}
+
 // ── the namespace ───────────────────────────────────────────────────────────
 
 /** The scope one verb works in: the layer it points at (a read verb may name none), the directory it works in, that directory's merged settings list, and its record locations. */
@@ -1369,6 +1494,20 @@ export function createConfigNamespace(
       const { point, rootHere, specs, paths } = await scopeOf(at, dir, 'unset', false);
       await validated(rootHere, key, null, point!, specs);
       await landWrite(paths, point!, key, null, options);
+    },
+
+    setRoute: async (key: string, host: string, route: string, at: ConfigLayer, dir?: string) => {
+      const { point, rootHere, specs, paths } = await scopeOf(at, dir, 'set', false);
+      const { spec } = await validated(rootHere, key, null, point!, specs);
+      refuseNotARouteCell(key, spec, route, host, paths.configJson);
+      await landRouteWrite(paths, point!, key, spec, host, route, options);
+    },
+
+    unsetRoute: async (key: string, host: string, at: ConfigLayer, dir?: string) => {
+      const { point, rootHere, specs, paths } = await scopeOf(at, dir, 'unset', false);
+      const { spec } = await validated(rootHere, key, null, point!, specs);
+      refuseNotARouteCell(key, spec, host, host, paths.configJson);
+      await landRouteWrite(paths, point!, key, spec, host, null, options);
     },
 
     list: async (at?: ConfigLayer, dir?: string) => {

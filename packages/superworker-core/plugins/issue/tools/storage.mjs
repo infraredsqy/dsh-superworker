@@ -130,8 +130,11 @@ function segmentPrefix(dirName) {
  * included, travels through the round-trip untouched. An absent pool answers zero of both; a pool that
  * will not read throws, and the migration names that in one warning.
  *
- * Answers how many values still named the old directory (`pending`) and how many were repointed
- * (`rewritten`).
+ * Answers two separate readings: how many `plan_path` values still named the old directory when the
+ * pool's own writer was asked (`pending`, counted off the values before any replacement ran), and
+ * how many of those were actually repointed (`rewritten`). The migration's report states both, and
+ * warns when a value still names the old directory after the writer ran — the two stay apart so a
+ * value that was seen but not rewritten is exactly the case the warning names.
  */
 export async function repointPlanPaths(root, change, base) {
   const prefix = segmentPrefix(String(change.from));
@@ -144,9 +147,10 @@ export async function repointPlanPaths(root, change, base) {
       if (issue === null || typeof issue !== 'object' || Array.isArray(issue)) continue;
       const planPath = issue.plan_path;
       if (typeof planPath !== 'string') continue;
+      if (planPath.match(prefix) === null) continue;
+      pending += 1;
       const next = planPath.replace(prefix, `$1${to}/`);
       if (next === planPath) continue;
-      pending += 1;
       issue.plan_path = next;
       rewritten += 1;
     }

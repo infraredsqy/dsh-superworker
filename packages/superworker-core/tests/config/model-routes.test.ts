@@ -305,6 +305,48 @@ describe('the two ways one write reaches a host-keyed cell', () => {
   });
 });
 
+describe('the engine lays one host on under its write lock', () => {
+  it('`setRoute` keeps the other hosts\' entries, and two concurrent one-host writes both land', async () => {
+    const { root, config } = await makeProject();
+    try {
+      await config.setRoute('model', 'dsh', 'zhipu/glm-5.3-flash', { project: true });
+      expect((await config.get('model', { project: true })).value).toEqual({ dsh: 'zhipu/glm-5.3-flash' });
+      // Two writes fired together queue behind the same lock — the cell is read inside it — so both
+      // entries land. This merge used to live in the words layer, where the read stood outside the
+      // lock and two racing calls could each rewrite the whole map from its own stale reading.
+      await Promise.all([
+        config.setRoute('model', 'antigravity', 'hydrogen', { project: true }),
+        config.setRoute('model', 'zcode', 'deepseek/chat', { project: true }),
+      ]);
+      expect((await config.get('model', { project: true })).value).toEqual({
+        dsh: 'zhipu/glm-5.3-flash',
+        antigravity: 'hydrogen',
+        zcode: 'deepseek/chat',
+      });
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  it('`unsetRoute` drops one host, takes the cell off with the last entry, and refuses a knob that takes no map', async () => {
+    const { root, config } = await makeProject();
+    try {
+      await config.set('model', { dsh: 'zhipu/glm-5.3-flash', antigravity: 'hydrogen' }, { project: true });
+      await config.unsetRoute('model', 'antigravity', { project: true });
+      expect((await config.get('model', { project: true })).value).toEqual({ dsh: 'zhipu/glm-5.3-flash' });
+      // The last entry going takes the cell itself off the layer (an empty map on disk has no
+      // meaning to honour), so the reading falls back to the factory answer: nobody said anything.
+      await config.unsetRoute('model', 'dsh', { project: true });
+      expect((await config.get('model', { project: true })).value).toBeNull();
+      // A scalar knob has no host-keyed entries to lay on or take off: refused at the door.
+      await expect(config.setRoute('max_agents', 'dsh', 'x', { project: true })).rejects.toThrow('wants a positive integer');
+      await expect(config.unsetRoute('max_agents', 'dsh', { project: true })).rejects.toThrow('wants a positive integer');
+    } finally {
+      cleanup(root);
+    }
+  });
+});
+
 describe('the doctor names the two model shapes', () => {
   /** Lay a project with one held node and a line, so `modelChecks` has cells to judge. */
   async function seeded(): Promise<{ root: string; node: string }> {
